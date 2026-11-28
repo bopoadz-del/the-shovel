@@ -584,7 +584,9 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     units and held to its declared ranges; a required input that is absent
     leaves the step ``waiting_input`` with the inputs' labels; a refused
     value, an unknown entry or the formula's own error leaves it ``failed``
-    with the reason. Returns the new sheet."""
+    with the reason. An input the plan leaves null or blank is absent, by
+    the same rule the calculator front door applies. Returns the new sheet."""
+    from app.lib import construction_formulas as calculators
     from app.lib import formula_registry
 
     out = copy.deepcopy(sheet)
@@ -614,6 +616,14 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     if unknown:
         return _end(status="failed", error=f"{', '.join(unknown)} are not inputs of {name}")
     supplied = _formula_values(spec, values)
+    # An input the plan names and leaves null or blank was not given. It is
+    # read by the calculator front door's own rule, so one input means one
+    # thing on both paths: it is never handed to the formula as a value; it
+    # is asked for when the formula requires it, or when a real default
+    # would otherwise stand in for it; one whose own default is None or ""
+    # loses nothing and is simply not passed.
+    blank = tuple(k for k, v in supplied.items() if calculators._is_blank(v))
+    supplied = {k: v for k, v in supplied.items() if k not in blank}
     supplied, _conversions, rejected = formula_registry.convert_written_units(name, supplied)
     if not rejected:
         supplied, rejected = formula_registry.check_inputs(name, supplied)
@@ -621,6 +631,7 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
         return _end(status="failed", error="; ".join(
             f"{r.get('label') or r.get('input') or r.get('name')}: {r.get('reason')}" for r in rejected))
     absent = [p for k, p in params.items() if p.required and k not in supplied]
+    absent += [params[k] for k in calculators._named_but_blank(name, blank, supplied, [p.name for p in absent])]
     if absent:
         return _end(status="waiting_input", needs=[p.label or p.name for p in absent])
     try:

@@ -863,3 +863,74 @@ def test_a_bare_number_of_the_plan_rests_on_the_unit_written_beside_it(b, beside
     work = ws.mark_given(work, lambda number, unit: "user")
     assert ws.rests_quantities(work, "s1") == expected
     assert ws.rests_on(work, "s1") == [number for number, _unit in expected]
+
+
+# --- an input the plan leaves null or blank was not given (the 788 grades) ----
+# One input means one thing on both paths: run_step reads a null or blank
+# input by the calculator front door's own rule.
+
+def _one_step(entry, inputs, output):
+    work, problems = ws.apply_update(ws.new_sheet("t1", "q"), {
+        "plan": [{"id": "s1", "entry": f"formula:{entry}", "inputs": inputs, "output": output}]})
+    assert problems == []
+    return ws.run_step(work, "s1", "c1")["steps"][0]
+
+
+def _asked_by_the_calculator(entry, inputs):
+    from app.lib import construction_formulas as cf
+
+    out = cf.run_calculation(entry, dict(inputs))
+    return out["status"], list(out.get("missing") or [])
+
+
+@pytest.mark.parametrize("empty", [None, "", "   "])
+@pytest.mark.parametrize("entry,inputs,left_out,output", [
+    ("excavation_volume", {"length_m": 5, "width_m": 2, "depth_m": 1.5}, "depth_m", "bank_volume_m3"),
+    ("excavation_volume", {"length_m": 12, "width_m": 0.9, "depth_m": 2}, "length_m", "loose_volume_m3"),
+    ("crew_days_from_rate_row", {"work_item": "blockwork walls", "quantity": 600, "quantity_unit": "m2"},
+     "quantity", "duration_crew_days"),
+])
+def test_run_step_waits_for_a_required_input_left_null_or_blank_as_for_one_never_named(empty, entry, inputs, left_out, output):
+    """A required input the plan names and leaves null or blank: the step
+    waits for it exactly as it does when the plan never names it. It is
+    never handed to the formula, so nothing fails in Python's words."""
+    step = _one_step(entry, {**inputs, left_out: empty}, output)
+    never_named = _one_step(entry, {k: v for k, v in inputs.items() if k != left_out}, output)
+    assert never_named["status"] == "waiting_input" and len(never_named["needs"]) == 1, never_named
+    assert step["status"] == "waiting_input" and step["needs"] == never_named["needs"], step
+    assert "error" not in step, step
+    assert _asked_by_the_calculator(entry, {**inputs, left_out: empty}) == ("needs_input", [left_out])
+
+
+@pytest.mark.parametrize("empty", [None, "", "  "])
+@pytest.mark.parametrize("entry,inputs,optional,output", [
+    ("concrete_volume", {"length_m": 5, "width_m": 2.5, "thickness_m": 0.6}, "waste_factor", "net_volume_m3"),
+    ("excavation_volume", {"length_m": 6.5, "width_m": 4, "depth_m": 2.2}, "bulking_factor", "bank_volume_m3"),
+])
+def test_run_step_asks_for_an_optional_input_left_blank_when_a_real_default_would_stand_in(empty, entry, inputs, optional, output):
+    """An optional input the plan names and leaves blank is asked for when
+    the formula would otherwise run on a real default: no default stands in
+    for a value the plan meant to give. The calculator path asks the same.
+    Not named at all, the step runs; and a zero is a value that was given."""
+    from app.lib import formula_registry
+
+    step = _one_step(entry, {**inputs, optional: empty}, output)
+    label = formula_registry.parameters(formula_registry.get(entry))[optional].label
+    assert step["status"] == "waiting_input" and step["needs"] == [label], step
+    assert _asked_by_the_calculator(entry, {**inputs, optional: empty}) == ("needs_input", [optional])
+    assert _one_step(entry, inputs, output)["status"] == "done"
+    given_zero = _one_step(entry, {**inputs, optional: 0}, output)
+    assert given_zero["status"] == "done" and given_zero["inputs"][optional] == 0, given_zero
+
+
+@pytest.mark.parametrize("empty", [None, ""])
+@pytest.mark.parametrize("fixed,price,variable,units", [(10000, 50, 30, 500.0), (9000, 40, 10, 300.0)])
+def test_run_step_runs_when_a_blank_optional_input_has_an_empty_default_of_its_own(empty, fixed, price, variable, units):
+    """An optional input whose own default is None loses nothing when left
+    blank: it is not asked for and not passed; the step runs, as the
+    calculator path does."""
+    inputs = {"fixed_costs": fixed, "price_per_unit": price, "variable_cost_per_unit": variable}
+    step = _one_step("break_even_point", {**inputs, "expected_units": empty}, "break_even_units")
+    assert step["status"] == "done" and step["result"]["value"] == pytest.approx(units), step
+    assert "expected_units" not in step["inputs"], step
+    assert _asked_by_the_calculator("break_even_point", {**inputs, "expected_units": empty}) == ("success", [])

@@ -518,6 +518,17 @@ def test_a_null_input_waits_on_the_sheet_as_it_is_asked_by_the_calculator(inputs
     assert asked[0] in (out.get("missing") or out.get("needs_input") or []), out
 
 
+@pytest.mark.parametrize("empty", ["", "   "])
+@pytest.mark.parametrize("item", ["blockwork walls", "ceiling plaster"])
+def test_a_blank_quantity_written_in_the_plan_waits_as_a_null_one_does(empty, item):
+    """Blank text is no value: the step waits for the quantity, it is not
+    refused as "not a number"."""
+    step = _sheet_step(1, "m2", {"work_item": item, "quantity": empty, "quantity_unit": "m2"})
+    assert step["status"] == "waiting_input" and step["needs"] == ["quantity of the work item"], step
+    assert cf.run_calculation("crew_days_from_rate_row",
+                              {"work_item": item, "quantity": empty, "quantity_unit": "m2"})["status"] == "needs_input"
+
+
 @pytest.mark.parametrize("quantity", ["abc", "12 or so"])
 def test_a_quantity_that_is_no_number_fails_the_step_in_words_not_pythons(quantity):
     """A given quantity that is not a number is a wrong value: the step
