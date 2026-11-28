@@ -178,3 +178,40 @@ def test_at_the_step_ceiling_the_stop_line_ends_not_complete(monkeypatch, user, 
         assert closing in text
     else:
         assert loop._STOP.split(".")[0] in text
+
+
+# -- the heavy-reasoning stream's own end event (chat._stream_from_heavy_reasoning)
+
+@pytest.mark.parametrize("answer,complete", [
+    ("The plank rate is 31.62 USD/ft2.", True),
+    ("Larch, grade B.", True),
+    ("", False),
+    ("   \n", False),
+    (None, False),
+])
+def test_stream_from_heavy_reasoning_end_says_complete_only_with_an_answer(monkeypatch, answer, complete):
+    import asyncio
+
+    import app.agents as agents_mod
+    from app.routers import chat as chat_router
+
+    class _FakeAgent:
+        async def chat(self, **kwargs):
+            return {"status": "success", "answer": answer, "iterations": 1, "tool_calls": []}
+
+    monkeypatch.setattr(agents_mod, "get_agent", lambda _n: _FakeAgent())
+
+    async def drain():
+        return [c async for c in chat_router._stream_from_heavy_reasoning(
+            user_message="work out the plank rate", project_id=None, user_id=None,
+            history=[], session_id="t1")]
+
+    events = [json.loads(line[6:]) for c in asyncio.run(drain()) for line in c.splitlines()
+              if line.startswith("data: ")]
+    end = next(e for e in events if e.get("type") == "end")
+    words = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert end["complete"] is complete
+    if complete:
+        assert words.strip() == answer
+    else:
+        assert "(no answer produced)" in words

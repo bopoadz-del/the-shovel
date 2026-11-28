@@ -242,7 +242,10 @@ async def _stream_from_heavy_reasoning(
     # already been emitted by the agent loop above with the same answer,
     # but the UI's main bubble re-uses 'token' events to accumulate text.
     answer = result.get("answer") or ""
-    if not answer.strip():
+    # The end event says what the words say: the stand-in line for an
+    # answer that is not there is not a completed turn.
+    complete = bool(answer.strip())
+    if not complete:
         answer = "(no answer produced)"
     for word in answer.split(" "):
         yield f"data: {json.dumps({'type': 'token', 'content': word + ' '})}\n\n"
@@ -262,7 +265,7 @@ async def _stream_from_heavy_reasoning(
             tools_ordered.append(_nm)
     end_event = {
         "type": "end",
-        "complete": True,
+        "complete": complete,
         "mode": "heavy_reasoning",
         "iterations": result.get("iterations", 0),
         "tools": tools_ordered,
