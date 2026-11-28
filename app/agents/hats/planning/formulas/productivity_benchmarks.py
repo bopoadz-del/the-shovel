@@ -181,6 +181,23 @@ def _refusal(reason: str, field: str, given: bool = True) -> dict:
     return out
 
 
+def _absent(value: Any) -> bool:
+    """An input nobody gave: null, or text with nothing in it."""
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _is_finite_number(value: Any) -> bool:
+    """``value`` is a finite number, or text that reads as one. A truth
+    value, a list, text that is no number, NaN and an infinity are not."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except ValueError:
+        # Text that is no number: the caller refuses it, naming the input.
+        return False
+
+
 #: The quantity input. Its range holds in the row's unit: the quantity is
 #: checked against it after it is put into that unit, on every path.
 _QUANTITY = Param("-", lo=0.0, hi=1e12, label="quantity of the work item",
@@ -229,11 +246,18 @@ def crew_days_from_rate_row(work_item: str, quantity: float, quantity_unit: str)
     quantity put into that row's unit (converted when it is the same kind,
     refused when it is not). No row is guessed from a
     description: a name that is not a row is refused with the rows listed.
-    Every refusal is returned (never raised), naming the input to give."""
+    Every refusal is returned (never raised), naming the input to give. An
+    input that is absent (null, or blank text) is asked for; only a value
+    that was given and is wrong is refused as given."""
+    if _absent(work_item):
+        return _refusal("the work item, the name of one planner template row, was not given",
+                        "work_item", given=False)
     if not isinstance(work_item, str):
         return _refusal(f"the work item is the name of one planner template row, not {work_item!r}",
                         "work_item")
-    if not math.isfinite(float(quantity)):
+    if _absent(quantity):
+        return _refusal("the quantity of the work item was not given", "quantity", given=False)
+    if not _is_finite_number(quantity):
         return _refusal(f"the quantity of the work item is not a finite number ({quantity!r})",
                         "quantity")
     key = _normalise_work_item(work_item)

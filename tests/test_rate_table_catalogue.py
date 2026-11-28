@@ -445,11 +445,89 @@ def test_into_row_unit_refuses_another_kind_or_no_unit(qty, unit):
     (("ceiling plaster", 25, " - "), "quantity_unit", False),
     (("blockwork walls", 600, ""), "quantity_unit", False),
     (("ceiling plaster", 25, None), "quantity_unit", False),
+    # An absent quantity or work item is asked for, as an absent unit is
+    # (the 58ad8b2 and bc0f32dc grades): null, and text with nothing in it.
+    (("blockwork walls", None, "m2"), "quantity", False),
+    (("ceiling plaster", "  ", "m2"), "quantity", False),
+    ((None, 600, "m2"), "work_item", False),
+    (("", 25, "m2"), "work_item", False),
+    ((None, None, None), "work_item", False),
+    # A quantity that was given and is no finite number is refused as given.
+    (("blockwork walls", "abc", "m2"), "quantity", True),
+    (("ceiling plaster", "12 or so", "m2"), "quantity", True),
+    (("blockwork walls", True, "m2"), "quantity", True),
+    (("blockwork walls", [600], "m2"), "quantity", True),
+    (("ceiling plaster", {"value": 25}, "m2"), "quantity", True),
+    (("blockwork walls", float("inf"), "m2"), "quantity", True),
+    (("blockwork walls", "inf", "m2"), "quantity", True),
 ])
 def test_every_refusal_is_returned_naming_the_input(args, field, given):
     res = pb.crew_days_from_rate_row(*args)
     assert res["needs_input"] == [field], res
     assert res.get("required") == ([field] if given else None), res
+
+
+@pytest.mark.parametrize("value,absent", [
+    (None, True), ("", True), ("  \t", True),
+    (0, False), (0.0, False), ("0", False), ("-", False), (False, False), ([], False),
+])
+def test_absent_is_null_or_text_with_nothing_in_it(value, absent):
+    """``_absent`` named directly: zero, the "-" marker, False and an empty
+    list were GIVEN (and are judged as values); only null and blank text
+    were not."""
+    assert pb._absent(value) is absent
+
+
+@pytest.mark.parametrize("value,finite", [
+    (600, True), (0, True), (-2.5, True), ("600", True), (" 1e3 ", True),
+    ("abc", False), ("", False), (True, False), (False, False), (None, False),
+    ([600], False), (float("nan"), False), (float("inf"), False), ("nan", False), ("-inf", False),
+])
+def test_is_finite_number_reads_a_number_or_text_that_is_one(value, finite):
+    """``_is_finite_number`` named directly: it answers, it never raises."""
+    assert pb._is_finite_number(value) is finite
+
+
+@pytest.mark.parametrize("item,want_days", [("blockwork walls", 50.0), ("ceiling plaster", 30.0)])
+def test_a_quantity_written_as_text_that_is_a_number_still_runs(item, want_days):
+    """The negative of the refusals: numeric text is a number, not refused."""
+    rate = pb.crew_days_from_rate_row(item, 1, "m2")["rate_per_crew_day"]
+    res = pb.crew_days_from_rate_row(item, str(want_days * rate), "m2")
+    assert "error" not in res, res
+    assert res["duration_crew_days"] == pytest.approx(want_days)
+
+
+@pytest.mark.parametrize("inputs,needs", [
+    ({"work_item": "blockwork walls", "quantity": None, "quantity_unit": "m2"}, "quantity of the work item"),
+    ({"work_item": "ceiling plaster", "quantity": None, "quantity_unit": "sq ft"}, "quantity of the work item"),
+    ({"work_item": None, "quantity": 5, "quantity_unit": "m2"},
+     "planner template row (work item, as the row names it)"),
+    ({"work_item": None, "quantity": 600, "quantity_unit": "sq ft"},
+     "planner template row (work item, as the row names it)"),
+])
+def test_a_null_input_waits_on_the_sheet_as_it_is_asked_by_the_calculator(inputs, needs):
+    """One meaning on every path: a null quantity or work item written in a
+    plan step leaves the step waiting for that input (never ``failed``, never
+    Python's own words), and the same null through run_calculation is asked."""
+    step = _sheet_step(1, "m2", inputs)
+    assert step["status"] == "waiting_input", step
+    assert step["needs"] == [needs], step
+    assert "error" not in step, step
+    out = cf.run_calculation("crew_days_from_rate_row", dict(inputs))
+    assert out["status"] == "needs_input", out
+    asked = [k for k, v in inputs.items() if v is None]
+    assert asked[0] in (out.get("missing") or out.get("needs_input") or []), out
+
+
+@pytest.mark.parametrize("quantity", ["abc", "12 or so"])
+def test_a_quantity_that_is_no_number_fails_the_step_in_words_not_pythons(quantity):
+    """A given quantity that is not a number is a wrong value: the step
+    fails with a reason a reader can act on, and nothing says "could not
+    run" or quotes a Python exception."""
+    step = _sheet_step(1, "m2", {"work_item": "blockwork walls", "quantity": quantity, "quantity_unit": "m2"})
+    assert step["status"] == "failed", step
+    assert "could not run" not in step["error"] and "float()" not in step["error"], step
+    assert "quantity" in step["error"], step
 
 
 @pytest.mark.parametrize("args", [
