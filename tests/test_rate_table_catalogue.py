@@ -478,14 +478,13 @@ def test_absent_is_null_or_text_with_nothing_in_it(value, absent):
     assert pb._absent(value) is absent
 
 
-@pytest.mark.parametrize("value,finite", [
-    (600, True), (0, True), (-2.5, True), ("600", True), (" 1e3 ", True),
-    ("abc", False), ("", False), (True, False), (False, False), (None, False),
-    ([600], False), (float("nan"), False), (float("inf"), False), ("nan", False), ("-inf", False),
-])
-def test_is_finite_number_reads_a_number_or_text_that_is_one(value, finite):
-    """``_is_finite_number`` named directly: it answers, it never raises."""
-    assert pb._is_finite_number(value) is finite
+@pytest.mark.parametrize("quantity", ["nan", "-inf", "1,000", "6 hundred", False, (600,), float("-inf")])
+def test_a_given_quantity_that_is_no_finite_number_is_refused_and_never_raises(quantity):
+    """More shapes of a quantity that was given and is no finite number:
+    each is a returned refusal naming the quantity, as given."""
+    res = pb.crew_days_from_rate_row("blockwork walls", quantity, "m2")
+    assert res["needs_input"] == ["quantity"] and res["required"] == ["quantity"], res
+    assert "not a finite number" in res["error"] and "duration_crew_days" not in res, res
 
 
 @pytest.mark.parametrize("item,want_days", [("blockwork walls", 50.0), ("ceiling plaster", 30.0)])

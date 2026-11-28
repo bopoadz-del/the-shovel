@@ -186,18 +186,6 @@ def _absent(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def _is_finite_number(value: Any) -> bool:
-    """``value`` is a finite number, or text that reads as one. A truth
-    value, a list, text that is no number, NaN and an infinity are not."""
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        return False
-    try:
-        return math.isfinite(float(value))
-    except ValueError:
-        # Text that is no number: the caller refuses it, naming the input.
-        return False
-
-
 #: The quantity input. Its range holds in the row's unit: the quantity is
 #: checked against it after it is put into that unit, on every path.
 _QUANTITY = Param("-", lo=0.0, hi=1e12, label="quantity of the work item",
@@ -257,9 +245,18 @@ def crew_days_from_rate_row(work_item: str, quantity: float, quantity_unit: str)
                         "work_item")
     if _absent(quantity):
         return _refusal("the quantity of the work item was not given", "quantity", given=False)
-    if not _is_finite_number(quantity):
-        return _refusal(f"the quantity of the work item is not a finite number ({quantity!r})",
-                        "quantity")
+    # A quantity that was given and is no finite number (a truth value, a
+    # list, text that is no number, NaN, an infinity) is refused as given.
+    not_a_number = _refusal(f"the quantity of the work item is not a finite number ({quantity!r})",
+                            "quantity")
+    if isinstance(quantity, bool) or not isinstance(quantity, (int, float, str)):
+        return not_a_number
+    try:
+        finite = math.isfinite(float(quantity))
+    except ValueError:
+        return not_a_number
+    if not finite:
+        return not_a_number
     key = _normalise_work_item(work_item)
     if key not in _BENCHMARK_KEYS:
         rows = ", ".join(item for item, *_ in template_rows())
