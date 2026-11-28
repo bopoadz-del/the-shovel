@@ -13,7 +13,7 @@ the inputs do.
 """
 from __future__ import annotations
 
-from app.lib.formula_registry import SIGNED_FIGURE, SIGNED_NUMBER, formula
+from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, formula
 
 import math
 
@@ -1344,7 +1344,7 @@ _NUM_UNIT_VALUE_RE = re.compile(
     rf"^\s*({_COERCE_NUMBER})\s*[A-Za-zµμ/%²³³°]+"
 )
 
-_PLAIN_NUM_RE = re.compile(rf"^{_COERCE_NUMBER}\s*$")
+_PLAIN_NUM_RE = re.compile(rf"^({_COERCE_NUMBER})\s*$")
 
 _LWD_WORDS_RE = re.compile(
     rf"{_ASK_NUM}\s*m?\s*long\b.*?{_ASK_NUM}\s*m?\s*wide\b.*?"
@@ -1357,8 +1357,20 @@ _FORMULA_TRIPLE_RE = re.compile(
     re.IGNORECASE,
 )
 
+_SPACED_SIGN_RE = re.compile(r"^([+\-])\s+")
+
+
+def _figure_number(text: Any) -> Any:
+    """The number a figure matched by one of the patterns above writes, its
+    thousands commas and the space after a written sign ("- 3e1") taken out:
+    an int when it has neither a decimal point nor an exponent, else a float.
+    The one place a figure's text becomes a number in this module."""
+    number = _SPACED_SIGN_RE.sub(r"\1", str(text).strip()).replace(",", "")
+    return float(number) if any(c in number for c in ".eE") else int(number)
+
+
 def _ask_float(raw: str) -> float:
-    return float(str(raw).replace(",", ""))
+    return float(_figure_number(raw))
 
 def _ask_present(params: Dict[str, Any], *keys: str) -> bool:
     return any(params.get(k) not in (None, "") for k in keys)
@@ -1675,19 +1687,14 @@ def _coerce_scalar(val: Any) -> Any:
     text = val.strip()
     if not text:
         return val
-    if _PLAIN_NUM_RE.match(text):
-        return _figure_number(text)
-    match = _NUM_UNIT_VALUE_RE.match(text)
-    if match:
-        return _figure_number(match.group(1))
-    return val
+    match = _PLAIN_NUM_RE.match(text) or _NUM_UNIT_VALUE_RE.match(text)
+    if not match:
+        return val
+    number = _figure_number(match.group(1))
+    # Past float range ("1e400") there is no number to calculate with: the
+    # text goes on as the user wrote it and is refused as written.
+    return number if math.isfinite(number) else val
 
-
-def _figure_number(text: str) -> Any:
-    """The number a matched figure writes: an int when it has neither a
-    decimal point nor an exponent, else a float."""
-    number = text.replace(",", "").replace(" ", "")
-    return float(number) if any(c in number for c in ".eE") else int(number)
 
 def _coerce_list(val: Any) -> Any:
     if isinstance(val, (list, tuple)):
@@ -1987,7 +1994,7 @@ _CURRENCY_BEFORE_RE = re.compile(r"(?<![A-Za-z])(?:(?:" + "|".join(_CURRENCY_COD
 # from the ORIGINAL text, before _normalize_ask strips a currency that sits in
 # front of a figure. Used only to fill a currency label the data otherwise lacks.
 _CURRENCY_CODE_RE = re.compile(r"(?<![A-Za-z])(" + "|".join(_CURRENCY_CODES) + r")(?![A-Za-z])")
-_SPELLED_MAGNITUDE_RE = re.compile(r"(?<![\d.])([+-]?\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion)\b", re.IGNORECASE)
+_SPELLED_MAGNITUDE_RE = re.compile(r"(?<![\d.])([+-]?" + FIGURE + r")\s*(thousand|million|billion)\b", re.IGNORECASE)
 _SPELLED_MAGNITUDE = {"thousand": 1e3, "million": 1e6, "billion": 1e9}
 _AREA_WORD_RE = (
     (re.compile(r"\b(?:sq\.?|square)\s*(?:ft|feet|foot)\b", re.IGNORECASE), "ft2"),
@@ -2007,7 +2014,7 @@ def _normalize_ask(raw: str) -> str:
         text = rx.sub(unit, text)
 
     def _scale(m: "re.Match[str]") -> str:
-        value = float(m.group(1).replace(",", "")) * _SPELLED_MAGNITUDE[m.group(2).lower()]
+        value = _ask_float(m.group(1)) * _SPELLED_MAGNITUDE[m.group(2).lower()]
         return f"{int(value) if value.is_integer() else value}"
     text = _SPELLED_MAGNITUDE_RE.sub(_scale, text)
     return _CURRENCY_BEFORE_RE.sub("", text)
@@ -2912,7 +2919,7 @@ def _bare_figure(value: Any) -> Optional[float]:
     return None
 
 
-_LEADING_FIGURE_RE = re.compile(r"^\s*(\d+(?:,\d{3})*(?:\.\d+)?)(?=\s|[A-Za-z%/]|$)")
+_LEADING_FIGURE_RE = re.compile(rf"^\s*({FIGURE})(?=\s|[A-Za-z%/]|$)")
 
 
 def _restore_written_signs(params: Dict[str, Any], user_words: str) -> Dict[str, Any]:

@@ -721,16 +721,25 @@ def scale_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
     return best
 
 
+#: The exponent of a figure, part of the figure: "1.25e+06" is 1250000. A
+#: figure never ends in front of a written exponent, so no pattern built on
+#: these can give the exponent back and read "4e2 (approx)" as 4 with a unit
+#: "e2 (approx)". Every figure pattern below ends with it.
+EXPONENT = r"(?:[eE][-+]?\d+|(?![eE][-+]?\d))"
+
 #: A signed figure as people write it: "-0.2", "1,250", ".5", "3e-4".
-SIGNED_NUMBER = r"[-+]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
+SIGNED_NUMBER = r"[-+]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)" + EXPONENT
 
 #: The sign of a figure inside a sentence. A hyphen after a digit or a word
 #: is a range or a compound ("10-12", "B-12"), not a minus; after a space,
 #: an "x" or "by" it is the figure's sign ("15 x 8 x -0.2").
 FIGURE_SIGN = r"(?:(?<![0-9.,])(?<![A-WYZa-wyz])[-+])?"
 
+#: A figure inside a sentence, without its sign: "0.2", "1,250", "3e1".
+FIGURE = r"\d[\d,]*(?:\.\d+)?" + EXPONENT
+
 #: A figure inside a sentence, with its sign: "-0.2", "1,250", "8".
-SIGNED_FIGURE = FIGURE_SIGN + r"\d[\d,]*(?:\.\d+)?"
+SIGNED_FIGURE = FIGURE_SIGN + FIGURE
 
 _VALUE_UNIT_RE = re.compile(
     rf"^\s*({SIGNED_NUMBER})\s*((?:1\s*/|[A-Za-z%°µμ‰'\"]).*?)?\s*[.,;]?\s*$")
@@ -1127,7 +1136,7 @@ def _key_form(text: str) -> str:
 _MAGNITUDE = {"thousand": 1e3, "k": 1e3, "million": 1e6, "mn": 1e6, "mio": 1e6,
               "billion": 1e9, "bn": 1e9}
 _MAGNITUDE_RE = re.compile(
-    r"^(?P<pre>\s*(?:[A-Za-z]{3}|[$€£¥])?\s*)(?P<num>[+-]?\d[\d,]*(?:\.\d+)?)\s*"
+    r"^(?P<pre>\s*(?:[A-Za-z]{3}|[$€£¥])?\s*)(?P<num>" + SIGNED_NUMBER + r")\s*"
     r"(?P<mag>" + "|".join(sorted(_MAGNITUDE, key=len, reverse=True)) + r")\b(?P<post>.*)$",
     re.IGNORECASE)
 
