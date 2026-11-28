@@ -997,28 +997,3 @@ def test_assumed_lines_of_something_not_a_sheet_is_empty(not_a_sheet):
     assert ws.assumed_lines(not_a_sheet) == []
 
 
-@pytest.mark.parametrize("values,answer,stated", [
-    ([0.05, 1], "Volume 7.875 m3 with a waste allowance of 0.05 on 1 footing.", True),
-    ([0.2], "Swell of 0.2 assumed.", True),
-    ([0.05, 1], "Volume 7.875 m3 on 1 footing.", False),
-    (["rectangular", 0.2], "a swell of 0.2", False),
-    (["rectangular", 0.2], "a rectangular footing, swell 0.2", True),
-    ([], "anything 0.05", False),
-    ([True], "True", False),
-])
-def test_states_values_needs_every_value_written(values, answer, stated):
-    from app.agents.driver import render
-    assert render.states_values(values, answer) is stated
-
-
-@pytest.mark.parametrize("figures,answer,shown", [
-    ([7.875, 14.55], "Concrete 7.875 m3.", True),
-    ([7.875, 14.55], "Backfill 14.6 m3.", True),
-    ([860.0], "The excavation is 900 m3.", False),
-    ([300.0], "", False),
-    ([], "Concrete 7.875 m3.", False),
-    ([True], "1 footing", False),
-])
-def test_shows_any_needs_one_of_the_figures_in_the_answer(figures, answer, shown):
-    from app.agents.driver import render
-    assert render.shows_any(figures, answer) is shown

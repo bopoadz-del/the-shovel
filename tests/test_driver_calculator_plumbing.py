@@ -222,3 +222,77 @@ def test_periods_are_rows_and_their_figures_are_columns():
 
     rules = (Path(__file__).resolve().parents[1] / "config" / "driver_standing_rules.md").read_text(encoding="utf-8")
     assert "one row per period or item, its figures as the columns, never turned sideways" in rules
+
+
+@pytest.mark.parametrize("values,answer,stated", [
+    ([0.05, 1], "Volume 7.875 m3 with a waste allowance of 0.05 on 1 footing.", True),
+    ([0.2], "Swell of 0.2 assumed.", True),
+    ([0.05, 1], "Volume 7.875 m3 on 1 footing.", False),
+    (["rectangular", 0.2], "a swell of 0.2", False),
+    (["rectangular", 0.2], "a rectangular footing, swell 0.2", True),
+    ([], "anything 0.05", False),
+    ([True], "True", False),
+])
+def test_states_values_needs_every_value_written(values, answer, stated):
+    assert render.states_values(values, answer) is stated
+
+@pytest.mark.parametrize("figures,answer,shown", [
+    ([7.875, 14.55], "Concrete 7.875 m3.", True),
+    ([7.875, 14.55], "Backfill 14.6 m3.", True),
+    ([860.0], "The excavation is 900 m3.", False),
+    ([300.0], "", False),
+    ([], "Concrete 7.875 m3.", False),
+    ([True], "1 footing", False),
+])
+def test_shows_any_needs_one_of_the_figures_in_the_answer(figures, answer, shown):
+    assert render.shows_any(figures, answer) is shown
+
+
+
+# --- the one rule for an assumed default, read by both paths -----------------
+
+@pytest.mark.parametrize("calculation,rows,expected", [
+    ("concrete_volume",
+     [{"parameter": "waste_factor", "value": 0.05, "label": "waste allowance"},
+      {"parameter": "not_an_input", "value": 3},
+      {"parameter": "quantity", "value": True},
+      {"parameter": "shape", "value": None}],
+     [("waste_factor", "waste allowance", "0.05")]),
+    ("crane_planning",
+     {"utilization_pct": 65.0, "working_days": 26},
+     [("utilization_pct", None, "65"), ("working_days", None, "26")]),
+    ("concrete_volume", [], []),
+    ("no_such_formula", [{"parameter": "waste_factor", "value": 0.05}], []),
+    ("concrete_volume", "not rows", []),
+])
+def test_assumed_defaults_keeps_only_declared_shown_non_bool_inputs(calculation, rows, expected):
+    got = render.assumed_defaults(calculation, rows)
+    assert [r["parameter"] for r in got] == [e[0] for e in expected]
+    for row, (_param, label, shown) in zip(got, expected):
+        assert row["shown"] == shown and row["label"]
+        if label:
+            assert row["label"] == label
+
+
+@pytest.mark.parametrize("rows,words", [
+    ([{"label": "waste allowance", "shown": "0.05"}], "waste allowance 0.05"),
+    ([{"label": "swell", "shown": "0.2"}, {"label": "days", "shown": "26"}], "swell 0.2; days 26"),
+    ([{"label": "swell", "shown": ""}], ""),
+    ([], ""),
+    (None, ""),
+])
+def test_assumed_words_joins_label_and_value(rows, words):
+    assert render.assumed_words(rows) == words
+
+
+@pytest.mark.parametrize("envelope,line", [
+    ({"calculation": "concrete_volume",
+      "result": {"defaults_used": [{"parameter": "waste_factor", "value": 0.05, "label": "waste allowance"}]}},
+     "Assumed, not given: waste allowance 0.05."),
+    ({"calculation": "backfill_volume", "defaults_used": {"swell_factor": 0.2}},
+     "Assumed, not given: swell factor 0.2."),
+    ({"calculation": "backfill_volume", "result": {"defaults_used": []}}, None),
+    ({"calculation": "unit_weight_concrete", "result": {"defaults_used": {"reinforced": True}}}, None),
+])
+def test_defaults_line_reads_the_one_rule(envelope, line):
+    assert render._defaults_line(envelope) == line
