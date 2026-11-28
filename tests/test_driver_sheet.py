@@ -900,11 +900,14 @@ def test_a_concrete_step_that_took_the_waste_default_says_so_and_the_backfill_ca
     assert [c["step"] for c in carried] == ["s1"]
     assert carried[0]["result"]["value"] == pytest.approx(volume)
     assert {r["parameter"] for r in steps["s2"]["defaults_used"]} == {"swell_factor"}
-    lines = dict(ws.assumed_lines(s))
-    first = next(line for line in lines if f"volume {volume:g} m3:" in line)
-    assert "waste allowance 0.05" in first
+    by_line = {line: figures for line, _values, figures in ws.assumed_lines(s)}
+    first = next(line for line in by_line if line.startswith("Assumed, not given, for the volume:"))
+    assert "waste allowance 0.05" in first and "carried into the loose backfill needed" in first
     backfill = steps["s2"]["result"]["value"]
-    assert f"carried into loose backfill needed {backfill:g} m3" in first
+    # The line is about both figures, and prints neither (a figure the check
+    # removed from the answer is never brought back by it).
+    assert by_line[first] == [pytest.approx(volume), pytest.approx(backfill)]
+    assert f"{volume:g}" not in first and f"{backfill:g}" not in first
     # The model reads the step back with what it assumed (the sheet it is handed).
     assert '"waste_factor"' in ws.render(s) and '"rests_on_defaults"' in ws.render(s)
 
@@ -915,7 +918,7 @@ def test_a_default_input_given_even_at_its_own_value_is_not_assumed(waste):
     steps = _steps(s)
     assert steps["s1"]["result"]["value"] == pytest.approx(5.0 * 2.5 * 0.6 * (1 + waste))
     assert "waste_factor" not in {r["parameter"] for r in steps["s1"]["defaults_used"]}
-    assert all("waste allowance" not in line for line, _v in ws.assumed_lines(s))
+    assert all("waste allowance" not in line for line, _v, _f in ws.assumed_lines(s))
 
 
 @pytest.mark.parametrize("waste", [0.0, 0.08])
@@ -947,9 +950,9 @@ def test_a_planning_chain_states_the_default_utilisation_beside_the_crane_count(
     taken = {r["parameter"]: r["value"] for r in steps["s2"]["defaults_used"]}
     assert taken["utilization_pct"] == 65.0 and taken["working_days"] == 26
     assert "dry_hire_rate_per_month" not in taken and "currency" not in taken  # None / "" defaults
-    (line, values), = ws.assumed_lines(s)
+    (line, values, figures), = ws.assumed_lines(s)
     cranes = steps["s2"]["result"]["value"]
-    assert line.startswith(f"Assumed, not given, for cranes required {cranes:g}:")
+    assert line.startswith("Assumed, not given, for the cranes required:") and figures == [cranes]
     assert "65" in line and 65.0 in values and "carried into" not in line
 
 
@@ -1006,3 +1009,16 @@ def test_assumed_lines_of_something_not_a_sheet_is_empty(not_a_sheet):
 def test_states_values_needs_every_value_written(values, answer, stated):
     from app.agents.driver import render
     assert render.states_values(values, answer) is stated
+
+
+@pytest.mark.parametrize("figures,answer,shown", [
+    ([7.875, 14.55], "Concrete 7.875 m3.", True),
+    ([7.875, 14.55], "Backfill 14.6 m3.", True),
+    ([860.0], "The excavation is 900 m3.", False),
+    ([300.0], "", False),
+    ([], "Concrete 7.875 m3.", False),
+    ([True], "1 footing", False),
+])
+def test_shows_any_needs_one_of_the_figures_in_the_answer(figures, answer, shown):
+    from app.agents.driver import render
+    assert render.shows_any(figures, answer) is shown

@@ -687,20 +687,23 @@ def rests_on_defaults(sheet: Dict[str, Any], step_id: str) -> List[Dict[str, Any
     return out
 
 
-def _figure_words(result: Dict[str, Any]) -> str:
+def _figure_label(result: Dict[str, Any]) -> str:
+    """A step's figure named in words, without its value: the line that
+    tells the user what was assumed never prints a figure itself, so it
+    cannot bring back one the answer's check removed."""
     from app.agents.driver import render
 
     unit = str(result.get("unit") or "").strip()
-    label = render._label_without_unit(str(result.get("name") or ""), unit)
-    shown = render._value(result.get("value")) or ""
-    return " ".join(w for w in (label, shown, "" if unit in ("", "-") else render._shown_unit(unit)) if w)
+    return render._label_without_unit(str(result.get("name") or ""), unit)
 
 
-def assumed_lines(sheet: Any) -> List[Tuple[str, List[Any]]]:
+def assumed_lines(sheet: Any) -> List[Tuple[str, List[Any], List[float]]]:
     """For each done step that took a default: the line that tells the user,
-    beside the figure and every later figure carried from it, and the values
-    the line states (so a caller can see whether an answer already says
-    them). Anything not shaped like a sheet gives []."""
+    naming the figure and every later figure carried from it; the default
+    values the line states (so a caller can see whether an answer already
+    says them); and the figures it is about, the step's own first (so a
+    caller adds it only beside a figure the answer shows). Anything not
+    shaped like a sheet gives []."""
     from app.agents.driver import render
 
     if not isinstance(sheet, dict):
@@ -710,15 +713,16 @@ def assumed_lines(sheet: Any) -> List[Tuple[str, List[Any]]]:
         if not isinstance(st, dict) or st.get("status") != "done" or not st.get("defaults_used"):
             continue
         sid = str(st.get("id") or "")
-        later = [_figure_words(s["result"]) for s in sheet.get("steps") or []
+        later = [s["result"] for s in sheet.get("steps") or []
                  if isinstance(s, dict) and s.get("status") == "done" and isinstance(s.get("result"), dict)
                  and any(r.get("step") == sid for r in s.get("rests_on_defaults") or [])]
         rows = render.assumed_defaults(str(st.get("entry") or "").partition(":")[2], st["defaults_used"])
         words = render.assumed_words(rows)
         if not words:
             continue
-        line = f"Assumed, not given, for {_figure_words(st['result'])}: {words}"
+        line = f"Assumed, not given, for the {_figure_label(st['result'])}: {words}"
         if later:
-            line += "; carried into " + ", ".join(later)
-        lines.append((line + ".", [r.get("value") for r in rows]))
+            line += "; carried into the " + ", the ".join(_figure_label(r) for r in later)
+        figures = [v for v in (_number(r.get("value")) for r in [st["result"], *later]) if v is not None]
+        lines.append((line + ".", [r.get("value") for r in rows], figures))
     return lines

@@ -1701,14 +1701,21 @@ def test_a_sheet_turn_states_the_default_the_answer_left_out_beside_the_carried_
     assert any('"waste_factor"' in c for c in after_s1), after_s1
     after_s2 = [m["content"] for m in seen[3]["messages"] if m["role"] == "tool"]
     assert any('"rests_on_defaults"' in c for c in after_s2)
-    assert f"Assumed, not given, for volume {volume:g} m3:" in text
-    assert "waste allowance 0.05" in text and "carried into loose backfill needed" in text
-    assert "swell 0.2" in text
+    assert "Assumed, not given, for the volume:" in text
+    assert "waste allowance 0.05" in text and "carried into the loose backfill needed" in text
+    # The backfill figure is not in this answer: no line is added about it.
+    assert "for the loose backfill needed:" not in text and "swell 0.2" not in text
 
 
 @pytest.mark.parametrize("length", [5.0, 4.0])
 def test_a_sheet_turn_whose_answer_states_the_default_adds_no_line_for_it(monkeypatch, length):
     volume = length * 2.5 * 0.6 * 1.05
     seen, text = _footing_turn(monkeypatch, length, f"Concrete {volume:g} m3 with swell 0.2 on the backfill.")
-    assert "swell 0.2" in text and "for loose backfill needed" not in text  # stated: not added again
-    assert f"Assumed, not given, for volume {volume:g} m3:" in text  # the waste was not stated
+    assert "swell 0.2" in text and "for the loose backfill needed:" not in text  # stated: not added again
+    assert "Assumed, not given, for the volume:" in text  # the waste was not stated
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_a_sheet_turn_whose_answer_shows_none_of_the_figures_adds_no_assumption_line(monkeypatch, length):
+    _seen, text = _footing_turn(monkeypatch, length, "The footing and its backfill are worked on the sheet.")
+    assert "Assumed, not given" not in text

@@ -370,6 +370,15 @@ def states_values(values: Any, answer: str) -> bool:
     return True
 
 
+def shows_any(figures: Any, answer: str) -> bool:
+    """Does the answer show at least one of these figures, to the rounding a
+    writer would use? An empty list shows nothing."""
+    written = _numbers(answer)
+    return any(isinstance(f, (int, float)) and not isinstance(f, bool)
+               and any(abs(w - f) <= max(abs(f) * 0.005, 0.005) for w in written)
+               for f in figures or [])
+
+
 def record_lists(result: Any) -> List[list]:
     """Every list of records (rows of the same kind, each a mapping) directly
     inside a tool's result."""
