@@ -175,10 +175,10 @@ def test_an_exponent_figure_takes_no_sign_from_its_mantissa_written_negative(len
     assert math.isclose(out["net_volume_m3"], net)
 
 
-@pytest.mark.parametrize("depth, bank", [("1.5e0", 120.0), ("2e0", 160.0)])
-def test_a_second_formula_keeps_an_exponent_figure_unsigned(depth, bank):
-    ask = f"trench 4e1 m long, 2 m wide, {depth} m deep, invert at -1.5 m and -2 m"
-    out = _ok(_run("excavation_volume", {"length_m": "4e1", "width_m": "2", "depth_m": depth}, ask))
+@pytest.mark.parametrize("length, level, bank", [("4e1", "-4", 160.0), ("5e1", "-5", 200.0)])
+def test_a_second_formula_keeps_an_exponent_figure_unsigned(length, level, bank):
+    ask = f"trench {length} m long, 2 m wide, 2 m deep, invert at {level} m"
+    out = _ok(_run("excavation_volume", {"length_m": length, "width_m": "2", "depth_m": "2"}, ask))
     assert math.isclose(out["bank_volume_m3"], bank)
 
 
