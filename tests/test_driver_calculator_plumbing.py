@@ -261,6 +261,14 @@ def test_shows_any_needs_one_of_the_figures_in_the_answer(figures, answer, shown
     ("crane_planning",
      {"utilization_pct": 65.0, "working_days": 26},
      [("utilization_pct", None, "65"), ("working_days", None, "26")]),
+    # A unit left at "-" (or blank) states no unit: nothing was assumed. A
+    # unit that names one is a value and is told.
+    ("arithmetic_step",
+     [{"parameter": "a_unit", "value": "-"}, {"parameter": "b_unit", "value": " - "}],
+     []),
+    ("arithmetic_step",
+     [{"parameter": "a_unit", "value": "m"}, {"parameter": "b_unit", "value": ""}],
+     [("a_unit", None, "m")]),
     ("concrete_volume", [], []),
     ("no_such_formula", [{"parameter": "waste_factor", "value": 0.05}], []),
     ("concrete_volume", "not rows", []),
@@ -293,6 +301,7 @@ def test_assumed_words_joins_label_and_value(rows, words):
      "Assumed, not given: swell factor 0.2."),
     ({"calculation": "backfill_volume", "result": {"defaults_used": []}}, None),
     ({"calculation": "unit_weight_concrete", "result": {"defaults_used": {"reinforced": True}}}, None),
+    ({"calculation": "arithmetic_step", "result": {"defaults_used": {"a_unit": "-", "b_unit": "-"}}}, None),
 ])
 def test_defaults_line_reads_the_one_rule(envelope, line):
     assert render._defaults_line(envelope) == line

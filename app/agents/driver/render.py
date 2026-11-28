@@ -263,11 +263,19 @@ def _more(count: int) -> List[str]:
     return [f"- and {count - _MAX_LIST} more"] if count > _MAX_LIST else []
 
 
+def _states_nothing(value: Any) -> bool:
+    """A default that states no value: blank, or "-", the platform's "no
+    unit / not stated" marker (a unit input left at "-" is a figure with no
+    unit, not an assumed unit). Taking it assumes nothing to tell the user."""
+    return isinstance(value, str) and value.strip() in ("", "-")
+
+
 def assumed_defaults(calculation: str, rows: Any) -> List[Dict[str, Any]]:
     """The default rows a run took that are assumptions to tell the user:
     only an input the formula declares to its users (a switch or an internal
-    option the formula keeps to itself is not "assumed"), never a bool, and
-    only a value that can be shown. One rule for every path that runs a
+    option the formula keeps to itself is not "assumed"), never a bool, never
+    a default that states nothing (blank or "-"), and only a value that can
+    be shown. One rule for every path that runs a
     formula; each row gains its ``shown`` text and a ``label``."""
     from app.lib import formula_registry
 
@@ -279,7 +287,7 @@ def assumed_defaults(calculation: str, rows: Any) -> List[Dict[str, Any]]:
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict) or str(row.get("parameter")) not in declared:
             continue
-        if isinstance(row.get("value"), bool):
+        if isinstance(row.get("value"), bool) or _states_nothing(row.get("value")):
             continue
         shown = _value(row.get("value"))
         if shown is not None:
