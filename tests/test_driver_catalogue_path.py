@@ -1667,3 +1667,48 @@ def test_every_round_states_the_seconds_the_loop_will_still_allow(monkeypatch, p
     # The last round run: the next round's start would be past the seconds,
     # or there is no next round.
     assert tool_rounds * pause > float(seconds) or tool_rounds == int(rounds)
+
+
+# --- a default the user never gave reaches the model and the answer ----------
+
+def _footing_turn(monkeypatch, length, answer):
+    plan = {"givens": [{"id": "g1", "what": "length", "value": length, "unit": "m", "source": "user"},
+                       {"id": "g2", "what": "width", "value": 2.5, "unit": "m", "source": "user"},
+                       {"id": "g3", "what": "depth", "value": 0.6, "unit": "m", "source": "user"},
+                       {"id": "g4", "what": "pit", "value": 20, "unit": "m3", "source": "user"}],
+            "plan": [{"id": "s1", "entry": "formula:concrete_volume",
+                      "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3"}, "output": "volume_m3"},
+                     {"id": "s2", "entry": "formula:backfill_volume",
+                      "inputs": {"excavation_bank_m3": "g4", "structure_volume_m3": "s1"},
+                      "output": "loose_backfill_needed_m3"}]}
+    seen = _scripted(monkeypatch, [
+        {"content": "", "tool_calls": [_call("sheet_update", plan, "c1")]},
+        {"content": "", "tool_calls": [_call("run_step", {"step": "s1"}, "c2")]},
+        {"content": "", "tool_calls": [_call("run_step", {"step": "s2"}, "c3")]},
+        {"content": answer},
+    ])
+    events = _run(user_message=f"footing {length} x 2.5 x 0.6 m, pit 20 m3: concrete and backfill",
+                  conversation_id=f"ws-dflt-{length:g}-{len(answer)}", project_id=None, sheet_mode=True)
+    return seen, _text(events)
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_a_sheet_turn_states_the_default_the_answer_left_out_beside_the_carried_figure(monkeypatch, length):
+    volume = length * 2.5 * 0.6 * 1.05
+    seen, text = _footing_turn(monkeypatch, length, f"Concrete {volume:g} m3. Backfill worked from it.")
+    # The model read the step back with the default it took.
+    after_s1 = [m["content"] for m in seen[2]["messages"] if m["role"] == "tool"]
+    assert any('"waste_factor"' in c for c in after_s1), after_s1
+    after_s2 = [m["content"] for m in seen[3]["messages"] if m["role"] == "tool"]
+    assert any('"rests_on_defaults"' in c for c in after_s2)
+    assert f"Assumed, not given, for volume {volume:g} m3:" in text
+    assert "waste allowance 0.05" in text and "carried into loose backfill needed" in text
+    assert "swell 0.2" in text
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_a_sheet_turn_whose_answer_states_the_default_adds_no_line_for_it(monkeypatch, length):
+    volume = length * 2.5 * 0.6 * 1.05
+    seen, text = _footing_turn(monkeypatch, length, f"Concrete {volume:g} m3 with swell 0.2 on the backfill.")
+    assert "swell 0.2" in text and "for loose backfill needed" not in text  # stated: not added again
+    assert f"Assumed, not given, for volume {volume:g} m3:" in text  # the waste was not stated

@@ -787,6 +787,19 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             event = await off_loop(_release, piece, model_text=False)
             if event:
                 yield event
+    if model_answered and work is not None:
+        # A sheet step that took a formula's default says so beside its
+        # figure and every figure carried from it, when the answer does not
+        # already state the assumed values (the calculator path's disclosure,
+        # on the sheet path).
+        for line, values in sheet.assumed_lines(work):
+            written = "".join(sent)
+            if render.states_values(values, written):
+                continue
+            piece = ("\n" if written.endswith("\n") else "\n\n") + line + "\n"
+            event = await off_loop(_release, piece, model_text=False)
+            if event:
+                yield event
     if model_answered:
         # Rows a tool returned per period or per item reach the user as one
         # row each (Lane 1: a cash flow turned sideways, or Month 1 as

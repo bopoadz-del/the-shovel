@@ -263,19 +263,20 @@ def _more(count: int) -> List[str]:
     return [f"- and {count - _MAX_LIST} more"] if count > _MAX_LIST else []
 
 
-def _defaults_line(envelope: Dict[str, Any]) -> Optional[str]:
+def assumed_defaults(calculation: str, rows: Any) -> List[Dict[str, Any]]:
+    """The default rows a run took that are assumptions to tell the user:
+    only an input the formula declares to its users (a switch or an internal
+    option the formula keeps to itself is not "assumed"), never a bool, and
+    only a value that can be shown. One rule for every path that runs a
+    formula; each row gains its ``shown`` text and a ``label``."""
     from app.lib import formula_registry
 
-    result = envelope.get("result") if isinstance(envelope.get("result"), dict) else {}
-    rows = result.get("defaults_used") or envelope.get("defaults_used") or []
     if isinstance(rows, dict):
         rows = [{"parameter": k, "value": v} for k, v in rows.items()]
-    spec = _spec(str(envelope.get("calculation") or ""))
+    spec = _spec(str(calculation or ""))
     declared = formula_registry.parameters(spec) if spec else {}
-    parts = []
+    out = []
     for row in rows if isinstance(rows, list) else []:
-        # Only an input the formula declares to its users: a switch or an
-        # internal option the formula keeps to itself is not "assumed".
         if not isinstance(row, dict) or str(row.get("parameter")) not in declared:
             continue
         if isinstance(row.get("value"), bool):
@@ -283,8 +284,20 @@ def _defaults_line(envelope: Dict[str, Any]) -> Optional[str]:
         shown = _value(row.get("value"))
         if shown is not None:
             label = row.get("label") or input_phrase(str(row.get("parameter") or ""), "").strip()
-            parts.append(f"{label} {shown}")
-    return ("Assumed, not given: " + "; ".join(parts) + ".") if parts else None
+            out.append({**row, "label": label, "shown": shown})
+    return out
+
+
+def assumed_words(rows: Any) -> str:
+    """Assumed rows as the user reads them: "<label> <value>; ..."."""
+    return "; ".join(f"{r['label']} {r['shown']}" for r in rows or [] if isinstance(r, dict) and r.get("shown"))
+
+
+def _defaults_line(envelope: Dict[str, Any]) -> Optional[str]:
+    result = envelope.get("result") if isinstance(envelope.get("result"), dict) else {}
+    rows = result.get("defaults_used") or envelope.get("defaults_used") or []
+    words = assumed_words(assumed_defaults(str(envelope.get("calculation") or ""), rows))
+    return ("Assumed, not given: " + words + ".") if words else None
 
 
 def result_lines(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = None) -> List[str]:
@@ -336,6 +349,23 @@ def carried(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]], answer: 
         elif any(row.lower() not in text for row in _items(value)):
             return False
         elif not _figures_written(value, written, text):
+            return False
+    return True
+
+
+def states_values(values: Any, answer: str) -> bool:
+    """Does the answer state every one of these values: a number among the
+    answer's figures, a word value in its text? An empty list is not stated."""
+    values = [v for v in values or [] if not isinstance(v, bool)]
+    if not values:
+        return False
+    written = _numbers(answer)
+    text = (answer or "").lower()
+    for value in values:
+        if isinstance(value, (int, float)):
+            if not any(abs(w - value) <= max(abs(value) * 0.005, 1e-9) for w in written):
+                return False
+        elif str(value).strip().lower() not in text:
             return False
     return True
 

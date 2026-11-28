@@ -863,3 +863,146 @@ def test_a_bare_number_of_the_plan_rests_on_the_unit_written_beside_it(b, beside
     work = ws.mark_given(work, lambda number, unit: "user")
     assert ws.rests_quantities(work, "s1") == expected
     assert ws.rests_on(work, "s1") == [number for number, _unit in expected]
+
+
+# --- a default the user never gave is stated on the sheet path ---------------
+
+def _footing_then_backfill(length, width, thick, bank, waste=None):
+    givens = [{"id": "g1", "value": length, "unit": "m"}, {"id": "g2", "value": width, "unit": "m"},
+              {"id": "g3", "value": thick, "unit": "m"}, {"id": "g4", "value": bank, "unit": "m3"}]
+    inputs = {"length_m": "g1", "width_m": "g2", "thickness_m": "g3"}
+    if waste is not None:
+        givens.append({"id": "g5", "value": waste, "unit": "-"})
+        inputs["waste_factor"] = "g5"
+    s = _sheet_with(givens, [
+        {"id": "s1", "entry": "formula:concrete_volume", "inputs": inputs, "output": "volume_m3"},
+        {"id": "s2", "entry": "formula:backfill_volume",
+         "inputs": {"excavation_bank_m3": "g4", "structure_volume_m3": "s1"},
+         "output": "loose_backfill_needed_m3"}])
+    return ws.run_step(ws.run_step(s, "s1", "c1"), "s2", "c2")
+
+
+def _steps(s):
+    return {st["id"]: st for st in s["steps"]}
+
+
+@pytest.mark.parametrize("length,width,thick,bank", [(5.0, 2.5, 0.6, 20.0), (4.0, 3.0, 0.5, 15.0)])
+def test_a_concrete_step_that_took_the_waste_default_says_so_and_the_backfill_carries_it(
+        length, width, thick, bank):
+    s = _footing_then_backfill(length, width, thick, bank)
+    steps = _steps(s)
+    volume = length * width * thick * 1.05
+    assert steps["s1"]["result"]["value"] == pytest.approx(volume)
+    taken = {r["parameter"]: r["value"] for r in steps["s1"]["defaults_used"]}
+    assert taken["waste_factor"] == 0.05
+    assert "length_m" not in taken and "width_m" not in taken  # supplied inputs are not assumed
+    carried = steps["s2"]["rests_on_defaults"]
+    assert [c["step"] for c in carried] == ["s1"]
+    assert carried[0]["result"]["value"] == pytest.approx(volume)
+    assert {r["parameter"] for r in steps["s2"]["defaults_used"]} == {"swell_factor"}
+    lines = dict(ws.assumed_lines(s))
+    first = next(line for line in lines if f"volume {volume:g} m3:" in line)
+    assert "waste allowance 0.05" in first
+    backfill = steps["s2"]["result"]["value"]
+    assert f"carried into loose backfill needed {backfill:g} m3" in first
+    # The model reads the step back with what it assumed (the sheet it is handed).
+    assert '"waste_factor"' in ws.render(s) and '"rests_on_defaults"' in ws.render(s)
+
+
+@pytest.mark.parametrize("waste", [0.05, 0.1])
+def test_a_default_input_given_even_at_its_own_value_is_not_assumed(waste):
+    s = _footing_then_backfill(5.0, 2.5, 0.6, 20.0, waste=waste)
+    steps = _steps(s)
+    assert steps["s1"]["result"]["value"] == pytest.approx(5.0 * 2.5 * 0.6 * (1 + waste))
+    assert "waste_factor" not in {r["parameter"] for r in steps["s1"]["defaults_used"]}
+    assert all("waste allowance" not in line for line, _v in ws.assumed_lines(s))
+
+
+@pytest.mark.parametrize("waste", [0.0, 0.08])
+def test_a_default_input_written_in_the_plan_is_not_assumed(waste):
+    s = _sheet_with([{"id": "g1", "value": 2.0, "unit": "m"}, {"id": "g2", "value": 3.0, "unit": "m"},
+                     {"id": "g3", "value": 0.5, "unit": "m"}],
+                    [{"id": "s1", "entry": "formula:concrete_volume",
+                      "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3", "waste_factor": waste},
+                      "output": "volume_m3"}])
+    step = _steps(ws.run_step(s, "s1", "c1"))["s1"]
+    assert step["status"] == "done"
+    assert step["result"]["value"] == pytest.approx(3.0 * (1 + waste))
+    assert "waste_factor" not in {r["parameter"] for r in step.get("defaults_used") or []}
+
+
+@pytest.mark.parametrize("lifts,tons,capacity", [(400, 2.5, 10.0), (900, 4.0, 25.0)])
+def test_a_planning_chain_states_the_default_utilisation_beside_the_crane_count(lifts, tons, capacity):
+    s = _sheet_with([{"id": "g1", "value": lifts, "unit": "-"}, {"id": "g2", "value": tons, "unit": "-"},
+                     {"id": "g3", "value": capacity, "unit": "-"}],
+                    [{"id": "s1", "entry": "formula:arithmetic_step",
+                      "inputs": {"operator": "multiply", "a": "g1", "b": "g2"}},
+                     {"id": "s2", "entry": "formula:crane_planning",
+                      "inputs": {"total_lift_demand_tons": "s1", "crane_capacity_tons": "g3"},
+                      "output": "cranes_required"}])
+    s = ws.run_step(ws.run_step(s, "s1", "c1"), "s2", "c2")
+    steps = _steps(s)
+    assert steps["s1"]["result"]["value"] == pytest.approx(lifts * tons)
+    assert "defaults_used" not in steps["s1"] and "rests_on_defaults" not in steps["s2"]
+    taken = {r["parameter"]: r["value"] for r in steps["s2"]["defaults_used"]}
+    assert taken["utilization_pct"] == 65.0 and taken["working_days"] == 26
+    assert "dry_hire_rate_per_month" not in taken and "currency" not in taken  # None / "" defaults
+    (line, values), = ws.assumed_lines(s)
+    cranes = steps["s2"]["result"]["value"]
+    assert line.startswith(f"Assumed, not given, for cranes required {cranes:g}:")
+    assert "65" in line and 65.0 in values and "carried into" not in line
+
+
+@pytest.mark.parametrize("weight", [1000.0, 5200.0])
+def test_seven_defaults_taken_are_all_recorded(weight):
+    s = _sheet_with([{"id": "g1", "value": weight, "unit": "kN"}],
+                    [{"id": "s1", "entry": "formula:seismic_base_shear",
+                      "inputs": {"seismic_weight_kn": "g1"}, "output": "base_shear_kn"}])
+    step = _steps(ws.run_step(s, "s1", "c1"))["s1"]
+    assert step["status"] == "done"
+    taken = {r["parameter"] for r in step["defaults_used"]}
+    assert {"sds", "r", "ie", "ag_g", "soil_factor_s", "behaviour_factor_q", "lambda_factor"} <= taken
+    assert "seismic_coefficient" not in taken and "seismic_weight_kn" not in taken
+
+
+@pytest.mark.parametrize("entry,inputs,output", [
+    ("formula:unit_weight_concrete", {}, "unit_weight_kg_m3"),  # its one default is a bool switch
+    ("formula:arithmetic_step", {"operator": "add", "a": "g1", "b": "g1"}, "result"),
+])
+def test_no_default_to_state_records_nothing(entry, inputs, output):
+    s = _sheet_with([{"id": "g1", "value": 3.0, "unit": "m"}], [{"id": "s1", "entry": entry, "inputs": inputs, "output": output}])
+    ran = ws.run_step(s, "s1", "c1")
+    step = _steps(ran)["s1"]
+    assert step["status"] == "done"
+    assert "defaults_used" not in step
+    assert ws.assumed_lines(ran) == []
+
+
+@pytest.mark.parametrize("bank,structure", [(5.0, -3.0), (2.0, -1.0)])
+def test_a_failed_step_states_no_default(bank, structure):
+    s = _sheet_with([{"id": "g1", "value": bank, "unit": "m3"}, {"id": "g2", "value": structure, "unit": "m3"}],
+                    [{"id": "s1", "entry": "formula:backfill_volume",
+                      "inputs": {"excavation_bank_m3": "g1", "structure_volume_m3": "g2"}}])
+    s = ws.run_step(s, "s1", "c1")
+    step = _steps(s)["s1"]
+    assert step["status"] == "failed"
+    assert "defaults_used" not in step and ws.assumed_lines(s) == []
+
+
+@pytest.mark.parametrize("not_a_sheet", [None, [], "sheet"])
+def test_assumed_lines_of_something_not_a_sheet_is_empty(not_a_sheet):
+    assert ws.assumed_lines(not_a_sheet) == []
+
+
+@pytest.mark.parametrize("values,answer,stated", [
+    ([0.05, 1], "Volume 7.875 m3 with a waste allowance of 0.05 on 1 footing.", True),
+    ([0.2], "Swell of 0.2 assumed.", True),
+    ([0.05, 1], "Volume 7.875 m3 on 1 footing.", False),
+    (["rectangular", 0.2], "a swell of 0.2", False),
+    (["rectangular", 0.2], "a rectangular footing, swell 0.2", True),
+    ([], "anything 0.05", False),
+    ([True], "True", False),
+])
+def test_states_values_needs_every_value_written(values, answer, stated):
+    from app.agents.driver import render
+    assert render.states_values(values, answer) is stated
