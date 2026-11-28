@@ -291,6 +291,124 @@ def test_a_line_whose_facts_changed_is_stale_and_drops_back(pack, entries, targe
     assert stale_line not in kp.approved_lines(pack, changed), "a re-stamp clears approved"
 
 
+def _changed_field(entries, target, field, value):
+    changed = dict(entries)
+    entry = copy.deepcopy(entries[target])
+    entry[field] = value
+    changed[target] = entry
+    return changed
+
+
+@pytest.mark.parametrize("target,field,value,stale_line", [
+    # what a skill line restates: when the skill is not to be used
+    ("skill:quantities.q2", "when_not", "nothing; it re-measures every quantity itself.",
+     "skills/skill:quantities.q2"),
+    ("skill:quantities.q5", "when_to_use", "another use.", "skills/skill:quantities.q5"),
+    # the same fields of a formula and of a knowledge entry
+    ("formula:rebar_weight", "when_not", "never.", "formulas/formula:rebar_weight"),
+    ("formula:rebar_weight", "when_to_use", "another use.", "formulas/formula:rebar_weight"),
+    ("formula:rebar_weight", "standard", "another standard", "formulas/formula:rebar_weight"),
+    ("formula:rebar_weight", "examples", [{"said": "x"}], "formulas/formula:rebar_weight"),
+    ("knowledge:boq_units_of_measurement", "when_not", "never.", "knowledge/knowledge:boq_units_of_measurement"),
+    # what feeds what is a fact of the id, for a skill as it already is for a formula
+    ("skill:quantities.q2", "fed_by", ["formula:a_new_formula"], "skills/skill:quantities.q2"),
+    ("skill:quantities.q5", "feeds", ["formula:a_new_formula"], "skills/skill:quantities.q5"),
+])
+def test_a_line_goes_stale_when_anything_the_catalogue_shows_for_its_id_changes(pack, entries, target, field,
+                                                                                value, stale_line):
+    _approve_all(pack)
+    assert entries[target][field] != value
+    changed = _changed_field(entries, target, field, value)
+    assert stale_line in kp.stale(pack, changed)
+    assert stale_line not in kp.approved_lines(pack, changed)
+    assert stale_line in kp.approved_lines(pack, entries)
+    assert stale_line in kp.stamp(pack, changed), "a re-stamp clears approved"
+    assert stale_line not in kp.approved_lines(pack, changed)
+
+
+@pytest.mark.parametrize("target,field,value", [
+    # kept ABOUT the entry: a line is not unapproved by them
+    ("formula:rebar_weight", "stamps", {"verified": "x", "tested": "y", "approved": "z"}),
+    ("formula:rebar_weight", "gaps", ["another gap"]),
+    ("skill:quantities.q2", "stamps", {"verified": "x", "tested": None, "approved": None}),
+    ("skill:quantities.q5", "gaps", []),
+])
+def test_a_line_stays_approved_when_only_what_is_kept_about_its_id_changes(pack, entries, target, field, value):
+    _approve_all(pack)
+    assert entries[target][field] != value
+    changed = _changed_field(entries, target, field, value)
+    assert kp.stale(pack, changed) == []
+    assert kp.approved_lines(pack, changed) == kp.approved_lines(pack, entries)
+
+
+def _procedure(hat_name, proc_id):
+    from app.agents import catalog
+
+    for hat in catalog.list_hats():
+        if hat.discipline.value == hat_name:
+            for proc in hat.playbook.procedures:
+                if proc.id == proc_id:
+                    return proc
+    raise AssertionError((hat_name, proc_id))
+
+
+@pytest.mark.parametrize("skill,field,value", [
+    ("q2", "steps", ["re-measure every item from the drawings"]),
+    ("q2", "done_when", "never."),
+    ("q5", "steps", []),
+    ("q5", "refusals", "nothing; it corrects every row itself."),
+])
+def test_a_skill_line_goes_stale_when_the_procedure_behind_it_changes(monkeypatch, pack, entries, skill, field,
+                                                                     value):
+    """The manifest's procedure holds more than the catalogue entry shows
+    (its steps, when it is done); a skill line restates them."""
+    _approve_all(pack)
+    where = f"skills/skill:quantities.{skill}"
+    proc = _procedure("quantities", skill)
+    assert getattr(proc, field) != value and kp.stale(pack, entries) == []
+    monkeypatch.setattr(proc, field, value)
+    assert kp.stale(pack, entries) == [where]
+    assert where not in kp.approved_lines(pack, entries)
+    assert kp.stamp(pack, entries) == [where]
+    assert where not in kp.approved_lines(pack, entries), "a re-stamp clears approved"
+
+
+@pytest.mark.parametrize("entry,behind", [
+    ({"id": "skill:quantities.q2", "code": {"hat": "quantities", "procedure": "q2"}}, "q2"),
+    ({"id": "skill:quantities.q5", "code": {"hat": "quantities", "procedure": "q5"}}, "q5"),
+    ({"id": "formula:rebar_weight", "code": {"tool": "construction_calc"}}, None),
+    ({"id": "x", "code": None}, None),
+    ({"id": "x"}, None),
+])
+def test_procedure_behind_is_the_manifests_procedure_whole_or_none(entry, behind):
+    found = kp.procedure_behind(entry)
+    if behind is None:
+        assert found is None
+    else:
+        proc = _procedure("quantities", behind)
+        assert found == proc.model_dump(mode="json")
+        assert found["id"] == behind and found["steps"] and found["refusals"]
+
+
+@pytest.mark.parametrize("code", [{"hat": "quantities", "procedure": "no_such_procedure"},
+                                  {"hat": "no_such_hat", "procedure": "q2"},
+                                  {"procedure": "q2"}])
+def test_procedure_behind_refuses_a_procedure_the_hats_do_not_hold(code):
+    with pytest.raises(kp.KernelPackError, match="the hats hold no procedure"):
+        kp.procedure_behind({"id": "skill:x", "code": code})
+
+
+@pytest.mark.parametrize("target", ["formula:rebar_weight", "skill:quantities.q2",
+                                    "knowledge:boq_units_of_measurement", "kernel:quantities"])
+def test_code_facts_hold_everything_the_catalogue_shows_for_the_id(entries, target):
+    entry = entries[target]
+    facts = kp.code_facts(entry)
+    assert set(facts["catalogue"]) == set(entry) - set(kp.NOT_FACTS)
+    assert all(facts["catalogue"][k] == json.loads(json.dumps(entry[k])) for k in facts["catalogue"])
+    assert ("procedure" in facts) == (entry["kind"] == "skill")
+    assert facts["inputs"] == json.loads(json.dumps(entry["inputs"]))
+
+
 def test_a_chain_goes_stale_when_any_of_its_formulas_changes(pack, entries):
     changed = _changed_facts(entries, "formula:cost_buildup_rebar")
     gone = kp.stale(pack, changed)
@@ -389,9 +507,14 @@ def _edit(pack, what):
         return "skills/" + pack["skills"][0]["id"]
     chain = _chain(pack, "slab_rebar_to_price")
     if what == "chain_input":
+        # a real edit: another input, and the example re-worked to what the formulas give for it
         chain["steps"][0]["inputs"]["area_m2"] = 121
+        results = kp.run_chain(chain)
+        for figure in chain["example"]:
+            figure["value"] = round(results[figure["step"]][figure["output"]], 4)
     else:
-        chain["example"][0]["value"] = 1201.0
+        # the figure re-written, still what the formulas give to SIGNIFICANT_DIGITS
+        chain["example"][0]["value"] = 1200.2
     return "chains/slab_rebar_to_price"
 
 
@@ -495,6 +618,104 @@ def test_cli_stamp_on_a_pack_it_cannot_load_exits_1_without_a_traceback(tmp_path
     assert _run_cli(monkeypatch, root, ["--stamp"]) == 1
     out = capsys.readouterr().out
     assert "quantities.json" in out and "not stamped" in out
+
+
+# -- an example figure the formulas no longer give: stamp, --stamp and approved_lines -------
+
+def _off_by_one_percent(chain):
+    figure = chain["example"][-1]
+    figure["value"] = round(figure["value"] * 1.01, 4)
+    return figure["output"]
+
+
+@pytest.mark.parametrize("chain_id", ["slab_concrete_to_price", "slab_rebar_to_price"])
+def test_faults_holds_a_wrong_example_figure_and_a_clean_pack_has_none(pack, entries, chain_id):
+    assert kp.faults(pack, entries) == []
+    output = _off_by_one_percent(_chain(pack, chain_id))
+    found = kp.faults(pack, entries)
+    assert len(found) == 1 and f"chains/{chain_id}/example: step" in found[0] and output in found[0], found
+
+
+@pytest.mark.parametrize("ghost_at", ["step", "neighbour"])
+def test_faults_of_a_pack_with_problems_are_the_problems_only(pack, entries, ghost_at):
+    if ghost_at == "step":
+        _chain(pack, "slab_rebar_to_price")["steps"][1]["formula"] = "formula:rebar_weight_gone"
+    else:
+        pack["formulas"][1]["not_to_be_confused_with"][0]["id"] = "formula:rebar_weight_gone"
+    assert kp.faults(pack, entries) == kp.problems(pack, entries) != []
+
+
+@pytest.mark.parametrize("chain_id", ["slab_concrete_to_price", "slab_rebar_to_price"])
+def test_stamp_refuses_a_wrong_example_figure_and_leaves_the_pack_as_it_was(pack, entries, chain_id):
+    pack["formulas"][0]["fingerprint"] = "sha256:" + "0" * 16       # would be re-stamped
+    _off_by_one_percent(_chain(pack, chain_id))
+    before = copy.deepcopy(pack)
+    with pytest.raises(kp.KernelPackError) as err:
+        kp.stamp(pack, entries)
+    assert f"chains/{chain_id}/example" in str(err.value)
+    assert pack == before
+
+
+@pytest.mark.parametrize("chain_id", ["slab_concrete_to_price", "slab_rebar_to_price"])
+def test_cli_stamp_with_a_wrong_example_figure_exits_1_and_writes_nothing(tmp_path, monkeypatch, capsys,
+                                                                         pack, chain_id):
+    pack["formulas"][0]["fingerprint"] = "sha256:" + "0" * 16
+    _off_by_one_percent(_chain(pack, chain_id))
+    root = _write_root(tmp_path, [pack])
+    before = (tmp_path / "quantities.json").read_bytes()
+    assert _run_cli(monkeypatch, root, ["--stamp"]) == 1
+    out = capsys.readouterr().out
+    assert f"chains/{chain_id}/example" in out and "no pack was stamped" in out
+    assert (tmp_path / "quantities.json").read_bytes() == before
+
+
+def _scale_output(monkeypatch, entries, formula, output, factor):
+    """The calculation behind ``formula`` gives ``output`` times ``factor``;
+    its catalogue facts (and so every fingerprint) stay as they were."""
+    from app.lib import construction_formulas
+
+    real = construction_formulas.run_calculation
+    name = entries[formula]["code"]["calculation"]
+
+    def changed(calc, params, *a, **kw):
+        envelope = real(calc, params, *a, **kw)
+        if calc == name and isinstance(envelope.get("result"), dict) and output in envelope["result"]:
+            envelope["result"][output] = envelope["result"][output] * factor
+        return envelope
+
+    monkeypatch.setattr(construction_formulas, "run_calculation", changed)
+
+
+@pytest.mark.parametrize("formula,output,dropped,kept,line", [
+    ("formula:rebar_weight", "total_mass_kg", "chains/slab_rebar_to_price", "chains/slab_concrete_to_price",
+     "formulas/formula:rebar_weight"),
+    ("formula:concrete_volume", "net_volume_m3", "chains/slab_concrete_to_price", "chains/slab_rebar_to_price",
+     "formulas/formula:cost_buildup_concrete"),
+])
+def test_a_chain_whose_calculation_changed_is_no_longer_approved_and_is_not_stamped(
+        monkeypatch, pack, entries, formula, output, dropped, kept, line):
+    for _, each in kp._lines(pack):
+        each["approved"] = True
+    assert dropped in kp.approved_lines(pack, entries)
+    _scale_output(monkeypatch, entries, formula, output, 1.10)
+    assert kp.stale(pack, entries) == []                # the facts did not change ...
+    approved = kp.approved_lines(pack, entries)
+    assert dropped not in approved and kept in approved  # ... but the figures did
+    assert line in approved                              # a formula line carries no figure
+    with pytest.raises(kp.KernelPackError) as err:
+        kp.stamp(pack, entries)
+    assert dropped + "/example" in str(err.value)
+
+
+@pytest.mark.parametrize("part,line,ids", [
+    ("chains", {"id": "c", "steps": [{"formula": "formula:a"}, {"formula": "formula:b"},
+                                     {"formula": "formula:a"}]}, ["formula:a", "formula:b"]),
+    ("formulas", {"id": "formula:a", "not_to_be_confused_with": [{"id": "formula:b"}, {"id": "formula:b"},
+                                                                 {"id": "formula:a"}]},
+     ["formula:a", "formula:b"]),
+])
+def test_a_line_names_each_id_once_in_the_order_first_named(part, line, ids):
+    assert kp._line_ids(part, line) == ids
 
 
 # -- check reports a directory it cannot read, never raises, never passes empty -----------

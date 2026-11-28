@@ -78,17 +78,52 @@ def _entries() -> Dict[str, Dict[str, Any]]:
     return out
 
 
+#: The fields of a catalogue entry that are not what its id is or does: the
+#: stamps and the gap list kept ABOUT the entry.
+NOT_FACTS = ("stamps", "gaps")
+
+
+def procedure_behind(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The procedure an entry stands for, whole, as its hat's manifest holds
+    it (steps, refusals and every other field); None for an entry whose code
+    names no procedure. A named procedure the hats do not have raises
+    ``KernelPackError``."""
+    code = entry.get("code") or {}
+    if "procedure" not in code:
+        return None
+    from app.agents import catalog
+
+    for hat in catalog.list_hats():
+        if hat.discipline.value != code.get("hat") or not hat.playbook:
+            continue
+        for proc in hat.playbook.procedures or []:
+            if proc.id == code["procedure"]:
+                return proc.model_dump(mode="json")
+    raise KernelPackError(f"{entry['id']}: the hats hold no procedure {code['procedure']!r} "
+                          f"of {code.get('hat')!r}")
+
+
 def code_facts(entry: Dict[str, Any]) -> Dict[str, Any]:
-    """What a line about ``entry`` is written against: for a formula,
-    knowledge entry or kernel the facts of its catalogue file; for anything
-    else the entry's name, purpose, inputs, outputs, call and source."""
+    """What a line about ``entry`` is written against, so that nothing a line
+    can restate is left out: for a formula, knowledge entry or kernel the
+    facts of its catalogue file, for anything else the entry's name, purpose,
+    inputs, outputs, call and source; and for every kind, under
+    ``catalogue``, the whole entry the catalogue shows for the id (when to
+    use it, when not, its standard, its examples; all but ``NOT_FACTS``)
+    and, under ``procedure``, the procedure behind it where its code names
+    one."""
     from app.agents.driver import catalogue_files
 
     kind = entry["kind"]
     if kind in ("formula", "knowledge", "kernel"):
-        return catalogue_files.facts(kind, entry)
-    keys = ("name", "for", "inputs", "outputs", "code", "source")
-    return json.loads(json.dumps({k: entry.get(k) for k in keys}, allow_nan=False))
+        out = catalogue_files.facts(kind, entry)
+    else:
+        out = {k: entry.get(k) for k in ("name", "for", "inputs", "outputs", "code", "source")}
+    out["catalogue"] = {k: v for k, v in entry.items() if k not in NOT_FACTS}
+    behind = procedure_behind(entry)
+    if behind is not None:
+        out["procedure"] = behind
+    return json.loads(json.dumps(out, allow_nan=False))
 
 
 def fingerprint(entries: Dict[str, Dict[str, Any]], ids: List[str],
@@ -272,8 +307,14 @@ def stale(pack: Dict[str, Any], entries: Optional[Dict[str, Dict[str, Any]]] = N
 
 def approved_lines(pack: Dict[str, Any],
                    entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[str]:
-    """``part/id`` of every line that is approved and not stale."""
+    """``part/id`` of every line that is approved, not stale and, for a
+    chain, whose example figures are still what the formulas give (a
+    chain's fingerprint covers the formulas' facts, not what their
+    calculations return, so a changed calculation is caught here)."""
+    entries = entries if entries is not None else _entries()
     gone = set(stale(pack, entries))
+    gone.update(f"chains/{chain['id']}" for chain in pack.get("chains") or []
+                if example_problems(chain, entries))
     return [f"{part}/{line['id']}" for part, line in _lines(pack)
             if line["approved"] and f"{part}/{line['id']}" not in gone]
 
@@ -379,6 +420,18 @@ def load(root: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
     return out
 
 
+def faults(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[str]:
+    """Every fault of one pack: its ``problems``; when it has none, every
+    chain's ``example_problems``. Staleness is not a fault here (``stamp``
+    is what clears it). ``check``, ``stamp`` and the script's ``--stamp``
+    all read this one list."""
+    entries = entries if entries is not None else _entries()
+    found = problems(pack, entries)
+    if not found:
+        found = [p for chain in pack["chains"] for p in example_problems(chain, entries)]
+    return found
+
+
 def check(root: Optional[str] = None) -> List[str]:
     """Every fault of every shipped pack and every stale line, each as
     ``<kernel>: ...``; empty when all agree with the code. A packs
@@ -393,9 +446,8 @@ def check(root: Optional[str] = None) -> List[str]:
     entries = _entries()
     out: List[str] = []
     for kernel, pack in packs.items():
-        found = problems(pack, entries)
+        found = faults(pack, entries)
         if not found:
-            found = [p for chain in pack["chains"] for p in example_problems(chain, entries)]
             found += [f"{line}: stale (its words or the code facts it names changed since it was stamped; read it again and re-stamp)"
                       for line in stale(pack, entries)]
         out.extend(f"{kernel}: {p}" for p in found)
@@ -407,10 +459,11 @@ def stamp(pack: Dict[str, Any], entries: Optional[Dict[str, Dict[str, Any]]] = N
     now, in place. A line whose fingerprint changes loses its
     ``approved``: what was approved is no longer what the line says or
     what the code says. Returns ``part/id`` of the lines changed. A pack
-    with any ``problems`` is not stamped: ``KernelPackError`` names every
-    one and the pack is left as it was."""
+    with any ``faults`` (a problem, or an example figure the formulas do
+    not give) is not stamped: ``KernelPackError`` names every one and the
+    pack is left as it was."""
     entries = entries if entries is not None else _entries()
-    found = problems(pack, entries)
+    found = faults(pack, entries)
     if found:
         raise KernelPackError("\n".join(found))
     changed = []
