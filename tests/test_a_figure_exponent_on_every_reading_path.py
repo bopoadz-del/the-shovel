@@ -216,3 +216,15 @@ def test_dimensions_written_as_a_product_read_the_exponent(words, net):
 def test_dimensions_without_an_exponent_read_as_before(words, net):
     out = _ok(_run("concrete_volume", {"text": words}, words))
     assert math.isclose(out["net_volume_m3"], net)
+
+
+@pytest.mark.parametrize("words, scaled", [("fixed costs 2e1 thousand", "fixed costs 20000"),
+                                           ("budget 1.5e0 million AED", "budget 1500000 AED"),
+                                           ("fixed costs 20 thousand", "fixed costs 20000")])
+def test_normalize_ask_scales_an_exponent_figure_by_its_magnitude_word(words, scaled):
+    assert cf._normalize_ask(words) == scaled
+
+
+@pytest.mark.parametrize("words", ["slab 3e1 m long", "4e2 units"])
+def test_normalize_ask_leaves_an_exponent_figure_without_a_magnitude_word(words):
+    assert cf._normalize_ask(words) == words
