@@ -152,3 +152,29 @@ def test_on_the_sheet_the_ending_is_withheld_or_answer(monkeypatch, user, stub, 
     assert end["complete"] is False and end["ended"] == "withheld"
     _, end, _ = _turn(monkeypatch, user, [text_reply(reply)], driver="sheet")
     assert end["complete"] is True and end["ended"] == "answer"
+
+
+def tool_reply(name, args):
+    return [_sse({"delta": {"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+                                            "function": {"name": name, "arguments": json.dumps(args)}}]}}),
+            _sse({"delta": {}, "finish_reason": "tool_calls"})]
+
+
+@pytest.mark.parametrize("user,closing,complete", [
+    ("What do the plank rows add up to?", "", False),
+    ("ما مجموع بنود الألواح؟", "", False),
+    ("What do the plank rows add up to?", "The plank rows are not in what I searched.", True),
+    ("ما مجموع بنود الألواح؟", "لم أجد بنود الألواح فيما بحثت.", True),
+])
+def test_at_the_step_ceiling_the_stop_line_ends_not_complete(monkeypatch, user, closing, complete):
+    # One step allowed: the model spends it on a tool, then the closing call
+    # (no tools) writes ``closing``. Nothing written: the stop line stands in.
+    monkeypatch.setenv("DRIVER_SHEET_MAX_ROUNDS", "1")
+    text, end, trace = _turn(monkeypatch, user, [tool_reply("list_memory", {}),
+                                                 text_reply(closing, finish=None)], driver="sheet")
+    assert end["complete"] is complete
+    assert end["ended"] == "ceiling"
+    if complete:
+        assert closing in text
+    else:
+        assert loop._STOP.split(".")[0] in text
