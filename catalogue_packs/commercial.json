@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:break_even_point",
-      "fingerprint": "sha256:557b8472d96496bc",
+      "fingerprint": "sha256:41b4d82d1b2cb945",
       "approved": false,
       "purpose": "Break-even quantity and revenue: fixed costs divided by the contribution per unit (price less variable cost per unit), with the smallest whole quantity that covers the fixed costs; when the price is not above the variable cost there is no break-even and it says so.",
       "not_to_be_confused_with": [
@@ -16,7 +16,7 @@
     },
     {
       "id": "formula:calculate_evm",
-      "fingerprint": "sha256:b22fedf3d1514014",
+      "fingerprint": "sha256:0d8759deb73cb471",
       "approved": false,
       "purpose": "Earned value measures from planned value, earned value and actual cost: cost and schedule variance, CPI and SPI; with a budget at completion also the estimate at completion (budget over CPI), the estimate to complete and the variance at completion.",
       "not_to_be_confused_with": [
@@ -28,7 +28,7 @@
     },
     {
       "id": "formula:calculate_interim_payment",
-      "fingerprint": "sha256:f4909e64b2525c8e",
+      "fingerprint": "sha256:21918e2a52188d82",
       "approved": false,
       "purpose": "Net payment from one gross valuation less a retention percentage; gives the retention amount and the net.",
       "not_to_be_confused_with": [
@@ -44,7 +44,7 @@
     },
     {
       "id": "formula:calculate_payment",
-      "fingerprint": "sha256:18ce84d849e747a7",
+      "fingerprint": "sha256:4ebd92d5ac9d975e",
       "approved": false,
       "purpose": "Net payment due for one period: this period's certified amount less retention on it, with the disputed part (claimed less certified) and the cumulative certified when earlier certificates are given.",
       "not_to_be_confused_with": [
@@ -60,7 +60,7 @@
     },
     {
       "id": "formula:interim_payment_to_date",
-      "fingerprint": "sha256:a3b8bdb7d5f5eb68",
+      "fingerprint": "sha256:d4aedb7d51e0fbdd",
       "approved": false,
       "purpose": "Amount due on an interim payment certificate measured to date: work done to date plus materials on site, less retention at the contract rate up to its limit, less what earlier certificates already paid.",
       "not_to_be_confused_with": [
@@ -76,14 +76,14 @@
     },
     {
       "id": "formula:leed_points_estimate",
-      "fingerprint": "sha256:ff378cfc533ff932",
+      "fingerprint": "sha256:9b918c38e1f38d0a",
       "approved": false,
       "purpose": "The certification level of a LEED v4 BD+C point total: Certified from 40 points, Silver from 50, Gold from 60, Platinum from 80, not certified below 40.",
       "not_to_be_confused_with": []
     },
     {
       "id": "formula:roi_calculator",
-      "fingerprint": "sha256:6ff37a1c185edf38",
+      "fingerprint": "sha256:d8215830b94ec38e",
       "approved": false,
       "purpose": "Return on investment as a percentage of cost, (gain less cost) over cost, with the net profit; the gain is the whole amount returned, not the profit. A zero cost is refused.",
       "not_to_be_confused_with": [
@@ -97,14 +97,14 @@
   "knowledge": [
     {
       "id": "knowledge:evm_thresholds_and_traffic_lights",
-      "fingerprint": "sha256:dd7555523c6649ba",
+      "fingerprint": "sha256:5cdc4beb03b7deb5",
       "approved": false,
       "purpose": "How to read CPI and SPI: their definitions, the traffic-light bands, TCPI and forecasting, to read after a performance index has been computed.",
       "not_to_be_confused_with": []
     },
     {
       "id": "knowledge:procurement.interim_payment_flow",
-      "fingerprint": "sha256:eec1760dee3b18c1",
+      "fingerprint": "sha256:12ff55837c4a765d",
       "approved": false,
       "purpose": "The steps an interim payment passes through, from the registered payment request to the cost consultant's recommendation, the payment-certificate checklist and the payment advice; no payment advice is issued before the checklist has passed.",
       "not_to_be_confused_with": []
@@ -113,21 +113,21 @@
   "skills": [
     {
       "id": "skill:commercial.q1",
-      "fingerprint": "sha256:a31de778239a8662",
+      "fingerprint": "sha256:52a326309a7e7a92",
       "approved": false,
       "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:commercial.q3",
-      "fingerprint": "sha256:7dd1a01d2894a9c3",
+      "fingerprint": "sha256:9f150732c29f3f85",
       "approved": false,
       "purpose": "Interim payment certificate check: the arithmetic of a payment application against the schedule of values and the previous certificate, with the working, the reconciliation and the flags.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:commercial.q4",
-      "fingerprint": "sha256:2b3264be728a19c6",
+      "fingerprint": "sha256:8240d14d43545280",
       "approved": false,
       "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line.",
       "not_to_be_confused_with": []
@@ -136,7 +136,7 @@
   "chains": [
     {
       "id": "measured_work_to_certificate",
-      "fingerprint": "sha256:1a17ac9de7430cbe",
+      "fingerprint": "sha256:d249a03ac843e9f6",
       "approved": false,
       "purpose": "Amount due on a certificate from a measured item: value the quantity done to date at its unit rate, then add the materials on site, take retention on the work at the contract rate up to its limit, and deduct what earlier certificates paid; when they paid more than is now due the amount due is negative.",
       "steps": [
@@ -193,7 +193,7 @@
     },
     {
       "id": "risk_cost_to_return",
-      "fingerprint": "sha256:dde264b1e1d704e0",
+      "fingerprint": "sha256:5f13808b740d2e06",
       "approved": false,
       "purpose": "Return on an investment at a risk-adjusted cost: take the 80th percentile of a three-point cost estimate, then the return of the stated gain against that cost.",
       "steps": [
