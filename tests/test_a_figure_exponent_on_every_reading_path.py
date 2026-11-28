@@ -222,6 +222,7 @@ def test_dimensions_without_an_exponent_read_as_before(words, net):
                                            ("budget 1.5e0 million AED", "budget 1500000 AED"),
                                            ("fixed costs 20 thousand", "fixed costs 20000")])
 def test_normalize_ask_scales_an_exponent_figure_by_its_magnitude_word(words, scaled):
+    # _normalize_ask hands each figure and magnitude word to its _scale.
     assert cf._normalize_ask(words) == scaled
 
 
