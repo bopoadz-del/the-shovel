@@ -60,6 +60,15 @@ _FINISH = ("No more tool calls are available for this question. Answer the user 
            "user would need to provide.")
 
 
+def turn_complete(shown: str, stood_in: bool) -> bool:
+    """Whether a turn completed, as its end event says: the user got words
+    (``shown``, everything the turn sent) and they are not only the
+    platform's line standing in for an answer that is not there
+    (``stood_in``: the step-ceiling stop or the incomplete line). A turn
+    that sent no words did not complete either."""
+    return bool(has_words(shown)) and not stood_in
+
+
 def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
                platform: bool = False) -> tuple:
     """The one check before a driver answer leaves: an attribution no
@@ -385,6 +394,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     answer_done = False
     provenance: List[Dict[str, Any]] = []
     check: Dict[str, Any] = {"figures_removed": [], "passages_read": 0}
+    # The platform's own line stood in for an answer that is not there: the
+    # step-ceiling stop, or the incomplete line after a withheld reply.
+    stood_in = False
+    withheld_out = False  # that line was the incomplete line (a reply withheld or wordless)
 
     def _trail() -> List[Dict[str, Any]]:
         whole = iter(evidence)  # same order as the tool messages in msgs
@@ -749,6 +762,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         if not finished or not "".join(sent).strip():
             event = await off_loop(_release, _STOP, model_text=False)
             if event:
+                stood_in = True
                 yield event
     if model_answered and failed and not succeeded:
         # The failure itself, in the tool's own words, when the answer does
@@ -822,6 +836,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         lab = computed_answer.labels_for(computed_answer.question_language(user_message))
         event = await off_loop(_release, lab["incomplete"] + "\n", model_text=False)
         if event:
+            stood_in = withheld_out = True
             yield event
     from app.agents import citation_provenance as cp
 
@@ -835,8 +850,13 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     if notes.strip():
         yield {"type": "token", "content": notes}
     record_id = None
+    # What the end event, the trace record and the log say about the ending
+    # agrees with the words the user got: a turn whose only words are the
+    # platform's line that the reply is not there did not complete.
+    complete = turn_complete("".join(sent), stood_in)
     if sheet_mode:
-        ended = "ceiling" if ceiling else "answer" if model_answered else "asked_input"
+        ended = "ceiling" if ceiling else "withheld" if withheld_out else (
+            "answer" if model_answered else "asked_input")
         if work is not None and ended == "answer" and sheet.unasked(work):
             # The model ended the turn with inputs still missing on its sheet.
             # Every sheet write closes an input whose step has its result
@@ -857,14 +877,16 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                    user_id=user_id, project_id=project_id)
     _LOG.info("DRIVER_TURN %s", json.dumps({
         "conversation": str(conversation_id or ""),  # an id, never the user's words
-        "steps": trace, "ended": ("answer" if model_answered else "question" if answer_done else "step_limit"),
+        "steps": trace, "ended": ("withheld" if withheld_out else "answer" if model_answered
+                                  else "question" if answer_done else "step_limit"),
+        "complete": complete,
         "figures_removed": check["figures_removed"], "identifiers_replaced": check.get("identifiers_replaced", 0),
         # Lengths only: the answer's characters after each stage, what was
         # shown, and why a reply was withheld with its lengths (never text).
         "stage_chars": stage_chars, "shown_chars": len("".join(sent)),
         "withheld": withheld, "trace_record": record_id,
         "elapsed_s": round(time.monotonic() - t0, 2)}, default=str))
-    yield {"type": "end", "complete": True, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
+    yield {"type": "end", "complete": complete, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
            "sources": sources.panel(_trail(), provenance, "".join(sent),
                                     calculated=any(n == "construction_calc" for n, _ in ran)),
