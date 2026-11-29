@@ -193,6 +193,63 @@
       "approved": false,
       "purpose": "Factor of safety of a dry infinite slope: tan(friction angle) / tan(slope angle), plus, when both a cohesion and a depth are passed, cohesion / (unit weight x depth x sin(slope) x cos(slope)), the unit weight 18 kN/m3 when none is passed. 30 degrees of friction on a 20 degree slope gives 1.586 and on a 30 degree slope 1.0; with 10 kPa of cohesion at 2 m depth, 2.451 (cohesive term 0.864). A cohesion with no depth adds nothing. A 90 degree slope gives 0.0. Pass a slope angle above 0: at 0 the formula fails on a division by zero instead of asking. No water pressure is in it.",
       "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:dewatering_uplift_check",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Whether dewatering can stop, per square metre in t/m2: the uplift, water depth times 1.0 t/m3, against the counterweight, the raft thickness plus the floor count times the floor thickness (0.3 m when none is passed), times 2.5 t/m3 of concrete. Dewatering can stop when counterweight / uplift reaches the required factor, 1.2 when none is passed, read from the uplift knowledge entry; otherwise tension piles are needed. It also gives the least number of floors that would let it stop. 8 m of water under a 1.5 m raft and 5 floors gives 8.0 against 7.5, a factor of 0.938: it cannot stop and needs 8 floors; with 12 floors 12.75 and 1.594, it can stop. 6 m of water, a 1.2 m raft and 4 floors at a required 1.1 is 1.0: it cannot stop and needs 5. No water gives an infinite factor. 2.5 floors is asked for again as not a whole number. Pass a floor thickness above 0: at 0 the formula fails on a division by zero instead of asking.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:dewatering_well_point_spacing",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Well-point spacing and stages from the soil's permeability in m/s and the drawdown in m: above 0.001 coarse sand or gravel at 1.5 m, above 0.0001 medium sand at 1.2 m, above 0.00001 fine sand at 0.9 m, and anything lower silty sand at 0.6 m with vacuum well points to consider; each bound itself falls in the finer soil, so 0.001 is medium sand. One stage per 5 m of drawdown, rounded up: 5 m is 1 stage and 5.1 m is 2; 12 m at 0.00001 is 3 stages at 0.6 m, and 18 m is 4 stages, past the 3-stage limit of 15 m, where a deep-well system is the note. A drawdown of 0 gives 0 stages. The well-point diameter is passed back, 0.05 m when none is passed, and does not change the spacing.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:concrete_mix_design_sg",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Mix quantities per cubic metre by the absolute-volume method: the cement is 1 / (w/c + 1/SG cement + fine ratio / SG fine + coarse ratio / SG coarse) tonnes, and water, fine and coarse aggregate follow from the ratios, each rounded to the kilogram. With the defaults (SG 3.15, 2.67 and 2.54, proportions 1:2:4) a w/c of 0.5 gives 318 kg cement, 159 litres of water, 636 kg fine and 1272 kg coarse, 2385 kg in all; 0.45 at 1:1.5:3 gives 398, 179, 597 and 1194. A w/c below 0.2 is refused. A dune-sand percentage other than 0 is refused, because no dune-sand gravity is defined. It does not give a strength.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:concrete_mix_slip_form",
+          "difference": "concrete_mix_slip_form is one fixed slip-form mix that takes nothing; this one proportions a mix from the given w/c and ratios."
+        }
+      ]
+    },
+    {
+      "id": "formula:concrete_mix_slip_form",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "One fixed slip-form mix that takes no inputs: the absolute-volume mix at w/c 0.42 and 1:2:2.6, which is 398 kg cement, 167 litres of water, 796 kg fine and 1035 kg coarse per cubic metre (2396 kg), with a slump of 150 +/- 30 mm, retarder 3.8 litres/m3 at 20 degrees C and 2.9 at 10, the concrete kept at 32 degrees C or less, and a cube strength of 50-55 N/mm2 at 28 days. Anything passed, a slump included, is ignored and the same mix comes back; for another mix use concrete_mix_design_sg.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:concrete_mix_design_sg",
+          "difference": "concrete_mix_design_sg proportions a mix from a given w/c and ratios; this one always returns the same slip-form mix."
+        }
+      ]
+    },
+    {
+      "id": "formula:post_tensioning_force",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Tendon force to balance 75 per cent of the dead load of a slab strip, P = w x L^2 / (8 x e), e being the eccentricity ratio (0.15 when none is passed) times the slab thickness, with the dead load taken as the thickness times 25 kN/m3 when none is passed. 8 m at 0.25 m gives 4.69 kN/m balanced, e 37.5 mm, 1000.0 kN, 769.2 mm2 at 1300 N/mm2 and 8 strands of 12.7 mm; 10 m at 0.3 m with 9 kN/m2 of dead load gives 6.75, 45.0 mm, 1875.0 kN and 15 strands. The live load is asked for but does not enter the force: 30 kN/m2 gives the same 1000.0 kN as 3. An eccentricity ratio of 0 gives 0 kN and 0 strands, not a refusal. Losses are not in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:composite_column_design",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Squash resistance of a round column, EN 1994-1-1: option A with the encased steel section, Aa x fy + 0.85 x Ac x fck / 1.5 + As x fsk / 1.15, against option B with the same reinforcement and no steel section, each safe when it reaches the axial load; the recommendation is A, B, A or B, or NEITHER. Without a steel area both options are the same: a 600 mm column of C60 (the grade when none is passed) gives 9613 kN. With 10000 mm2 of steel and 3000 mm2 of bars, A is 14026 kN and B 10816 kN, so at 8000 kN A or B, at 12000 kN A, and at 20000 kN NEITHER. A section mass is not an area: the I-beam weight does not change the result, and use_i_beam false drops the steel area. Steel and bars larger than the section are refused. Slenderness and buckling are not in it.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:column_axial_capacity",
+          "difference": "column_axial_capacity is a reinforced concrete column to ACI or Eurocode with slenderness; this one compares an encased-steel option with a bars-only option by squash resistance."
+        }
+      ]
     }
   ],
   "knowledge": [],
