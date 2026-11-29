@@ -68,7 +68,9 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
 def test_shipped_pack_has_every_formula_and_skill_of_its_kernel(shipped, entries, part):
     for kernel, pack in shipped.items():
         owned = kp.owned_ids(kernel, entries)[part]
-        if kernel in entries:                       # the base pack owns no skill; its own test below
+        # every discipline kernel owns formulas; a skill only where its manifest declares
+        # one (the base pack owns none, its own test below; a kernel may declare none)
+        if kernel in entries and part == "formulas":
             assert owned, f"{kernel} owns no {part}"
         assert sorted(line["id"] for line in pack[part]) == sorted(owned)
         assert not any(line["approved"] for line in pack[part]), "nothing is approved yet"
