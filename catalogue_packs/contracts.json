@@ -4,16 +4,16 @@
   "formulas": [
     {
       "id": "formula:delay_damages_daily",
-      "fingerprint": "sha256:2a29bec2ae207f53",
+      "fingerprint": "sha256:fda152cd334e44d3",
       "approved": false,
-      "purpose": "Delay damages per calendar day and, when days of delay are given, their total (daily amount times days). The daily amount is a flat amount per day when one above 0 is given (it then governs and any rate given is not used), otherwise the rate as a percent of the contract amount, FIDIC Sub-Clause 8.8; the rate path without a contract amount is refused. No cap and no time bar is applied; the currency is a label only.",
+      "purpose": "Delay damages per calendar day and, when days of delay are given, their total (daily amount times days). Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8. A flat amount above 0 governs: 100 per day with a rate of 5 gives 100.00 per day, and the rate is not used in the figure, but a rate given beside it is still checked, so 100 per day with a rate of 150 is refused. The rate path needs a contract amount: a rate of 0.1 with a contract amount of 0 is refused, and with 1000000 gives 1000.00 per day. No cap and no time bar is applied; the currency is a label only.",
       "not_to_be_confused_with": []
     },
     {
       "id": "formula:enforce_critical_rules",
-      "fingerprint": "sha256:39ec77f531f84f0c",
+      "fingerprint": "sha256:726a7b03544d871c",
       "approved": false,
-      "purpose": "Checks a piece of document text for one critical rule: the word approve, approves, approved or approval (in any case) in text that also contains a design word (design, drawing, package, review, consultant, architect, engineer or document, anywhere in the text and also inside a longer word, such as engineering) is a violation, with the words to use instead (accepted, for comment, buy-off). Other forms, such as approving, are not checked. The other critical rules held beside it (stop-work resumption, RFM not a variation and the rest) are not checked by this formula; text that breaks only those comes back compliant.",
+      "purpose": "Checks a piece of document text for one critical rule: the word approve, approves, approved or approval in text that also contains a design word (design, drawing, package, review, consultant, architect, engineer or document) is a violation, with the words to use instead (accepted, for comment, buy-off). Written in capitals it is flagged the same (APPROVED design), and a design word counts inside a longer word, such as engineering (approval of engineering is flagged). Name the forms the check read: some near forms are not flagged, such as approving, approvals and unapproved, and some are, such as pre-approved. The other critical rules held beside it (stop-work resumption, RFM not a variation and the rest) are not checked by this formula: work resumed without a written stop-work release comes back compliant.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",
@@ -23,16 +23,16 @@
     },
     {
       "id": "formula:generate_doc_number",
-      "fingerprint": "sha256:d6572695a579b527",
+      "fingerprint": "sha256:72e7398a7b3da4c2",
       "approved": false,
-      "purpose": "The register number of a project document from its type and sequence number, by a fixed template per type: RFI, IR, JR, PR and WP with 4 digits (RFI-0042); VO, RFM and DD with 3; NCR and PDN with 3 and the year in the number when a year is given (NCR-2024-001), otherwise without it. Any other type is upper-cased with 4 digits. The year is used only for NCR and PDN; sequence 1 to 99999.",
+      "purpose": "The register number of a project document from its type and sequence number, by a fixed template per type: RFI, IR, JR, PR and WP with 4 digits (RFI-0042); VO, RFM and DD with 3 (VO-042); NCR and PDN with 3 and the year in the number when a year is given (NCR-2024-042), otherwise without it (NCR-042). Pass one of these types; for a type outside the list, such as xyz, the number is XYZ-0042, and a year given with VO is not written (VO-042). Sequence 1 to 99999 (0 and 100000 are refused); year 1900 to 2200.",
       "not_to_be_confused_with": []
     },
     {
       "id": "formula:next_ncr_status",
-      "fingerprint": "sha256:e17bb3a297fee23c",
+      "fingerprint": "sha256:6e08b9b2759a7ae6",
       "approved": false,
-      "purpose": "The next step of the non-conformance (NCR) workflow after a given status, in the fixed sequence RAISED, ACKNOWLEDGED, DISPOSITION_PROPOSED, DISPOSITION_REVIEWED, APPROVED, IMPLEMENTING, VERIFYING, CLOSED (case, spaces and hyphens as written are accepted). After CLOSED there is no next step and the workflow is complete; any other status is refused with the sequence.",
+      "purpose": "The next step of the non-conformance (NCR) workflow after a given status, in the fixed sequence RAISED, ACKNOWLEDGED, DISPOSITION_PROPOSED, DISPOSITION_REVIEWED, APPROVED, IMPLEMENTING, VERIFYING, CLOSED. Pass a status from this sequence; disposition proposed and Disposition-Proposed are read as DISPOSITION_PROPOSED. After CLOSED there is no next step and the workflow is complete. Some spellings are refused with the sequence, such as close, and DISPOSITION  PROPOSED written with two spaces; some are read as a status, such as raısed, written with a dotless ı, which is read as RAISED.",
       "not_to_be_confused_with": []
     },
     {

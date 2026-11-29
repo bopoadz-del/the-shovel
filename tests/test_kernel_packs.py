@@ -1963,15 +1963,133 @@ def test_contracts_a_link_of_another_unit_is_refused(contracts, entries, chain_i
     ("Approval of the design package is pending.", False),     # another named form, another design word
     ("The engineering invoice was approved.", False),          # a design word inside a longer word
     ("The invoice was approved.", True),                       # a named form, no design word: must not fire
-    ("Approving the shop drawing review now.", True),          # a form the words say is not checked
+    ("Approving the shop drawing review now.", True),          # a near form the words say is not flagged
     ("The architect accepted the drawing for comment.", True), # the words to use instead
 ])
 def test_contracts_critical_rules_flag_only_the_forms_the_words_name(contracts, text, compliant):
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(contracts, "formula:enforce_critical_rules")
-    for form in ("approve, approves, approved or approval", "inside a longer word", "approving, are not checked"):
+    for form in ("approve, approves, approved or approval", "inside a longer word", "such as approving"):
         assert form in words, form
     envelope = run_calculation("enforce_critical_rules", {"document_text": text})
     assert envelope["status"] == "success", envelope
     assert envelope["result"]["compliant"] is compliant, (text, envelope["result"])
+
+
+def _flagged(text):
+    from app.lib.construction_formulas import run_calculation
+
+    envelope = run_calculation("enforce_critical_rules", {"document_text": text})
+    assert envelope["status"] == "success", envelope
+    return not envelope["result"]["compliant"]
+
+
+@pytest.mark.parametrize("design", ["drawing", "design"])
+def test_contracts_critical_rules_near_forms_are_the_ones_the_words_name(contracts, design):
+    import re
+
+    words = _purpose(contracts, "formula:enforce_critical_rules")
+    unflagged = re.search(r"not flagged, such as (\w+), (\w+) and (\w+)", words).groups()
+    flagged = re.search(r"and some are, such as ([\w-]+)\.", words).group(1)
+    for form in unflagged:
+        assert not _flagged(f"The {form} {design}."), form
+    assert _flagged(f"The {flagged} {design}.")
+    capitals = re.search(r"Written in capitals it is flagged the same \((\w+) (\w+)\)", words).groups()
+    assert capitals[0] == capitals[0].upper() and _flagged(" ".join(capitals))
+    longer = re.search(r"\((approval of \w+) is flagged\)", words).group(1)
+    assert _flagged(longer) and not _flagged(longer.replace("approval", "acceptance"))
+    other = re.search(r"not checked by this formula: (.+?) comes back compliant", words).group(1)
+    assert not _flagged(other) and _flagged(other + f", approved {design}")
+
+
+@pytest.mark.parametrize("seq", [42, 7])
+def test_contracts_doc_number_examples_are_what_the_formula_gives(contracts, seq):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(contracts, "formula:generate_doc_number")
+
+    def number(doc_type, n, year=None):
+        inputs = {"doc_type": doc_type, "sequence": n}
+        if year is not None:
+            inputs["year"] = year
+        envelope = run_calculation("generate_doc_number", inputs)
+        return envelope["status"], (envelope.get("result") or {}).get("document_number")
+
+    four = re.search(r"\((RFI)-(\d{4})\)", words).groups()
+    assert number(four[0], int(four[1])) == ("success", "-".join(four))
+    assert number(four[0], seq) == ("success", f"{four[0]}-{seq:04d}")
+    three = re.search(r"with 3 \((VO)-(\d{3})\)", words).groups()
+    assert number(three[0], int(three[1])) == ("success", "-".join(three))
+    ncr = re.search(r"\((NCR)-(\d{4})-(\d{3})\), otherwise without it \(NCR-(\d{3})\)", words).groups()
+    assert number(ncr[0], int(ncr[2]), int(ncr[1])) == ("success", f"NCR-{ncr[1]}-{ncr[2]}")
+    assert number(ncr[0], int(ncr[3])) == ("success", f"NCR-{ncr[3]}")
+    assert number(ncr[0], seq, int(ncr[1])) == ("success", f"NCR-{ncr[1]}-{seq:03d}")
+    outside = re.search(r"such as (\w+), the number is ([A-Z]+)-(\d{4})", words).groups()
+    assert outside[0] != outside[1] and outside[0].upper() == outside[1]
+    assert number(outside[0], int(outside[2])) == ("success", f"{outside[1]}-{outside[2]}")
+    assert number(outside[0], seq, int(ncr[1])) == ("success", f"{outside[1]}-{seq:04d}")
+    vo = re.search(r"a year given with (VO) is not written \((VO-(\d{3}))\)", words).groups()
+    assert number(vo[0], int(vo[2]), int(ncr[1])) == ("success", vo[1])
+    lo, hi, out_lo, out_hi = (int(x) for x in re.search(
+        r"Sequence (\d+) to (\d+) \((\d+) and (\d+) are refused\)", words).groups())
+    assert (out_lo, out_hi) == (lo - 1, hi + 1)
+    assert number("RFI", lo)[0] == number("RFI", hi)[0] == "success"
+    assert number("RFI", out_lo)[0] == number("RFI", out_hi)[0] == "error"
+
+
+@pytest.mark.parametrize("pad", ["", "  "])
+def test_contracts_ncr_status_spellings_are_the_ones_the_words_name(contracts, pad):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(contracts, "formula:next_ncr_status")
+
+    def step(status):
+        envelope = run_calculation("next_ncr_status", {"ncr_status": pad + status + pad})
+        result = envelope.get("result") or {}
+        return envelope["status"], result.get("current_status")
+
+    read = re.search(r"; ([\w ]+?) and ([\w-]+) are read as (\w+)\.", words).groups()
+    assert step(read[0]) == step(read[1]) == step(read[2]) == ("success", read[2])
+    refused = re.search(
+        r"refused with the sequence, such as (\w+), and (\w+  \w+) written with two spaces", words).groups()
+    for spelling in refused:
+        assert step(spelling)[0] == "error", spelling
+    assert step(refused[1].replace("  ", " "))[0] == "success"
+    dotless = re.search(r"such as (\S+), written with a dotless \S+, which is read as (\w+)", words).groups()
+    assert dotless[0] != dotless[1] and dotless[0].upper() == dotless[1]
+    assert step(dotless[0]) == ("success", dotless[1])
+    last = re.search(r"After (\w+) there is no next step", words).group(1)
+    envelope = run_calculation("next_ncr_status", {"ncr_status": pad + last + pad})
+    assert envelope["result"]["next_status"] is None and envelope["result"]["workflow_complete"] is True
+
+
+@pytest.mark.parametrize("days", [3, 10])
+def test_contracts_delay_damages_examples_are_what_the_formula_gives(contracts, days):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(contracts, "formula:delay_damages_daily")
+
+    def run(**inputs):
+        envelope = run_calculation("delay_damages_daily", {**inputs, "days": days})
+        return envelope["status"], (envelope.get("result") or {}).get("daily_amount")
+
+    flat, rate, daily = re.search(r"(\d+) per day with a rate of (\d+) gives ([\d.]+) per day", words).groups()
+    assert run(amount_per_day=float(flat), rate_percent=float(rate)) == ("success", float(daily))
+    assert run(amount_per_day=float(flat), rate_percent=0.0) == ("success", float(daily))
+    bad = re.search(r"(\d+) per day with a rate of (\d+) is refused", words).groups()
+    assert run(amount_per_day=float(bad[0]), rate_percent=float(bad[1]))[0] == "error"
+    r, zero, base, per_day = re.search(
+        r"a rate of ([\d.]+) with a contract amount of (\d+) is refused, and with (\d+) gives ([\d.]+) per day",
+        words).groups()
+    assert run(rate_percent=float(r), contract_amount=float(zero))[0] == "error"
+    assert run(rate_percent=float(r), contract_amount=float(base)) == ("success", float(per_day))
+    total = run_calculation("delay_damages_daily",
+                            {"rate_percent": float(r), "contract_amount": float(base), "days": days})
+    assert total["result"]["total_amount"] == round(float(per_day) * days, 2)
