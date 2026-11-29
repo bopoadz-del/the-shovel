@@ -590,6 +590,10 @@ def _two_bill_reads(total_b: str):
     ("10", 0.0, {"reconciled": 2}),
     ("10.5", 0.0, {"reconciled": 1, "failed": 1}),
     ("10.5", 0.5, {"reconciled": 2}),
+    # the env the unchanged workflow passes: no reader, no tolerance named.
+    # The default is half of one unit: 0.5 off reconciles, 0.51 off fails.
+    ("10.5", None, {"reconciled": 2}),
+    ("10.51", None, {"reconciled": 1, "failed": 1}),
 ])
 def test_main_plans_with_the_model_reader_and_checks_each_bill(
     tmp_path, monkeypatch, total_b, tolerance, want_counts,
@@ -608,8 +612,9 @@ def test_main_plans_with_the_model_reader_and_checks_each_bill(
         return bpr.model_bill_read(bpr.saved_page_reader(model, wd), tolerance=tol)
 
     env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1",
-           "BILL_PLAN_WORK_DIR": str(tmp_path / "wd"), "BILL_PLAN_READER": "model",
-           "BILL_PLAN_TOTAL_TOLERANCE": str(tolerance)}
+           "BILL_PLAN_WORK_DIR": str(tmp_path / "wd")}
+    if tolerance is not None:
+        env.update(BILL_PLAN_READER="model", BILL_PLAN_TOTAL_TOLERANCE=str(tolerance))
     reports = []
     for _ in range(2):
         lines: list[str] = []
@@ -630,7 +635,7 @@ def test_main_plans_with_the_model_reader_and_checks_each_bill(
     assert docs.added == [] and docs.indexed == []
     saved = json.loads((tmp_path / "wd" / "plan_0_3.json").read_text(encoding="utf-8"))
     assert [b["label"] for b in saved["bill_states"]["bills"]] == ["Bill A", "Bill B"]
-    assert saved["bill_states"]["tolerance"] == tolerance
+    assert saved["bill_states"]["tolerance"] == (0.5 if tolerance is None else tolerance)
     _assert_public(rep, ["Bill A", "Bill B"])
 
 
