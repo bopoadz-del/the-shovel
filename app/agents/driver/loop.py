@@ -859,6 +859,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         event = await off_loop(_release, lab["incomplete"] + "\n", model_text=False)
         if event:
             yield event
+    from app.agents import citation_provenance as cp
+
     shown = "".join(sent)
     added = [line for line in dict.fromkeys(line for piece, lines in piece_notes
                                             if piece.strip() and piece.strip() in shown for line in lines)
@@ -868,7 +870,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # between the pieces of the sentence it is about.
         sent.append("\n\n" + "\n\n".join(added) + "\n")
         yield {"type": "token", "content": sent[-1]}
-    from app.agents import citation_provenance as cp
 
     # Once, at the end: the calculator credit the answer does not carry, and
     # the note if any piece lost an unbacked attribution.
