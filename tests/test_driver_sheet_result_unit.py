@@ -226,10 +226,30 @@ def _reads_as(number, unit):
 _CHAINED = {"concrete_volume", "modulus_of_rupture", "modulus_of_elasticity_concrete", "productivity_rate"}
 
 
-def test_every_formula_declaring_value_is_chained_below():
+@pytest.mark.parametrize("name", sorted(_CHAINED))
+def test_every_formula_declaring_value_is_chained_below(name):
     formula_registry._load_all()
     declared = {n for n, sp in formula_registry._REGISTRY.items() if "value" in dict(sp.outputs)}
-    assert declared == _CHAINED
+    assert name in declared
+    assert len(declared) == len(_CHAINED)
+
+
+@pytest.mark.parametrize("step_id", ["s9", "missing"])
+def test_running_a_step_the_plan_does_not_hold_fails_and_records_no_unit(step_id):
+    s = _sheet_with([{"id": "g1", "value": 30, "unit": "N/mm2"}],
+                    [{"id": "s1", "entry": "formula:modulus_of_rupture", "output": "value",
+                      "inputs": {"fck_n_mm2": "g1"}}])
+    step = _step(ws.run_step(s, step_id, "c1"), step_id)
+    assert step["status"] == "failed" and "result" not in step
+    assert step["error"] == f"{step_id} is not a plan step"
+
+
+@pytest.mark.parametrize("tool_result", [None, "12.5 MPa"])
+def test_record_result_of_no_result_object_fails_and_records_no_unit(tool_result):
+    s = ws.record_result(ws.new_sheet("t-r", "q"), "s1", "c1", tool_result, "value")
+    step = s["steps"][0]
+    assert step["status"] == "failed" and "result" not in step
+    assert step["error"] == "the tool returned no result object"
 
 
 @pytest.mark.parametrize("quantity", [100, 240])
