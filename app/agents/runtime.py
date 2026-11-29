@@ -10149,6 +10149,14 @@ def _record_figure_provenance(
     LAST_PROVENANCE.set(entries)
     if isinstance(audit_rec, dict):
         audit_rec["provenance"] = entries
+        # Record only, as on the driver's exit check: the answer's bare
+        # numbers no evidence of the turn holds. Nothing is removed on it.
+        from app.agents import unheld_numbers
+
+        try:
+            audit_rec["bare_numbers_unheld"] = unheld_numbers.unheld(text, messages, rag_sys_msg)
+        except Exception:  # noqa: BLE001 -- a record must never break an answer
+            audit_rec["bare_numbers_unheld"] = None  # not checked, never "none found"
     return text
 
 

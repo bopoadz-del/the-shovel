@@ -155,6 +155,8 @@ def _turn(monkeypatch, user, reply):
 @pytest.mark.parametrize("user, reply, expected", [
     ("Total of 890 at 310?", "That is 278,900 on your figures.", ["278,900"]),
     ("Points to check?", "1. The notice clause.\n2. Rows 890 and 900 differ.\n", ["890", "900"]),
+    # A blank line between paragraphs is its own piece: layout, kept, never counted.
+    ("Which rows?", "Row 890 first.\n\nThen row 900.", ["890", "900"]),
 ])
 def test_a_turn_writes_the_count_to_the_trace_and_shows_the_answer(monkeypatch, user, reply, expected):
     events, end, trace = _turn(monkeypatch, user, reply)
@@ -219,3 +221,58 @@ def test_bare_numbers_reads_an_exponent_whole(answer, pool, expected):
 ])
 def test_bare_numbers_leaves_a_clause_comma_off(answer, expected):
     assert un.bare_numbers(answer) == expected
+
+
+@pytest.mark.parametrize("reply", ["Row 890 first.\n\nThen row 900.", "Row 5.\n\n\nRow 6.\n"])
+def test_release_counts_no_layout_only_piece(monkeypatch, reply):
+    """_release hands a blank piece (a line break between paragraphs) out as
+    layout: the exit check, and with it the count, never reads it."""
+    real = un.unheld
+    read: list = []
+
+    def recorder(answer, msgs):
+        read.append(answer)
+        return real(answer, msgs)
+
+    monkeypatch.setattr(un, "unheld", recorder)
+    events, _end, trace = _turn(monkeypatch, "Which rows?", reply)
+    assert read and all(piece.strip() for piece in read)
+    assert answer_text(events).strip() == reply.strip()
+    assert trace["bare_numbers_unheld"]["count"] == 2
+
+
+# -- the other answer path: runtime._record_figure_provenance --------------
+
+@pytest.mark.parametrize("passage, answer, expected", [
+    ("[Excerpt 1] Milestone 10: substructure complete", "Milestone 10, then 278,900.", ["278,900"]),
+    ("[Excerpt 1] Milestone 12: roof complete", "Milestone 10, then 12.", ["10"]),
+])
+def test_record_figure_provenance_writes_the_count_to_the_audit_record(passage, answer, expected):
+    from app.agents import runtime
+
+    audit: dict = {}
+    rag = {"role": "system", "content": passage}
+    out = runtime._record_figure_provenance(answer, rag, [{"role": "user", "content": "Which?"}], audit)
+    assert out == answer  # record only
+    assert audit["bare_numbers_unheld"] == expected
+
+
+@pytest.mark.parametrize("audit", [None, "not a record"])
+def test_record_figure_provenance_without_an_audit_record_writes_nothing(audit):
+    from app.agents import runtime
+
+    out = runtime._record_figure_provenance("Then 278,900.", None, [], audit)
+    assert out == "Then 278,900."
+
+
+def test_record_figure_provenance_records_a_failed_count_as_not_checked(monkeypatch):
+    from app.agents import runtime
+
+    def boom(answer, msgs, rag=None):
+        raise RuntimeError("reader broke")
+
+    monkeypatch.setattr(un, "unheld", boom)
+    for answer in ("Then 278,900.", "Rows 4 and 9."):
+        audit: dict = {}
+        assert runtime._record_figure_provenance(answer, None, [], audit) == answer
+        assert audit["bare_numbers_unheld"] is None
