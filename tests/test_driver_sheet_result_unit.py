@@ -175,3 +175,32 @@ def test_render_does_not_print_a_bare_unit_beside_another_figure(work_item, quan
                 "result": _direct("crew_days_from_rate_row", **inputs)}
     days = envelope["result"]["duration_crew_days"]
     assert render.headline(envelope) == f"Headline: Duration crew days is {days:g} d."
+
+
+# --- the paths beside the rule that the same lines decide ------------------
+
+@pytest.mark.parametrize("days,other", [(50.0, 999.0), (60.0, 7.5)])
+def test_a_declared_main_output_leads_the_headline_over_a_primary_result(days, other):
+    # The formula declares the output its answer leads with; a primary_result
+    # naming another figure does not replace it, and its unit is the main
+    # output's own (declared "d"), not the primary_result's.
+    envelope = {"calculation": "crew_days_from_rate_row", "status": "success",
+                "result": {"duration_crew_days": days, "unit": "m2",
+                           "primary_result": {"value": other, "unit": "kg", "label": "another figure"}}}
+    assert render.headline(envelope) == f"Headline: Duration crew days is {days:g} d."
+
+
+@pytest.mark.parametrize("code", ["aci", "metric_technical"])
+def test_value_and_unit_beside_a_primary_result_are_not_listed_again(code):
+    # With a primary_result, the result's value / unit repeat it: the Result
+    # line lists neither as a figure of its own.
+    inputs = {"fck_n_mm2": 30, "code": code}
+    result = dict(_direct("modulus_of_elasticity_concrete", **inputs))
+    envelope = {"calculation": "modulus_of_elasticity_concrete", "status": "success", "result": result}
+    plain, _labels, units = render._outputs(envelope, inputs)
+    assert "value" in plain and "unit" in plain             # listed when nothing repeats them
+    assert units["value"] == result["unit"]
+    result["primary_result"] = {"value": result["value"], "unit": result["unit"], "label": "modulus"}
+    outputs, _labels, _units = render._outputs(envelope, inputs)
+    assert not {"value", "unit", "primary_result"} & set(outputs)
+    assert set(outputs) == set(plain) - {"value", "unit"}
