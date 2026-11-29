@@ -571,6 +571,23 @@ def test_a_long_work_item_that_is_no_row_is_quoted_cut(item):
     assert item not in res["error"] and "is not a planner template row" in res["error"], res
 
 
+@pytest.mark.parametrize("unit", [10 ** 5000, 10 ** 400, 7, ["m2"], True], ids=_short_id)
+@pytest.mark.parametrize("item,quantity", [("blockwork walls", 600), ("ceiling plaster", 25)])
+def test_a_unit_that_is_not_text_fails_the_sheet_step_in_words_and_never_raises(unit, item, quantity):
+    """The 107cf8b grade: a unit written in a plan step as anything but text
+    (a whole number past 4300 digits cannot even be printed). The step fails
+    with the calculator's reason, in words; run_step does not raise, and the
+    same input through check_inputs does not raise either."""
+    step = _sheet_step(1, "m2", {"work_item": item, "quantity": quantity, "quantity_unit": unit})
+    assert step["status"] == "failed", step
+    assert "written as text" in step["error"], step
+    assert "Exceeds the limit" not in step["error"] and "could not run" not in step["error"], step
+    from app.lib import formula_registry
+    _values, rejected = formula_registry.check_inputs(
+        "crew_days_from_rate_row", {"work_item": item, "quantity": quantity, "quantity_unit": unit})
+    assert rejected == [], rejected
+
+
 @pytest.mark.parametrize("quantity", [_FLOAT_MAX, -_FLOAT_MAX, 2 ** 1023], ids=_short_id)
 def test_the_largest_whole_numbers_a_float_holds_are_numbers_refused_on_the_range(quantity):
     """The other side of the boundary: a whole number a float still holds is

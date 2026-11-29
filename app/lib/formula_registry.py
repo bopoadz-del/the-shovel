@@ -1089,8 +1089,12 @@ def check_inputs(name: str, values: Dict[str, Any]) -> Tuple[Dict[str, Any], Lis
                 rejected.append(_rejection(p, value, "not_whole"))
                 continue
             out[key] = int(number)
-        if p.unit_from and str(out.get(p.unit_from) or "").strip() not in ("", "-"):
-            # A unit is given: the range holds in the unit the calculator
+        written_unit = out.get(p.unit_from) if p.unit_from else None
+        if isinstance(written_unit, str) and written_unit.strip() not in ("", "-"):
+            # A unit is given, as text (a unit that is anything else is not
+            # read here: the calculator refuses it, and a whole number past
+            # 4300 digits cannot even be printed, so it is never turned into
+            # text to look at). The range holds in the unit the calculator
             # converts the figure into, which is not known here, so the
             # calculator checks it there (``in_declared_range``).
             continue

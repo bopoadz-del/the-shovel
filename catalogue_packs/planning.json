@@ -52,7 +52,7 @@
     },
     {
       "id": "formula:crew_days_from_rate_row",
-      "fingerprint": "sha256:e285604b3cfed6c0",
+      "fingerprint": "sha256:6f6a3d99ac027284",
       "approved": false,
       "purpose": "Crew-days for a quantity of one finishing-trade work item at the planner template row's rate (quantity over rate per crew-day); the quantity's unit is converted into the row's unit when it is the same kind and refused, naming both, when it is not. The template is unverified, never a project figure.",
       "not_to_be_confused_with": [
@@ -140,7 +140,7 @@
     },
     {
       "id": "formula:productivity_benchmark",
-      "fingerprint": "sha256:d7713785bdcb1d89",
+      "fingerprint": "sha256:c925253df0414fac",
       "approved": false,
       "purpose": "Looks up an indicative rate per crew-day, its unit and crew for a finishing-trade work item in an owner-supplied planner template marked unverified; a work item not in the template gets no rate.",
       "not_to_be_confused_with": [
