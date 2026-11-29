@@ -309,13 +309,35 @@ def result_lines(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = No
 
 
 _NUMBER = re.compile(r"-?\d+(?:[.,]\d+)*")
+_WORD_BEFORE = re.compile(r"[A-Za-z/]+$")
+_TOKEN_AFTER = re.compile(r"[^\s,;:()\[\]]*")
+
+
+def _unit_power(text: str, match: "re.Match[str]") -> bool:
+    """The digits of ``match`` are a unit's power ("m3", "ft2", "kN/m2"), not
+    a figure: they are written onto the letters before them, and those
+    letters with these digits (or the whole word, "m3/day") are a unit the
+    converter knows. A code ("B10") or an amount ("AED1000") is no unit."""
+    word = _WORD_BEFORE.search(text, 0, match.start())
+    if word is None or word.end() != match.start():
+        return False
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+
+    digits = match.group().lstrip("-")
+    tail = _TOKEN_AFTER.match(text, match.end()).group().rstrip(".")
+    return any(parse_unit(token) is not None
+               for token in (word.group() + digits, word.group() + digits + tail))
 
 
 def _numbers(text: str) -> List[float]:
+    """The figures ``text`` writes; a unit's power is not one of them."""
     out = []
-    for raw in _NUMBER.findall(text or ""):
+    text = text or ""
+    for match in _NUMBER.finditer(text):
+        if _unit_power(text, match):
+            continue
         try:
-            out.append(float(raw.replace(",", "")))
+            out.append(float(match.group().replace(",", "")))
         except ValueError:
             continue
     return out
