@@ -495,12 +495,19 @@ READ_PAGE_LINES = 100
 #: A row id: ``<bill fingerprint>-<section>.<row>``. The fingerprint is taken
 #: over every row of the derived copy, so an id given before the bill was
 #: derived again does not name a row of the new copy: it is refused, never
-#: matched to whatever row now sits at that place.
-_ROW_ID_RE = re.compile(r"([0-9a-f]{6})-(\d+)\.(\d+)")
+#: matched to whatever row now sits at that place. Section and row are
+#: written as the read prints them, without leading zeros: ``1.01`` and
+#: ``01.1`` are not ids, so one row has one spelling and is never counted
+#: twice under two.
+_ROW_ID_RE = re.compile(r"([0-9a-f]{6})-(0|[1-9]\d*)\.(0|[1-9]\d*)")
 
 REREAD = "this bill was read again since that id was given; read the section again with bill_rows_read"
 UNKNOWN_ID = "no row has this id in this bill; read the section with bill_rows_read for its ids"
 NOT_AN_ID = "not a row id; ids look like abc123-12.3 and come from bill_rows_read"
+OTHER_BILL = ("this id is of another bill than the document_id given; pass that bill's "
+              "document_id, or leave document_id out")
+SAME_BILL = ("this bill is in more than one document of the project; pass the document_id "
+             "of the one you read")
 NO_IDS = ("name the rows by id: read the bill's sections with bill_rows_read, then its "
           "section's rows, and pass the ids of the rows the question means")
 
@@ -633,6 +640,8 @@ def read_section(
     section that carries its total to a collection page shows it. A section
     number the bill does not have is an error naming how many it has."""
     secs = sections(items)
+    if not secs:
+        return {"status": "error", "error": "this bill has no rows to read"}
     if not 1 <= section <= len(secs):
         return {"status": "error",
                 "error": f"this bill has sections 1 to {len(secs)}; section {section} is not one of them"}
@@ -739,9 +748,11 @@ def aggregate_ids(
         held = sum(1 for i in sec.rows if kinds[i] == ROW_ITEM)
         mine = _measure_totals(rest, measure)
         amounts = _measure_totals(rest, MEASURE_AMOUNT)
+        pages = [p for i in sec.rows for p in items[i].pages]
         not_named.append({
             "section": s,
             "heading": list(sec.path),
+            "pages": [min(pages), max(pages)] if pages else [],
             "items_held": held,
             "items_not_named": len(rest),
             "not_named_" + measure: {"sum": mine["sum"], "unit": mine["unit"],
@@ -918,8 +929,15 @@ def aggregate_project_bills(
 ) -> dict[str, Any]:
     """:func:`aggregate_ids` over each derived bill of the project that an id
     names (by its fingerprint), one result per bill: two bills are never added
-    together. An id whose fingerprint is no bill's is refused, with the reason
-    that the bill was read again since."""
+    together. An id is refused, with what to do, when:
+
+    * its fingerprint is that of a bill the ``document_id`` given left out
+      (:data:`OTHER_BILL`, naming that bill's document);
+    * its fingerprint is that of more than one document in scope, so the
+      ids do not say which one was read (:data:`SAME_BILL`, naming them);
+      no result is given for either document;
+    * its fingerprint is no bill's in the project (:data:`REREAD`), or it is
+      not an id (:data:`NOT_AN_ID`)."""
     ids = [str(i or "").strip() for i in row_ids]
     docs = derived_bill_documents(project_id, document_id)
     if not docs:
@@ -927,29 +945,67 @@ def aggregate_project_bills(
         _LOG.info("%s", selection_log_line(out, row_ids=ids, measure=measure))
         return out
     bills: list[dict[str, Any]] = []
-    claimed: set[str] = set()
+    loaded = []
     for doc in docs:
         head, rows, ranges = _load_bill(doc)
+        fp = bill_fingerprint(join_page_continuations(rows)) if rows is not None else ""
+        loaded.append((head, rows, ranges, fp))
+    holders: dict[str, list[dict[str, Any]]] = {}
+    for head, rows, _ranges, fp in loaded:
+        if rows is not None:
+            holders.setdefault(fp, []).append(_doc_ref(head))
+    claimed: set[str] = set()
+    for head, rows, ranges, fp in loaded:
         if rows is None:
             bills.append(head)
             continue
-        fp = bill_fingerprint(join_page_continuations(rows))
         mine = [i for i in ids if i.startswith(fp + "-")]
-        if not mine:
+        if not mine or len(holders[fp]) > 1:
             continue
         claimed.update(mine)
         bills.append({**head, **aggregate_ids(rows, mine, measure=measure, ranges=ranges)})
+    left_out: dict[str, list[dict[str, Any]]] | None = None
     refused = []
     for rid in ids:
         if rid in claimed:
             continue
-        reason = REREAD if _ROW_ID_RE.fullmatch(rid) else NOT_AN_ID
-        refused.append({"id": rid, "reason": reason})
+        m = _ROW_ID_RE.fullmatch(rid)
+        if not m:
+            refused.append({"id": rid, "reason": NOT_AN_ID})
+            continue
+        if len(holders.get(m.group(1), [])) > 1:
+            refused.append({"id": rid, "reason": SAME_BILL, "documents": holders[m.group(1)]})
+            continue
+        if document_id and left_out is None:
+            left_out = _fingerprints_left_out(project_id, {d.get("id") for d in docs})
+        others = (left_out or {}).get(m.group(1))
+        if others:
+            refused.append({"id": rid, "reason": OTHER_BILL, "documents": others})
+            continue
+        refused.append({"id": rid, "reason": REREAD})
     ok = any(b.get("status") == "success" for b in bills)
     out: dict[str, Any] = {"status": "success" if ok else "error", "bills": bills, "refused": refused}
     if not ok:
         out["error"] = NO_IDS
     _LOG.info("%s", selection_log_line(out, row_ids=ids, measure=measure))
+    return out
+
+
+def _doc_ref(head: dict[str, Any]) -> dict[str, Any]:
+    return {"document_id": head.get("document_id"), "filename": head.get("filename")}
+
+
+def _fingerprints_left_out(project_id: str, in_scope: set[Any]) -> dict[str, list[dict[str, Any]]]:
+    """Fingerprint -> documents, over the project's readable derived bills
+    that are not in ``in_scope``: where an id given with a ``document_id``
+    that left its bill out can be told apart from an id of no bill."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for doc in derived_bill_documents(project_id):
+        if doc.get("id") in in_scope:
+            continue
+        head, rows, _ranges = _load_bill(doc)
+        if rows is not None:
+            out.setdefault(bill_fingerprint(join_page_continuations(rows)), []).append(_doc_ref(head))
     return out
 
 

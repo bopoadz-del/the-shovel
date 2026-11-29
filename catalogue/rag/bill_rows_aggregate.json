@@ -39,6 +39,16 @@
         "required": false,
         "basis": "",
         "described_as": "The bill document. Optional: each id names its bill."
+      },
+      {
+        "name": "label",
+        "label": "your name for these rows",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Optional: your words for what these rows are, shown beside the figure as you write them; they choose no row."
       }
     ],
     "outputs": [

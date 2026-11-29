@@ -330,7 +330,8 @@ def bill_rows_statement(result: dict) -> list[Statement]:
     out: list[Statement] = []
     # The model's name for the rows it named: carried to every figure the
     # call states, never read.
-    label = str(body.get("label") or "").strip()
+    label = body.get("label")
+    label = label.strip() if isinstance(label, str) else ""
     for bill in body.get("bills") or []:
         if not isinstance(bill, dict):
             continue
@@ -364,9 +365,24 @@ def bill_rows_statement(result: dict) -> list[Statement]:
                 continue
             n = int(sec["items_not_named"])
             out.append(Statement(figure=float(n), count=n, source=source,
-                                 what=f"items of section {sec.get('section')} not named "
+                                 what=f"items of {_section_named(sec)} not named "
                                       f"(of {sec.get('items_held')})"))
     return out
+
+
+def _section_named(sec: dict) -> str:
+    """A section as the bill prints it: the last level of its heading, else
+    the pages it stands on. The copy's own section number is an index of the
+    derived sheet that no page of the bill shows, so it is never the name."""
+    path = sec.get("heading")
+    head = str(path[-1]).strip() if isinstance(path, (list, tuple)) and path else ""
+    if head:
+        return head
+    pages = [p for p in sec.get("pages") or [] if isinstance(p, int) and not isinstance(p, bool)]
+    if pages:
+        low, high = min(pages), max(pages)
+        return f"the section on p.{low}" if low == high else f"the section on p.{low}-{high}"
+    return "the same section"
 
 
 def _row_sections(rows: list[dict]) -> tuple[str, ...]:
