@@ -1451,6 +1451,7 @@ def test_qaqc_design_status_examples_the_words_name(qaqc, pad):
     assert "upper-cases" not in words                 # the words name the example, not what the code does to all
     upper = re.search(r"and (\S+), written with a dotless \S+, is read as (\w+) and is valid", words).groups()
     assert upper[0] != upper[1] and upper[0].upper() == upper[1]
+    assert "ı" in upper[0] and upper[0].replace("ı", "i") != upper[0]   # the example holds the dotless letter it names
     assert valid(upper[0]) == valid(upper[1]) == ("success", True)
     assert "An empty status is asked for." in words
     assert run_calculation("validate_design_status", {"design_status": pad + " "})["status"] == "needs_input"
@@ -1864,6 +1865,11 @@ def test_qaqc_maturity_cap_and_datum_are_as_the_words_say(qaqc, f28):
 
     at = run([20], [float(exact)])
     assert at["equivalent_age_days"] == float(age) and at["predicted_strength_n_mm2"] == strength
+    te = float(exact) / 24                             # at 20 degC the equivalent age is the hours over 24
+    assert round(te, 3) == float(age)
+    assert abs(te / (a + b * te) - 1) < 1e-12          # "exactly": the unrounded ratio is 1, not only the shown figure
+    before = (float(exact) - 1) / 24
+    assert before / (a + b * before) < 1 - 1e-6        # one hour less is below the 28-day strength before rounding
     beyond = run([20], [float(past)])
     days = beyond["equivalent_age_days"]
     assert days / (a + b * days) > 1 and beyond["predicted_strength_n_mm2"] == strength
