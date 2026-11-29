@@ -614,3 +614,90 @@ def test_ids_of_two_bills_with_their_rows_swapped_are_different_parts(one, two):
     b = Call(tool=a.tool, heading="H", asked={"row_ids": two})
     assert covers(a, Call(tool=a.tool, heading="H", asked={"row_ids": list(reversed(one))})) is True
     assert covers(a, b) is False
+
+
+# ── the model's label for the rows it named: shown, never read ───────────────
+
+
+def _named(out):
+    """The figures over the rows named (count and sums), not the line on
+    what a section holds that was not named."""
+    return [st for st in bill_rows_statement(out) if st.basis in ("count", "sum")]
+
+
+def _shown(out, lab):
+    from app.agents.core.computed_answer import _statement_lines
+    return ["\n".join(_statement_lines(st, lab)) for st in _named(out)]
+
+
+def _not_named_line(out, lab):
+    from app.agents.core.computed_answer import _statement_lines
+    return ["\n".join(_statement_lines(st, lab)) for st in bill_rows_statement(out)
+            if st.basis not in ("count", "sum")]
+
+
+def _figures(statements):
+    return [(st.figure, st.unit, st.what, st.count, st.rows, st.within) for st in statements]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("doc, section, take, label", [
+    # Each label names rows other than the ids passed.
+    ("d1", 1, 2, "Pan tilt zoom cameras and every chamber"),
+    ("d2", 2, 3, "Size 1.8 x 1.8m only"),
+])
+async def test_a_label_naming_other_rows_changes_no_figure(project, doc, section, take, label):
+    from app.agents.core.computed_answer import LABELS, _stated_selection
+    read = await handle_bill_rows_read(_call(tool.READ, {"document_id": doc, "section": section}))
+    named = _item_ids(read["result"])[:take]
+    plain = await handle_bill_rows_aggregate(_call(tool.AGGREGATE, {"row_ids": named}))
+    labelled = await handle_bill_rows_aggregate(_call(tool.AGGREGATE, {"row_ids": named, "label": label}))
+    assert labelled["result"]["label"] == label and "label" not in plain["result"]
+    assert {k: v for k, v in labelled["result"].items() if k != "label"} == plain["result"]
+    (bill,) = labelled["result"]["bills"]
+    assert bill["count"] == take
+    with_label, without = _named(labelled), _named(plain)
+    assert _figures(with_label) == _figures(without) and len(with_label) >= 2
+    assert _figures(bill_rows_statement(labelled)) == _figures(bill_rows_statement(plain))
+    assert all(st.label == label for st in with_label) and all(st.label == "" for st in without)
+    # Never read as the part of the question a figure answers.
+    assert [_stated_selection(st) for st in with_label] == [_stated_selection(st) for st in without]
+    for lab in (LABELS["en"], LABELS["ar"]):
+        for shown, bare in zip(_shown(labelled, lab), _shown(plain, lab)):
+            assert shown == "- " + lab["part"].format(label=label) + bare[2:]
+        # What the section holds that was not named is not the model's rows.
+        assert _not_named_line(labelled, lab) == _not_named_line(plain, lab) != []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("doc, section, heading, label", [
+    ("d1", 1, SECURITY[-1], None),
+    ("d2", 2, "Chambers 2", "   "),
+])
+async def test_no_label_gives_the_section_heading(project, doc, section, heading, label):
+    from app.agents.core.computed_answer import LABELS
+    read = await handle_bill_rows_read(_call(tool.READ, {"document_id": doc, "section": section}))
+    args = {"row_ids": _item_ids(read["result"])[:2]}
+    if label is not None:
+        args["label"] = label
+    out = await handle_bill_rows_aggregate(_call(tool.AGGREGATE, args))
+    assert "label" not in out["result"]
+    lab = LABELS["en"]
+    shown = _shown(out, lab)
+    assert shown and all(st.within == (heading,) for st in _named(out))
+    count_line = shown[0].splitlines()[0]
+    assert count_line.startswith("- " + lab["count"] + lab["within"].format(terms=heading) + ": **2**")
+    assert all("—" not in s.splitlines()[0] for s in shown)
+
+
+@pytest.mark.parametrize("bill, label, shown", [
+    (CAMERAS, "Cameras\non poles", "Cameras on poles"),
+    (CHAMBERS, "  chambers,\r\n deep ones ", "chambers, deep ones"),
+])
+def test_a_label_is_shown_on_one_line_as_written(tmp_path, bill, label, shown):
+    from app.agents.core.computed_answer import LABELS
+    out = agg.aggregate_ids(_rows(tmp_path, bill), _read_ids(tmp_path, bill, 1)[:2])
+    lab = LABELS["en"]
+    lines = _shown({**_project_result(out), "label": label}, lab)
+    assert lines and all(x.startswith("- " + lab["part"].format(label=shown)) for x in lines)
+    assert all(label not in x for x in lines)

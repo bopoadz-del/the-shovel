@@ -328,6 +328,9 @@ def bill_rows_statement(result: dict) -> list[Statement]:
     while "bills" not in body and isinstance(body.get("result"), dict):
         body = body["result"]
     out: list[Statement] = []
+    # The model's name for the rows it named: carried to every figure the
+    # call states, never read.
+    label = str(body.get("label") or "").strip()
     for bill in body.get("bills") or []:
         if not isinstance(bill, dict):
             continue
@@ -344,15 +347,16 @@ def bill_rows_statement(result: dict) -> list[Statement]:
         within = _row_sections(named)
         out.append(Statement(figure=float(len(rows)), what=measure, source=source,
                              rows=tuple(_row_label(r) for r in rows), count=len(rows),
-                             basis="count", within=within))
+                             basis="count", within=within, label=label))
         if rows:
-            out.extend(_bill_sum_statements(bill, measure, rows, source, within))
+            out.extend(_bill_sum_statements(bill, measure, rows, source, within, label))
             # The measure not asked, totalled by the same call over the same
             # rows, is stated the same way (it has no total, so states none,
             # when no row carries that figure).
             other = bill.get("other_measure")
             if isinstance(other, dict) and other.get("measure") and other.get("measure") != measure:
-                out.extend(_bill_sum_statements(other, str(other["measure"]), rows, source, within))
+                out.extend(_bill_sum_statements(other, str(other["measure"]), rows, source, within,
+                                                 label))
         # A section the named rows lie in that holds items not named: stated,
         # so an answer cannot give a short selection as the section's total.
         for sec in bill.get("not_named") or []:
@@ -380,10 +384,12 @@ def _row_sections(rows: list[dict]) -> tuple[str, ...]:
 
 
 def _bill_sum_statements(totals: dict, measure: str, rows: list[dict],
-                         source: str, within: tuple[str, ...] = ()) -> list[Statement]:
+                         source: str, within: tuple[str, ...] = (),
+                         label: str = "") -> list[Statement]:
     """One sum statement per unit of ``measure`` in ``totals`` (a bill result,
     or its ``other_measure``), each with the rows that carry that figure and
-    the section headings of all the rows named (``within``)."""
+    the section headings of all the rows named (``within``) and the model's
+    ``label`` for them."""
     out: list[Statement] = []
     by_unit = totals.get("sum_by_unit")
     if not isinstance(by_unit, dict) or not by_unit:
@@ -396,7 +402,7 @@ def _bill_sum_statements(totals: dict, measure: str, rows: list[dict],
         out.append(Statement(figure=float(total), unit=str(unit or ""), what=measure,
                              source=source, rows=tuple(_row_label(r) for r in behind),
                              basis="sum", row_figures=tuple(float(r[measure]) for r in behind),
-                             within=within))
+                             within=within, label=label))
     return out
 
 

@@ -42,6 +42,9 @@ AGGREGATE_SCHEMA = {
                                            "measure is totalled too."},
                 "document_id": {"type": "string",
                                 "description": "The bill document. Optional: each id names its bill."},
+                "label": {"type": "string",
+                          "description": "Optional: your words for what these rows are, shown "
+                                         "beside the figure as you write them; they choose no row."},
             },
             "required": ["row_ids"],
         },
@@ -159,6 +162,7 @@ async def handle_bill_rows_read(call: ToolCall) -> dict:
     "row_ids": Param(label="row ids", kind="text", required=True),
     "measure": Param(label="quantity or amount", kind="text", required=False),
     "document_id": Param(label="document id", kind="text", required=False),
+    "label": Param(label="your name for these rows", kind="text", required=False),
 })
 async def handle_bill_rows_aggregate(call: ToolCall) -> dict:
     """A deterministic count and sum over the bill rows the model names by
@@ -179,4 +183,9 @@ async def handle_bill_rows_aggregate(call: ToolCall) -> dict:
         )
     except ValueError as exc:
         return _error(AGGREGATE, str(exc))
+    # The model's words for the rows ride beside the result, unread: no row
+    # was chosen by them and no check looks at them.
+    label = str(call.args.get("label") or "").strip()
+    if label:
+        result = {**result, "label": label}
     return {"name": AGGREGATE, "ok": result.get("status") == "success", "result": result}

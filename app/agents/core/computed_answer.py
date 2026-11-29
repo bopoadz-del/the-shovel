@@ -37,6 +37,7 @@ LABELS: Dict[str, Dict[str, str]] = {
         "sum": "{what} summed over the rows",
         "holds": " whose description holds {terms}",
         "within": " in the section {terms}",
+        "part": "{label} — ",
         "source": "source",
         "rows": "Rows",
         "more_rows": "{n} further rows not listed here",
@@ -64,6 +65,7 @@ LABELS: Dict[str, Dict[str, str]] = {
         "sum": "مجموع {what} للبنود",
         "holds": " التي يتضمن وصفها {terms}",
         "within": " في القسم {terms}",
+        "part": "{label} — ",
         "source": "المصدر",
         "rows": "البنود",
         "more_rows": "{n} بنود أخرى غير مدرجة هنا",
@@ -290,7 +292,12 @@ def _what(st: Any, lab: Dict[str, str]) -> str:
         head += lab["holds"].format(terms=lab["sep"].join(terms))
     if within:
         head += lab["within"].format(terms=lab["sep"].join(within))
-    return head[:1].upper() + head[1:]
+    head = head[:1].upper() + head[1:]
+    # The model's own name for the part, shown before the figure's
+    # description as written (line breaks aside); the description and the
+    # section heading stay, so the label never stands in for a fact.
+    label = " ".join(str(getattr(st, "label", "") or "").split())
+    return lab["part"].format(label=label) + head if label else head
 
 
 def _statement_lines(st: Any, lab: Dict[str, str], language: str = DEFAULT_LANGUAGE,
