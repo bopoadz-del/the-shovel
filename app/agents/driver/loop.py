@@ -803,6 +803,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             event = await off_loop(_release, piece, model_text=False)
             if event:
                 yield event
+    #: Pieces of ``sent`` that are the platform's assumption lines: shown to
+    #: the user, and not read as the answer's own words by the check after
+    #: them (which documents the answer used).
+    assumed_pieces: set = set()
+
     if model_answered:
         # Rows a tool returned per period or per item reach the user as one
         # row each (Lane 1: a cash flow turned sideways, or Month 1 as
@@ -839,6 +844,22 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         event = await off_loop(_release, lab["incomplete"] + "\n", model_text=False)
         if event:
             yield event
+    if model_answered and work is not None:
+        # Every sheet step that took a formula's default says so, naming its
+        # figure and every figure carried from it. The line is added because
+        # the step took the default (a fact on the sheet), whatever the
+        # answer's words are: nothing is read from them to decide it. It is
+        # the last thing added to the answer, after every check above that
+        # reads what the answer carried, so none of them reads a line as the
+        # answer.
+        for line in sheet.assumed_lines(work):
+            written = "".join(sent)
+            piece = ("\n" if written.endswith("\n") else "\n\n") + line + "\n"
+            before = len(sent)
+            event = await off_loop(_release, piece, model_text=False)
+            assumed_pieces.update(range(before, len(sent)))
+            if event:
+                yield event
     from app.agents import citation_provenance as cp
 
     # Once, at the end: the calculator credit the answer does not carry, and
@@ -882,7 +903,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         "elapsed_s": round(time.monotonic() - t0, 2)}, default=str))
     yield {"type": "end", "complete": True, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
-           "sources": sources.panel(_trail(), provenance, "".join(sent),
+           # Which documents the answer used: read without the assumption
+           # lines, whose words are the platform's and quote no document.
+           "sources": sources.panel(_trail(), provenance,
+                                    "".join(p for i, p in enumerate(sent) if i not in assumed_pieces),
                                     calculated=any(n == "construction_calc" for n, _ in ran)),
            "steps": step + 1, "elapsed_s": round(time.monotonic() - t0, 2),
            **({"trace_record": record_id, "sheet": work, "ended": ended} if sheet_mode else {})}
