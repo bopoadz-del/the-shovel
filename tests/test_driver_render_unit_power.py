@@ -130,3 +130,26 @@ def test_a_long_answer_is_read_in_linear_time(unit, rows):
 ])
 def test_the_letters_touching_the_digits_decide(text, figures):
     assert render._numbers(text) == figures
+
+
+@pytest.mark.parametrize("text,figures,asked", [
+    ("7 and 12", [7.0, 12.0], []),
+    ("about 3.5, then -4", [3.5, -4.0], []),
+    ("7 m2", [7.0], ["m2"]),
+    ("12 kN/m3 and 9", [12.0, 9.0], ["m3"]),
+])
+def test_render_unit_power_asks_the_converter_only_about_letters_with_digits(monkeypatch, text, figures, asked):
+    """A figure with no letters touching it is a figure, whatever the
+    converter would say about its digits alone: the converter is asked only
+    about letters written onto digits."""
+    from app.agents.base.formulas import construction_formulas_planning as planning
+
+    seen = []
+
+    def every_piece_is_a_unit(piece):
+        seen.append(piece)
+        return "unit"
+
+    monkeypatch.setattr(planning, "parse_unit", every_piece_is_a_unit)
+    assert render._numbers(text) == figures
+    assert seen == asked
