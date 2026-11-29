@@ -81,3 +81,21 @@ def test_a_driver_turn_with_a_unit_digit_gets_no_table(monkeypatch, answer):
 def test_a_driver_turn_that_shows_one_month_sideways_still_gets_the_table(monkeypatch, answer):
     text = _turn(monkeypatch, answer)
     assert len(_row_lines(text)) == len(ROWS) + 1, text
+
+def _entries_msg(entry):
+    import json
+    return {"role": "tool", "name": "knowledge_lookup",
+            "content": json.dumps({"name": "knowledge_lookup", "ok": True, "result": {"entries": [entry]}})}
+
+
+@pytest.mark.parametrize("figure", [3, 2])
+def test_a_cited_entry_is_not_used_by_a_unit_digit(figure):
+    # sources.cited_entry_rows reads the answer's figures through render._numbers:
+    # an entry whose computed figure is 3 (or 2) is not shown as used by "m3" (or "m2").
+    from app.agents.driver.sources import cited_entry_rows
+    entry = {"id": "r-7", "result": figure, "credibility_tier": 2,
+             "provenance": {"source": "Formula register"}}
+    trail = [_entries_msg(entry)]
+    assert cited_entry_rows(trail, "The pour is 7.875 m3 and the slab 40 m2.") == []
+    shown = cited_entry_rows(trail, f"The factor is {figure}; the pour is 7.875 m3.")
+    assert len(shown) == 1, shown
