@@ -11,9 +11,9 @@
     },
     {
       "id": "formula:check_review_timeline",
-      "fingerprint": "sha256:df98b803319aad04",
+      "fingerprint": "sha256:740bee56e86afd89",
       "approved": false,
-      "purpose": "Calendar days between a design review package's distribution and the review workshop (write each date as a calendar date, 2026-11-01; 20261101 and the week date 2026-W44-7 are read as the same day, and a week with no day, 2026-W44, is read as the Monday of that week; pass no other form: some are refused, such as 2026-305 and 01/11/2026, and some are read with no warning as a date the user did not write, such as 2026110199, which is read as 2026-11-01), and whether the design review procedure's 7-day minimum is met. A period above the 14-day recommended maximum is still compliant; the message advises issuing closer to the workshop.",
+      "purpose": "Calendar days between a design review package's distribution and the review workshop (write each date as a calendar date, 2026-11-01; 20261101 and the week date 2026-W44-7 are read as the same day, and a week with no day, 2026-W44, is read as the Monday of that week; pass no other form: some are refused, such as 2026-305 and 01/11/2026, and some are read with no warning as a date the user did not write, such as 2026110199, which is read as 2026-11-01), and whether the design review procedure's 7-day minimum is met: 6 days is not met, and 7 days is met. A period above the 14-day recommended maximum is still compliant; the message advises issuing closer to the workshop at 15 days, and not at 14 days.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",
@@ -23,16 +23,16 @@
     },
     {
       "id": "formula:compaction_control",
-      "fingerprint": "sha256:493d1c6e70f90291",
+      "fingerprint": "sha256:4c8a49c9e9db4a7c",
       "approved": false,
-      "purpose": "Field compaction as a percentage of the laboratory maximum dry density (field dry density over maximum dry density times 100), passed when it is at or above the required percentage, 95% as a labelled default when none is given. The densities are as given; no test is read.",
+      "purpose": "Field compaction as a percentage of the laboratory maximum dry density (field dry density over maximum dry density times 100), passed when it is at or above the required percentage, 95% as a labelled default when none is given; the percentage is compared before it is rounded: with 90% required, 1.8 over 2.0 passes, and 1.98 over 2.2, shown as 90.0%, fails. The densities are as given; no test is read.",
       "not_to_be_confused_with": []
     },
     {
       "id": "formula:concrete_curing_time",
-      "fingerprint": "sha256:d64e964bf242f4b4",
+      "fingerprint": "sha256:6807412d81918b2e",
       "approved": false,
-      "purpose": "Days for concrete to reach a fraction of its 28-day strength by the ACI 209 strength-gain curve, t = a times the fraction over (1 - b times the fraction); fraction 0.70, a 4 and b 0.85 are labelled defaults. Pass a fraction from 0 to 1 (0% to 100%): -0.1 and 1.01 are refused with a question, and a fraction of exactly 0 is refused; a fraction of 1 gives 26.67 days with the default constants, and is refused as unreachable when b times the fraction reaches 1 (b given as 1). No temperature is taken: it assumes standard moist curing.",
+      "purpose": "Days for concrete to reach a fraction of its 28-day strength by the ACI 209 strength-gain curve, t = a times the fraction over (1 - b times the fraction); fraction 0.70, a 4 and b 0.85 are labelled defaults. Pass a fraction from 0 to 1 (0% to 100%): -0.1 and 1.01 are refused with a question, and a fraction of exactly 0 is refused; a fraction of 1 gives 26.67 days with the default constants, and with b given as 1, a fraction of 1 is refused as unreachable. No temperature is taken: it assumes standard moist curing.",
       "not_to_be_confused_with": [
         {
           "id": "formula:concrete_maturity_strength",
@@ -42,16 +42,16 @@
     },
     {
       "id": "formula:concrete_cylinders",
-      "fingerprint": "sha256:b8732cef12cd1b15",
+      "fingerprint": "sha256:ae010ea795288203",
       "approved": false,
-      "purpose": "Compressive strength from a cylinder test: the failure load over the cylinder's cross-section, pi/4 times the diameter squared, in MPa, with the area in mm2. Diameter 150 mm is the labelled default; pass a diameter from 100 to 300 mm: 99.9 and 300.1 mm are refused with a question. No cube or core conversion is applied.",
+      "purpose": "Compressive strength from a cylinder test: the failure load over the cylinder's cross-section, pi/4 times the diameter squared, in MPa, with the area in mm2. Diameter 150 mm is the labelled default; pass a diameter from 100 to 300 mm, both ends accepted: 100 and 300 mm give a strength, and 99.9 and 300.1 mm are refused with a question. No cube or core conversion is applied.",
       "not_to_be_confused_with": []
     },
     {
       "id": "formula:concrete_maturity_strength",
-      "fingerprint": "sha256:2976eb8d537087b9",
+      "fingerprint": "sha256:0208b63098ae273c",
       "approved": false,
-      "purpose": "Strength reached from a recorded temperature history by the Nurse-Saul maturity method: the maturity index is the sum of (temperature less the datum, taken as 0 below the datum) times each interval; the equivalent age is that index over (reference less datum) in days; the strength is the 28-day strength times age over (a + b times age), capped at 100%. Defaults, each labelled: datum -10 degC, reference 20 degC, 28-day strength 40 N/mm2, a 4, b 0.85. Pass one interval for each temperature, each above 0: two temperatures with one interval, or an interval of 0 h, is refused, and an interval of -1 h is refused with a question.",
+      "purpose": "Strength reached from a recorded temperature history by the Nurse-Saul maturity method: the maturity index is the sum of (temperature less the datum, taken as 0 below the datum, so a temperature at the datum adds 0) times each interval; the equivalent age is that index over (reference less datum) in days; the strength is the 28-day strength times age over (a + b times age), capped at 100%: with the defaults, 20 degC for 640 h (an equivalent age of 26.667 days) gives exactly the 28-day strength, and 20 degC for 700 h is capped at it. Defaults, each labelled: datum -10 degC, reference 20 degC, 28-day strength 40 N/mm2, a 4, b 0.85. Pass one interval for each temperature, each above 0: two temperatures with one interval, or an interval of 0 h, is refused, and an interval of -1 h is refused with a question.",
       "not_to_be_confused_with": [
         {
           "id": "formula:concrete_curing_time",
@@ -73,23 +73,23 @@
     },
     {
       "id": "formula:concrete_thermal_cracking_check",
-      "fingerprint": "sha256:2ea8ef75d827e3ec",
+      "fingerprint": "sha256:2744cc5ae3eadeef",
       "approved": false,
-      "purpose": "Mass-concrete check of two readings: the core temperature against a 70 degC limit and the core-to-surface difference against a 20 degC limit, with a thermal cracking risk flagged when either is exceeded. The limits are fixed in the code and are not inputs: a limit passed in, such as core_limit_c, is refused as an unknown argument.",
+      "purpose": "Mass-concrete check of two readings: the core temperature against a 70 degC limit and the core-to-surface difference against a 20 degC limit, with a thermal cracking risk flagged when either is above its limit: a core of exactly 70 degC is not flagged and 70.01 degC is; readings of 60 and 40 degC are not flagged, and 45.7 and 25.7 degC, shown as a difference of 20.0 degC, are flagged, because the difference is compared before it is rounded. The limits are fixed in the code and are not inputs: core_limit_c passed in is refused as an unknown argument.",
       "not_to_be_confused_with": []
     },
     {
       "id": "formula:fineness_modulus",
-      "fingerprint": "sha256:a3219e60bd3cb3a9",
+      "fingerprint": "sha256:daab7f738f368cae",
       "approved": false,
-      "purpose": "Fineness modulus of an aggregate: the sum of the cumulative percentages retained over 100. Pass each percentage from 0 to 100: 100.5 and -0.1 are refused with a question; an empty list is asked for. It does not check that the sieves are the standard set.",
+      "purpose": "Fineness modulus of an aggregate: the sum of the cumulative percentages retained over 100. Pass each percentage from 0 to 100, both ends accepted: 0 and 100 give a modulus, and 100.5 and -0.1 are refused with a question; an empty list is asked for. It does not check that the sieves are the standard set.",
       "not_to_be_confused_with": []
     },
     {
       "id": "formula:formwork_striking_time",
-      "fingerprint": "sha256:c8623f1419679737",
+      "fingerprint": "sha256:d715a0e1e4c323c4",
       "approved": false,
-      "purpose": "Formwork striking from a strength at striking (7 N/mm2 as a labelled default when none is given): when that strength meets both the CIRIA surface minimum (3 N/mm2 by default) and the design required strength (0.332 N/mm2 by default), the proposed time stands (8 h by default); when it falls short of either, the figure is the proposed time or the BS 8110 minimum (12 h by default), whichever is longer, with a verdict that the formwork stays. It does not estimate when the strength will be reached.",
+      "purpose": "Formwork striking from a strength at striking (7 N/mm2 as a labelled default when none is given): when that strength is at or above both the CIRIA surface minimum (3 N/mm2 by default) and the design required strength (0.332 N/mm2 by default), the proposed time stands (8 h by default), so 3 N/mm2 meets the CIRIA minimum and 2.99 does not; when it is below either, the figure is the proposed time or the BS 8110 minimum (12 h by default), whichever is longer, with a verdict that the formwork stays. It does not estimate when the strength will be reached.",
       "not_to_be_confused_with": []
     },
     {
@@ -120,9 +120,9 @@
     },
     {
       "id": "formula:validate_design_status",
-      "fingerprint": "sha256:a941bd498cbd7979",
+      "fingerprint": "sha256:e685e6196ed12aa8",
       "approved": false,
-      "purpose": "Whether a status may be written on a design document under the design review procedure: FOR_COMMENT, ACCEPTANCE, BUY_OFF, PENDING_DEBRIEF and SUPERSEDED are valid (for comment and For-Comment are read as FOR_COMMENT); APPROVED, APPROVAL and SIGN_OFF are forbidden; pass a status named here: REVIEWED is not valid, and the code upper-cases what it is given, so pendıng_debrıef, written with a dotless ı, is read as PENDING_DEBRIEF and is valid. An empty status is asked for.",
+      "purpose": "Whether a status may be written on a design document under the design review procedure: FOR_COMMENT, ACCEPTANCE, BUY_OFF, PENDING_DEBRIEF and SUPERSEDED are valid (for comment and For-Comment are read as FOR_COMMENT); APPROVED, APPROVAL and SIGN_OFF are forbidden; pass a status named here: REVIEWED is not valid, and pendıng_debrıef, written with a dotless ı, is read as PENDING_DEBRIEF and is valid. An empty status is asked for.",
       "not_to_be_confused_with": [
         {
           "id": "formula:check_review_timeline",
