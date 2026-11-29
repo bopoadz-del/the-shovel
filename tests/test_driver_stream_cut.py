@@ -373,6 +373,92 @@ def test_a_finished_line_keeps_its_last_unstopped_sentence(line, expected):
     assert answer_contract._sentences(line) == expected
 
 
+# ── a Note passes the exit's last steps, as the reply does ──────────────────
+# The exit tidies empty brackets and names a library file by its title, never
+# by its stored file name. A Note handed back apart is shown to the user too,
+# so it passes the same steps.
+
+def _hit_msgs(user, hit):
+    call = {"id": "s1", "type": "function",
+            "function": {"name": "search_project_documents", "arguments": json.dumps({"query": "q"})}}
+    return [{"role": "user", "content": user},
+            {"role": "assistant", "content": "", "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": "s1", "name": "search_project_documents",
+             "content": json.dumps({"ok": True, "result": {"results": [hit]}})}]
+
+
+def _library_hit(passage, stored, title, origin="general_knowledge"):
+    return {"text": passage, "doc_name": stored, "filename": stored, "title": title,
+            "document_id": "lib-1", "page": 3, "score": 0.9, "origin": origin}
+
+
+LIBRARY = [
+    ("What is the gas pipe length?",
+     "Gas pipe length is 4,736 m ( ) as listed in std_lib_0042.pdf. Water main length is 1,500 m.",
+     "std_lib_0042.pdf", "Pipe Standard", "The gas pipe length is 1,500 m.", "4,736 m"),
+    ("What is the cable duct depth?",
+     "Cable duct depth is 900 mm [ ] per lib_ref_0917.pdf. Drain depth is 1,200 mm.",
+     "lib_ref_0917.pdf", "Duct Code", "The cable duct depth is 1,200 mm.", "900 mm"),
+]
+
+
+@pytest.mark.parametrize("user,passage,stored,title,wrong,figure", LIBRARY)
+def test_a_note_names_a_library_file_by_its_title_and_has_no_empty_brackets(user, passage, stored, title,
+                                                                           wrong, figure):
+    msgs = _hit_msgs(user, _library_hit(passage, stored, title))
+    out, _, report = loop.exit_check(wrong, msgs, shared=True)
+    assert out.strip() == wrong
+    assert len(report["notes"]) == 1, report["notes"]
+    note = report["notes"][0]
+    assert note.startswith(f"Note: the clause's figure is {figure}"), note
+    assert title in note and stored not in note, note
+    assert "( )" not in note and "[ ]" not in note, note
+
+
+@pytest.mark.parametrize("user,passage,stored,title,wrong,figure", LIBRARY)
+def test_a_note_from_the_users_own_document_keeps_its_file_name(user, passage, stored, title, wrong, figure):
+    # Only a library file is renamed: a user's own document keeps the name its
+    # owner gave it. The empty brackets still go.
+    msgs = _hit_msgs(user, _library_hit(passage, stored, title, origin="own"))
+    _, _, report = loop.exit_check(wrong, msgs, shared=True)
+    assert len(report["notes"]) == 1, report["notes"]
+    note = report["notes"][0]
+    assert stored in note and title not in note, note
+    assert "( )" not in note and "[ ]" not in note, note
+
+
+@pytest.mark.parametrize("user,passage,stored,title,wrong,figure", LIBRARY)
+def test_the_streamed_note_names_the_library_file_by_its_title(monkeypatch, user, passage, stored, title,
+                                                               wrong, figure):
+    from app.agents.runtime import Agent
+
+    client = _APP["client"]
+    replies = [_search_call("length"), _text(wrong, range(4, len(wrong), 4))]
+
+    async def provider_stream(url, payload, headers, *, timeout=None, provider="", model="",
+                              user_id=None, agent_name=""):
+        for line in replies.pop(0):
+            yield line
+        yield "data: [DONE]"
+
+    async def search(self, call, api_key=None, project_id=None, conversation_id=None, **kw):
+        return {"ok": True, "result": {"results": [_library_hit(passage, stored, title)]}}
+
+    monkeypatch.setattr(llm_client, "provider_stream", provider_stream)
+    monkeypatch.setattr(Agent, "_run_tool_call", search)
+    body = client.post("/v1/chat/stream", json={"message": user, "history": []},
+                       headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "on"}).text
+    events = [json.loads(line[len("data: "):]) for line in body.split("\n") if line.startswith("data: ")]
+    assert not replies, "every scripted completion is used"
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    end = next(e for e in events if e.get("type") == "end")
+    assert f"Note: the clause's figure is {figure}" in tokens, tokens
+    assert title in tokens, tokens
+    for shown in (tokens, json.dumps(end.get("details") or "")):
+        assert stored not in shown, shown
+        assert "( )" not in shown and "[ ]" not in shown, shown
+
+
 # ── slowest last: every break point, every delta size, through the route ─
 
 @pytest.mark.parametrize("doc,user,reply,figures,page", CASES)

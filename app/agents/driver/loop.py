@@ -101,14 +101,24 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
         out, trail = checked, []
         every = []
     stages.append(("figure_provenance", len(out.strip())))
+    titles = sorted(sources.library_names(msgs).items(), key=lambda kv: -len(kv[0])) if shared else []
+
+    def _finish(text: str) -> str:
+        # The last steps of the exit, on every line the user will see: the
+        # reply and each line handed back apart (a Note placed after the
+        # reply). Empty brackets go; a library file the turn read is named
+        # by its title, never by its stored file name -- after the gate,
+        # which matches citations against the stored names the evidence
+        # carries.
+        text = _tidy(text)
+        for stored, title in titles:
+            text = text.replace(stored, title)
+        return text
+
     out = _tidy(out)
     stages.append(("tidy", len(out.strip())))
-    if shared:
-        # A library file the turn read is named by its title, never by its
-        # stored file name -- after the gate, which matches citations
-        # against the stored names the evidence carries.
-        for stored, title in sorted(sources.library_names(msgs).items(), key=lambda kv: -len(kv[0])):
-            out = out.replace(stored, title)
+    out = _finish(out)
+    notes = [_finish(line) for line in notes]
     report = {
         "identifiers_replaced": identifiers,
         "figures_removed": [e["figure"] for e in every if not e.get("source")],
