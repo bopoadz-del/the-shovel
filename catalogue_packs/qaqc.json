@@ -11,9 +11,9 @@
     },
     {
       "id": "formula:check_review_timeline",
-      "fingerprint": "sha256:3ae54f77ea44af07",
+      "fingerprint": "sha256:7895362deef5deef",
       "approved": false,
-      "purpose": "Calendar days between a design review package's distribution and the review workshop (both written YYYY-MM-DD, otherwise refused), and whether the design review procedure's 7-day minimum is met. A period above the 14-day recommended maximum is still compliant; the message advises issuing closer to the workshop.",
+      "purpose": "Calendar days between a design review package's distribution and the review workshop (each an ISO 8601 date, such as 2026-11-01 or 20261101; a date in any other form, such as 01/11/2026, is refused), and whether the design review procedure's 7-day minimum is met. A period above the 14-day recommended maximum is still compliant; the message advises issuing closer to the workshop.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",
@@ -30,9 +30,9 @@
     },
     {
       "id": "formula:concrete_curing_time",
-      "fingerprint": "sha256:c61d39b156105fa6",
+      "fingerprint": "sha256:bd32ee46c136f6c2",
       "approved": false,
-      "purpose": "Days for concrete to reach a fraction of its 28-day strength by the ACI 209 strength-gain curve, t = a times the fraction over (1 - b times the fraction); fraction 0.70, a 4 and b 0.85 are labelled defaults. A fraction outside 0 to 1 (0% to 100%) is refused with a question; a fraction of 1 gives 26.67 days with the default constants. No temperature is taken: it assumes standard moist curing.",
+      "purpose": "Days for concrete to reach a fraction of its 28-day strength by the ACI 209 strength-gain curve, t = a times the fraction over (1 - b times the fraction); fraction 0.70, a 4 and b 0.85 are labelled defaults. A fraction below 0 or above 1 (0% to 100%) is refused with a question, and a fraction of exactly 0 is refused; a fraction of 1 gives 26.67 days with the default constants, and is refused as unreachable when b times the fraction reaches 1 (b given as 1). No temperature is taken: it assumes standard moist curing.",
       "not_to_be_confused_with": [
         {
           "id": "formula:concrete_maturity_strength",

@@ -1294,12 +1294,13 @@ def _figure_after(words, lead):
     return float(found.group(1))
 
 
-@pytest.mark.parametrize("fraction,refused", [(1.0, False), (0.7, False), (1.01, True), (-0.1, True)])
+@pytest.mark.parametrize("fraction,refused", [(1.0, False), (0.7, False), (1.01, True), (-0.1, True),
+                                              (0, True), (0.01, False)])
 def test_qaqc_curing_time_refuses_a_fraction_outside_0_to_1(qaqc, fraction, refused):
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(qaqc, "formula:concrete_curing_time")
-    assert "outside 0 to 1" in words
+    assert "below 0 or above 1" in words and "exactly 0 is refused" in words
     envelope = run_calculation("concrete_curing_time", {"target_strength_fraction": fraction})
     assert (envelope["status"] != "success") is refused, envelope
     if fraction == 1.0:                                   # the figure the words give for a fraction of 1
@@ -1338,3 +1339,187 @@ def test_qaqc_rupture_default_form_is_the_one_the_words_give(qaqc, fck):
     assert result["modulus_of_rupture_n_mm2"] == round(k * root / per_n_mm2, 3)
     assert result["split_cylinder_aci_n_mm2"] == round(split_k * root / per_n_mm2, 3)
     assert result["tensile_pct_of_compressive"] == round(result["split_cylinder_aci_n_mm2"] / fck * 100, 1)
+
+
+def _signed_after(words, lead):
+    """The signed number written right after ``lead`` in ``words``."""
+    import re
+
+    found = re.search(re.escape(lead) + r"\s*(-?[0-9]+(?:\.[0-9]+)?)", words)
+    assert found, (lead, words)
+    return float(found.group(1))
+
+
+def test_qaqc_lines_other_than_formulas_are_not_approved_either(qaqc):
+    for part in ("knowledge", "skills", "chains"):
+        assert qaqc[part], part
+        assert not any(line["approved"] for line in qaqc[part]), f"{part}: nothing is approved yet"
+
+
+@pytest.mark.parametrize("written", ["accepted", "refused"])
+def test_qaqc_review_timeline_takes_the_date_forms_the_words_name(qaqc, written):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:check_review_timeline")
+    accepted = re.search(r"such as (\S+) or (\S+);", words).groups()
+    refused = re.search(r"any other form, such as (\S+),", words).group(1)
+    forms = accepted if written == "accepted" else (refused, "16.11.2026")
+    for distribution in forms:
+        envelope = run_calculation("check_review_timeline",
+                                   {"distribution_date": distribution, "workshop_date": "2026-11-16"})
+        assert (envelope["status"] == "success") is (written == "accepted"), (distribution, envelope)
+        if written == "accepted":
+            assert envelope["result"]["distribution_period_days"] == 15
+
+
+@pytest.mark.parametrize("workshop,compliant", [("2026-11-08", True), ("2026-11-07", False),
+                                                ("2026-11-15", True), ("2026-11-16", True)])
+def test_qaqc_review_timeline_minimum_is_the_one_the_words_name(qaqc, workshop, compliant):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:check_review_timeline")
+    minimum = _figure_after(words, "procedure's")             # "procedure's 7-day minimum"
+    maximum = _figure_after(words, "above the")               # "above the 14-day recommended maximum"
+    result = run_calculation("check_review_timeline",
+                             {"distribution_date": "2026-11-01", "workshop_date": workshop})["result"]
+    days = result["distribution_period_days"]
+    assert result["compliant"] is compliant is (days >= minimum)
+    assert ("closer to the workshop" in result["message"]) is (days > maximum)
+
+
+@pytest.mark.parametrize("core,surface,core_ok,delta_ok", [
+    (70, 50, True, True), (70.5, 60, False, True), (60, 39.9, True, False), (65, 45, True, True),
+])
+def test_qaqc_thermal_limits_are_the_ones_the_words_name(qaqc, core, surface, core_ok, delta_ok):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:concrete_thermal_cracking_check")
+    core_limit = _figure_after(words, "core temperature against a")
+    delta_limit = _figure_after(words, "difference against a")
+    result = run_calculation("concrete_thermal_cracking_check",
+                             {"core_temp_c": core, "surface_temp_c": surface})["result"]
+    assert result["core_ok"] is core_ok is (core <= core_limit)
+    assert result["delta_ok"] is delta_ok is (round(core - surface, 6) <= delta_limit)
+    assert result["thermal_cracking_risk"] is not (core_ok and delta_ok)
+
+
+@pytest.mark.parametrize("lod", [None, 100, 200, 300, 400, 500])
+def test_qaqc_bim_tolerances_are_the_table_the_words_give(qaqc, lod):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:bim_clash_tolerance")
+    table = {int(level): float(mm) for level, mm in re.findall(r"(\d{3}): (\d+) mm", words)}
+    assert "100: none defined" in words
+    default = int(_figure_after(words, "Level"))              # "Level 350 is the labelled default"
+    result = run_calculation("bim_clash_tolerance", {} if lod is None else {"lod": lod})["result"]
+    assert result["lod"] == (default if lod is None else lod)
+    assert result["clash_tolerance_mm"] == table.get(result["lod"])
+
+
+@pytest.mark.parametrize("temps,hours,index,strength", [
+    ("20", "7200", 216000.0, 40.0),          # far past 28 days: capped at the 28-day strength
+    ("-20, 20", "24, 24", 720.0, None),      # below the datum counts as 0, not less
+    ("-20, -15", "12, 12", 0.0, 0.0),        # all below the datum: nothing gained
+])
+def test_qaqc_maturity_figures_are_the_ones_the_words_name(qaqc, temps, hours, index, strength):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:concrete_maturity_strength")
+    datum = _signed_after(words, "datum")
+    reference = _figure_after(words, "reference")
+    f28 = _figure_after(words, "28-day strength")
+    result = run_calculation("concrete_maturity_strength",
+                             {"temperature_history_c": temps, "time_intervals_hours": hours})["result"]
+    pairs = zip((float(t) for t in temps.split(",")), (float(h) for h in hours.split(",")))
+    assert result["maturity_index_c_hrs"] == index == sum(max(t - datum, 0) * h for t, h in pairs)
+    assert result["equivalent_age_days"] == round(index / (reference - datum) / 24, 3)
+    assert result["predicted_strength_n_mm2"] <= f28
+    if strength is not None:
+        assert result["predicted_strength_n_mm2"] == strength
+
+
+@pytest.mark.parametrize("given,micro", [({"time_days": 35}, 390.0), ({"time_days": 70}, 520.0),
+                                         ({"time_days": 70, "time_constant_days": 70}, 390.0)])
+def test_qaqc_shrinkage_defaults_are_the_ones_the_words_name(qaqc, given, micro):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:concrete_shrinkage")
+    ultimate = _figure_after(words, "Ultimate")
+    constant = given.get("time_constant_days", _figure_after(words, "time constant"))
+    result = run_calculation("concrete_shrinkage", given)["result"]
+    t = given["time_days"]
+    assert result["shrinkage_microstrain"] == micro == round(t / (constant + t) * ultimate, 1)
+
+
+@pytest.mark.parametrize("field,required,passed", [(1.9, None, True), (1.88, None, False),
+                                                    (1.8, 90, True), (1.79, 90, False)])
+def test_qaqc_compaction_default_is_the_one_the_words_name(qaqc, field, required, passed):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:compaction_control")
+    default = _figure_after(words, "required percentage,")
+    given = {"field_dry_density": field, "max_dry_density": 2.0}
+    if required is not None:
+        given["required_compaction_percent"] = required
+    result = run_calculation("compaction_control", given)["result"]
+    assert result["required_percent"] == (default if required is None else required)
+    assert result["passed"] is passed
+
+
+@pytest.mark.parametrize("pressure,kgf,psi", [(None, 5.1, 72.5), (1, 10.2, 145.0)])
+def test_qaqc_grout_pressure_default_is_the_one_the_words_name(qaqc, pressure, kgf, psi):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:grout_pressure_calc")
+    default = _figure_after(words, "grout pressure (")
+    given = {"tendon_duct_diameter_mm": 50}
+    if pressure is not None:
+        given["required_pressure_n_mm2"] = pressure
+    result = run_calculation("grout_pressure_calc", given)["result"]
+    assert result["pressure_n_mm2"] == (default if pressure is None else pressure)
+    assert (result["pressure_kg_cm2"], result["pressure_psi"]) == (kgf, psi)
+    assert result["strength_28d_n_mm2"] == _figure_after(words, "labelled defaults (")
+
+
+@pytest.mark.parametrize("strength,design,proposed,hours,based_on", [
+    (2.9, None, None, 12.0, "insufficient"),      # just short of the CIRIA minimum
+    (3, None, None, 8.0, "test_data"),            # exactly the CIRIA minimum
+    (4, 5, 20, 20, "insufficient"),               # short of design: the longer is the proposed time
+    (4, 5, 6, 12.0, "insufficient"),              # short of design: the longer is the BS 8110 minimum
+])
+def test_qaqc_striking_minima_are_the_ones_the_words_name(qaqc, strength, design, proposed, hours, based_on):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:formwork_striking_time")
+    ciria = _figure_after(words, "CIRIA surface minimum (")
+    bs8110 = _figure_after(words, "BS 8110 minimum (")
+    default_design = _figure_after(words, "design required strength (")
+    default_proposed = _figure_after(words, "proposed time stands (")
+    given = {"concrete_strength_7h": strength}
+    if design is not None:
+        given["design_required_strength"] = design
+    if proposed is not None:
+        given["proposed_hours"] = proposed
+    result = run_calculation("formwork_striking_time", given)["result"]
+    assert result["ciria_minimum_strength_n_mm2"] == ciria
+    assert result["bs8110_minimum_hours"] == bs8110
+    assert result["design_required_strength_n_mm2"] == (default_design if design is None else design)
+    meets = strength >= ciria and strength >= result["design_required_strength_n_mm2"]
+    expected = (proposed or default_proposed) if meets else max(proposed or default_proposed, bs8110)
+    assert result["recommended_hours"] == hours == expected
+    assert result["based_on"] == based_on
+
+
+@pytest.mark.parametrize("fck", [30, 40])
+def test_qaqc_rupture_aci_form_is_the_one_the_words_give(qaqc, fck):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:modulus_of_rupture")
+    k = _figure_after(words, "ACI 318-19")
+    result = run_calculation("modulus_of_rupture", {"fck_n_mm2": fck, "code": "ACI 318-19"})["result"]
+    assert result["modulus_of_rupture_n_mm2"] == round(k * fck ** 0.5, 3)
+    assert "split_cylinder_aci_n_mm2" not in result
