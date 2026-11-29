@@ -727,6 +727,7 @@ def aggregate_ids(
     chosen = [(rid, i) for rid, i in seen.items() if kinds[i] == ROW_ITEM]
     selected = [items[i] for _rid, i in chosen]
     not_items = [{"id": rid, "ref": items[i].ref, "pages": items[i].pages,
+                  "section": list(items[i].path),
                   "description": items[i].description, "kind": kinds[i],
                   "amount": g.parse_number(items[i].amount)}
                  for rid, i in seen.items() if kinds[i] != ROW_ITEM]

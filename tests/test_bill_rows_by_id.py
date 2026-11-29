@@ -493,3 +493,48 @@ def test_both_tools_are_offered_and_in_the_manifest():
         assert name in tool_registry.tools_of("base")
     assert tool.READ in sources.RETRIEVAL_TOOLS
     assert tool.AGGREGATE not in sources.RETRIEVAL_TOOLS
+
+
+# ── a count of 0 over named total lines, and ids as parts ───────────────────
+
+@pytest.mark.parametrize("bill, section, heading", [
+    (CAMERAS, 1, SECURITY[-1]),
+    (CHAMBERS, 2, PITS_2[-1]),
+], ids=["cameras", "chambers-2"])
+def test_a_zero_over_named_total_lines_says_its_section(tmp_path, bill, section, heading):
+    read = agg.read_bill(_items(tmp_path, bill), section=section)
+    carry = [i for i in _ids(read) if i not in _item_ids(read)]
+    out = agg.aggregate_ids(_rows(tmp_path, bill), carry)
+    assert out["count"] == 0 and [n["section"][-1] for n in out["not_items"]] == [heading]
+    count = bill_rows_statement(_project_result(out))[0]
+    assert (count.count, count.within) == (0, (heading,))
+
+
+@pytest.mark.parametrize("bill, section, heading", [
+    (CAMERAS, 1, SECURITY[-1]),
+    (CHAMBERS, 2, PITS_2[-1]),
+], ids=["cameras", "chambers-2"])
+def test_a_count_over_items_only_is_labelled_by_the_items_section(tmp_path, bill, section, heading):
+    """Must not fire: with no total line named, the label is the items' own
+    heading once, never a heading added by the total-line rule."""
+    ids = _read_ids(tmp_path, bill, section)
+    out = agg.aggregate_ids(_rows(tmp_path, bill), ids)
+    assert out["not_items"] == []
+    count = bill_rows_statement(_project_result(out))[0]
+    assert (count.count, count.within) == (len(ids), (heading,))
+
+
+@pytest.mark.parametrize("one, two", [
+    (["a1b2c3-1.1", "d4e5f6-1.2"], ["a1b2c3-1.2", "d4e5f6-1.1"]),
+    (["0f0f0f-2.3", "abcdef-1.7"], ["0f0f0f-1.7", "abcdef-2.3"]),
+])
+def test_ids_of_two_bills_with_their_rows_swapped_are_different_parts(one, two):
+    from app.agents.core.computed_answer import Call, covers, selection
+    assert selection({"row_ids": one}) != selection({"row_ids": two})
+    assert selection({"row_ids": one}) == selection({"row_ids": list(reversed(one))})
+    from app.agents.core.tool_registry import Statement
+    a = Call(tool="bill_rows_aggregate", heading="H", asked={"row_ids": one},
+             statements=(Statement(figure=2.0, what="quantity", basis="count", count=2),))
+    b = Call(tool=a.tool, heading="H", asked={"row_ids": two})
+    assert covers(a, Call(tool=a.tool, heading="H", asked={"row_ids": list(reversed(one))})) is True
+    assert covers(a, b) is False

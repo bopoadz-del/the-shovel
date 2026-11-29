@@ -425,7 +425,10 @@ def _opening_line(heading: str, asked_line: str, body: Sequence[str]) -> Tuple[s
     return f"{head}:", list(body)
 
 
-_TOKEN_RE = re.compile(r"\w+(?:[.,]\w+)*")
+# A hyphen inside a token joins it (a row id ``<bill>-<section>.<row>``):
+# split there, two ids of two bills with their rows swapped would read as
+# the same part.
+_TOKEN_RE = re.compile(r"\w+(?:[.,-]\w+)*")
 
 
 def selection(asked: Any) -> frozenset:

@@ -338,7 +338,10 @@ def bill_rows_statement(result: dict) -> list[Statement]:
             continue
         rows = [r for r in bill.get("rows") or [] if isinstance(r, dict)]
         measure = str(bill.get("measure") or "quantity")
-        within = _row_sections(rows)
+        # The total lines named are not counted, but they are what was named:
+        # a count of 0 over them still says which section it is for.
+        named = rows + [r for r in bill.get("not_items") or [] if isinstance(r, dict)]
+        within = _row_sections(named)
         out.append(Statement(figure=float(len(rows)), what=measure, source=source,
                              rows=tuple(_row_label(r) for r in rows), count=len(rows),
                              basis="count", within=within))
