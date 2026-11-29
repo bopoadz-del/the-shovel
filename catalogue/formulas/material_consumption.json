@@ -95,6 +95,9 @@
   "hints": {
     "approved": false,
     "purpose": "",
-    "not_to_be_confused_with": []
+    "not_to_be_confused_with": [],
+    "output_meaning": {
+      "material_required": "quantity of work / output per unit, x waste factor when one is passed"
+    }
   }
 }
