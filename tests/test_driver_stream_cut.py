@@ -547,6 +547,23 @@ def test_a_later_round_that_fails_adds_no_note_when_the_shown_figure_agrees(monk
     text = "".join(e.get("content", "") for e in events if e.get("type") == "token")
     assert figure in text, text
     assert "Note:" not in text, text
+    # With no Note to give, nothing is added: no blank token after the reply.
+    tokens = [e.get("content", "") for e in events if e.get("type") == "token"]
+    assert all(t.strip() for t in tokens), tokens
+
+
+@pytest.mark.parametrize("doc,user,reply", [
+    (DOC_A, "Say two things about the gas line.",
+     "The gas line is in the first bill. It is laid in a trench.\n\nNo other gas line is billed."),
+    (DOC_B, "Say two things about the ducts.",
+     "The ducts are in one section.\n\nThey are laid under the road. Nothing else is said."),
+])
+def test_a_blank_line_between_paragraphs_is_shown_as_written(monkeypatch, doc, user, reply):
+    # A piece that is layout only (the blank line of a paragraph break) is
+    # handed out as it is, unchecked: the reply's paragraphs stay apart.
+    events = _turn(monkeypatch, user, [_search_call("line"), _text(reply, range(5, len(reply), 5))], doc)
+    tokens = "".join(e["content"] for e in events if e.get("type") == "token")
+    assert tokens.strip() == reply, repr(tokens)
 
 
 @pytest.mark.parametrize("user,passage,doc,page,shown,figure", CONTRADICTED)
