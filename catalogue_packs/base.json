@@ -28,7 +28,7 @@
     },
     {
       "id": "formula:concrete_volume",
-      "fingerprint": "sha256:2a366a5d295b9fff",
+      "fingerprint": "sha256:bb05097043f9bc70",
       "approved": false,
       "purpose": "Volume of concrete in a rectangular element, a cylinder or a trapezoidal section, times the number of elements, with an optional waste allowance on top of the net volume.",
       "not_to_be_confused_with": [
@@ -56,7 +56,7 @@
     },
     {
       "id": "formula:diaphragm_wall_panel_volume",
-      "fingerprint": "sha256:fcfa5a3cc6143fbb",
+      "fingerprint": "sha256:a860e4e6ef69ffbd",
       "approved": false,
       "purpose": "Concrete volume of diaphragm wall panels: panel length x wall thickness x excavation depth per panel, times the number of panels, and that total with a fixed 1.10 tremie allowance.",
       "not_to_be_confused_with": [
@@ -68,7 +68,7 @@
     },
     {
       "id": "formula:excavation_volume",
-      "fingerprint": "sha256:808946fd9e05f502",
+      "fingerprint": "sha256:f9cf7f5c952f2d3e",
       "approved": false,
       "purpose": "In-situ (bank) volume of soil dug from a rectangular pit or trench, and the loose volume after bulking, for haulage and disposal.",
       "not_to_be_confused_with": [
@@ -140,7 +140,7 @@
   "chains": [
     {
       "id": "pit_dig_place_backfill",
-      "fingerprint": "sha256:a74611ee77259ac4",
+      "fingerprint": "sha256:9794138febba044a",
       "approved": false,
       "purpose": "Earthwork round a footing: the bank volume dug from the pit, the footing's own concrete, and the backfill left once the footing is in, with the loose volume to bring in. The footing's net volume, not its volume with waste, is what takes up the pit.",
       "steps": [
