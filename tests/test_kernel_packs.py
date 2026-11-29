@@ -2731,10 +2731,12 @@ def test_design_column_magnifier_past_the_euler_bound_is_inf_not_a_refusal(desig
     assert math.isfinite(result["moment_magnifier_delta_ns"]) is finite
 
 
+@pytest.mark.parametrize("code", ["aci", "eurocode"])
 @pytest.mark.parametrize("length,slender", [(2640, False), (2650, True)])
-def test_design_column_slenderness_limit_is_the_one_the_words_name(design, length, slender):
+def test_design_column_slenderness_limit_is_the_one_the_words_name(design, code, length, slender):
+    # with no applied load both codes hold the ratio against the one limit the words name
     limit = _figure_after(_purpose(design, "formula:column_axial_capacity"), "against a limit of ")
-    status, result = _calc("column_axial_capacity", dict(_COL_L, unsupported_length_mm=length))
+    status, result = _calc("column_axial_capacity", dict(_COL_L, unsupported_length_mm=length, code=code))
     assert status == "success", result
     assert result["is_slender"] is slender
     assert (result["slenderness_ratio"] > limit) is slender
