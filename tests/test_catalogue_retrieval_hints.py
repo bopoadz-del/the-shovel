@@ -76,19 +76,32 @@ def bills(tmp_path, monkeypatch):
 
 
 async def _aggregate(args):
-    from app.agents.base.tools import handle_bill_rows_aggregate
+    from app.agents.base.bill_rows import handle_bill_rows_aggregate
     return await handle_bill_rows_aggregate(_call("bill_rows_aggregate", args))
 
 
+def _ids(rows):
+    """Every row id of one built bill, in sheet order, as the read gives them."""
+    items = agg.join_page_continuations(rows)
+    fp = agg.bill_fingerprint(items)
+    return [f"{fp}-{sec.number}.{n}" for sec in agg.sections(items)
+            for n in range(1, len(sec.rows) + 1)]
+
+
+def _bill_ids(tmp_path, n):
+    return _ids(agg.read_sheet_rows(str(tmp_path / f"b{n}.xlsx")))
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("args, per_bill", [
-    # every derived sheet, one result each, never one added total
-    ({"terms": "pipe bedding"}, [("d1", 3, {"m3": 10.0, "m": 4.0}, ["A3"]), ("d2", 1, {"m3": 5.0}, [])]),
-    # only the sheet derived from the named document
-    ({"terms": "kerb", "document_id": "s2"}, [("d2", 1, {"m": 80.0}, [])]),
-], ids=["every-bill", "one-bill"])
-async def test_bill_rows_one_call_counts_and_sums_every_row_per_bill(bills, args, per_bill):
-    out = await _aggregate(args)
+@pytest.mark.parametrize("pick, per_bill", [
+    # ids of both bills: one result each, never one added total
+    ({1: [0, 1, 2], 2: [0]}, [("d1", 3, {"m3": 10.0, "m": 4.0}, ["A3"]), ("d2", 1, {"m3": 5.0}, [])]),
+    # ids of one bill only: only that bill answers
+    ({2: [1]}, [("d2", 1, {"m": 80.0}, [])]),
+], ids=["two-bills", "one-bill"])
+async def test_bill_rows_one_call_counts_and_sums_the_named_rows_per_bill(bills, tmp_path, pick, per_bill):
+    ids = [_bill_ids(tmp_path, n)[i] for n, idx in pick.items() for i in idx]
+    out = await _aggregate({"row_ids": ids})
     assert out["ok"] is True
     got = [(b["document_id"], b["count"], b["sum_by_unit"], [r["ref"] for r in b["without_figure"]])
            for b in out["result"]["bills"]]
@@ -100,17 +113,43 @@ async def test_bill_rows_one_call_counts_and_sums_every_row_per_bill(bills, args
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("units, single", [("pipe bedding granular", 10.0), ("pipe bedding", None)])
-async def test_bill_rows_mixed_units_give_one_sum_per_unit_and_no_single_sum(bills, units, single):
-    out = await _aggregate({"terms": units, "document_id": "d1"})
+@pytest.mark.parametrize("pick, single", [([0], 10.0), ([0, 1], None)])
+async def test_bill_rows_mixed_units_give_one_sum_per_unit_and_no_single_sum(bills, tmp_path, pick, single):
+    ids = [_bill_ids(tmp_path, 1)[i] for i in pick]
+    out = await _aggregate({"row_ids": ids})
     assert out["result"]["bills"][0]["sum"] == single
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("args", [{"terms": "pipe bedding"}, {"terms": "kerb", "measure": "amount"}])
-async def test_bill_rows_the_same_call_again_returns_the_same_rows(bills, args):
-    first = await _aggregate(args)
-    again = await _aggregate(args)
+@pytest.mark.parametrize("bill_no, pick, held, not_named", [
+    (1, [0], 3, 2),
+    (2, [0, 1], 2, 0),
+])
+async def test_bill_rows_states_the_items_of_the_section_not_named(bills, tmp_path, bill_no, pick,
+                                                                   held, not_named):
+    ids = [_bill_ids(tmp_path, bill_no)[i] for i in pick]
+    out = await _aggregate({"row_ids": ids})
+    [sec] = out["result"]["bills"][0]["not_named"]
+    assert (sec["items_held"], sec["items_not_named"]) == (held, not_named)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["000000-1.1", "kerb"])
+async def test_bill_rows_refuses_an_id_it_cannot_check_and_says_why(bills, tmp_path, bad):
+    good = _bill_ids(tmp_path, 2)[1]
+    out = await _aggregate({"row_ids": [good, bad]})
+    assert [b["count"] for b in out["result"]["bills"]] == [1]
+    assert [r["id"] for r in out["result"]["refused"]] == [bad]
+    assert out["result"]["refused"][0]["reason"] in (agg.REREAD, agg.NOT_AN_ID)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args", [{"pick": [0, 1, 2]}, {"pick": [1], "measure": "amount"}])
+async def test_bill_rows_the_same_call_again_returns_the_same_rows(bills, tmp_path, args):
+    ids = [_bill_ids(tmp_path, 1 if len(args["pick"]) > 1 else 2)[i] for i in args["pick"]]
+    call = {"row_ids": ids, **({"measure": args["measure"]} if "measure" in args else {})}
+    first = await _aggregate(call)
+    again = await _aggregate(call)
     assert first == again
     assert first["result"]["bills"]
 
@@ -133,7 +172,7 @@ async def test_bill_rows_a_row_without_reference_or_page_is_still_counted(tmp_pa
              "metadata": {"derivation": bill_derived.DERIVATION, "derived_from": "s1"}}]
     monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
     monkeypatch.setattr(projects, "materialize_document_path", lambda d: d["path"])
-    out = await _aggregate({"terms": "pipe bedding"})
+    out = await _aggregate({"row_ids": _ids(agg.read_sheet_rows(path))})
     [bill] = out["result"]["bills"]
     assert bill["count"] == len(held)
     assert [(r["ref"], r["pages"]) for r in bill["rows"]] == refs_pages
