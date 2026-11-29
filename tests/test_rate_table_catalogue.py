@@ -489,7 +489,8 @@ def test_a_given_quantity_that_is_no_finite_number_is_refused_and_never_raises(q
 
 # A whole number too large to be a float: Python raises on turning it into a
 # float, and past 4300 digits on printing it (the a34052a grade).
-_PAST_FLOAT = [10 ** 400, -(10 ** 400), 2 ** 1024, 10 ** 5000]
+_FLOAT_MAX = int(__import__("sys").float_info.max)
+_PAST_FLOAT = [10 ** 400, -(10 ** 400), 2 ** 1024, 10 ** 5000, 2 ** 1024 - 1, _FLOAT_MAX + 1, -_FLOAT_MAX - 1]
 
 
 def _short_id(value):
@@ -528,7 +529,9 @@ def test_the_same_figure_written_as_text_is_refused_the_same_way(text):
 
 @pytest.mark.parametrize("value,past", [
     (2 ** 1024, True), (-(2 ** 1024), True), (10 ** 400, True),
-    (2 ** 1024 - 1, False), (0, False), (600, False), (True, False), (1e308, False),
+    (2 ** 1024 - 1, True), (_FLOAT_MAX + 1, True), (-_FLOAT_MAX - 1, True),
+    (_FLOAT_MAX, False), (-_FLOAT_MAX, False), (2 ** 1023, False),
+    (0, False), (600, False), (True, False), (1e308, False),
     (float("inf"), False), ("1e400", False), (None, False), ([10 ** 400], False),
 ], ids=_short_id)
 def test_past_float_is_a_whole_number_of_more_bits_than_a_float_holds(value, past):
@@ -540,7 +543,8 @@ def test_past_float_is_a_whole_number_of_more_bits_than_a_float_holds(value, pas
 @pytest.mark.parametrize("value,want", [
     (600, "600"), ("abc", "'abc'"), ([1, 2], "[1, 2]"), (None, "None"),
     (10 ** 400, "a whole number of 1329 bits"), (10 ** 5000, "a whole number of 16610 bits"),
-    ("x" * 200, "'" + "x" * 76 + "..."), (2 ** 1024 - 1, str(2 ** 1024 - 1)[:77] + "..."),
+    ("x" * 200, "'" + "x" * 76 + "..."), (2 ** 1024 - 1, "a whole number of 1024 bits"),
+    (_FLOAT_MAX, str(_FLOAT_MAX)[:77] + "..."),
 ], ids=_short_id)
 def test_shown_quotes_a_given_value_cut_and_never_prints_a_number_past_a_float(value, want):
     """``_shown`` named directly: the value as written when it is short, cut
@@ -565,6 +569,16 @@ def test_a_long_work_item_that_is_no_row_is_quoted_cut(item):
     res = pb.crew_days_from_rate_row(item, 600, "m2")
     assert res["needs_input"] == ["work_item"] and res["required"] == ["work_item"], res
     assert item not in res["error"] and "is not a planner template row" in res["error"], res
+
+
+@pytest.mark.parametrize("quantity", [_FLOAT_MAX, -_FLOAT_MAX, 2 ** 1023], ids=_short_id)
+def test_the_largest_whole_numbers_a_float_holds_are_numbers_refused_on_the_range(quantity):
+    """The other side of the boundary: a whole number a float still holds is
+    a finite number. It is refused for being outside the calculator's range,
+    in the row's unit, not for being no number; and nothing raises."""
+    res = pb.crew_days_from_rate_row("blockwork walls", quantity, "m2")
+    assert res["needs_input"] == ["quantity"] and res["required"] == ["quantity"], res
+    assert "outside what this calculator accepts" in res["error"] and "not a finite number" not in res["error"], res
 
 
 @pytest.mark.parametrize("item,want_days", [("blockwork walls", 50.0), ("ceiling plaster", 30.0)])

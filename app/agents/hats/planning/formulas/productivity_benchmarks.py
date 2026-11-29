@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from typing import Any
 
 from app.lib.formula_registry import Param, formula, in_declared_range
@@ -186,8 +187,9 @@ def _absent(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-#: A whole number of more bits than this is outside what a float holds.
-_FLOAT_BITS = 1024
+#: The largest whole number a float holds. A whole number beyond it, either
+#: way, cannot be turned into a float (Python raises), so it is never tried.
+_FLOAT_MAX = int(sys.float_info.max)
 
 #: The longest quotation of a given value a refusal carries.
 _SHOWN_CHARS = 80
@@ -196,7 +198,7 @@ _SHOWN_CHARS = 80
 def _past_float(value: Any) -> bool:
     """A whole number too large to be a float (Python raises on turning it
     into one, and past a few thousand digits on printing it)."""
-    return isinstance(value, int) and not isinstance(value, bool) and value.bit_length() > _FLOAT_BITS
+    return isinstance(value, int) and not isinstance(value, bool) and abs(value) > _FLOAT_MAX
 
 
 def _shown(value: Any) -> str:
@@ -277,7 +279,7 @@ def crew_days_from_rate_row(work_item: str, quantity: float, quantity_unit: str)
         return not_a_number
     try:
         finite = math.isfinite(float(quantity))
-    except ValueError:
+    except (ValueError, OverflowError):
         return not_a_number
     if not finite:
         return not_a_number
