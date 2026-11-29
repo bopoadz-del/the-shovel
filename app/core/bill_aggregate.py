@@ -806,7 +806,7 @@ def _measure_totals(rows: Sequence[SheetRow], measure: str) -> dict[str, Any]:
     total): a single unit gives ``sum`` and ``unit``, mixed units give
     ``sum_by_unit`` and no single ``sum``. Amounts are one sum. A row without
     the figure adds nothing and is named in ``without_figure``. ``measure``
-    is one :func:`aggregate` has already checked.
+    is one :func:`aggregate_ids` has already checked.
     """
     sums: dict[str, float] = {}
     without = []

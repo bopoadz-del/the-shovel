@@ -33,6 +33,15 @@ def _kinds(rows):
     return agg.row_kinds(rows)
 
 
+def _ids(rows, pick=lambda row: True) -> list[str]:
+    """The ids of the joined rows ``pick`` keeps, in sheet order, made by the
+    module's own ``sections`` and ``bill_fingerprint`` (never typed in)."""
+    items = agg.join_page_continuations(rows)
+    fp = agg.bill_fingerprint(items)
+    return [f"{fp}-{sec.number}.{n}" for sec in agg.sections(items)
+            for n, i in enumerate(sec.rows, start=1) if pick(items[i])]
+
+
 # --- collection: an amount-only line equal to the lines above it on its page --
 
 @pytest.mark.parametrize("a, b, total", [
@@ -128,10 +137,11 @@ def test_empty_sheet_has_no_kinds(rows):
 
 @pytest.mark.parametrize("a, b", [("100.00", "250.00"), ("7", "13")])
 def test_aggregate_amount_sums_items_only(a, b):
+    """The page total is named with the items: it is listed, never summed."""
     total = str(float(a) + float(b))
     rows = [_r(4, "pipe x", a, "1", a, unit="m"), _r(4, "pipe y", b, "1", b, unit="m"),
             _r(4, "pipe page total", total)]
-    out = agg.aggregate(rows, terms=["pipe"], measure=agg.MEASURE_AMOUNT)
+    out = agg.aggregate_ids(rows, _ids(rows), measure=agg.MEASURE_AMOUNT)
     assert out["sum"] == pytest.approx(float(a) + float(b))
     assert out["count"] == 2
     assert out["rows_scanned"] == 3
@@ -141,7 +151,7 @@ def test_aggregate_amount_sums_items_only(a, b):
 @pytest.mark.parametrize("a, b", [("5", "6"), ("120.00", "30.25")])
 def test_aggregate_without_totals_reports_no_left_out_rows(a, b):
     rows = [_r(4, "pipe x", a, "1", a), _r(4, "pipe y", b, "1", b)]
-    out = agg.aggregate(rows, terms=["pipe"], measure=agg.MEASURE_AMOUNT)
+    out = agg.aggregate_ids(rows, _ids(rows), measure=agg.MEASURE_AMOUNT)
     assert out["sum"] == pytest.approx(float(a) + float(b))
     assert out["not_items"] == []
     assert out["rows_scanned"] == 2
@@ -304,23 +314,24 @@ def test_bill_with_no_rows_is_unchecked_with_nothing_summed(n):
     ("7", "300.00", "700.00", "1,000.00"),
     ("12", "1,250", "4,321", "5,571"),
 ])
-def test_aggregate_returns_the_asked_bills_check_with_the_sum(n, p1, p2, total):
+def test_aggregate_returns_the_named_rows_bills_check_with_the_sum(n, p1, p2, total):
     rows = _bill(n, p1, p2, total) + _bill("99", "5", "6", "11", first=40)
-    ask = f"What is the total amount of Bill No. {n}?"
-    res = agg.aggregate(rows, terms="", measure="amount", ask=ask, ranges=_spans(rows))
+    mine = _ids(rows, lambda r: n in agg.row_bills(r))
+    res = agg.aggregate_ids(rows, mine, measure="amount", ranges=_spans(rows))
     assert res["sum"] == agg.g.parse_number(total)
     assert [c["bill"] for c in res["bill_checks"]] == [n]
     assert res["bill_checks"][0]["state"] == "RECONCILED"
     # no stored page ranges: the check says membership was not read, no verdict
-    [bare] = agg.aggregate(rows, terms="", measure="amount", ask=ask)["bill_checks"]
+    [bare] = agg.aggregate_ids(rows, mine, measure="amount")["bill_checks"]
     assert (bare["membership"], bare["state"], bare["items_sum"]) == ("not_read", "UNCHECKED", None)
 
 
-@pytest.mark.parametrize("terms", ["a", "b"])
-def test_aggregate_without_a_bill_in_the_ask_has_no_checks(terms):
-    res = agg.aggregate(_bill("7", "300.00", "700.00", "1,000.00"), terms=terms, measure="amount",
-                        ask="how much are the works")
-    assert res["bill_checks"] == []
+@pytest.mark.parametrize("desc", ["pipe x", "pipe y"])
+def test_rows_under_no_numbered_bill_have_no_checks(desc):
+    """Negative: the rows named stand under a heading that names no bill."""
+    rows = [_r(4, "pipe x", "5", "1", "5"), _r(4, "pipe y", "6", "1", "6")]
+    res = agg.aggregate_ids(rows, _ids(rows, lambda r: r.description == desc), measure="amount")
+    assert res["count"] == 1 and res["bill_checks"] == []
 
 
 @pytest.mark.parametrize("p1, p2", [("39,150,000.00", "700,000.00"), ("120.00", "35.50")])
@@ -415,8 +426,7 @@ def test_two_equal_lump_sums_are_both_items(fig):
     rows = [_r(10, "provisional sum one", fig, path=path),
             _r(10, "provisional sum two", fig, path=path)]
     assert _kinds(rows) == ["item", "item"]
-    out = agg.aggregate(rows, terms=[], ask="What is the total amount of Bill No. 5?",
-                        measure=agg.MEASURE_AMOUNT)
+    out = agg.aggregate_ids(rows, _ids(rows), measure=agg.MEASURE_AMOUNT, ranges=_spans(rows))
     assert out["sum"] == pytest.approx(2 * _num(fig))
     assert out["count"] == 2
     [check] = out["bill_checks"]
@@ -479,8 +489,7 @@ def test_bill_total_keeps_a_lump_equal_to_another_bills_page_total(lump, trees):
             _r(10, "page total", "50,000", path=five),
             _r(12, "allow for irrigation", lump, path=six),
             _r(12, "plant trees", trees, "1", trees.replace(",", ""), path=six)]
-    out = agg.aggregate(rows, terms=[], ask="What is the total amount of Bill No. 6?",
-                        measure=agg.MEASURE_AMOUNT)
+    out = agg.aggregate_ids(rows, _ids(rows, lambda r: r.path == six), measure=agg.MEASURE_AMOUNT)
     assert out["sum"] == pytest.approx(_num(lump) + _num(trees))
     assert out["count"] == 2
 
@@ -498,44 +507,25 @@ def _two_bills():
 
 
 @pytest.mark.parametrize("bill, page", [("5", 10), ("6", 20)])
-def test_not_items_of_a_bill_ask_are_that_bills_own(bill, page):
-    out = agg.aggregate(_two_bills(), terms=[], ask=f"What is the total amount of Bill No. {bill}?",
-                        measure=agg.MEASURE_AMOUNT)
+def test_not_items_of_a_bill_are_that_bills_own(bill, page):
+    rows = _two_bills()
+    out = agg.aggregate_ids(rows, _ids(rows, lambda r: bill in agg.row_bills(r)),
+                            measure=agg.MEASURE_AMOUNT)
     assert [(n["kind"], n["pages"]) for n in out["not_items"]] == [("collection", [page])]
     assert out["rows_scanned"] == 6
     assert out["sum"] == pytest.approx(300)
 
 
-@pytest.mark.parametrize("terms, want", [(["page"], 2), (["nothing"], 0)])
-def test_not_items_of_a_terms_ask_are_the_matching_lines(terms, want):
-    out = agg.aggregate(_two_bills(), terms=terms, measure=agg.MEASURE_AMOUNT)
+@pytest.mark.parametrize("desc, want", [("page total", 2), ("a", 0)])
+def test_not_items_are_the_total_lines_named(desc, want):
+    rows = _two_bills()
+    out = agg.aggregate_ids(rows, _ids(rows, lambda r: r.description == desc),
+                            measure=agg.MEASURE_AMOUNT)
     assert len(out["not_items"]) == want
+    assert out["count"] == 2 - want
 
 
 # --- the result states what chose its rows ---------------------------------
-
-@pytest.mark.parametrize("bill", ["5", "6"])
-def test_a_scoped_ask_says_the_terms_were_not_applied_and_other_terms_change_nothing(bill):
-    """The question names a bill: its scope selects, whatever words the model
-    passes, and the result says so, so a model does not retry with new words."""
-    ask = f"What is the total amount of Bill No. {bill}?"
-    outs = [agg.aggregate(_two_bills(), terms=terms, ask=ask, measure=agg.MEASURE_AMOUNT)
-            for terms in (["a"], ["b"], ["zzz"])]
-    assert {o["selected_by"] for o in outs} == {agg.SELECTED_BY_QUESTION}
-    assert [o["terms_applied"] for o in outs] == [False, False, False]
-    assert [o["terms"] for o in outs] == [["a"], ["b"], ["zzz"]]  # still echoed as passed
-    assert [(o["count"], o["sum"]) for o in outs] == [(2, pytest.approx(300))] * 3
-
-
-@pytest.mark.parametrize("terms, refs", [(["a"], 2), (["b"], 2), (["zzz"], 0)])
-def test_an_unscoped_ask_says_the_terms_selected_and_they_do(terms, refs):
-    """Negative: the ask states no bill, size, band or dimension; the model's
-    terms select, and the result says they were applied."""
-    out = agg.aggregate(_two_bills(), terms=terms, ask="how much is it", measure=agg.MEASURE_AMOUNT)
-    assert out["selected_by"] == agg.SELECTED_BY_TERMS
-    assert out["terms_applied"] is True
-    assert out["count"] == refs
-
 
 # --- tolerances and the page a joined row stands on -------------------------
 
@@ -628,64 +618,58 @@ def _carried(n, prev, a, b, *, first):
     ("3", "2", "120", "80"),
     ("8", "7", "1,500", "250"),
 ])
-def test_a_named_bill_with_a_range_selects_its_rows_by_page(n, prev, a, b):
+def test_a_named_row_under_a_carried_heading_is_checked_in_its_pages_bill(n, prev, a, b):
     rows = ([_r(10, "previous item", "9", "1", "9", path=(f"Bill No. {prev} - Works",))]
             + _carried(n, prev, a, b, first=20))
     ranges = {prev: (10, 19), n: (20, 21)}
-    res = agg.aggregate(rows, terms="", measure="amount",
-                        ask=f"Total amount of Bill No. {n}?", ranges=ranges)
+    res = agg.aggregate_ids(rows, _ids(rows, lambda r: r.pages[0] >= 20), measure="amount",
+                            ranges=ranges)
     want = agg.g.parse_number(a) + agg.g.parse_number(b)
     assert res["sum"] == want
     assert sorted(e["description"] for e in res["rows"]) == ["carried item", "own item"]
-    # the rows summed are the rows checked
-    assert res["bill_checks"][0]["items_sum"] == want
-    assert res["scope"]["bill_pages"] == {n: [20, 21]}
+    # the rows summed are the rows checked, under the bill their pages are in
+    assert [(c["bill"], c["items_sum"]) for c in res["bill_checks"]] == [(n, want)]
     # the bill before keeps only its own page: the carried row is not its row
-    prev_res = agg.aggregate(rows, terms="", measure="amount",
-                             ask=f"Total amount of Bill No. {prev}?", ranges=ranges)
-    assert [e["description"] for e in prev_res["rows"]] == ["previous item"]
+    prev_res = agg.aggregate_ids(rows, _ids(rows, lambda r: r.pages[0] < 20), measure="amount",
+                                 ranges=ranges)
+    assert [(c["bill"], c["items_sum"]) for c in prev_res["bill_checks"]] == [(prev, 9.0)]
 
 
 @pytest.mark.parametrize("first, last, inside", [
-    (20, 20, ["carried item"]),
-    (21, 21, ["own item"]),
-    (22, 30, []),
+    (20, 20, 120.0),
+    (21, 21, 80.0),
+    (22, 30, None),
 ])
 def test_page_range_ends_are_inclusive_and_outside_rows_are_left_out(first, last, inside):
     rows = _carried("3", "2", "120", "80", first=20)
-    res = agg.aggregate(rows, terms="", measure="amount",
-                        ask="Total amount of Bill No. 3?", ranges={"3": (first, last)})
-    assert [e["description"] for e in res["rows"]] == inside
+    res = agg.aggregate_ids(rows, _ids(rows), measure="amount", ranges={"3": (first, last)})
+    assert res["sum"] == 200.0
+    checks = {c["bill"]: c["items_sum"] for c in res["bill_checks"]}
+    # no named row's page in the range: the bill is not one the rows are in
+    assert checks.get("3") == inside
 
 
 @pytest.mark.parametrize("n, other", [("3", "2"), ("8", "7")])
-def test_a_named_bill_without_a_range_still_selects_by_its_path(n, other):
+def test_a_named_rows_bill_without_a_range_is_read_from_its_path(n, other):
     rows = _carried(n, other, "120", "80", first=20)
-    # a range is stored for another bill only: bill n falls back to its path
-    res = agg.aggregate(rows, terms="", measure="amount",
-                        ask=f"Total amount of Bill No. {n}?", ranges={other: (1, 5)})
-    assert [e["description"] for e in res["rows"]] == ["own item"]
-    assert res["scope"]["bill_pages"] == {}
-    assert res["bill_checks"][0]["membership"] == "not_read"
+    # a range is stored for another bill only: bill n is read from the path
+    res = agg.aggregate_ids(rows, _ids(rows), measure="amount", ranges={other: (1, 5)})
+    assert res["sum"] == 200.0
+    assert [(c["bill"], c["membership"]) for c in res["bill_checks"]] == [(n, "not_read")]
 
 
-@pytest.mark.parametrize("path", [("Bill No. 3 - Works",), ("Bill No. 4 - Works",)])
-def test_a_row_with_no_page_is_not_in_a_ranged_bill(path):
-    rows = [_r(None, "no page", "5", "1", "5", path=path),
-            _r(20, "paged", "7", "1", "7", path=path)]
-    res = agg.aggregate(rows, terms="", measure="amount",
-                        ask="Total amount of Bill No. 3?", ranges={"3": (20, 21)})
-    assert [e["description"] for e in res["rows"]] == ["paged"]
-
-
-@pytest.mark.parametrize("ranges, spans", [
-    (None, ()),
-    ({"3": (20, 21), "9": (1, 2)}, (("3", 20, 21),)),
+@pytest.mark.parametrize("path, unplaced, bills", [
+    (("Bill No. 3 - Works",), 1, ["3"]),
+    (("Bill No. 4 - Works",), 0, ["3", "4"]),
 ])
-def test_ask_scope_keeps_the_range_of_each_named_bill_only(ranges, spans):
-    rows = agg.join_page_continuations(_carried("3", "2", "120", "80", first=20))
-    scope = agg.ask_scope("Total amount of Bill No. 3?", rows, ranges)
-    assert scope.spans == spans
+def test_a_row_with_no_page_is_not_in_a_ranged_bill(path, unplaced, bills):
+    rows = [_r(None, "no page", "5", "1", "5", path=path),
+            _r(20, "paged", "7", "1", "7", path=("Bill No. 3 - Works",))]
+    res = agg.aggregate_ids(rows, _ids(rows), measure="amount", ranges={"3": (20, 21)})
+    assert res["sum"] == 12.0
+    assert [c["bill"] for c in res["bill_checks"]] == bills
+    three = res["bill_checks"][0]
+    assert (three["items_sum"], three["rows_without_page"]) == (7.0, unplaced)
 
 
 # --- one placement for every bill reader: the page range, not the path ------
@@ -725,11 +709,12 @@ def test_a_lump_under_a_carried_heading_is_not_a_repeat_of_the_bill_before(lump)
     # bill before; placed by page it is an item of Bill 5, never a repeat
     rows = _two_ranged(lump)
     want = agg.g.parse_number(lump) + 30_000
-    res = agg.aggregate(rows, terms="", measure="amount",
-                        ask="What is the total amount of Bill No. 5?", ranges=_RANGES_4_5)
+    res = agg.aggregate_ids(rows, _ids(rows, lambda r: r.pages[0] >= 4), measure="amount",
+                            ranges=_RANGES_4_5)
     assert res["sum"] == want
-    check = res["bill_checks"][0]
-    assert (check["items_sum"], check["printed_total"], check["state"]) == (want, want, "RECONCILED")
+    [check] = res["bill_checks"]
+    assert (check["bill"], check["items_sum"], check["printed_total"], check["state"]) == (
+        "5", want, want, "RECONCILED")
     assert agg.row_kinds(rows, _RANGES_4_5)[9] == agg.ROW_ITEM
     # without ranges the path decides, and the carried heading makes it a repeat
     assert agg.row_kinds(rows)[9] == agg.ROW_REPEAT
@@ -742,71 +727,17 @@ def test_a_repeat_of_the_same_ranged_bill_is_still_a_repeat(lump):
     assert kinds[6] == agg.ROW_REPEAT and kinds[7] == agg.ROW_REPEAT
 
 
-@pytest.mark.parametrize("ask, title", [
-    ("What is the total amount of Bill No. 5 External Works?", "Bill No. 5 - External Works"),
-    ("Total amount of Bill No. 5 site landscaping?", "Bill No. 5 - Site Landscaping"),
-])
-def test_the_bills_title_words_do_not_drop_its_carried_heading_rows(ask, title):
-    rows = _two_ranged("1,000", title_b5=title)
-    res = agg.aggregate(rows, terms="", measure="amount", ask=ask, ranges=_RANGES_4_5)
-    assert res["sum"] == 31_000
-    assert res["sum"] == res["bill_checks"][0]["items_sum"]
-    assert "allow lump" in {e["description"] for e in res["rows"]}
-
-
-@pytest.mark.parametrize("ask, want", [
-    # a word of a sub-heading inside the bill still scopes (not a title word)
-    ("Total amount of Bill No. 5 lighting?", ["lights"]),
-    ("Total amount of Bill No. 5 bollard?", ["bollards"]),
-])
-def test_a_word_that_is_not_the_bills_title_still_scopes(ask, want):
-    rows = _two_ranged("1,000")
-    rows[13] = _r(5, "lights", "12,000", "12", "1,000",
-                  path=("Bill No. 5 - External Works", "Lighting"))
-    res = agg.aggregate(rows, terms="", measure="amount", ask=ask, ranges=_RANGES_4_5)
-    assert [e["description"] for e in res["rows"]] == want
-
-
-@pytest.mark.parametrize("ranges", [_RANGES_4_5, {"4": (1, 3)}])
-def test_title_words_are_dropped_only_for_a_ranged_named_bill(ranges):
-    rows = agg.join_page_continuations(_two_ranged("1,000"))
-    scope = agg.ask_scope("Total amount of Bill No. 5 External Works?", rows, ranges)
-    assert ("external" in scope.level) is ("5" not in ranges)
-
-
-class _UnreadRow:
-    """A row whose heading path fails the test if anything reads it."""
-
-    @property
-    def path(self):
-        raise AssertionError("a row was read with no bill named")
-
-
-@pytest.mark.parametrize("bills, n_rows", [(set(), 1), ((), 3)])
-def test_title_words_read_no_row_when_no_bill_is_named(bills, n_rows):
-    # with no named ranged bill there is no title to find: the rows are not walked
-    assert agg._title_words([_UnreadRow() for _ in range(n_rows)], bills) == set()
-
-
-@pytest.mark.parametrize("bill, title", [("5", "external"), ("4", "substructure")])
-def test_title_words_of_a_named_bill_are_its_heading_words(bill, title):
-    rows = [_r(1, "dig", "1", "1", "1", path=("Bill No. 4 - Substructure",)),
-            _r(5, "kerb", "1", "1", "1", path=("Bill No. 5 - External Works",))]
-    words = agg._title_words(rows, {bill})
-    assert title in words
-    assert ({"external", "substructure"} - {title}) & words == set()
-
-
 @pytest.mark.parametrize("asked, want", [("4", 100_000), ("5", 31_000)])
-def test_two_named_bills_each_select_by_their_own_range(asked, want):
+def test_rows_of_two_bills_are_each_checked_in_their_own_range(asked, want):
     rows = _two_ranged("1,000")
-    both = agg.aggregate(rows, terms="", measure="amount",
-                         ask="What is the total amount of Bill No. 4 and Bill No. 5?",
-                         ranges=_RANGES_4_5)
+    both = agg.aggregate_ids(rows, _ids(rows), measure="amount", ranges=_RANGES_4_5)
     assert both["sum"] == 131_000
-    one = agg.aggregate(rows, terms="", measure="amount",
-                        ask=f"What is the total amount of Bill No. {asked}?", ranges=_RANGES_4_5)
+    assert [(c["bill"], c["items_sum"]) for c in both["bill_checks"]] == [("4", 100_000), ("5", 31_000)]
+    low, high = _RANGES_4_5[asked]
+    one = agg.aggregate_ids(rows, _ids(rows, lambda r: low <= r.pages[0] <= high),
+                            measure="amount", ranges=_RANGES_4_5)
     assert one["sum"] == want
+    assert [c["bill"] for c in one["bill_checks"]] == [asked]
 
 
 @pytest.mark.parametrize("a, b", [("300", "50"), ("1,200", "75")])
@@ -815,44 +746,41 @@ def test_a_row_joined_across_a_bill_boundary_is_in_its_first_pages_bill(a, b):
             agg.SheetRow(path=("Bill No. 4",), ref="", description="fill, continued", unit="",
                          quantity="1", rate=a, amount=a, pages=[3, 4]),
             _r(4, "kerb", b, "1", b, path=("Bill No. 5",))]
-    for bill, want in (("4", 100 + agg.g.parse_number(a)), ("5", agg.g.parse_number(b))):
-        res = agg.aggregate(rows, terms="", measure="amount",
-                            ask=f"Total amount of Bill No. {bill}?", ranges=_RANGES_4_5)
-        assert res["sum"] == want
-        assert res["bill_checks"][0]["items_sum"] == want
+    res = agg.aggregate_ids(rows, _ids(rows), measure="amount", ranges=_RANGES_4_5)
+    assert {c["bill"]: c["items_sum"] for c in res["bill_checks"]} == {
+        "4": 100 + agg.g.parse_number(a), "5": agg.g.parse_number(b)}
 
 
 @pytest.mark.parametrize("amounts", [("100", "200"), ("7", "9", "11")])
-def test_rows_with_no_page_under_a_ranged_bill_are_named_not_lost(amounts):
+def test_rows_with_no_page_under_a_ranged_bill_are_summed_when_named(amounts):
+    """Named rows are summed whatever page they record; they are in no ranged
+    bill, so no bill's check is stated over them."""
     rows = [_r(None, f"item {k}", a, "1", a, path=("Bill No. 5",)) for k, a in enumerate(amounts)]
-    res = agg.aggregate(rows, terms="", measure="amount",
-                        ask="What is the total amount of Bill No. 5?", ranges={"5": (1, 3)})
-    assert res["sum"] == 0.0
-    assert [e["amount"] for e in res["without_page"]] == [agg.g.parse_number(a) for a in amounts]
-    check = res["bill_checks"][0]
-    assert (check["rows_without_page"], check["state"]) == (len(amounts), "UNCHECKED")
+    res = agg.aggregate_ids(rows, _ids(rows), measure="amount", ranges={"5": (1, 3)})
+    assert res["sum"] == sum(agg.g.parse_number(a) for a in amounts)
+    assert res["count"] == len(amounts)
+    assert res["bill_checks"] == []
 
 
 @pytest.mark.parametrize("path, listed", [(("Bill No. 5",), 1), (("Bill No. 6",), 0)])
 def test_one_blank_page_cell_is_listed_only_under_the_bill_its_path_names(path, listed):
     rows = [_r(2, "paged", "40", "1", "40", path=("Bill No. 5",)),
             _r(None, "no page", "60", "1", "60", path=path)]
-    res = agg.aggregate(rows, terms="", measure="amount",
-                        ask="What is the total amount of Bill No. 5?", ranges={"5": (1, 3)})
-    assert res["sum"] == 40.0
-    assert len(res["without_page"]) == listed
+    res = agg.aggregate_ids(rows, _ids(rows), measure="amount", ranges={"5": (1, 3)})
+    assert res["sum"] == 100.0
+    five = next(c for c in res["bill_checks"] if c["bill"] == "5")
     # a path naming an unranged bill places the row there; it is not unplaced
-    assert res["bill_checks"][0]["rows_without_page"] == listed
+    assert (five["items_sum"], five["rows_without_page"]) == (40.0, listed)
 
 
 @pytest.mark.parametrize("ranges", [None, {"9": (1, 2)}])
-def test_without_a_range_for_the_named_bill_no_row_is_listed_without_page(ranges):
+def test_without_a_range_for_the_named_rows_bill_no_row_is_listed_without_page(ranges):
     rows = [_r(None, "no page", "60", "1", "60", path=("Bill No. 5",)),
             _r(3, "paged", "40", "1", "40", path=("Bill No. 5",))]
-    res = agg.aggregate(rows, terms="", measure="amount",
-                        ask="What is the total amount of Bill No. 5?", ranges=ranges)
-    assert res["without_page"] == []
+    res = agg.aggregate_ids(rows, _ids(rows), measure="amount", ranges=ranges)
     assert res["sum"] == 100.0
+    assert [(c["bill"], c["membership"], c["rows_without_page"]) for c in res["bill_checks"]] == [
+        ("5", "not_read", 0)]
 
 
 @pytest.mark.parametrize("bills", [
@@ -873,10 +801,10 @@ def test_bill_page_ranges_reads_past_a_malformed_entry(bills):
 
 @pytest.mark.parametrize("stored, want", [
     ([{"label": "Bill No. 4", "pages": [1, 3]}, {"label": "Bill No. 5", "pages": [4, 6]}],
-     ({"5": [4, 6]}, "page_range", 31_000)),
-    # no stored range: the path decides (carried rows go to Bill 4) and the
-    # check says not_read, never a verdict
-    (None, ({}, "not_read", 23_000)),
+     ("page_range", 31_000)),
+    # no stored range: the check says not_read, never a verdict; the rows
+    # named are summed the same
+    (None, ("not_read", None)),
 ])
 def test_project_bills_read_the_stored_ranges_from_the_copys_metadata(monkeypatch, stored, want):
     from app.core import projects
@@ -889,10 +817,12 @@ def test_project_bills_read_the_stored_ranges_from_the_copys_metadata(monkeypatc
     monkeypatch.setattr(projects, "materialize_document_path", lambda doc: "sheet.xlsx")
     monkeypatch.setattr(projects, "coerce_document_metadata", lambda m: m or {})
     monkeypatch.setattr(agg, "read_sheet_rows", lambda path: rows)
-    out = agg.aggregate_project_bills("p", terms="", measure="amount",
-                                      ask="What is the total amount of Bill No. 5?")
-    bill = out["bills"][0]
-    pages, membership, total = want
-    assert bill["scope"]["bill_pages"] == pages
-    assert bill["bill_checks"][0]["membership"] == membership
-    assert bill["sum"] == total
+    ids = _ids(rows, lambda r: r.pages[0] >= 4)
+    out = agg.aggregate_project_bills("p", row_ids=ids, measure="amount")
+    [bill] = out["bills"]
+    membership, checked = want
+    assert bill["sum"] == 31_000
+    five = next(c for c in bill["bill_checks"] if c["bill"] == "5")
+    assert (five["membership"], five["items_sum"]) == (membership, checked)
+
+
