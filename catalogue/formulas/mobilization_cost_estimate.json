@@ -292,6 +292,9 @@
   "hints": {
     "approved": false,
     "purpose": "",
-    "not_to_be_confused_with": []
+    "not_to_be_confused_with": [],
+    "output_meaning": {
+      "remote_area_factor": "multiplies all lines (1.0 unless the caller states one)"
+    }
   }
 }

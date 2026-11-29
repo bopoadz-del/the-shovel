@@ -137,6 +137,7 @@ def test_a_pack_off_the_schema_gives_the_schema_fault_alone(pack, entries, break
 @pytest.mark.parametrize("chain_id,step,name,output", [
     ("slab_concrete_to_price", 1, "quantity_m3", "net_volume_m3"),         # m3 -> m3: still agrees
     ("slab_rebar_to_price", 2, "quantity_kg", "total_mass_kg"),             # kg -> kg: agrees
+    ("slab_concrete_to_price", 1, "quantity_m3", "value"),                 # value is declared m3
 ])
 def test_linked_units_that_agree_pass(pack, entries, chain_id, step, name, output):
     chain = _chain(pack, chain_id)
@@ -146,7 +147,7 @@ def test_linked_units_that_agree_pass(pack, entries, chain_id, step, name, outpu
 
 @pytest.mark.parametrize("chain_id,step,name,output,unit_out", [
     ("slab_rebar_to_price", 2, "quantity_kg", "total_mass_t", "t"),        # t into kg
-    ("slab_concrete_to_price", 1, "quantity_m3", "value", "currency"),     # money into m3
+    ("slab_concrete_to_price", 1, "cement_price_per_t", "volume_m3", "m3"),  # a volume into a price
 ])
 def test_linked_units_that_disagree_are_refused(pack, entries, chain_id, step, name, output, unit_out):
     chain = _chain(pack, chain_id)
@@ -439,6 +440,83 @@ def test_load_refuses_a_broken_or_misplaced_pack(tmp_path, shipped, name, body):
     with pytest.raises(kp.KernelPackError) as err:
         kp.load(str(tmp_path))
     assert name in str(err.value)
+
+
+# -- the commercial pack ---------------------------------------------------------------
+
+@pytest.fixture()
+def commercial(shipped):
+    return copy.deepcopy(shipped["kernel:commercial"])
+
+
+@pytest.mark.parametrize("chain_id", ["measured_work_to_certificate", "risk_cost_to_return"])
+def test_commercial_example_figures_are_what_the_formulas_give(commercial, entries, chain_id):
+    chain = _chain(commercial, chain_id)
+    assert kp.example_problems(chain, entries) == []
+    last = chain["example"][-1]
+    last["value"] = round(last["value"] * 1.01, 4)            # one per cent off
+    found = kp.example_problems(chain, entries)
+    assert len(found) == 1 and f"{last['output']} is written" in found[0], found
+
+
+@pytest.mark.parametrize("quantity,limit,retention,due,capped", [
+    (1850, 7500, 7500.0, 27125.0, True),      # the shipped example: 10% of the work is over the limit
+    (1850, 9000, 7862.5, 26762.5, False),     # a higher limit: 10% of the work, materials carry none
+    (1850, None, 7862.5, 26762.5, False),     # no limit given: the full rate
+    (1000, 7500, 4250.0, -5750.0, False),     # earlier certificates paid more than is now due
+])
+def test_commercial_measured_value_feeds_the_certificate(commercial, entries, quantity, limit, retention, due, capped):
+    chain = _chain(commercial, "measured_work_to_certificate")
+    chain["steps"][0]["inputs"]["quantity"] = quantity
+    if limit is None:
+        del chain["steps"][1]["inputs"]["retention_limit"]
+    else:
+        chain["steps"][1]["inputs"]["retention_limit"] = limit
+    first, second = kp.run_chain(chain, entries)
+    assert first["total_cost"] == quantity * 42.5
+    assert second["gross_to_date"] == first["total_cost"] + 6000
+    assert second["retention_to_date"] == retention
+    assert second["amount_due"] == due
+    assert second["retention_limit_reached"] is capped
+
+
+@pytest.mark.parametrize("gain", [560000, 500000])          # a gain above and one below the cost
+def test_commercial_return_is_taken_against_the_80th_percentile(commercial, entries, gain):
+    chain = _chain(commercial, "risk_cost_to_return")
+    chain["steps"][1]["inputs"]["gain"] = gain
+    first, second = kp.run_chain(chain, entries)
+    p80 = first["p80"]
+    assert first["p50"] < p80 < first["p90"]
+    assert second["net_profit"] == round(gain - p80, 2)
+    assert second["roi_percent"] == round((gain - p80) / p80 * 100, 2)
+    assert (second["roi_percent"] < 0) is (gain < p80)
+
+
+@pytest.mark.parametrize("seed", [7, 8])
+def test_commercial_risk_step_gives_the_same_percentile_for_the_same_seed(commercial, entries, seed):
+    chain = _chain(commercial, "risk_cost_to_return")
+    chain["steps"][0]["inputs"]["seed"] = seed
+    once, again = kp.run_chain(chain, entries)[0], kp.run_chain(chain, entries)[0]
+    assert once["p80"] == again["p80"]
+    other = copy.deepcopy(chain)
+    other["steps"][0]["inputs"]["seed"] = seed + 100
+    assert kp.run_chain(other, entries)[0]["p80"] != once["p80"]
+
+
+@pytest.mark.parametrize("chain_id,step,name,output,expect", [
+    ("measured_work_to_certificate", 1, "retention_percent", "total_cost",
+     "unit 'currency' of total_cost does not agree with unit '%'"),          # money into a rate
+    ("risk_cost_to_return", 1, "gain", "probability_within_most_likely_percent",
+     "gives no output 'probability_within_most_likely_percent'"),            # a percent the code returns, off the card
+    ("risk_cost_to_return", 1, "cost", "min_trial",
+     "gives no output 'min_trial'"),                                         # returned, but not on the card
+])
+def test_commercial_a_link_the_cards_do_not_bear_is_refused(commercial, entries, chain_id, step, name, output, expect):
+    chain = _chain(commercial, chain_id)
+    assert kp._chain_problems(chain, entries) == []
+    chain["steps"][step]["inputs"][name] = {"from": {"step": step - 1, "output": output}}
+    found = kp._chain_problems(chain, entries)
+    assert any(expect in p for p in found), found
 
 
 # -- neighbours are of the line's kind (KIND_OF) ---------------------------------------
@@ -833,3 +911,59 @@ def test_running_a_link_from_an_output_the_step_did_not_give_raises(pack, entrie
 ])
 def test_rounding_boundary_and_figures_that_are_not_finite(written, computed, agrees):
     assert kp._agrees(written, computed) is agrees
+
+
+# -- the planning pack ---------------------------------------------------------------
+
+@pytest.fixture()
+def planning(shipped):
+    return copy.deepcopy(shipped["kernel:planning"])
+
+
+@pytest.mark.parametrize("chain_id", ["benchmark_rate_to_crews", "crew_plan_to_productivity"])
+def test_planning_example_figures_are_what_the_formulas_give(planning, entries, chain_id):
+    chain = _chain(planning, chain_id)
+    assert kp.example_problems(chain, entries) == []
+    last = chain["example"][-1]
+    last["value"] = round(last["value"] * 1.01, 4)            # one per cent off
+    found = kp.example_problems(chain, entries)
+    assert len(found) == 1 and f"{last['output']} is written" in found[0], found
+
+
+@pytest.mark.parametrize("work_item,rate,crews", [
+    ("internal wall plaster", 20.0, 6.25),      # the shipped example
+    ("ceramic tiles floors", 40.0, 3.125),      # another template rate halves the crews
+])
+def test_planning_benchmark_rate_feeds_the_crews(planning, entries, work_item, rate, crews):
+    chain = _chain(planning, "benchmark_rate_to_crews")
+    chain["steps"][0]["inputs"]["work_item"] = work_item
+    first, second = kp.run_chain(chain, entries)
+    assert first["rate_per_crew_day"] == rate
+    assert second["crews_required"] == pytest.approx(crews)
+
+
+@pytest.mark.parametrize("work_item,refused", [
+    ("no such trade in the template", "steps/1: formula:crew_sizing did not run"),
+    ("external render", "steps/1: formula:crew_sizing did not run"),
+    ("", "steps/0: formula:productivity_benchmark did not run"),     # degenerate: no work item
+])
+def test_planning_a_work_item_with_no_template_rate_stops_the_chain(planning, entries, work_item, refused):
+    # the template gives no rate, so the crew step is refused: no figure is made up
+    chain = _chain(planning, "benchmark_rate_to_crews")
+    chain["steps"][0]["inputs"]["work_item"] = work_item
+    found = kp.example_problems(chain, entries)
+    assert len(found) == 1 and refused in found[0], found
+
+
+@pytest.mark.parametrize("chain_id,step,name,output,unit_out", [
+    ("benchmark_rate_to_crews", 1, "rate_per_crew_day", "unit", ""),          # no declared unit
+    ("crew_plan_to_productivity", 1, "man_hours", "duration_for_crews", "days"),  # days into man-hours
+])
+def test_planning_a_link_of_another_unit_is_refused(planning, entries, chain_id, step, name, output, unit_out):
+    chain = _chain(planning, chain_id)
+    assert kp._chain_problems(chain, entries) == []
+    chain["steps"][step]["inputs"][name] = {"from": {"step": step - 1, "output": output}}
+    found = kp._chain_problems(chain, entries)
+    expect = (f"unit {unit_out!r} of {output} does not agree" if unit_out
+              else "not declared on both sides")
+    assert any(expect in p for p in found), found
