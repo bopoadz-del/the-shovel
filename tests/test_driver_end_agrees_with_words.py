@@ -235,7 +235,7 @@ def test_stream_from_heavy_reasoning_end_says_complete_only_with_an_answer(monke
 # -- every other end emitter in routers/chat.py asks the same rule ------------
 # Found with: grep -rnE "['\"]type['\"]\s*:\s*['\"]end['\"]" app  (both quote styles)
 
-def _sse(chunks):
+def _frames(chunks):
     return [json.loads(line[6:]) for c in chunks for line in c.splitlines()
             if line.startswith("data: ")]
 
@@ -256,7 +256,7 @@ def _predefined(monkeypatch, message="build the report"):
             action="daily_site_report", user_message=message, project_id=None,
             user_id=None, session_id="t1", document_ids=[], emit_start=False)]
 
-    events = _sse(asyncio.run(drain()))
+    events = _frames(asyncio.run(drain()))
     end = next(e for e in events if e.get("type") == "end")
     words = "".join(e.get("content", "") for e in events if e.get("type") == "token")
     return end, words
