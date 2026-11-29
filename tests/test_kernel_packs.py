@@ -1199,3 +1199,81 @@ def test_a_wrong_example_figure_in_the_base_pack_is_a_fault(base_pack, entries, 
     assert kp.example_problems(chain, entries) == []
     chain["example"][-1]["value"] = round(chain["example"][-1]["value"] * factor, 2)
     assert any(p.startswith(f"chains/{chain['id']}/example: step") for p in kp.faults(base_pack, entries))
+
+
+# -- the qaqc pack ---------------------------------------------------------------------
+
+@pytest.fixture()
+def qaqc(shipped):
+    return copy.deepcopy(shipped["kernel:qaqc"])
+
+
+@pytest.mark.parametrize("part,dropped", [("formulas", "formula:grout_pressure_calc"),
+                                          ("skills", "skill:qaqc.s2")])
+def test_qaqc_pack_holds_a_line_for_every_formula_and_skill_its_kernel_owns(qaqc, entries, part, dropped):
+    assert kp.problems(qaqc, entries) == []
+    qaqc[part] = [line for line in qaqc[part] if line["id"] != dropped]
+    found = kp.problems(qaqc, entries)
+    assert found == [f"{part}: no line for {dropped}, which the kernel owns"], found
+
+
+@pytest.mark.parametrize("chain_id", ["maturity_strength_to_striking", "maturity_strength_to_early_flexural"])
+def test_qaqc_example_figures_are_what_the_formulas_give(qaqc, entries, chain_id):
+    chain = _chain(qaqc, chain_id)
+    assert kp.example_problems(chain, entries) == []
+    last = chain["example"][-1]
+    last["value"] = round(last["value"] * 1.01, 4)            # one per cent off
+    found = kp.example_problems(chain, entries)
+    assert len(found) == 1 and f"{last['output']} is written" in found[0], found
+
+
+@pytest.mark.parametrize("temps,hours,proposed,based_on,recommended", [
+    ("25, 30, 28", "12, 12, 12", 36, "test_data", 36),     # the shipped example: strong enough
+    ("5, 8", "12, 12", 8, "insufficient", 12.0),           # a cold day: short of the 5 N/mm2 asked
+])
+def test_qaqc_maturity_strength_is_the_strength_at_striking(qaqc, entries, temps, hours, proposed,
+                                                            based_on, recommended):
+    chain = _chain(qaqc, "maturity_strength_to_striking")
+    chain["steps"][0]["inputs"].update(temperature_history_c=temps, time_intervals_hours=hours)
+    chain["steps"][1]["inputs"]["proposed_hours"] = proposed
+    first, second = kp.run_chain(chain, entries)
+    assert second["actual_early_strength_n_mm2"] == first["predicted_strength_n_mm2"]
+    assert second["based_on"] == based_on
+    assert second["recommended_hours"] == recommended
+
+
+@pytest.mark.parametrize("temps,hours", [("20, 20, 20", "24, 24, 24"), ("30, 35", "48, 48")])
+def test_qaqc_maturity_strength_is_the_flexural_fc(qaqc, entries, temps, hours):
+    chain = _chain(qaqc, "maturity_strength_to_early_flexural")
+    chain["steps"][0]["inputs"].update(temperature_history_c=temps, time_intervals_hours=hours)
+    first, second = kp.run_chain(chain, entries)
+    assert second["fck_n_mm2"] == first["predicted_strength_n_mm2"]
+    assert second["modulus_of_rupture_n_mm2"] == round(0.62 * first["predicted_strength_n_mm2"] ** 0.5, 3)
+
+
+@pytest.mark.parametrize("chain_id,temps,hours,refused", [
+    ("maturity_strength_to_striking", "25, 30, 28", "12, 12", "concrete_maturity_strength did not run"),
+    ("maturity_strength_to_early_flexural", "20, 20, 20", "24, 0, 24", "concrete_maturity_strength did not run"),
+    # a strength below the rupture formula's range (5 N/mm2) stops the chain at that step
+    ("maturity_strength_to_early_flexural", "5, 8", "12, 12", "modulus_of_rupture did not run"),
+])
+def test_qaqc_a_step_refusal_stops_the_chain(qaqc, entries, chain_id, temps, hours, refused):
+    chain = _chain(qaqc, chain_id)
+    chain["steps"][0]["inputs"].update(temperature_history_c=temps, time_intervals_hours=hours)
+    with pytest.raises(kp.KernelPackError) as err:
+        kp.run_chain(chain, entries)
+    assert refused in str(err.value)
+
+
+@pytest.mark.parametrize("chain_id,name,output,expect", [
+    ("maturity_strength_to_striking", "concrete_strength_7h", "maturity_index_c_hrs",
+     "unit 'degC.h' of maturity_index_c_hrs does not agree with unit 'N/mm2'"),   # a maturity into a strength
+    ("maturity_strength_to_early_flexural", "fck_n_mm2", "equivalent_age_days",
+     "unit 'days' of equivalent_age_days does not agree with unit 'N/mm2'"),      # an age into a strength
+])
+def test_qaqc_a_link_of_another_unit_is_refused(qaqc, entries, chain_id, name, output, expect):
+    chain = _chain(qaqc, chain_id)
+    assert kp._chain_problems(chain, entries) == []
+    chain["steps"][1]["inputs"][name] = {"from": {"step": 0, "output": output}}
+    found = kp._chain_problems(chain, entries)
+    assert any(expect in p for p in found), found
