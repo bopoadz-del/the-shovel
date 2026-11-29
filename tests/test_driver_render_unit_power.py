@@ -2,9 +2,12 @@
 
 The digit of "m3" or "m2" written after a figure was read as a figure of the
 answer: "7.875 m3" counted as showing month 3 of a tool's rows, so the
-answer got a table it never showed. The figures of the answer are read once,
-in ``render._numbers``. Every check that reads them (rows shown, rows
-carried, a calculation carried, the cited entries) uses that reader.
+answer got a table it never showed. Four checks read the answer's figures
+through ``render._numbers`` (rows shown, rows carried, a calculation
+carried, the cited entries) and take the fix there. The release check of a
+turn whose tools all failed (``loop._release``) reads them through
+``llm_memory.figure_values`` instead; that reader is left as it is here (it
+is meant to refuse more, never less), so it still counts the digit of "m3".
 Whether the digits glued to letters are a unit's power is answered by the
 converter's own unit table, not by a list of spellings here.
 """
@@ -153,3 +156,32 @@ def test_render_unit_power_asks_the_converter_only_about_letters_with_digits(mon
     monkeypatch.setattr(planning, "parse_unit", every_piece_is_a_unit)
     assert render._numbers(text) == figures
     assert seen == asked
+
+
+@pytest.mark.parametrize("text,figures", [
+    ("Volume 7.875 M3", [7.875]),     # a unit written in capitals
+    ("Area 40.5 FT2", [40.5]),
+    ("I = 8.5 mm4", [8.5]),           # a second moment of area
+    ("2 cm4 and 6", [2.0, 6.0]),
+    ("Z = 120 in3", [120.0]),         # a cubic inch, as a section modulus
+])
+def test_any_power_the_converter_knows_in_any_case(text, figures):
+    assert render._numbers(text) == figures
+
+
+def _boq(rows):
+    return "\n".join(f"{i}.{i % 9} Item {i} | {i * 3} m3 | rate {i}.25 AED/m2 | amount {i * 75},000" for i in range(1, rows + 1))
+
+
+@pytest.mark.parametrize("text,count", [
+    (_boq(1000), 5000),
+    ("x" * 4000 + " " + " ".join(str(i) for i in range(1, 21)), 20),   # a long run of letters before the figures
+], ids=["bill_of_1000_rows", "letters_before_figures"])
+def test_render_numbers_reads_a_long_bill_quickly(text, count):
+    import time
+
+    began = time.perf_counter()
+    figures = render._numbers(text)
+    took = time.perf_counter() - began
+    assert len(figures) == count
+    assert took < 0.5, took
