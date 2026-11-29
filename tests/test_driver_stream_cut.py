@@ -770,6 +770,10 @@ def test_a_closing_that_is_not_a_list_of_text_names_no_line(named):
     ("Line x.\n\nMore.\n\nLine x.\n", ["Line x."], "Line x.\n\nMore."),
     ("R.\n\nNote: a.\n\nNote: ab.\n", ["Note: a.", "Note: ab."], "R."),
     ("R.\n\nNote: ab.\n\nNote: a.\n", ["Note: ab.", "Note: a."], "R."),
+    # One line is the start of the next: the later one goes first, so the
+    # earlier one is not taken out of the middle of it.
+    ("R.\n\nNote: a\n\nNote: a b\n", ["Note: a", "Note: a b"], "R."),
+    ("R.\n\nAssumed: c\n\nAssumed: c d\n\nCredit line.", ["Assumed: c", "Assumed: c d"], "R.\n\nCredit line."),
     ("Note: a.\n", ["Note: a."], ""),
     ("\n\nNote: a.\n\nCredit line.", ["Note: a."], "Credit line."),
     # Text that holds none of them, and what is not text, come back as they were.
@@ -825,6 +829,17 @@ def test_check_end_event_gives_a_closing_line_once_when_the_content_does_not_hol
     out = check_end_event({"type": "end", "content": reply, "closing": [note]})
     assert out["content"].count(note) == 1 and out["content"].endswith(note), out
     assert out["content"].startswith(reply.split(".")[0])
+
+
+@pytest.mark.parametrize("doc,user,reply", [
+    (DOC_A, "Say two things about the gas line.", "The gas line is in the first bill. It is laid in a trench."),
+    (DOC_B, "Say two things about the ducts.", "The ducts are in one section. They are laid under the road."),
+])
+def test_an_end_event_names_no_closing_lines_when_the_closing_step_sent_none(monkeypatch, doc, user, reply):
+    events = _turn(monkeypatch, user, [_search_call("line"), _text(reply, range(4, len(reply), 4))], doc)
+    end = next(e for e in events if e.get("type") == "end")
+    assert "closing" not in end, end.get("closing")
+    assert end.get("content", "").strip() == reply
 
 
 def _asked(monkeypatch, user, replies, hit):

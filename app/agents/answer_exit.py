@@ -1967,7 +1967,7 @@ def check_end_event(event: dict[str, Any], streamed: str = "", turn: Turn | None
     content = _without_closing(content, closing)
     if isinstance(content, str) and content.strip():
         checked = check_text_or_fallback(content, turn=turn, index=index, sources=rows)
-        if checked != content or "content" in event or streamed or closing:
+        if checked != content or "content" in event or streamed:
             fixed["content"] = checked
             fixed = _apply_contract(fixed, "content", rows, turn, fold=True)
     fixed = _with_closing(fixed, closing)
