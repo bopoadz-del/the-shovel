@@ -1,0 +1,131 @@
+"""Every design kernel reads its ``code`` input through one reader.
+
+A written code is read from its own name: the Eurocode family or the US family
+(ACI / ASCE / AISC / TMS). A name of neither family is refused in words that
+quote it; it is never computed to the other family's formula. Each test builds
+its own inputs and runs them through the public ``run_calculation`` path.
+"""
+from __future__ import annotations
+
+import importlib
+
+import pytest
+
+from app.lib.construction_formulas import run_calculation
+
+_MODULES = [
+    f"app.agents.hats.design.formulas.construction_formulas_{name}"
+    for name in ("columns", "loads", "masonry", "structural_rc", "structural_steel")
+]
+
+# One kernel per row, with inputs it computes on in either family.
+_KERNELS = {
+    "column_axial_capacity": {"gross_area_mm2": 160000, "steel_area_mm2": 3200,
+                              "fc_mpa": 30, "fy_mpa": 420},
+    "wind_pressure": {"wind_speed_m_s": 38},
+    "seismic_base_shear": {"seismic_weight_kn": 12000},
+    "live_load_reduction": {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 90},
+    "masonry_wall_capacity": {"masonry_strength_mpa": 12, "net_area_mm2": 190000,
+                              "height_mm": 3200, "thickness_mm": 190},
+    "rc_beam_moment_capacity": {"steel_area_mm2": 1500, "fy_mpa": 420, "width_mm": 300,
+                                "eff_depth_mm": 540, "fc_mpa": 32},
+    "rc_beam_shear_capacity": {"width_mm": 350, "eff_depth_mm": 610, "fc_mpa": 28},
+    "slab_thickness_min": {"span_mm": 4600},
+    "rebar_lap_length": {"bar_diameter_mm": 20, "fy_mpa": 420, "fc_mpa": 35},
+    "steel_tension_capacity": {"gross_area_mm2": 4200, "net_area_mm2": 3600},
+    "bolt_shear_capacity": {"bolt_area_mm2": 245},
+    "weld_capacity": {"leg_size_mm": 8, "length_mm": 250, "electrode_strength_mpa": 480},
+}
+
+_EUROCODE_TEXTS = ["EC2", "EN 1991-1-4", "Eurocode 3", "BS EN 1993-1-8", "en1996"]
+_US_TEXTS = ["ACI 318-19", "ASCE 7-16", "AISC 360", "TMS 402", "asce"]
+_UNKNOWN_TEXTS = ["BS 8110", "IS 875", "ENV 1992", "Acier", "CSA A23.3"]
+
+
+def _run(kernel: str, code=None) -> dict:
+    params = dict(_KERNELS[kernel])
+    if code is not None:
+        params["code"] = code
+    return run_calculation(kernel, params)
+
+
+def _figures(env: dict) -> dict:
+    """The numeric outputs of a result, without the code it names."""
+    return {k: v for k, v in (env.get("result") or {}).items()
+            if isinstance(v, (int, float)) and not isinstance(v, bool)}
+
+
+def test_every_design_module_uses_the_one_reader():
+    readers = {importlib.import_module(m)._norm_code for m in _MODULES}
+    refusals = {importlib.import_module(m)._code_refusal for m in _MODULES}
+    assert len(readers) == 1 and len(refusals) == 1
+
+
+@pytest.mark.parametrize("kernel", sorted(_KERNELS))
+@pytest.mark.parametrize("text", _EUROCODE_TEXTS)
+def test_a_eurocode_name_computes_to_the_eurocode(kernel, text):
+    env = _run(kernel, text)
+    base = _run(kernel, "eurocode")
+    assert env["status"] == "success", env
+    assert env["result"]["code"] == "eurocode"
+    assert _figures(env) == _figures(base) and _figures(env)
+
+
+@pytest.mark.parametrize("kernel", sorted(_KERNELS))
+@pytest.mark.parametrize("text", _US_TEXTS)
+def test_a_us_name_computes_to_the_us_family(kernel, text):
+    env = _run(kernel, text)
+    base = _run(kernel, "aci")
+    assert env["status"] == "success", env
+    assert env["result"]["code"] == "aci"
+    assert _figures(env) == _figures(base) and _figures(env)
+
+
+@pytest.mark.parametrize("kernel", sorted(_KERNELS))
+@pytest.mark.parametrize("text", _UNKNOWN_TEXTS)
+def test_an_unknown_code_is_refused_in_words_quoting_it(kernel, text):
+    env = _run(kernel, text)
+    assert env["status"] == "error", env
+    assert f"'{text}'" in env["error"]
+    assert "not computed to another code" in env["error"]
+    assert not env.get("raised")
+    assert not _figures(env)
+
+
+@pytest.mark.parametrize("kernel", ["wind_pressure", "rc_beam_shear_capacity", "weld_capacity"])
+def test_code_left_out_takes_the_declared_default(kernel):
+    env = _run(kernel)
+    assert env["status"] == "success", env
+    assert env["result"]["code"] == "aci"
+    assert _figures(env) == _figures(_run(kernel, "aci"))
+
+
+def test_the_two_families_give_different_figures():
+    """The family read decides the formula, so the property tests above are
+    not passing on a kernel that ignores its code."""
+    for kernel in ("wind_pressure", "slab_thickness_min", "steel_tension_capacity"):
+        assert _figures(_run(kernel, "EN 1992")) != _figures(_run(kernel, "ACI 318"))
+
+
+@pytest.mark.parametrize("text, family", [
+    (None, "aci"), ("", "aci"), ("   ", "aci"),
+    ("EC", "eurocode"), ("ec 7", "eurocode"), ("Eurocode", "eurocode"),
+    ("EN", "eurocode"), ("EN 1998-1", "eurocode"),
+    ("ACI", "aci"), ("aisc360", "aci"), ("TMS", "aci"),
+    ("ECCS", None), ("Eurocodes", None), ("ENV", None), ("EN 2000", None), ("EN 206", None), ("EC 10", None), ("Eurocode 12", None), ("EC2:2004", "eurocode"),
+    ("ACIER", None), ("tmsx", None), ("SP 63", None),
+])
+def test_the_reader_reads_each_written_name(text, family):
+    reader = importlib.import_module(_MODULES[0])._norm_code
+    assert reader(text) == family
+
+
+def test_the_five_kernels_read_one_text_the_same():
+    """For each text, every kernel in every design module ends the same way:
+    all to the Eurocode, all to the US family, or all refused."""
+    for text in _EUROCODE_TEXTS[:2] + _US_TEXTS[:2] + _UNKNOWN_TEXTS[:2]:
+        outcomes = set()
+        for kernel in _KERNELS:
+            env = _run(kernel, text)
+            outcomes.add(env["result"]["code"] if env["status"] == "success" else "refused")
+        assert len(outcomes) == 1, (text, outcomes)

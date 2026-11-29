@@ -4,6 +4,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
+from app.agents.hats.design.formulas.construction_formulas_structural_steel import _code_refusal, _norm_code
 import math
 
 
@@ -11,11 +12,6 @@ _ACI = "aci"
 
 _EC = "eurocode"
 
-def _norm_code(code: str) -> str:
-    c = (code or "").strip().lower()
-    if c in ("ec", "eurocode", "en", "en1996", "ec6"):
-        return _EC
-    return _ACI
 
 @formula(
     owner='design',
@@ -62,6 +58,8 @@ def masonry_wall_capacity(
     lam_c = (hef/tef)*sqrt(fk/E), E = KE*fk.
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     fm = float(masonry_strength_mpa)
     An = float(net_area_mm2)
     h = float(height_mm)

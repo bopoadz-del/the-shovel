@@ -4,6 +4,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
+from app.agents.hats.design.formulas.construction_formulas_structural_steel import _code_refusal, _norm_code
 import math
 
 
@@ -11,11 +12,6 @@ _ACI = "aci"
 
 _EC = "eurocode"
 
-def _norm_code(code: str) -> str:
-    c = (code or "").strip().lower()
-    if c in ("ec", "eurocode", "en", "en1992"):
-        return _EC
-    return _ACI
 
 @formula(
     owner='design',
@@ -62,6 +58,8 @@ def column_axial_capacity(
     lambda_lim = 20*A*B*C/sqrt(n), n = NEd/(Ac*fcd).
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     Ag, Ast = float(gross_area_mm2), float(steel_area_mm2)
     if Ag <= 0 or Ast < 0 or Ast >= Ag:
         return {"error": "gross_area_mm2 must be > steel_area_mm2 >= 0."}

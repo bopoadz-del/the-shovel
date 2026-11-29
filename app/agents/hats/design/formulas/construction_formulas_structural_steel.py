@@ -42,16 +42,34 @@ def _fillet_parent_metal(value):
         return None
     return _FILLET_PARENT_METAL.get(int("".join(digits)))
 
-# Every way the Eurocode steel family is written: EC, EC3, Eurocode 3,
-# EN 1993-1-8, BS EN 1993 ... Anything else is the AISC/ACI family.
-_EC_CODE_RE = re.compile(r"^(?:bs\s*)?(?:ec\s*\d*|eurocode(?:\s*\d+)?|en(?:\s*1993\S*)?)\b", re.IGNORECASE)
+# The one reader of a design-code input for every design kernel. A code is
+# read from its own written name: the Eurocode family (EC, EC3, Eurocode 2,
+# EN 1991-1-4, BS EN 1993 ...) or the US family (ACI 318, ASCE 7, AISC 360,
+# TMS 402). An input left out takes the US family, the declared default. A
+# written name of neither family is never mapped to one: None, and the
+# kernel refuses it in words quoting the text.
+_CODE_FAMILIES = (
+    (_EC, re.compile(r"^(?:bs\s*)?(?:ec(?:\s*\d\b|\s*$)|eurocode(?:\s*\d\b|\s*$)|en(?:\s*199\d\b|\s*$))", re.IGNORECASE)),
+    (_ACI, re.compile(r"^(?:aci|asce|aisc|tms)(?![a-z])", re.IGNORECASE)),
+)
 
 
-def _norm_code(code: str) -> str:
-    c = (code or "").strip()
-    if _EC_CODE_RE.match(c):
-        return _EC
-    return _ACI  # default AISC/ACI family
+def _norm_code(code: str) -> Optional[str]:
+    c = str(code if code is not None else "").strip()
+    if not c:
+        return _ACI
+    for family, pattern in _CODE_FAMILIES:
+        if pattern.match(c):
+            return family
+    return None
+
+
+def _code_refusal(code) -> dict:
+    return {"error": (
+        f"The design code '{code}' is not one this calculation reads. It reads a "
+        "Eurocode name (EC, Eurocode, EN 199x) or ACI, ASCE, AISC or TMS; it was "
+        "not computed to another code."
+    )}
 
 @formula(
     owner='design',
@@ -81,6 +99,8 @@ def steel_tension_capacity(
     Governing capacity = min(yield, rupture).
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     net = float(net_area_mm2) if net_area_mm2 is not None else float(gross_area_mm2)
     ag = float(gross_area_mm2)
     if cc == _EC:
@@ -199,6 +219,8 @@ def bolt_shear_capacity(
     ``shear_strength_mpa`` carries fub for the Eurocode branch.
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     ab, area_error = _bolt_tensile_area_mm2(bolt_area_mm2)
     if area_error:
         return {"error": area_error}
@@ -290,6 +312,8 @@ def weld_capacity(
     (0.8 S235 / 0.85 S275 / 0.9 S355).
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     throat = 0.707 * float(leg_size_mm)
     L = float(length_mm)
     fu = electrode_strength_mpa
