@@ -265,14 +265,14 @@ def test_record_figure_provenance_without_an_audit_record_writes_nothing(audit):
     assert out == "Then 278,900."
 
 
-def test_record_figure_provenance_records_a_failed_count_as_not_checked(monkeypatch):
+@pytest.mark.parametrize("answer", ["Then 278,900.", "Rows 4 and 9."])
+def test_record_figure_provenance_records_a_failed_count_as_not_checked(monkeypatch, answer):
     from app.agents import runtime
 
     def boom(answer, msgs, rag=None):
         raise RuntimeError("reader broke")
 
     monkeypatch.setattr(un, "unheld", boom)
-    for answer in ("Then 278,900.", "Rows 4 and 9."):
-        audit: dict = {}
-        assert runtime._record_figure_provenance(answer, None, [], audit) == answer
-        assert audit["bare_numbers_unheld"] is None
+    audit: dict = {}
+    assert runtime._record_figure_provenance(answer, None, [], audit) == answer
+    assert audit["bare_numbers_unheld"] is None
