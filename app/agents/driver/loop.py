@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
 from app.agents import answer_contract, driver
 from app.agents.core import computed_answer
-from app.agents.core.computed_answer import has_words
+from app.agents.core.computed_answer import has_words, turn_complete
 from app.agents.core import tool_registry
 from app.agents.core.tool_registry import is_notes
 from app.agents.driver import catalogue, context, llm, render, routes, sheet, sources, tools, trace_record, trace_store
@@ -403,6 +403,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     answer_done = False
     provenance: List[Dict[str, Any]] = []
     check: Dict[str, Any] = {"figures_removed": [], "passages_read": 0}
+    # The platform's own line stood in for an answer that is not there: the
+    # step-ceiling stop, or the incomplete line after a withheld reply.
+    stood_in = False
+    withheld_out = False  # that line was the incomplete line (a reply withheld or wordless)
 
     def _trail() -> List[Dict[str, Any]]:
         whole = iter(evidence)  # same order as the tool messages in msgs
@@ -804,6 +808,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         if not finished or not "".join(sent).strip():
             event = await off_loop(_release, _STOP, model_text=False)
             if event:
+                stood_in = True
                 yield event
     if model_answered and failed and not succeeded:
         # The failure itself, in the tool's own words, when the answer does
@@ -842,6 +847,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             event = await off_loop(_release, piece, model_text=False)
             if event:
                 yield event
+    #: Pieces of ``sent`` that are the platform's assumption lines: shown to
+    #: the user, and not read as the answer's own words by the check after
+    #: them (which documents the answer used).
+    assumed_pieces: set = set()
+
     if model_answered:
         # Rows a tool returned per period or per item reach the user as one
         # row each (Lane 1: a cash flow turned sideways, or Month 1 as
@@ -877,7 +887,24 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         lab = computed_answer.labels_for(computed_answer.question_language(user_message))
         event = await off_loop(_release, lab["incomplete"] + "\n", model_text=False)
         if event:
+            stood_in = withheld_out = True
             yield event
+    if model_answered and work is not None:
+        # Every sheet step that took a formula's default says so, naming its
+        # figure and every figure carried from it. The line is added because
+        # the step took the default (a fact on the sheet), whatever the
+        # answer's words are: nothing is read from them to decide it. It is
+        # the last thing added to the answer, after every check above that
+        # reads what the answer carried, so none of them reads a line as the
+        # answer.
+        for line in sheet.assumed_lines(work):
+            written = "".join(sent)
+            piece = ("\n" if written.endswith("\n") else "\n\n") + line + "\n"
+            before = len(sent)
+            event = await off_loop(_release, piece, model_text=False)
+            assumed_pieces.update(range(before, len(sent)))
+            if event:
+                yield event
     from app.agents import citation_provenance as cp
 
     # After the reply, once: a check's line about a clause never lands
@@ -896,8 +923,13 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     if notes.strip():
         yield {"type": "token", "content": notes}
     record_id = None
+    # What the end event, the trace record and the log say about the ending
+    # agrees with the words the user got: a turn whose only words are the
+    # platform's line that the reply is not there did not complete.
+    complete = turn_complete("".join(sent), stood_in)
     if sheet_mode:
-        ended = "ceiling" if ceiling else "answer" if model_answered else "asked_input"
+        ended = "ceiling" if ceiling else "withheld" if withheld_out else (
+            "answer" if model_answered else "asked_input")
         if work is not None and ended == "answer" and sheet.unasked(work):
             # The model ended the turn with inputs still missing on its sheet.
             # Every sheet write closes an input whose step has its result
@@ -918,16 +950,21 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                    user_id=user_id, project_id=project_id)
     _LOG.info("DRIVER_TURN %s", json.dumps({
         "conversation": str(conversation_id or ""),  # an id, never the user's words
-        "steps": trace, "ended": ("answer" if model_answered else "question" if answer_done else "step_limit"),
+        "steps": trace, "ended": ("withheld" if withheld_out else "answer" if model_answered
+                                  else "question" if answer_done else "step_limit"),
+        "complete": complete,
         "figures_removed": check["figures_removed"], "identifiers_replaced": check.get("identifiers_replaced", 0),
         # Lengths only: the answer's characters after each stage, what was
         # shown, and why a reply was withheld with its lengths (never text).
         "stage_chars": stage_chars, "shown_chars": len("".join(sent)),
         "withheld": withheld, "trace_record": record_id,
         "elapsed_s": round(time.monotonic() - t0, 2)}, default=str))
-    yield {"type": "end", "complete": True, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
+    yield {"type": "end", "complete": complete, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
-           "sources": sources.panel(_trail(), provenance, "".join(sent),
+           # Which documents the answer used: read without the assumption
+           # lines, whose words are the platform's and quote no document.
+           "sources": sources.panel(_trail(), provenance,
+                                    "".join(p for i, p in enumerate(sent) if i not in assumed_pieces),
                                     calculated=any(n == "construction_calc" for n, _ in ran)),
            "steps": step + 1, "elapsed_s": round(time.monotonic() - t0, 2),
            **({"trace_record": record_id, "sheet": work, "ended": ended} if sheet_mode else {})}

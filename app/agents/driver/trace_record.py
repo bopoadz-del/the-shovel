@@ -29,7 +29,9 @@ SCHEMA = "trace/1"
 QUESTION_SETS = ("teaching", "frozen", "held_back")
 #: The set of a turn whose project names none: recorded, never exportable.
 UNSET = "unset"
-ENDINGS = ("answer", "asked_input", "ceiling")
+#: ``withheld``: the model's reply was withheld or carried no words, and the
+#: platform's line that the reply was incomplete stood in for it.
+ENDINGS = ("answer", "asked_input", "ceiling", "withheld")
 #: Who may stamp a path verified: a tester run or a user. Never the model.
 VERIFIERS = ("tester", "user")
 
