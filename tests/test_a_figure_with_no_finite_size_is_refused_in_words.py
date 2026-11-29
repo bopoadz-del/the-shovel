@@ -90,6 +90,47 @@ def test_written_figure_prints_a_float_sized_whole_number_in_full():
         assert "…" not in shown and shown.replace(",", "") == str(value)
 
 
+# The limit is the platform's own: the largest float plus half its last place.
+_FLOAT_LIMIT = 2 ** sys.float_info.max_exp - 2 ** (
+    sys.float_info.max_exp - sys.float_info.mant_dig - 1)
+
+
+@pytest.mark.parametrize("value, expected", [
+    (_FLOAT_LIMIT - 1, sys.float_info.max),
+    (-(_FLOAT_LIMIT - 1), -sys.float_info.max),
+    (int(sys.float_info.max), sys.float_info.max),
+    (-int(sys.float_info.max), -sys.float_info.max),
+], ids=["below-limit", "below-limit-negative", "largest-float-int", "largest-float-int-negative"])
+def test_figure_value_reads_a_whole_number_just_inside_a_float(value, expected):
+    assert fr.figure_value(value) == expected
+
+
+@pytest.mark.parametrize("value", [_FLOAT_LIMIT, -_FLOAT_LIMIT, _FLOAT_LIMIT + 1, -(_FLOAT_LIMIT + 1)],
+                         ids=["at-limit", "at-limit-negative", "past-limit", "past-limit-negative"])
+def test_figure_value_refuses_a_whole_number_at_the_float_limit(value):
+    assert fr.figure_value(value) is None
+    with pytest.raises(OverflowError):
+        float(value)  # the limit is where float() itself gives up
+
+
+def test_the_limit_is_the_platform_float_limit():
+    assert fr._PAST_FLOAT == _FLOAT_LIMIT
+
+
+@pytest.mark.parametrize("text", ["ten", "3 e1 x"])
+def test_figure_value_logs_text_it_could_not_read(text, caplog):
+    with caplog.at_level("DEBUG", logger=fr.__name__):
+        assert fr.figure_value(text) is None
+    assert any(repr(text)[:40] in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("text", ["12", "- 3e1"])
+def test_figure_value_logs_nothing_for_a_figure_it_read(text, caplog):
+    with caplog.at_level("DEBUG", logger=fr.__name__):
+        assert fr.figure_value(text) is not None
+    assert not [r for r in caplog.records if r.name == fr.__name__]
+
+
 # --- every position, through the public path --------------------------------
 
 @pytest.mark.parametrize("ask", [None, "level -3 m slab"])

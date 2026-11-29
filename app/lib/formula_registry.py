@@ -46,9 +46,11 @@ from __future__ import annotations
 import contextvars
 import inspect
 import json as _json
+import logging as _logging
 import math
 import os as _os
 import re
+import sys as _sys
 from dataclasses import dataclass, field, replace
 from functools import lru_cache as _lru_cache
 from pathlib import Path as _Path
@@ -58,6 +60,8 @@ BASE = "base"
 HATS = ("design", "quantities", "commercial", "contracts", "planning",
         "procurement", "qaqc", "safety")
 OWNERS = (BASE,) + HATS
+
+_log = _logging.getLogger(__name__)
 
 
 #: Kinds an input's annotation gives it. Only numeric kinds carry a range.
@@ -680,6 +684,13 @@ def _rejection(spec: ParamSpec, value: Any, reason: str) -> Dict[str, Any]:
 _SIGN_SPACE_RE = re.compile(r"^([+\-])\s+")
 
 
+#: The smallest whole number a float cannot hold: the largest float plus half
+#: of its last place, where rounding goes to infinity. Read from the
+#: platform's own float format, not written out.
+_PAST_FLOAT = 2 ** _sys.float_info.max_exp - 2 ** (
+    _sys.float_info.max_exp - _sys.float_info.mant_dig - 1)
+
+
 def figure_value(value: Any) -> Optional[float]:
     """The finite number a figure writes ("1,250", "- 3e1") or a caller
     passes (an int or a float), or None. None for a bool, for text that is
@@ -695,12 +706,17 @@ def figure_value(value: Any) -> Optional[float]:
             # float() of text has no digit limit: a figure past a float is inf.
             number = float(text)
         except ValueError:
+            _log.debug("figure_value: %.40r is not a number", value)
             return None
-    elif isinstance(value, (int, float)):
-        try:
-            number = float(value)
-        except OverflowError:
+    elif isinstance(value, float):
+        number = value
+    elif isinstance(value, int):
+        # A whole number at or past the halfway point above the largest float
+        # rounds to infinity: no float holds it. Decided by integer
+        # comparison, so nothing here can overflow.
+        if abs(value) >= _PAST_FLOAT:
             return None
+        number = float(value)
     else:
         return None
     return number if math.isfinite(number) else None
