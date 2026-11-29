@@ -729,3 +729,13 @@ def test_a_turn_shows_the_label_beside_the_figure_with_the_heading(
     # The model saw the result with its label; the count is the ids named.
     tool_msgs = [m for m in seen[-1]["messages"] if m.get("role") == "tool"]
     assert tool_msgs and label in str(tool_msgs[-1].get("content"))
+
+
+@pytest.mark.parametrize("junk", [None, "cams.bill.xlsx"])
+def test_a_bill_entry_that_is_not_a_bill_is_skipped_and_the_rest_stated(tmp_path, junk):
+    out = agg.aggregate_ids(_rows(tmp_path, CAMERAS), _read_ids(tmp_path, CAMERAS, 1)[:2])
+    result = _project_result(out)
+    result["bills"] = [junk, *result["bills"]]
+    statements = bill_rows_statement(result)
+    assert statements[0].count == 2 and statements[0].basis == "count"
+    assert [st.failure for st in statements] == [""] * len(statements)
