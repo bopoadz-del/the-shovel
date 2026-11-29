@@ -110,7 +110,9 @@ def test_audit_arithmetic_step():
     1.5 m + 0.25 m = 1.75 m.
     Boundary: a quotient of two values in the same unit is a pure number
     (900 m3 / 450 m3 = 2, unit "-").
-    Bad input: a sum of two different units, a division by zero and an
+    A sum of two units of one kind puts the second into the first one's
+    unit: 1 m + 250 mm = 1.25 m; 2 t - 900 kg = 1.1 t.
+    Bad input: a sum of two kinds, a division by zero and an
     unknown operator are errors, never a number.
     """
     r = _ok("arithmetic_step", {"operator": "divide", "a": 2059200, "b": 3000,
@@ -122,7 +124,13 @@ def test_audit_arithmetic_step():
     edge = _ok("arithmetic_step", {"operator": "divide", "a": 900, "b": 450, "a_unit": "m3", "b_unit": "m3"})
     assert edge["result"] == pytest.approx(2.0) and edge["result_unit"] == "-"
 
-    _err("arithmetic_step", {"operator": "add", "a": 1, "b": 2, "a_unit": "m", "b_unit": "mm"})
+    mixed = _ok("arithmetic_step", {"operator": "add", "a": 1, "b": 250, "a_unit": "m", "b_unit": "mm"})
+    assert mixed["result"] == pytest.approx(1.25) and mixed["result_unit"] == "m"
+    mass = _ok("arithmetic_step", {"operator": "subtract", "a": 2, "b": 900, "a_unit": "t", "b_unit": "kg"})
+    assert mass["result"] == pytest.approx(1.1) and mass["result_unit"] == "t"
+
+    _err("arithmetic_step", {"operator": "add", "a": 1, "b": 2, "a_unit": "m", "b_unit": "kg"})
+    _err("arithmetic_step", {"operator": "subtract", "a": 1, "b": 2, "a_unit": "AED", "b_unit": "USD"})
     _err("arithmetic_step", {"operator": "divide", "a": 5, "b": 0})
     _err("arithmetic_step", {"operator": "power", "a": 2, "b": 3})
 

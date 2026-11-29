@@ -255,7 +255,7 @@ def test_render_is_stable(ids):
     ("divide", 2059200, 3000, "currency", "m2", 686.4, "currency/m2"),
     ("divide", 900, 450, "m3", "m3", 2.0, "-"),
     ("multiply", 12, 450, "m", "-", 5400.0, "m"),
-    ("multiply", 2.5, 4, "m", "m", 10.0, "m*m"),
+    ("multiply", 2.5, 4, "m", "m", 10.0, "m2"),
     ("add", 1.5, 0.25, "m", "m", 1.75, "m"),
     ("subtract", 900, 945, "m3", "M3", -45.0, "m3"),
     ("divide", 10, 4, "-", "d", 2.5, "1/d"),
@@ -271,8 +271,8 @@ def test_arithmetic(op, a, b, au, bu, value, unit):
 
 
 @pytest.mark.parametrize("op,a,b,au,bu,fragment", [
-    ("add", 1, 2, "m", "mm", "convert"),
-    ("subtract", 5, 2, "m2", "m3", "convert"),
+    ("add", 1, 2, "m", "kg", "not the same kind"),
+    ("subtract", 5, 2, "m2", "m3", "not the same kind"),
     ("divide", 5, 0, "m", "m", "zero"),
     ("power", 2, 3, "-", "-", "operator"),
     ("add", "x", 2, "-", "-", "numbers"),
@@ -326,7 +326,7 @@ def test_run_step_chains_a_result_into_the_next_step(a, b):
     s = ws.run_step(ws.run_step(s, "s1", "c1"), "s2", "c2")
     assert ws.open_steps(s) == []
     final = [st for st in s["steps"] if st["id"] == "s2"][0]["result"]
-    assert final == {"name": "result", "value": pytest.approx(a * b / 2), "unit": "m*m"}
+    assert final == {"name": "result", "value": pytest.approx(a * b / 2), "unit": "m2"}
 
 
 @pytest.mark.parametrize("plan,fragment,status", [
@@ -335,7 +335,7 @@ def test_run_step_chains_a_result_into_the_next_step(a, b):
     ({"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1", "zz": 1}},
      "zz", "failed"),
     ({"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1", "b": "g2"}},
-     "convert", "failed"),
+     "not the same kind", "failed"),
     ({"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1"}},
      "second value", "waiting_input"),
 ])
@@ -564,7 +564,7 @@ def test_close_answered_reads_only_done_steps_with_a_result(value, unit):
     assert ws.close_answered(ws.new_sheet("t-4", "q"))["missing"] == []
 
 
-@pytest.mark.parametrize("a,b,op,expected,unit", [(55, 2, "add", 57, "m"), (12, 4, "multiply", 48, "m*m")])
+@pytest.mark.parametrize("a,b,op,expected,unit", [(55, 2, "add", 57, "m"), (12, 4, "multiply", 48, "m2")])
 def test_code_results_lists_every_result_code_wrote(a, b, op, expected, unit):
     s = _sheet_with([{"id": "g1", "value": a, "unit": "m"}, {"id": "g2", "value": b, "unit": "m"}],
                     [{"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": op, "a": "g1", "b": "g2"}},
@@ -784,23 +784,37 @@ def test_formula_values_take_the_plans_unit_for_a_number_the_plan_wrote_bare(num
     assert out == {"operator": "add", "a": -43, "a_unit": "m", "b": number, "b_unit": beside}
 
 
-@pytest.mark.parametrize("level,level_unit,rise,rise_unit,unit_first", [
-    (-43, "m", 250, "mm", False), (-43, "m", 250, "mm", True),
-    (12, "m", 500, "mm", False), (12, "m", 500, "mm", True),
-    (900, "kg", 2, "t", False), (900, "kg", 2, "t", True),
+@pytest.mark.parametrize("level,level_unit,rise,rise_unit,unit_first,want", [
+    (-43, "m", 250, "mm", False, -42.75), (-43, "m", 250, "mm", True, -42.75),
+    (12, "m", 500, "mm", False, 12.5), (12, "m", 500, "mm", True, 12.5),
+    (900, "kg", 2, "t", False, 2900), (900, "kg", 2, "t", True, 2900),
 ])
-def test_run_step_never_runs_a_given_in_a_unit_the_plan_wrote_beside_it(level, level_unit, rise, rise_unit,
-                                                                        unit_first):
+def test_run_step_runs_a_given_in_its_own_unit_not_the_one_the_plan_wrote_beside_it(
+        level, level_unit, rise, rise_unit, unit_first, want):
     """The plan says the second value is in the first one's unit; the given
-    says otherwise. The given's unit stands, so the two are not added."""
+    says otherwise. The given's unit stands, and the step puts it into the
+    first value's unit itself: never the two bare numbers added."""
     inputs = {"operator": "add", "a": "g1"}
     inputs.update([("b_unit", level_unit), ("b", "g2")] if unit_first else [("b", "g2"), ("b_unit", level_unit)])
     s = _sheet_with([{"id": "g1", "value": level, "unit": level_unit},
                      {"id": "g2", "value": rise, "unit": rise_unit}],
                     [{"id": "s1", "entry": "formula:arithmetic_step", "inputs": inputs}])
     step = ws.run_step(s, "s1", "c1")["steps"][0]
+    assert step["status"] == "done", step.get("error")
+    assert step["inputs"]["b_unit"] == rise_unit
+    assert step["result"] == {"name": "result", "value": pytest.approx(want), "unit": level_unit}
+    assert step["result"]["value"] != pytest.approx(level + rise)
+
+
+@pytest.mark.parametrize("level_unit,rise_unit", [("m", "kg"), ("AED", "USD")])
+def test_run_step_fails_a_given_whose_unit_does_not_convert_to_the_first_ones(level_unit, rise_unit):
+    s = _sheet_with([{"id": "g1", "value": 40, "unit": level_unit},
+                     {"id": "g2", "value": 3, "unit": rise_unit}],
+                    [{"id": "s1", "entry": "formula:arithmetic_step",
+                      "inputs": {"operator": "add", "a": "g1", "b": "g2", "b_unit": level_unit}}])
+    step = ws.run_step(s, "s1", "c1")["steps"][0]
     assert step["status"] == "failed" and "result" not in step
-    assert step["error"] == f"cannot add {level_unit} and {rise_unit}: convert one to the other's unit first"
+    assert step["error"].startswith(f"cannot add {level_unit} and {rise_unit}: ")
 
 
 @pytest.mark.parametrize("first,second,beside,expected", [
