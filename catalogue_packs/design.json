@@ -1,0 +1,224 @@
+{
+  "schema": "kernel-pack/1",
+  "kernel": "kernel:design",
+  "formulas": [
+    {
+      "id": "formula:beam_deflection_cantilever_point_load",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Tip deflection of a cantilever under a point load at its free end, P x L^3 / (3 x E x I): 10 kN on a 6 m cantilever at 200000 MPa and 80000000 mm4 deflects 45.0 mm, and on 4 m 13.33 mm. Pass the load in kN or kN/m, the span in m, the modulus in MPa and the second moment of area in mm4; the deflection comes back in mm, to 2 decimals, under the key value. A modulus of 100 MPa is taken and 99 is refused; a span of 200 m is taken and 200.5 is refused; a span of 0 or a load of 0 gives 0 mm. Without the second moment of area it asks for it. It does not check the deflection against a span limit.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_deflection_cantilever_udl",
+          "difference": "beam_deflection_cantilever_udl is the same cantilever under a load spread along it (w x L^4 / 8EI); this one is a single load at the tip."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_deflection_cantilever_udl",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Tip deflection of a cantilever under a uniformly distributed load, w x L^4 / (8 x E x I): 10 kN/m on a 6 m cantilever at 200000 MPa and 80000000 mm4 deflects 101.25 mm, and on 4 m 20.0 mm. Pass the load in kN or kN/m, the span in m, the modulus in MPa and the second moment of area in mm4; the deflection comes back in mm, to 2 decimals, under the key value. A modulus of 100 MPa is taken and 99 is refused; a span of 200 m is taken and 200.5 is refused; a span of 0 or a load of 0 gives 0 mm. Without the second moment of area it asks for it. It does not check the deflection against a span limit.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_deflection_ss_udl",
+          "difference": "beam_deflection_ss_udl is a beam on two supports (5wL^4/384EI, 10.55 mm for the same figures); this one is a cantilever fixed at one end."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_deflection_ss_point_load_midspan",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Midspan deflection of a simply supported beam under one point load at midspan, P x L^3 / (48 x E x I): 10 kN on a 6 m span at 200000 MPa and 80000000 mm4 deflects 2.81 mm, and on 4 m 0.83 mm. A load off midspan is not what it computes. Pass the load in kN or kN/m, the span in m, the modulus in MPa and the second moment of area in mm4; the deflection comes back in mm, to 2 decimals, under the key value. A modulus of 100 MPa is taken and 99 is refused; a span of 200 m is taken and 200.5 is refused; a span of 0 or a load of 0 gives 0 mm. Without the second moment of area it asks for it. It does not check the deflection against a span limit.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_deflection_cantilever_point_load",
+          "difference": "beam_deflection_cantilever_point_load is a cantilever with the load at its tip (PL^3/3EI, 45.0 mm for the same figures); this one is a beam on two supports loaded at midspan."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_deflection_ss_udl",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Midspan deflection of a simply supported beam under a uniformly distributed load, 5 x w x L^4 / (384 x E x I): 10 kN/m on a 6 m span at 200000 MPa and 80000000 mm4 deflects 10.55 mm, and on 4 m 2.08 mm. Pass the load in kN or kN/m, the span in m, the modulus in MPa and the second moment of area in mm4; the deflection comes back in mm, to 2 decimals, under the key value. A modulus of 100 MPa is taken and 99 is refused; a span of 200 m is taken and 200.5 is refused; a span of 0 or a load of 0 gives 0 mm. Without the second moment of area it asks for it. It does not check the deflection against a span limit.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_deflection_ss_point_load_midspan",
+          "difference": "beam_deflection_ss_point_load_midspan is one load at midspan (PL^3/48EI); this one is a load spread over the whole span."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_moment_simple",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Largest bending moment of a simply supported beam under a uniformly distributed load, w x L^2 / 8 at midspan: 20 kN/m on 6 m gives 90.0 kN.m and 15 kN/m on 8 m gives 120.0 kN.m. Pass the load in kN/m and the span in m. A span of 0 is refused (it must be above 0) and 200.5 m is refused.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_moment_fixed_udl",
+          "difference": "beam_moment_fixed_udl is the same load on a beam fixed at both ends (wL^2/12 at the supports, 60.0 kN.m for 20 kN/m on 6 m); this one has supports free to rotate."
+        },
+        {
+          "id": "formula:beam_governing_moment",
+          "difference": "beam_governing_moment solves any listed loads on any of four support conditions; this one is the one closed form for a uniform load on two simple supports."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_moment_fixed_udl",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Bending moments of a beam fixed at both ends under a uniformly distributed load: w x L^2 / 12 hogging at each support and w x L^2 / 24 sagging at midspan, the support one being the largest. 20 kN/m on 6 m gives 60.0 and 30.0 kN.m, and 15 kN/m on 8 m gives 80.0 and 40.0 kN.m. Pass the load in kN/m and the span in m.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_moment_simple",
+          "difference": "beam_moment_simple is the same load on simple supports (wL^2/8, 90.0 kN.m for 20 kN/m on 6 m)."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_moment_point_load",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Largest bending moment of a simply supported beam under one point load: P x a x b / L under the load, a and b being its distances from the two supports, or P x L / 4 at midspan when no position is passed. 50 kN on 6 m gives 75.0 kN.m at midspan and 66.667 kN.m at 2 m from the left; a load on the support (6 m on a 6 m span) gives 0.0. A position off the span (7 m on 6 m) is refused, and a span of 0 is refused.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_moment_simple",
+          "difference": "beam_moment_simple is a uniform load along the span; this one is a single load."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_shear_simple",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Largest shear of a simply supported beam, at the support: w x L / 2 plus half a central point load. 20 kN/m on 6 m gives 60.0 kN, and with a central 40 kN load 80.0 kN; without a point load it takes 0 and says so. It needs both the uniform load and the span and asks for whichever is missing, even when a point load is given.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_reactions",
+          "difference": "beam_reactions solves the support reactions for listed loads on four support conditions; this one is the closed form for two simple supports, with the point load at midspan only."
+        },
+        {
+          "id": "formula:shear_stress_check",
+          "difference": "shear_stress_check turns a shear force into a stress on a section; this one finds the force."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_reactions",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Support reactions of a beam solved from its boundary conditions for a list of loads, each a udl {kind, w}, a point {kind, P, a}, a partial_udl, a triangular load or a moment, a measured from the left end in m. The support is one of simply_supported (taken when none is passed), cantilever and propped_cantilever (both fixed at the left end) and fixed_fixed. Hogging end moments are negative. On 6 m, 20 kN/m gives 60.0 and 60.0 kN when simply supported; 120.0 kN and -360.0 kN.m as a cantilever; 75.0 and 45.0 kN and -90.0 kN.m propped; 60.0 and 60.0 kN with -60.0 kN.m at each end when fixed. 50 kN at 2 m gives 33.333 and 16.667 kN simply supported, and 37.037 and 12.963 kN with -44.444 and -22.222 kN.m when fixed. Support words other than these four, written out (fixed, simply supported) included, are refused as unknown; overhang is refused because the supports' positions are needed; a span of 0 and an unknown load kind are refused. With no loads every reaction is 0.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_governing_moment",
+          "difference": "beam_governing_moment takes the same span, support and loads and gives the largest moment and where it is; this one gives the forces and moments at the supports."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_governing_moment",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Largest bending moment along a beam and where it is, solved from the boundary conditions for the same load list and the same four support words as beam_reactions (simply_supported when none is passed; cantilever and propped_cantilever fixed at the left end). Hogging is negative and named hogging. On 6 m, 20 kN/m gives 90.0 kN.m sagging at 3.0 m when simply supported, -360.0 at 0.0 m as a cantilever, -90.0 at 0.0 m propped (the hogging at the fixed end is larger than the span's sagging) and -60.0 at 0.0 m when fixed; 50 kN at 2 m gives 66.667 sagging at 2.0 m simply supported and -55.556 at 0.0 m propped; 20 kN/m and 50 kN at 2 m together give 146.667 at 2.0 m. The same refusals as beam_reactions apply: an unknown or written-out support word, overhang, a span of 0, an unknown load kind.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_moment_simple",
+          "difference": "beam_moment_simple is the closed form wL^2/8 for one uniform load on simple supports; this one solves any listed loads on four support conditions."
+        }
+      ]
+    }
+  ],
+  "knowledge": [],
+  "skills": [],
+  "chains": [
+    {
+      "id": "support_shear_to_section_shear_stress",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Shear stress on a beam section at the support: the largest shear of the simply supported beam, uniform load plus a central point load, is the shear force the section carries, spread over its width times its effective depth. The stress is not checked against the concrete's capacity.",
+      "steps": [
+        {
+          "formula": "formula:beam_shear_simple",
+          "inputs": {
+            "udl_w_kn_m": 20,
+            "span_m": 6,
+            "central_point_load_kn": 40
+          }
+        },
+        {
+          "formula": "formula:shear_stress_check",
+          "inputs": {
+            "b_mm": 300,
+            "d_mm": 500,
+            "v_kn": {
+              "from": {
+                "step": 0,
+                "output": "max_shear_kn"
+              }
+            }
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "max_shear_kn",
+          "value": 80.0
+        },
+        {
+          "step": 1,
+          "output": "shear_stress_n_mm2",
+          "value": 0.533
+        }
+      ]
+    },
+    {
+      "id": "poured_volume_to_embodied_carbon",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Embodied carbon of a rectangular pour: the volume with its waste allowance (the concrete bought, not only the concrete left in place) times the grade's indicative factor. The factor table is indicative; a supplier's EPD figure replaces it when passed.",
+      "steps": [
+        {
+          "formula": "formula:concrete_volume",
+          "inputs": {
+            "length_m": 20,
+            "width_m": 10,
+            "depth_m": 0.25
+          }
+        },
+        {
+          "formula": "formula:carbon_footprint_concrete",
+          "inputs": {
+            "grade": "C40",
+            "volume_m3": {
+              "from": {
+                "step": 0,
+                "output": "volume_with_waste_m3"
+              }
+            }
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "volume_with_waste_m3",
+          "value": 52.5
+        },
+        {
+          "step": 1,
+          "output": "total_kgco2e",
+          "value": 20475.0
+        },
+        {
+          "step": 1,
+          "output": "total_tco2e",
+          "value": 20.475
+        }
+      ]
+    }
+  ]
+}
