@@ -13,7 +13,7 @@ the inputs do.
 """
 from __future__ import annotations
 
-from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, figure_value, formula
+from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, figure_value, formula, scaled_figure, unapplied_magnitude
 
 import math
 
@@ -1695,7 +1695,8 @@ def _coerce_scalar(val: Any) -> Any:
     if not isinstance(val, str):
         return val
     text = val.strip()
-    if not text:
+    if not text or unapplied_magnitude(text):
+        # A magnitude word left on its figure is not a unit to strip.
         return val
     match = _PLAIN_NUM_RE.match(text) or _NUM_UNIT_VALUE_RE.match(text)
     if not match:
@@ -2024,10 +2025,10 @@ def _normalize_ask(raw: str) -> str:
         text = rx.sub(unit, text)
 
     def _scale(m: "re.Match[str]") -> str:
-        written = _figure_number(m.group(1))
-        value = figure_value(written * _SPELLED_MAGNITUDE[m.group(2).lower()]) if written is not None else None
+        value = scaled_figure(m.group(1), _SPELLED_MAGNITUDE[m.group(2).lower()])
         if value is None:
-            # No finite figure, or none once scaled: left as the user wrote it.
+            # No finite figure, or a product a float cannot show digit for
+            # digit once scaled: left as the user wrote it.
             return m.group(0)
         return f"{int(value) if value.is_integer() else value}"
     text = _SPELLED_MAGNITUDE_RE.sub(_scale, text)

@@ -44,6 +44,7 @@ phrase lists.
 from __future__ import annotations
 
 import contextvars
+import decimal as _decimal
 import inspect
 import json as _json
 import logging as _logging
@@ -722,6 +723,34 @@ def figure_value(value: Any) -> Optional[float]:
     return number if math.isfinite(number) else None
 
 
+#: From this size on a float no longer holds every whole number: the float
+#: format's own significand width, read from the platform, not written out.
+_EXACT_WHOLE = 2 ** _sys.float_info.mant_dig
+
+
+def scaled_figure(text: str, factor: float) -> Optional[float]:
+    """A written figure times its magnitude word ("2.5 million" -> 2500000),
+    or None when the product cannot be shown as the user wrote it: the figure
+    is not finite, the product is not finite, the product is at or above the
+    size where a float stops holding every whole number, or the float misses
+    a digit of the exact product ("9007199254740.991 thousand"). Printing any
+    of those would show digits the user never wrote; the caller leaves the
+    text as written instead. The exact product is worked out in decimal, at
+    the figure's own length, so nothing is rounded before the comparison."""
+    if figure_value(text) is None:
+        return None
+    digits = _SIGN_SPACE_RE.sub(r"\1", str(text).strip()).replace(",", "")
+    with _decimal.localcontext() as ctx:
+        ctx.prec = len(digits) + 20
+        exact = _decimal.Decimal(digits) * _decimal.Decimal(factor)
+    number = float(exact)
+    if not math.isfinite(number) or abs(number) >= _EXACT_WHOLE:
+        return None
+    if _decimal.Decimal(repr(number)) != exact:
+        return None
+    return number
+
+
 #: How many leading digits a whole number too long to show is shown with.
 _LEADING_DIGITS = 6
 
@@ -835,7 +864,7 @@ def value_and_unit(value: Any) -> Optional[Tuple[float, str]]:
             parsed = value_and_unit(value["value"])
             number = parsed[0] if parsed else None
         return (number, str(value["unit"]).strip()) if number is not None else None
-    if not isinstance(value, str):
+    if not isinstance(value, str) or unapplied_magnitude(value):
         return None
     m = _UNIT_VALUE_RE.match(value)
     # "SAR 1,200 per day" / "Per Day" / "perday" / "daily": the currency,
@@ -1212,15 +1241,24 @@ def _with_magnitude(value: Any) -> Any:
     m = _MAGNITUDE_RE.match(value)
     if not m:
         return value
-    written = figure_value(m.group("num"))
-    number = figure_value(written * _MAGNITUDE[m.group("mag").lower()]) if written is not None else None
+    number = scaled_figure(m.group("num"), _MAGNITUDE[m.group("mag").lower()])
     if number is None:
-        # No finite figure ("1e400 million", or past a float once scaled):
-        # left as written, so it is refused as written.
+        # No finite figure ("1e400 million"), or a product a float cannot
+        # show digit for digit once scaled: left as written, so it is read
+        # or refused as written.
         return value
     shown = int(number) if number.is_integer() else number
     pre, post = m.group("pre").strip(), m.group("post").strip()
     return shown if not pre and not post else " ".join(x for x in (pre, str(shown), post) if x)
+
+
+def unapplied_magnitude(value: Any) -> bool:
+    """True for text that still writes a figure with a magnitude word after
+    it ("1e305 billion", "SAR 9007199254740993 thousand"). ``_with_magnitude``
+    leaves such text as written only when the product cannot be shown, so a
+    reader that took the figure and dropped the word would read a size the
+    user did not write: every reader refuses it instead."""
+    return isinstance(value, str) and _MAGNITUDE_RE.match(value) is not None
 
 
 def bind_declared(name: str, params: Dict[str, Any]) -> Dict[str, Any]:

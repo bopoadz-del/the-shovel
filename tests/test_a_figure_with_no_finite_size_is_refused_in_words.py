@@ -202,6 +202,132 @@ def test_a_magnitude_suffix_with_no_finite_product_is_left_as_written(value):
     assert fr._with_magnitude(value) == value
 
 
+# --- a scaled product shows only digits the user wrote -----------------------
+
+# From here a float no longer holds every whole number.
+_EXACT = 2 ** sys.float_info.mant_dig
+
+
+@pytest.mark.parametrize("text, factor, expected", [
+    ("9007199254740", 1e3, 9007199254740000.0),
+    ("-9007199254740", 1e3, -9007199254740000.0),
+    ("9007199254740.991", 1e3, float(_EXACT - 1)),   # one under the limit, every digit kept
+    ("1,250.5", 1e3, 1250500.0),
+    ("- 2.5", 1e6, -2500000.0),
+], ids=_id)
+def test_scaled_figure_reads_a_product_a_float_holds_exactly(text, factor, expected):
+    assert fr.scaled_figure(text, factor) == expected
+
+
+@pytest.mark.parametrize("text, factor", [
+    ("9007199254740.992", 1e3),        # exactly the limit
+    ("-9007199254740.992", 1e3),
+    ("9007199254741", 1e3),
+    ("9007199254740993", 1e3),
+    ("1e16", 1e3),
+    ("1e305", 1e3),                    # finite, but past a float once scaled
+    ("1e400", 1e3),                    # no finite figure at all
+    ("1.23456789012345678", 1e3),      # under the limit, but a digit a float drops
+    ("123456789.0123456789", 1e6),
+    ("ten", 1e3),
+], ids=_id)
+def test_scaled_figure_refuses_a_product_it_cannot_show_digit_for_digit(text, factor):
+    assert fr.scaled_figure(text, factor) is None
+
+
+@pytest.mark.parametrize("pre", ["", "SAR "])
+@pytest.mark.parametrize("value, expected", [
+    ("9007199254740.991 thousand", _EXACT - 1),
+    ("9007199254740 thousand", 9007199254740000),
+    ("-9007199254740 thousand", -9007199254740000),
+], ids=_id)
+def test_a_magnitude_suffix_under_the_limit_keeps_every_digit(pre, value, expected):
+    shown = fr._with_magnitude(pre + value)
+    assert shown == (f"{pre.strip()} {expected}" if pre else expected)
+
+
+@pytest.mark.parametrize("pre", ["", "SAR "])
+@pytest.mark.parametrize("value", [
+    "9007199254740.992 thousand", "9007199254741 thousand", "1e305 thousand",
+    "1e300 million", "1e16 thousand", "9007199254740993 thousand", "-1e305 thousand",
+    "-1e305 bn", "1.23456789012345678 thousand",
+], ids=_id)
+def test_a_magnitude_suffix_at_or_past_the_limit_is_left_as_written(pre, value):
+    assert fr._with_magnitude(pre + value) == pre + value
+
+
+@pytest.mark.parametrize("value", [
+    "9007199254740.992 thousand", "1e305 thousand", "1e300 million", "1e16 thousand",
+    "9007199254740993 thousand", "-1e305 thousand",
+], ids=_id)
+def test_a_spelled_magnitude_at_or_past_the_limit_is_left_as_written(value):
+    for pre in ("", "SAR "):
+        assert cf._normalize_ask(f"fixed costs {pre}{value}, units 400") == f"fixed costs {value}, units 400"
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("9007199254740.991 thousand", str(_EXACT - 1)), ("9007199254740 thousand", "9007199254740000"),
+], ids=_id)
+def test_a_spelled_magnitude_under_the_limit_keeps_every_digit(value, expected):
+    assert cf._normalize_ask(f"fixed costs {value}, units 400") == f"fixed costs {expected}, units 400"
+
+
+@pytest.mark.parametrize("value", ["1e305 billion", "SAR 9007199254741 thousand", "2e305 thousand", "3 k"])
+def test_unapplied_magnitude_is_a_figure_with_its_magnitude_word_left_on(value):
+    assert fr.unapplied_magnitude(value) is True
+
+
+@pytest.mark.parametrize("value", ["2.5 m", "5 kN", 5, "thousand", "SAR 1,200", None])
+def test_unapplied_magnitude_is_false_for_a_unit_or_no_figure(value):
+    assert fr.unapplied_magnitude(value) is False
+
+
+@pytest.mark.parametrize("value", ["9007199254741 thousand", "SAR 1e305 billion"])
+def test_value_and_unit_does_not_read_a_magnitude_word_as_a_unit(value):
+    assert fr.value_and_unit(value) is None
+
+
+@pytest.mark.parametrize("value, expected", [("20 ft", (20.0, "ft")), ("AED 5,000", (5000.0, "AED"))])
+def test_value_and_unit_still_reads_a_unit(value, expected):
+    assert fr.value_and_unit(value) == expected
+
+
+@pytest.mark.parametrize("value", ["9007199254741 thousand", "1e305 billion"])
+def test_coerce_does_not_strip_a_magnitude_word_as_a_unit(value):
+    assert cf._coerce_scalar(value) is value
+
+
+@pytest.mark.parametrize("value, expected", [("8 m", 8), ("2.5 kg", 2.5)])
+def test_coerce_still_strips_a_unit(value, expected):
+    assert cf._coerce_scalar(value) == expected
+
+
+_MONEY = [("break_even_point", "fixed_costs",
+           {"price_per_unit": 50, "variable_cost_per_unit": 30, "expected_units": 400}),
+          ("break_even_point", "expected_units",
+           {"fixed_costs": 10000, "price_per_unit": 50, "variable_cost_per_unit": 30})]
+
+
+@pytest.mark.parametrize("value", [
+    "9007199254741 thousand", "9007199254740.992 thousand", "1e305 billion", "2e305 thousand",
+    "1e16 thousand", "SAR 9007199254741 thousand",
+], ids=_id)
+@pytest.mark.parametrize("name, key, others", _MONEY)
+def test_a_magnitude_left_as_written_is_refused_as_written_not_read_without_its_word(name, key, others, value):
+    out = _run(name, key, others, value)
+    assert out["status"] == "needs_input", out
+    assert f"needs a number, not “{value}”" in out["error"]
+    assert "inf" not in out["error"]
+
+
+@pytest.mark.parametrize("value, expected", [("2.5 million", 2500000), ("9007199254 thousand", 9007199254000)],
+                         ids=_id)
+def test_a_magnitude_under_the_limit_still_calculates_with_its_word(value, expected):
+    out = _run(*_MONEY[0][:2], _MONEY[0][2], value)
+    assert out["status"] == "success", out
+    assert out["result"]["break_even_units"] == expected / 20
+
+
 # --- the other readers ------------------------------------------------------
 
 @pytest.mark.parametrize("value", [BIG, PAST_FLOAT, float("inf"), "1e400 m", TEXT_400], ids=_id)
