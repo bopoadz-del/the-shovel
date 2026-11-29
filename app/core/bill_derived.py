@@ -302,13 +302,29 @@ def _prepare(
             "pages_not_read": not_read,
             "pages_not_read_why": why_not_read,
             "sections": _sections(rows),
-            "columns": column_stats.as_dict(rows),
+            "columns": _column_counts(column_stats, rows, rows_of_reads is None),
             "bill_states": states,
             "raw_reads": raw_reads,
             "plan_hash": _plan_hash(document_id, (first, stop), rows, not_read, states,
                                     raw_reads and raw_reads["sha256"]),
         },
     }
+
+
+#: Column counts only the geometry row reader observes (page column sources,
+#: witness lines, header conflicts, labels re-read as rows).
+GEOMETRY_ONLY_COUNTS = ("pages_by_source", "witness_lines", "header_conflicts",
+                        "labels_reread_as_rows")
+
+
+def _column_counts(stats: g.ColumnStats, rows: Sequence[g.BillRow],
+                   geometry: bool) -> dict[str, Any]:
+    """The plan's column counts. Rows read by another reader never passed the
+    geometry reader, so its counts are ``None`` (not observed), never 0."""
+    out = stats.as_dict(rows)
+    if not geometry:
+        out.update(dict.fromkeys(GEOMETRY_ONLY_COUNTS))
+    return out
 
 
 def _why_not_read(raw: Any, not_read: Sequence[int]) -> dict[str, Any]:

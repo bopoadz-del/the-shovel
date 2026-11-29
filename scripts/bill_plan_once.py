@@ -136,12 +136,18 @@ ERR_REFUSED = "execute_refused"
 ERR_NOT_DERIVED = "not_derived"
 ERR_BAD_READER = "bad_reader_params"
 
-#: ``BILL_PLAN_READER``: the row reader of the run. Unset or ``geometry`` =
-#: the page word geometry (unchanged); ``model`` = the model reads each page
-#: image (``bill_page_read``), and each bill is checked against the span and
-#: printed total the same reads give, to ``BILL_PLAN_TOTAL_TOLERANCE``.
+#: ``BILL_PLAN_READER``: the row reader of the run. Unset or ``model`` = the
+#: model reads each page image (``bill_page_read``), and each bill is checked
+#: against the span and printed total the same reads give, to
+#: ``BILL_PLAN_TOTAL_TOLERANCE`` (default :data:`DEFAULT_TOTAL_TOLERANCE`);
+#: ``geometry`` = the page word geometry.
 READER_GEOMETRY = "geometry"
 READER_MODEL = "model"
+#: The model reader's default tolerance of a bill's item sum against its
+#: printed total: half of one unit, the most a total printed in whole units
+#: can differ from the sum of items printed to the cent. A run may state a
+#: tighter or wider one (``BILL_PLAN_TOTAL_TOLERANCE``).
+DEFAULT_TOTAL_TOLERANCE = 0.5
 
 
 @dataclass(frozen=True)
@@ -157,7 +163,7 @@ def parse_reader(env: Mapping[str, str]) -> Reader:
     """The reader the env asks for. Raises ValueError on an unknown reader, a
     tolerance that is not a finite number >= 0, or a tolerance given without
     the model reader (it would be silently ignored)."""
-    name = (env.get("BILL_PLAN_READER") or "").strip().lower() or READER_GEOMETRY
+    name = (env.get("BILL_PLAN_READER") or "").strip().lower() or READER_MODEL
     raw = (env.get("BILL_PLAN_TOTAL_TOLERANCE") or "").strip()
     if name not in (READER_GEOMETRY, READER_MODEL):
         raise ValueError("unknown reader")
@@ -165,7 +171,7 @@ def parse_reader(env: Mapping[str, str]) -> Reader:
         if raw:
             raise ValueError("a tolerance needs the model reader")
         return Reader()
-    tolerance = float(raw) if raw else 0.0
+    tolerance = float(raw) if raw else DEFAULT_TOTAL_TOLERANCE
     if not (0.0 <= tolerance < float("inf")):
         raise ValueError("tolerance must be a finite number >= 0")
     return Reader(READER_MODEL, tolerance)
@@ -186,9 +192,13 @@ REFUSE_UNRECONCILED = "unreconciled_share_over_ceiling"
 REFUSE_NO_DESCRIPTION = "empty_description_share_over_ceiling"
 REFUSE_CONFLICTS = "header_conflicts_over_ceiling"
 REFUSE_NO_PATH = "priced_rows_without_path_over_ceiling"
-#: The plan's column counts every condition reads.
+REFUSE_NOT_READ = "pages_not_read_over_ceiling"
+REFUSE_BILLS_FAILED = "bills_failed_over_ceiling"
+#: The plan's row counts every condition reads, whatever the reader.
 _GATE_COUNTS = ("rows_priced_reconciled", "rows_figures_not_reconciling",
-                "priced_rows_empty_description", "priced_rows_empty_path", "header_conflicts")
+                "priced_rows_empty_description", "priced_rows_empty_path")
+#: The bill state the bill-states condition counts (``bill_page_read``).
+_STATE_FAILED = "FAILED"
 
 
 @dataclass(frozen=True)
@@ -203,6 +213,8 @@ class Gates:
     max_empty_description_share: float = 0.02
     max_header_conflicts: int = 0
     max_priced_rows_without_path: int = 0
+    max_pages_not_read: int = 0
+    max_bills_failed: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -239,10 +251,25 @@ def gate_refusals(plan: Mapping[str, Any], execute_hash: str, gates: Gates) -> l
         out.append(REFUSE_UNRECONCILED)
     if cols["priced_rows_empty_description"] > gates.max_empty_description_share * priced:
         out.append(REFUSE_NO_DESCRIPTION)
-    if cols["header_conflicts"] > gates.max_header_conflicts:
-        out.append(REFUSE_CONFLICTS)
     if cols["priced_rows_empty_path"] > gates.max_priced_rows_without_path:
         out.append(REFUSE_NO_PATH)
+    # Header conflicts are observed only by the geometry reader (``None`` from
+    # another reader: not checked). A plan without them must carry its
+    # reader's own per-bill check, or nothing stands in for that condition.
+    conflicts = cols.get("header_conflicts")
+    states = plan.get("bill_states")
+    if isinstance(conflicts, int):
+        if conflicts > gates.max_header_conflicts:
+            out.append(REFUSE_CONFLICTS)
+    elif not isinstance(states, Mapping):
+        out.append(REFUSE_COUNTS_MISSING)
+    if len(plan.get("pages_not_read") or []) > gates.max_pages_not_read:
+        out.append(REFUSE_NOT_READ)
+    bills = states.get("bills") if isinstance(states, Mapping) else None
+    failed = sum(1 for b in bills or [] if isinstance(b, Mapping)
+                 and b.get("state") == _STATE_FAILED)
+    if failed > gates.max_bills_failed:
+        out.append(REFUSE_BILLS_FAILED)
     return out
 
 
