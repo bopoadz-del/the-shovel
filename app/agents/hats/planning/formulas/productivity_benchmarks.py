@@ -183,23 +183,30 @@ def _plain(figure: Fraction) -> Optional[str]:
 
 def _exact_text(figure: Fraction) -> Tuple[str, bool]:
     """``figure`` as a refusal or a conversion writes it, and whether what
-    is written IS the figure. In full, where it has a finite decimal form
-    and plain notation is readable (zero, or from 1e-4 up to 1e16).
-    Otherwise the nearest float in its shortest form, which is the figure
-    only when the two are equal; a figure past a float is written to 17
-    significant digits and is never called equal."""
-    if figure == 0 or Fraction(1, 10000) <= abs(figure) < 10 ** 16:
-        plain = _plain(figure)
-        if plain is not None:
-            return plain, True
+    is written IS the figure. It is, wherever that can be done: in plain
+    notation where that is readable (zero, or from 1e-4 up to 1e16); else
+    as the shortest form of the float it equals; else, a figure no float
+    equals (a whole number past what a float holds exactly, a product past
+    a float), in plain notation in full. Only a figure with no finite
+    decimal form is written as its nearest float (to 17 significant digits
+    when it is past a float), and that alone is not called equal."""
+    readable = figure == 0 or Fraction(1, 10000) <= abs(figure) < 10 ** 16
+    plain = _plain(figure)
+    if readable and plain is not None:
+        return plain, True
     try:
         near = float(figure)
     except OverflowError:
-        with localcontext() as ctx:
-            ctx.prec = 17
-            near_text = (Decimal(figure.numerator) / Decimal(figure.denominator)).normalize()
-            return format(near_text, "e"), False
-    return _figure(near), Fraction(Decimal(repr(near))) == figure
+        near = None
+    if near is not None and Fraction(Decimal(repr(near))) == figure:
+        return _figure(near), True
+    if plain is not None:
+        return plain, True
+    if near is not None:
+        return _figure(near), False
+    with localcontext() as ctx:
+        ctx.prec = 17
+        return format((Decimal(figure.numerator) / Decimal(figure.denominator)).normalize(), "e"), False
 
 
 def _outside(spec: Any, figure: Fraction) -> bool:
@@ -222,7 +229,8 @@ def _into_row_unit(quantity: Any, quantity_unit: Any, row_unit: str) -> tuple:
     the same kind as the row's is converted by the unit table's own factors
     in exact arithmetic, so the range is checked on the product itself and
     the conversion shown is true as written: ``=`` only where each side as
-    written is exactly its figure, ``≈`` where a side is the nearest float.
+    written is exactly its figure, ``≈`` where a side has no finite decimal
+    form and is written as its nearest float.
     Another kind, a unit the table does not know, or one that does not
     convert by a plain factor, is refused naming both."""
     from app.agents.base.formulas.construction_formulas_planning import parse_unit

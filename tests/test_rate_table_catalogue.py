@@ -998,6 +998,9 @@ def test_a_quantity_out_of_range_in_the_rows_unit_is_asked_again(item, written, 
     (100000000.0001, "ha", "100,000,000.0001 ha = 1,000,000,000,001 m2"),
     # A whole number a float cannot hold, in the row's own unit: quoted as given, not as its float (...992).
     (9007199254740993, "m2", "9,007,199,254,740,993 m2"),
+    (10 ** 16 + 1, "m2", "10,000,000,000,000,001 m2"),
+    # The other 546a01e verdict's quantity: 4.2 m2 past the bound once converted.
+    (10763910416755, "sq ft", "10,763,910,416,755 sq ft = 1,000,000,000,004.2064352 m2"),
 ])
 def test_a_quantity_just_past_the_bound_is_quoted_exactly_never_as_the_bound(quantity, unit, figure):
     """The e2d6e97 grade: rounded to ten digits, 1,000,000,000,001 m2 was
@@ -1040,6 +1043,7 @@ _SQFT, _YD2, _HA = Decimal("0.09290304"), Decimal("0.83612736"), Decimal("10000"
     # Ordinary quantities: the working adds up to the last digit.
     (12345.678901234567, "sq ft", _SQFT, "12,345.678901234567 sq ft = 1,146.95110078855102738368 m2"),
     (2000, "sq ft", _SQFT, "2,000 sq ft = 185.80608 m2"),
+    (1076391041671.5, "sq ft", _SQFT, "1,076,391,041,671.5 sq ft = 100,000,000,000.04903136 m2"),
 ])
 def test_a_converted_quantity_is_the_exact_product_and_the_working_adds_up(quantity, unit, factor, shown):
     res = pb.crew_days_from_rate_row("blockwork walls", quantity, unit)
@@ -1056,17 +1060,19 @@ def test_a_converted_quantity_is_the_exact_product_and_the_working_adds_up(quant
 
 
 @pytest.mark.parametrize("quantity,unit,shown", [
-    # A whole number a float cannot hold: written to the float's digits, so never called equal.
-    (100000000000000001, "sq ft", "1e+17 sq ft ≈ 9,290,304,000,000,000.09290304 m2"),
-    (123456789012345678901, "sq ft", "1.2345678901234568e+20 sq ft ≈ 1.146951100788551e+19 m2"),
-    # A product past a float: 17 significant digits, never called equal, never raised.
-    (1.7e308, "acre", "1.7e+308 acre ≈ 6.87965591808e+311 m2"),
-    (1e308, "ha", "1e+308 ha ≈ 1e+312 m2"),
-    # Both sides are floats exactly: equal.
+    # A whole number no float equals is written in full, as it was given (the 546a01e grade: it read "1e+17").
+    (100000000000000001, "sq ft", "100,000,000,000,000,001 sq ft = 9,290,304,000,000,000.09290304 m2"),
+    (123456789012345678901, "sq ft", "123,456,789,012,345,678,901 sq ft = 11,469,511,007,885,511,100.76675904 m2"),
+    # A product past a float is written in full too (the 546a01e grade: it read "= inf m2"); nothing is raised.
+    (1.7e308, "acre", "1.7e+308 acre = " + f"{687965591808 * 10 ** 300:,}" + " m2"),
+    (1e308, "km2", "1e+308 km2 = " + f"{10 ** 314:,}" + " m2"),
+    (2e305, "km2", "2e+305 km2 = " + f"{2 * 10 ** 311:,}" + " m2"),
+    # A figure a float equals is written in that float's shortest form.
     (1e20, "sq ft", "1e+20 sq ft = 9.290304e+18 m2"),
     (5e17, "ft2", "5e+17 ft2 = 4.645152e+16 m2"),
-])
-def test_a_side_written_to_a_floats_digits_is_never_called_equal_unless_it_is(quantity, unit, shown):
+], ids=["1e17+1", "21digits", "acre", "km2", "2e305km2", "1e20", "5e17"])
+def test_a_figure_past_plain_notation_is_still_written_exactly(quantity, unit, shown):
+    assert "inf" not in shown and "≈" not in shown
     res = pb.crew_days_from_rate_row("blockwork walls", quantity, unit)
     assert shown in res["error"] and "(0 to 1,000,000,000,000 m2)" in res["error"], res
     out = _run("blockwork walls", quantity, unit)
@@ -1098,11 +1104,15 @@ def test_plain_writes_every_digit_or_says_there_is_no_finite_form(figure, want):
     (Fraction(0), ("0", True)), (Fraction(25, 2), ("12.5", True)),
     (Fraction(10 ** 16 - 1), ("9,999,999,999,999,999", True)),         # the last figure written in full
     (Fraction(10 ** 16), ("1e+16", True)),                               # from here a float's form: equal when it is
-    (Fraction(10 ** 17 + 1), ("1e+17", False)),
+    (Fraction(10 ** 17 + 1), ("100,000,000,000,000,001", True)),         # no float equals it: in full
     (Fraction(1, 10000), ("0.0001", True)), (Fraction(1, 100000), ("1e-05", True)),
     (Fraction(1, 3), ("0.3333333333333333", False)), (Fraction(-2, 3), ("-0.6666666666666666", False)),
-    (Fraction(10) ** 400, ("1e+400", False)), (-Fraction(10) ** 400 * 3, ("-3e+400", False)),
-], ids=["zero", "12.5", "below1e16", "1e16", "1e17+1", "1e-4", "1e-5", "third", "minus2thirds", "1e400", "-3e400"])
+    (Fraction(10) ** 400, (f"{10 ** 400:,}", True)), (-Fraction(10) ** 400 * 3, ("-" + f"{3 * 10 ** 400:,}", True)),
+    # No finite decimal form AND past a float: 17 significant digits, not called equal.
+    (Fraction(10 ** 400, 3), ("3.3333333333333333e+399", False)),
+    (Fraction(-10 ** 400, 7), ("-1.4285714285714286e+399", False)),
+], ids=["zero", "12.5", "below1e16", "1e16", "1e17+1", "1e-4", "1e-5", "third", "minus2thirds", "1e400", "-3e400",
+        "1e400over3", "-1e400over7"])
 def test_exact_text_says_whether_what_it_writes_is_the_figure(figure, want):
     assert _exact_text(figure) == want
 
