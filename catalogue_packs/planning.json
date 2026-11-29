@@ -4,9 +4,9 @@
   "formulas": [
     {
       "id": "formula:cash_flow",
-      "fingerprint": "sha256:25c95500cb87a56c",
+      "fingerprint": "sha256:ff6ec2d61f18a870",
       "approved": false,
-      "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months, net cash and the peak funding requirement.",
+      "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over 30, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does); it does not give the month-by-month net cash.",
       "not_to_be_confused_with": [
         {
           "id": "formula:calculate_payment",
@@ -68,9 +68,9 @@
     },
     {
       "id": "formula:electrical_installation_sequence",
-      "fingerprint": "sha256:7c8077893b6331ab",
+      "fingerprint": "sha256:1086b5061aca0945",
       "approved": false,
-      "purpose": "Durations of the electrical installation stages, first fix to handover, from the floor area, the number of floors and the output rate the caller gives for each stage.",
+      "purpose": "Durations of the electrical installation stages the caller names, each the total area (floor area times floors) over the output rate the caller gives for that stage, rounded up to whole days, and their sum; a stage given no positive rate is left out, and it holds no stage list of its own.",
       "not_to_be_confused_with": [
         {
           "id": "formula:plumbing_flow_programme",

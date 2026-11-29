@@ -164,7 +164,7 @@
       },
       {
         "name": "value",
-        "unit": "currency",
+        "unit": "m3",
         "main": false
       },
       {
