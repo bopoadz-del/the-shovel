@@ -64,12 +64,13 @@ def test_empty_synthesis_after_the_bill_tool_states_its_figure(synthesis, ask, r
     bill = result["bills"][0]
     assert "unable to generate" not in out.lower()
     assert f"**{total} {unit}**" in out
-    assert f"Number of rows whose description holds {', '.join(bill['terms'])}: **{bill['count']}**" in out
+    # Rows are named by id: no word chose them, so none labels the count;
+    # the section heading the rows print under does.
+    assert f"Number of rows in the section Invented section: **{bill['count']}**" in out
+    assert "whose description holds" not in out
     assert bill["filename"] in out
     for row in bill["rows"]:
         assert row["ref"] in out
-    for term in bill["terms"]:
-        assert term in out
 
 
 @pytest.mark.parametrize("ask,result,total,unit", BILLS)
@@ -259,7 +260,8 @@ def test_each_bill_states_its_count_and_its_sum_per_unit_with_the_rows_behind(as
     labels = tuple(f"{r['ref']} (p.{r['pages'][0]})" for r in bill["rows"])
     assert (count.figure, count.count, count.rows) == (float(len(bill["rows"])), len(bill["rows"]), labels)
     assert (summed.figure, summed.unit, summed.rows) == (float(total), unit, labels)
-    assert count.terms == summed.terms == tuple(bill["terms"])
+    assert count.terms == summed.terms == ()
+    assert count.within == summed.within == ("Invented section",)
     assert (count.basis, summed.basis, summed.what) == ("count", "sum", bill["measure"])
 
 
@@ -271,7 +273,8 @@ def test_a_zero_row_result_says_no_matching_rows(terms, filename):
     messages = _turn("count them", _tool_msg("bill_rows_aggregate", result))
     out = runtime._postprocess_answer("", None, messages)
     assert FALLBACK not in out
-    assert f"holds {', '.join(terms)}: **0** (no matching rows) (source: {filename})" in out
+    assert f"Number of rows: **0** (no matching rows) (source: {filename})" in out
+    assert not any(t in out for t in terms)
 
 
 @pytest.mark.parametrize("result,reason", [

@@ -1,5 +1,5 @@
-"""The bill count/sum tool logs which term set and which rows each call
-selected, as digests only, so two asks can be compared from the log.
+"""The bill count/sum tool logs which ids each call named and which rows it
+summed, as digests only, so two asks can be compared from the log.
 
 Every test builds its own invented bill; nothing here is a real bill, row or
 question.
@@ -48,10 +48,19 @@ def _rows(tmp_path, bill, name):
     return agg.read_sheet_rows(str(path))
 
 
-def _line(rows, *, terms, section=None, measure=agg.MEASURE_QUANTITY, doc="d1"):
-    result = agg.aggregate(rows, terms=terms, section=section, measure=measure)
-    out = {"status": "success", "bills": [{"document_id": doc, "status": "success", **result}]}
-    return agg.selection_log_line(out, terms=terms, section=section, measure=measure)
+def _ids(rows):
+    """Every row id of the copy, in sheet order, as the read gives them."""
+    items = agg.join_page_continuations(rows)
+    fp = agg.bill_fingerprint(items)
+    return [f"{fp}-{sec.number}.{n}" for sec in agg.sections(items)
+            for n in range(1, len(sec.rows) + 1)]
+
+
+def _line(rows, *, ids, measure=agg.MEASURE_QUANTITY, doc="d1"):
+    result = agg.aggregate_ids(rows, ids, measure=measure)
+    out = {"status": result["status"], "bills": [{"document_id": doc, **result}],
+           "refused": result.get("refused") or []}
+    return agg.selection_log_line(out, row_ids=list(ids), measure=measure)
 
 
 def _field(line, key):
@@ -62,60 +71,61 @@ def _rows_digest(line):
     return re.search(r"rows=(\S+?)\]", line).group(1)
 
 
-@pytest.mark.parametrize("bill, one, two", [
-    (BILL_A, "Blockwork wall", "WALL blockwork"),
-    (BILL_B, "clay pipe trench", ["trench", "Pipe", "clay"]),
-], ids=["a", "b"])
-def test_same_word_set_in_any_order_or_case_logs_the_same(tmp_path, bill, one, two):
+@pytest.mark.parametrize("bill, pick", [(BILL_A, [0, 2]), (BILL_B, [2, 0, 1])], ids=["a", "b"])
+def test_the_same_ids_in_any_order_log_the_same(tmp_path, bill, pick):
     rows = _rows(tmp_path, bill, "x")
-    a, b = _line(rows, terms=one), _line(rows, terms=two)
-    assert _field(a, "terms") == _field(b, "terms")
-    assert _rows_digest(a) == _rows_digest(b)
-
-
-@pytest.mark.parametrize("bill, narrow, wide, n_narrow, n_wide", [
-    (BILL_A, "blockwork hollow", "blockwork", 1, 2),
-    (BILL_B, "pipe 150", "pipe", 1, 2),
-], ids=["a", "b"])
-def test_a_different_term_set_and_row_set_log_differently(tmp_path, bill, narrow, wide, n_narrow, n_wide):
-    rows = _rows(tmp_path, bill, "x")
-    a, b = _line(rows, terms=narrow), _line(rows, terms=wide)
-    assert _field(a, "terms") != _field(b, "terms")
-    assert _rows_digest(a) != _rows_digest(b)
-    assert (_field(a, "count").rstrip("]"), _field(b, "count").rstrip("]")) == (str(n_narrow), str(n_wide))
-
-
-@pytest.mark.parametrize("bill, one, two", [
-    (BILL_A, "blockwork", "wall"),
-    (BILL_B, "clay", "diameter"),
-], ids=["a", "b"])
-def test_different_terms_that_pick_the_same_rows_share_a_row_digest(tmp_path, bill, one, two):
-    """The case the log exists to separate: the term choice differs, the
-    selection does not."""
-    rows = _rows(tmp_path, bill, "x")
-    a, b = _line(rows, terms=one), _line(rows, terms=two)
-    assert _field(a, "terms") != _field(b, "terms")
+    ids = [_ids(rows)[i] for i in pick]
+    a, b = _line(rows, ids=ids), _line(rows, ids=list(reversed(ids)))
+    assert _field(a, "ids") == _field(b, "ids") != "-"
     assert _rows_digest(a) == _rows_digest(b) != "-"
 
 
-@pytest.mark.parametrize("bill, terms, section, measure", [
-    (BILL_A, "blockwork wall", "walls", agg.MEASURE_AMOUNT),
-    (BILL_B, "pipe", "drainage runs", agg.MEASURE_QUANTITY),
+@pytest.mark.parametrize("bill, narrow, wide", [
+    (BILL_A, [0], [0, 1]),
+    (BILL_B, [1], [0, 1, 2]),
 ], ids=["a", "b"])
-def test_the_line_holds_no_printed_word_or_figure(tmp_path, bill, terms, section, measure):
-    line = _line(_rows(tmp_path, bill, "x"), terms=terms, section=section, measure=measure)
+def test_a_different_id_set_and_row_set_log_differently(tmp_path, bill, narrow, wide):
+    rows = _rows(tmp_path, bill, "x")
+    all_ids = _ids(rows)
+    a = _line(rows, ids=[all_ids[i] for i in narrow])
+    b = _line(rows, ids=[all_ids[i] for i in wide])
+    assert _field(a, "ids") != _field(b, "ids")
+    assert _rows_digest(a) != _rows_digest(b)
+    assert (_field(a, "count"), _field(b, "count")) == (str(len(narrow)), str(len(wide)))
+    assert (_field(a, "ids").split(":")[0], _field(b, "ids").split(":")[0]) == (
+        str(len(narrow)), str(len(wide)))
+
+
+@pytest.mark.parametrize("bill, pick", [(BILL_A, [0, 1]), (BILL_B, [2])], ids=["a", "b"])
+def test_a_repeated_id_names_the_same_rows(tmp_path, bill, pick):
+    """The id list differs (one id twice), the rows summed do not."""
+    rows = _rows(tmp_path, bill, "x")
+    ids = [_ids(rows)[i] for i in pick]
+    a, b = _line(rows, ids=ids), _line(rows, ids=ids + ids[:1])
+    assert _field(a, "ids") != _field(b, "ids")
+    assert _rows_digest(a) == _rows_digest(b) != "-"
+
+
+@pytest.mark.parametrize("bill, measure", [
+    (BILL_A, agg.MEASURE_AMOUNT),
+    (BILL_B, agg.MEASURE_QUANTITY),
+], ids=["a", "b"])
+def test_the_line_holds_no_printed_word_or_figure(tmp_path, bill, measure):
+    rows = _rows(tmp_path, bill, "x")
+    line = _line(rows, ids=_ids(rows), measure=measure)
     logged = set(re.findall(r"[^\W_]+", line))
     assert not (logged & _PRINTED), logged & _PRINTED
-    assert _field(line, "section").startswith(f"{len(agg._terms(section))}:")
+    assert f"count={len(bill)}" in line
 
 
-@pytest.mark.parametrize("bill, terms", [(BILL_A, "nothing matches"), (BILL_B, "absent word")],
+@pytest.mark.parametrize("bill, bad", [(BILL_A, ["nothing"]), (BILL_B, ["000000-1.1", "x"])],
                          ids=["a", "b"])
-def test_no_match_and_no_section_are_logged_as_empty(tmp_path, bill, terms):
-    line = _line(_rows(tmp_path, bill, "x"), terms=terms)
-    assert _field(line, "section") == "0:-"
-    assert _field(line, "count") == "0"
-    assert _rows_digest(line) == "-"
+def test_no_valid_id_is_logged_as_an_error_with_its_refusals(tmp_path, bill, bad):
+    line = _line(_rows(tmp_path, bill, "x"), ids=bad)
+    assert _field(line, "status") == "error"
+    assert _field(line, "refused") == str(len(bad))
+    assert "reason=no_valid_id]" in line
+    assert "rows=" not in line
 
 
 @pytest.fixture
@@ -144,9 +154,11 @@ def _logged(caplog):
     (None, 3, ["doc-a success", "doc-b success", f"doc-gone error reason={agg.NO_READABLE_BYTES}"]),
     ("src-b", 1, ["doc-b success"]),
 ], ids=["every-bill", "one-bill"])
-def test_each_project_call_logs_one_line_naming_every_bill(project, caplog, document_id, bills, statuses):
+def test_each_project_call_logs_one_line_naming_every_bill(project, tmp_path, caplog, document_id, bills, statuses):
     caplog.set_level(logging.INFO, logger=agg.__name__)
-    agg.aggregate_project_bills("p", terms="pipe", document_id=document_id)
+    ids = [i for name, bill in (("a", BILL_A), ("b", BILL_B))
+           for i in _ids(_rows(tmp_path, bill, name))]
+    agg.aggregate_project_bills("p", row_ids=ids, document_id=document_id)
     lines = _logged(caplog)
     assert len(lines) == 1
     assert _field(lines[0], "bills") == str(bills)
@@ -157,8 +169,8 @@ def test_each_project_call_logs_one_line_naming_every_bill(project, caplog, docu
 @pytest.mark.parametrize("document_id", ["src-none", "doc-none"])
 def test_a_call_with_no_sheet_in_scope_is_logged_with_its_reason(project, caplog, document_id):
     caplog.set_level(logging.INFO, logger=agg.__name__)
-    out = agg.aggregate_project_bills("p", terms="pipe", document_id=document_id)
+    out = agg.aggregate_project_bills("p", row_ids=["abc123-1.1"], document_id=document_id)
     assert out == {"status": "error", "reason": agg.NO_DERIVED_SHEET}
     lines = _logged(caplog)
     assert len(lines) == 1
-    assert f"status=error reason={agg.NO_DERIVED_SHEET} bills=0" in lines[0]
+    assert f"status=error refused=0 reason={agg.NO_DERIVED_SHEET} bills=0" in lines[0]
