@@ -338,17 +338,18 @@ def bill_rows_statement(result: dict) -> list[Statement]:
             continue
         rows = [r for r in bill.get("rows") or [] if isinstance(r, dict)]
         measure = str(bill.get("measure") or "quantity")
+        within = _row_sections(rows)
         out.append(Statement(figure=float(len(rows)), what=measure, source=source,
                              rows=tuple(_row_label(r) for r in rows), count=len(rows),
-                             basis="count"))
+                             basis="count", within=within))
         if rows:
-            out.extend(_bill_sum_statements(bill, measure, rows, source))
+            out.extend(_bill_sum_statements(bill, measure, rows, source, within))
             # The measure not asked, totalled by the same call over the same
             # rows, is stated the same way (it has no total, so states none,
             # when no row carries that figure).
             other = bill.get("other_measure")
             if isinstance(other, dict) and other.get("measure") and other.get("measure") != measure:
-                out.extend(_bill_sum_statements(other, str(other["measure"]), rows, source))
+                out.extend(_bill_sum_statements(other, str(other["measure"]), rows, source, within))
         # A section the named rows lie in that holds items not named: stated,
         # so an answer cannot give a short selection as the section's total.
         for sec in bill.get("not_named") or []:
@@ -361,10 +362,25 @@ def bill_rows_statement(result: dict) -> list[Statement]:
     return out
 
 
+def _row_sections(rows: list[dict]) -> tuple[str, ...]:
+    """The heading each named row's section prints (the last level of its
+    path), once each, in row order: what the bill itself calls the part a
+    figure is for. No word of the model's chose the rows, so none labels
+    them."""
+    out: list[str] = []
+    for r in rows:
+        path = r.get("section")
+        head = str(path[-1]).strip() if isinstance(path, (list, tuple)) and path else ""
+        if head and head not in out:
+            out.append(head)
+    return tuple(out)
+
+
 def _bill_sum_statements(totals: dict, measure: str, rows: list[dict],
-                         source: str) -> list[Statement]:
+                         source: str, within: tuple[str, ...] = ()) -> list[Statement]:
     """One sum statement per unit of ``measure`` in ``totals`` (a bill result,
-    or its ``other_measure``), each with the rows that carry that figure."""
+    or its ``other_measure``), each with the rows that carry that figure and
+    the section headings of all the rows named (``within``)."""
     out: list[Statement] = []
     by_unit = totals.get("sum_by_unit")
     if not isinstance(by_unit, dict) or not by_unit:
@@ -376,7 +392,8 @@ def _bill_sum_statements(totals: dict, measure: str, rows: list[dict],
                   and (measure != "quantity" or str(r.get("unit") or "") == unit)]
         out.append(Statement(figure=float(total), unit=str(unit or ""), what=measure,
                              source=source, rows=tuple(_row_label(r) for r in behind),
-                             basis="sum", row_figures=tuple(float(r[measure]) for r in behind)))
+                             basis="sum", row_figures=tuple(float(r[measure]) for r in behind),
+                             within=within))
     return out
 
 

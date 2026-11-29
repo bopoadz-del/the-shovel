@@ -64,8 +64,9 @@ def test_empty_synthesis_after_the_bill_tool_states_its_figure(synthesis, ask, r
     bill = result["bills"][0]
     assert "unable to generate" not in out.lower()
     assert f"**{total} {unit}**" in out
-    # Rows are named by id: no word chose them, so none labels the count.
-    assert f"Number of rows: **{bill['count']}**" in out
+    # Rows are named by id: no word chose them, so none labels the count;
+    # the section heading the rows print under does.
+    assert f"Number of rows in the section Invented section: **{bill['count']}**" in out
     assert "whose description holds" not in out
     assert bill["filename"] in out
     for row in bill["rows"]:
@@ -260,6 +261,7 @@ def test_each_bill_states_its_count_and_its_sum_per_unit_with_the_rows_behind(as
     assert (count.figure, count.count, count.rows) == (float(len(bill["rows"])), len(bill["rows"]), labels)
     assert (summed.figure, summed.unit, summed.rows) == (float(total), unit, labels)
     assert count.terms == summed.terms == ()
+    assert count.within == summed.within == ("Invented section",)
     assert (count.basis, summed.basis, summed.what) == ("count", "sum", bill["measure"])
 
 
