@@ -977,7 +977,7 @@ def aggregate_project_bills(
             refused.append({"id": rid, "reason": SAME_BILL, "documents": holders[m.group(1)]})
             continue
         if document_id and left_out is None:
-            left_out = _fingerprints_left_out(project_id, {d.get("id") for d in docs})
+            left_out = _fingerprint_holders(project_id)
         others = (left_out or {}).get(m.group(1))
         if others:
             refused.append({"id": rid, "reason": OTHER_BILL, "documents": others})
@@ -995,14 +995,13 @@ def _doc_ref(head: dict[str, Any]) -> dict[str, Any]:
     return {"document_id": head.get("document_id"), "filename": head.get("filename")}
 
 
-def _fingerprints_left_out(project_id: str, in_scope: set[Any]) -> dict[str, list[dict[str, Any]]]:
-    """Fingerprint -> documents, over the project's readable derived bills
-    that are not in ``in_scope``: where an id given with a ``document_id``
-    that left its bill out can be told apart from an id of no bill."""
+def _fingerprint_holders(project_id: str) -> dict[str, list[dict[str, Any]]]:
+    """Fingerprint -> documents, over every readable derived bill of the
+    project: where an id given with a ``document_id`` that left its bill out
+    can be told apart from an id of no bill. (An id whose bill is in scope
+    never gets here: it was claimed, or refused as :data:`SAME_BILL`.)"""
     out: dict[str, list[dict[str, Any]]] = {}
     for doc in derived_bill_documents(project_id):
-        if doc.get("id") in in_scope:
-            continue
         head, rows, _ranges = _load_bill(doc)
         if rows is not None:
             out.setdefault(bill_fingerprint(join_page_continuations(rows)), []).append(_doc_ref(head))

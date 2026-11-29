@@ -947,3 +947,18 @@ def test_selection_keeps_a_hyphenated_word_whole_for_every_tool(asked, tokens, s
     assert selection(asked) == frozenset(tokens)
     spaced = {k: v.replace("-", " ") for k, v in asked.items()}
     assert (selection(spaced) == selection(asked)) is same_as_spaced
+
+
+@pytest.mark.parametrize("given_doc, read_doc", [("d1", "d2"), ("d2", "d1")])
+def test_an_unreadable_bill_beside_a_document_id_does_not_stop_the_other_bill_refusal(
+        project, given_doc, read_doc):
+    """A bill with no bytes in the project is skipped when the bills the
+    document_id left out are looked through: the refusal still names the
+    bill the id belongs to."""
+    project.append({"id": "d8", "original_name": "gone.bill.xlsx", "path": "",
+                    "metadata": dict(project[0]["metadata"])})
+    rid = _item_ids(agg.read_project_bill("p", document_id=read_doc, section=1))[0]
+    out = agg.aggregate_project_bills("p", row_ids=[rid], document_id=given_doc)
+    (ref,) = out["refused"]
+    assert ref["reason"] == agg.OTHER_BILL
+    assert [d["document_id"] for d in ref["documents"]] == [read_doc]
