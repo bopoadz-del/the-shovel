@@ -219,6 +219,8 @@ def test_an_answer_with_no_citation_streams_as_before(monkeypatch, doc, user, re
     events = _turn(monkeypatch, user, [_search_call("line"), _text(reply, range(4, len(reply), 4))], doc)
     tokens = [e["content"] for e in events if e.get("type") == "token"]
     assert "".join(tokens).strip() == reply
+    # No closing notes: no empty token is handed out for them.
+    assert all(t != "" for t in tokens), tokens
     end = next(e for e in events if e.get("type") == "end")
     assert end.get("content", "").strip() == reply
 
@@ -480,3 +482,118 @@ def test_a_cited_sentence_stays_whole_when_the_reply_arrives_in_small_deltas(mon
                                                                             figures, page, size):
     events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, range(size, len(reply), size))], doc)
     end, _ = _check_whole(events, figures, page, doc)
+
+
+# ── one finishing place: every line shown passes the exit's last steps ────
+
+@pytest.mark.parametrize("user,passage,stored,title,wrong,figure", LIBRARY)
+def test_finish_shown_names_a_library_file_by_title_and_drops_empty_brackets(user, passage, stored, title,
+                                                                             wrong, figure):
+    msgs = _hit_msgs(user, _library_hit(passage, stored, title))
+    line = f"See {stored} ( ) for {figure} [ ]."
+    out = loop.finish_shown(line, msgs)
+    assert out == f"See {title} for {figure}.", out
+    # Running it twice changes nothing.
+    assert loop.finish_shown(out, msgs) == out
+
+
+@pytest.mark.parametrize("user,passage,stored,title,wrong,figure", LIBRARY)
+def test_finish_shown_keeps_the_name_of_the_users_own_document(user, passage, stored, title, wrong, figure):
+    msgs = _hit_msgs(user, _library_hit(passage, stored, title, origin="own"))
+    out = loop.finish_shown(f"See {stored} ( ) for {figure}.", msgs)
+    assert out == f"See {stored} for {figure}.", out
+    # No passage read: nothing to rename, the brackets still go.
+    assert loop.finish_shown(f"See {stored} ( ).", []) == f"See {stored}."
+
+
+@pytest.mark.parametrize("user,passage,stored,title,wrong,figure", LIBRARY)
+def test_the_platforms_own_words_name_a_library_file_by_its_title(user, passage, stored, title, wrong, figure):
+    # The platform's words (a recovered answer, a computed block) pass the
+    # same last steps as the model's: before, only the model's were renamed.
+    msgs = _hit_msgs(user, _library_hit(passage, stored, title))
+    words = f"From {stored} ( ): {figure}."
+    out, trail, _ = loop.exit_check(words, msgs, shared=False, platform=True)
+    assert out == f"From {title}: {figure}.", out
+    assert trail == []
+    own = _hit_msgs(user, _library_hit(passage, stored, title, origin="own"))
+    out_own, _, _ = loop.exit_check(words, own, shared=False, platform=True)
+    assert out_own == f"From {stored}: {figure}.", out_own
+
+
+def _route(monkeypatch, user, replies, result):
+    """One turn through POST /v1/chat/stream; every tool call returns
+    ``result``. The events, and the DRIVER_TURN record's fields."""
+    import logging
+
+    from app.agents.runtime import Agent
+
+    client = _APP["client"]
+    replies = list(replies)
+
+    async def provider_stream(url, payload, headers, *, timeout=None, provider="", model="",
+                              user_id=None, agent_name=""):
+        for line in replies.pop(0):
+            yield line
+        yield "data: [DONE]"
+
+    async def run_tool(self, call, api_key=None, project_id=None, conversation_id=None, **kw):
+        return result
+
+    records: list = []
+
+    class _Keep(logging.Handler):
+        def emit(self, record):
+            text = record.getMessage()
+            if text.startswith("DRIVER_TURN "):
+                records.append(json.loads(text[len("DRIVER_TURN "):]))
+
+    handler = _Keep(level=logging.INFO)
+    logger = logging.getLogger("app.agents.driver.loop")
+    level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    monkeypatch.setattr(llm_client, "provider_stream", provider_stream)
+    monkeypatch.setattr(Agent, "_run_tool_call", run_tool)
+    try:
+        body = client.post("/v1/chat/stream", json={"message": user, "history": []},
+                           headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "on"}).text
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+    events = [json.loads(line[len("data: "):]) for line in body.split("\n") if line.startswith("data: ")]
+    assert not replies, "every scripted completion is used"
+    assert len(records) == 1, records
+    return events, records[0]
+
+
+@pytest.mark.parametrize("user,error,kept", [
+    ("What is the gas pipe length?", "the file ( ) could not be opened", "the file could not be opened"),
+    ("What is the cable duct depth?", "the reader timed out ( ) on the second file", "the reader timed out on the second file"),
+])
+def test_the_failure_line_passes_the_last_steps_and_is_kept_as_said(monkeypatch, user, error, kept):
+    reply = "Here is what happened."
+    events, turn = _route(monkeypatch, user, [_search_call("q"), _text(reply, [10])],
+                          {"ok": False, "error": error})
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert "could not complete: " + kept in tokens, tokens
+    assert "( )" not in tokens and "[ ]" not in tokens, tokens
+    # The line is part of what the turn records as said.
+    assert turn["shown_chars"] >= len(reply) + len(kept), (turn, tokens)
+
+
+@pytest.mark.parametrize("user,passage,stored,title,wrong,figure", LIBRARY)
+def test_the_closing_notes_pass_the_last_steps_and_are_not_kept_as_said(monkeypatch, user, passage, stored,
+                                                                        title, wrong, figure):
+    from app.agents import citation_provenance as cp
+
+    closing = f"\n\nNote: one citation to {stored} ( ) was removed."
+    monkeypatch.setattr(cp, "closing_notes", lambda *a, **k: closing)
+    reply = f"The answer is {figure}."
+    events, turn = _route(monkeypatch, user, [_search_call("q"), _text(reply, [6])],
+                          {"ok": True, "result": {"results": [_library_hit(passage, stored, title)]}})
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert f"Note: one citation to {title} was removed." in tokens, tokens
+    assert stored not in tokens and "( )" not in tokens, tokens
+    # Shown, as before, but not counted as the answer's own words.
+    shown_line = f"\n\nNote: one citation to {title} was removed."
+    assert turn["shown_chars"] == len(tokens) - len(shown_line), (turn, tokens)

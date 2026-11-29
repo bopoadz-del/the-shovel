@@ -101,24 +101,10 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
         out, trail = checked, []
         every = []
     stages.append(("figure_provenance", len(out.strip())))
-    titles = sorted(sources.library_names(msgs).items(), key=lambda kv: -len(kv[0])) if shared else []
-
-    def _finish(text: str) -> str:
-        # The last steps of the exit, on every line the user will see: the
-        # reply and each line handed back apart (a Note placed after the
-        # reply). Empty brackets go; a library file the turn read is named
-        # by its title, never by its stored file name -- after the gate,
-        # which matches citations against the stored names the evidence
-        # carries.
-        text = _tidy(text)
-        for stored, title in titles:
-            text = text.replace(stored, title)
-        return text
-
     out = _tidy(out)
     stages.append(("tidy", len(out.strip())))
-    out = _finish(out)
-    notes = [_finish(line) for line in notes]
+    out = finish_shown(out, msgs)
+    notes = [finish_shown(line, msgs) for line in notes]
     report = {
         "identifiers_replaced": identifiers,
         "figures_removed": [e["figure"] for e in every if not e.get("source")],
@@ -149,6 +135,20 @@ _EMPTY_BRACKETS = re.compile(r"\s*[(\[]\s*[,;:\-–—]*\s*[)\]]")
 
 def _tidy(text: str) -> str:
     return _EMPTY_BRACKETS.sub("", text)
+
+
+def finish_shown(text: str, msgs: List[Dict[str, Any]]) -> str:
+    """The exit's last steps, the one place every line the user sees passes
+    through last: the model's words, the platform's own words, and every
+    line the turn adds after the checks (a Note, the failure line, the
+    closing notes and credit). Empty brackets go; a library file the turn
+    read is named by its title, never by its stored file name -- after the
+    gate, which matches citations against the stored names the evidence
+    carries. Running it twice changes nothing."""
+    text = _tidy(text)
+    for stored, title in sorted(sources.library_names(msgs).items(), key=lambda kv: -len(kv[0])):
+        text = text.replace(stored, title)
+    return text
 
 
 def _asks_for_input(result: Dict[str, Any]) -> bool:
@@ -440,6 +440,17 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             opening.clear()
             return None
         return _flush()
+
+    def _say(line: str, record: bool = True) -> Optional[Dict[str, Any]]:
+        """Hand out a line the turn adds after the checks (not a piece of the
+        reply): it passes the exit's last steps (``finish_shown``) like every other
+        line shown. ``record`` False: shown, not kept as the answer's words."""
+        line = finish_shown(line, _trail())
+        if not line.strip():
+            return None
+        if record:
+            sent.append(line)
+        return {"type": "token", "content": line}
 
     def _release(piece: str, model_text: bool = True) -> Optional[Dict[str, Any]]:
         """Exit-check one finished piece of the answer and hand it out.
@@ -800,8 +811,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             line = answer_exit.check_text(f"{shown_name} could not complete: {error}")
             if not line.strip() or line.strip().lower() in written.lower():
                 continue
-            sent.append(("\n\n" if written.strip() else "") + line + "\n")
-            yield {"type": "token", "content": sent[-1]}
+            event = _say(("\n\n" if written.strip() else "") + line + "\n")
+            if event:
+                yield event
             written = "".join(sent)
     if model_answered:
         # A result the platform computed reaches the user even when the
@@ -866,8 +878,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     if added:
         # After the reply, once: a check's line about a clause never lands
         # between the pieces of the sentence it is about.
-        sent.append("\n\n" + "\n\n".join(added) + "\n")
-        yield {"type": "token", "content": sent[-1]}
+        event = _say("\n\n" + "\n\n".join(added) + "\n")
+        if event:
+            yield event
     from app.agents import citation_provenance as cp
 
     # Once, at the end: the calculator credit the answer does not carry, and
@@ -877,8 +890,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     credit = sources.tool_credit_lines(ran)
     if credit and credit not in "".join(sent):
         notes = "\n\n" + credit + notes
-    if notes.strip():
-        yield {"type": "token", "content": notes}
+    event = _say(notes, record=False)  # as before: shown, not kept as the answer's words
+    if event:
+        yield event
     record_id = None
     if sheet_mode:
         ended = "ceiling" if ceiling else "answer" if model_answered else "asked_input"
