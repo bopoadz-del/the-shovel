@@ -697,3 +697,22 @@ def test_plan_size_pairs_need_a_length_unit_written(text):
     from app.lib.construction_formulas_quantities import plan_size_pairs
 
     assert plan_size_pairs(text) == []
+
+
+@pytest.mark.parametrize("calculator, text", [
+    (None, "length 5 m, fixed costs 1e400 thousand"),
+    (None, "length 5 m"),
+    ("concrete_volume", ""),
+])
+def test_extract_calculation_params_from_text_reads_nothing_without_a_calculator_or_text(calculator, text):
+    fn = cf.CALCULATORS.get(calculator) if calculator else None
+    assert cf.extract_calculation_params_from_text(fn, text) == {}
+
+
+@pytest.mark.parametrize("text, key, expected", [
+    ("fixed costs 1e400 thousand", "fixed_costs", "1e400 thousand"),
+    ("fixed costs 4 thousand", "fixed_costs", 4000.0),
+])
+def test_extract_calculation_params_from_text_places_a_figure_past_a_float_as_written(text, key, expected):
+    fn = cf.CALCULATORS["break_even_point"]
+    assert cf.extract_calculation_params_from_text(fn, text).get(key) == expected
