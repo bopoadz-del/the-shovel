@@ -305,11 +305,28 @@ def stated_value_unit(result: Dict[str, Any], output: str) -> str:
     The sheet keeps an output only when the result holds it, and ``render``
     prints a unit only beside a figure the result holds, so neither reads
     this for a ``value`` that is absent. The sheet's steps and the
-    calculator's rendered answer both take the unit from here."""
+    calculator's rendered answer both take the unit from here.
+
+    A recorded unit is read twice: by the answer, and by the next step that
+    takes the figure as an input (written "<number> <unit>"). So the stated
+    unit is taken only when the registry's reader reads that written figure
+    back with the same unit; one it cannot read ("/hr", a rate with no
+    measure) would reach the next step as a bad number rather than as a
+    unit it can convert or refuse, and the declared unit stands instead."""
     if output != "value":
         return ""
     unit = result.get("unit")
-    return unit.strip() if isinstance(unit, str) else ""
+    unit = unit.strip() if isinstance(unit, str) else ""
+    return unit if _reads_back(unit) else ""
+
+
+def _reads_back(unit: str) -> bool:
+    """True when a figure written with ``unit`` the way a step passes it on
+    is read back by the registry as a number carrying that same unit."""
+    from app.lib.formula_registry import value_and_unit
+
+    got = value_and_unit(f"1 {unit}")
+    return got is not None and got[1] == unit
 
 
 def _result_value(tool_result: Any, output: str) -> Tuple[Optional[float], str, str, str]:

@@ -2,6 +2,7 @@
 states for that value (its ``unit`` key) when the result holds both; a bare
 ``unit`` with no ``value`` is never a figure's unit, and an output other than
 ``value`` keeps its own declared unit. Every input below is invented."""
+import functools
 import re
 
 import pytest
@@ -204,3 +205,172 @@ def test_value_and_unit_beside_a_primary_result_are_not_listed_again(code):
     outputs, _labels, _units = render._outputs(envelope, inputs)
     assert not {"value", "unit", "primary_result"} & set(outputs)
     assert set(outputs) == set(plain) - {"value", "unit"}
+
+
+# --- a recorded unit is read twice: by the answer and by the next step ---------
+# Every formula that declares ``value`` is chained into a second step below.
+
+def _run_plan(givens, plan):
+    s = _sheet_with(givens, plan)
+    for st in plan:
+        s = ws.run_step(s, st["id"], f"c-{st['id']}")
+    return s
+
+
+def _reads_as(number, unit):
+    return formula_registry.value_and_unit(f"{number:g} {unit}")
+
+
+_CHAINED = {"concrete_volume", "modulus_of_rupture", "modulus_of_elasticity_concrete", "productivity_rate"}
+
+
+def test_every_formula_declaring_value_is_chained_below():
+    formula_registry._load_all()
+    declared = {n for n, sp in formula_registry._REGISTRY.items() if "value" in dict(sp.outputs)}
+    assert declared == _CHAINED
+
+
+@pytest.mark.parametrize("quantity", [100, 240])
+def test_a_rate_whose_stated_unit_cannot_be_read_back_is_refused_as_a_unit(quantity):
+    # productivity_rate states "/hr" beside its value (output per man-hour,
+    # the measure left out). The registry cannot read "12.5 /hr" back, so the
+    # step records the declared unit and the next step refuses that as a
+    # unit, never as a bad number.
+    direct = _direct("productivity_rate", output_quantity=quantity, labor_hours=8, crew_size=4)
+    assert direct["unit"] == "/hr" and _reads_as(direct["value"], direct["unit"]) is None
+    s = _run_plan([{"id": "g1", "value": quantity, "unit": "nr"}, {"id": "g2", "value": 8, "unit": "man-hour"},
+                   {"id": "g3", "value": 4, "unit": "nr"}],
+                  [{"id": "s1", "entry": "formula:productivity_rate", "output": "value",
+                    "inputs": {"output_quantity": "g1", "labor_hours": "g2", "crew_size": "g3"}},
+                   {"id": "s2", "entry": "formula:crew_sizing",
+                    "inputs": {"quantity": "g1", "rate_per_crew_day": "s1"}}])
+    first, second = _step(s, "s1"), _step(s, "s2")
+    assert first["result"] == {"name": "value", "value": pytest.approx(direct["value"]),
+                               "unit": formula_registry.get("productivity_rate").outputs["value"]}
+    assert second["status"] == "failed"
+    assert second["error"] == "rate (units per crew-day): unknown_unit"
+
+
+@pytest.mark.parametrize("fck", [100, 150])
+def test_a_stated_unit_the_registry_reads_carries_into_the_next_step(fck):
+    # modulus_of_rupture states MPa; the next step's N/mm2 input reads it.
+    s = _run_plan([{"id": "g1", "value": fck, "unit": "N/mm2"}],
+                  [{"id": "s1", "entry": "formula:modulus_of_rupture", "output": "value",
+                    "inputs": {"fck_n_mm2": "g1"}},
+                   {"id": "s2", "entry": "formula:modulus_of_rupture", "output": "value",
+                    "inputs": {"fck_n_mm2": "s1"}}])
+    first, second = _step(s, "s1"), _step(s, "s2")
+    assert first["result"]["unit"] == "MPa"
+    assert _reads_as(first["result"]["value"], "MPa")[1] == "MPa"
+    assert second["status"] == "done", second
+    assert second["result"]["value"] == pytest.approx(
+        _direct("modulus_of_rupture", fck_n_mm2=first["result"]["value"])["value"])
+
+
+@pytest.mark.parametrize("code,unit", [("aci", "MPa"), ("metric_technical", "kg/cm2")])
+def test_a_read_unit_too_large_for_the_next_input_is_refused_on_range(code, unit):
+    s = _run_plan([{"id": "g1", "value": 30, "unit": "N/mm2"}],
+                  [{"id": "s1", "entry": "formula:modulus_of_elasticity_concrete", "output": "value",
+                    "inputs": {"fck_n_mm2": "g1", "code": code}},
+                   {"id": "s2", "entry": "formula:modulus_of_rupture", "output": "value",
+                    "inputs": {"fck_n_mm2": "s1"}}])
+    assert _step(s, "s1")["result"]["unit"] == unit
+    assert _step(s, "s2")["error"] == "characteristic concrete strength: out_of_range"
+
+
+@pytest.mark.parametrize("length", [10, 20])
+def test_a_value_with_no_stated_unit_chains_on_its_declared_unit(length):
+    s = _run_plan([{"id": "g1", "value": length, "unit": "m"}, {"id": "g2", "value": 5, "unit": "m"},
+                   {"id": "g3", "value": 0.2, "unit": "m"}],
+                  [{"id": "s1", "entry": "formula:concrete_volume", "output": "value",
+                    "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3"}},
+                   {"id": "s2", "entry": "formula:crew_sizing",
+                    "inputs": {"quantity": "s1", "rate_per_crew_day": "g2"}}])
+    first = _step(s, "s1")
+    assert "unit" not in _direct("concrete_volume", length_m=length, width_m=5, thickness_m=0.2)
+    assert first["result"]["unit"] == formula_registry.get("concrete_volume").outputs["value"]
+    assert first["result"]["value"] == pytest.approx(
+        _direct("concrete_volume", length_m=length, width_m=5, thickness_m=0.2)["value"])
+    assert _step(s, "s2")["error"] == "quantity: wrong_unit; rate (units per crew-day): wrong_unit"
+
+
+@pytest.mark.parametrize("unit,expect", [
+    ("MPa", "MPa"), ("kg/cm2", "kg/cm2"),          # read back: taken
+    ("/hr", ""), ("/worker-hr", ""),               # not read back: the declared unit stands
+    ("MPa (aci)", ""), ("N/mm2 approx", ""),       # read back as another unit: not this record
+    ("", ""), ("   ", ""),
+])
+def test_stated_value_unit_takes_only_a_unit_the_registry_reads_back(unit, expect):
+    assert ws.stated_value_unit({"value": 1.0, "unit": unit}, "value") == expect
+
+
+@pytest.mark.parametrize("quantity", [100, 240])
+def test_the_answer_prints_the_unit_the_step_records(quantity):
+    # The answer and the next step read the same unit: the declared one when
+    # the stated one cannot be read back.
+    inputs = {"output_quantity": quantity, "labor_hours": 8, "crew_size": 4}
+    envelope = {"calculation": "productivity_rate", "status": "success",
+                "result": _direct("productivity_rate", **inputs)}
+    _plain, _labels, units = render._outputs(envelope, inputs)
+    assert units["value"] == formula_registry.get("productivity_rate").outputs["value"]
+
+
+# --- TEST DEBT from the 6c6a4dc verdict ----------------------------------------
+
+@pytest.mark.parametrize("raw,clean", [(" MPa ", "MPa"), ("\tkg/cm2 ", "kg/cm2")])
+def test_a_stated_unit_is_recorded_and_printed_stripped(raw, clean):
+    body = {"value": 4.2, "unit": raw}
+    s = ws.record_result(ws.new_sheet("t-r", "q"), "s1", "c1", {"result": body, "units": {}}, "value")
+    assert s["steps"][0]["result"]["unit"] == clean
+    envelope = {"calculation": "modulus_of_rupture", "status": "success", "result": body}
+    assert render.headline(envelope).endswith(f" {clean}.")
+    _plain, _labels, units = render._outputs(envelope, {})
+    assert units["value"] == clean
+
+
+def _with_spec(monkeypatch, name, **changes):
+    import dataclasses
+    formula_registry._load_all()
+    spec = dataclasses.replace(formula_registry._REGISTRY[name], **changes)
+    monkeypatch.setitem(formula_registry._REGISTRY, name, spec)
+    return spec
+
+
+@pytest.mark.parametrize("own", ["GPa", "psi"])
+def test_an_outputs_own_unit_key_comes_before_the_stated_unit(monkeypatch, own):
+    formula_registry._load_all()
+    real = formula_registry._REGISTRY["modulus_of_rupture"].fn
+
+    @functools.wraps(real)
+    def fn(*a, **kw):
+        out = dict(real(*a, **kw))
+        out.update({"unit": "MPa", "value_unit": own})
+        return out
+
+    _with_spec(monkeypatch, "modulus_of_rupture", fn=fn)
+    s = _run_plan([{"id": "g1", "value": 30, "unit": "N/mm2"}],
+                  [{"id": "s1", "entry": "formula:modulus_of_rupture", "output": "value",
+                    "inputs": {"fck_n_mm2": "g1"}}])
+    assert _step(s, "s1").get("result", {}).get("unit") == own, _step(s, "s1")
+
+
+@pytest.mark.parametrize("code,unit", [("aci", "MPa"), ("metric_technical", "kg/cm2")])
+def test_a_main_output_value_leads_in_its_stated_unit_not_the_currency(monkeypatch, code, unit):
+    _with_spec(monkeypatch, "modulus_of_elasticity_concrete", main_output="value")
+    result = dict(_direct("modulus_of_elasticity_concrete", fck_n_mm2=30, code=code))
+    result["currency"] = "SAR"
+    head = render.headline({"calculation": "modulus_of_elasticity_concrete", "status": "success",
+                            "result": result})
+    assert head.endswith(f" {unit}."), head
+    assert "SAR" not in head
+
+
+@pytest.mark.parametrize("currency", ["SAR", "AED"])
+def test_a_stated_money_placeholder_is_read_in_the_results_currency(currency):
+    # A result that states the placeholder "currency" beside its value prints
+    # the money code, as the declared placeholder does.
+    envelope = {"calculation": "modulus_of_rupture", "status": "success",
+                "result": {"value": 572000.0, "unit": "currency", "currency": currency}}
+    head = render.headline(envelope)
+    assert head.endswith(f" {currency}."), head
+    assert "currency" not in head

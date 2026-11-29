@@ -197,11 +197,11 @@ def _outputs(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]]):
 def _output_unit(key: str, declared: str, result: Dict[str, Any]) -> str:
     """The unit printed beside output ``key``: the unit the result states for
     its own ``value`` when it states one (``sheet.stated_value_unit``, the
-    rule the sheet's steps record by), else the declared unit, a money unit
-    read in the result's currency."""
+    rule the sheet's steps record by), else the declared unit; either one,
+    when it is the money placeholder, read in the result's currency."""
     from app.agents.driver.sheet import stated_value_unit
 
-    return stated_value_unit(result, key) or currency_unit(key, declared, result.get("currency"))
+    return currency_unit(key, stated_value_unit(result, key) or declared, result.get("currency"))
 
 
 def currency_unit(key: str, unit: str, currency: Any = None) -> str:
