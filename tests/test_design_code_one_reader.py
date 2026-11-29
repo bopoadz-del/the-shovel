@@ -14,8 +14,11 @@ import pytest
 from app.lib.construction_formulas import run_calculation
 
 _MODULES = [
-    f"app.agents.hats.design.formulas.construction_formulas_{name}"
-    for name in ("columns", "loads", "masonry", "structural_rc", "structural_steel")
+    "app.agents.hats.design.formulas.construction_formulas_columns",
+    "app.agents.hats.design.formulas.construction_formulas_loads",
+    "app.agents.hats.design.formulas.construction_formulas_masonry",
+    "app.agents.hats.design.formulas.construction_formulas_structural_rc",
+    "app.agents.hats.design.formulas.construction_formulas_structural_steel",
 ]
 
 # One kernel per row, with inputs it computes on in either family.
@@ -100,11 +103,15 @@ def test_code_left_out_takes_the_declared_default(kernel):
     assert _figures(env) == _figures(_run(kernel, "aci"))
 
 
-def test_the_two_families_give_different_figures():
+@pytest.mark.parametrize("kernel, euro, us", [
+    ("wind_pressure", "EN 1992", "ACI 318"),
+    ("slab_thickness_min", "EC2", "ASCE"),
+    ("steel_tension_capacity", "Eurocode 3", "AISC 360"),
+])
+def test_the_two_families_give_different_figures(kernel, euro, us):
     """The family read decides the formula, so the property tests above are
     not passing on a kernel that ignores its code."""
-    for kernel in ("wind_pressure", "slab_thickness_min", "steel_tension_capacity"):
-        assert _figures(_run(kernel, "EN 1992")) != _figures(_run(kernel, "ACI 318"))
+    assert _figures(_run(kernel, euro)) != _figures(_run(kernel, us))
 
 
 @pytest.mark.parametrize("text, family", [
@@ -120,12 +127,16 @@ def test_the_reader_reads_each_written_name(text, family):
     assert reader(text) == family
 
 
-def test_the_five_kernels_read_one_text_the_same():
-    """For each text, every kernel in every design module ends the same way:
+@pytest.mark.parametrize("text, outcome", [
+    ("EN 1990", "eurocode"), ("ec 4", "eurocode"),
+    ("ASCE 7-22", "aci"), ("aci318", "aci"),
+    ("SANS 10160", "refused"), ("NZS 3101", "refused"),
+])
+def test_the_five_kernels_read_one_text_the_same(text, outcome):
+    """For one text, every kernel in every design module ends the same way:
     all to the Eurocode, all to the US family, or all refused."""
-    for text in _EUROCODE_TEXTS[:2] + _US_TEXTS[:2] + _UNKNOWN_TEXTS[:2]:
-        outcomes = set()
-        for kernel in _KERNELS:
-            env = _run(kernel, text)
-            outcomes.add(env["result"]["code"] if env["status"] == "success" else "refused")
-        assert len(outcomes) == 1, (text, outcomes)
+    outcomes = set()
+    for kernel in _KERNELS:
+        env = _run(kernel, text)
+        outcomes.add(env["result"]["code"] if env["status"] == "success" else "refused")
+    assert outcomes == {outcome}, (text, outcomes)
