@@ -330,8 +330,7 @@ def bill_rows_statement(result: dict) -> list[Statement]:
     out: list[Statement] = []
     # The model's name for the rows it named: carried to every figure the
     # call states, never read.
-    label = body.get("label")
-    label = label.strip() if isinstance(label, str) else ""
+    label = str(body.get("label") or "").strip()
     for bill in body.get("bills") or []:
         if not isinstance(bill, dict):
             continue

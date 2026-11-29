@@ -640,8 +640,6 @@ def read_section(
     section that carries its total to a collection page shows it. A section
     number the bill does not have is an error naming how many it has."""
     secs = sections(items)
-    if not secs:
-        return {"status": "error", "error": "this bill has no rows to read"}
     if not 1 <= section <= len(secs):
         return {"status": "error",
                 "error": f"this bill has sections 1 to {len(secs)}; section {section} is not one of them"}

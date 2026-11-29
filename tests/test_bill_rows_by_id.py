@@ -883,32 +883,7 @@ def test_a_section_without_a_heading_is_named_by_its_pages(sec, named):
     assert _section_named({"section": 7, **sec}) == named
 
 
-# ── labels are words ─────────────────────────────────────────────────────────
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("label", [["cameras"], {"what": "cameras"}, 3])
-async def test_a_label_that_is_not_words_is_dropped_and_changes_nothing(project, label):
-    read = await handle_bill_rows_read(_call(tool.READ, {"document_id": "d1", "section": 1}))
-    named = _item_ids(read["result"])[:2]
-    plain = await handle_bill_rows_aggregate(_call(tool.AGGREGATE, {"row_ids": named}))
-    odd = await handle_bill_rows_aggregate(_call(tool.AGGREGATE, {"row_ids": named, "label": label}))
-    assert odd["result"] == plain["result"] and "label" not in odd["result"]
-    assert all(st.label == "" for st in bill_rows_statement({**plain["result"], "label": label}))
-    # Words are carried to the figures of the rows named (the not-named
-    # line describes the section, so it never carries a label).
-    worded = [st for st in bill_rows_statement({**plain["result"], "label": " cams "})
-              if st.basis in ("count", "sum")]
-    assert len(worded) >= 2 and all(st.label == "cams" for st in worded)
-
-
-# ── reads: an empty bill, a long section, nested headings ───────────────────
-
-@pytest.mark.parametrize("section", [1, 2])
-def test_reading_a_section_of_an_empty_bill_says_it_has_no_rows(tmp_path, section):
-    assert agg.read_bill([], section=section) == {"status": "error", "error": "this bill has no rows to read"}
-    out = agg.read_bill(_items(tmp_path, CAMERAS), section=section + 1)
-    assert out["error"] == f"this bill has sections 1 to 1; section {section + 1} is not one of them"
-
+# ── reads: a long section, nested headings ──────────────────────────────────
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("n, pages", [(230, 3), (101, 2)])

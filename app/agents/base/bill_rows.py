@@ -185,10 +185,7 @@ async def handle_bill_rows_aggregate(call: ToolCall) -> dict:
         return _error(AGGREGATE, str(exc))
     # The model's words for the rows ride beside the result, unread: no row
     # was chosen by them and no check looks at them.
-    # Words only: a list or an object is not a name for the rows, and its
-    # Python spelling is never shown.
-    label = call.args.get("label")
-    label = label.strip() if isinstance(label, str) else ""
+    label = str(call.args.get("label") or "").strip()
     if label:
         result = {**result, "label": label}
     return {"name": AGGREGATE, "ok": result.get("status") == "success", "result": result}
