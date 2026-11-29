@@ -2030,7 +2030,7 @@ def test_contracts_doc_number_examples_are_what_the_formula_gives(contracts, seq
     assert number(ncr[0], int(ncr[2]), int(ncr[1])) == ("success", f"NCR-{ncr[1]}-{ncr[2]}")
     assert number(ncr[0], int(ncr[3])) == ("success", f"NCR-{ncr[3]}")
     assert number(ncr[0], seq, int(ncr[1])) == ("success", f"NCR-{ncr[1]}-{seq:03d}")
-    outside = re.search(r"such as (\w+), the number is ([A-Z]+)-(\d{4})", words).groups()
+    outside = re.search(r"(\w+), a type outside the list, gives ([A-Z]+)-(\d{4})", words).groups()
     assert outside[0] != outside[1] and outside[0].upper() == outside[1]
     assert number(outside[0], int(outside[2])) == ("success", f"{outside[1]}-{outside[2]}")
     assert number(outside[0], seq, int(ncr[1])) == ("success", f"{outside[1]}-{seq:04d}")
@@ -2041,6 +2041,12 @@ def test_contracts_doc_number_examples_are_what_the_formula_gives(contracts, seq
     assert (out_lo, out_hi) == (lo - 1, hi + 1)
     assert number("RFI", lo)[0] == number("RFI", hi)[0] == "success"
     assert number("RFI", out_lo)[0] == number("RFI", out_hi)[0] == "error"
+    y_lo, y_hi, y_out_lo, y_out_hi = (int(x) for x in re.search(
+        r"year (\d+) to (\d+) \((\d+) and (\d+) are refused\)", words).groups())
+    assert (y_out_lo, y_out_hi) == (y_lo - 1, y_hi + 1)
+    assert number("NCR", seq, y_lo) == ("success", f"NCR-{y_lo}-{seq:03d}")
+    assert number("NCR", seq, y_hi) == ("success", f"NCR-{y_hi}-{seq:03d}")
+    assert number("NCR", seq, y_out_lo)[0] == number("NCR", seq, y_out_hi)[0] == "error"
 
 
 @pytest.mark.parametrize("pad", ["", "  "])
@@ -2096,3 +2102,90 @@ def test_contracts_delay_damages_examples_are_what_the_formula_gives(contracts, 
     total = run_calculation("delay_damages_daily",
                             {"rate_percent": float(r), "contract_amount": float(base), "days": days})
     assert total["result"]["total_amount"] == round(float(per_day) * days, 2)
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+def test_contracts_delay_damages_total_flat_zero_and_rate_bound_read_from_the_words(contracts, scale):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(contracts, "formula:delay_damages_daily")
+
+    def run(**inputs):
+        envelope = run_calculation("delay_damages_daily", inputs)
+        return envelope["status"], envelope.get("result") or {}
+
+    flat, days, total, zero_days = re.search(
+        r"(\d+) per day over (\d+) days gives a total of ([\d.]+), while \d+ per day over (\d+) days gives the daily amount and no total",
+        words).groups()
+    assert float(total) == float(flat) * int(days)
+    status, result = run(amount_per_day=float(flat) * scale, days=int(days))
+    assert status == "success" and result["total_amount"] == float(total) * scale
+    status, result = run(amount_per_day=float(flat) * scale, days=int(zero_days))
+    assert status == "success" and result["daily_amount"] == float(flat) * scale
+    assert "total_amount" not in result
+    assert "flat amount of 100 governs over a rate" in words
+    rate, base, per_day = re.search(
+        r"a rate of ([\d.]+) with a contract amount of \d+ is refused, and with (\d+) gives ([\d.]+) per day, the same with a flat amount of 0",
+        words).groups()
+    status, result = run(amount_per_day=0.0, rate_percent=float(rate), contract_amount=float(base) * scale, days=int(days))
+    assert status == "success" and result["daily_amount"] == float(per_day) * scale
+    status, result = run(amount_per_day=0.01 * scale, rate_percent=float(rate), contract_amount=float(base), days=int(days))
+    assert status == "success" and result["daily_amount"] == 0.01 * scale
+    taken, refused = re.search(r"A rate of ([\d.]+) is taken and ([\d.]+) is refused", words).groups()
+    assert float(refused) > float(taken)
+    assert run(rate_percent=float(taken), contract_amount=1000.0 * scale, days=1)[0] == "success"
+    assert run(rate_percent=float(refused), contract_amount=1000.0 * scale, days=1)[0] == "error"
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_contracts_risk_score_ratings_and_band_edges_read_from_the_words(contracts, swap):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(contracts, "formula:score_risk")
+
+    def run(p, i):
+        if swap:
+            p, i = i, p
+        envelope = run_calculation("score_risk", {"probability": p, "impact": i})
+        return envelope["status"], envelope.get("result") or {}
+
+    lo, hi, out_lo, out_hi, part = re.search(
+        r"\((\d+) and (\d+) are taken, (\d+) and (\d+) are refused, and ([\d.]+) is asked for again as not a whole number\)",
+        words).groups()
+    assert run(int(lo), int(lo))[0] == run(int(hi), int(hi))[0] == "success"
+    assert run(int(out_lo), 3)[0] == run(int(out_hi), 3)[0] == "error"
+    assert run(float(part), 2)[0] == "needs_input"
+    edges = re.findall(r"(\d) by (\d) \((\d+)\)(?: and (\d) by (\d) \((\d+)\))? (?:is|are) (GREEN|AMBER|RED)", words)
+    seen = []
+    for p1, i1, s1, p2, i2, s2, band in edges:
+        for p, i, sc in ((p1, i1, s1), (p2, i2, s2)):
+            if not p:
+                continue
+            status, result = run(int(p), int(i))
+            assert status == "success" and result["score"] == int(sc) == int(p) * int(i)
+            assert result["band"] == band, (p, i, result)
+            assert result["requires_action"] is (band != "GREEN")
+            seen.append(int(sc))
+    assert sorted(seen) == [4, 5, 9, 10], seen
+
+
+@pytest.mark.parametrize("subject", ["The {d} {a}.", "{a} for the {d}"])
+def test_contracts_critical_rules_every_named_word_pair_is_run(contracts, subject):
+    import re
+
+    words = _purpose(contracts, "formula:enforce_critical_rules")
+    approvals, designs = re.search(
+        r"Each of the words ([\w, ]+?) beside each of the design words ([\w, ]+?) is a violation", words).groups()
+    approvals = re.split(r", | or ", approvals)
+    designs = re.split(r", | or ", designs)
+    assert len(approvals) == 4 and len(designs) == 8, (approvals, designs)
+    for a in approvals:
+        assert not _flagged(subject.format(d="invoice", a=a)), a
+        for d in designs:
+            assert _flagged(subject.format(d=d, a=a)), (a, d)
+    yes, no = re.search(r"as in (.+?\.); (.+?\.), with no design word, is not", words).groups()
+    assert _flagged(yes) and not _flagged(no)

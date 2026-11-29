@@ -6,14 +6,14 @@
       "id": "formula:delay_damages_daily",
       "fingerprint": "sha256:fda152cd334e44d3",
       "approved": false,
-      "purpose": "Delay damages per calendar day and, when days of delay are given, their total (daily amount times days). Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8. A flat amount above 0 governs: 100 per day with a rate of 5 gives 100.00 per day, and the rate is not used in the figure, but a rate given beside it is still checked, so 100 per day with a rate of 150 is refused. The rate path needs a contract amount: a rate of 0.1 with a contract amount of 0 is refused, and with 1000000 gives 1000.00 per day. No cap and no time bar is applied; the currency is a label only.",
+      "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8. A flat amount of 100 governs over a rate: 100 per day with a rate of 5 gives 100.00 per day, and the rate is not used in the figure, but a rate given beside it is still checked, so 100 per day with a rate of 150 is refused. The rate path needs a contract amount: a rate of 0.1 with a contract amount of 0 is refused, and with 1000000 gives 1000.00 per day, the same with a flat amount of 0 given beside it. A rate of 100 is taken and 100.01 is refused. No cap and no time bar is applied; the currency is a label only.",
       "not_to_be_confused_with": []
     },
     {
       "id": "formula:enforce_critical_rules",
       "fingerprint": "sha256:7b71ce8b530d2f3f",
       "approved": false,
-      "purpose": "Checks a piece of document text for one critical rule: the word approve, approves, approved or approval in text that also contains a design word (design, drawing, package, review, consultant, architect, engineer or document) is a violation, with the words to use instead (accepted, for comment, buy-off). APPROVED DRAWING, in capitals, is flagged the same, but APPROVED DESİGN, written with a dotted İ, is not; approval of engineering is flagged, the design word engineer read inside engineering. Name the forms the check read: some near forms are not flagged, such as approving, approvals and unapproved, and some are, such as pre-approved. The other critical rules held beside it (stop-work resumption, RFM not a variation and the rest) are not checked by this formula: work resumed without a written stop-work release comes back compliant.",
+      "purpose": "Checks a piece of document text for one critical rule, an approval word beside a design word, and gives the words to use instead (accepted, for comment, buy-off). Each of the words approve, approves, approved or approval beside each of the design words design, drawing, package, review, consultant, architect, engineer or document is a violation, as in The engineer approves the drawing.; The invoice was approved., with no design word, is not. APPROVED DRAWING, in capitals, is flagged the same, but APPROVED DESİGN, written with a dotted İ, is not; approval of engineering is flagged, the design word engineer read inside engineering. Name the forms the check read: some near forms are not flagged, such as approving, approvals and unapproved, and some are, such as pre-approved. The other critical rules held beside it (stop-work resumption, RFM not a variation and the rest) are not checked by this formula: work resumed without a written stop-work release comes back compliant.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",
@@ -25,7 +25,7 @@
       "id": "formula:generate_doc_number",
       "fingerprint": "sha256:72e7398a7b3da4c2",
       "approved": false,
-      "purpose": "The register number of a project document from its type and sequence number, by a fixed template per type: RFI, IR, JR, PR and WP with 4 digits (RFI-0042); VO, RFM and DD with 3 (VO-042); NCR and PDN with 3 and the year in the number when a year is given (NCR-2024-042), otherwise without it (NCR-042). Pass one of these types; for a type outside the list, such as xyz, the number is XYZ-0042, and a year given with VO is not written (VO-042). Sequence 1 to 99999 (0 and 100000 are refused); year 1900 to 2200.",
+      "purpose": "The register number of a project document from its type and sequence number, by a fixed template per type: RFI, IR, JR, PR and WP with 4 digits (RFI-0042); VO, RFM and DD with 3 (VO-042); NCR and PDN with 3 and the year in the number when a year is given (NCR-2024-042), otherwise without it (NCR-042). Pass one of these types; xyz, a type outside the list, gives XYZ-0042, and a year given with VO is not written (VO-042). Sequence 1 to 99999 (0 and 100000 are refused); year 1900 to 2200 (1899 and 2201 are refused).",
       "not_to_be_confused_with": []
     },
     {
@@ -39,7 +39,7 @@
       "id": "formula:score_risk",
       "fingerprint": "sha256:ff960c3f583251d3",
       "approved": false,
-      "purpose": "Risk score as probability times impact, each a rating from 1 to 5 (out of range refused), out of 25, with its band: GREEN up to 4, AMBER 5 to 9, RED 10 and above; AMBER and RED require action. A rating, not money or time.",
+      "purpose": "Risk score as probability times impact, each a whole-number rating from 1 to 5 (1 and 5 are taken, 0 and 6 are refused, and 2.5 is asked for again as not a whole number), out of 25, with its band: GREEN up to 4, AMBER 5 to 9, RED 10 and above, so 2 by 2 (4) is GREEN, 1 by 5 (5) and 3 by 3 (9) are AMBER, and 2 by 5 (10) is RED; AMBER and RED require action. A rating, not money or time.",
       "not_to_be_confused_with": [
         {
           "id": "formula:monte_carlo_cost_percentiles",
