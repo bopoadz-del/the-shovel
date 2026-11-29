@@ -55,7 +55,7 @@ def headline(envelope: Dict[str, Any]) -> str:
     primary = result.get("primary_result")
     if main and isinstance(result.get(main), (int, float)) and not isinstance(result.get(main), bool):
         # The formula declares the output its answer leads with.
-        unit = currency_unit(main, dict(spec0.outputs).get(main, ""), result.get("currency"))
+        unit = _output_unit(main, dict(spec0.outputs).get(main, ""), result)
         primary = {"value": result[main], "unit": unit, "label": _label_without_unit(main, unit)}
     if not isinstance(primary, dict) or primary.get("value") in (None, ""):
         # No primary figure named: the formula's first declared output the
@@ -72,7 +72,7 @@ def headline(envelope: Dict[str, Any]) -> str:
         key = next((k for k in figures if k not in inputs), figures[0] if figures else None)
         if key is None:
             return ""
-        unit = currency_unit(key, declared[key], result.get("currency"))
+        unit = _output_unit(key, declared[key], result)
         primary = {"value": result[key], "unit": unit, "label": _label_without_unit(key, unit)}
     label = str(primary.get("label") or "").strip() or "result"
     unit = str(primary.get("unit") or "").strip()
@@ -190,8 +190,18 @@ def _outputs(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]]):
         # results of their own.
         outputs = {k: v for k, v in outputs.items() if k not in _PRIMARY_MIRROR}
     labels = {k: p.label for k, p in params.items() if p.label}
-    units = {k: currency_unit(k, u, result.get("currency")) for k, u in (dict(spec.outputs) if spec else {}).items()}
+    units = {k: _output_unit(k, u, result) for k, u in (dict(spec.outputs) if spec else {}).items()}
     return outputs, labels, units
+
+
+def _output_unit(key: str, declared: str, result: Dict[str, Any]) -> str:
+    """The unit printed beside output ``key``: the unit the result states for
+    its own ``value`` when it states one (``sheet.stated_value_unit``, the
+    rule the sheet's steps record by), else the declared unit; either one,
+    when it is the money placeholder, read in the result's currency."""
+    from app.agents.driver.sheet import stated_value_unit
+
+    return currency_unit(key, stated_value_unit(result, key, declared) or declared, result.get("currency"))
 
 
 def currency_unit(key: str, unit: str, currency: Any = None) -> str:
@@ -263,28 +273,49 @@ def _more(count: int) -> List[str]:
     return [f"- and {count - _MAX_LIST} more"] if count > _MAX_LIST else []
 
 
-def _defaults_line(envelope: Dict[str, Any]) -> Optional[str]:
+def _states_nothing(value: Any) -> bool:
+    """A default that states no value: blank, or "-", the platform's "no
+    unit / not stated" marker (a unit input left at "-" is a figure with no
+    unit, not an assumed unit). Taking it assumes nothing to tell the user."""
+    return isinstance(value, str) and value.strip() in ("", "-")
+
+
+def assumed_defaults(calculation: str, rows: Any) -> List[Dict[str, Any]]:
+    """The default rows a run took that are assumptions to tell the user:
+    only an input the formula declares to its users (a switch or an internal
+    option the formula keeps to itself is not "assumed"), never a bool, never
+    a default that states nothing (blank or "-"), and only a value that can
+    be shown. One rule for every path that runs a
+    formula; each row gains its ``shown`` text and a ``label``."""
     from app.lib import formula_registry
 
-    result = envelope.get("result") if isinstance(envelope.get("result"), dict) else {}
-    rows = result.get("defaults_used") or envelope.get("defaults_used") or []
     if isinstance(rows, dict):
         rows = [{"parameter": k, "value": v} for k, v in rows.items()]
-    spec = _spec(str(envelope.get("calculation") or ""))
+    spec = _spec(str(calculation or ""))
     declared = formula_registry.parameters(spec) if spec else {}
-    parts = []
+    out = []
     for row in rows if isinstance(rows, list) else []:
-        # Only an input the formula declares to its users: a switch or an
-        # internal option the formula keeps to itself is not "assumed".
         if not isinstance(row, dict) or str(row.get("parameter")) not in declared:
             continue
-        if isinstance(row.get("value"), bool):
+        if isinstance(row.get("value"), bool) or _states_nothing(row.get("value")):
             continue
         shown = _value(row.get("value"))
         if shown is not None:
             label = row.get("label") or input_phrase(str(row.get("parameter") or ""), "").strip()
-            parts.append(f"{label} {shown}")
-    return ("Assumed, not given: " + "; ".join(parts) + ".") if parts else None
+            out.append({**row, "label": label, "shown": shown})
+    return out
+
+
+def assumed_words(rows: Any) -> str:
+    """Assumed rows as the user reads them: "<label> <value>; ..."."""
+    return "; ".join(f"{r['label']} {r['shown']}" for r in rows or [] if isinstance(r, dict) and r.get("shown"))
+
+
+def _defaults_line(envelope: Dict[str, Any]) -> Optional[str]:
+    result = envelope.get("result") if isinstance(envelope.get("result"), dict) else {}
+    rows = result.get("defaults_used") or envelope.get("defaults_used") or []
+    words = assumed_words(assumed_defaults(str(envelope.get("calculation") or ""), rows))
+    return ("Assumed, not given: " + words + ".") if words else None
 
 
 def result_lines(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = None) -> List[str]:

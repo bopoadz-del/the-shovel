@@ -1,5 +1,7 @@
 """One pack per discipline kernel (``catalogue_packs/<kernel>.json``): what the
-model reads when it takes that kernel.
+model reads when it takes that kernel. One more pack,
+``kernel:<formula_registry.BASE>``, holds a line for each formula the
+registry offers every kernel and no kernel owns (``owned_ids``).
 
 A pack is hand-written data in four parts, each line carrying ``approved``:
 
@@ -241,10 +243,33 @@ def _chain_problems(chain: Dict[str, Any], entries: Dict[str, Dict[str, Any]]) -
     return out
 
 
+def owned_ids(kernel_id: str, entries: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, List[str]]]:
+    """The formulas and skills a pack of ``kernel_id`` holds exactly one
+    line each for, by catalogue id: a discipline kernel's own (its entry's
+    ``source``); for ``kernel:<formula_registry.BASE>``, which is no
+    kernel's entry, every formula the registry gives that owner (the ones
+    every kernel is offered, ``formula_registry.specs_for``) and no skill
+    (skills are a kernel manifest's procedures, and that owner has no
+    manifest). None for any other id."""
+    from app.lib import formula_registry
+
+    kernel = entries.get(kernel_id)
+    if kernel is not None:
+        if kernel["kind"] != "kernel":
+            return None
+        return {"formulas": list(kernel["source"]["formulas"]),
+                "skills": list(kernel["source"]["skills"])}
+    if kernel_id != f"kernel:{formula_registry.BASE}":
+        return None
+    return {"formulas": [f"formula:{s.name}" for s in formula_registry.all_specs()
+                         if s.owner == formula_registry.BASE],
+            "skills": []}
+
+
 def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[str]:
     """Why ``pack`` is not a valid pack of its kernel, each as ``where:
     what``; empty when it is valid. The schema first; then: the kernel is a
-    kernel; its formulas and skills each have exactly one line and no
+    kernel or the base pack (``owned_ids``); its formulas and skills each have exactly one line and no
     other formula or skill has one; every id named (a line, a neighbour, a
     chain step) is a catalogue entry of the part's kind; a chain's links
     agree in unit (see ``_chain_problems``). Whether a chain's example
@@ -253,10 +278,9 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
     if found:
         return found
     entries = entries if entries is not None else _entries()
-    kernel = entries.get(pack["kernel"])
-    if kernel is None or kernel["kind"] != "kernel":
+    owned = owned_ids(pack["kernel"], entries)
+    if owned is None:
         return [f"kernel: {pack['kernel']!r} is not a discipline kernel"]
-    owned = {"formulas": kernel["source"]["formulas"], "skills": kernel["source"]["skills"]}
     kind_of = KIND_OF
     for part in LINE_PARTS:
         ids = [line["id"] for line in pack[part]]

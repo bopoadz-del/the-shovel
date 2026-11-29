@@ -67,8 +67,9 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
 @pytest.mark.parametrize("part", ["formulas", "skills"])
 def test_shipped_pack_has_every_formula_and_skill_of_its_kernel(shipped, entries, part):
     for kernel, pack in shipped.items():
-        owned = entries[kernel]["source"][part]
-        assert owned, f"{kernel} owns no {part}"
+        owned = kp.owned_ids(kernel, entries)[part]
+        if kernel in entries:                       # the base pack owns no skill; its own test below
+            assert owned, f"{kernel} owns no {part}"
         assert sorted(line["id"] for line in pack[part]) == sorted(owned)
         assert not any(line["approved"] for line in pack[part]), "nothing is approved yet"
 
@@ -967,3 +968,111 @@ def test_planning_a_link_of_another_unit_is_refused(planning, entries, chain_id,
     expect = (f"unit {unit_out!r} of {output} does not agree" if unit_out
               else "not declared on both sides")
     assert any(expect in p for p in found), found
+
+
+# -- the base pack: the formulas every kernel is offered and no kernel owns ----------
+
+def _base_id():
+    from app.lib import formula_registry
+
+    return f"kernel:{formula_registry.BASE}"
+
+
+@pytest.fixture()
+def base_pack(shipped):
+    return copy.deepcopy(shipped[_base_id()])
+
+
+@pytest.mark.parametrize("kernel_id", ["base", "kernel:quantities"])
+def test_a_pack_has_a_line_for_every_formula_its_owner_has_and_no_other(shipped, entries, kernel_id):
+    from app.lib import formula_registry
+
+    if kernel_id == "base":
+        kernel_id = _base_id()
+        want_formulas = sorted(f"formula:{s.name}" for s in formula_registry.all_specs()
+                               if s.owner == formula_registry.BASE)
+        want_skills = []
+    else:
+        want_formulas = sorted(entries[kernel_id]["source"]["formulas"])
+        want_skills = sorted(entries[kernel_id]["source"]["skills"])
+    others = {i for k, e in entries.items() if e["kind"] == "kernel" and k != kernel_id
+              for i in e["source"]["formulas"]}
+    pack = shipped[kernel_id]
+    assert len(want_formulas) >= 2 and not set(want_formulas) & others
+    assert sorted(line["id"] for line in pack["formulas"]) == want_formulas
+    assert sorted(line["id"] for line in pack["skills"]) == want_skills
+    assert kp.problems(pack, entries) == []
+
+
+@pytest.mark.parametrize("index", [0, -1])
+def test_a_base_pack_missing_a_base_formula_is_refused(base_pack, entries, index):
+    gone = base_pack["formulas"].pop(index)["id"]
+    assert f"formulas: no line for {gone}, which the kernel owns" in kp.problems(base_pack, entries)
+
+
+@pytest.mark.parametrize("kernel", ["kernel:quantities", "kernel:design"])
+def test_a_base_pack_line_for_a_formula_a_kernel_owns_is_refused(base_pack, entries, kernel):
+    stranger = entries[kernel]["source"]["formulas"][0]
+    base_pack["formulas"].append(dict(copy.deepcopy(base_pack["formulas"][0]), id=stranger))
+    assert (f"formulas: a line for {stranger}, which the kernel does not own"
+            in kp.problems(base_pack, entries))
+
+
+@pytest.mark.parametrize("kernel", ["kernel:quantities", "kernel:planning"])
+def test_the_base_pack_takes_no_skill_line(base_pack, entries, kernel):
+    skill = entries[kernel]["source"]["skills"][0]
+    base_pack["skills"].append({"id": skill, "fingerprint": "sha256:" + "0" * 16, "approved": False,
+                                "purpose": "a procedure", "not_to_be_confused_with": []})
+    assert f"skills: a line for {skill}, which the kernel does not own" in kp.problems(base_pack, entries)
+
+
+@pytest.mark.parametrize("suffix", ["s", "_x"])
+def test_a_pack_keyed_to_an_owner_near_base_is_still_refused(base_pack, entries, suffix):
+    base_pack["kernel"] = _base_id() + suffix
+    assert kp.problems(base_pack, entries) == [f"kernel: {base_pack['kernel']!r} is not a discipline kernel"]
+
+
+@pytest.mark.parametrize("kernel", ["kernel:quantities", "kernel:contracts"])
+def test_owned_ids_of_a_discipline_kernel_is_its_source(entries, kernel):
+    src = entries[kernel]["source"]
+    assert kp.owned_ids(kernel, entries) == {"formulas": src["formulas"], "skills": src["skills"]}
+
+
+@pytest.mark.parametrize("other", ["formula:concrete_volume", "knowledge:boq_units_of_measurement"])
+def test_owned_ids_of_an_entry_that_is_not_a_kernel_is_none(entries, other):
+    assert other in entries
+    assert kp.owned_ids(other, entries) is None
+
+
+@pytest.mark.parametrize("kind,expect", [("kernel", "own"), ("formula", None)])
+def test_an_entry_under_the_base_id_decides_before_the_registry(entries, kind, expect):
+    # ownership is read from the code: were the base id ever a catalogue
+    # entry, that entry (not the registry owner) would say what it owns
+    one = next(i for i, e in entries.items() if e["kind"] == "formula")
+    faked = dict(entries, **{_base_id(): {"id": _base_id(), "kind": kind,
+                                          "source": {"formulas": [one], "skills": []}}})
+    got = kp.owned_ids(_base_id(), faked)
+    assert got == ({"formulas": [one], "skills": []} if expect else None)
+
+
+@pytest.mark.parametrize("field", ["purpose", "not_to_be_confused_with"])
+def test_the_approved_hints_are_carried_into_the_base_pack_unchanged(base_pack, field):
+    carried = 0
+    for line in base_pack["formulas"]:
+        path = os.path.join(os.path.dirname(kp.packs_dir()), "catalogue", "formulas",
+                            line["id"].split(":", 1)[1] + ".json")
+        with open(path, encoding="utf-8") as f:
+            hints = json.load(f).get("hints") or {}
+        if hints.get("approved"):
+            carried += 1
+            assert line[field] == hints[field], line["id"]
+            assert line["approved"] is False, "approving a pack line is the owner's step"
+    assert carried >= 2
+
+
+@pytest.mark.parametrize("chain_index,factor", [(0, 1.5), (1, 0.5)])
+def test_a_wrong_example_figure_in_the_base_pack_is_a_fault(base_pack, entries, chain_index, factor):
+    chain = base_pack["chains"][chain_index]
+    assert kp.example_problems(chain, entries) == []
+    chain["example"][-1]["value"] = round(chain["example"][-1]["value"] * factor, 2)
+    assert any(p.startswith(f"chains/{chain['id']}/example: step") for p in kp.faults(base_pack, entries))
