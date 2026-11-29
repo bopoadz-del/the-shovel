@@ -520,8 +520,8 @@ def _sentence_ends(text: str, holds: set[str], open_end: bool):
     it). A mark in ``holds`` holds a sentence together until it closes.
     ``open_end``: more text may still arrive after ``text`` (a reply being
     streamed), so a stop is an end only once the next character after its
-    spaces is here -- ``p. `` may yet become ``p. 174`` -- and a stop at the
-    very end is not an end yet."""
+    spaces is here -- a page reference's ``p. `` may yet be followed by its
+    number -- and a stop at the very end is not an end yet."""
     stack: list[str] = []
     i = 0
     n = len(text)
@@ -557,8 +557,9 @@ def _sentence_ends(text: str, holds: set[str], open_end: bool):
 
 def _sentences(text: str) -> list[str]:
     """The sentences of one line. A sentence ends at ``.``/``!``/``?``
-    followed by space or the end; a point inside a figure (``12.5``) or a name
-    (``p.12``, ``p. 12``: see :func:`_reference_point`) does not end it,
+    followed by space or the end; a decimal point inside a figure or the point
+    of a reference name (a page's ``p.``: see :func:`_reference_point`) does
+    not end it,
     and neither does one inside a paired bracket or quotation --
     ``(e.g. "A", "B")`` is part of the sentence around it, so no rule that keeps or drops whole sentences can leave half of a quoted or
     bracketed clause standing as a sentence of its own."""
@@ -581,7 +582,8 @@ def stream_cut(text: str) -> int | None:
     a table row). ``None``: no piece is finished yet. Because more text may
     follow, a bracket or quotation opened and not yet closed holds the cut
     (its pair may still arrive), and a stop waits for the character after
-    it: ``Bill No. `` is not cut before ``10`` shows it names a place."""
+    it: ``No. `` is not cut before the number after it shows it names a
+    place."""
     line_end = text.find("\n")
     line = text if line_end < 0 else text[:line_end]
     for j in _sentence_ends(line, set(_OPEN_MARKS) | {'"'}, open_end=True):

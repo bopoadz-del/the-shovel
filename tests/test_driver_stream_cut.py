@@ -18,6 +18,7 @@ import json
 import pytest
 
 from app.agents import answer_contract
+from app.agents.answer_exit import _closing_lines, _with_closing, _without_closing, check_end_event
 from app.agents.driver import loop
 from app.core import llm_client
 from tests._dev_key import DEV_KEY
@@ -619,11 +620,15 @@ def _tool_call(name, args, cid):
             _sse({"delta": {}, "finish_reason": "tool_calls"})]
 
 
-def _sheet_turn(monkeypatch, length, shown, last, *, max_rounds=None):
+def _sheet_turn(monkeypatch, length, shown, last, *, max_rounds=None, seconds_end_after=None, third_call=None,
+                then=(), ask_more="", hits=()):
     """POST /v1/chat/stream for a project on the catalogue path: the model
     plans one footing step that takes the formula's waste default, runs it,
-    writes ``shown`` beside its next tool call, then ``last`` (``None``: the
-    provider fails). ``max_rounds`` sets the sheet's round ceiling."""
+    writes ``shown`` beside its next tool call (a search, or ``third_call``),
+    then ``last`` (``None``: the provider fails) and each completion in
+    ``then``. ``max_rounds`` sets the sheet's round ceiling;
+    ``seconds_end_after``: the seconds ceiling is reached once that many
+    completions have been served."""
     from app.agents import driver
     from app.agents.runtime import Agent
 
@@ -634,14 +639,20 @@ def _sheet_turn(monkeypatch, length, shown, last, *, max_rounds=None):
                       "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3"},
                       "output": "volume_m3"}]}
     said = shown + _MORE if shown else ""  # the opening is held until it is long enough to show
-    third = (_text(said, range(4, len(said), 4))[:-1] if said else []) + _tool_call(
-        "search_project_documents", {"query": "pour notes"}, "c3")
-    replies = [_tool_call("sheet_update", plan, "c1"), _tool_call("run_step", {"step": "s1"}, "c2"), third, last]
+    third = (_text(said, range(4, len(said), 4))[:-1] if said else []) + (third_call or _tool_call(
+        "search_project_documents", {"query": "pour notes"}, "c3"))
+    replies = [_tool_call("sheet_update", plan, "c1"), _tool_call("run_step", {"step": "s1"}, "c2"), third, last,
+               *then]
     real = Agent._run_tool_call
+    served = [0]
+    if seconds_end_after:
+        monkeypatch.setattr(driver, "sheet_max_seconds",
+                            lambda: -1.0 if served[0] >= seconds_end_after else 3600.0)
 
     async def provider_stream(url, payload, headers, *, timeout=None, provider="", model="",
                               user_id=None, agent_name=""):
         lines = replies.pop(0)
+        served[0] += 1
         if lines is None:
             raise llm_client.ProviderStreamError(503, "invented outage")
         for line in lines:
@@ -650,7 +661,7 @@ def _sheet_turn(monkeypatch, length, shown, last, *, max_rounds=None):
 
     async def tool(self, call, *a, **k):
         if call["function"]["name"] == "search_project_documents":
-            return {"ok": True, "result": {"results": []}}
+            return {"ok": True, "result": {"results": list(hits)}}
         return await real(self, call, *a, **k)
 
     monkeypatch.setattr(llm_client, "provider_stream", provider_stream)
@@ -659,8 +670,10 @@ def _sheet_turn(monkeypatch, length, shown, last, *, max_rounds=None):
     if max_rounds:
         monkeypatch.setenv("DRIVER_SHEET_MAX_ROUNDS", str(max_rounds))
     body = _APP["client"].post(
-        "/v1/chat/stream", json={"message": f"footing {length:g} x 2.5 x 0.6 m: the concrete", "history": [],
-                                 "project_id": f"sheet-close-{length:g}-{len(shown)}"},
+        "/v1/chat/stream", json={"message": f"footing {length:g} x 2.5 x 0.6 m: the concrete{ask_more}",
+                                 "history": [],
+                                 "project_id": f"sheet-close-{length:g}-{len(shown)}-{len(then)}"
+                                               f"-{seconds_end_after or 0}-{len(ask_more)}"},
         headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "on"}).text
     events = [json.loads(line[len("data: "):]) for line in body.split("\n") if line.startswith("data: ")]
     assert any(e.get("type") == "start" and e.get("mode") == "driver" for e in events), body[:400]
@@ -714,3 +727,268 @@ def test_a_closing_call_that_fails_with_nothing_shown_adds_no_assumption_line(mo
     text = "".join(e.get("content", "") for e in events if e.get("type") == "token")
     assert text.strip() and "Assumed, not given" not in text, text
     assert events[-1].get("type") == "end"
+
+
+# ── the end event: the closing step's lines are the platform's, kept whole ──
+# The client shows the end event's ``content`` in place of the streamed text,
+# and the turn is stored from it. The lines the closing step sent (a check's
+# Note, a sheet default's line) ride on the event under ``closing``; the exit
+# takes them out before its rules for the model's wording run and puts them
+# back at the end of ``content``. Named by the driver from what it sent --
+# never recognised by their words.
+
+PLATFORM_LINES = [
+    ("The gas pipe runs along the main road. It is laid in a trench.",
+     "Note: the clause's figure is 4,736 m — Gas pipe length is 4,736 m."),
+    ("The cable duct sits under the footpath. It is laid in sand.",
+     "Note: the clause's figure is 900 mm — Cable duct depth is 900 mm."),
+]
+
+
+@pytest.mark.parametrize("named,lines", [
+    (["\n\nNote: a.\n", "\nAssumed, not given: b.\n"], ["Note: a.", "Assumed, not given: b."]),
+    (("Note: c.", None, "  ", 7, "Note: d.\n\nNote: e.\n"), ["Note: c.", "Note: d.\n\nNote: e."]),
+])
+def test_closing_lines_are_the_pieces_the_event_names_without_their_layout(named, lines):
+    assert _closing_lines({"type": "end", "closing": named}) == lines
+
+
+@pytest.mark.parametrize("named", [None, "Note: alone.", 7, {}, [], [None, 7, "", "  \n"], ("",)])
+def test_a_closing_that_is_not_a_list_of_text_names_no_line(named):
+    assert _closing_lines({"type": "end", "closing": named}) == []
+    assert _closing_lines({"type": "end"}) == []
+    reply = PLATFORM_LINES[0][0]
+    assert check_end_event({"type": "end", "closing": named}, reply)["content"] == \
+        check_end_event({"type": "end"}, reply)["content"]
+
+
+@pytest.mark.parametrize("text,lines,left", [
+    ("Reply one.\n\nNote: a.\n", ["Note: a."], "Reply one."),
+    # Something the platform sent after it (a calculator credit) stays, a paragraph on.
+    ("Reply one.\n\nNote: a.\n\nCredit line.", ["Note: a."], "Reply one.\n\nCredit line."),
+    # The model wrote the same words earlier: the last occurrence is the closing step's.
+    ("Line x.\n\nMore.\n\nLine x.\n", ["Line x."], "Line x.\n\nMore."),
+    ("R.\n\nNote: a.\n\nNote: ab.\n", ["Note: a.", "Note: ab."], "R."),
+    ("R.\n\nNote: ab.\n\nNote: a.\n", ["Note: ab.", "Note: a."], "R."),
+    ("Note: a.\n", ["Note: a."], ""),
+    ("\n\nNote: a.\n\nCredit line.", ["Note: a."], "Credit line."),
+    # Text that holds none of them, and what is not text, come back as they were.
+    ("Reply two.", ["Note: a."], "Reply two."),
+    ("Reply two.", [], "Reply two."),
+    (None, ["Note: a."], None),
+    (7, ["Note: a."], 7),
+])
+def test_without_closing_takes_out_the_last_occurrence_of_each_line(text, lines, left):
+    assert _without_closing(text, lines) == left
+
+
+@pytest.mark.parametrize("env,lines,content", [
+    ({"content": "Reply.\n"}, ["Note: a."], "Reply.\n\nNote: a."),
+    ({"content": "Lead.", "details": "Rest."}, ["Note: a.", "Assumed: b."], "Lead.\n\nNote: a.\n\nAssumed: b."),
+    ({}, ["Note: a."], "Note: a."),
+    ({"content": None, "details": "Rest."}, ["Note: c."], "Note: c."),
+])
+def test_with_closing_puts_the_lines_at_the_end_of_the_part_seen_first(env, lines, content):
+    out = _with_closing(dict(env), lines)
+    assert out["content"] == content
+    assert out.get("details") == env.get("details")  # never moved under the fold
+
+
+@pytest.mark.parametrize("env", [{"content": "Reply."}, {"details": "Rest."}, {}])
+def test_with_closing_changes_nothing_when_there_is_no_line(env):
+    assert _with_closing(dict(env), []) == env
+
+
+@pytest.mark.parametrize("reply,note", PLATFORM_LINES)
+def test_check_end_event_keeps_a_named_closing_line_the_padding_rule_drops(reply, note):
+    streamed = reply + "\n\n" + note + "\n"
+    # Not named as the platform's: in the model's own text a short line that
+    # opens on "Note" is a notes heading, and it goes as before.
+    plain = check_end_event({"type": "end"}, streamed)
+    assert note not in plain["content"] and note not in (plain.get("details") or "")
+    kept = check_end_event({"type": "end", "closing": ["\n\n" + note + "\n"]}, streamed)
+    content = kept["content"]
+    assert content.count(note) == 1 and content.endswith(note), kept
+    assert note not in (kept.get("details") or "")
+    # The reply is still read by the same rules, and comes first.
+    assert content[: content.index(note)].strip() == plain["content"].strip()
+    # A second pass over the event the first left (the agent's own check,
+    # then the route's) leaves the same event.
+    assert check_end_event(kept, streamed) == kept
+    assert check_end_event(kept) == kept
+
+
+@pytest.mark.parametrize("reply,note", PLATFORM_LINES)
+def test_check_end_event_gives_a_closing_line_once_when_the_content_does_not_hold_it(reply, note):
+    # An event that brings its own content (no streamed text) still shows
+    # what the closing step said, once.
+    out = check_end_event({"type": "end", "content": reply, "closing": [note]})
+    assert out["content"].count(note) == 1 and out["content"].endswith(note), out
+    assert out["content"].startswith(reply.split(".")[0])
+
+
+def _asked(monkeypatch, user, replies, hit):
+    """One turn through POST /v1/chat/stream whose search returns ``hit``."""
+    from app.agents.runtime import Agent
+
+    async def provider_stream(url, payload, headers, *, timeout=None, provider="", model="",
+                              user_id=None, agent_name=""):
+        for line in replies.pop(0):
+            yield line
+        yield "data: [DONE]"
+
+    async def search(self, call, api_key=None, project_id=None, conversation_id=None, **kw):
+        return {"ok": True, "result": {"results": [hit]}}
+
+    monkeypatch.setattr(llm_client, "provider_stream", provider_stream)
+    monkeypatch.setattr(Agent, "_run_tool_call", search)
+    body = _APP["client"].post("/v1/chat/stream", json={"message": user, "history": []},
+                               headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "on"}).text
+    events = [json.loads(line[len("data: "):]) for line in body.split("\n") if line.startswith("data: ")]
+    assert any(e.get("type") == "start" and e.get("mode") == "driver" for e in events), body[:400]
+    assert not replies, "every scripted completion is used"
+    return events
+
+
+#: The real competing-figure Note (no stub): the reply states the other
+#: figure of the passage, then goes on for two more sentences.
+END_NOTE = [
+    (COMPETING[0][0], COMPETING[0][1],
+     "The gas pipe length is 1,500 m. It runs along the main road. Ask if you need more.", "4,736 m"),
+    (COMPETING[1][0], COMPETING[1][1],
+     "The cable duct depth is 1,200 mm. It sits under the footpath. Ask if you need more.", "900 mm"),
+]
+
+
+@pytest.mark.parametrize("user,passage,reply,figure", END_NOTE)
+@pytest.mark.parametrize("size", [3, 50])
+def test_the_end_event_keeps_the_real_note_the_stream_showed(monkeypatch, user, passage, reply, figure, size):
+    hit = {"text": passage, "doc_name": DOC_A, "filename": DOC_A, "document_id": "d1", "page": 2,
+           "score": 0.9, "origin": "own"}
+    events = _asked(monkeypatch, user, [_search_call("length"), _text(reply, range(size, len(reply), size))], hit)
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    end = next(e for e in events if e.get("type") == "end")
+    note = next(line for line in tokens.split("\n") if line.startswith("Note: the clause's figure is " + figure))
+    assert tokens.count(note) == 1, tokens
+    # What the client shows in place of the stream, and what is stored.
+    content = end["content"]
+    assert content.count(note) == 1 and content.rstrip().endswith(note), (content, end.get("details"))
+    assert note not in (end.get("details") or "")
+    assert [piece.strip() for piece in end["closing"]] == [note]
+    # The reply's own sentence comes before it.
+    assert content.index("It ") < content.index(note)
+
+
+@pytest.mark.parametrize("doc,user,reply,figures,page", CASES)
+def test_a_note_is_never_moved_under_the_fold(monkeypatch, doc, user, reply, figures, page):
+    # A reply of two paragraphs with a source leaves folded: the lead in
+    # ``content``, the rest one click away in ``details``. The Note stays
+    # with the lead.
+    line = f"Note: the clause's figure is {figures[0]} — as {doc} states it."
+    _noting(monkeypatch, line)
+    events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, range(5, len(reply), 5))], doc)
+    end, tokens = _check_whole(events, figures, page, doc)
+    assert tokens.count(line) == 1, tokens
+    assert end.get("folded") is True and end.get("details"), end
+    assert end["content"].count(line) == 1 and end["content"].rstrip().endswith(line), end["content"]
+    assert line not in end["details"]
+
+
+# ── a sheet turn's other exits: the default's line is in the end event too ──
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+@pytest.mark.parametrize("closing_call_answers", [True, False])
+def test_a_sheet_defaults_line_is_given_once_when_the_seconds_run_out(monkeypatch, length,
+                                                                      closing_call_answers):
+    # The seconds ceiling is reached after the third completion; the closing
+    # call (no tools) is the fourth, and it answers or fails.
+    volume = f"{length * 2.5 * 0.6 * 1.05:g}"
+    last = _text("That is the whole pour.", [9]) if closing_call_answers else None
+    events = _sheet_turn(monkeypatch, length, f"The footing takes {volume} m3 of concrete. ", last,
+                         seconds_end_after=3)
+    end = events[-1]
+    assert end.get("type") == "end" and end.get("ended") == "ceiling", end.get("ended")
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    for text in (tokens, end["content"]):
+        assert text.count(_LINE) == 1 and "waste allowance 0.05" in text, text
+        assert text.index(_LINE) > text.index(volume)
+    assert any(_LINE in piece for piece in end["closing"])
+
+
+@pytest.mark.parametrize("length,workflow,missing", [
+    (5.0, "invented_pour_plan", "the value is missing."),
+    (4.0, "invented_pour_sequence", "the start and the duration are missing."),
+])
+def test_a_sheet_defaults_line_follows_the_platforms_request_for_a_workflows_input(monkeypatch, length,
+                                                                                 workflow, missing):
+    # The model calls a workflow that refuses for a missing input, then
+    # answers twice without calling it again: the turn ends on the
+    # platform's request. The figure was shown and its step took a default,
+    # so the line is owed: once, after the request.
+    from app.agents.driver import routes
+
+    async def refuse(args, user_message, project_id, user_id, conversation_id):
+        return {"ok": False, "missing": missing}
+
+    monkeypatch.setattr(routes, "run", refuse)
+    volume = f"{length * 2.5 * 0.6 * 1.05:g}"
+    by_hand = "Here is the plan written out by hand for you."
+    events = _sheet_turn(
+        monkeypatch, length, f"The footing takes {volume} m3 of concrete. ", _text(by_hand, [12]),
+        third_call=_tool_call(routes.RUN_WORKFLOW, {"workflow": workflow, "params": {}}, "c3"),
+        then=[_text(by_hand, [20])])
+    end = events[-1]
+    assert end.get("type") == "end", end
+    request = routes.input_request(workflow, {"missing": missing})
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    for text in (tokens, end["content"]):
+        assert by_hand not in text, text  # a reply held while the workflow is open is never shown
+        assert text.count(request) == 1 and text.count(_LINE) == 1, text
+        assert text.index(volume) < text.index(request) < text.index(_LINE)
+
+
+# ── the closing step's order: the default's line, then a check's Note ───────
+
+PIPE_DOC = "Synthetic pipe schedule.pdf"
+_PIPE_HIT = {"text": COMPETING[0][1], "doc_name": PIPE_DOC, "filename": PIPE_DOC, "document_id": "d-pipe",
+             "page": 4, "score": 0.9, "origin": "own"}
+_PIPE_ASK = ", and how long is the gas pipe?"
+_PIPE_NOTE = "Note: the clause's figure is 4,736 m"
+
+
+def _footing_and_pipe(volume):
+    return (f"The footing takes {volume} m3 of concrete. "
+            f"The gas pipe length is 1,500 m [Source: {PIPE_DOC}, p. 4]. ")
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_the_defaults_line_comes_before_a_checks_note_at_the_replys_end(monkeypatch, length):
+    volume = f"{length * 2.5 * 0.6 * 1.05:g}"
+    reply = _footing_and_pipe(volume) + "That is all the notes hold."
+    events = _sheet_turn(monkeypatch, length, "", _text(reply, range(6, len(reply), 6)),
+                         ask_more=_PIPE_ASK, hits=[_PIPE_HIT])
+    end = events[-1]
+    assert end.get("type") == "end", end
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    for text in (tokens, end["content"]):
+        assert text.count(_LINE) == 1 and text.count(_PIPE_NOTE) == 1, text
+        assert text.index(volume) < text.index(_LINE) < text.index(_PIPE_NOTE)
+    # Both ride the end event as the closing step's lines, in the order sent.
+    assert [(_LINE in piece, _PIPE_NOTE in piece) for piece in end["closing"]] == [(True, False), (False, True)]
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_the_defaults_line_comes_before_a_checks_note_when_a_later_round_fails(monkeypatch, length):
+    # The search has run (round 3); round 4 shows the figure and the wrong
+    # pipe length beside one more search; round 5 fails.
+    volume = f"{length * 2.5 * 0.6 * 1.05:g}"
+    said = _footing_and_pipe(volume) + _MORE
+    fourth = _text(said, range(4, len(said), 4))[:-1] + _tool_call(
+        "search_project_documents", {"query": "fittings"}, "c4")
+    events = _sheet_turn(monkeypatch, length, "", fourth, then=[None], ask_more=_PIPE_ASK, hits=[_PIPE_HIT])
+    kinds = [e.get("type") for e in events]
+    assert "error" in kinds and "end" not in kinds, kinds
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert tokens.count(_LINE) == 1 and tokens.count(_PIPE_NOTE) == 1, tokens
+    assert tokens.index(volume) < tokens.index(_LINE) < tokens.index(_PIPE_NOTE)
+    assert max(i for i, kind in enumerate(kinds) if kind == "token") < kinds.index("error")

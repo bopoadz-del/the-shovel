@@ -433,6 +433,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     #: a reply that did not come: neither is the model's answer.
     assumed_pieces: set = set()
     stand_in_pieces: set = set()
+    #: What the closing step sent, piece by piece: the platform's own lines.
+    #: The end event carries them apart from the reply, so the exit's rules
+    #: for the model's wording never read them and they are never dropped.
+    closing_sent: List[str] = []
 
     def _shown_notes() -> Optional[Dict[str, Any]]:
         """The check lines about pieces that were shown, once, after them.
@@ -464,9 +468,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 event = await off_loop(_release, piece, model_text=False)
                 assumed_pieces.update(range(before, len(sent)))
                 if event:
+                    closing_sent.append(event["content"])
                     yield event
         event = _shown_notes()
         if event:
+            closing_sent.append(event["content"])
             yield event
 
     def _flush() -> Optional[Dict[str, Any]]:
@@ -976,4 +982,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                     "".join(p for i, p in enumerate(sent) if i not in assumed_pieces),
                                     calculated=any(n == "construction_calc" for n, _ in ran)),
            "steps": step + 1, "elapsed_s": round(time.monotonic() - t0, 2),
+           # The closing step's lines, as sent: the exit keeps them whole.
+           **({"closing": list(closing_sent)} if closing_sent else {}),
            **({"trace_record": record_id, "sheet": work, "ended": ended} if sheet_mode else {})}

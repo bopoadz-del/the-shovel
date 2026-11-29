@@ -1907,24 +1907,70 @@ def check_result(result: Any, turn: Turn | None = None) -> Any:
     return _apply_answer_tier(fixed)
 
 
+def _closing_lines(event: dict[str, Any]) -> list[str]:
+    """The lines a turn's closing step sent after the reply (a check's Note,
+    a sheet default's line), as its end event names them under ``closing``:
+    the platform's own words, checked where they were made. Anything that is
+    not a list of text names none."""
+    pieces = event.get("closing")
+    if not isinstance(pieces, (list, tuple)):
+        return []
+    return [piece.strip() for piece in pieces if isinstance(piece, str) and piece.strip()]
+
+
+def _without_closing(text: Any, lines: list[str]) -> Any:
+    """``text`` without the closing lines: each one's last occurrence, since
+    the closing step speaks after the reply. Text that holds none of them,
+    and anything that is not text, comes back as it was."""
+    if not isinstance(text, str):
+        return text
+    for line in reversed(lines):
+        at = text.rfind(line)
+        if at < 0:
+            continue
+        before, after = text[:at].rstrip(), text[at + len(line):].strip("\n")
+        text = (before + "\n\n" + after) if before and after.strip() else (before or after)
+    return text
+
+
+def _with_closing(env: dict[str, Any], lines: list[str]) -> dict[str, Any]:
+    """The closing lines put back, once, at the end of ``content``: the part
+    of the answer the reader sees without opening anything, so a check's
+    Note about a figure is never one click away from the figure."""
+    if not lines:
+        return env
+    body = env["content"].rstrip() if isinstance(env.get("content"), str) else ""
+    env["content"] = "\n\n".join(([body] if body else []) + lines)
+    return env
+
+
 def check_end_event(event: dict[str, Any], streamed: str = "", turn: Turn | None = None) -> dict[str, Any]:
     """The terminal stream event as it may leave. ``streamed`` is the text the
     tokens carried; the client shows ``content`` in its place, so an event
-    without content gets the checked streamed text."""
+    without content gets the checked streamed text.
+
+    The lines the event names under ``closing`` are the platform's, not the
+    model's: they are taken out before the rules for the model's wording run
+    (padding, the fold) and put back whole at the end of ``content``, so no
+    such rule can drop one or fold it away. A second pass over the same
+    event finds them where the first put them and leaves the same event."""
     if not isinstance(event, dict) or event.get("type") != "end":
         return event
     turn = turn if turn is not None else _TURN.get()
     rows = event.get("sources")
     index = build_index(turn, rows if isinstance(rows, list) else None)
     fixed = dict(event)
+    closing = _closing_lines(event)
     content = event.get("content")
     if not isinstance(content, str) or not content.strip():
         content = streamed
+    content = _without_closing(content, closing)
     if isinstance(content, str) and content.strip():
         checked = check_text_or_fallback(content, turn=turn, index=index, sources=rows)
-        if checked != content or "content" in event or streamed:
+        if checked != content or "content" in event or streamed or closing:
             fixed["content"] = checked
             fixed = _apply_contract(fixed, "content", rows, turn, fold=True)
+    fixed = _with_closing(fixed, closing)
     if isinstance(rows, list):
         fixed["sources"] = check_sources(rows, turn=turn, index=index)
     # The turn's awaiting-inputs STATE rides out on the end event: the field
