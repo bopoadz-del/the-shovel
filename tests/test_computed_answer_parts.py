@@ -318,23 +318,23 @@ def test_what_a_statement_is_names_no_words_the_tool_says_did_not_choose_the_row
     assert _what(st, EN) == expected
 
 
-@pytest.mark.parametrize("words, scoped_words, left", [
-    ("kerb", "kerb", []),               # the scoped result is for the same part: nothing is left unanswered
-    ("pile cap", "pile cap", []),
-    ("kerb", "edging", ["kerb"]),       # negative: a result for other words does not answer it
+@pytest.mark.parametrize("failed_ids, ok_ids, left", [
+    (["a1b2c3-1.1", "a1b2c3-1.2"], ["a1b2c3-1.2", "a1b2c3-1.1"], []),   # the same rows, another order
+    (["d4e5f6-3.4"], ["d4e5f6-3.4"], []),
+    (["a1b2c3-1.1"], ["a1b2c3-1.1", "a1b2c3-1.2"], [["a1b2c3-1.1"]]),    # negative: other rows
 ])
-def test_a_result_whose_scope_chose_the_rows_still_answers_the_part_its_words_name(words, scoped_words, left):
+def test_a_result_for_the_same_row_ids_answers_the_failed_call_naming_them(failed_ids, ok_ids, left):
     from app.agents.base.tools import bill_rows_statement
     from app.agents.core.computed_answer import Call, unanswered
 
-    bill = {"status": "success", "filename": "b.xlsx", "terms": [scoped_words], "section_terms": [],
-            "terms_applied": False, "measure": "amount", "sum": 3500.0, "unit": "",
-            "rows": [{"ref": "A1", "description": "x", "amount": 1500.0}, {"ref": "A2", "description": "y", "amount": 2000.0}]}
+    bill = {"status": "success", "filename": "b.xlsx", "measure": "amount", "sum": 3500.0, "unit": "",
+            "rows": [{"id": i, "ref": f"A{n}", "description": "x", "amount": 1500.0 + n}
+                     for n, i in enumerate(ok_ids)]}
     stated = tuple(bill_rows_statement({"bills": [bill]}))
-    assert stated and all(s.words_matched is False for s in stated)
-    failed = Call(tool="bill_rows_aggregate", heading="Bill row count and total", asked={"terms": words},
-                  error="the tool reported an error")
+    assert stated
+    failed = Call(tool="bill_rows_aggregate", heading="Bill row count and total",
+                  asked={"row_ids": failed_ids, "measure": "amount"}, error="the tool reported an error")
     ok = Call(tool="bill_rows_aggregate", heading="Bill row count and total", statements=stated,
-              asked={"terms": scoped_words, "measure": "amount"})
-    assert [c.asked["terms"] for c in unanswered([failed, ok])] == left
+              asked={"row_ids": ok_ids, "measure": "amount"})
+    assert [c.asked["row_ids"] for c in unanswered([failed, ok])] == left
 
