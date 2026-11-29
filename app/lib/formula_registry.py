@@ -44,11 +44,14 @@ phrase lists.
 from __future__ import annotations
 
 import contextvars
+import decimal as _decimal
 import inspect
 import json as _json
+import logging as _logging
 import math
 import os as _os
 import re
+import sys as _sys
 from dataclasses import dataclass, field, replace
 from functools import lru_cache as _lru_cache
 from pathlib import Path as _Path
@@ -58,6 +61,8 @@ BASE = "base"
 HATS = ("design", "quantities", "commercial", "contracts", "planning",
         "procurement", "qaqc", "safety")
 OWNERS = (BASE,) + HATS
+
+_log = _logging.getLogger(__name__)
 
 
 #: Kinds an input's annotation gives it. Only numeric kinds carry a range.
@@ -677,10 +682,102 @@ def _rejection(spec: ParamSpec, value: Any, reason: str) -> Dict[str, Any]:
             "above_lo": spec.above_lo}
 
 
+_SIGN_SPACE_RE = re.compile(r"^([+\-])\s+")
+
+
+#: The smallest whole number a float cannot hold: the largest float plus half
+#: of its last place, where rounding goes to infinity. Read from the
+#: platform's own float format, not written out.
+_PAST_FLOAT = 2 ** _sys.float_info.max_exp - 2 ** (
+    _sys.float_info.max_exp - _sys.float_info.mant_dig - 1)
+
+
+def figure_value(value: Any) -> Optional[float]:
+    """The finite number a figure writes ("1,250", "- 3e1") or a caller
+    passes (an int or a float), or None. None for a bool, for text that is
+    not a number, and for any figure with no finite size: nan, inf, a whole
+    number or an exponent past what a float holds. The one place a figure
+    becomes a number; it never raises, so every caller can refuse what it
+    could not read in words instead of failing."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        text = _SIGN_SPACE_RE.sub(r"\1", value.strip()).replace(",", "")
+        try:
+            # float() of text has no digit limit: a figure past a float is inf.
+            number = float(text)
+        except ValueError:
+            _log.debug("figure_value: %.40r is not a number", value)
+            return None
+    elif isinstance(value, float):
+        number = value
+    elif isinstance(value, int):
+        # A whole number at or past the halfway point above the largest float
+        # rounds to infinity: no float holds it. Decided by integer
+        # comparison, so nothing here can overflow.
+        if abs(value) >= _PAST_FLOAT:
+            return None
+        number = float(value)
+    else:
+        return None
+    return number if math.isfinite(number) else None
+
+
+#: From this size on a float no longer holds every whole number: the float
+#: format's own significand width, read from the platform, not written out.
+_EXACT_WHOLE = 2 ** _sys.float_info.mant_dig
+
+
+def scaled_figure(text: str, factor: float) -> Optional[float]:
+    """A written figure times its magnitude word ("2.5 million" -> 2500000),
+    worked out in decimal at the figure's own length so nothing is rounded
+    before the product is known. None when the product cannot be shown as
+    the user wrote it: the figure is not finite, or the product is not finite
+    or at or above the size where a float stops holding every whole number;
+    the caller then leaves the text as written. A whole product below that
+    size is taken from the decimal product, so every digit is kept
+    ("9007199254740.991 thousand" -> 9007199254740991). A product with a
+    fraction is the float nearest it, the same float the product written
+    plainly is read as ("1.23456789012345678 thousand" reads as
+    "1234.56789012345678")."""
+    if figure_value(text) is None:
+        return None
+    digits = _SIGN_SPACE_RE.sub(r"\1", str(text).strip()).replace(",", "")
+    with _decimal.localcontext() as ctx:
+        ctx.prec = len(digits) + 20
+        exact = _decimal.Decimal(digits) * _decimal.Decimal(factor)
+    # The float nearest the decimal product, never the float multiply: below
+    # the limit a whole product is held exactly, every digit kept.
+    number = float(exact)
+    if not math.isfinite(number) or abs(number) >= _EXACT_WHOLE:
+        return None
+    return number
+
+
+#: How many leading digits a whole number too long to show is shown with.
+_LEADING_DIGITS = 6
+
+
+def written_figure(value: int) -> str:
+    """A whole number as a person reads it; one too long to print in full
+    ("10**5000") as its leading digits and its length, worked out by
+    integer arithmetic so it never meets the interpreter's digit limit."""
+    if figure_value(value) is not None:
+        return f"{value:,}"
+    size = abs(value)
+    digits = int(size.bit_length() * math.log10(2))
+    while 10 ** digits <= size:
+        digits += 1
+    while digits > 1 and 10 ** (digits - 1) > size:
+        digits -= 1
+    lead = size // 10 ** (digits - _LEADING_DIGITS)
+    return f"{'-' if value < 0 else ''}{lead}\u2026 (a whole number of {digits:,} digits)"
+
+
 def _number(value: Any) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    return figure_value(value)
 
 
 def _in_range(spec: ParamSpec, number: float) -> bool:
@@ -721,16 +818,25 @@ def scale_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
     return best
 
 
+#: The exponent of a figure, part of the figure: "1.25e+06" is 1250000. A
+#: figure never ends in front of a written exponent, so no pattern built on
+#: these can give the exponent back and read "4e2 (approx)" as 4 with a unit
+#: "e2 (approx)". Every figure pattern below ends with it.
+EXPONENT = r"(?:[eE][-+]?\d+|(?![eE][-+]?\d))"
+
 #: A signed figure as people write it: "-0.2", "1,250", ".5", "3e-4".
-SIGNED_NUMBER = r"[-+]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
+SIGNED_NUMBER = r"[-+]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)" + EXPONENT
 
 #: The sign of a figure inside a sentence. A hyphen after a digit or a word
 #: is a range or a compound ("10-12", "B-12"), not a minus; after a space,
 #: an "x" or "by" it is the figure's sign ("15 x 8 x -0.2").
 FIGURE_SIGN = r"(?:(?<![0-9.,])(?<![A-WYZa-wyz])[-+])?"
 
+#: A figure inside a sentence, without its sign: "0.2", "1,250", "3e1".
+FIGURE = r"\d[\d,]*(?:\.\d+)?" + EXPONENT
+
 #: A figure inside a sentence, with its sign: "-0.2", "1,250", "8".
-SIGNED_FIGURE = FIGURE_SIGN + r"\d[\d,]*(?:\.\d+)?"
+SIGNED_FIGURE = FIGURE_SIGN + FIGURE
 
 _VALUE_UNIT_RE = re.compile(
     rf"^\s*({SIGNED_NUMBER})\s*((?:1\s*/|[A-Za-z%°µμ‰'\"]).*?)?\s*[.,;]?\s*$")
@@ -761,7 +867,7 @@ def value_and_unit(value: Any) -> Optional[Tuple[float, str]]:
             parsed = value_and_unit(value["value"])
             number = parsed[0] if parsed else None
         return (number, str(value["unit"]).strip()) if number is not None else None
-    if not isinstance(value, str):
+    if not isinstance(value, str) or unapplied_magnitude(value):
         return None
     m = _UNIT_VALUE_RE.match(value)
     # "SAR 1,200 per day" / "Per Day" / "perday" / "daily": the currency,
@@ -769,11 +875,13 @@ def value_and_unit(value: Any) -> Optional[Tuple[float, str]]:
     # that is not a rate is not this form.
     rate = normalise_rate(m.group(3)) if m and m.group(3) else ""
     if m and (not m.group(3) or rate.startswith("/")):
-        return float(m.group(2).replace(",", "")), m.group(1) + rate
+        number = figure_value(m.group(2))
+        return (number, m.group(1) + rate) if number is not None else None
     m = _VALUE_UNIT_RE.match(value)
     if not m or not m.group(2):
         return None
-    return float(m.group(1).replace(",", "")), _unit_head(m.group(2))
+    number = figure_value(m.group(1))
+    return (number, _unit_head(m.group(2))) if number is not None else None
 
 
 def conversion_context(values: Dict[str, Any]) -> Dict[str, Any]:
@@ -788,10 +896,7 @@ def conversion_context(values: Dict[str, Any]) -> Dict[str, Any]:
             parsed = value_and_unit(raw)
             number = parsed[0] if parsed else None
             if number is None and isinstance(raw, str):
-                try:
-                    number = float(raw.replace(",", ""))
-                except ValueError:
-                    number = None
+                number = figure_value(raw)
         if number is not None:
             out[key] = number
     return out
@@ -1127,7 +1232,7 @@ def _key_form(text: str) -> str:
 _MAGNITUDE = {"thousand": 1e3, "k": 1e3, "million": 1e6, "mn": 1e6, "mio": 1e6,
               "billion": 1e9, "bn": 1e9}
 _MAGNITUDE_RE = re.compile(
-    r"^(?P<pre>\s*(?:[A-Za-z]{3}|[$€£¥])?\s*)(?P<num>[+-]?\d[\d,]*(?:\.\d+)?)\s*"
+    r"^(?P<pre>\s*(?:[A-Za-z]{3}|[$€£¥])?\s*)(?P<num>" + SIGNED_NUMBER + r")\s*"
     r"(?P<mag>" + "|".join(sorted(_MAGNITUDE, key=len, reverse=True)) + r")\b(?P<post>.*)$",
     re.IGNORECASE)
 
@@ -1139,10 +1244,30 @@ def _with_magnitude(value: Any) -> Any:
     m = _MAGNITUDE_RE.match(value)
     if not m:
         return value
-    number = float(m.group("num").replace(",", "")) * _MAGNITUDE[m.group("mag").lower()]
+    number = scaled_figure(m.group("num"), _MAGNITUDE[m.group("mag").lower()])
+    if number is None:
+        # No finite figure ("1e400 million"), or a product a float cannot
+        # show digit for digit once scaled: left as written, so it is read
+        # or refused as written.
+        return value
     shown = int(number) if number.is_integer() else number
     pre, post = m.group("pre").strip(), m.group("post").strip()
     return shown if not pre and not post else " ".join(x for x in (pre, str(shown), post) if x)
+
+
+def unapplied_magnitude(value: Any) -> bool:
+    """True for text whose magnitude word ``_with_magnitude`` leaves on its
+    figure because the product cannot be shown ("1e305 billion",
+    "SAR 9007199254740993 thousand"): a reader that took the figure and
+    dropped the word would read a size the user did not write, so every
+    reader refuses it instead. Whether the word was left is decided by
+    ``scaled_figure``, the same call that applies it, so the two cannot
+    disagree: a word it can apply ("3 k"), or the same letters read as a
+    unit ("32 mn" on a force), is not left unapplied."""
+    if not isinstance(value, str):
+        return False
+    m = _MAGNITUDE_RE.match(value)
+    return m is not None and scaled_figure(m.group("num"), _MAGNITUDE[m.group("mag").lower()]) is None
 
 
 def bind_declared(name: str, params: Dict[str, Any]) -> Dict[str, Any]:

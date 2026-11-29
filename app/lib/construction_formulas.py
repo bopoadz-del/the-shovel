@@ -13,7 +13,7 @@ the inputs do.
 """
 from __future__ import annotations
 
-from app.lib.formula_registry import SIGNED_FIGURE, formula
+from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, figure_value, formula, scaled_figure, unapplied_magnitude
 
 import math
 
@@ -1335,11 +1335,16 @@ def bind_calculation_params(fn: Any, params: Optional[Dict[str, Any]] = None) ->
 
 _ASK_NUM = rf"({SIGNED_FIGURE})"
 
+# A figure as the registry reads one (``SIGNED_NUMBER``: "1,250", ".5",
+# "3e-4"), with a space allowed after its sign ("- 5"). The exponent is part
+# of the figure: "1.25e+06" is 1250000, not 1.25 followed by a unit "e".
+_COERCE_NUMBER = rf"[+\-]?\s*(?![+\-]){SIGNED_NUMBER}"
+
 _NUM_UNIT_VALUE_RE = re.compile(
-    r"^\s*([+\-]?\s*[\d,]+(?:\.\d+)?)\s*[A-Za-zµμ/%²³³°]+"
+    rf"^\s*({_COERCE_NUMBER})\s*[A-Za-zµμ/%²³³°]+"
 )
 
-_PLAIN_NUM_RE = re.compile(r"^[+\-]?\s*[\d,]+(?:\.\d+)?\s*$")
+_PLAIN_NUM_RE = re.compile(rf"^({_COERCE_NUMBER})\s*$")
 
 _LWD_WORDS_RE = re.compile(
     rf"{_ASK_NUM}\s*m?\s*long\b.*?{_ASK_NUM}\s*m?\s*wide\b.*?"
@@ -1352,8 +1357,33 @@ _FORMULA_TRIPLE_RE = re.compile(
     re.IGNORECASE,
 )
 
-def _ask_float(raw: str) -> float:
-    return float(str(raw).replace(",", ""))
+_SPACED_SIGN_RE = re.compile(r"^([+\-])\s+")
+
+
+def _figure_number(text: Any) -> Any:
+    """The number a figure matched by one of the patterns above writes, its
+    thousands commas and the space after a written sign ("- 3e1") taken out:
+    an int when it has neither a decimal point nor an exponent, else a float;
+    None when it writes no finite number (``figure_value``)."""
+    number = figure_value(str(text))
+    if number is None:
+        return None
+    whole = _SPACED_SIGN_RE.sub(r"\1", str(text).strip()).replace(",", "")
+    if any(c in whole for c in ".eE"):
+        return number
+    # A finite figure has at most 309 significant digits, but it may be
+    # written with any number of leading zeros: drop them so int() cannot
+    # meet the interpreter's digit limit.
+    sign, digits = (whole[0], whole[1:]) if whole[:1] in "+-" else ("", whole)
+    return int(sign + (digits.lstrip("0") or "0"))
+
+
+def _ask_float(raw: str) -> Any:
+    """The figure ``raw`` writes as a float, or ``raw`` itself as the user
+    wrote it when it writes no finite number ("1e400"): it then reaches the
+    calculator as text and is refused in the user's own words."""
+    number = _figure_number(raw)
+    return raw if number is None else float(number)
 
 def _ask_present(params: Dict[str, Any], *keys: str) -> bool:
     return any(params.get(k) not in (None, "") for k in keys)
@@ -1505,7 +1535,8 @@ def _extract_dewatering_from_ask(text: str, out: Dict[str, Any]) -> None:
             text, re.IGNORECASE,
         )
         if match:
-            out["floor_count"] = int(_ask_float(match.group(1)))
+            floors = _ask_float(match.group(1))
+            out["floor_count"] = int(floors) if isinstance(floors, float) else floors
 
 def _extract_carbon_from_ask(text: str, out: Dict[str, Any]) -> None:
     if not _ask_present(out, "volume_m3"):
@@ -1574,7 +1605,8 @@ def _extract_rebar_cost_from_ask(text: str, out: Dict[str, Any]) -> None:
                 text, re.IGNORECASE,
             )
             if match:
-                out["quantity_kg"] = _ask_float(match.group(1)) * 1000.0
+                tonnes = _ask_float(match.group(1))
+                out["quantity_kg"] = tonnes * 1000.0 if isinstance(tonnes, float) else tonnes
     if not _ask_present(out, "material_price_per_t"):
         match = re.search(
             rf"{_ASK_NUM}\s*(?:SAR|USD|AED)?\s*/\s*t(?:onne)?s?\b",
@@ -1663,21 +1695,22 @@ def _annotation_wants_list(annotation: Any) -> bool:
     return origin in (list, List)
 
 def _coerce_scalar(val: Any) -> Any:
-    if isinstance(val, bool) or val is None or isinstance(val, (int, float)):
-        return val
+    # Only text is read: a number, a bool, None or anything else is the
+    # caller's value as given.
     if not isinstance(val, str):
         return val
     text = val.strip()
-    if not text:
+    if not text or unapplied_magnitude(text):
+        # A magnitude word left on its figure is not a unit to strip.
         return val
-    if _PLAIN_NUM_RE.match(text):
-        number = text.replace(",", "").replace(" ", "")
-        return float(number) if "." in number else int(number)
-    match = _NUM_UNIT_VALUE_RE.match(text)
-    if match:
-        number = match.group(1).replace(",", "").replace(" ", "")
-        return float(number) if "." in number else int(number)
-    return val
+    match = _PLAIN_NUM_RE.match(text) or _NUM_UNIT_VALUE_RE.match(text)
+    if not match:
+        return val
+    number = _figure_number(match.group(1))
+    # Past float range ("1e400") there is no number to calculate with: the
+    # text goes on as the user wrote it and is refused as written.
+    return val if number is None else number
+
 
 def _coerce_list(val: Any) -> Any:
     if isinstance(val, (list, tuple)):
@@ -1846,15 +1879,31 @@ def _figure_unit_pattern(extra: Iterable[str] = ()) -> str:
     return f"(?:{_TEXT_UNIT_RE}" + (f"|(?:{own})(?![A-Za-z0-9])" if own else "") + ")"
 
 def _parse_text_number(raw: str) -> Optional[float]:
+    """The finite number a written figure gives, or None: None also for a
+    figure with no finite size ("1e400", "1 x 10^400"), so no reader takes
+    inf for a figure the user wrote."""
     text = str(raw).replace(",", "").strip()
     sci = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)\s*[x×*]\s*10\s*\^\s*([+-]?\d+)", text)
-    if sci:
-        return float(sci.group(1)) * 10 ** int(sci.group(2))
     try:
-        return float(text)
-    except (TypeError, ValueError):
-        logger.debug("engineer-ask token %r is not numeric", raw)
+        number = (float(sci.group(1)) * 10 ** int(sci.group(2))) if sci else float(text)
+    except (TypeError, ValueError, OverflowError):
+        logger.debug("engineer-ask token %r is not a finite number", raw)
         return None
+    return number if math.isfinite(number) else None
+
+
+def _bound_figure(match: "re.Match[str]", group: int, text: str) -> Any:
+    """What a binder places for the figure ``match`` found in ``text``: its
+    number, or the figure as the user wrote it -- with the magnitude word
+    written after it ("1e400 thousand") -- when it gives no finite number,
+    so the input check refuses it in the user's own words instead of the
+    input reading as missing."""
+    figure = match.group(group)
+    number = _parse_text_number(figure)
+    if number is not None:
+        return number
+    scaled = _SPELLED_MAGNITUDE_RE.match(text, match.start(group))
+    return (scaled.group(0) if scaled else figure).strip()
 
 def _text_label_map(fn: Any) -> Dict[str, str]:
     """Normalized ask labels → unique signature dest for this calculator."""
@@ -1928,6 +1977,8 @@ def _to_param_unit(num: float, unit: Optional[str], dest: str, declared: str = "
     asks. An input with no unit of its own takes the figure as written.
     """
     written = (unit or "").strip()
+    if isinstance(num, str):
+        return f"{num} {written}".strip()
     target = (declared or "").strip() or _unit_from_name(dest)
     if not written or not target or target == "-" or _parse_unit(target) is None:
         return num
@@ -1977,7 +2028,7 @@ _CURRENCY_BEFORE_RE = re.compile(r"(?<![A-Za-z])(?:(?:" + "|".join(_CURRENCY_COD
 # from the ORIGINAL text, before _normalize_ask strips a currency that sits in
 # front of a figure. Used only to fill a currency label the data otherwise lacks.
 _CURRENCY_CODE_RE = re.compile(r"(?<![A-Za-z])(" + "|".join(_CURRENCY_CODES) + r")(?![A-Za-z])")
-_SPELLED_MAGNITUDE_RE = re.compile(r"(?<![\d.])([+-]?\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion)\b", re.IGNORECASE)
+_SPELLED_MAGNITUDE_RE = re.compile(r"(?<![\d.])([+-]?" + FIGURE + r")\s*(thousand|million|billion)\b", re.IGNORECASE)
 _SPELLED_MAGNITUDE = {"thousand": 1e3, "million": 1e6, "billion": 1e9}
 _AREA_WORD_RE = (
     (re.compile(r"\b(?:sq\.?|square)\s*(?:ft|feet|foot)\b", re.IGNORECASE), "ft2"),
@@ -1997,7 +2048,11 @@ def _normalize_ask(raw: str) -> str:
         text = rx.sub(unit, text)
 
     def _scale(m: "re.Match[str]") -> str:
-        value = float(m.group(1).replace(",", "")) * _SPELLED_MAGNITUDE[m.group(2).lower()]
+        value = scaled_figure(m.group(1), _SPELLED_MAGNITUDE[m.group(2).lower()])
+        if value is None:
+            # No finite figure, or a product a float cannot show digit for
+            # digit once scaled: left as the user wrote it.
+            return m.group(0)
         return f"{int(value) if value.is_integer() else value}"
     text = _SPELLED_MAGNITUDE_RE.sub(_scale, text)
     return _CURRENCY_BEFORE_RE.sub("", text)
@@ -2064,7 +2119,7 @@ def _bind_label_word_before_figure(
                     dests.add(dest)
         if len(dests) != 1:
             continue
-        num = _parse_text_number(match.group(2))
+        num = _bound_figure(match, 2, raw)
         if num is not None:
             named.setdefault(dests.pop(), []).append((span, num, written_unit))
     for dest, figures in named.items():
@@ -2144,7 +2199,7 @@ def extract_calculation_params_from_text(
                 match = _first_open(glued, raw, _overlaps)
         if match is None:
             continue
-        num = _parse_text_number(match.group(1))
+        num = _bound_figure(match, 1, raw)
         if num is None:
             continue
         found[dest] = _to_param_unit(num, match.group(2) if match.lastindex and match.lastindex >= 2 else None,
@@ -2171,7 +2226,7 @@ def extract_calculation_params_from_text(
         dest = labels.get(_norm_label(noun))
         if not dest or dest in found:
             continue
-        num = _parse_text_number(match.group(1))
+        num = _bound_figure(match, 1, raw)
         if num is None:
             continue
         found[dest] = _to_param_unit(num, match.group(2), dest, declared_units.get(dest, ""))
@@ -2206,7 +2261,7 @@ def extract_calculation_params_from_text(
         declared = str(declared_units.get(dest) or _unit_from_name(dest) or "")
         if not declared or not _same_kind(match.group(2), declared):
             continue
-        num = _parse_text_number(match.group(1))
+        num = _bound_figure(match, 1, raw)
         if num is None:
             continue
         found[dest] = _to_param_unit(num, match.group(2), dest, declared_units.get(dest, ""))
@@ -2271,7 +2326,7 @@ def extract_calculation_params_from_text(
     for match in leftover_rx.finditer(raw):
         if _overlaps(match.span()):
             continue
-        num = _parse_text_number(match.group(1))
+        num = _bound_figure(match, 1, raw)
         unit = _norm_unit_token(match.group(2))
         if num is None or not unit:
             continue
@@ -2310,7 +2365,7 @@ def extract_calculation_params_from_text(
     for match in bare_rx.finditer(raw):
         if _overlaps(match.span()):
             continue
-        num = _parse_text_number(match.group(1))
+        num = _bound_figure(match, 1, raw)
         if num is None:
             continue
         bare_nums.append(num)
@@ -2415,7 +2470,9 @@ def _derive_missing_by_unit(
 
     sides = [convert_units(n, u, "m")["value_out"] if u else n for n, u in chains[0]]
     count = int(counts[0]) if counts else 1
-    density = _ask_float(figure)
+    density = _figure_number(figure)
+    if density is None:
+        return params, []
     value = count * sides[0] * sides[1] * sides[2] * density
     row = {
         "parameter": targets[0],
@@ -2892,17 +2949,15 @@ def _input_rejection_envelope(
 
 
 def _bare_figure(value: Any) -> Optional[float]:
-    """A figure passed with no unit of its own, or None."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
+    """A finite figure passed with no unit of its own, or None."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return figure_value(value)
     if isinstance(value, str) and _PLAIN_NUM_RE.match(value):
-        return _ask_float(value)
+        return figure_value(value)
     return None
 
 
-_LEADING_FIGURE_RE = re.compile(r"^\s*(\d+(?:,\d{3})*(?:\.\d+)?)(?=\s|[A-Za-z%/]|$)")
+_LEADING_FIGURE_RE = re.compile(rf"^\s*({FIGURE})(?=\s|[A-Za-z%/]|$)")
 
 
 def _restore_written_signs(params: Dict[str, Any], user_words: str) -> Dict[str, Any]:
@@ -2919,11 +2974,12 @@ def _restore_written_signs(params: Dict[str, Any], user_words: str) -> Dict[str,
         if _is_junk_key(key) or isinstance(val, bool):
             continue
         if isinstance(val, (int, float)):
-            if val > 0 and _written_only_negative(float(val), user_words):
+            figure = figure_value(val)
+            if figure and figure > 0 and _written_only_negative(figure, user_words):
                 out[key] = -val
         elif isinstance(val, str):
             m = _LEADING_FIGURE_RE.match(val)
-            figure = _ask_float(m.group(1)) if m else None
+            figure = figure_value(m.group(1)) if m else None
             if figure and figure > 0 and _written_only_negative(figure, user_words):
                 out[key] = val[:m.start(1)] + "-" + val[m.start(1):]
     return out
