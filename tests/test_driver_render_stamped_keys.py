@@ -60,29 +60,34 @@ def test_a_volume_result_does_not_repeat_its_figure_as_value(dims, volume):
     assert "value " not in line
 
 
-# --- where the rules must not fire -------------------------------------------
-
 @pytest.mark.parametrize("fck,figure", [(30, "25,743"), (40, "29,725")])
-def test_a_value_that_is_the_only_figure_keeps_it_and_the_unit_beside_it(fck, figure):
+def test_a_value_that_is_the_only_figure_keeps_it_and_drops_the_unit_entry_beside_it(fck, figure):
+    """The value is the only figure, so it stays; the `unit` entry beside it
+    goes, because the figure is already printed with that unit."""
     inputs = dict(fck_n_mm2=fck, code="aci")
     env = run_calculation("modulus_of_elasticity_concrete", dict(inputs))
+    assert env["result"]["unit"] == "MPa"
     line = _result_line(env, inputs)
-    # The unit beside the value is the only unit the figure has: it is shown
-    # once, beside the figure or as its own entry, never dropped and never twice.
-    assert f"value {figure}" in line
+    assert f"value {figure} MPa" in line
+    assert "unit MPa" not in line
     assert line.count("MPa") == 1
 
 
 @pytest.mark.parametrize("fck", [30, 40])
-def test_a_value_with_a_different_figure_beside_it_is_kept(fck):
+def test_a_value_with_a_different_figure_beside_it_keeps_it_and_drops_the_unit_entry(fck):
+    """`value` differs from `value_mpa`, so it is not a repeat and stays; the
+    `unit` entry beside it goes, because `value` is printed with that unit."""
     inputs = dict(fck_n_mm2=fck, code="metric_technical")
     env = run_calculation("modulus_of_elasticity_concrete", dict(inputs))
     result = env["result"]
     assert result["value"] != result["value_mpa"]
     line = _result_line(env, inputs)
-    assert "value " + render._value(result["value"]) in line
+    assert "value " + render._value(result["value"]) + " kg/cm" in line
+    assert "unit kg/cm" not in line
     assert line.count("kg/cm") == 1
 
+
+# --- where the rules must not fire -------------------------------------------
 
 @pytest.mark.parametrize("factor", [1.0, 2.0])
 def test_a_value_equal_only_to_an_input_echo_is_kept(factor):
@@ -203,3 +208,13 @@ def test_a_yes_no_value_is_not_a_repeat_of_a_figure(flag, figure):
     env = {"status": "success", "calculation": "", "result": {"value": flag, "count": figure}}
     line = _result_line(env, {})
     assert ("value yes" if flag else "value no") in line and f"count {figure}" in line
+
+
+@pytest.mark.parametrize("figure,key,flag,word", [(1, "ok", True, "yes"), (0, "passed", False, "no")])
+def test_a_figure_value_beside_an_equal_yes_no_output_is_kept(figure, key, flag, word):
+    """A yes/no output equal to the figure (True == 1 to Python) is not a
+    twin that shows it: the figure `value` stays."""
+    env = {"status": "success", "calculation": "", "result": {"value": figure, key: flag}}
+    line = _result_line(env, {})
+    assert f"value {figure}" in line
+    assert f"{key} {word}" in line
