@@ -1386,7 +1386,8 @@ def test_qaqc_rupture_code_spellings_the_words_name(qaqc, fck):
     assert fr(spelled) == default
 
 
-def test_qaqc_design_status_examples_the_words_name(qaqc):
+@pytest.mark.parametrize("pad", ["", "  "])
+def test_qaqc_design_status_examples_the_words_name(qaqc, pad):
     import re
 
     from app.lib.construction_formulas import run_calculation
@@ -1394,7 +1395,7 @@ def test_qaqc_design_status_examples_the_words_name(qaqc):
     words = _purpose(qaqc, "formula:validate_design_status")
 
     def valid(status):
-        envelope = run_calculation("validate_design_status", {"design_status": status})
+        envelope = run_calculation("validate_design_status", {"design_status": pad + status + pad})
         return envelope["status"], (envelope.get("result") or {}).get("valid")
 
     read = re.search(r"\((.+?) and (.+?) are read as (\w+)\)", words).groups()
@@ -1405,7 +1406,7 @@ def test_qaqc_design_status_examples_the_words_name(qaqc):
     assert upper[0] != upper[1] and upper[0].upper() == upper[1]
     assert valid(upper[0]) == valid(upper[1]) == ("success", True)
     assert "An empty status is asked for." in words
-    assert run_calculation("validate_design_status", {"design_status": " "})["status"] == "needs_input"
+    assert run_calculation("validate_design_status", {"design_status": pad + " "})["status"] == "needs_input"
 
 
 @pytest.mark.parametrize("fraction,refused", [(1.0, True), (0.99, False), (0.5, False)])
