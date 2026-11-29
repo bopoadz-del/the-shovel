@@ -311,7 +311,8 @@ def test_a_spelled_magnitude_under_the_limit_keeps_every_digit(value, expected):
     assert cf._normalize_ask(f"fixed costs {value}, units 400") == f"fixed costs {expected}, units 400"
 
 
-@pytest.mark.parametrize("value", ["1e305 billion", "SAR 9007199254741 thousand", "2e305 thousand", "3 k"])
+@pytest.mark.parametrize("value", ["1e305 billion", "SAR 9007199254741 thousand", "2e305 thousand",
+                                   "1e400 k", "SAR 9007199254740993 thousand"])
 def test_unapplied_magnitude_is_a_figure_with_its_magnitude_word_left_on(value):
     assert fr.unapplied_magnitude(value) is True
 
@@ -319,6 +320,44 @@ def test_unapplied_magnitude_is_a_figure_with_its_magnitude_word_left_on(value):
 @pytest.mark.parametrize("value", ["2.5 m", "5 kN", 5, "thousand", "SAR 1,200", None])
 def test_unapplied_magnitude_is_false_for_a_unit_or_no_figure(value):
     assert fr.unapplied_magnitude(value) is False
+
+
+@pytest.mark.parametrize("value", ["3 k", "SAR 2 mn", "32 mn", "3.2 mn/m", "9007199254740 thousand"])
+def test_unapplied_magnitude_is_false_for_a_word_the_scale_applies(value):
+    # The pattern matches, but the word is applied, not left: no refusal.
+    assert fr._MAGNITUDE_RE.match(value) is not None
+    assert fr.unapplied_magnitude(value) is False
+
+
+# Expected values measured by running main (6ad138d5) on the same inputs.
+@pytest.mark.parametrize("formula, args, expected", [
+    ("beam_moment_point_load", {"point_load_kn": "32 mn", "span_m": 6}, 48000.0),
+    ("beam_moment_point_load", {"point_load_kn": "0.5 mn", "span_m": 8}, 1000.0),
+    ("beam_moment_simple", {"udl_w_kn_m": "3.2 mn/m", "span_m": 5}, 10000.0),
+    ("beam_moment_simple", {"udl_w_kn_m": "0.8 mn/m", "span_m": 4}, 1600.0),
+], ids=["32 mn", "0.5 mn", "3.2 mn/m", "0.8 mn/m"])
+def test_mn_after_a_force_is_a_meganewton_as_on_main(formula, args, expected):
+    out = cf.run_calculation(formula, dict(args))
+    assert out.get("status") == "success", out
+    assert out["result"]["max_moment_kn_m"] == expected
+    assert [c["parameter"] for c in out.get("conversions", [])] == [next(iter(args))]
+
+
+@pytest.mark.parametrize("text, expected", [("5 mn", 250000.0), ("SAR 2 mn", 100000.0)])
+def test_mn_after_an_amount_is_a_million(text, expected):
+    out = cf.run_calculation("break_even_point", {
+        "fixed_costs": text, "price_per_unit": 50, "variable_cost_per_unit": 30, "expected_units": 400})
+    assert out.get("status") == "success", out
+    assert out["result"]["break_even_units"] == expected
+
+
+@pytest.mark.parametrize("text", ["1e305 thousand", "SAR 9007199254740993 thousand"])
+def test_a_magnitude_past_the_limit_on_an_amount_is_refused_quoting_it(text):
+    out = cf.run_calculation("break_even_point", {
+        "fixed_costs": text, "price_per_unit": 50, "variable_cost_per_unit": 30, "expected_units": 400})
+    assert out.get("status") == "needs_input", out
+    said = out.get("message") or out.get("error") or ""
+    assert f"not “{text}”" in said, out
 
 
 @pytest.mark.parametrize("value", ["9007199254741 thousand", "SAR 1e305 billion"])

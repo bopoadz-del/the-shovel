@@ -1256,12 +1256,18 @@ def _with_magnitude(value: Any) -> Any:
 
 
 def unapplied_magnitude(value: Any) -> bool:
-    """True for text that still writes a figure with a magnitude word after
-    it ("1e305 billion", "SAR 9007199254740993 thousand"). ``_with_magnitude``
-    leaves such text as written only when the product cannot be shown, so a
-    reader that took the figure and dropped the word would read a size the
-    user did not write: every reader refuses it instead."""
-    return isinstance(value, str) and _MAGNITUDE_RE.match(value) is not None
+    """True for text whose magnitude word ``_with_magnitude`` leaves on its
+    figure because the product cannot be shown ("1e305 billion",
+    "SAR 9007199254740993 thousand"): a reader that took the figure and
+    dropped the word would read a size the user did not write, so every
+    reader refuses it instead. Whether the word was left is decided by
+    ``scaled_figure``, the same call that applies it, so the two cannot
+    disagree: a word it can apply ("3 k"), or the same letters read as a
+    unit ("32 mn" on a force), is not left unapplied."""
+    if not isinstance(value, str):
+        return False
+    m = _MAGNITUDE_RE.match(value)
+    return m is not None and scaled_figure(m.group("num"), _MAGNITUDE[m.group("mag").lower()]) is None
 
 
 def bind_declared(name: str, params: Dict[str, Any]) -> Dict[str, Any]:
