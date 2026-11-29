@@ -1307,6 +1307,22 @@ def test_qaqc_curing_time_refuses_a_fraction_outside_0_to_1(qaqc, fraction, refu
         assert envelope["result"]["days_to_target"] == _figure_after(words, "a fraction of 1 gives")
 
 
+@pytest.mark.parametrize("fraction,refused", [(1.0, True), (0.99, False), (0.5, False)])
+def test_qaqc_curing_time_is_unreachable_where_the_words_say(qaqc, fraction, refused):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:concrete_curing_time")
+    assert "refused as unreachable when b times the fraction reaches 1" in words
+    b = _figure_after(words, "(b given as")                 # "(b given as 1)"
+    envelope = run_calculation("concrete_curing_time", {"target_strength_fraction": fraction, "gain_b": b})
+    assert (envelope["status"] != "success") is refused is (b * fraction >= 1), envelope
+    if refused:
+        assert "unreachable" in str(envelope), envelope
+    else:                                                    # t = a f / (1 - b f), default a
+        a = _figure_after(words, ", a")
+        assert envelope["result"]["days_to_target"] == round(a * fraction / (1 - b * fraction), 2)
+
+
 @pytest.mark.parametrize("given,strength,defaulted", [
     ({}, 7.0, True),
     ({"proposed_hours": 10}, 7.0, True),
@@ -1363,9 +1379,12 @@ def test_qaqc_review_timeline_takes_the_date_forms_the_words_name(qaqc, written)
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(qaqc, "formula:check_review_timeline")
-    accepted = re.search(r"such as (\S+) or (\S+);", words).groups()
-    refused = re.search(r"any other form, such as (\S+),", words).group(1)
-    forms = accepted if written == "accepted" else (refused, "16.11.2026")
+    calendar = re.search(r"calendar date such as (\S+) or (\S+),", words).groups()
+    week = re.search(r"week date such as (\S+);", words).group(1)
+    ordinal = re.search(r"ordinal date such as (\S+),", words).group(1)
+    other = re.search(r"any other form, such as (\S+),", words).group(1)
+    forms = ((*calendar, week) if written == "accepted"
+             else (ordinal, other, "16.11.2026", "+2026-11-01", "2026305"))
     for distribution in forms:
         envelope = run_calculation("check_review_timeline",
                                    {"distribution_date": distribution, "workshop_date": "2026-11-16"})
@@ -1440,6 +1459,8 @@ def test_qaqc_maturity_figures_are_the_ones_the_words_name(qaqc, temps, hours, i
     assert result["predicted_strength_n_mm2"] <= f28
     if strength is not None:
         assert result["predicted_strength_n_mm2"] == strength
+    if index >= 100000:                                      # far past 28 days: capped at the words' 28-day figure
+        assert result["predicted_strength_n_mm2"] == f28
 
 
 @pytest.mark.parametrize("given,micro", [({"time_days": 35}, 390.0), ({"time_days": 70}, 520.0),
