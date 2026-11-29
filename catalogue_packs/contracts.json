@@ -1,0 +1,264 @@
+{
+  "schema": "kernel-pack/1",
+  "kernel": "kernel:contracts",
+  "formulas": [
+    {
+      "id": "formula:delay_damages_daily",
+      "fingerprint": "sha256:2a29bec2ae207f53",
+      "approved": false,
+      "purpose": "Delay damages per calendar day and, when days of delay are given, their total (daily amount times days). The daily amount is a flat amount per day when one above 0 is given (it then governs and any rate given is not used), otherwise the rate as a percent of the contract amount, FIDIC Sub-Clause 8.8; the rate path without a contract amount is refused. No cap and no time bar is applied; the currency is a label only.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:enforce_critical_rules",
+      "fingerprint": "sha256:1d9d3cf236de5109",
+      "approved": false,
+      "purpose": "Checks a piece of document text for one critical rule: a form of the word approve or approval in text that also names a design context (design, drawing, package, review, consultant, architect, engineer or document) is a violation, with the words to use instead (accepted, for comment, buy-off). The other critical rules held beside it (stop-work resumption, RFM not a variation and the rest) are not checked by this formula; text that breaks only those comes back compliant.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:validate_design_status",
+          "difference": "validate_design_status checks one status word written on a design document against the allowed and forbidden statuses; enforce_critical_rules scans free text for the word approved in a design context."
+        }
+      ]
+    },
+    {
+      "id": "formula:generate_doc_number",
+      "fingerprint": "sha256:d6572695a579b527",
+      "approved": false,
+      "purpose": "The register number of a project document from its type and sequence number, by a fixed template per type: RFI, IR, JR, PR and WP with 4 digits (RFI-0042); VO, RFM and DD with 3; NCR and PDN with 3 and the year in the number when a year is given (NCR-2024-001), otherwise without it. Any other type is upper-cased with 4 digits. The year is used only for NCR and PDN; sequence 1 to 99999.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:next_ncr_status",
+      "fingerprint": "sha256:e17bb3a297fee23c",
+      "approved": false,
+      "purpose": "The next step of the non-conformance (NCR) workflow after a given status, in the fixed sequence RAISED, ACKNOWLEDGED, DISPOSITION_PROPOSED, DISPOSITION_REVIEWED, APPROVED, IMPLEMENTING, VERIFYING, CLOSED (case, spaces and hyphens as written are accepted). After CLOSED there is no next step and the workflow is complete; any other status is refused with the sequence.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:score_risk",
+      "fingerprint": "sha256:ff960c3f583251d3",
+      "approved": false,
+      "purpose": "Risk score as probability times impact, each a rating from 1 to 5 (out of range refused), out of 25, with its band: GREEN up to 4, AMBER 5 to 9, RED 10 and above; AMBER and RED require action. A rating, not money or time.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:monte_carlo_cost_percentiles",
+          "difference": "monte_carlo_cost_percentiles gives cost percentiles from three-point cost ranges; score_risk gives a 1 to 25 rating and its band from two 1 to 5 ratings, with no money."
+        }
+      ]
+    }
+  ],
+  "knowledge": [
+    {
+      "id": "knowledge:fidic_2017_administration",
+      "fingerprint": "sha256:1742a25dc812d6fa",
+      "approved": false,
+      "purpose": "FIDIC 2017 contract administration in practice: document precedence, the Engineer's determinations, programme and time (EOT grounds, the 28-day notice), taking-over and defects, measurement and payment, securities, suspension and termination, the Clause 20 claims time-bars (notice 28 days from awareness, fully detailed claim 84 days) and the DAAB. It states that delay damages are at a pre-agreed rate capped in the Contract Data, the cap delay_damages_daily does not apply. To read beside the contract itself, which governs.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "knowledge:procurement.change_management",
+      "fingerprint": "sha256:3f09ed03bbf6526d",
+      "approved": false,
+      "purpose": "The change-management cycle as states: Request for Modification raised, internal Back-up Sheet, Variation Settlement Recommendation, Employer's Instruction. The recommendation cannot proceed until the Back-up Sheet is attached with its cost, quality and schedule impacts assessed, and the instruction follows only an approved recommendation; approval roles Contract Administrator and Project Director. A general procurement pattern, not checked against a standard.",
+      "not_to_be_confused_with": []
+    }
+  ],
+  "skills": [
+    {
+      "id": "skill:contracts.c1",
+      "fingerprint": "sha256:007d224ba750a6b3",
+      "approved": false,
+      "purpose": "Variation or extension-of-time notice in four lanes kept apart (fact chronology, entitlement, time, money): the event classified, dated facts each with its source, the clause as supplied or UNKNOWN, days only when calculated from supplied dates, money only from supplied rates and quantities (otherwise QUANTUM NOT PRICED), the records list and the questions, ending on the hold-point line; it invents no clause number, notice period, time bar, day or amount.",
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:contracts.c2",
+          "difference": "c2 is the short notice letter under one named clause that reserves the position; c1 lays out the whole variation or delay case in four lanes."
+        }
+      ]
+    },
+    {
+      "id": "skill:contracts.c2",
+      "fingerprint": "sha256:a6d62d8d6cf815a7",
+      "approved": false,
+      "purpose": "Contract notice letter under a named clause and its time limit: the evidenced facts with dates, the effect so far marked to be updated, what is reserved and what the recipient is asked to do, neutral and under 400 words, with a separate list of statements in the brief with no evidence supplied and the hold-point line; it asserts no entitlement and invents no date.",
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:contracts.c1",
+          "difference": "c1 lays out the whole variation or delay case in four lanes; c2 is the short notice that reserves the position under one clause."
+        }
+      ]
+    },
+    {
+      "id": "skill:contracts.c3",
+      "fingerprint": "sha256:03bdafd0cd548f81",
+      "approved": false,
+      "purpose": "Request for information: one question to the designer or engineer, with the documents and revisions cited, the gap or conflict in one paragraph, a proposed interpretation and its basis, the required-by date from the programme supplied or UNKNOWN, a consequence only if supplied, and the RFI id and status logged; never more than one question, never a design solution as if agreed.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "skill:contracts.c4",
+      "fingerprint": "sha256:e1c9de58f3131d85",
+      "approved": false,
+      "purpose": "Change-event timeline: every dated event from the documents named, each with its source and marked trigger, response, background or consequence, ordered by date, with gaps longer than a supplied notice period flagged (otherwise flagged period UNKNOWN) and the documents referred to but not supplied listed; no date is invented or inferred.",
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:contracts.c5",
+          "difference": "c5 grades each statement's evidence before a conclusion; c4 puts the dated events in order."
+        }
+      ]
+    },
+    {
+      "id": "skill:contracts.c5",
+      "fingerprint": "sha256:9664466bc27507a7",
+      "approved": false,
+      "purpose": "Evidence ledger: the statements offered split into single items, each typed (fact, document, inference, assumption, hearsay, missing) and rated for strength and relevance with a reason, the three to five gaps most likely to change the conclusion each turned into a check with an owner, and a four-line confidence read-out; it does not conclude when the ledger says do not conclude yet.",
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:contracts.c4",
+          "difference": "c4 puts the dated events in order; c5 grades each statement's evidence before a conclusion."
+        }
+      ]
+    },
+    {
+      "id": "skill:contracts.c6",
+      "fingerprint": "sha256:494521f604dd0ef0",
+      "approved": false,
+      "purpose": "Risk register with controls: each risk written as event, cause and consequence, rated on the project's own likelihood and impact scales or marked UNRATED, a response (prevent, reduce, transfer, accept) with owner and due date, a leading signal and threshold for each priority risk, and stop conditions in a separate list; no numeric score where the project has not defined the scales.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "skill:contracts.c7",
+      "fingerprint": "sha256:0a3fbd27524734fe",
+      "approved": false,
+      "purpose": "Contract clause map: the indexed contract searched by category (payment, variations, time, notices, disputes, insurance, warranty and defects, indemnity, liquidated damages, taking over), each hit listed with document, page and the clause's own heading, and every category with no hit marked NOT FOUND; no clause number that is not in the index, no legal conclusion.",
+      "not_to_be_confused_with": []
+    }
+  ],
+  "chains": [
+    {
+      "id": "monthly_values_to_delay_damages",
+      "fingerprint": "sha256:58570a40747e8b28",
+      "approved": false,
+      "purpose": "Delay damages at the contract's rate where the contract amount is the sum of the monthly work values forecast: the contractor cash flow gives that contract value, which is the contract amount of the daily delay damages, totalled over the days of delay. No cap is applied.",
+      "steps": [
+        {
+          "formula": "formula:cash_flow",
+          "inputs": {
+            "monthly_value": "400000, 600000, 500000",
+            "monthly_cost": "380000, 560000, 470000"
+          }
+        },
+        {
+          "formula": "formula:delay_damages_daily",
+          "inputs": {
+            "contract_amount": {
+              "from": {
+                "step": 0,
+                "output": "contract_value"
+              }
+            },
+            "rate_percent": 0.1,
+            "days": 20
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "contract_value",
+          "value": 1500000.0
+        },
+        {
+          "step": 1,
+          "output": "daily_amount",
+          "value": 1500.0
+        },
+        {
+          "step": 1,
+          "output": "total_amount",
+          "value": 30000.0
+        }
+      ]
+    },
+    {
+      "id": "delay_range_to_damages_exposure",
+      "fingerprint": "sha256:a8dac969498c9497",
+      "approved": false,
+      "purpose": "Delay-damages exposure as a cost risk: the total at an optimistic, a most likely and a pessimistic number of days of delay, each by the same flat daily amount, then those three totals as one item's three-point range in a seeded cost Monte Carlo, giving the P50, P80 and P90 exposure. No cap is applied.",
+      "steps": [
+        {
+          "formula": "formula:delay_damages_daily",
+          "inputs": {
+            "amount_per_day": 5000,
+            "days": 10
+          }
+        },
+        {
+          "formula": "formula:delay_damages_daily",
+          "inputs": {
+            "amount_per_day": 5000,
+            "days": 25
+          }
+        },
+        {
+          "formula": "formula:delay_damages_daily",
+          "inputs": {
+            "amount_per_day": 5000,
+            "days": 60
+          }
+        },
+        {
+          "formula": "formula:monte_carlo_cost_percentiles",
+          "inputs": {
+            "low": {
+              "from": {
+                "step": 0,
+                "output": "total_amount"
+              }
+            },
+            "most_likely": {
+              "from": {
+                "step": 1,
+                "output": "total_amount"
+              }
+            },
+            "high": {
+              "from": {
+                "step": 2,
+                "output": "total_amount"
+              }
+            }
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "total_amount",
+          "value": 50000.0
+        },
+        {
+          "step": 1,
+          "output": "total_amount",
+          "value": 125000.0
+        },
+        {
+          "step": 2,
+          "output": "total_amount",
+          "value": 300000.0
+        },
+        {
+          "step": 3,
+          "output": "mean",
+          "value": 158046.3721
+        },
+        {
+          "step": 3,
+          "output": "p80",
+          "value": 207094.8305
+        }
+      ]
+    }
+  ]
+}

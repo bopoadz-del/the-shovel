@@ -1878,3 +1878,81 @@ def test_qaqc_maturity_cap_and_datum_are_as_the_words_say(qaqc, f28):
     datum = _signed_after(words, "datum")
     assert run([datum, 20], [24, 24])["maturity_index_c_hrs"] == run([20], [24])["maturity_index_c_hrs"]
     assert run([datum + 1, 20], [24, 24])["maturity_index_c_hrs"] == run([20], [24])["maturity_index_c_hrs"] + 24
+
+# -- the contracts pack ----------------------------------------------------------------
+
+@pytest.fixture()
+def contracts(shipped):
+    return copy.deepcopy(shipped["kernel:contracts"])
+
+
+@pytest.mark.parametrize("part,dropped", [("formulas", "formula:next_ncr_status"),
+                                          ("skills", "skill:contracts.c4")])
+def test_contracts_pack_holds_a_line_for_every_formula_and_skill_its_kernel_owns(contracts, entries, part, dropped):
+    assert kp.problems(contracts, entries) == []
+    contracts[part] = [line for line in contracts[part] if line["id"] != dropped]
+    found = kp.problems(contracts, entries)
+    assert found == [f"{part}: no line for {dropped}, which the kernel owns"], found
+
+
+@pytest.mark.parametrize("chain_id", ["monthly_values_to_delay_damages", "delay_range_to_damages_exposure"])
+def test_contracts_example_figures_are_what_the_formulas_give(contracts, entries, chain_id):
+    chain = _chain(contracts, chain_id)
+    assert kp.example_problems(chain, entries) == []
+    last = chain["example"][-1]
+    last["value"] = round(last["value"] * 1.01, 4)            # one per cent off
+    found = kp.example_problems(chain, entries)
+    assert len(found) == 1 and f"{last['output']} is written" in found[0], found
+
+
+@pytest.mark.parametrize("values,costs,rate,days,daily,total", [
+    ("400000, 600000, 500000", "380000, 560000, 470000", 0.1, 20, 1500.0, 30000.0),   # the shipped example
+    ("250000, 750000", "200000, 700000", 0.05, 7, 500.0, 3500.0),
+])
+def test_contracts_contract_value_is_the_delay_damages_contract_amount(contracts, entries, values, costs,
+                                                                       rate, days, daily, total):
+    chain = _chain(contracts, "monthly_values_to_delay_damages")
+    chain["steps"][0]["inputs"].update(monthly_value=values, monthly_cost=costs)
+    chain["steps"][1]["inputs"].update(rate_percent=rate, days=days)
+    first, second = kp.run_chain(chain, entries)
+    assert second["contract_amount"] == first["contract_value"]
+    assert second["daily_amount"] == daily
+    assert second["total_amount"] == total
+
+
+@pytest.mark.parametrize("per_day,days", [(5000, (10, 25, 60)), (800, (3, 4, 30))])
+def test_contracts_three_delay_totals_are_the_three_point_range(contracts, entries, per_day, days):
+    chain = _chain(contracts, "delay_range_to_damages_exposure")
+    for step, n in zip(chain["steps"][:3], days):
+        step["inputs"].update(amount_per_day=per_day, days=n)
+    low, likely, high, risk = kp.run_chain(chain, entries)
+    assert [low["total_amount"], likely["total_amount"], high["total_amount"]] == [per_day * n for n in days]
+    assert risk["most_likely_total"] == likely["total_amount"]
+    assert low["total_amount"] <= risk["min_trial"] <= risk["p50"] <= risk["p80"] <= risk["max_trial"] <= high["total_amount"]
+
+
+@pytest.mark.parametrize("chain_id,step,change,refused", [
+    ("monthly_values_to_delay_damages", 0, {"monthly_cost": "380000, 560000"}, "cash_flow did not run"),
+    ("monthly_values_to_delay_damages", 1, {"rate_percent": 150}, "delay_damages_daily did not run"),
+    ("delay_range_to_damages_exposure", 2, {"days": -5}, "steps/2: formula:delay_damages_daily did not run"),
+])
+def test_contracts_a_step_refusal_stops_the_chain(contracts, entries, chain_id, step, change, refused):
+    chain = _chain(contracts, chain_id)
+    chain["steps"][step]["inputs"].update(change)
+    with pytest.raises(kp.KernelPackError) as err:
+        kp.run_chain(chain, entries)
+    assert refused in str(err.value)
+
+
+@pytest.mark.parametrize("chain_id,step,name,src,output,expect", [
+    ("monthly_values_to_delay_damages", 1, "amount_per_day", 0, "contract_value",
+     "unit 'currency' of contract_value does not agree with unit 'currency/day'"),   # a sum into a daily rate
+    ("delay_range_to_damages_exposure", 3, "low", 0, "days",
+     "unit 'day' of days does not agree with unit 'currency'"),                    # days into a cost
+])
+def test_contracts_a_link_of_another_unit_is_refused(contracts, entries, chain_id, step, name, src, output, expect):
+    chain = _chain(contracts, chain_id)
+    assert kp._chain_problems(chain, entries) == []
+    chain["steps"][step]["inputs"][name] = {"from": {"step": src, "output": output}}
+    found = kp._chain_problems(chain, entries)
+    assert any(expect in p for p in found), found
