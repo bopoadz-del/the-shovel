@@ -1018,6 +1018,32 @@ def test_a_failed_step_states_no_default(bank, structure):
     assert "defaults_used" not in step and ws.assumed_lines(s) == []
 
 
+@pytest.mark.parametrize("status", ["failed", "waiting_input", "planned"])
+@pytest.mark.parametrize("entry,row", [
+    ("formula:concrete_volume", {"parameter": "waste_factor", "value": 0.05, "label": "waste allowance"}),
+    ("formula:backfill_volume", {"parameter": "swell_factor", "value": 0.2, "label": "swell"}),
+])
+def test_a_step_that_is_not_done_gets_no_assumption_line(status, entry, row):
+    """Only a step that ran took its default. The same step, done, gets the line."""
+    step = {"id": "s1", "entry": entry, "status": status, "defaults_used": [row],
+            "result": {"name": "volume_m3", "value": 7.875, "unit": "m3"}}
+    assert ws.assumed_lines({"steps": [step]}) == []
+    line, = ws.assumed_lines({"steps": [{**step, "status": "done"}]})
+    assert line.startswith("Assumed, not given, for the") and f"{row['label']} {row['value']:g}" in line
+
+
+@pytest.mark.parametrize("rows", [
+    [{"parameter": "a_unit", "value": "-", "label": "unit of the first value"}],
+    [{"parameter": "not_an_input_of_it", "value": 3, "label": "something"}],
+])
+def test_a_done_step_whose_defaults_tell_nothing_gets_no_line(rows):
+    """Defaults the one rule does not tell (a "-" unit, a name the formula
+    does not declare) make no line: never "Assumed, not given, for the x: ."."""
+    step = {"id": "s1", "entry": "formula:arithmetic_step", "status": "done", "defaults_used": rows,
+            "result": {"name": "value", "value": 48.0, "unit": "m2"}}
+    assert ws.assumed_lines({"steps": [step]}) == []
+
+
 @pytest.mark.parametrize("not_a_sheet", [None, [], "sheet"])
 def test_assumed_lines_of_something_not_a_sheet_is_empty(not_a_sheet):
     assert ws.assumed_lines(not_a_sheet) == []
