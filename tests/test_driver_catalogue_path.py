@@ -1488,6 +1488,7 @@ def test_a_unit_the_plan_writes_beside_a_given_does_not_change_the_givens_unit(m
     assert step["inputs"]["b_unit"] == rise_unit
     assert step["result"] == {"name": "result", "value": pytest.approx(right), "unit": "m"}
     assert f"(taking {rise} {rise_unit} = " in step["method"]
+    assert wrong not in shown
     assert [f for f in row["figures"] if f["figure"] == wrong] == []
 
 
