@@ -271,6 +271,27 @@
       "approved": false,
       "purpose": "Design strength of an equal-leg fillet weld over its length, the throat being 0.707 x leg. AISC 360-16 by default: 0.75 x 0.60 x FEXX x throat per mm; to Eurocode (written EC3 or EN 1993-1-8): fu / (1.732 x beta_w x 1.25) x throat per mm. With neither passed, the strength is 490 MPa and beta_w 0.9. An 8 mm leg 200 mm long gives a 5.656 mm throat, 1.2471 kN per mm and 249.43 kN; a 6 mm leg 100 mm long gives 93.54 kN; a 482 MPa electrode on the 8 by 200 weld gives 245.36 kN. To EC3 the 8 by 200 weld gives 284.46 kN; with S275 steel the 430 MPa and 0.85 come from the grade, 264.31 kN, and S460 gives 282.14 kN. S999 to EC3 is refused unless the electrode strength and beta_w are both passed. To AISC the steel grade is not read: S275 still gives 249.43 kN. The load direction, the base metal and the leg-size limits are not in it.",
       "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:wind_pressure",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Wind velocity pressure from a wind speed. ASCE 7-16 by default: 0.613 x Kz x Kzt x Kd x V^2 in Pa, each factor 1.0 when none is passed; to Eurocode the basic pressure 0.5 x rho x vb^2, rho 1.25 kg/m3 when none is passed, with Kz, Kzt and Kd not read. 40 m/s gives 980.8 Pa (0.9808 kN/m2) and 30 m/s 551.7 Pa; 40 m/s with Kz 0.85 and Kd 0.85 gives 708.6 Pa. To Eurocode 40 m/s gives 1000.0 Pa and 30 m/s 562.5 Pa. Only the words ec, eurocode and en select the Eurocode: EC1 and EN 1991-1-4 are computed to ASCE, 980.8 Pa at 40 m/s. 0 m/s gives 0 Pa. The Eurocode figure is the basic pressure before exposure, not the ASCE quantity; pressure coefficients and gust factors are in neither.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:seismic_base_shear",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Equivalent lateral-force base shear, V = Cs x W. A seismic coefficient passed is Cs, whatever the code. Otherwise ASCE 7-16 by default: Cs = SDS x Ie / R, with SDS 1.0, Ie 1.0 and R 8.0 when none is passed; to Eurocode: Cs = ag/g x S x 2.5 / q x lambda, with 0.3, 1.2, 3.9 and 0.85 when none is passed. 10000 kN gives Cs 0.125 and 1250.0 kN; 5000 kN at SDS 0.8, R 5 and Ie 1.25 gives 0.2 and 1000.0 kN. To Eurocode 10000 kN gives 0.1962 and 1961.54 kN, and at ag/g 0.2, S 1.0, q 3.0 and lambda 1.0 gives 0.1667 and 1666.67 kN. A coefficient of 0.1 on 10000 kN gives 1000.0 kN. Only the words ec, eurocode and en select the Eurocode: EC8 is computed to ASCE, 1250.0 kN on 10000 kN. The period, the limits on Cs and the distribution up the height are not in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:live_load_reduction",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Reduced design live load on a member from its tributary area. ASCE 7-16 by default: L0 x (0.25 + 4.57 / sqrt(KLL x AT)), not below min_factor x L0, with KLL 4.0 and min_factor 0.5 when none is passed, and no reduction while KLL x AT is under 37.2 m2. 4.8 kN/m2 on 50 m2 gives factor 0.573 and 2.751 kN/m2; 5 kN/m2 on 400 m2 stops at the floor, 0.5 and 2.5 kN/m2, or 0.4 and 2.0 with min_factor 0.4. At the bound, 9 m2 (36 m2 with KLL) gives 4.8 unreduced and 9.3 m2 (37.2) gives 0.999 and 4.797. To Eurocode: alpha_A = 5/7 x psi0 + 10 / A, at most 1.0, psi0 0.7 when none is passed: 4.8 kN/m2 on 50 m2 gives 0.7 and 3.36, and on 20 m2 gives 1.0 and 4.8. Only the words ec, eurocode and en select the Eurocode: EC1 is computed to ASCE, 2.751 kN/m2 on 50 m2. An area of 0 to Eurocode ends in a division-by-zero error; to ASCE it gives 4.8 unreduced. The reduction for the number of storeys is not in it.",
+      "not_to_be_confused_with": []
     }
   ],
   "knowledge": [],
