@@ -803,30 +803,18 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             event = await off_loop(_release, piece, model_text=False)
             if event:
                 yield event
-    #: Pieces of ``sent`` that are the platform's assumption lines: shown to
-    #: the user, but never read as the answer having stated or shown
-    #: something (one line's assumed values must not silence the next).
+    #: Pieces of ``sent`` that are a tool's rows put as a table by the
+    #: platform, and pieces that are the platform's assumption lines. Both are
+    #: shown to the user; neither is the answer stating a value or showing a
+    #: step's figure, so the assumption check below reads the answer without
+    #: them, and every check after it reads the answer without the lines.
+    table_pieces: set = set()
     assumed_pieces: set = set()
 
-    def _shown_without_assumptions() -> str:
-        return "".join(p for i, p in enumerate(sent) if i not in assumed_pieces)
+    def _without(*pieces: set) -> str:
+        skip = set().union(*pieces)
+        return "".join(p for i, p in enumerate(sent) if i not in skip)
 
-    if model_answered and work is not None:
-        # A sheet step that took a formula's default says so, naming its
-        # figure and every figure carried from it, when the answer shows one
-        # of those figures and does not already state the assumed values
-        # (the calculator path's disclosure, on the sheet path).
-        for line, values, figures in sheet.assumed_lines(work):
-            shown = _shown_without_assumptions()
-            if render.states_values(values, shown) or not render.shows_any(figures, shown):
-                continue
-            written = "".join(sent)
-            piece = ("\n" if written.endswith("\n") else "\n\n") + line + "\n"
-            before = len(sent)
-            event = await off_loop(_release, piece, model_text=False)
-            assumed_pieces.update(range(before, len(sent)))
-            if event:
-                yield event
     if model_answered:
         # Rows a tool returned per period or per item reach the user as one
         # row each (Lane 1: a cash flow turned sideways, or Month 1 as
@@ -838,7 +826,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 continue
             block = "\n".join(render.record_table(rows))
             if block:
+                before = len(sent)
                 event = _release("\n\n" + block + "\n", model_text=False)
+                table_pieces.update(range(before, len(sent)))
                 if event:
                     yield event
     if model_answered and evidence and not has_words("".join(sent)):
@@ -863,6 +853,27 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         event = await off_loop(_release, lab["incomplete"] + "\n", model_text=False)
         if event:
             yield event
+    if model_answered and work is not None:
+        # A sheet step that took a formula's default says so, naming its
+        # figure and every figure carried from it, when the answer shows one
+        # of those figures and does not already state the assumed values
+        # (the calculator path's disclosure, on the sheet path). It is the
+        # last thing added to the answer, after everything above that can
+        # show a figure (the model's words, a computed block, a recovered
+        # answer), so no check above ever reads a line as the answer; and it
+        # reads the answer without the tables and without the lines already
+        # added, so one line's values, or a table's, never silence the next.
+        for line, values, figures in sheet.assumed_lines(work):
+            shown = _without(table_pieces, assumed_pieces)
+            if render.states_values(values, shown) or not render.shows_any(figures, shown):
+                continue
+            written = "".join(sent)
+            piece = ("\n" if written.endswith("\n") else "\n\n") + line + "\n"
+            before = len(sent)
+            event = await off_loop(_release, piece, model_text=False)
+            assumed_pieces.update(range(before, len(sent)))
+            if event:
+                yield event
     from app.agents import citation_provenance as cp
 
     # Once, at the end: the calculator credit the answer does not carry, and
@@ -906,7 +917,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         "elapsed_s": round(time.monotonic() - t0, 2)}, default=str))
     yield {"type": "end", "complete": True, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
-           "sources": sources.panel(_trail(), provenance, "".join(sent),
+           # Which documents the answer used: read without the assumption
+           # lines, whose words are the platform's and quote no document.
+           "sources": sources.panel(_trail(), provenance, _without(assumed_pieces),
                                     calculated=any(n == "construction_calc" for n, _ in ran)),
            "steps": step + 1, "elapsed_s": round(time.monotonic() - t0, 2),
            **({"trace_record": record_id, "sheet": work, "ended": ended} if sheet_mode else {})}

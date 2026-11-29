@@ -1766,3 +1766,137 @@ def test_an_answer_that_states_the_shared_value_adds_no_line_for_it(monkeypatch,
 def test_a_sheet_turn_whose_answer_shows_none_of_the_figures_adds_no_assumption_line(monkeypatch, length):
     _seen, text = _footing_turn(monkeypatch, length, "The footing and its backfill are worked on the sheet.")
     assert "Assumed, not given" not in text
+
+
+# --- the assumption line and a tool's table are the platform's: no check reads them as the answer
+
+_FOOTING_STEP = {"id": "s1", "entry": "formula:concrete_volume",
+                 "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3"}, "output": "volume_m3"}
+_PANEL_STEP = {"id": "s2", "entry": "formula:diaphragm_wall_panel_volume",
+               "inputs": {"panel_length": "g4", "wall_thickness": "g5", "excavation_depth": "g6"},
+               "output": "total_volume_m3"}
+_ASSUMED_WORDS = "waste allowance 0.05; number of elements 1"  # the end of the footing's line
+
+
+def _steps_rows_turn(monkeypatch, steps, answer, *, length=5.0, panel=(6.0, 0.8, 20.0), rows=None,
+                     document=None):
+    """One sheet turn through ``loop.stream``: the steps run for real; a search
+    gives ``rows`` and a fetch gives ``document``. Returns the text shown and
+    the end event."""
+    from app.agents.runtime import Agent
+
+    real = Agent._run_tool_call
+
+    async def tool(self, call, *a, **k):
+        name = call["function"]["name"]
+        if name == "search_project_documents":
+            return {"ok": True, "result": {"status": "success", "rows": rows}}
+        if name == "fetch_document":
+            return {"ok": True, "result": {"status": "success", "filename": "pour_notes.txt",
+                                           "document_id": "doc-pour", "content": document}}
+        return await real(self, call, *a, **k)
+
+    monkeypatch.setattr(Agent, "_run_tool_call", tool)
+    plan = {"givens": [{"id": "g1", "what": "length", "value": length, "unit": "m", "source": "user"},
+                       {"id": "g2", "what": "width", "value": 2.5, "unit": "m", "source": "user"},
+                       {"id": "g3", "what": "depth", "value": 0.6, "unit": "m", "source": "user"},
+                       {"id": "g4", "what": "panel length", "value": panel[0], "unit": "m", "source": "user"},
+                       {"id": "g5", "what": "wall thickness", "value": panel[1], "unit": "m", "source": "user"},
+                       {"id": "g6", "what": "excavation depth", "value": panel[2], "unit": "m", "source": "user"}],
+            "plan": steps}
+    replies = [{"content": "", "tool_calls": [_call("sheet_update", plan, "c1")]}]
+    if rows is not None:
+        replies.append({"content": "", "tool_calls": [_call("search_project_documents", {"query": "zones"}, "c2")]})
+    if document is not None:
+        replies.append({"content": "", "tool_calls": [_call("fetch_document", {"document_id": "doc-pour"}, "c3")]})
+    for n, step in enumerate(steps):
+        replies.append({"content": "", "tool_calls": [_call("run_step", {"step": step["id"]}, f"r{n}")]})
+    replies.append({"content": answer})
+    _scripted(monkeypatch, replies)
+    events = _run(user_message=(f"footing {length:g} x 2.5 x 0.6 m, and a wall panel {panel[0]:g} m long, "
+                                f"{panel[1]:g} m thick, {panel[2]:g} m deep; the zones too"),
+                  conversation_id=f"ws-rows-{length:g}-{panel[0]:g}-{len(answer)}-{len(steps)}",
+                  project_id="ws-rows-project", sheet_mode=True)
+    return _text(events), events[-1]
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_a_default_step_beside_a_tools_rows_gets_the_table_and_the_line(monkeypatch, length):
+    # The rows' figures (1, 0.05) are the footing's own defaults: the line that
+    # states those defaults is not the answer carrying the rows one by one.
+    volume = length * 2.5 * 0.6 * 1.05
+    rows = [{"zone": "Zone A", "floors": 1, "slope": 0.05}, {"zone": "Zone B", "floors": 1, "slope": 0.05}]
+    text, _end = _steps_rows_turn(
+        monkeypatch, [_FOOTING_STEP], length=length, rows=rows,
+        answer=f"Footing concrete {volume:g} m3. Zone A and Zone B both have 1 floor.\nTheir slope is 0.05.")
+    assert "| Zone | Floors | Slope |" in text and "| Zone B | 1 | 0.05 |" in text
+    assert "Assumed, not given, for the volume:" in text and _ASSUMED_WORDS in text
+    # The line is the last thing added: after the table it could have been read into.
+    assert text.index("| Zone B | 1 | 0.05 |") < text.index("Assumed, not given, for the volume:")
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_an_assumption_line_does_not_make_a_list_the_answer_never_showed_into_a_table(monkeypatch, length):
+    # Month 1, 2, 3: the line's "number of elements 1" is not the answer showing month 1.
+    # (The answer writes "cubic metres": the 3 of "m3" is a figure to the list check.)
+    volume = length * 2.5 * 0.6 * 1.05
+    rows = [{"month": 1, "billing": 120000, "cumulative": 120000},
+            {"month": 2, "billing": 80000, "cumulative": 200000},
+            {"month": 3, "billing": 40000, "cumulative": 240000}]
+    text, _end = _steps_rows_turn(
+        monkeypatch, [_FOOTING_STEP], length=length, rows=rows,
+        answer=(f"Footing concrete {volume:g} cubic metres. The contract runs three months; "
+                f"the peak is in the first month."))
+    assert "Assumed, not given, for the volume:" in text and _ASSUMED_WORDS in text
+    assert "| Month" not in text and "120,000" not in text and "120000" not in text
+
+
+@pytest.mark.parametrize("panel_length", [6.0, 7.0])
+def test_a_table_the_platform_added_does_not_state_the_next_assumption(monkeypatch, panel_length):
+    # The table's Units column is 1 on every row; the answer never wrote 1.
+    wall = panel_length * 0.8 * 20
+    rows = [{"zone": "Zone A", "floors": 3, "units": 1}, {"zone": "Zone B", "floors": 4, "units": 1}]
+    text, _end = _steps_rows_turn(
+        monkeypatch, [_PANEL_STEP], panel=(panel_length, 0.8, 20.0), rows=rows,
+        answer=f"Diaphragm wall panel {wall:g} m3. Zone A has 3 floors and Zone B has 4 floors.")
+    assert "| Zone A | 3 | 1 |" in text and "| Zone B | 4 | 1 |" in text
+    assert "Assumed, not given, for the total volume: number of panels 1." in text
+
+
+@pytest.mark.parametrize("length,panel", [(5.0, (2.5, 0.8, 0.5)), (4.0, (5.0, 0.4, 0.5))])
+def test_a_line_already_added_does_not_show_the_next_steps_figure(monkeypatch, length, panel):
+    # The panel's total is 1 m3 and the answer does not show it: the footing's
+    # line ("number of elements 1") is not the answer showing the panel.
+    volume = length * 2.5 * 0.6 * 1.05
+    assert panel[0] * panel[1] * panel[2] == 1.0
+    text, _end = _steps_rows_turn(monkeypatch, [_FOOTING_STEP, _PANEL_STEP], length=length, panel=panel,
+                                  answer=f"Footing concrete {volume:g} m3.")
+    assert "Assumed, not given, for the volume:" in text and _ASSUMED_WORDS in text
+    assert "for the total volume:" not in text and "number of panels" not in text
+
+
+def _pour_notes(length):
+    return (f"Pour notes for the {length:g} m footing. The batching plant confirmed the delivery window "
+            f"for the morning shift. Site allowance table: {_ASSUMED_WORDS}. End of notes.")
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_an_assumption_line_is_not_the_answer_using_a_document(monkeypatch, length):
+    # A file read on this turn happens to carry the same words as the line the
+    # platform adds: the answer did not use the file, so it is not a source.
+    volume = length * 2.5 * 0.6 * 1.05
+    text, end = _steps_rows_turn(monkeypatch, [_FOOTING_STEP], length=length, document=_pour_notes(length),
+                                 answer=f"Footing concrete {volume:g} m3.")
+    assert _ASSUMED_WORDS in text
+    assert "pour_notes.txt" not in json.dumps(end["sources"])
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_an_answer_that_uses_the_document_lists_it_beside_the_line(monkeypatch, length):
+    volume = length * 2.5 * 0.6 * 1.05
+    text, end = _steps_rows_turn(
+        monkeypatch, [_FOOTING_STEP], length=length, document=_pour_notes(length),
+        answer=(f"Footing concrete {volume:g} m3. The batching plant confirmed the delivery window "
+                f"for the morning shift."))
+    assert _ASSUMED_WORDS in text
+    assert "pour_notes.txt" in json.dumps(end["sources"])
