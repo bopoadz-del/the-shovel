@@ -68,7 +68,9 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
 def test_shipped_pack_has_every_formula_and_skill_of_its_kernel(shipped, entries, part):
     for kernel, pack in shipped.items():
         owned = kp.owned_ids(kernel, entries)[part]
-        if kernel in entries:                       # the base pack owns no skill; its own test below
+        # every discipline kernel owns formulas; a skill only where its manifest declares
+        # one (the base pack owns none, its own test below; a kernel may declare none)
+        if kernel in entries and part == "formulas":
             assert owned, f"{kernel} owns no {part}"
         assert sorted(line["id"] for line in pack[part]) == sorted(owned)
         assert not any(line["approved"] for line in pack[part]), "nothing is approved yet"
@@ -518,6 +520,127 @@ def test_commercial_a_link_the_cards_do_not_bear_is_refused(commercial, entries,
     chain["steps"][step]["inputs"][name] = {"from": {"step": step - 1, "output": output}}
     found = kp._chain_problems(chain, entries)
     assert any(expect in p for p in found), found
+
+
+# -- the safety pack -------------------------------------------------------------------
+
+@pytest.fixture()
+def safety(shipped):
+    return copy.deepcopy(shipped["kernel:safety"])
+
+
+@pytest.mark.parametrize("dropped", ["formula:crane_lift_capacity", "formula:wind_load_on_formwork"])
+def test_safety_pack_holds_a_line_for_every_formula_its_kernel_owns(safety, entries, dropped):
+    assert kp.problems(safety, entries) == []
+    safety["formulas"] = [line for line in safety["formulas"] if line["id"] != dropped]
+    found = kp.problems(safety, entries)
+    assert found == [f"formulas: no line for {dropped}, which the kernel owns"], found
+
+
+@pytest.mark.parametrize("chain_id", ["rebar_bundle_to_crane_lift", "ceiling_works_scaffold"])
+def test_safety_example_figures_are_what_the_formulas_give(safety, entries, chain_id):
+    chain = _chain(safety, chain_id)
+    assert kp.example_problems(chain, entries) == []
+    last = chain["example"][-1]
+    last["value"] = round(last["value"] * 1.01, 4)            # one per cent off
+    found = kp.example_problems(chain, entries)
+    assert len(found) == 1 and f"{last['output']} is written" in found[0], found
+
+
+@pytest.mark.parametrize("quantity,passed,over_net", [
+    (100, True, False),       # the shipped example: well inside the default limit
+    (200, False, False),      # inside the net capacity, above the 85% default limit
+    (250, False, True),       # above the net capacity: fails with the reason
+])
+def test_safety_bundle_mass_is_the_crane_load(safety, entries, quantity, passed, over_net):
+    chain = _chain(safety, "rebar_bundle_to_crane_lift")
+    chain["steps"][0]["inputs"]["quantity"] = quantity
+    first, second = kp.run_chain(chain, entries)
+    assert first["total_mass_t"] == round(first["total_mass_kg"] / 1000, 4)
+    assert second["net_capacity_t"] == 12 - 1.5
+    assert second["utilization_percent"] == round(first["total_mass_t"] / 10.5 * 100, 2)
+    assert second["passed"] is passed
+    assert ("reason" in second) is over_net
+
+
+@pytest.mark.parametrize("area,perimeter,duty,kpa", [
+    (120, 46, "light", 1.2),  # the shipped example
+    (60, 32, "heavy", 3.6),   # another room set and duty
+])
+def test_safety_ceiling_area_is_the_scaffold_platform(safety, entries, area, perimeter, duty, kpa):
+    chain = _chain(safety, "ceiling_works_scaffold")
+    chain["steps"][0]["inputs"].update(floor_area_m2=area, perimeter_m=perimeter)
+    chain["steps"][1]["inputs"]["duty"] = duty
+    first, second = kp.run_chain(chain, entries)
+    assert first["ceiling_finish_m2"] == area
+    assert second["intended_load_kn"] == round(kpa * area, 2)
+    assert second["required_capacity_kn"] == round(kpa * area * 4, 2)
+
+
+@pytest.mark.parametrize("duty", ["extra", ""])
+def test_safety_scaffold_step_refusal_stops_the_chain(safety, entries, duty):
+    chain = _chain(safety, "ceiling_works_scaffold")
+    chain["steps"][1]["inputs"]["duty"] = duty
+    with pytest.raises(kp.KernelPackError) as err:
+        kp.run_chain(chain, entries)
+    assert "scaffold_load_capacity did not run" in str(err.value)
+
+
+@pytest.mark.parametrize("chain_id,name,output,expect", [
+    ("rebar_bundle_to_crane_lift", "load_t", "total_mass_kg",
+     "unit 'kg' of total_mass_kg does not agree with unit 't'"),             # kilograms into tonnes
+    ("ceiling_works_scaffold", "platform_area_m2", "skirting_m",
+     "unit 'm' of skirting_m does not agree with unit 'm2'"),                # a length into an area
+])
+def test_safety_a_link_of_another_unit_is_refused(safety, entries, chain_id, name, output, expect):
+    chain = _chain(safety, chain_id)
+    assert kp._chain_problems(chain, entries) == []
+    chain["steps"][1]["inputs"][name] = {"from": {"step": 0, "output": output}}
+    found = kp._chain_problems(chain, entries)
+    assert any(expect in p for p in found), found
+
+
+def _wind_line(safety):
+    return next(line for line in safety["formulas"] if line["id"] == "formula:wind_load_on_formwork")
+
+
+def _run(name, params):
+    from app.lib.construction_formulas import run_calculation
+    return run_calculation(name, dict(params))
+
+
+@pytest.mark.parametrize("given", [
+    {"wind_velocity_m_s": 20, "formwork_width_m": 2},     # a width, no height, no area
+    {"wind_velocity_m_s": 35, "formwork_height_m": 3},    # a height, no width, no area
+    {"wind_velocity_m_s": 20},                            # neither, no area
+])
+def test_safety_wind_line_says_a_call_without_the_area_needs_both_sides(safety, given):
+    assert "the call is refused" in _wind_line(safety)["purpose"]
+    out = _run("wind_load_on_formwork", given)
+    assert out.get("status") != "success" and "area" in str(out.get("error")), out
+
+
+@pytest.mark.parametrize("given,zero", [
+    ({"wind_velocity_m_s": 20, "formwork_area_m2": 6, "formwork_width_m": 2}, "overturning_moment_kn_m"),
+    ({"wind_velocity_m_s": 35, "formwork_area_m2": 9, "formwork_height_m": 3}, "bending_stress_n_m2"),
+])
+def test_safety_wind_line_with_the_area_a_missing_side_gives_0_and_runs(safety, given, zero):
+    assert "With the area given" in _wind_line(safety)["purpose"]
+    out = _run("wind_load_on_formwork", given)
+    assert out["status"] == "success", out
+    assert out["result"][zero] == 0
+    assert out["result"]["wind_force_kn"] == round(0.613 * given["wind_velocity_m_s"] ** 2
+                                                   * given["formwork_area_m2"] / 1000, 3)
+
+
+@pytest.mark.parametrize("speed,kz", [(40, 2.0), (25, 1.5)])
+def test_safety_wind_pressure_neighbour_names_both_codes(safety, speed, kz):
+    words = _wind_line(safety)["not_to_be_confused_with"][0]["difference"]
+    assert "ASCE 7" in words and "EN 1991-1-4" in words and "play no part" in words
+    asce = _run("wind_pressure", {"wind_speed_m_s": speed, "kz": kz})["result"]
+    en = _run("wind_pressure", {"wind_speed_m_s": speed, "code": "EC", "kz": kz})["result"]
+    assert asce["velocity_pressure_pa"] == round(0.613 * kz * speed ** 2, 1)      # the K factors apply
+    assert en["velocity_pressure_pa"] == round(0.5 * 1.25 * speed ** 2, 1)        # and here they do not
 
 
 # -- neighbours are of the line's kind (KIND_OF) ---------------------------------------
