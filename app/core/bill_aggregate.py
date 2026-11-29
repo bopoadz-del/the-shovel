@@ -496,10 +496,11 @@ READ_PAGE_LINES = 100
 #: over every row of the derived copy, so an id given before the bill was
 #: derived again does not name a row of the new copy: it is refused, never
 #: matched to whatever row now sits at that place. Section and row are
-#: written as the read prints them, without leading zeros: ``1.01`` and
-#: ``01.1`` are not ids, so one row has one spelling and is never counted
-#: twice under two.
-_ROW_ID_RE = re.compile(r"([0-9a-f]{6})-(0|[1-9]\d*)\.(0|[1-9]\d*)")
+#: written as the read prints them: ASCII digits, without leading zeros,
+#: so ``1.01``, ``01.1`` and an id with any other script's digits are not
+#: ids. A repeat is found on the row an id resolves to (:func:`aggregate_ids`),
+#: not on its text.
+_ROW_ID_RE = re.compile(r"([0-9a-f]{6})-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 REREAD = "this bill was read again since that id was given; read the section again with bill_rows_read"
 UNKNOWN_ID = "no row has this id in this bill; read the section with bill_rows_read for its ids"
@@ -689,7 +690,8 @@ def aggregate_ids(
     * an id that is malformed, names no row, or was given before the bill was
       derived again is refused BY ID in ``refused`` with what to do; it is
       never matched to another row;
-    * the same id twice counts once and is named in ``repeated``;
+    * an id naming a row already named counts once and is listed in
+      ``repeated`` (compared by the row it resolves to);
     * a collection or repeat line named is listed in ``not_items`` and not
       summed (a total line restates figures already in the items);
     * the sum is made by :func:`_measure_totals` (per unit), with
@@ -710,7 +712,7 @@ def aggregate_ids(
     kinds = row_kinds(items, ranges)
     refused: list[dict[str, str]] = []
     repeated: list[str] = []
-    seen: dict[str, int] = {}
+    seen: dict[int, str] = {}
     for raw in row_ids:
         rid = str(raw or "").strip()
         m = _ROW_ID_RE.fullmatch(rid)
@@ -724,20 +726,21 @@ def aggregate_ids(
         if not (1 <= s <= len(secs) and 1 <= r <= len(secs[s - 1].rows)):
             refused.append({"id": rid, "reason": UNKNOWN_ID})
             continue
-        if rid in seen:
+        row = secs[s - 1].rows[r - 1]
+        if row in seen:
             repeated.append(rid)
             continue
-        seen[rid] = secs[s - 1].rows[r - 1]
+        seen[row] = rid
     if not seen:
         return {"status": "error", "error": NO_IDS, "bill": fp, "refused": refused}
-    named = set(seen.values())
-    chosen = [(rid, i) for rid, i in seen.items() if kinds[i] == ROW_ITEM]
+    named = set(seen)
+    chosen = [(rid, i) for i, rid in seen.items() if kinds[i] == ROW_ITEM]
     selected = [items[i] for _rid, i in chosen]
     not_items = [{"id": rid, "ref": items[i].ref, "pages": items[i].pages,
                   "section": list(items[i].path),
                   "description": items[i].description, "kind": kinds[i],
                   "amount": g.parse_number(items[i].amount)}
-                 for rid, i in seen.items() if kinds[i] != ROW_ITEM]
+                 for i, rid in seen.items() if kinds[i] != ROW_ITEM]
     touched = sorted({s for s, sec in enumerate(secs, start=1) if named & set(sec.rows)})
     not_named = []
     for s in touched:

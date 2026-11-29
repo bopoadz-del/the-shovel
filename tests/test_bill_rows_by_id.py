@@ -321,6 +321,86 @@ def test_the_same_id_twice_counts_once_and_is_named(tmp_path, which):
     assert out["repeated"] == [ids[which]]
 
 
+def _respell(rid: str, zero: int) -> str:
+    """``rid`` with the digits of its row written in another script's digits
+    (``zero`` is that script's digit zero): ``int()`` reads them as the same
+    row."""
+    head, row = rid.rsplit(".", 1)
+    return head + "." + "".join(chr(zero + int(c)) for c in row)
+
+
+#: Arabic-Indic, Extended Arabic-Indic and fullwidth digit zero.
+_OTHER_ZEROS = [0x0660, 0x06F0, 0xFF10]
+
+
+@pytest.mark.parametrize("bill, at", [(CAMERAS, 1), (CHAMBERS, 6)], ids=["cameras", "chambers"])
+@pytest.mark.parametrize("zero", _OTHER_ZEROS, ids=["arabic-indic", "extended", "fullwidth"])
+def test_an_id_in_another_scripts_digits_is_not_an_id_and_its_row_counts_once(tmp_path, bill, at, zero):
+    ids = _read_ids(tmp_path, bill, 1)
+    alias = _respell(ids[at], zero)
+    assert alias != ids[at] and int(alias.rsplit(".", 1)[1]) == int(ids[at].rsplit(".", 1)[1])
+    out = agg.aggregate_ids(_rows(tmp_path, bill), [ids[at], alias])
+    assert out["refused"] == [{"id": alias, "reason": agg.NOT_AN_ID}]
+    assert out["count"] == 1 and out["repeated"] == []
+    (sec,) = out["not_named"]
+    assert out["count"] + sec["items_not_named"] == sec["items_held"]
+    # Alone it names nothing: an error in words, not a row.
+    alone = agg.aggregate_ids(_rows(tmp_path, bill), [alias])
+    assert alone["status"] == "error" and alone["refused"] == [{"id": alias, "reason": agg.NOT_AN_ID}]
+
+
+@pytest.mark.parametrize("bill, at, respell", [
+    (CAMERAS, 0, lambda fp, s, r: f"{fp}-0{s}.0{r}"),
+    (CHAMBERS, 4, lambda fp, s, r: f"{fp}-{s}.00{r}"),
+], ids=["cameras", "chambers"])
+def test_a_repeat_is_found_on_the_row_whatever_the_pattern_accepts(tmp_path, monkeypatch, bill, at, respell):
+    # A pattern that took a second spelling of one row (leading zeros here)
+    # still counts that row once: the repeat is the row, not the text.
+    import re
+    monkeypatch.setattr(agg, "_ROW_ID_RE", re.compile(r"([0-9a-f]{6})-0*([0-9]+)\.0*([0-9]+)"))
+    ids = _read_ids(tmp_path, bill, 1)
+    fp, rest = ids[at].split("-")
+    s, r = rest.split(".")
+    twin = respell(fp, s, r)
+    out = agg.aggregate_ids(_rows(tmp_path, bill), [ids[at], twin])
+    assert out["count"] == 1 and out["repeated"] == [twin] and out["refused"] == []
+    assert [u["id"] for u in out["rows"]] == [ids[at]]
+
+
+@pytest.mark.parametrize("seed", [3, 11])
+def test_count_never_exceeds_the_items_a_section_holds(tmp_path, seed):
+    import random
+    rng = random.Random(seed)
+    ids = _read_ids(tmp_path, CHAMBERS, 1) + _read_ids(tmp_path, CHAMBERS, 2)
+    rows = _rows(tmp_path, CHAMBERS)
+    for _ in range(25):
+        named = [rng.choice(ids) for _ in range(rng.randint(1, 30))]
+        named += [_respell(rng.choice(ids), rng.choice(_OTHER_ZEROS))]
+        out = agg.aggregate_ids(rows, named)
+        held = sum(s["items_held"] for s in out["not_named"])
+        assert out["count"] == len(set(named) & set(ids)) <= held
+        assert out["count"] + sum(s["items_not_named"] for s in out["not_named"]) == held
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("doc, section, at, zero", [
+    ("d1", 1, 2, 0x0660), ("d2", 2, 5, 0xFF10),
+], ids=["cams-arabic-indic", "pits-fullwidth"])
+async def test_the_screen_counts_one_row_once_beside_its_respelled_id(project, doc, section, at, zero):
+    read = await handle_bill_rows_read(_call(tool.READ, {"document_id": doc, "section": section}))
+    named = _item_ids(read["result"])
+    alias = _respell(named[at], zero)
+    out = await handle_bill_rows_aggregate(_call(tool.AGGREGATE, {"row_ids": [named[at], alias]}))
+    assert out["ok"] is True
+    (bill,) = out["result"]["bills"]
+    assert bill["count"] == 1
+    assert bill["refused"] == [{"id": alias, "reason": agg.NOT_AN_ID}]
+    (count,) = [st for st in bill_rows_statement(out["result"]) if st.basis == "count"]
+    assert count.figure == 1
+    (rest,) = [st for st in bill_rows_statement(out["result"]) if "not named" in st.what]
+    assert rest.count == len(named) - 1
+
+
 @pytest.mark.parametrize("bill, section", [(CAMERAS, 1), (CHAMBERS, 2)])
 def test_a_total_line_named_is_listed_and_not_summed(tmp_path, bill, section):
     read = agg.read_bill(_items(tmp_path, bill), section=section)
