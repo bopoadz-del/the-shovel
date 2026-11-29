@@ -857,6 +857,46 @@ def _unit_head(text: str) -> str:
     return text.strip()
 
 
+# A figure in the user's words that no float holds exactly as written: a
+# finite whole part at or past _EXACT_WHOLE, the limit every reader here
+# keeps. Digits after the point only round in the last place and are never
+# refused; a figure with no finite size is refused by the readers in words.
+# A power of ten is read in both written forms the text readers take:
+# "5.4e9" and "5.4 x 10^9".
+_FIGURE = (r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+           r"(?:[eE][+-]?\d+|\s*[x×*]\s*10\s*\^\s*[+-]?\d+)?")
+_TEN_POWER_RE = re.compile(r"\s*[x×*]\s*10\s*\^\s*")
+# A figure in the user's words counts only where it stands alone, so a
+# reference such as "REF-2024..." or "#4400..." is not read as a quantity;
+# a "-" with nothing joined before it is the figure's own sign and is quoted.
+_STANDALONE_FIGURE_RE = re.compile(r"(?<![\w.\-/#])-?" + _FIGURE + r"(?![\w\-/#])")
+
+
+def _quoted(text: str) -> str:
+    return text if len(text) <= 32 else f"{text[:12]}… ({len(text)} characters)"
+
+
+def outside_envelope(text: Any) -> Optional[str]:
+    """One sentence refusing the first figure standing alone in ``text`` (a
+    string, or strings at any depth) that is finite and at least
+    _EXACT_WHOLE in size, quoting it as written; None when there is none."""
+    if isinstance(text, dict):
+        text = list(text.values())
+    if isinstance(text, (list, tuple)):
+        return next(filter(None, map(outside_envelope, text)), None)
+    if not isinstance(text, str):
+        return None
+    for match in _STANDALONE_FIGURE_RE.finditer(text):
+        # float() reads every match of _FIGURE; an exponent past any float
+        # reads as 0 or inf, never an error.
+        written = _TEN_POWER_RE.sub("e", match.group(0).replace(",", ""))
+        number = float(written)
+        if math.isfinite(number) and abs(number) >= _EXACT_WHOLE:
+            return (f"I cannot calculate with {_quoted(match.group(0))}: a figure must be "
+                    f"smaller than {_EXACT_WHOLE:,} to be carried exactly as written.")
+    return None
+
+
 def value_and_unit(value: Any) -> Optional[Tuple[float, str]]:
     """``"20 ft"`` -> (20.0, "ft"); ``{"value": 20, "unit": "ft"}`` likewise;
     ``"AED 5,000"`` -> (5000.0, "AED"). None for anything without a written unit."""
