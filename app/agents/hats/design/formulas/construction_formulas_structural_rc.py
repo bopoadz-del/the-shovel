@@ -5,6 +5,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
 import math
+from typing import Optional
 import re
 
 
@@ -12,11 +13,25 @@ _ACI = "aci"
 
 _EC = "eurocode"
 
-def _norm_code(code: str) -> str:
+def _norm_code(code: str) -> Optional[str]:
     c = (code or "").strip().lower()
     if c in ("ec", "eurocode", "en", "en1992"):
         return _EC
-    return _ACI
+    if not c or _US_CODE_WORDS & set(re.split(r"[^a-z]+", c.replace(".", ""))):
+        return _ACI
+    return None
+
+
+# The code bodies whose texts read as the default (US) family. A text that
+# names neither this family nor the Eurocode is refused in words, never
+# computed to another code.
+_US_CODE_WORDS = frozenset(("aci", "asce", "aisc", "tms", "ibc", "ansi", "sei", "us", "usa", "american", "lrfd"))
+
+
+def _code_refusal(code) -> dict:
+    return {"error": f"design code {str(code)!r} is not one this formula knows: it computes to the "
+                     "Eurocode or to the US family (ACI, ASCE, AISC, TMS, IBC). Give the code in one of those names."}
+
 
 
 # ACI 318-19 Table 25.4.2.5. ψg holds for fy up to the stated limit.
@@ -59,6 +74,8 @@ def rc_beam_moment_capacity(
     MRd = As*fyd*z.
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     As, b, d = float(steel_area_mm2), float(width_mm), float(eff_depth_mm)
     if cc == _EC:
         fcd, fyd = fc_mpa / 1.5, fy_mpa / 1.15
@@ -113,6 +130,8 @@ def rc_beam_shear_capacity(
     CRd,c=0.12, k=1+sqrt(200/d)<=2.0, rho_l<=0.02.
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     bw, d = float(width_mm), float(eff_depth_mm)
     if cc == _EC:
         k = min(1.0 + math.sqrt(200.0 / d), 2.0)
@@ -182,6 +201,8 @@ def slab_thickness_min(
     cmin,dur 15 mm + Δcdev 10 mm.
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     L = float(span_mm)
     sc = (support_condition or "simply_supported").strip().lower()
     if cc == _EC:
@@ -421,6 +442,8 @@ def rebar_lap_length(
     lap l0 = 1.5*lb,rqd (>50% lapped).
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     db = float(bar_diameter_mm)
     if cc == _EC:
         fyd = fy_mpa / 1.15

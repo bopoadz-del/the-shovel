@@ -18,9 +18,16 @@ def test_every_eurocode_spelling_is_the_eurocode(code):
     assert _norm_code(code) == "eurocode"
 
 
-@pytest.mark.parametrize("code", ["AISC 360", "aci", "ACI 318", "", None, "english"])
-def test_other_codes_stay_on_the_aisc_path(code):
+@pytest.mark.parametrize("code", ["AISC 360", "aci", "ACI 318", "", None])
+def test_us_codes_and_no_code_stay_on_the_aisc_path(code):
     assert _norm_code(code) == "aci"
+
+
+@pytest.mark.parametrize("code", ["english", "BS 5950"])
+def test_a_code_of_neither_family_is_refused_not_read_as_aisc(code):
+    assert _norm_code(code) is None
+    env = cf.run_calculation("bolt_shear_capacity", {"bolt_area_mm2": 157, "code": code})
+    assert env["status"] == "error" and f"'{code}'" in env["error"]
 
 
 def _run(**p):

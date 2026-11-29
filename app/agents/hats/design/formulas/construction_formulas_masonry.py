@@ -5,17 +5,33 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
 import math
+from typing import Optional
+import re
 
 
 _ACI = "aci"
 
 _EC = "eurocode"
 
-def _norm_code(code: str) -> str:
+def _norm_code(code: str) -> Optional[str]:
     c = (code or "").strip().lower()
     if c in ("ec", "eurocode", "en", "en1996", "ec6"):
         return _EC
-    return _ACI
+    if not c or _US_CODE_WORDS & set(re.split(r"[^a-z]+", c.replace(".", ""))):
+        return _ACI
+    return None
+
+
+# The code bodies whose texts read as the default (US) family. A text that
+# names neither this family nor the Eurocode is refused in words, never
+# computed to another code.
+_US_CODE_WORDS = frozenset(("aci", "asce", "aisc", "tms", "ibc", "ansi", "sei", "us", "usa", "american", "lrfd"))
+
+
+def _code_refusal(code) -> dict:
+    return {"error": f"design code {str(code)!r} is not one this formula knows: it computes to the "
+                     "Eurocode or to the US family (ACI, ASCE, AISC, TMS, IBC). Give the code in one of those names."}
+
 
 @formula(
     owner='design',
@@ -62,6 +78,8 @@ def masonry_wall_capacity(
     lam_c = (hef/tef)*sqrt(fk/E), E = KE*fk.
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     fm = float(masonry_strength_mpa)
     An = float(net_area_mm2)
     h = float(height_mm)

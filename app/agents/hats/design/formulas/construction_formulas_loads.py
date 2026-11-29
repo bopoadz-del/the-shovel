@@ -5,17 +5,33 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
 import math
+from typing import Optional
+import re
 
 
 _ACI = "aci"
 
 _EC = "eurocode"
 
-def _norm_code(code: str) -> str:
+def _norm_code(code: str) -> Optional[str]:
     c = (code or "").strip().lower()
     if c in ("ec", "eurocode", "en"):
         return _EC
-    return _ACI
+    if not c or _US_CODE_WORDS & set(re.split(r"[^a-z]+", c.replace(".", ""))):
+        return _ACI
+    return None
+
+
+# The code bodies whose texts read as the default (US) family. A text that
+# names neither this family nor the Eurocode is refused in words, never
+# computed to another code.
+_US_CODE_WORDS = frozenset(("aci", "asce", "aisc", "tms", "ibc", "ansi", "sei", "us", "usa", "american", "lrfd"))
+
+
+def _code_refusal(code) -> dict:
+    return {"error": f"design code {str(code)!r} is not one this formula knows: it computes to the "
+                     "Eurocode or to the US family (ACI, ASCE, AISC, TMS, IBC). Give the code in one of those names."}
+
 
 @formula(
     owner='design',
@@ -51,6 +67,8 @@ def wind_pressure(
     factors; EC gives the basic pressure before exposure. Noted, not conflated.)
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     v = float(wind_speed_m_s)
     if cc == _EC:
         q = 0.5 * air_density_kg_m3 * v * v
@@ -106,6 +124,8 @@ def seismic_base_shear(
     acceleration on the plateau, as a fraction of g).
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     w = float(seismic_weight_kn)
     if seismic_coefficient is not None:
         cs = float(seismic_coefficient)
@@ -158,6 +178,8 @@ def live_load_reduction(
     EN 1991-1-1 §6.3.1.2: alphaA = (5/7)*psi0 + A0/A <= 1.0 (A0 = 10 m2).
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     l0 = float(base_live_load_kn_m2)
     at = float(tributary_area_m2)
     if cc == _EC:
