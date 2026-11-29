@@ -487,6 +487,86 @@ def test_a_given_quantity_that_is_no_finite_number_is_refused_and_never_raises(q
     assert "not a finite number" in res["error"] and "duration_crew_days" not in res, res
 
 
+# A whole number too large to be a float: Python raises on turning it into a
+# float, and past 4300 digits on printing it (the a34052a grade).
+_PAST_FLOAT = [10 ** 400, -(10 ** 400), 2 ** 1024, 10 ** 5000]
+
+
+def _short_id(value):
+    """A test id for a number or text too long to print (pytest prints the
+    value itself otherwise, and Python refuses past 4300 digits)."""
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) > 10 ** 20:
+        return f"{'-' if value < 0 else ''}int{value.bit_length()}bits"
+    if isinstance(value, str) and len(value) > 40:
+        return f"text{len(value)}chars"
+    return None
+
+
+@pytest.mark.parametrize("huge", _PAST_FLOAT, ids=_short_id)
+@pytest.mark.parametrize("where,field", [(0, "work_item"), (1, "quantity"), (2, "quantity_unit")])
+def test_a_whole_number_too_large_for_a_float_is_refused_in_words_wherever_it_is_given(huge, where, field):
+    """As the quantity, the work item or the unit: a returned refusal naming
+    that input as given, described by its size. Nothing raises, and no
+    refusal carries Python's own words or prints the number."""
+    args = ["blockwork walls", 600, "m2"]
+    args[where] = huge
+    res = pb.crew_days_from_rate_row(*args)
+    assert res["needs_input"] == [field] and res["required"] == [field], res
+    assert f"a whole number of {huge.bit_length()} bits" in res["error"], res
+    assert "Exceeds the limit" not in res["error"] and "float" not in res["error"], res
+    assert "duration_crew_days" not in res and len(res["error"]) < 400, res
+
+
+@pytest.mark.parametrize("text", ["1" + "0" * 400, "1" + "0" * 5000, "-" + "9" * 400], ids=_short_id)
+def test_the_same_figure_written_as_text_is_refused_the_same_way(text):
+    """One value, two spellings: the text form of a figure past a float is a
+    quantity that is no finite number too, quoted cut, never whole."""
+    res = pb.crew_days_from_rate_row("blockwork walls", text, "m2")
+    assert res["needs_input"] == ["quantity"] and res["required"] == ["quantity"], res
+    assert "not a finite number" in res["error"] and len(res["error"]) < 200, res
+
+
+@pytest.mark.parametrize("value,past", [
+    (2 ** 1024, True), (-(2 ** 1024), True), (10 ** 400, True),
+    (2 ** 1024 - 1, False), (0, False), (600, False), (True, False), (1e308, False),
+    (float("inf"), False), ("1e400", False), (None, False), ([10 ** 400], False),
+], ids=_short_id)
+def test_past_float_is_a_whole_number_of_more_bits_than_a_float_holds(value, past):
+    """``_past_float`` named directly: only a whole number, only past the
+    float range; a float, text, a truth value and a list are never it."""
+    assert pb._past_float(value) is past
+
+
+@pytest.mark.parametrize("value,want", [
+    (600, "600"), ("abc", "'abc'"), ([1, 2], "[1, 2]"), (None, "None"),
+    (10 ** 400, "a whole number of 1329 bits"), (10 ** 5000, "a whole number of 16610 bits"),
+    ("x" * 200, "'" + "x" * 76 + "..."), (2 ** 1024 - 1, str(2 ** 1024 - 1)[:77] + "..."),
+], ids=_short_id)
+def test_shown_quotes_a_given_value_cut_and_never_prints_a_number_past_a_float(value, want):
+    """``_shown`` named directly: the value as written when it is short, cut
+    to 80 characters when it is long, described by its size when it is a
+    whole number past a float."""
+    assert pb._shown(value) == want
+    assert len(pb._shown(value)) <= 80
+
+
+@pytest.mark.parametrize("unit", [7, ["m2"], {"unit": "m2"}, True, 2.5])
+def test_a_unit_that_is_not_text_is_refused_as_given_naming_the_rows_unit(unit):
+    """A unit is written as text: anything else that was given is a wrong
+    value, refused naming the row's own unit; it is never asked for as if
+    absent and never run through the unit reader."""
+    res = pb.crew_days_from_rate_row("blockwork walls", 600, unit)
+    assert res["needs_input"] == ["quantity_unit"] and res["required"] == ["quantity_unit"], res
+    assert "written as text" in res["error"] and "m2" in res["error"], res
+
+
+@pytest.mark.parametrize("item", ["x" * 500, "not a row " * 60], ids=_short_id)
+def test_a_long_work_item_that_is_no_row_is_quoted_cut(item):
+    res = pb.crew_days_from_rate_row(item, 600, "m2")
+    assert res["needs_input"] == ["work_item"] and res["required"] == ["work_item"], res
+    assert item not in res["error"] and "is not a planner template row" in res["error"], res
+
+
 @pytest.mark.parametrize("item,want_days", [("blockwork walls", 50.0), ("ceiling plaster", 30.0)])
 def test_a_quantity_written_as_text_that_is_a_number_still_runs(item, want_days):
     """The negative of the refusals: numeric text is a number, not refused."""

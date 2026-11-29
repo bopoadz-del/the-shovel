@@ -186,6 +186,29 @@ def _absent(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+#: A whole number of more bits than this is outside what a float holds.
+_FLOAT_BITS = 1024
+
+#: The longest quotation of a given value a refusal carries.
+_SHOWN_CHARS = 80
+
+
+def _past_float(value: Any) -> bool:
+    """A whole number too large to be a float (Python raises on turning it
+    into one, and past a few thousand digits on printing it)."""
+    return isinstance(value, int) and not isinstance(value, bool) and value.bit_length() > _FLOAT_BITS
+
+
+def _shown(value: Any) -> str:
+    """A given value as a refusal quotes it: as written, cut to a length a
+    reader can take in. A whole number too large to be a float is described
+    by its size, never printed."""
+    if _past_float(value):
+        return f"a whole number of {value.bit_length()} bits"
+    text = repr(value)
+    return text if len(text) <= _SHOWN_CHARS else text[:_SHOWN_CHARS - 3] + "..."
+
+
 #: The quantity input. Its range holds in the row's unit: the quantity is
 #: checked against it after it is put into that unit, on every path.
 _QUANTITY = Param("-", lo=0.0, hi=1e12, label="quantity of the work item",
@@ -241,15 +264,16 @@ def crew_days_from_rate_row(work_item: str, quantity: float, quantity_unit: str)
         return _refusal("the work item, the name of one planner template row, was not given",
                         "work_item", given=False)
     if not isinstance(work_item, str):
-        return _refusal(f"the work item is the name of one planner template row, not {work_item!r}",
+        return _refusal(f"the work item is the name of one planner template row, not {_shown(work_item)}",
                         "work_item")
     if _absent(quantity):
         return _refusal("the quantity of the work item was not given", "quantity", given=False)
     # A quantity that was given and is no finite number (a truth value, a
-    # list, text that is no number, NaN, an infinity) is refused as given.
-    not_a_number = _refusal(f"the quantity of the work item is not a finite number ({quantity!r})",
+    # list, text that is no number, NaN, an infinity, a whole number too
+    # large to be a float) is refused as given.
+    not_a_number = _refusal(f"the quantity of the work item is not a finite number ({_shown(quantity)})",
                             "quantity")
-    if isinstance(quantity, bool) or not isinstance(quantity, (int, float, str)):
+    if isinstance(quantity, bool) or not isinstance(quantity, (int, float, str)) or _past_float(quantity):
         return not_a_number
     try:
         finite = math.isfinite(float(quantity))
@@ -260,9 +284,14 @@ def crew_days_from_rate_row(work_item: str, quantity: float, quantity_unit: str)
     key = _normalise_work_item(work_item)
     if key not in _BENCHMARK_KEYS:
         rows = ", ".join(item for item, *_ in template_rows())
-        return _refusal(f"{work_item!r} is not a planner template row; the rows are: {rows}",
+        return _refusal(f"{_shown(work_item)} is not a planner template row; the rows are: {rows}",
                         "work_item")
     unit, crew, rate, _flag = _BENCHMARK_KEYS[key]
+    if quantity_unit is not None and not isinstance(quantity_unit, str):
+        # A unit is written as text. Anything else that was given is a wrong
+        # value, quoted by what it is, never run through the unit reader.
+        return _refusal(f"the unit the quantity is measured in is written as text (row {key!r} is "
+                        f"measured in {unit}), not {_shown(quantity_unit)}", "quantity_unit")
     written = quantity_unit.strip() if isinstance(quantity_unit, str) else quantity_unit
     if written in ("", "-", None):
         # "-" is the platform's "no unit" marker, as blank is: the unit is
