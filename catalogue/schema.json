@@ -126,6 +126,12 @@
             }
           }
         },
+        "output_meaning": {
+          "description": "What each output figure is, by output name: hand-written words beside the figure on the call card. Every name is one of the file's facts.outputs.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 300 }
+        },
         "question_kinds": {
           "description": "Retrieval tools only: what the tool does for each kind of question.",
           "type": "array",

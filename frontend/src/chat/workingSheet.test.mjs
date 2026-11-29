@@ -191,6 +191,7 @@ test('small helpers on two inputs each', () => {
   assert.equal(endingWords('answer'), 'answered')
   assert.equal(endingWords('asked_input'), 'asked you for an input')
   assert.equal(endingWords('ceiling'), 'stopped at the round limit')
+  assert.equal(endingWords('withheld'), 'did not complete: the reply was withheld')
   assert.equal(endingWords('other'), '')
 })
 

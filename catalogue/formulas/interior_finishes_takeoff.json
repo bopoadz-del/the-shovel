@@ -180,6 +180,14 @@
   "hints": {
     "approved": false,
     "purpose": "",
-    "not_to_be_confused_with": []
+    "not_to_be_confused_with": [],
+    "output_meaning": {
+      "floor_screed_m2": "floor area",
+      "floor_tiling_m2": "floor area",
+      "ceiling_finish_m2": "floor area",
+      "skirting_m": "perimeter minus door widths",
+      "wall_paint_m2": "perimeter x height minus door and window deductions",
+      "blockwork_m2": "shared-wall fraction of the net wall face area"
+    }
   }
 }
