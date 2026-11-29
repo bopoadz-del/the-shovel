@@ -29,6 +29,8 @@ def test_a_value_that_is_not_text_is_not_read(value):
     ("call 12345678901234567 now", "12345678901234567"),
     ("slab 2e16 x 2 x 0.1 m", "2e16"),
     ("width 1.5e300 m", "1.5e300"),
+    ("depth 1.2e+16 m", "1.2e+16"),
+    ("level -3E+20 m", "-3E+20"),
 ])
 def test_a_standalone_figure_at_or_past_the_limit_is_refused_quoting_it(text, quoted):
     said = outside_envelope(text)
@@ -52,7 +54,8 @@ def test_a_long_figure_is_quoted_short():
 
 @pytest.mark.parametrize("text", ["PO-12345678901234567 excavation", "ref#12345678901234567",
                                   "doc 12345678901234567x", "a/12345678901234567",
-                                  "v1.12345678901234567", "12345678901234567-B rev"])
+                                  "v1.12345678901234567", "12345678901234567-B rev",
+                                  "x 12345678901234567#A"])
 def test_a_figure_joined_to_a_reference_is_not_read(text):
     assert outside_envelope(text) is None
 
@@ -145,6 +148,7 @@ def test_run_calculation_quotes_a_negative_figure_as_written(ask, quoted):
     ("trench 3 x 10^16 m long", "3 x 10^16"),
     ("slab 9.1×10^15 m2", "9.1×10^15"),
     ("depth -2 * 10 ^ 17 m", "-2 * 10 ^ 17"),
+    ("span 3 x 10^+16 m", "3 x 10^+16"),
 ])
 def test_a_power_of_ten_written_out_is_refused_quoting_it(text, quoted):
     said = outside_envelope(text)
@@ -157,6 +161,7 @@ def test_a_power_of_ten_written_out_is_refused_quoting_it(text, quoted):
     "beam 2 x 10 m",                  # a dimension, no power
     "plate 3 x 1016 x 20 mm",         # dimensions: 1016 is no power of ten
     "area 1 x 10^400 m2",             # no finite size: the readers refuse it
+    "gap 9 x 10^-20 m",               # a power below one
 ])
 def test_a_power_of_ten_inside_the_limit_or_no_power_is_not_refused(text):
     assert outside_envelope(text) is None
@@ -174,3 +179,37 @@ def test_run_calculation_refuses_a_written_power_of_ten_the_model_replaced(ask, 
         cf._CURRENT_ASK.reset(token)
     assert out["status"] == "error" and out.get("needs_input")
     assert f"with {quoted}:" in out["error"]
+
+
+@pytest.mark.parametrize("text", [
+    "tolerance 1e-99999999999999999999",
+    "trench 1e99999999999999999999 m long",
+    "gap -5e-10000000000000000000 m",
+    "slab 3 x 10^99999999999999999999 m",
+])
+def test_an_exponent_past_any_float_is_read_without_error_and_not_refused(text):
+    assert outside_envelope(text) is None
+
+
+@pytest.mark.parametrize("text,quoted", [
+    ("tolerance 1e-99999999999999999999, length 2e16 m", "2e16"),
+    ("1e99999999999999999999 m then -12345678901234567 m", "-12345678901234567"),
+])
+def test_a_figure_after_an_exponent_past_any_float_is_still_read(text, quoted):
+    said = outside_envelope(text)
+    assert said is not None and f"with {quoted}:" in said
+
+
+@pytest.mark.parametrize("ask,params,bank", [
+    ("dig a trench 10 m long, 2 m wide, 1 m deep, tolerance 1e-99999999999999999999",
+     {"length_m": 10, "width_m": 2, "depth_m": 1}, 20.0),
+    ("trench 12 x 3 x 2 m, tolerance -5e-10000000000000000000",
+     {"length_m": 12, "width_m": 3, "depth_m": 2}, 72.0),
+])
+def test_run_calculation_answers_when_the_ask_holds_an_exponent_past_any_float(ask, params, bank):
+    token = cf._CURRENT_ASK.set(ask)
+    try:
+        out = run_calculation("excavation_volume", params)
+    finally:
+        cf._CURRENT_ASK.reset(token)
+    assert out["status"] == "success" and out["result"]["bank_volume_m3"] == pytest.approx(bank)

@@ -887,9 +887,10 @@ def outside_envelope(text: Any) -> Optional[str]:
     if not isinstance(text, str):
         return None
     for match in _STANDALONE_FIGURE_RE.finditer(text):
-        # A match of _FIGURE is always a valid Decimal.
+        # float() reads every match of _FIGURE; an exponent past any float
+        # reads as 0 or inf, never an error.
         written = _TEN_POWER_RE.sub("e", match.group(0).replace(",", ""))
-        number = float(_decimal.Decimal(written))
+        number = float(written)
         if math.isfinite(number) and abs(number) >= _EXACT_WHOLE:
             return (f"I cannot calculate with {_quoted(match.group(0))}: a figure must be "
                     f"smaller than {_EXACT_WHOLE:,} to be carried exactly as written.")
