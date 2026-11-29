@@ -160,21 +160,22 @@ def _scaled(inputs):
             for k, v in inputs.items()}
 
 
-def test_every_shipped_meaning_names_an_output_its_formula_returns(shipped):
+@pytest.mark.parametrize("scale", [False, True])
+def test_every_shipped_meaning_names_an_output_its_formula_returns(shipped, scale):
+    """Run on the smoke input, and on it with every number scaled up."""
     from app.lib import formula_registry as fr
     smoke = _smoke_inputs()
     with_words = {i: d for i, d in shipped.items() if d["hints"].get("output_meaning")}
     assert with_words, "no shipped file holds output meanings: nothing to check"
-    missing = []
+    missing, ran = [], 0
     for entry_id, doc in sorted(with_words.items()):
         name = entry_id.partition(":")[2]
         assert doc["kind"] == "formula" and name in smoke, f"{entry_id}: no input to run it on"
-        ran = 0
-        for inputs in (smoke[name], _scaled(smoke[name])):
-            result = fr.get(name).fn(**inputs)
-            if not isinstance(result, dict) or result.get("error") or result.get("status") == "out_of_range":
-                continue
-            ran += 1
-            missing += [f"{entry_id}: {k}" for k in doc["hints"]["output_meaning"] if k not in result]
-        assert ran, f"{entry_id}: refused both inputs, nothing checked"
+        inputs = _scaled(smoke[name]) if scale else smoke[name]
+        result = fr.get(name).fn(**inputs)
+        if not isinstance(result, dict) or result.get("error") or result.get("status") == "out_of_range":
+            continue
+        ran += 1
+        missing += [f"{entry_id}: {k}" for k in doc["hints"]["output_meaning"] if k not in result]
+    assert ran == len(with_words), "a formula with output meanings refused its input: not checked"
     assert missing == []
