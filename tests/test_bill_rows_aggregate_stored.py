@@ -1,5 +1,9 @@
 """The bill row count and sum reads the derived sheet as the store keeps it.
 
+The rows are named by id, as the model names them after reading a section
+(``row_ids``); the ids here are made by the module's own ``sections`` and
+``bill_fingerprint`` over the same invented sheet, never typed in.
+
 ``bill_derived`` writes the derived workbook through ``byte_store.write_bytes``,
 which encrypts it when ``DATA_ENCRYPTION_KEY`` is set (as it is in production).
 The aggregate must read those stored bytes, not hand the ciphertext to the
@@ -50,6 +54,14 @@ def _workbook_bytes(tmp_path, rows) -> bytes:
     return plain.read_bytes()
 
 
+def _ids(rows, refs) -> list[str]:
+    """The ids of the rows whose item ref is in ``refs``, in sheet order."""
+    items = agg.join_page_continuations(rows)
+    fp = agg.bill_fingerprint(items)
+    return [f"{fp}-{sec.number}.{n}" for sec in agg.sections(items)
+            for n, i in enumerate(sec.rows, start=1) if items[i].ref in refs]
+
+
 def _store(tmp_path, name, data: bytes) -> str:
     """Write ``data`` the way the store writes a derived sheet."""
     path = tmp_path / name
@@ -66,17 +78,19 @@ def key_mode(request, monkeypatch):
     return request.param
 
 
-@pytest.mark.parametrize("terms, count, total", [
-    ("chamber", 2, 7.0),
-    ("pipe trench", 2, 180.5),
+@pytest.mark.parametrize("refs, count, total", [
+    ({"C1", "C2"}, 2, 7.0),
+    ({"C3", "C4"}, 2, 180.5),
 ])
-def test_reads_the_stored_sheet_with_or_without_encryption(tmp_path, key_mode, terms, count, total):
+def test_reads_the_stored_sheet_with_or_without_encryption(tmp_path, key_mode, refs, count, total):
     path = _store(tmp_path, "d.bill.xlsx", _workbook_bytes(tmp_path, ROWS))
     with open(path, "rb") as fh:
         on_disk = fh.read()
     assert file_crypto.looks_encrypted(on_disk) is (key_mode == "encrypted")
-    out = agg.aggregate(agg.read_sheet_rows(path), terms=terms)
+    rows = agg.read_sheet_rows(path)
+    out = agg.aggregate_ids(rows, _ids(rows, refs))
     assert (out["count"], out["sum"]) == (count, total)
+    assert sorted(r["ref"] for r in out["rows"]) == sorted(refs)
 
 
 def _project(monkeypatch, docs):
@@ -119,7 +133,7 @@ def test_an_unreadable_sheet_is_that_bills_error_and_the_others_still_count(
     good = _store(tmp_path, "good.bill.xlsx", _workbook_bytes(tmp_path, ROWS))
     _project(monkeypatch, [_derived("bad", bad), _derived("good", good)])
 
-    out = agg.aggregate_project_bills("p", terms="chamber")
+    out = agg.aggregate_project_bills("p", row_ids=_ids(agg.read_sheet_rows(good), {"C1", "C2"}))
 
     assert out["status"] == "success"
     by_id = {b["document_id"]: b for b in out["bills"]}
@@ -147,7 +161,8 @@ async def test_the_tool_answers_through_the_agent_when_a_sheet_is_unreadable(
     good = _derived("good", _store(tmp_path, "good.bill.xlsx", _workbook_bytes(tmp_path, ROWS)))
     _project(monkeypatch, [bad, good] if bad_first else [good, bad])
 
-    out = await runtime._run_tool_call(_tool_call({"terms": "pipe", "measure": "amount"}),
+    ids = _ids(agg.read_sheet_rows(good["path"]), {"C3", "C4"})
+    out = await runtime._run_tool_call(_tool_call({"row_ids": ids, "measure": "amount"}),
                                        project_id="p")
 
     assert out["ok"] is True
@@ -163,15 +178,17 @@ def _big_rows(n):
 @pytest.mark.serial
 @pytest.mark.timing
 @pytest.mark.asyncio
-@pytest.mark.parametrize("terms, count", [("chamber", _BIG_ROWS), ("deep chamber", _BIG_ROWS // 5)])
+@pytest.mark.parametrize("every, count", [(1, _BIG_ROWS), (5, _BIG_ROWS // 5)])
 async def test_count_and_sum_over_a_stored_sheet_answers_inside_the_budget(
-        tmp_path, monkeypatch, runtime, terms, count):
+        tmp_path, monkeypatch, runtime, every, count):
     monkeypatch.setenv("DATA_ENCRYPTION_KEY", Fernet.generate_key().decode())
-    path = _store(tmp_path, "big.bill.xlsx", _workbook_bytes(tmp_path, _big_rows(_BIG_ROWS)))
+    big = _big_rows(_BIG_ROWS)
+    path = _store(tmp_path, "big.bill.xlsx", _workbook_bytes(tmp_path, big))
     _project(monkeypatch, [_derived("big", path)])
+    ids = _ids(agg.read_sheet_rows(path), {r.extra["Item"] for r in big[::every]})
 
     started = time.perf_counter()
-    out = await runtime._run_tool_call(_tool_call({"terms": terms}), project_id="p")
+    out = await runtime._run_tool_call(_tool_call({"row_ids": ids}), project_id="p")
     elapsed = time.perf_counter() - started
 
     print(f"bill count/sum over {_BIG_ROWS} rows: {elapsed:.3f}s (budget {TOOL_BUDGET_S}s)")
