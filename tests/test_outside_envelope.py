@@ -140,3 +140,37 @@ def test_a_minus_inside_the_limit_or_joined_to_a_word_is_not_refused(text):
 def test_run_calculation_quotes_a_negative_figure_as_written(ask, quoted):
     out = run_calculation("excavation_volume", {"text": ask})
     assert out["status"] == "error" and f"with {quoted}:" in out["error"]
+
+@pytest.mark.parametrize("text,quoted", [
+    ("trench 3 x 10^16 m long", "3 x 10^16"),
+    ("slab 9.1×10^15 m2", "9.1×10^15"),
+    ("depth -2 * 10 ^ 17 m", "-2 * 10 ^ 17"),
+])
+def test_a_power_of_ten_written_out_is_refused_quoting_it(text, quoted):
+    said = outside_envelope(text)
+    assert said is not None and f"with {quoted}:" in said
+
+
+@pytest.mark.parametrize("text", [
+    "trench 3 x 10^15 m long",        # 3e15: inside the limit
+    "slab 9 x 10^15 m2",              # 9e15: one step below 2**53
+    "beam 2 x 10 m",                  # a dimension, no power
+    "plate 3 x 1016 x 20 mm",         # dimensions: 1016 is no power of ten
+    "area 1 x 10^400 m2",             # no finite size: the readers refuse it
+])
+def test_a_power_of_ten_inside_the_limit_or_no_power_is_not_refused(text):
+    assert outside_envelope(text) is None
+
+
+@pytest.mark.parametrize("ask,quoted", [
+    ("dig a trench 3 x 10^16 m long, 2 m wide, 1 m deep", "3 x 10^16"),
+    ("dig a trench 2 m long, 5×10^16 m wide, 1 m deep", "5×10^16"),
+])
+def test_run_calculation_refuses_a_written_power_of_ten_the_model_replaced(ask, quoted):
+    token = cf._CURRENT_ASK.set(ask)
+    try:
+        out = run_calculation("excavation_volume", {"length_m": 10, "width_m": 2, "depth_m": 1})
+    finally:
+        cf._CURRENT_ASK.reset(token)
+    assert out["status"] == "error" and out.get("needs_input")
+    assert f"with {quoted}:" in out["error"]

@@ -861,7 +861,11 @@ def _unit_head(text: str) -> str:
 # finite whole part at or past _EXACT_WHOLE, the limit every reader here
 # keeps. Digits after the point only round in the last place and are never
 # refused; a figure with no finite size is refused by the readers in words.
-_FIGURE = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?"
+# A power of ten is read in both written forms the text readers take:
+# "5.4e9" and "5.4 x 10^9".
+_FIGURE = (r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+           r"(?:[eE][+-]?\d+|\s*[x×*]\s*10\s*\^\s*[+-]?\d+)?")
+_TEN_POWER_RE = re.compile(r"\s*[x×*]\s*10\s*\^\s*")
 # A figure in the user's words counts only where it stands alone, so a
 # reference such as "REF-2024..." or "#4400..." is not read as a quantity;
 # a "-" with nothing joined before it is the figure's own sign and is quoted.
@@ -884,7 +888,8 @@ def outside_envelope(text: Any) -> Optional[str]:
         return None
     for match in _STANDALONE_FIGURE_RE.finditer(text):
         # A match of _FIGURE is always a valid Decimal.
-        number = float(_decimal.Decimal(match.group(0).replace(",", "")))
+        written = _TEN_POWER_RE.sub("e", match.group(0).replace(",", ""))
+        number = float(_decimal.Decimal(written))
         if math.isfinite(number) and abs(number) >= _EXACT_WHOLE:
             return (f"I cannot calculate with {_quoted(match.group(0))}: a figure must be "
                     f"smaller than {_EXACT_WHOLE:,} to be carried exactly as written.")
