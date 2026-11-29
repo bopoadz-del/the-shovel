@@ -236,6 +236,10 @@ def input_question(calculation: str, rejected: List[Dict[str, Any]],
                 step = (f"multiply by 1e{exponent}" if exponent > 0 else f"divide by 1e{-exponent}")
                 sentences.append(f"If that figure is in {scale['unit']}, it is "
                                  f"{_shown_quantity(_rounded(scale['value']), row)} ({step}).")
+        elif reason == "outside_envelope":
+            from app.lib.formula_registry import outside_envelope
+
+            sentences.extend(filter(None, [outside_envelope(value)]))
         elif reason == "not_whole":
             sentences.append(f"The {label} needs a whole number, not {_fmt_value(value)}.")
         elif reason == "empty":

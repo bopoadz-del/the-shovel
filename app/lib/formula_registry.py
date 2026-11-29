@@ -52,6 +52,7 @@ import math
 import os as _os
 import re
 import sys as _sys
+from decimal import Decimal as _Decimal, InvalidOperation as _DecimalError
 from dataclasses import dataclass, field, replace
 from functools import lru_cache as _lru_cache
 from pathlib import Path as _Path
@@ -857,6 +858,64 @@ def _unit_head(text: str) -> str:
     return text.strip()
 
 
+# The envelope every calculator works inside: a figure is carried exactly
+# only up to this many significant digits and up to this size.
+ENVELOPE_DIGITS = 15
+ENVELOPE_SIZE = _Decimal("1e15")
+_FIGURE = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?"
+# A figure in a passed value: not part of a longer run of digits.
+_VALUE_FIGURE_RE = re.compile(r"(?<![\d.])" + _FIGURE + r"(?![\d])")
+# A figure in the user's words counts only where it stands alone, so a
+# reference such as "REF-2024..." or "#4400..." is not read as a quantity.
+_STANDALONE_FIGURE_RE = re.compile(r"(?<![\w.\-/#])" + _FIGURE + r"(?![\w\-/#])")
+
+
+def _quoted(text: str) -> str:
+    return text if len(text) <= 32 else f"{text[:12]}… ({len(text)} characters)"
+
+
+def _outside_figure(text: str) -> bool:
+    try:
+        number = _Decimal(text.replace(",", ""))
+    except _DecimalError:
+        return False
+    digits = "".join(map(str, number.as_tuple().digits)).strip("0")
+    return len(digits) > ENVELOPE_DIGITS or abs(number) > ENVELOPE_SIZE
+
+
+def outside_envelope(value: Any, standalone_only: bool = False) -> Optional[str]:
+    """One sentence refusing the first figure in ``value`` (at any depth) that
+    has more than ENVELOPE_DIGITS significant digits, is larger than
+    ENVELOPE_SIZE or is not finite, quoting it as given; None when every figure
+    is inside. In text, ``standalone_only`` reads only figures that stand alone."""
+    shown: Optional[str] = None
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            said = outside_envelope(item, standalone_only)
+            if said:
+                return said
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        if abs(value) > int(ENVELOPE_SIZE):
+            shown = f"a whole number of {len(_Decimal(value).as_tuple().digits)} digits"
+    elif isinstance(value, float):
+        if not math.isfinite(value) or _outside_figure(repr(value)):
+            shown = repr(value)
+    elif isinstance(value, str):
+        pattern = _STANDALONE_FIGURE_RE if standalone_only else _VALUE_FIGURE_RE
+        shown = next((_quoted(m.group(0)) for m in pattern.finditer(value)
+                      if _outside_figure(m.group(0))), None)
+    if shown is None:
+        return None
+    return (f"I cannot calculate with {shown}: a figure must have at most "
+            f"{ENVELOPE_DIGITS} significant digits and be no larger than "
+            f"1e{ENVELOPE_SIZE.adjusted()} in size.")
+
+
 def value_and_unit(value: Any) -> Optional[Tuple[float, str]]:
     """``"20 ft"`` -> (20.0, "ft"); ``{"value": 20, "unit": "ft"}`` likewise;
     ``"AED 5,000"`` -> (5000.0, "AED"). None for anything without a written unit."""
@@ -1075,6 +1134,9 @@ def convert_written_units(name: str, values: Dict[str, Any],
             continue
         # A context value being converted is not its own context.
         ctx = {k: v for k, v in {**stated, **(context or {})}.items() if k != key}
+        if outside_envelope(value):
+            rejected.append(_rejection(p, value, "outside_envelope"))
+            continue
         if p.unit_from and p.kind != "series":
             got = _convert_to_sibling_unit(p, value, out, ctx)
             if "rejection" in got:
