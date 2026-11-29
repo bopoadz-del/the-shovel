@@ -705,3 +705,27 @@ def test_a_label_is_shown_on_one_line_as_written(tmp_path, bill, label, shown):
     lines = _shown({**_project_result(out), "label": label}, lab)
     assert lines and all(x.startswith("- " + lab["part"].format(label=shown)) for x in lines)
     assert all(label not in x for x in lines)
+
+
+@pytest.mark.parametrize("doc, section, take, label", [
+    ("d1", 1, 2, "the two cameras the client asked about"),
+    ("d2", 2, 3, "deep chambers, first three"),
+])
+def test_a_turn_shows_the_label_beside_the_figure_with_the_heading(
+        monkeypatch, project, doc, section, take, label):
+    from tests.lane5_core_support import answer_text, call, drive, install_driver_stream
+
+    read = agg.read_project_bill("p", document_id=doc, section=section)
+    named = _item_ids(read)[:take]
+    heading = read["heading"][-1]
+    install_driver_stream(monkeypatch)
+    events, seen = drive(monkeypatch, "How many of these rows are there?", [
+        {"content": "", "tool_calls": [call(tool.AGGREGATE, {"row_ids": named, "label": label}, "b1")]},
+        {"content": ""},
+    ], project_id="p")
+    text = answer_text(events)
+    (line,) = [x for x in text.splitlines() if f"**{take}**" in x]
+    assert line.index(label) < line.index(heading) < line.index(f"**{take}**"), line
+    # The model saw the result with its label; the count is the ids named.
+    tool_msgs = [m for m in seen[-1]["messages"] if m.get("role") == "tool"]
+    assert tool_msgs and label in str(tool_msgs[-1].get("content"))
