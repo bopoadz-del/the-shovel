@@ -10,7 +10,7 @@ import re
 import time
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
-from app.agents import driver
+from app.agents import answer_contract, driver
 from app.agents.core import computed_answer
 from app.agents.core.computed_answer import has_words
 from app.agents.core import tool_registry
@@ -22,9 +22,6 @@ from app.core.offload import off_loop
 
 _LOG = logging.getLogger(__name__)
 
-#: Where a streamed answer may be cut into checkable pieces: after a
-#: sentence's closing mark, or at a line break (list items, table rows).
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n")
 _HEADING = re.compile(r"^\s*#{1,6}\s+\S")
 
 #: How much of one tool result the model is given.
@@ -88,8 +85,13 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
     checked = cp.gate(answer, None, msgs, tool_passages=True, annotate=False)
     stages.append((computed_answer.CITATION_STAGE, len(checked.strip())))
     _, every = cp.figure_provenance(checked, None, msgs, enforce=False, tool_passages=True)
+    notes: List[str] = []
     if not platform:
-        out, trail = cp.figure_provenance(checked, None, msgs, enforce=True, tool_passages=True)
+        # A line it adds about a clause (the clause's own figure) is handed
+        # back apart, for the caller to place: after a whole reply, never
+        # inside it.
+        out, trail = cp.figure_provenance(checked, None, msgs, enforce=True, tool_passages=True,
+                                          notes=notes)
     else:
         # The platform's own words (a calculator's question, a workflow's
         # request, a rendered result) come from the tool's own result: their
@@ -111,6 +113,7 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
         "identifiers_replaced": identifiers,
         "figures_removed": [e["figure"] for e in every if not e.get("source")],
         "stages": stages,
+        "notes": notes,
         "passages_read": sum(1 for r in cp.build_evidence(None, msgs, tool_passages=True).records
                              if r.kind == "retrieval"),
     }
@@ -407,6 +410,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     withheld: Dict[str, Any] = {}  # why, and how many characters (never the text)
     #: Per stage, the characters that went in and came out over the turn.
     stage_chars: Dict[str, int] = {}
+    #: The lines a check adds about a piece (a clause's own figure), with the
+    #: piece they belong to: given once, after the reply, for pieces shown.
+    piece_notes: List[Tuple[str, List[str]]] = []
 
     def _flush() -> Optional[Dict[str, Any]]:
         text = "".join(opening)
@@ -449,6 +455,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             checked = checked.rstrip() + ending
         for name, length in report.get("stages") or ():
             stage_chars[name] = stage_chars.get(name, 0) + length
+        if report.get("notes"):
+            piece_notes.append((checked, report["notes"]))
         provenance.extend(trail)
         check["figures_removed"].extend(report["figures_removed"])
         check["identifiers_replaced"] = check.get("identifiers_replaced", 0) + report["identifiers_replaced"]
@@ -506,10 +514,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             buffer += value
             streamed[0] += len(value)
             while not hold_reply:
-                cut = _SENTENCE_END.search(buffer)
+                # Cut where the answer contract ends a sentence, or at a line
+                # break (answer_contract.stream_cut): never inside a citation.
+                cut = answer_contract.stream_cut(buffer)
                 if cut is None:
                     break
-                sentence, buffer = buffer[:cut.end()], buffer[cut.end():]
+                sentence, buffer = buffer[:cut], buffer[cut:]
                 if held is not None:
                     event = await off_loop(_release, held)
                     if event:
@@ -743,10 +753,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             buffer += value
             streamed[0] += len(value)
             while True:
-                cut = _SENTENCE_END.search(buffer)
+                cut = answer_contract.stream_cut(buffer)
                 if cut is None:
                     break
-                sentence, buffer = buffer[:cut.end()], buffer[cut.end():]
+                sentence, buffer = buffer[:cut], buffer[cut:]
                 event = await off_loop(_release, sentence)
                 if event:
                     finished = True
@@ -839,6 +849,15 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         event = await off_loop(_release, lab["incomplete"] + "\n", model_text=False)
         if event:
             yield event
+    shown = "".join(sent)
+    added = [line for line in dict.fromkeys(line for piece, lines in piece_notes
+                                            if piece.strip() and piece.strip() in shown for line in lines)
+             if line not in shown]
+    if added:
+        # After the reply, once: a check's line about a clause never lands
+        # between the pieces of the sentence it is about.
+        sent.append("\n\n" + "\n\n".join(added) + "\n")
+        yield {"type": "token", "content": sent[-1]}
     from app.agents import citation_provenance as cp
 
     # Once, at the end: the calculator credit the answer does not carry, and

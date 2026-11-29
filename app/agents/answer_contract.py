@@ -514,29 +514,27 @@ def _reference_point(text: str, i: int, j: int) -> bool:
     return not (before and before[-1].isdigit())
 
 
-def _sentences(text: str) -> list[str]:
-    """The sentences of one line. A sentence ends at ``.``/``!``/``?``
-    followed by space or the end; a point inside a figure (``12.5``) or a name
-    (``p.12``, ``p. 12``: see :func:`_reference_point`) does not end it,
-    and neither does one inside a paired bracket or quotation --
-    ``(e.g. "A", "B")`` is part of the sentence around it, so no rule that keeps or drops whole sentences can leave half of a quoted or
-    bracketed clause standing as a sentence of its own."""
-    paired = _paired(text)
-    out: list[str] = []
+def _sentence_ends(text: str, holds: set[str], open_end: bool):
+    """Where each sentence of one line ends, by the rule :func:`_sentences`
+    states: an index just past its stop (and any closing mark right after
+    it). A mark in ``holds`` holds a sentence together until it closes.
+    ``open_end``: more text may still arrive after ``text`` (a reply being
+    streamed), so a stop is an end only once the next character after its
+    spaces is here -- ``p. `` may yet become ``p. 174`` -- and a stop at the
+    very end is not an end yet."""
     stack: list[str] = []
-    start = 0
     i = 0
     n = len(text)
     while i < n:
         ch = text[i]
-        if ch == '"' and '"' in paired:
+        if ch == '"' and '"' in holds:
             if stack and stack[-1] == '"':
                 stack.pop()
             else:
                 stack.append('"')
-        elif ch in _OPEN_MARKS and ch in paired:
+        elif ch in _OPEN_MARKS and ch in holds:
             stack.append(ch)
-        elif ch in _CLOSE_MARKS and _CLOSE_MARKS[ch] in paired and stack and stack[-1] == _CLOSE_MARKS[ch]:
+        elif ch in _CLOSE_MARKS and _CLOSE_MARKS[ch] in holds and stack and stack[-1] == _CLOSE_MARKS[ch]:
             stack.pop()
         # A stop ends the sentence; so does a closing mark right after one
         # (``"... stop." Then``).
@@ -544,16 +542,53 @@ def _sentences(text: str) -> list[str]:
             j = i + 1
             while j < n and text[j] in ".!?":
                 j += 1
-            if not stack and (j == n or text[j].isspace()) and not _reference_point(text, i, j):
-                if text[start:j].strip():
-                    out.append(text[start:j])
-                start = j
+            ended = j == n or text[j].isspace()
+            if open_end:
+                k = j
+                while k < n and text[k].isspace():
+                    k += 1
+                ended = j < n and ended and k < n
+            if not stack and ended and not _reference_point(text, i, j):
+                yield j
             i = j
             continue
         i += 1
+
+
+def _sentences(text: str) -> list[str]:
+    """The sentences of one line. A sentence ends at ``.``/``!``/``?``
+    followed by space or the end; a point inside a figure (``12.5``) or a name
+    (``p.12``, ``p. 12``: see :func:`_reference_point`) does not end it,
+    and neither does one inside a paired bracket or quotation --
+    ``(e.g. "A", "B")`` is part of the sentence around it, so no rule that keeps or drops whole sentences can leave half of a quoted or
+    bracketed clause standing as a sentence of its own."""
+    out: list[str] = []
+    start = 0
+    for j in _sentence_ends(text, _paired(text), open_end=False):
+        if text[start:j].strip():
+            out.append(text[start:j])
+        start = j
     if text[start:].strip():
         out.append(text[start:])
     return out
+
+
+def stream_cut(text: str) -> int | None:
+    """Where a reply still being streamed may be cut into a piece that is
+    checked alone: just past the first finished sentence of its first line
+    (and the spaces after it), by the same rule :func:`_sentences` reads a
+    finished answer with -- or just past the first line break (a list item,
+    a table row). ``None``: no piece is finished yet. Because more text may
+    follow, a bracket or quotation opened and not yet closed holds the cut
+    (its pair may still arrive), and a stop waits for the character after
+    it: ``Bill No. `` is not cut before ``10`` shows it names a place."""
+    line_end = text.find("\n")
+    line = text if line_end < 0 else text[:line_end]
+    for j in _sentence_ends(line, set(_OPEN_MARKS) | {'"'}, open_end=True):
+        while text[j] in " \t":
+            j += 1
+        return j
+    return None if line_end < 0 else line_end + 1
 
 
 _FIGURE_RE = re.compile(r"\d")

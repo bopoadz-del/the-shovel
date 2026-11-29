@@ -1,0 +1,304 @@
+"""The driver streams a reply in pieces, each checked on its own; it cuts
+them where the answer contract ends a sentence (answer_contract.stream_cut),
+never at the point of a reference ("Bill No. 10", "p. 174") or inside a
+bracket still open, and a check's line about a clause (the clause's own
+figure) goes after the whole reply, once -- never between the pieces of the
+sentence it is about. Line-break cuts (list items, table rows) are as before.
+
+Every turn goes through the real route (/v1/chat/stream, driver mode) with
+the model stubbed at its last hop (``llm_client.provider_stream``) and the
+search tool's result scripted; the stream may break the reply anywhere, so
+each reply is fed at every break point. Invented documents and figures only;
+two inputs per decision.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app.agents import answer_contract
+from app.agents.driver import loop
+from app.core import llm_client
+from tests._dev_key import DEV_KEY
+
+# ── the cut itself ──────────────────────────────────────────────────────────
+
+
+def _pieces(text):
+    out, rest = [], text
+    while (cut := answer_contract.stream_cut(rest)) is not None:
+        assert cut > 0
+        out.append(rest[:cut])
+        rest = rest[cut:]
+    return out, rest
+
+
+@pytest.mark.parametrize("text,first", [
+    ("Ducts are billed in Bill No. 10 at 550 per metre [Source: Priced bill.pdf, p. 174]. Next. ",
+     "Ducts are billed in Bill No. 10 at 550 per metre [Source: Priced bill.pdf, p. 174]. "),
+    ("Clause cl. 4.2 sets 85 mm (Synthetic spec.docx, p. 22). Then more. ",
+     "Clause cl. 4.2 sets 85 mm (Synthetic spec.docx, p. 22). "),
+])
+def test_a_reference_point_or_an_open_bracket_never_ends_a_piece(text, first):
+    pieces, rest = _pieces(text)
+    assert pieces == [first]
+    assert rest == text[len(first):]
+
+
+@pytest.mark.parametrize("text", ["Bill No. ", "Rate [Source: Priced bill.pdf, p. "])
+def test_a_stop_waits_for_the_character_after_it(text):
+    assert answer_contract.stream_cut(text) is None
+    # Once the next character is a capital, the stop did end a sentence --
+    # unless a bracket is still open.
+    after = answer_contract.stream_cut(text + "The")
+    assert after == (None if "[" in text else len(text))
+
+
+@pytest.mark.parametrize("text,pieces", [
+    ("Plain one. Plain two. Three", ["Plain one. ", "Plain two. "]),
+    ("Row one is 4 m\nRow two is 6 m\n", ["Row one is 4 m\n", "Row two is 6 m\n"]),
+    ("Open [never closed. still going\nNext line. Then", ["Open [never closed. still going\n", "Next line. "]),
+    ("A stop at the end.\n\nNext.", ["A stop at the end.\n", "\n"]),
+])
+def test_plain_sentences_and_line_breaks_cut_as_before(text, pieces):
+    assert _pieces(text)[0] == pieces
+
+
+@pytest.mark.parametrize("text", ["", "   ", "no stop at all", "12.5 m and 3.75 m"])
+def test_nothing_finished_is_never_cut(text):
+    assert answer_contract.stream_cut(text) is None
+
+
+@pytest.mark.parametrize("line", [
+    'He said "Use 12 bars. Not ten." Then he left.',
+    "Total (incl. VAT) is due. Pay now.",
+    "See p. 12 and Fig. 3 here. Done.",
+    "Width 5 m. 12 bars are used.",
+])
+def test_the_finished_answer_reads_its_sentences_as_before(line):
+    # _sentences now shares its scan with the stream cut; on a finished line
+    # its pieces are what they were (pinned by the explicit expectations).
+    expected = {
+        'He said "Use 12 bars. Not ten." Then he left.': ['He said "Use 12 bars. Not ten."', " Then he left."],
+        "Total (incl. VAT) is due. Pay now.": ["Total (incl. VAT) is due.", " Pay now."],
+        "See p. 12 and Fig. 3 here. Done.": ["See p. 12 and Fig. 3 here.", " Done."],
+        "Width 5 m. 12 bars are used.": ["Width 5 m.", " 12 bars are used."],
+    }[line]
+    assert answer_contract._sentences(line) == expected
+
+
+# ── the whole turn, through the route ───────────────────────────────────────
+
+DOC_A = "Synthetic priced bill.pdf"
+DOC_B = "Synthetic duct schedule.pdf"
+
+PASSAGES = {
+    DOC_A: ("Bill No. 10 - gas network. Pipe 110 mm laid in trench: 4,736 m at SAR 550 per metre, "
+            "amount SAR 2,604,800.", 174),
+    DOC_B: ("Section No. 7 - cable ducts. Duct 150 mm: 150 m at 85 per metre, amount 12,750.", 22),
+}
+
+#: Two replies: the citation ends the first sentence; in the second it sits
+#: in the middle of the sentence, before more figures.
+REPLY_END = ("The gas pipe is billed in Bill No. 10 at SAR 550 per metre, giving SAR 2,604,800 "
+             f"[Source: {DOC_A}, p. 174].\n\nThat is the only gas line in the bill.")
+REPLY_MID = (f"The 150 mm duct in Section No. 7 (Source: {DOC_B}, p. 22) is priced at 85 per metre "
+             "for 150 m, giving 12,750.\n\nNo other duct size is billed.")
+
+
+def _sse(choice):
+    return "data: " + json.dumps({"choices": [choice]})
+
+
+def _search_call(query):
+    args = json.dumps({"query": query})
+    return [_sse({"delta": {"tool_calls": [{"index": 0, "id": "s1", "type": "function",
+                                            "function": {"name": "search_project_documents",
+                                                         "arguments": args}}]}}),
+            _sse({"delta": {}, "finish_reason": "tool_calls"})]
+
+
+def _text(content, cuts):
+    """``content`` as provider deltas broken at each index in ``cuts``."""
+    bounds = [0, *sorted(set(cuts)), len(content)]
+    lines = [_sse({"delta": {"content": content[a:b]}}) for a, b in zip(bounds, bounds[1:]) if b > a]
+    return lines + [_sse({"delta": {}, "finish_reason": "stop"})]
+
+
+def _turn(monkeypatch, user, replies, doc):
+    from fastapi.testclient import TestClient
+
+    from app.agents.runtime import Agent
+    from app.main import app
+    from tests.test_driver_mode import _no_retrieval
+
+    _no_retrieval(monkeypatch)
+    monkeypatch.setenv("DRIVER_MODE", "request")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "invented-key")
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("USAGE_DAILY_CAP_USD", raising=False)
+    replies = list(replies)
+
+    async def provider_stream(url, payload, headers, *, timeout=None, provider="", model="",
+                              user_id=None, agent_name=""):
+        for line in replies.pop(0):
+            yield line
+        yield "data: [DONE]"
+
+    async def search(self, call, api_key=None, project_id=None, conversation_id=None, **kw):
+        text, page = PASSAGES[doc]
+        return {"ok": True, "result": {"results": [{"text": text, "doc_name": doc, "filename": doc,
+                                                     "document_id": "d-" + str(page), "page": page,
+                                                     "score": 0.9, "origin": "own"}]}}
+
+    monkeypatch.setattr(llm_client, "provider_stream", provider_stream)
+    monkeypatch.setattr(Agent, "_run_tool_call", search)
+    with TestClient(app) as client:
+        body = client.post("/v1/chat/stream", json={"message": user, "history": []},
+                           headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "on"}).text
+    events = [json.loads(line[len("data: "):]) for line in body.split("\n") if line.startswith("data: ")]
+    assert any(e.get("type") == "start" and e.get("mode") == "driver" for e in events), body[:400]
+    return events
+
+
+CASES = [
+    (DOC_A, "What is the gas pipe rate and amount?", REPLY_END, ["550", "2,604,800"], "174"),
+    (DOC_B, "What is the 150 mm duct priced at?", REPLY_MID, ["85", "12,750"], "22"),
+]
+
+
+def _check_whole(events, figures, page, doc):
+    end = next(e for e in events if e.get("type") == "end")
+    lead = end.get("content") or ""
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    for fig in figures:
+        assert fig in lead, (lead, end.get("details"))
+    # One whole citation: the section names the page, never a bare "p".
+    cites = end.get("citations") or []
+    assert [c.get("section") for c in cites if c.get("doc_name") == doc or doc in str(c)] == [f"p. {page}"] or \
+        any(f"p. {page}" in str(c.get("section")) for c in cites), cites
+    assert not any(str(c.get("section")).strip() == "p" for c in cites), cites
+    # No stray tail of a split citation ("174]." standing alone).
+    assert f"{page}]." not in tokens.replace(f"p. {page}].", "")
+    return end, tokens
+
+
+@pytest.mark.parametrize("doc,user,reply,figures,page", CASES)
+def test_a_cited_sentence_stays_whole_in_the_visible_lead_at_every_break(monkeypatch, doc, user, reply,
+                                                                        figures, page):
+    first = reply.split("\n\n")[0]
+    for at in range(1, len(first) + 1):
+        events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, [at])], doc)
+        _check_whole(events, figures, page, doc)
+
+
+@pytest.mark.parametrize("doc,user,reply,figures,page", CASES)
+@pytest.mark.parametrize("size", [1, 2, 3, 5, 7])
+def test_a_cited_sentence_stays_whole_when_the_reply_arrives_in_small_deltas(monkeypatch, doc, user, reply,
+                                                                            figures, page, size):
+    events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, range(size, len(reply), size))], doc)
+    end, _ = _check_whole(events, figures, page, doc)
+
+
+@pytest.mark.parametrize("doc,user,reply", [
+    (DOC_A, "Say two things about the gas line.",
+     "The gas line is in the first bill. It is laid in a trench."),
+    (DOC_B, "Say two things about the ducts.",
+     "The ducts are in one section. They are laid under the road."),
+])
+def test_an_answer_with_no_citation_streams_as_before(monkeypatch, doc, user, reply):
+    events = _turn(monkeypatch, user, [_search_call("line"), _text(reply, range(4, len(reply), 4))], doc)
+    tokens = [e["content"] for e in events if e.get("type") == "token"]
+    assert "".join(tokens).strip() == reply
+    end = next(e for e in events if e.get("type") == "end")
+    assert end.get("content", "").strip() == reply
+
+
+# ── the Note a check adds: after the reply, once ────────────────────────────
+
+def _noting(monkeypatch, line):
+    """figure_provenance adds ``line`` for every piece it checks (as its
+    competing-figure rule does), so where it lands can be seen."""
+    from app.agents import citation_provenance as cp
+
+    real = cp.figure_provenance
+
+    def noted(text, rag, msgs, *, enforce=True, tool_passages=False, notes=None):
+        out, trail = real(text, rag, msgs, enforce=enforce, tool_passages=tool_passages, notes=notes)
+        if enforce and text.strip():
+            if notes is None:
+                out = out.rstrip() + "\n\n" + line
+            else:
+                notes.append(line)
+        return out, trail
+
+    monkeypatch.setattr(cp, "figure_provenance", noted)
+
+
+@pytest.mark.parametrize("doc,user,reply,figures,page", CASES)
+def test_a_checks_note_goes_after_the_reply_once(monkeypatch, doc, user, reply, figures, page):
+    line = f"Note: the clause's figure is {figures[0]} — as {doc} states it."
+    _noting(monkeypatch, line)
+    events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, range(3, len(reply), 3))], doc)
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert tokens.count(line) == 1, tokens
+    assert tokens.rstrip().endswith(line) or tokens.index(line) > tokens.index(reply.split("\n\n")[-1][:20])
+    # The reply itself is whole, in order, before it.
+    head = tokens[:tokens.index(line)]
+    for part in reply.split("\n\n"):
+        assert part[:30] in head
+    _check_whole(events, figures, page, doc)
+
+
+def test_exit_check_hands_its_notes_back_apart(monkeypatch):
+    _noting(monkeypatch, "Note: synthetic.")
+    msgs = [{"role": "user", "content": "How long is the wall? It is 12 m."}]
+    out, _, report = loop.exit_check("The wall is 12 m long.", msgs)
+    assert "Note:" not in out and report["notes"] == ["Note: synthetic."]
+    out2, _, report2 = loop.exit_check("The wall is 9 m long.", [{"role": "user", "content": "It is 9 m."}])
+    assert "Note:" not in out2 and report2["notes"] == ["Note: synthetic."]
+    out3, _, report3 = loop.exit_check("Platform words, 3 m.", msgs, platform=True)
+    assert report3["notes"] == []
+
+
+@pytest.mark.parametrize("doc,user,reply,preamble", [
+    (CASES[0][0], CASES[0][1], CASES[0][2], "Checking. Searching now. On it. "),
+    (CASES[1][0], CASES[1][1], CASES[1][2], "Looking. One sec. Going. "),
+])
+def test_a_note_about_a_piece_never_shown_is_not_added(monkeypatch, doc, user, reply, preamble):
+    # Each Note names the piece it was added for. A preamble written beside
+    # tool calls and shorter than computed_answer.SHORT_REPLY_CHARS is never
+    # shown (three sentences: the first is released into the held opening,
+    # the second held back), so its Note is not shown
+    # either; the reply's
+    # own Notes still are, after it.
+    from app.agents import citation_provenance as cp
+
+    real = cp.figure_provenance
+
+    def noted(text, rag, msgs, *, enforce=True, tool_passages=False, notes=None):
+        out, trail = real(text, rag, msgs, enforce=enforce, tool_passages=tool_passages, notes=notes)
+        if enforce and text.strip() and notes is not None:
+            notes.append("Note: about " + text.strip()[:24])
+        return out, trail
+
+    monkeypatch.setattr(cp, "figure_provenance", noted)
+    first = _text(preamble, range(5, len(preamble), 5))[:-1] + _search_call("rate")
+    events = _turn(monkeypatch, user, [first, _text(reply, range(6, len(reply), 6))], doc)
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert preamble.split(".")[0] not in tokens
+    assert "Note: about " + preamble.strip()[:24] not in tokens, tokens
+    assert "Note: about " + reply[:24] in tokens, tokens
+    assert tokens.index("Note: about ") > tokens.index(reply.split("\n\n")[-1][:20])
+
+
+@pytest.mark.parametrize("doc,user,reply,figures,page", CASES)
+def test_a_note_the_reply_already_carries_is_not_added_again(monkeypatch, doc, user, reply, figures, page):
+    # The reply's own closing sentence stands in for a Note line the check
+    # would add: it is shown once, where the model wrote it.
+    line = reply.split("\n\n")[-1]
+    _noting(monkeypatch, line)
+    events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, range(4, len(reply), 4))], doc)
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert tokens.count(line) == 1, tokens

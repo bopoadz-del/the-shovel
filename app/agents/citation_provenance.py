@@ -1701,12 +1701,16 @@ def figure_provenance(
     *,
     enforce: bool = True,
     tool_passages: bool = False,
+    notes: list[str] | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """Return ``(answer, provenance)``: every figure credited to its source --
     the user's own words, a calculator run (formula and inputs), or a
     retrieved chunk (layer, document, page). With ``enforce`` a figure that
     matches none of them is removed (its clause); without, the answer is
-    returned unchanged and only the record is built. Never raises -- on
+    returned unchanged and only the record is built. A line it adds naming
+    a clause's own figure goes at the end of the text, or into ``notes``
+    when one is given (the text is then one piece of a longer answer, and
+    the caller places the line after the whole). Never raises -- on
     failure the answer passes through with an empty record."""
     from app.agents import provenance_trail as pt
 
@@ -1920,7 +1924,9 @@ def figure_provenance(
             out = out[:start].rstrip(" ,;") + out[end:]
         if bad:
             _LOG.info("figure_provenance: removed %d figure(s) with no source", len(bad))
-        if appended_lines:
+        if appended_lines and notes is not None:
+            notes.extend(appended_lines)  # the caller places them
+        elif appended_lines:
             out = (out.rstrip() + "\n\n" + "\n\n".join(appended_lines)).strip()
         return out, [e for e in entries if e.get("source")]
     except Exception:  # noqa: BLE001 -- a gate must never break an answer
