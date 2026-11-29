@@ -11,9 +11,9 @@
     },
     {
       "id": "formula:check_review_timeline",
-      "fingerprint": "sha256:4d188acf47328298",
+      "fingerprint": "sha256:df98b803319aad04",
       "approved": false,
-      "purpose": "Calendar days between a design review package's distribution and the review workshop (each a calendar date such as 2026-11-01 or 20261101, or a week date such as 2026-W44-7; an ordinal date such as 2026-305, or a date in any other form, such as 01/11/2026, is refused), and whether the design review procedure's 7-day minimum is met. A period above the 14-day recommended maximum is still compliant; the message advises issuing closer to the workshop.",
+      "purpose": "Calendar days between a design review package's distribution and the review workshop (write each date as a calendar date, 2026-11-01; 20261101 and the week date 2026-W44-7 are read as the same day, and a week with no day, 2026-W44, is read as the Monday of that week; pass no other form: some are refused, such as 2026-305 and 01/11/2026, and some are read with no warning as a date the user did not write, such as 2026110199, which is read as 2026-11-01), and whether the design review procedure's 7-day minimum is met. A period above the 14-day recommended maximum is still compliant; the message advises issuing closer to the workshop.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",

@@ -1372,25 +1372,42 @@ def test_qaqc_lines_other_than_formulas_are_not_approved_either(qaqc):
         assert not any(line["approved"] for line in qaqc[part]), f"{part}: nothing is approved yet"
 
 
-@pytest.mark.parametrize("written", ["accepted", "refused"])
-def test_qaqc_review_timeline_takes_the_date_forms_the_words_name(qaqc, written):
+@pytest.mark.parametrize("workshop,period", [("2026-11-16", 15), ("2026-11-23", 22)])
+def test_qaqc_review_timeline_takes_the_date_forms_the_words_name(qaqc, workshop, period):
+    import datetime
     import re
 
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(qaqc, "formula:check_review_timeline")
-    calendar = re.search(r"calendar date such as (\S+) or (\S+),", words).groups()
-    week = re.search(r"week date such as (\S+);", words).group(1)
-    ordinal = re.search(r"ordinal date such as (\S+),", words).group(1)
-    other = re.search(r"any other form, such as (\S+),", words).group(1)
-    forms = ((*calendar, week) if written == "accepted"
-             else (ordinal, other, "16.11.2026", "+2026-11-01", "2026305"))
-    for distribution in forms:
+
+    def days(distribution):
         envelope = run_calculation("check_review_timeline",
-                                   {"distribution_date": distribution, "workshop_date": "2026-11-16"})
-        assert (envelope["status"] == "success") is (written == "accepted"), (distribution, envelope)
-        if written == "accepted":
-            assert envelope["result"]["distribution_period_days"] == 15
+                                   {"distribution_date": distribution, "workshop_date": workshop})
+        return envelope["status"], (envelope.get("result") or {}).get("distribution_period_days")
+
+    # The words name one calendar date to write and two forms read as the same day.
+    same = re.search(r"write each date as a calendar date, (\S+); (\S+) and the week date (\S+) "
+                     r"are read as the same day,", words)
+    assert same, words
+    for distribution in same.groups():
+        assert days(distribution) == ("success", period), distribution
+    # A week with no day: the words say it is read as that week's Monday.
+    bare = re.search(r"a week with no day, (\S+), is read as the Monday of that week;", words)
+    assert bare, words
+    monday = datetime.date.fromisocalendar(int(bare.group(1)[:4]), int(bare.group(1)[-2:]), 1)
+    expected = (datetime.date.fromisoformat(workshop) - monday).days
+    assert expected != period and days(bare.group(1)) == ("success", expected)
+    # The words tell the model to pass no other form, and name what the code does
+    # with three written examples: two refused, one read as a date not written.
+    other = re.search(r"pass no other form: some are refused, such as (\S+) and (\S+), and some are "
+                      r"read with no warning as a date the user did not write, such as (\S+), "
+                      r"which is read as (\S+?)\)", words)
+    assert other, words
+    *refused, loose, read_as = other.groups()
+    for distribution in refused:
+        assert days(distribution)[0] == "error", distribution
+    assert loose != read_as and days(loose) == days(read_as) == ("success", period), loose
 
 
 @pytest.mark.parametrize("workshop,compliant", [("2026-11-08", True), ("2026-11-07", False),
