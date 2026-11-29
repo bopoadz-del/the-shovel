@@ -116,3 +116,27 @@ def test_params_written_as_a_json_string_are_read_by_the_front_door(raw, quoted,
         assert out["status"] == "error" and f"with {quoted}:" in out["error"]
     else:
         assert out["status"] == "success" and out["result"]["bank_volume_m3"] == pytest.approx(bank)
+
+
+@pytest.mark.parametrize("text,quoted", [
+    ("excavation -12345678901234567 x 2 x 1 m", "-12345678901234567"),
+    ("level change (-2e16 m)", "-2e16"),
+])
+def test_a_written_minus_sign_is_part_of_the_refused_figure(text, quoted):
+    said = outside_envelope(text)
+    assert said is not None and f"with {quoted}:" in said
+
+
+@pytest.mark.parametrize("text", ["fall -9007199254740991 mm", "drop -0.333333333333333333 m",
+                                  "PO--12345678901234567", "range 5-12345678901234567"])
+def test_a_minus_inside_the_limit_or_joined_to_a_word_is_not_refused(text):
+    assert outside_envelope(text) is None
+
+
+@pytest.mark.parametrize("ask,quoted", [
+    ("trench -12345678901234567 m long, 2 m wide, 1 m deep", "-12345678901234567"),
+    ("trench 10 x 2 x 1 m, offset -90071992547409930 mm", "-90071992547409930"),
+])
+def test_run_calculation_quotes_a_negative_figure_as_written(ask, quoted):
+    out = run_calculation("excavation_volume", {"text": ask})
+    assert out["status"] == "error" and f"with {quoted}:" in out["error"]

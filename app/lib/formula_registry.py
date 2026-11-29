@@ -863,8 +863,9 @@ def _unit_head(text: str) -> str:
 # refused; a figure with no finite size is refused by the readers in words.
 _FIGURE = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?"
 # A figure in the user's words counts only where it stands alone, so a
-# reference such as "REF-2024..." or "#4400..." is not read as a quantity.
-_STANDALONE_FIGURE_RE = re.compile(r"(?<![\w.\-/#])" + _FIGURE + r"(?![\w\-/#])")
+# reference such as "REF-2024..." or "#4400..." is not read as a quantity;
+# a "-" with nothing joined before it is the figure's own sign and is quoted.
+_STANDALONE_FIGURE_RE = re.compile(r"(?<![\w.\-/#])-?" + _FIGURE + r"(?![\w\-/#])")
 
 
 def _quoted(text: str) -> str:
