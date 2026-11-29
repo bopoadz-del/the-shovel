@@ -65,8 +65,8 @@ def test_the_aci_form_names_the_clause():
 
 
 def test_an_unknown_code_keeps_the_default_form():
-    # Not _norm_code: that helper maps every unknown string to ACI, which
-    # would silently change this function's default.
+    # Not _norm_code: that helper refuses a code it does not read, which
+    # would turn this function's default into a refusal.
     r = _result({"fck_n_mm2": 35, "code": "something else"})
     assert r["unit"] == "kg/cm2"
     assert r["value"] == pytest.approx(round(15_000 * math.sqrt(35 * 10.197)), abs=0.5)

@@ -44,13 +44,15 @@ def _fillet_parent_metal(value):
 
 # The one reader of a design-code input for every design kernel. A code is
 # read from its own written name: the Eurocode family (EC, EC3, Eurocode 2,
-# EN 1991-1-4, BS EN 1993 ...) or the US family (ACI 318, ASCE 7, AISC 360,
-# TMS 402). An input left out takes the US family, the declared default. A
+# EN 1991-1-4, BS EN 1993 ...; a space, hyphen or dot may part the name
+# from its number: EC-3, EN.1993) or the US family (ACI 318, ASCE 7,
+# AISC 360, TMS 402, and the IBC, which adopts them; US, USA, American).
+# An input left out takes the US family, the declared default. A
 # written name of neither family is never mapped to one: None, and the
 # kernel refuses it in words quoting the text.
 _CODE_FAMILIES = (
-    (_EC, re.compile(r"^(?:bs\s*)?(?:ec(?:\s*\d\b|\s*$)|eurocode(?:\s*\d\b|\s*$)|en(?:\s*199\d\b|\s*$))", re.IGNORECASE)),
-    (_ACI, re.compile(r"^(?:aci|asce|aisc|tms)(?![a-z])", re.IGNORECASE)),
+    (_EC, re.compile(r"^(?:bs[\s.\-]*)?(?:ec(?:[\s.\-]*\d\b|\s*$)|eurocode(?:[\s.\-]*\d\b|\s*$)|en(?:[\s.\-]*199\d\b|\s*$))", re.IGNORECASE)),
+    (_ACI, re.compile(r"^(?:aci|asce|aisc|tms|ibc|usa?|american)(?![a-z])", re.IGNORECASE)),
 )
 
 
@@ -67,7 +69,7 @@ def _norm_code(code: str) -> Optional[str]:
 def _code_refusal(code) -> dict:
     return {"error": (
         f"The design code '{code}' is not one this calculation reads. It reads a "
-        "Eurocode name (EC, Eurocode, EN 199x) or ACI, ASCE, AISC or TMS; it was "
+        "Eurocode name (EC, Eurocode, EN 199x) or a US one (ACI, ASCE, AISC, TMS, IBC); it was "
         "not computed to another code."
     )}
 

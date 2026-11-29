@@ -187,8 +187,8 @@ def modulus_of_rupture(fck_n_mm2: float, code: str = "metric_technical") -> Dict
     this one was left behind, so an ACI question got the metric-technical
     answer with no sign that the code had been ignored.
     """
-    # Not _norm_code: it defaults every unknown string to ACI, which would
-    # silently change this function's default form. An unknown code keeps
+    # Not _norm_code: it refuses a code it does not read, which would turn
+    # this function's default form into a refusal. An unknown code keeps
     # the metric-technical form (the signature default).
     form = _rupture_form(code)
     fck = float(fck_n_mm2)

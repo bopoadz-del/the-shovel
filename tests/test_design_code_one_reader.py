@@ -1,7 +1,7 @@
 """Every design kernel reads its ``code`` input through one reader.
 
 A written code is read from its own name: the Eurocode family or the US family
-(ACI / ASCE / AISC / TMS). A name of neither family is refused in words that
+(ACI / ASCE / AISC / TMS, the IBC that adopts them, US / USA / American). A name of neither family is refused in words that
 quote it; it is never computed to the other family's formula. Each test builds
 its own inputs and runs them through the public ``run_calculation`` path.
 """
@@ -121,6 +121,13 @@ def test_the_two_families_give_different_figures(kernel, euro, us):
     ("ACI", "aci"), ("aisc360", "aci"), ("TMS", "aci"),
     ("ECCS", None), ("Eurocodes", None), ("ENV", None), ("EN 2000", None), ("EN 206", None), ("EC 10", None), ("Eurocode 12", None), ("EC2:2004", "eurocode"),
     ("ACIER", None), ("tmsx", None), ("SP 63", None),
+    # A hyphen or dot may part the name from its number, as a space may.
+    ("EC-3", "eurocode"), ("Eurocode-3", "eurocode"), ("EN-1993", "eurocode"),
+    ("EC.3", "eurocode"), ("BS-EN-1993", "eurocode"), ("en.1992-1-1", "eurocode"),
+    ("EN 19920", None), ("EN 1993x", None), ("EN-19930", None), ("EC-X", None), ("EC-", None),
+    # The IBC adopts the US family; US / USA / American name it.
+    ("IBC 2021", "aci"), ("ibc", "aci"), ("USA", "aci"), ("American", "aci"),
+    ("USB", None), ("Ibcx", None), ("imperial", None), ("americana", None),
 ])
 def test_the_reader_reads_each_written_name(text, family):
     reader = importlib.import_module(_MODULES[0])._norm_code
@@ -140,3 +147,29 @@ def test_the_five_kernels_read_one_text_the_same(text, outcome):
         env = _run(kernel, text)
         outcomes.add(env["result"]["code"] if env["status"] == "success" else "refused")
     assert outcomes == {outcome}, (text, outcomes)
+
+
+# What main's five readers returned, kept wherever main read the text to the
+# family it names (the table is in the PR body). Per module: one of its
+# kernels, and two or more such texts per family.
+_MAIN_READ_RIGHT = [
+    ("column_axial_capacity", ["ec", "en1992", "Eurocode"], ["ACI 318-19", "IBC 2021", "US"]),
+    ("wind_pressure", ["EC", "EN"], ["ASCE 7-16", "American"]),
+    ("masonry_wall_capacity", ["ec6", "en1996"], ["TMS 402", "USA"]),
+    ("rc_beam_moment_capacity", ["eurocode", "en1992"], ["aci318", "IBC"]),
+    ("steel_tension_capacity", ["EC-3", "Eurocode-3", "EN-1993", "EC.3"], ["AISC 360-16", "IBC 2021"]),
+    ("bolt_shear_capacity", ["EC-3", "Eurocode-3", "EN-1993"], ["AISC", "US"]),
+    ("weld_capacity", ["EC-3", "Eurocode-3", "EN-1993", "BS EN 1993"], ["AISC 360-16", "American"]),
+]
+
+
+@pytest.mark.parametrize("kernel, texts, family", [
+    (k, t, fam) for k, eu, us in _MAIN_READ_RIGHT for t, fam in ((eu, "eurocode"), (us, "aci"))
+])
+def test_what_main_read_right_still_reads_the_same(kernel, texts, family):
+    base = _figures(_run(kernel, family))
+    for text in texts:
+        env = _run(kernel, text)
+        assert env["status"] == "success", (text, env)
+        assert env["result"]["code"] == family, text
+        assert _figures(env) == base and base, text

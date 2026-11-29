@@ -251,8 +251,8 @@ def modulus_of_elasticity_concrete(
     and neither number is the 27,806 the ACI form gives. The value now carries
     its unit, and the MPa conversion is done here rather than guessed.
     """
-    # Not _norm_code: that helper defaults every unknown string to ACI,
-    # which would silently change this function's default form.
+    # Not _norm_code: that helper refuses a code it does not read, which
+    # would turn this function's default form into a refusal.
     fck = float(fck_n_mm2)
     if _is_aci_code(code):
         ec_mpa = round(4700 * math.sqrt(fck), 0)
