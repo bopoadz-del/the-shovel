@@ -306,3 +306,60 @@ def test_a_note_the_reply_already_carries_is_not_added_again(monkeypatch, doc, u
     events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, range(4, len(reply), 4))], doc)
     tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
     assert tokens.count(line) == 1, tokens
+
+
+# ── the real competing-figure Note (no stub) ────────────────────────────────
+
+def _searched(user, passage, doc, page):
+    call = {"id": "s1", "type": "function",
+            "function": {"name": "search_project_documents", "arguments": json.dumps({"query": "q"})}}
+    hit = {"text": passage, "doc_name": doc, "filename": doc, "document_id": "d1", "page": page,
+           "score": 0.9, "origin": "own"}
+    return [{"role": "user", "content": user},
+            {"role": "assistant", "content": "", "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": "s1", "name": "search_project_documents",
+             "content": json.dumps({"ok": True, "result": {"results": [hit]}})}]
+
+
+COMPETING = [
+    ("What is the gas pipe length?", "Gas pipe length is 4,736 m. Water main length is 1,500 m.",
+     "The gas pipe length is 1,500 m.", "The gas pipe length is 4,736 m.", "4,736 m"),
+    ("What is the cable duct depth?", "Cable duct depth is 900 mm. Drain depth is 1,200 mm.",
+     "The cable duct depth is 1,200 mm.", "The cable duct depth is 900 mm.", "900 mm"),
+]
+
+
+@pytest.mark.parametrize("user,passage,wrong,right,figure", COMPETING)
+def test_the_clauses_own_figure_note_is_handed_back_not_written_into_the_piece(user, passage, wrong, right,
+                                                                              figure):
+    # The figure the ask's subject names better in the same passage is
+    # surfaced as a Note (figure_provenance's competing-figure rule). Given a
+    # list, the Note goes there and the piece is left as it was.
+    msgs = _searched(user, passage, "Synthetic bill.pdf", 4)
+    out, _, report = loop.exit_check(wrong, msgs, shared=True)
+    assert out.strip() == wrong
+    assert len(report["notes"]) == 1 and report["notes"][0].startswith(f"Note: the clause's figure is {figure}")
+    # The figure the subject names: no Note.
+    out_right, _, report_right = loop.exit_check(right, msgs, shared=True)
+    assert out_right.strip() == right and report_right["notes"] == []
+    # Without a list the Note is written after the text, as before.
+    from app.agents import citation_provenance as cp
+
+    whole, _ = cp.figure_provenance(wrong, None, msgs, enforce=True, tool_passages=True)
+    assert whole.startswith(wrong) and whole.rstrip().endswith(report["notes"][0])
+
+
+@pytest.mark.parametrize("answer", ["The wall is 12 m long.", "The pit is 9 m deep."])
+@pytest.mark.parametrize("shared,with_exit", [(True, True), (False, False)])
+def test_exit_check_runs_the_shared_exit_on_model_words_only(answer, shared, with_exit):
+    msgs = [{"role": "user", "content": answer}]
+    _, _, report = loop.exit_check(answer, msgs, shared=shared)
+    assert ("answer_exit" in [name for name, _ in report["stages"]]) is with_exit
+
+
+@pytest.mark.parametrize("line,expected", [
+    ("Width 5 m. 12 bars", ["Width 5 m.", " 12 bars"]),
+    ("See p. 12 here. Then the rest", ["See p. 12 here.", " Then the rest"]),
+])
+def test_a_finished_line_keeps_its_last_unstopped_sentence(line, expected):
+    assert answer_contract._sentences(line) == expected
