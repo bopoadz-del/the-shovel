@@ -241,13 +241,26 @@ def test_a_turn_whose_count_fails_says_not_checked(monkeypatch, reply, shown):
     assert shown in answer_text(events)
 
 
-@pytest.mark.parametrize("answer", ["No numbers here.", "1. a list item\n2. another\n"])
-def test_unheld_reads_no_evidence_when_the_answer_has_no_bare_number(monkeypatch, answer):
-    def boom(messages):
+@pytest.mark.parametrize("answer", ["No numbers here.", "1. a list item\n2. another\n",
+                                    "See the passage [1]."])  # an index marker is not checked
+def test_unheld_reads_no_evidence_when_the_answer_has_nothing_to_check(monkeypatch, answer):
+    def boom(messages, rag_sys_msg=None):
         raise AssertionError("evidence read for an answer with nothing to check")
 
-    monkeypatch.setattr(un, "evidence_values", boom)
+    monkeypatch.setattr(un, "_records", boom)
     assert un.unheld(answer, [{"role": "user", "content": "5"}]) == []
+
+
+@pytest.mark.parametrize("answer, expected", [("Row 5 [1].", []), ("Row 6 (f.pdf, p. 5).", ["6", "p. 5"])])
+def test_unheld_reads_the_evidence_when_there_is_something_to_check(monkeypatch, answer, expected):
+    reads = []
+
+    def records(messages, rag_sys_msg=None):
+        reads.append(1)
+        return [type("R", (), {"text": "5", "source_name": "", "page": None, "chunk_index": None})()]
+
+    monkeypatch.setattr(un, "_records", records)
+    assert un.unheld(answer, []) == expected and reads == [1]
 
 
 @pytest.mark.parametrize("shared, staged", [(True, True), (False, False)])

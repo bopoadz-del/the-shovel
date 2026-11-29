@@ -124,12 +124,15 @@ def _values(token: str) -> set:
 
 def _records(messages: Iterable[Dict[str, Any]],
              rag_sys_msg: Optional[Dict[str, Any]] = None) -> list:
+    """The turn's evidence records. ``rag_sys_msg``: the passages injected
+    for the turn on the path that injects them."""
     from app.agents.citation_provenance import build_evidence
 
     return build_evidence(rag_sys_msg, list(messages or []), tool_passages=True).records
 
 
 def _values_of(records: Iterable[Any]) -> set:
+    """Every figure the records hold, by value."""
     from app.core.llm_memory import figure_values
 
     held: set = set()
@@ -138,13 +141,6 @@ def _values_of(records: Iterable[Any]) -> set:
             held |= figure_values(text)
             held |= {float(t.replace(",", "")) for t in _EXPONENT_NUMBER.findall(text)}
     return held
-
-
-def evidence_values(messages: Iterable[Dict[str, Any]],
-                    rag_sys_msg: Optional[Dict[str, Any]] = None) -> set:
-    """Every figure the turn's evidence holds, by value. ``rag_sys_msg``: the
-    passages injected for the turn on the path that injects them."""
-    return _values_of(_records(messages, rag_sys_msg))
 
 
 def unheld(answer: str, messages: Iterable[Dict[str, Any]],
