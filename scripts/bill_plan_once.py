@@ -28,8 +28,15 @@ the hash again). The conditions are parameters with defaults, never tied to
 one document: a priced verdict; every page read back from the work dir (no
 OCR, no fresh text-layer read); at most a stated share of priced rows not
 reconciling and of priced rows with an empty description; no header
-conflict and no priced row without a section path; and an optional floor of
-priced, reconciled rows given for the run (``BILL_EXECUTE_MIN_RECONCILED``).
+conflict (observed by the geometry reader only; a plan from another reader
+must carry its own per-bill check instead) and no priced row without a section
+path; no page the reader could not read; at most a stated number of bills whose
+items do not add up to their printed total (``FAILED``, default none); and an
+optional floor of priced, reconciled rows given for the run
+(``BILL_EXECUTE_MIN_RECONCILED``).
+
+The row reader is the model reading each page image unless the run names
+``BILL_PLAN_READER=geometry`` (see :func:`parse_reader`).
 It reports counts only: rows written, chunks added, chunks longer than the
 embedder window, the derived document's status and the superseded id.
 
@@ -213,7 +220,6 @@ class Gates:
     max_empty_description_share: float = 0.02
     max_header_conflicts: int = 0
     max_priced_rows_without_path: int = 0
-    max_pages_not_read: int = 0
     max_bills_failed: int = 0
 
     def as_dict(self) -> dict[str, Any]:
@@ -263,7 +269,9 @@ def gate_refusals(plan: Mapping[str, Any], execute_hash: str, gates: Gates) -> l
             out.append(REFUSE_CONFLICTS)
     elif not isinstance(states, Mapping):
         out.append(REFUSE_COUNTS_MISSING)
-    if len(plan.get("pages_not_read") or []) > gates.max_pages_not_read:
+    # Named here, before the derive call, which itself writes nothing for a
+    # plan with a page not read; so it has no ceiling to set.
+    if plan.get("pages_not_read"):
         out.append(REFUSE_NOT_READ)
     bills = states.get("bills") if isinstance(states, Mapping) else None
     failed = sum(1 for b in bills or [] if isinstance(b, Mapping)

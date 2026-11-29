@@ -198,7 +198,7 @@ def test_plan_reports_geometry_from_saved_boxes_only(tmp_path, monkeypatch, page
     lines: list[str] = []
     deps = _deps(docs.rows, _real_plan(words, seen), lines, classify=_BILL,
                  geometry=bpo.saved_geometry)
-    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1",
+    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1", "BILL_PLAN_READER": "geometry",
            "BILL_PLAN_WORK_DIR": str(tmp_path / "wd"), "BILL_PLAN_PAGES": pages}
 
     assert bpo.main_from_env(env, deps=deps) == 0
@@ -239,7 +239,7 @@ def test_a_failing_diagnostic_leaves_the_plan_ok(tmp_path, monkeypatch, exc):
         raise exc("secret text from a page")
 
     deps = _deps(docs.rows, _real_plan(words, []), lines, classify=_BILL, geometry=boom)
-    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1",
+    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1", "BILL_PLAN_READER": "geometry",
            "BILL_PLAN_WORK_DIR": str(tmp_path / "wd")}
     assert bpo.main_from_env(env, deps=deps) == 0
     rep = _summary(lines)

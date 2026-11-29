@@ -664,6 +664,37 @@ def test_model_reads_become_the_derived_copy(tmp_path, monkeypatch, reads, want_
     assert _amount_sum(chunks) == pytest.approx(sum(want_amounts))
 
 
+@pytest.mark.parametrize("reads, want_priced, want_flagged", [
+    (_READS_A, 4, 1),
+    (_READS_B, 4, 0),
+])
+def test_model_plan_counts_its_rows_and_leaves_geometry_counts_unobserved(
+        tmp_path, monkeypatch, reads, want_priced, want_flagged):
+    docs = _Docs(_source())
+    docs.install(monkeypatch, tmp_path)
+    kw = {"classify": _BILL, "page_source": _blank_pages()}
+    cols = bd.plan_bill_sheet("p1", "src1", rows_of_reads=_model_reader(reads), **kw)["columns"]
+    # the rows' own counts are observed for any reader
+    assert cols["rows_priced_reconciled"] + cols["rows_figures_not_reconciling"] == want_priced
+    assert cols["rows_figures_not_reconciling"] == want_flagged
+    # the geometry reader never ran: not observed, never 0
+    for name in bd.GEOMETRY_ONLY_COUNTS:
+        assert cols[name] is None, name
+
+
+@pytest.mark.parametrize("build", [_bill_a, _bill_b])
+def test_geometry_plan_keeps_its_geometry_counts(tmp_path, monkeypatch, build):
+    words, _, _ = build()
+    docs = _Docs(_source())
+    docs.install(monkeypatch, tmp_path)
+    cols = bd.plan_bill_sheet("p1", "src1", classify=_BILL,
+                              page_source=_by_page(words))["columns"]
+    assert isinstance(cols["header_conflicts"], int)
+    assert isinstance(cols["witness_lines"], int)
+    assert isinstance(cols["labels_reread_as_rows"], int)
+    assert isinstance(cols["pages_by_source"], dict)
+
+
 @pytest.mark.parametrize("unread_page, bad_read", [(1, None), (2, "not json lines")])
 def test_page_not_read_is_planned_and_never_written(tmp_path, monkeypatch, unread_page,
                                                     bad_read):

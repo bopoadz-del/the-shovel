@@ -77,7 +77,7 @@ def _deps(rec: Recorder, lines: list[str], over_window: int = 0) -> bpo.Deps:
 
 
 def _env(tmp_path, **kw: str) -> dict[str, str]:
-    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "doc1",
+    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "doc1", "BILL_PLAN_READER": "geometry",
            "BILL_PLAN_WORK_DIR": str(tmp_path)}
     env.update(kw)
     return env
@@ -227,6 +227,67 @@ def test_each_failing_condition_refuses_the_write(tmp_path, over, gates, code):
 ])
 def test_counts_at_the_ceilings_pass(cols, gates):
     assert bpo.gate_refusals(_plan(columns=cols), H1, gates) == []
+
+
+def _states(*states: str) -> dict[str, Any]:
+    return {"bills": [{"label": f"bill {i}", "state": st} for i, st in enumerate(states)],
+            "rows_unassigned": 0}
+
+
+#: A page-image reader's plan: no geometry counts observed, its own bill check.
+_MODEL_COLS = {"header_conflicts": None, "witness_lines": None}
+
+
+@pytest.mark.parametrize("states", [
+    _states("RECONCILED", "RECONCILED"),
+    _states("RECONCILED", "TOTAL ONLY", "UNCHECKED", "NOT CHECKED"),
+])
+def test_a_page_image_plan_passes_on_its_own_bill_check(states):
+    plan = _plan(columns=_MODEL_COLS, bill_states=states, pages_not_read=[])
+    assert bpo.gate_refusals(plan, H1, bpo.Gates()) == []
+
+
+@pytest.mark.parametrize("over", [
+    {"columns": _MODEL_COLS},                                  # no bill check at all
+    {"columns": _MODEL_COLS, "bill_states": None},
+    {"columns": {"header_conflicts": None}, "bill_states": [{"state": "RECONCILED"}]},
+])
+def test_unobserved_conflicts_need_the_readers_own_check(over):
+    assert bpo.gate_refusals(_plan(**over), H1, bpo.Gates()) == [bpo.REFUSE_COUNTS_MISSING]
+
+
+@pytest.mark.parametrize("over,gates,code", [
+    # a page not read
+    ({"pages_not_read": [3]}, bpo.Gates(), bpo.REFUSE_NOT_READ),
+    ({"pages_not_read": [3, 7], "columns": _MODEL_COLS, "bill_states": _states("NOT READ")},
+     bpo.Gates(max_bills_failed=5), bpo.REFUSE_NOT_READ),
+    # a bill whose items do not add up to its printed total
+    ({"columns": _MODEL_COLS, "bill_states": _states("RECONCILED", "FAILED")},
+     bpo.Gates(), bpo.REFUSE_BILLS_FAILED),
+    ({"columns": _MODEL_COLS, "bill_states": _states("FAILED", "FAILED", "RECONCILED")},
+     bpo.Gates(max_bills_failed=1), bpo.REFUSE_BILLS_FAILED),
+    # a geometry plan carrying states is held to them too
+    ({"bill_states": _states("FAILED")}, bpo.Gates(), bpo.REFUSE_BILLS_FAILED),
+])
+def test_pages_not_read_and_failed_bills_refuse_the_write(tmp_path, over, gates, code):
+    rec, lines = Recorder(_plan(**over)), []
+    report = bpo.execute_one("p1", "doc1", execute_hash=H1, gates=gates,
+                             work_dir=str(tmp_path), deps=_deps(rec, lines))
+    assert report["refused"] == [code]
+    assert rec.derive_calls == []
+
+
+@pytest.mark.parametrize("over,gates", [
+    # exactly at the new ceiling still passes; an empty list of pages not read
+    ({"pages_not_read": []}, bpo.Gates()),
+    ({"pages_not_read": None}, bpo.Gates()),
+    ({"columns": _MODEL_COLS, "bill_states": _states("FAILED", "RECONCILED")},
+     bpo.Gates(max_bills_failed=1)),
+    ({"columns": _MODEL_COLS, "bill_states": _states("FAILED", "FAILED")},
+     bpo.Gates(max_bills_failed=2)),
+])
+def test_the_new_ceilings_are_inclusive(over, gates):
+    assert bpo.gate_refusals(_plan(**over), H1, gates) == []
 
 
 @pytest.mark.parametrize("plan", [

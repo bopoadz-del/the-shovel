@@ -217,7 +217,7 @@ def _leaky_plan(*a, **k):
 ])
 def test_summary_line_never_carries_plan_or_exception_text(tmp_path, plan, code):
     lines: list[str] = []
-    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1",
+    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1", "BILL_PLAN_READER": "geometry",
            "BILL_PLAN_WORK_DIR": str(tmp_path), "BILL_PLAN_PAGES": "0:2"}
     deps = _deps({"d1": {"project_id": "p1"}}, plan, lines)
     rc = bpo.main_from_env(env, deps=deps)
@@ -249,7 +249,7 @@ def test_a_plan_that_cannot_be_kept_privately_fails_the_run(tmp_path, blocker):
         wd = tmp_path / "wd"
         wd.write_text("x", encoding="utf-8")
     lines: list[str] = []
-    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1",
+    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1", "BILL_PLAN_READER": "geometry",
            "BILL_PLAN_WORK_DIR": str(wd), "BILL_PLAN_PAGES": "0:2"}
     rc = bpo.main_from_env(env, deps=_deps({"d1": {"project_id": "p1"}}, _leaky_plan, lines))
     summary = _summary(lines)
@@ -262,7 +262,7 @@ def test_a_plan_that_cannot_be_kept_privately_fails_the_run(tmp_path, blocker):
 def test_summary_reports_whether_the_work_dir_outlives_the_task(tmp_path, durable):
     seen: list[str] = []
     lines: list[str] = []
-    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1",
+    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1", "BILL_PLAN_READER": "geometry",
            "BILL_PLAN_WORK_DIR": str(tmp_path), "BILL_PLAN_PAGES": "0:2"}
     deps = _deps({"d1": {"project_id": "p1"}}, _leaky_plan, lines,
                  durable=lambda p: seen.append(p) or durable)
@@ -290,7 +290,7 @@ def test_main_plans_through_the_real_planner_and_writes_no_row(tmp_path, monkeyp
     seen: list[int] = []
     lines: list[str] = []
     deps = _deps(docs.rows, _real_plan(words, seen), lines, classify=_BILL)
-    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1",
+    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1", "BILL_PLAN_READER": "geometry",
            "BILL_PLAN_WORK_DIR": str(tmp_path / "wd")}
 
     assert bpo.main_from_env(env, deps=deps) == 0
@@ -322,7 +322,7 @@ def test_ranges_resume_from_saved_boxes_and_the_whole_plan_matches(
     docs = _Docs({**_source("d1"), "project_id": "p1"}, pages=3)
     docs.install(monkeypatch, tmp_path)
     wd = str(tmp_path / "wd")
-    base = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1", "BILL_PLAN_WORK_DIR": wd}
+    base = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1", "BILL_PLAN_READER": "geometry", "BILL_PLAN_WORK_DIR": wd}
     ocrd: list[int] = []
     reports = []
     for pages in (*ranges, ""):
@@ -397,7 +397,7 @@ def test_a_refused_verdict_still_reports_what_its_pages_were_read_from(tmp_path,
         return bc.BillVerdict(False, bc.NOT_BILL_NO_HEADER, **counts)
 
     deps = _deps({"d1": {"project_id": "p1"}}, plan, lines, classify=classify)
-    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1",
+    env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1", "BILL_PLAN_READER": "geometry",
            "BILL_PLAN_WORK_DIR": str(tmp_path / "wd"), "BILL_PLAN_PAGES": "0:5"}
     assert bpo.main_from_env(env, deps=deps) == 1
     rep = _summary(lines)
@@ -414,9 +414,13 @@ def test_a_refused_verdict_still_reports_what_its_pages_were_read_from(tmp_path,
 
 
 @pytest.mark.parametrize("env,want", [
-    ({}, bpo.Reader()),
+    # unset is the page-image reader at its default tolerance
+    ({}, bpo.Reader(bpo.READER_MODEL, bpo.DEFAULT_TOTAL_TOLERANCE)),
+    ({"BILL_PLAN_READER": "  "}, bpo.Reader(bpo.READER_MODEL, bpo.DEFAULT_TOTAL_TOLERANCE)),
+    ({"BILL_PLAN_TOTAL_TOLERANCE": "0.25"}, bpo.Reader(bpo.READER_MODEL, 0.25)),
     ({"BILL_PLAN_READER": " geometry "}, bpo.Reader()),
-    ({"BILL_PLAN_READER": "model"}, bpo.Reader(bpo.READER_MODEL, 0.0)),
+    ({"BILL_PLAN_READER": "GEOMETRY"}, bpo.Reader(bpo.READER_GEOMETRY, 0.0)),
+    ({"BILL_PLAN_READER": "model"}, bpo.Reader(bpo.READER_MODEL, bpo.DEFAULT_TOTAL_TOLERANCE)),
     ({"BILL_PLAN_READER": " MODEL ", "BILL_PLAN_TOTAL_TOLERANCE": "0.5"},
      bpo.Reader(bpo.READER_MODEL, 0.5)),
     ({"BILL_PLAN_READER": "model", "BILL_PLAN_TOTAL_TOLERANCE": "0"},
@@ -428,8 +432,9 @@ def test_parse_reader_reads_the_reader_and_its_tolerance(env, want):
 
 @pytest.mark.parametrize("env", [
     {"BILL_PLAN_READER": "ocr"},
-    {"BILL_PLAN_TOTAL_TOLERANCE": "0.5"},
+    {"BILL_PLAN_TOTAL_TOLERANCE": "-0.5"},
     {"BILL_PLAN_READER": "geometry", "BILL_PLAN_TOTAL_TOLERANCE": "1"},
+    {"BILL_PLAN_READER": "geometry", "BILL_PLAN_TOTAL_TOLERANCE": "0"},
     {"BILL_PLAN_READER": "model", "BILL_PLAN_TOTAL_TOLERANCE": "-0.01"},
     {"BILL_PLAN_READER": "model", "BILL_PLAN_TOTAL_TOLERANCE": "nan"},
     {"BILL_PLAN_READER": "model", "BILL_PLAN_TOTAL_TOLERANCE": "inf"},
@@ -453,13 +458,19 @@ def test_main_rejects_a_bad_reader_before_any_io(env):
     assert calls == [] and _summary(lines) == {"ok": False, "error": bpo.ERR_BAD_READER}
 
 
-@pytest.mark.parametrize("tolerance", ["", "0.5"])
-def test_main_refuses_the_model_reader_when_it_is_not_wired(tolerance):
+@pytest.mark.parametrize("reader,tolerance", [
+    ("model", ""), ("model", "0.5"),
+    # no reader named: the default is the model reader, so it needs the wiring too
+    (None, ""), (None, "0.25"),
+])
+def test_main_refuses_the_model_reader_when_it_is_not_wired(reader, tolerance):
     calls: list = []
     lines: list[str] = []
     deps = _deps({"d1": {"project_id": "p1"}}, lambda *a, **k: calls.append(a), lines)
     env = {"BILL_PLAN_PROJECT_ID": "p1", "BILL_PLAN_DOCUMENT_ID": "d1",
-           "BILL_PLAN_READER": "model", "BILL_PLAN_TOTAL_TOLERANCE": tolerance}
+           "BILL_PLAN_TOTAL_TOLERANCE": tolerance}
+    if reader is not None:
+        env["BILL_PLAN_READER"] = reader
     assert bpo.main_from_env(env, deps=deps) == 2
     assert calls == [] and _summary(lines)["error"] == bpo.ERR_BAD_READER
 
