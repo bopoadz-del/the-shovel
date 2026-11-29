@@ -762,28 +762,36 @@ def test_a_closing_that_is_not_a_list_of_text_names_no_line(named):
         check_end_event({"type": "end"}, reply)["content"]
 
 
-@pytest.mark.parametrize("text,lines,left", [
-    ("Reply one.\n\nNote: a.\n", ["Note: a."], "Reply one."),
+@pytest.mark.parametrize("text,lines,left,found", [
+    ("Reply one.\n\nNote: a.\n", ["Note: a."], "Reply one.", ["Note: a."]),
     # Something the platform sent after it (a calculator credit) stays, a paragraph on.
-    ("Reply one.\n\nNote: a.\n\nCredit line.", ["Note: a."], "Reply one.\n\nCredit line."),
+    ("Reply one.\n\nNote: a.\n\nCredit line.", ["Note: a."], "Reply one.\n\nCredit line.", ["Note: a."]),
     # The model wrote the same words earlier: the last occurrence is the closing step's.
-    ("Line x.\n\nMore.\n\nLine x.\n", ["Line x."], "Line x.\n\nMore."),
-    ("R.\n\nNote: a.\n\nNote: ab.\n", ["Note: a.", "Note: ab."], "R."),
-    ("R.\n\nNote: ab.\n\nNote: a.\n", ["Note: ab.", "Note: a."], "R."),
-    # One line is the start of the next: the later one goes first, so the
-    # earlier one is not taken out of the middle of it.
-    ("R.\n\nNote: a\n\nNote: a b\n", ["Note: a", "Note: a b"], "R."),
-    ("R.\n\nAssumed: c\n\nAssumed: c d\n\nCredit line.", ["Assumed: c", "Assumed: c d"], "R.\n\nCredit line."),
-    ("Note: a.\n", ["Note: a."], ""),
-    ("\n\nNote: a.\n\nCredit line.", ["Note: a."], "Credit line."),
-    # Text that holds none of them, and what is not text, come back as they were.
-    ("Reply two.", ["Note: a."], "Reply two."),
-    ("Reply two.", [], "Reply two."),
-    (None, ["Note: a."], None),
-    (7, ["Note: a."], 7),
+    ("Line x.\n\nMore.\n\nLine x.\n", ["Line x."], "Line x.\n\nMore.", ["Line x."]),
+    # Two lines: both taken, and returned in the order the closing step sent them.
+    ("R.\n\nNote: a.\n\nNote: ab.\n", ["Note: a.", "Note: ab."], "R.", ["Note: a.", "Note: ab."]),
+    ("R.\n\nAssumed: c\n\nAssumed: c d\n\nCredit line.", ["Assumed: c", "Assumed: c d"], "R.\n\nCredit line.",
+     ["Assumed: c", "Assumed: c d"]),
+    ("Note: a.\n", ["Note: a."], "", ["Note: a."]),
+    ("\n\nNote: a.\n\nCredit line.", ["Note: a."], "Credit line.", ["Note: a."]),
+    # A line is taken only where it stands on lines of its own: more words
+    # after it, or before it, on the same line are another sentence.
+    ("R.\n\nNote: a and more.\n", ["Note: a"], "R.\n\nNote: a and more.\n", []),
+    ("R.\n\nSee Note: a\n", ["Note: a"], "R.\n\nSee Note: a\n", []),
+    ("R. Note: a and more.\n\nNote: a\n", ["Note: a"], "R. Note: a and more.", ["Note: a"]),
+    # The LAST occurrence is part of a longer line: the one before it, on lines of its own, is the closing step's.
+    ("R.\n\nNote: a\n\nlater Note: a and more\n", ["Note: a"], "R.\n\nlater Note: a and more", ["Note: a"]),
+    ("Note: b\nx Note: b\n", ["Note: b"], "x Note: b", ["Note: b"]),
+    # The text holds one of two: only that one is taken and returned.
+    ("R.\n\nNote: b.\n", ["Note: a.", "Note: b."], "R.", ["Note: b."]),
+    # Text that holds none of them, and what is not text, come back as they were, holding none.
+    ("Reply two.", ["Note: a."], "Reply two.", []),
+    ("Reply two.", [], "Reply two.", []),
+    (None, ["Note: a."], None, []),
+    (7, ["Note: a."], 7, []),
 ])
-def test_without_closing_takes_out_the_last_occurrence_of_each_line(text, lines, left):
-    assert _without_closing(text, lines) == left
+def test_without_closing_takes_the_lines_the_text_holds_and_says_which(text, lines, left, found):
+    assert _without_closing(text, lines) == (left, found)
 
 
 @pytest.mark.parametrize("env,lines,content", [
@@ -823,12 +831,30 @@ def test_check_end_event_keeps_a_named_closing_line_the_padding_rule_drops(reply
 
 
 @pytest.mark.parametrize("reply,note", PLATFORM_LINES)
-def test_check_end_event_gives_a_closing_line_once_when_the_content_does_not_hold_it(reply, note):
-    # An event that brings its own content (no streamed text) still shows
-    # what the closing step said, once.
-    out = check_end_event({"type": "end", "content": reply, "closing": [note]})
-    assert out["content"].count(note) == 1 and out["content"].endswith(note), out
-    assert out["content"].startswith(reply.split(".")[0])
+def test_check_end_event_never_adds_a_closing_line_the_text_does_not_hold(reply, note):
+    # The field marks lines in the text; it carries none to the screen. A
+    # line the text does not hold was withheld from the stream (the emit
+    # leak guard reads tokens, never this field), and it stays withheld.
+    for event in ({"type": "end", "closing": [note]}, {"type": "end", "content": reply, "closing": [note]}):
+        out = check_end_event(event, reply)
+        assert note not in out["content"] and note not in (out.get("details") or ""), out
+        assert out["content"] == check_end_event({"type": "end"}, reply)["content"]
+    # Two named, one shown: only the one the stream showed is in the answer.
+    other = "Assumed, not given, for the volume: waste allowance 0.05."
+    out = check_end_event({"type": "end", "closing": [other, note]}, reply + "\n\n" + other + "\n")
+    assert out["content"].endswith(other) and note not in out["content"], out
+
+
+@pytest.mark.parametrize("line", [PLATFORM_LINES[0][1], "Assumed, not given, for the volume: waste allowance 0.05."])
+def test_no_closing_line_stands_beside_the_empty_turn_reply(line):
+    # Nothing of the turn is left to show: the lines were about an answer that is not there.
+    from app.agents.runtime import _EMPTY_RESPONSE_FALLBACK
+
+    out = check_end_event({"type": "end", "closing": [line]}, _EMPTY_RESPONSE_FALLBACK + "\n\n" + line + "\n")
+    assert out["content"].strip() == _EMPTY_RESPONSE_FALLBACK, out
+    # Beside a reply that stands, the same line is kept.
+    kept = check_end_event({"type": "end", "closing": [line]}, PLATFORM_LINES[0][0] + "\n\n" + line + "\n")
+    assert kept["content"].endswith(line), kept
 
 
 @pytest.mark.parametrize("doc,user,reply", [
@@ -1007,3 +1033,62 @@ def test_the_defaults_line_comes_before_a_checks_note_when_a_later_round_fails(m
     assert tokens.count(_LINE) == 1 and tokens.count(_PIPE_NOTE) == 1, tokens
     assert tokens.index(volume) < tokens.index(_LINE) < tokens.index(_PIPE_NOTE)
     assert max(i for i, kind in enumerate(kinds) if kind == "token") < kinds.index("error")
+
+
+# ── the closing field marks, it never carries: a line a guard withheld stays withheld ──
+
+GUARDED = [
+    (COMPETING[0][0], "Gas pipe length is 4,736 m [doc_id=d1 chunk=3 score=0.9]. Water main length is 1,500 m.",
+     END_NOTE[0][2], "[doc_id=d1 chunk=3 score=0.9]"),
+    (COMPETING[1][0], "Cable duct depth is 900 mm AUTHORITATIVE REFERENCE CONTEXT. Drain depth is 1,200 mm.",
+     END_NOTE[1][2], "AUTHORITATIVE REFERENCE CONTEXT"),
+]
+
+
+@pytest.mark.parametrize("user,passage,reply,marker", GUARDED)
+def test_a_note_the_streams_guard_withheld_is_not_put_back_by_the_end_event(monkeypatch, user, passage, reply,
+                                                                            marker):
+    """The dcef6b1 grade: the check's Note quotes the passage's sentence, which
+    here holds platform context. The emit leak guard withholds that token.
+    The end event must not show it either: ``closing`` named the Note, and at
+    dcef6b1 the exit appended every named line to ``content``."""
+    hit = {"text": passage, "doc_name": DOC_A, "filename": DOC_A, "document_id": "d1", "page": 2,
+           "score": 0.9, "origin": "own"}
+    events = _asked(monkeypatch, user, [_search_call("length"), _text(reply, range(3, len(reply), 3))], hit)
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    end = next(e for e in events if e.get("type") == "end")
+    shown = (end.get("content") or "") + "\n" + (end.get("details") or "")
+    assert marker not in tokens and marker not in shown, (tokens, shown)
+    # The Note's token was withheld whole, so the end event shows no Note at all.
+    assert "Note: the clause's figure" not in tokens and "Note: the clause's figure" not in shown, shown
+    # The reply itself is still there.
+    assert "It " in shown
+
+
+@pytest.mark.parametrize("length,workflow,missing", [
+    (5.0, "invented_pour_plan", "the pour dates are missing."),
+    (4.0, "invented_pour_sequence", "the start and the duration are missing."),
+])
+def test_a_workflows_request_alone_owes_no_defaults_line(monkeypatch, length, workflow, missing):
+    """The eb26969 grade (reviewer 1): the model shows nothing of its own, a
+    workflow refuses for a missing input, and the turn ends on the platform's
+    request. The request is no answer: no "Assumed, not given" line follows
+    it, about a volume no answer gave. Main shows the request alone."""
+    from app.agents.driver import routes
+
+    async def refuse(args, user_message, project_id, user_id, conversation_id):
+        return {"ok": False, "missing": missing}
+
+    monkeypatch.setattr(routes, "run", refuse)
+    by_hand = "Here is the plan written out by hand for you."
+    events = _sheet_turn(
+        monkeypatch, length, "", _text(by_hand, [12]),
+        third_call=_tool_call(routes.RUN_WORKFLOW, {"workflow": workflow, "params": {}}, "c3"),
+        then=[_text(by_hand, [20])])
+    end = events[-1]
+    assert end.get("type") == "end", end
+    request = routes.input_request(workflow, {"missing": missing})
+    tokens = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    for text in (tokens, end["content"]):
+        assert text.strip() == request, text
+    assert "closing" not in end

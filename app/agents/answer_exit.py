@@ -1918,30 +1918,58 @@ def _closing_lines(event: dict[str, Any]) -> list[str]:
     return [piece.strip() for piece in pieces if isinstance(piece, str) and piece.strip()]
 
 
-def _without_closing(text: Any, lines: list[str]) -> Any:
-    """``text`` without the closing lines: each one's last occurrence, since
-    the closing step speaks after the reply. Text that holds none of them,
-    and anything that is not text, comes back as it was."""
+def _own_lines_at(text: str, line: str) -> int:
+    """Where ``line`` last stands in ``text`` on lines of its own (the text's
+    start or a line break before it, a line break or the text's end after
+    it), or -1. Words that only begin or end with it are not it."""
+    limit = len(text)
+    while True:
+        at = text.rfind(line, 0, limit)
+        if at < 0:
+            return -1
+        end = at + len(line)
+        if (at == 0 or text[at - 1] == "\n") and (end == len(text) or text[end] == "\n"):
+            return at
+        limit = end - 1
+
+
+def _without_closing(text: Any, lines: list[str]) -> tuple[Any, list[str]]:
+    """``text`` without the closing lines it holds, and which of them it
+    held, in their order. Each is taken at its last occurrence on lines of
+    its own, since the closing step speaks after the reply. A line the text
+    does not hold is not among those returned: the stream never showed it
+    (a guard withheld its token), so nothing may put it on screen. Anything
+    that is not text comes back as it was, holding none."""
     if not isinstance(text, str):
-        return text
+        return text, []
+    found: list[str] = []
     for line in reversed(lines):
-        at = text.rfind(line)
+        at = _own_lines_at(text, line)
         if at < 0:
             continue
+        found.insert(0, line)
         before, after = text[:at].rstrip(), text[at + len(line):].strip("\n")
         text = (before + "\n\n" + after) if before and after.strip() else (before or after)
-    return text
+    return text, found
 
 
 def _with_closing(env: dict[str, Any], lines: list[str]) -> dict[str, Any]:
-    """The closing lines put back, once, at the end of ``content``: the part
-    of the answer the reader sees without opening anything, so a check's
-    Note about a figure is never one click away from the figure."""
+    """The closing lines that were taken out put back, once, at the end of
+    ``content``: the part of the answer the reader sees without opening
+    anything, so a check's Note about a figure is never one click away from
+    the figure."""
     if not lines:
         return env
     body = env["content"].rstrip() if isinstance(env.get("content"), str) else ""
     env["content"] = "\n\n".join(([body] if body else []) + lines)
     return env
+
+
+def _is_empty_turn_reply(text: Any) -> bool:
+    """``text`` is the platform's reply for a turn that answered nothing."""
+    from app.agents.runtime import _EMPTY_RESPONSE_FALLBACK
+
+    return isinstance(text, str) and text.strip() == _EMPTY_RESPONSE_FALLBACK
 
 
 def check_end_event(event: dict[str, Any], streamed: str = "", turn: Turn | None = None) -> dict[str, Any]:
@@ -1950,10 +1978,16 @@ def check_end_event(event: dict[str, Any], streamed: str = "", turn: Turn | None
     without content gets the checked streamed text.
 
     The lines the event names under ``closing`` are the platform's, not the
-    model's: they are taken out before the rules for the model's wording run
-    (padding, the fold) and put back whole at the end of ``content``, so no
-    such rule can drop one or fold it away. A second pass over the same
-    event finds them where the first put them and leaves the same event."""
+    model's. The field only MARKS them: a marked line that stands in the
+    text is taken out before the rules for the model's wording run (padding,
+    the fold) and put back whole at the end of ``content``, so no such rule
+    can drop it or fold it away. The field never carries text to the screen:
+    a line the text does not hold was withheld by a guard on the stream (the
+    emit leak guard reads tokens, not this field) and stays withheld. When
+    nothing of the turn is left to show but the empty-turn reply, the lines
+    go too: they were about an answer that is not there. A second pass over
+    the same event finds the lines where the first put them and leaves the
+    same event."""
     if not isinstance(event, dict) or event.get("type") != "end":
         return event
     turn = turn if turn is not None else _TURN.get()
@@ -1964,13 +1998,15 @@ def check_end_event(event: dict[str, Any], streamed: str = "", turn: Turn | None
     content = event.get("content")
     if not isinstance(content, str) or not content.strip():
         content = streamed
-    content = _without_closing(content, closing)
+    content, shown_closing = _without_closing(content, closing)
     if isinstance(content, str) and content.strip():
         checked = check_text_or_fallback(content, turn=turn, index=index, sources=rows)
+        if _is_empty_turn_reply(checked):
+            shown_closing = []
         if checked != content or "content" in event or streamed:
             fixed["content"] = checked
             fixed = _apply_contract(fixed, "content", rows, turn, fold=True)
-    fixed = _with_closing(fixed, closing)
+    fixed = _with_closing(fixed, shown_closing)
     if isinstance(rows, list):
         fixed["sources"] = check_sources(rows, turn=turn, index=index)
     # The turn's awaiting-inputs STATE rides out on the end event: the field

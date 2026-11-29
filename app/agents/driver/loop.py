@@ -429,13 +429,15 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     piece_notes: List[Tuple[str, List[str]]] = []
     #: Indexes into ``sent`` of the lines the closing step adds about the
     #: sheet's defaults (not read as the answer's own words by the check of
-    #: which documents the answer used), and of the platform's stand-in for
-    #: a reply that did not come: neither is the model's answer.
+    #: which documents the answer used), and of the platform's own words
+    #: that stand where an answer did not come (its stand-in for a missing
+    #: reply, its request for a workflow's inputs): neither is an answer.
     assumed_pieces: set = set()
     stand_in_pieces: set = set()
     #: What the closing step sent, piece by piece: the platform's own lines.
-    #: The end event carries them apart from the reply, so the exit's rules
-    #: for the model's wording never read them and they are never dropped.
+    #: The end event names them so the exit can tell them from the model's
+    #: wording in the streamed text. They mark; the exit shows a line only
+    #: where the stream showed it.
     closing_sent: List[str] = []
 
     def _shown_notes() -> Optional[Dict[str, Any]]:
@@ -613,7 +615,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # the workflow, so the turn asks for what the workflow needs
             # instead of showing a hand-written one.
             for request in dict.fromkeys(routes.input_request(w, r) for w, r in refused.items()):
+                before = len(sent)
                 event = await off_loop(_release, request + "\n", model_text=False)
+                # A request for inputs is no answer: on its own it owes the
+                # turn nothing the closing step says about an answer.
+                stand_in_pieces.update(range(before, len(sent)))
                 if event:
                     yield event
             answer_done = True
