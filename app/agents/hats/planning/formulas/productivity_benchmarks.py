@@ -8,10 +8,11 @@ project's own documents or asks for it.
 from __future__ import annotations
 
 import math
-from decimal import Decimal
+from decimal import Decimal, localcontext
+from fractions import Fraction
 import re
 import sys
-from typing import Any
+from typing import Any, Optional, Tuple
 
 from app.lib.formula_registry import Param, formula, in_declared_range
 
@@ -139,33 +140,104 @@ def productivity_benchmark(work_item: str) -> dict:
 
 def _same_unit(a: Any, b: Any) -> bool:
     """Two unit words name the same unit, as the platform's unit converter
-    reads them: the same dimension at the same scale (m², M2, sqm and
-    m2 are one unit; ft2 is an area but not this one). A word the converter
+    reads them: the same dimension at the same scale, needing the same
+    things to convert (m², M2, sqm and m2 are one unit; ft2 is an area but
+    not this one). A word the converter
     does not know, or a value that is not text, is not a unit."""
     from app.agents.base.formulas.construction_formulas_planning import parse_unit
 
     ua, ub = parse_unit(a), parse_unit(b)
     if ua is None or ub is None:
         return False
-    return (ua.dimension, ua.scale, ua.offset) == (ub.dimension, ub.scale, ub.offset)
+    return (ua.dimension, ua.scale, ua.offset, ua.needs) == (ub.dimension, ub.scale, ub.offset, ub.needs)
 
 
-def _into_row_unit(quantity: float, quantity_unit: Any, row_unit: str) -> tuple:
-    """``quantity`` (in ``quantity_unit``) in the row's unit, and what was
-    converted (empty when the quantity is already in it). A unit of the same
-    kind as the row's is converted by the platform's unit converter; another
-    kind, or a unit the converter does not know, is refused naming both."""
-    from app.agents.base.formulas.construction_formulas_planning import convert_units, parse_unit
+def _exact(value: Any) -> Fraction:
+    """A finite number exactly as this calculator holds it: a whole number
+    as itself; anything else as the shortest decimal that names its float,
+    which is what is read when the float is printed. Text is read as its
+    float, as the platform's front door reads it, so a quantity is the same
+    figure whichever way it reaches the calculator."""
+    if isinstance(value, int):
+        return Fraction(value)
+    return Fraction(Decimal(repr(float(value))))
 
+
+def _plain(figure: Fraction) -> Optional[str]:
+    """``figure`` written out in full with thousands separators, every
+    digit its own, or None when it has no finite decimal form."""
+    rest, twos, fives = figure.denominator, 0, 0
+    while rest % 2 == 0:
+        rest, twos = rest // 2, twos + 1
+    while rest % 5 == 0:
+        rest, fives = rest // 5, fives + 1
+    if rest != 1:
+        return None
+    places = max(twos, fives)
+    whole, part = divmod(abs(figure.numerator) * 10 ** places // figure.denominator, 10 ** places)
+    text = f"{whole:,}"
+    if part:
+        text += "." + str(part).rjust(places, "0").rstrip("0")
+    return ("-" if figure < 0 else "") + text
+
+
+def _exact_text(figure: Fraction) -> Tuple[str, bool]:
+    """``figure`` as a refusal or a conversion writes it, and whether what
+    is written IS the figure. In full, where it has a finite decimal form
+    and plain notation is readable (zero, or from 1e-4 up to 1e16).
+    Otherwise the nearest float in its shortest form, which is the figure
+    only when the two are equal; a figure past a float is written to 17
+    significant digits and is never called equal."""
+    if figure == 0 or Fraction(1, 10000) <= abs(figure) < 10 ** 16:
+        plain = _plain(figure)
+        if plain is not None:
+            return plain, True
+    try:
+        near = float(figure)
+    except OverflowError:
+        with localcontext() as ctx:
+            ctx.prec = 17
+            near_text = (Decimal(figure.numerator) / Decimal(figure.denominator)).normalize()
+            return format(near_text, "e"), False
+    return _figure(near), Fraction(Decimal(repr(near))) == figure
+
+
+def _outside(spec: Any, figure: Fraction) -> bool:
+    """``figure`` is outside the range ``spec`` declares, decided on the
+    exact figure: one a hair past a bound is outside, though the nearest
+    float is the bound itself."""
+    if spec.lo is not None and figure < _exact(spec.lo):
+        return True
+    if spec.hi is not None and figure > _exact(spec.hi):
+        return True
+    try:
+        return not in_declared_range(spec, float(figure))
+    except OverflowError:  # past a float: outside whatever range is declared
+        return True
+
+
+def _into_row_unit(quantity: Any, quantity_unit: Any, row_unit: str) -> tuple:
+    """``quantity`` (in ``quantity_unit``) in the row's unit, exactly, and
+    what was converted (empty when the quantity is already in it). A unit of
+    the same kind as the row's is converted by the unit table's own factors
+    in exact arithmetic, so the range is checked on the product itself and
+    the conversion shown is true as written: ``=`` only where each side as
+    written is exactly its figure, ``≈`` where a side is the nearest float.
+    Another kind, a unit the table does not know, or one that does not
+    convert by a plain factor, is refused naming both."""
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+
+    exact = _exact(quantity)
     if _same_unit(quantity_unit, row_unit):
-        return float(quantity), ""
+        return exact, ""
     given = parse_unit(quantity_unit)  # None for a word or value it does not know
     row = parse_unit(row_unit)
-    if given is not None and row is not None and given.dimension == row.dimension:
-        out = convert_units(quantity, quantity_unit, row_unit)
-        if "value_out" in out:
-            value = float(out["value_out"])
-            return value, f"{_figure(quantity)} {quantity_unit} = {_figure(value)} {row_unit}"
+    if (given is not None and row is not None and given.dimension == row.dimension
+            and not (given.offset or row.offset or given.needs or row.needs)):
+        in_row = exact * _exact(given.scale) / _exact(row.scale)
+        left, left_is = _exact_text(exact)
+        right, right_is = _exact_text(in_row)
+        return in_row, f"{left} {quantity_unit} {'=' if left_is and right_is else '≈'} {right} {row_unit}"
     kinds = (f" ({given.dimension} against the row's {row.dimension})"
              if given is not None and row is not None and given.dimension != row.dimension else "")
     raise ValueError(
@@ -320,16 +392,17 @@ def crew_days_from_rate_row(work_item: str, quantity: float, quantity_unit: str)
         return _refusal(f"row {key!r} is measured in {unit}; the quantity was given with no unit",
                         "quantity_unit", given=False)
     try:
-        quantity, converted = _into_row_unit(quantity, quantity_unit, unit)
+        exact, converted = _into_row_unit(quantity, quantity_unit, unit)
     except ValueError as exc:
         return _refusal(f"row {key!r} {exc}", "quantity_unit")
-    if not in_declared_range(_QUANTITY, quantity):
+    if _outside(_QUANTITY, exact):
         # Checked in the row's unit, the unit the quantity is divided in,
-        # whatever unit it was written in.
-        shown = converted or f"{_figure(quantity)} {unit}"
+        # whatever unit it was written in, and on the exact figure.
+        shown = converted or f"{_exact_text(exact)[0]} {unit}"
         return _refusal(f"the quantity of the work item, {shown}, is outside what this "
                         f"calculator accepts ({_figure(_QUANTITY.lo)} to {_figure(_QUANTITY.hi)} {unit})",
                         "quantity")
+    quantity = float(exact)
     not_covered = next(nc for item, _u, _c, _r, _f, nc in template_rows()
                        if _normalise_work_item(item) == key)
     return {

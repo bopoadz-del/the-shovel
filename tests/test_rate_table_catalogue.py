@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from decimal import Decimal
+from fractions import Fraction
 import os
 
 import pytest
 
 from app.agents.hats.planning.formulas import productivity_benchmarks as pb
+from app.agents.hats.planning.formulas.productivity_benchmarks import _exact, _exact_text, _outside, _plain
 from app.lib import construction_formulas as cf
 from app.lib import formula_registry as fr
 
@@ -984,13 +987,23 @@ def test_a_quantity_out_of_range_in_the_rows_unit_is_asked_again(item, written, 
     (1000000000001, "m2", "1,000,000,000,001 m2"),
     (1000000000049, "m2", "1,000,000,000,049 m2"),
     (1e12 + 0.0002, "m2", "1,000,000,000,000.0002 m2"),
-    (10763910416800, "sq ft", "10,763,910,416,800 sq ft = 1,000,000,000,010 m2"),
+    # The 546a01e grade: past the bound once converted. The unit converter
+    # rounds to 12 digits, which put each of these ON the bound (accepted)
+    # or showed a rounded figure after "=". Each product below is the
+    # written quantity times the unit table's factor, digit for digit.
+    (10763910416800, "sq ft", "10,763,910,416,800 sq ft = 1,000,000,000,008.387072 m2"),
+    (10763910416760, "sq ft", "10,763,910,416,760 sq ft = 1,000,000,000,004.6709504 m2"),
+    (10763910416710, "sq ft", "10,763,910,416,710 sq ft = 1,000,000,000,000.0257984 m2"),
+    (1195990046302, "yd2", "1,195,990,046,302 yd2 = 1,000,000,000,000.76902272 m2"),
+    (100000000.0001, "ha", "100,000,000.0001 ha = 1,000,000,000,001 m2"),
+    # A whole number a float cannot hold, in the row's own unit: quoted as given, not as its float (...992).
+    (9007199254740993, "m2", "9,007,199,254,740,993 m2"),
 ])
 def test_a_quantity_just_past_the_bound_is_quoted_exactly_never_as_the_bound(quantity, unit, figure):
     """The e2d6e97 grade: rounded to ten digits, 1,000,000,000,001 m2 was
     refused as "1e+12 m2 ... outside (0 to 1e+12 m2)", a sentence that
-    contradicts itself. The figure is quoted with every digit it holds, on
-    the direct call, through run_calculation and on the sheet."""
+    contradicts itself. The figure is quoted exactly, on the direct call,
+    through run_calculation and on the sheet."""
     bound = "(0 to 1,000,000,000,000 m2)"
     res = pb.crew_days_from_rate_row("blockwork walls", quantity, unit)
     assert figure in res["error"] and bound in res["error"] and "1e+12" not in res["error"], res
@@ -1005,9 +1018,131 @@ def test_a_quantity_just_past_the_bound_is_quoted_exactly_never_as_the_bound(qua
     (1e12, "1,000,000,000,000"), (1000000000001, "1,000,000,000,001"),
     (1e12 + 0.0002, "1,000,000,000,000.0002"), (9999999999999998.0, "9,999,999,999,999,998"),
     (1e16, "1e+16"), (5e17, "5e+17"), (1e-5, "1e-05"), (0.0001, "0.0001"),
+    (1.2345678901234567e20, "1.2345678901234567e+20"), (-1.234567e-7, "-1.234567e-07"),
 ], ids=_short_id)
 def test_figure_writes_every_digit_in_plain_notation_until_it_stops_being_readable(value, want):
     assert pb._figure(value) == want
+
+
+# ── the conversion into the row's unit is exact (the 546a01e grade) ─────────
+# The quantity as written, times the unit table's own factor, in exact
+# arithmetic: the range is decided on that product, and the working shown is
+# true as written. Expected figures were worked out with Decimal alone.
+
+_SQFT, _YD2, _HA = Decimal("0.09290304"), Decimal("0.83612736"), Decimal("10000")
+
+
+@pytest.mark.parametrize("quantity,unit,factor,shown", [
+    # The largest whole quantity inside the bound, in each unit: one more is refused above.
+    (10763910416709, "sq ft", _SQFT, "10,763,910,416,709 sq ft = 999,999,999,999.93289536 m2"),
+    (1195990046301, "yd2", _YD2, "1,195,990,046,301 yd2 = 999,999,999,999.93289536 m2"),
+    (100000000, "ha", _HA, "100,000,000 ha = 1,000,000,000,000 m2"),
+    # Ordinary quantities: the working adds up to the last digit.
+    (12345.678901234567, "sq ft", _SQFT, "12,345.678901234567 sq ft = 1,146.95110078855102738368 m2"),
+    (2000, "sq ft", _SQFT, "2,000 sq ft = 185.80608 m2"),
+])
+def test_a_converted_quantity_is_the_exact_product_and_the_working_adds_up(quantity, unit, factor, shown):
+    res = pb.crew_days_from_rate_row("blockwork walls", quantity, unit)
+    assert res["unit_conversion"] == shown, res
+    # The sentence is true as written: left times the factor IS the right.
+    left, right = (Decimal(side.split(" ")[0].replace(",", "")) for side in shown.split(" = "))
+    assert left * factor == right
+    # The duration is worked from that product, not from a rounding of it.
+    assert res["duration_crew_days"] == float(right) / res["rate_per_crew_day"]
+    out = _run("blockwork walls", quantity, unit)
+    assert out["status"] == "success" and out["result"]["unit_conversion"] == shown, out
+    step = _sheet_step(1, "m2", {"work_item": "blockwork walls", "quantity": quantity, "quantity_unit": unit})
+    assert step["status"] == "done", step
+
+
+@pytest.mark.parametrize("quantity,unit,shown", [
+    # A whole number a float cannot hold: written to the float's digits, so never called equal.
+    (100000000000000001, "sq ft", "1e+17 sq ft ≈ 9,290,304,000,000,000.09290304 m2"),
+    (123456789012345678901, "sq ft", "1.2345678901234568e+20 sq ft ≈ 1.146951100788551e+19 m2"),
+    # A product past a float: 17 significant digits, never called equal, never raised.
+    (1.7e308, "acre", "1.7e+308 acre ≈ 6.87965591808e+311 m2"),
+    (1e308, "ha", "1e+308 ha ≈ 1e+312 m2"),
+    # Both sides are floats exactly: equal.
+    (1e20, "sq ft", "1e+20 sq ft = 9.290304e+18 m2"),
+    (5e17, "ft2", "5e+17 ft2 = 4.645152e+16 m2"),
+])
+def test_a_side_written_to_a_floats_digits_is_never_called_equal_unless_it_is(quantity, unit, shown):
+    res = pb.crew_days_from_rate_row("blockwork walls", quantity, unit)
+    assert shown in res["error"] and "(0 to 1,000,000,000,000 m2)" in res["error"], res
+    out = _run("blockwork walls", quantity, unit)
+    assert out["status"] == "error" and shown in out["question"], out
+
+
+@pytest.mark.parametrize("value,want", [
+    (600, Fraction(600)), (-3, Fraction(-3)), (0.1, Fraction(1, 10)), (1e12 + 0.0002, Fraction(10000000000000002, 10000)),
+    (10 ** 30 + 1, Fraction(10 ** 30 + 1)), (2 ** 53 + 1, Fraction(9007199254740993)),
+    # Text is read as its float, as the front door reads it: the same figure on every path.
+    (" 12.5 ", Fraction(25, 2)), ("1e3", Fraction(1000)), ("1000000000000.00001", Fraction(10 ** 12)),
+    ("1e-99999", Fraction(0)),
+], ids=_short_id)
+def test_exact_reads_a_number_as_it_was_given(value, want):
+    assert _exact(value) == want
+
+
+@pytest.mark.parametrize("figure,want", [
+    (Fraction(0), "0"), (Fraction(600), "600"), (Fraction(-5, 2), "-2.5"), (Fraction(1, 8), "0.125"),
+    (Fraction(10 ** 12 + 1), "1,000,000,000,001"), (Fraction(100000000000000001, 100000), "1,000,000,000,000.00001"),
+    (Fraction(1, 10 ** 6), "0.000001"), (Fraction(-1234567, 1000), "-1,234.567"),
+    (Fraction(1, 3), None), (Fraction(22, 7), None), (Fraction(-1, 6), None),
+])
+def test_plain_writes_every_digit_or_says_there_is_no_finite_form(figure, want):
+    assert _plain(figure) == want
+
+
+@pytest.mark.parametrize("figure,want", [
+    (Fraction(0), ("0", True)), (Fraction(25, 2), ("12.5", True)),
+    (Fraction(10 ** 16 - 1), ("9,999,999,999,999,999", True)),         # the last figure written in full
+    (Fraction(10 ** 16), ("1e+16", True)),                               # from here a float's form: equal when it is
+    (Fraction(10 ** 17 + 1), ("1e+17", False)),
+    (Fraction(1, 10000), ("0.0001", True)), (Fraction(1, 100000), ("1e-05", True)),
+    (Fraction(1, 3), ("0.3333333333333333", False)), (Fraction(-2, 3), ("-0.6666666666666666", False)),
+    (Fraction(10) ** 400, ("1e+400", False)), (-Fraction(10) ** 400 * 3, ("-3e+400", False)),
+], ids=["zero", "12.5", "below1e16", "1e16", "1e17+1", "1e-4", "1e-5", "third", "minus2thirds", "1e400", "-3e400"])
+def test_exact_text_says_whether_what_it_writes_is_the_figure(figure, want):
+    assert _exact_text(figure) == want
+
+
+@pytest.mark.parametrize("figure,outside", [
+    (Fraction(10 ** 12), False), (Fraction(10 ** 12) + Fraction(1, 10 ** 9), True),
+    # Below zero by less than any float can hold: its float is zero, which is inside.
+    (Fraction(0), False), (Fraction(-1, 10 ** 400), True), (Fraction(1, 2), False),
+    (Fraction(10) ** 400, True),
+], ids=["bound", "hair_past", "zero", "hair_below", "half", "past_float"])
+def test_outside_is_decided_on_the_exact_figure(figure, outside):
+    assert _outside(pb._QUANTITY, figure) is outside
+
+
+@pytest.mark.parametrize("quantity,given,row,in_row,shown", [
+    # Into a unit that is not the table's base: divided by that unit's factor too.
+    (3, "ft", "mm", Fraction(4572, 5), "3 ft = 914.4 mm"),
+    (2, "ha", "km2", Fraction(1, 50), "2 ha = 0.02 km2"),
+    # A quotient with no finite decimal form is written to a float's digits and not called equal.
+    (1, "m", "ft", Fraction(1250, 381), "1 m ≈ 3.2808398950131235 ft"),
+    (5, "m", "yd", Fraction(6250, 1143), "5 m ≈ 5.468066491688539 yd"),
+])
+def test_into_row_unit_gives_the_exact_figure_by_both_units_factors(quantity, given, row, in_row, shown):
+    assert pb._into_row_unit(quantity, given, row) == (in_row, shown)
+
+
+@pytest.mark.parametrize("figure", [Fraction(10) ** 400, -Fraction(10) ** 400], ids=["up", "down"])
+def test_a_figure_past_a_float_is_outside_a_range_that_declares_no_bound(figure):
+    assert _outside(fr.Param("-"), figure) is True
+    assert _outside(fr.Param("-"), Fraction(5)) is False
+
+
+@pytest.mark.parametrize("quantity,given,row", [(20, "degF", "degC"), (5, "man-days", "man-hours")])
+def test_a_unit_that_does_not_convert_by_a_plain_factor_is_refused_not_approximated(quantity, given, row):
+    with pytest.raises(ValueError, match="does not apply"):
+        pb._into_row_unit(quantity, given, row)
+    # The same pair the other way round is refused too; the same unit is not.
+    with pytest.raises(ValueError, match="does not apply"):
+        pb._into_row_unit(quantity, row, given)
+    assert pb._into_row_unit(quantity, row, row) == (Fraction(quantity), "")
 
 
 @pytest.mark.parametrize("item,qty,unit,ok", [
