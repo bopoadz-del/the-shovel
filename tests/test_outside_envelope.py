@@ -102,3 +102,17 @@ def test_a_passed_figure_is_left_to_its_input_range_which_names_it(length):
     said = out.get("question") or out.get("error") or ""
     assert out["status"] == "error" and "outside what" in said and "length" in said
     assert "I cannot calculate with" not in said
+
+
+@pytest.mark.parametrize("raw,quoted,bank", [
+    ('{"text": "excavation 12345678901234567 x 2 x 1 m"}', "12345678901234567", None),
+    ('{"text": "excavation 2e16 x 3 x 2 m"}', "2e16", None),
+    ('{"length_m": 10, "width_m": 2, "depth_m": 1, "text": "trench 10 x 2 x 1 m"}', None, 20.0),
+    ('{"length_m": 12, "width_m": 3, "depth_m": 2, "text": "trench 12 x 3 x 2 m"}', None, 72.0),
+])
+def test_params_written_as_a_json_string_are_read_by_the_front_door(raw, quoted, bank):
+    out = run_calculation("excavation_volume", raw)
+    if quoted:
+        assert out["status"] == "error" and f"with {quoted}:" in out["error"]
+    else:
+        assert out["status"] == "success" and out["result"]["bank_volume_m3"] == pytest.approx(bank)
