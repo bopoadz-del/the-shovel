@@ -1,0 +1,441 @@
+{
+  "schema": "kernel-pack/1",
+  "kernel": "kernel:design",
+  "formulas": [
+    {
+      "id": "formula:beam_deflection_cantilever_point_load",
+      "fingerprint": "sha256:615d5ab6eb77f65e",
+      "approved": false,
+      "purpose": "Tip deflection of a cantilever under a point load at its free end, P x L^3 / (3 x E x I): 10 kN on a 6 m cantilever at 200000 MPa and 80000000 mm4 deflects 45.0 mm, and on 4 m 13.33 mm. Pass the load in kN or kN/m, the span in m, the modulus in MPa and the second moment of area in mm4; the deflection comes back in mm, to 2 decimals, under the key value. A modulus of 100 MPa is taken and 99 is refused; a span of 200 m is taken and 200.5 is refused; a span of 0 or a load of 0 gives 0 mm. Without the second moment of area it asks for it. It does not check the deflection against a span limit.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_deflection_cantilever_udl",
+          "difference": "beam_deflection_cantilever_udl is the same cantilever under a load spread along it (w x L^4 / 8EI); this one is a single load at the tip."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_deflection_cantilever_udl",
+      "fingerprint": "sha256:e34c79c3c35e4a16",
+      "approved": false,
+      "purpose": "Tip deflection of a cantilever under a uniformly distributed load, w x L^4 / (8 x E x I): 10 kN/m on a 6 m cantilever at 200000 MPa and 80000000 mm4 deflects 101.25 mm, and on 4 m 20.0 mm. Pass the load in kN or kN/m, the span in m, the modulus in MPa and the second moment of area in mm4; the deflection comes back in mm, to 2 decimals, under the key value. A modulus of 100 MPa is taken and 99 is refused; a span of 200 m is taken and 200.5 is refused; a span of 0 or a load of 0 gives 0 mm. Without the second moment of area it asks for it. It does not check the deflection against a span limit.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_deflection_ss_udl",
+          "difference": "beam_deflection_ss_udl is a beam on two supports (5wL^4/384EI, 10.55 mm for the same figures); this one is a cantilever fixed at one end."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_deflection_ss_point_load_midspan",
+      "fingerprint": "sha256:bb8676cc738bb80e",
+      "approved": false,
+      "purpose": "Midspan deflection of a simply supported beam under one point load at midspan, P x L^3 / (48 x E x I): 10 kN on a 6 m span at 200000 MPa and 80000000 mm4 deflects 2.81 mm, and on 4 m 0.83 mm. A load off midspan is not what it computes. Pass the load in kN or kN/m, the span in m, the modulus in MPa and the second moment of area in mm4; the deflection comes back in mm, to 2 decimals, under the key value. A modulus of 100 MPa is taken and 99 is refused; a span of 200 m is taken and 200.5 is refused; a span of 0 or a load of 0 gives 0 mm. Without the second moment of area it asks for it. It does not check the deflection against a span limit.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_deflection_cantilever_point_load",
+          "difference": "beam_deflection_cantilever_point_load is a cantilever with the load at its tip (PL^3/3EI, 45.0 mm for the same figures); this one is a beam on two supports loaded at midspan."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_deflection_ss_udl",
+      "fingerprint": "sha256:d4d4b400c0269c44",
+      "approved": false,
+      "purpose": "Midspan deflection of a simply supported beam under a uniformly distributed load, 5 x w x L^4 / (384 x E x I): 10 kN/m on a 6 m span at 200000 MPa and 80000000 mm4 deflects 10.55 mm, and on 4 m 2.08 mm. Pass the load in kN or kN/m, the span in m, the modulus in MPa and the second moment of area in mm4; the deflection comes back in mm, to 2 decimals, under the key value. A modulus of 100 MPa is taken and 99 is refused; a span of 200 m is taken and 200.5 is refused; a span of 0 or a load of 0 gives 0 mm. Without the second moment of area it asks for it. It does not check the deflection against a span limit.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_deflection_ss_point_load_midspan",
+          "difference": "beam_deflection_ss_point_load_midspan is one load at midspan (PL^3/48EI); this one is a load spread over the whole span."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_moment_simple",
+      "fingerprint": "sha256:dbc96db4d5485e68",
+      "approved": false,
+      "purpose": "Largest bending moment of a simply supported beam under a uniformly distributed load, w x L^2 / 8 at midspan: 20 kN/m on 6 m gives 90.0 kN.m and 15 kN/m on 8 m gives 120.0 kN.m. Pass the load in kN/m and the span in m. A span of 0 is refused (it must be above 0) and 200.5 m is refused.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_moment_fixed_udl",
+          "difference": "beam_moment_fixed_udl is the same load on a beam fixed at both ends (wL^2/12 at the supports, 60.0 kN.m for 20 kN/m on 6 m); this one has supports free to rotate."
+        },
+        {
+          "id": "formula:beam_governing_moment",
+          "difference": "beam_governing_moment solves any listed loads on any of four support conditions; this one is the one closed form for a uniform load on two simple supports."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_moment_fixed_udl",
+      "fingerprint": "sha256:9ca5d4c1dbc702e4",
+      "approved": false,
+      "purpose": "Bending moments of a beam fixed at both ends under a uniformly distributed load: w x L^2 / 12 hogging at each support and w x L^2 / 24 sagging at midspan, the support one being the largest. 20 kN/m on 6 m gives 60.0 and 30.0 kN.m, and 15 kN/m on 8 m gives 80.0 and 40.0 kN.m. Pass the load in kN/m and the span in m.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_moment_simple",
+          "difference": "beam_moment_simple is the same load on simple supports (wL^2/8, 90.0 kN.m for 20 kN/m on 6 m)."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_moment_point_load",
+      "fingerprint": "sha256:82cc2598756d5f72",
+      "approved": false,
+      "purpose": "Largest bending moment of a simply supported beam under one point load: P x a x b / L under the load, a and b being its distances from the two supports, or P x L / 4 at midspan when no position is passed. 50 kN on 6 m gives 75.0 kN.m at midspan and 66.667 kN.m at 2 m from the left; a load on the support (6 m on a 6 m span) gives 0.0. A position off the span (7 m on 6 m) is refused, and a span of 0 is refused.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_moment_simple",
+          "difference": "beam_moment_simple is a uniform load along the span; this one is a single load."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_shear_simple",
+      "fingerprint": "sha256:5e51812f90306de1",
+      "approved": false,
+      "purpose": "Largest shear of a simply supported beam, at the support: w x L / 2 plus half a central point load. 20 kN/m on 6 m gives 60.0 kN, and with a central 40 kN load 80.0 kN; without a point load it takes 0 and says so. It needs both the uniform load and the span and asks for whichever is missing, even when a point load is given.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_reactions",
+          "difference": "beam_reactions solves the support reactions for listed loads on four support conditions; this one is the closed form for two simple supports, with the point load at midspan only."
+        },
+        {
+          "id": "formula:shear_stress_check",
+          "difference": "shear_stress_check turns a shear force into a stress on a section; this one finds the force."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_reactions",
+      "fingerprint": "sha256:61ce82ce11b80c99",
+      "approved": false,
+      "purpose": "Support reactions of a beam solved from its boundary conditions for a list of loads, each a udl {kind, w}, a point {kind, P, a}, a partial_udl, a triangular load or a moment, a measured from the left end in m. The support is one of simply_supported (taken when none is passed), cantilever and propped_cantilever (both fixed at the left end) and fixed_fixed. Hogging end moments are negative. On 6 m, 20 kN/m gives 60.0 and 60.0 kN when simply supported; 120.0 kN and -360.0 kN.m as a cantilever; 75.0 and 45.0 kN and -90.0 kN.m propped; 60.0 and 60.0 kN with -60.0 kN.m at each end when fixed. 50 kN at 2 m gives 33.333 and 16.667 kN simply supported, and 37.037 and 12.963 kN with -44.444 and -22.222 kN.m when fixed. Support words other than these four, written out (fixed, simply supported) included, are refused as unknown; overhang is refused because the supports' positions are needed; a span of 0 and an unknown load kind are refused. With no loads every reaction is 0.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_governing_moment",
+          "difference": "beam_governing_moment takes the same span, support and loads and gives the largest moment and where it is; this one gives the forces and moments at the supports."
+        }
+      ]
+    },
+    {
+      "id": "formula:beam_governing_moment",
+      "fingerprint": "sha256:469649838f37698c",
+      "approved": false,
+      "purpose": "Largest bending moment along a beam and where it is, solved from the boundary conditions for the same load list and the same four support words as beam_reactions (simply_supported when none is passed; cantilever and propped_cantilever fixed at the left end). Hogging is negative and named hogging. On 6 m, 20 kN/m gives 90.0 kN.m sagging at 3.0 m when simply supported, -360.0 at 0.0 m as a cantilever, -90.0 at 0.0 m propped (the hogging at the fixed end is larger than the span's sagging) and -60.0 at 0.0 m when fixed; 50 kN at 2 m gives 66.667 sagging at 2.0 m simply supported and -55.556 at 0.0 m propped; 20 kN/m and 50 kN at 2 m together give 146.667 at 2.0 m. The same refusals as beam_reactions apply: an unknown or written-out support word, overhang, a span of 0, an unknown load kind.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:beam_moment_simple",
+          "difference": "beam_moment_simple is the closed form wL^2/8 for one uniform load on simple supports; this one solves any listed loads on four support conditions."
+        }
+      ]
+    },
+    {
+      "id": "formula:shear_stress_check",
+      "fingerprint": "sha256:e3a5348b4ebe8a37",
+      "approved": false,
+      "purpose": "Nominal shear stress on a section, V x 1000 / (b x d) in N/mm2, to 3 decimals: 60 kN on 300 mm by 500 mm is 0.4 N/mm2 and 80 kN on 250 mm by 450 mm is 0.711. Pass the shear in kN and the width and effective depth in mm; a width of 20 mm is taken and 19 is refused, and a shear of 0 gives 0.0. It returns the three inputs beside the stress and does not compare the stress with any capacity.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:rc_beam_shear_capacity",
+          "difference": "rc_beam_shear_capacity is what the concrete section can carry; this one is the stress the given shear puts on it."
+        }
+      ]
+    },
+    {
+      "id": "formula:carbon_footprint_concrete",
+      "fingerprint": "sha256:3f28f884f0dd355d",
+      "approved": false,
+      "purpose": "Embodied carbon of a concrete volume: the volume in m3 times a factor in kgCO2e/m3, given in kgCO2e and in tCO2e. The factor is the supplier's EPD figure when passed, otherwise an indicative table by grade: c20 260, c25 290, c30 320 (used when no grade is passed), c35 350 and c40 390. 50 m3 gives 16000.0 kgCO2e (16.0 t) with no grade, 19500.0 at C40 and 13000.0 at c20; at C45 with 410 passed, 20500.0. Another grade without a factor is refused naming the known ones; a written C32/40 is read as C32 and refused. A volume of 0 gives 0.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:concrete_volume",
+          "difference": "concrete_volume gives the volume this one is passed; it does not price carbon."
+        }
+      ]
+    },
+    {
+      "id": "formula:unit_weight_concrete",
+      "fingerprint": "sha256:b0e6f8e083793bd7",
+      "approved": false,
+      "purpose": "Indicative unit weight of concrete when none is given: 2500 kg/m3 reinforced, which is what it gives when nothing is passed, and 2400 kg/m3 plain, with the plain range 2330 to 2470 kg/m3. reinforced given as False or as no gives the plain figure. A project's own figure, when the documents give one, comes first.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:thermal_shrinkage_equivalence",
+      "fingerprint": "sha256:1e704679e98138fa",
+      "approved": false,
+      "purpose": "A shrinkage strain as the temperature drop that would give the same strain, strain / alpha_c in degrees C, to 1 decimal: with nothing passed 0.0002 at 0.00001 per degree is 20.0, and 0.0003 at 0.000012 is 25.0. A strain above 0.01 is refused. Pass an alpha_c above 0: at 0 the formula fails on a division by zero instead of asking.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:precast_beam_erection_check",
+      "fingerprint": "sha256:4f2146a281fd7ab6",
+      "approved": false,
+      "purpose": "Erection demand of a precast member against the allowable pick weight at the radius: (member weight plus rigging) times the dynamic allowance, as a percentage of that allowable, to 1 decimal; safe up to and including 100. Without rigging and allowance it takes 0.5 t and 1.25: a 20 t member on a 40 t allowable is 25.62 t and 64.1 per cent, 31.5 t is 40.0 t and 100.0 (safe), and 31.6 t is 100.3 (not safe); with 1 t of rigging and 1.1, 20 t is 23.1 t and 57.8. An allowance below 1 is refused. Pass the allowable pick weight at the pick radius from the load chart, above 0: at 0 the formula fails on a division by zero instead of asking. The member length and the radius are taken but do not change the result.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:crane_lift_capacity",
+          "difference": "crane_lift_capacity checks a lift against the chart capacity less the rigging deductions; this one adds a dynamic allowance and gives the share of the allowable as a percentage."
+        }
+      ]
+    },
+    {
+      "id": "formula:foundation_bearing_pressure",
+      "fingerprint": "sha256:de940291cf98bb91",
+      "approved": false,
+      "purpose": "Bearing pressure under a pad: the column load over width times length, the net pressure after taking off the foundation depth times 18 kN/m3 of soil, and the factor of safety, the allowable soil pressure over the net pressure. The soil figure is an allowable pressure that already holds its own factor, so bearing_ok is true when the factor is 1 or more. 800 kN on 2 m by 2 m against 250 kN/m2 gives 200.0 kN/m2 and 1.25; at a depth of 1.5 m the net is 173.0 and the factor 1.45; 1800 kN on 2 m by 3 m gives 300.0 and 0.83, not ok. The factor is shown to 2 decimals and the test is on the unrounded one: 1004 kN on 2 m by 2 m shows 1.0 and is not ok. A width or length of 0 is refused. A net pressure of 0 or below gives an infinite factor.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:slope_fos_simple",
+      "fingerprint": "sha256:306b3fc9b897014b",
+      "approved": false,
+      "purpose": "Factor of safety of a dry infinite slope: tan(friction angle) / tan(slope angle), plus, when both a cohesion and a depth are passed, cohesion / (unit weight x depth x sin(slope) x cos(slope)), the unit weight 18 kN/m3 when none is passed. 30 degrees of friction on a 20 degree slope gives 1.586 and on a 30 degree slope 1.0; with 10 kPa of cohesion at 2 m depth, 2.451 (cohesive term 0.864). A cohesion with no depth adds nothing. A 90 degree slope gives 0.0. Pass a slope angle above 0: at 0 the formula fails on a division by zero instead of asking. No water pressure is in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:dewatering_uplift_check",
+      "fingerprint": "sha256:bdba4044b1ef8ab8",
+      "approved": false,
+      "purpose": "Whether dewatering can stop, per square metre in t/m2: the uplift, water depth times 1.0 t/m3, against the counterweight, the raft thickness plus the floor count times the floor thickness (0.3 m when none is passed), times 2.5 t/m3 of concrete. Dewatering can stop when counterweight / uplift reaches the required factor, 1.2 when none is passed, read from the uplift knowledge entry; otherwise tension piles are needed. It also gives the least number of floors that would let it stop. 8 m of water under a 1.5 m raft and 5 floors gives 8.0 against 7.5, a factor of 0.938: it cannot stop and needs 8 floors; with 12 floors 12.75 and 1.594, it can stop. 6 m of water, a 1.2 m raft and 4 floors at a required 1.1 is 1.0: it cannot stop and needs 5. No water gives an infinite factor. 2.5 floors is asked for again as not a whole number. Pass a floor thickness above 0: at 0 the formula fails on a division by zero instead of asking.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:dewatering_well_point_spacing",
+      "fingerprint": "sha256:70fc73d811d21915",
+      "approved": false,
+      "purpose": "Well-point spacing and stages from the soil's permeability in m/s and the drawdown in m: above 0.001 coarse sand or gravel at 1.5 m, above 0.0001 medium sand at 1.2 m, above 0.00001 fine sand at 0.9 m, and anything lower silty sand at 0.6 m with vacuum well points to consider; each bound itself falls in the finer soil, so 0.001 is medium sand. One stage per 5 m of drawdown, rounded up: 5 m is 1 stage and 5.1 m is 2; 12 m at 0.00001 is 3 stages at 0.6 m, and 18 m is 4 stages, past the 3-stage limit of 15 m, where a deep-well system is the note. A drawdown of 0 gives 0 stages. The well-point diameter is passed back, 0.05 m when none is passed, and does not change the spacing.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:concrete_mix_design_sg",
+      "fingerprint": "sha256:b00078a92505c30c",
+      "approved": false,
+      "purpose": "Mix quantities per cubic metre by the absolute-volume method: the cement is 1 / (w/c + 1/SG cement + fine ratio / SG fine + coarse ratio / SG coarse) tonnes, and water, fine and coarse aggregate follow from the ratios, each rounded to the kilogram. With the defaults (SG 3.15, 2.67 and 2.54, proportions 1:2:4) a w/c of 0.5 gives 318 kg cement, 159 litres of water, 636 kg fine and 1272 kg coarse, 2385 kg in all; 0.45 at 1:1.5:3 gives 398, 179, 597 and 1194. A w/c below 0.2 is refused. A dune-sand percentage other than 0 is refused, because no dune-sand gravity is defined. It does not give a strength.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:concrete_mix_slip_form",
+          "difference": "concrete_mix_slip_form is one fixed slip-form mix that takes nothing; this one proportions a mix from the given w/c and ratios."
+        }
+      ]
+    },
+    {
+      "id": "formula:concrete_mix_slip_form",
+      "fingerprint": "sha256:736d3e94a6d425e0",
+      "approved": false,
+      "purpose": "One fixed slip-form mix that takes no inputs: the absolute-volume mix at w/c 0.42 and 1:2:2.6, which is 398 kg cement, 167 litres of water, 796 kg fine and 1035 kg coarse per cubic metre (2396 kg), with a slump of 150 +/- 30 mm, retarder 3.8 litres/m3 at 20 degrees C and 2.9 at 10, the concrete kept at 32 degrees C or less, and a cube strength of 50-55 N/mm2 at 28 days. Anything passed, a slump included, is ignored and the same mix comes back; for another mix use concrete_mix_design_sg.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:concrete_mix_design_sg",
+          "difference": "concrete_mix_design_sg proportions a mix from a given w/c and ratios; this one always returns the same slip-form mix."
+        }
+      ]
+    },
+    {
+      "id": "formula:post_tensioning_force",
+      "fingerprint": "sha256:3b61b404cf38aec8",
+      "approved": false,
+      "purpose": "Tendon force to balance 75 per cent of the dead load of a slab strip, P = w x L^2 / (8 x e), e being the eccentricity ratio (0.15 when none is passed) times the slab thickness, with the dead load taken as the thickness times 25 kN/m3 when none is passed. 8 m at 0.25 m gives 4.69 kN/m balanced, e 37.5 mm, 1000.0 kN, 769.2 mm2 at 1300 N/mm2 and 8 strands of 12.7 mm; 10 m at 0.3 m with 9 kN/m2 of dead load gives 6.75, 45.0 mm, 1875.0 kN and 15 strands. The live load is asked for but does not enter the force: 30 kN/m2 gives the same 1000.0 kN as 3. An eccentricity ratio of 0 gives 0 kN and 0 strands, not a refusal. Losses are not in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:composite_column_design",
+      "fingerprint": "sha256:2ffe2618bb305053",
+      "approved": false,
+      "purpose": "Squash resistance of a round column, EN 1994-1-1: option A with the encased steel section, Aa x fy + 0.85 x Ac x fck / 1.5 + As x fsk / 1.15, against option B with the same reinforcement and no steel section, each safe when it reaches the axial load; the recommendation is A, B, A or B, or NEITHER. Without a steel area both options are the same: a 600 mm column of C60 (the grade when none is passed) gives 9613 kN. With 10000 mm2 of steel and 3000 mm2 of bars, A is 14026 kN and B 10816 kN, so at 8000 kN A or B, at 12000 kN A, and at 20000 kN NEITHER. A section mass is not an area: the I-beam weight does not change the result, and use_i_beam false drops the steel area. Steel and bars larger than the section are refused. Slenderness and buckling are not in it.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:column_axial_capacity",
+          "difference": "column_axial_capacity is a reinforced concrete column to ACI or Eurocode with slenderness; this one compares an encased-steel option with a bars-only option by squash resistance."
+        }
+      ]
+    },
+    {
+      "id": "formula:steel_tension_capacity",
+      "fingerprint": "sha256:636d3cc1f066aca5",
+      "approved": false,
+      "purpose": "Design tension capacity of a steel member, the lesser of gross-section yield and net-section rupture. AISC 360-16 by default: 0.90 x Fy x Ag against 0.75 x Fu x Anet; to Eurocode (written EC3, Eurocode 3 or EN 1993-1-1): Ag x fy / 1.0 against 0.9 x Anet x fu / 1.25. Fy is 345 and Fu 450 MPa when none is passed. 2000 mm2 gross and 1600 mm2 net give yield 621.0 kN and rupture 540.0 kN, so 540.0 kN with rupture governing; to EC3 the same areas give 690.0 and 518.4 kN. With no net area the net is the gross: 2000 mm2 gives 621.0 kN with yield governing. 3000 and 2000 mm2 at 355 and 510 MPa to Eurocode 3 give 1065.0 and 734.4 kN. BS 5950 is computed to AISC: 540.0 kN. Block shear and the shear-lag factor are not in it: the net area is used as passed.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:bolt_shear_capacity",
+      "fingerprint": "sha256:bfee5f98fcecb62b",
+      "approved": false,
+      "purpose": "Design shear capacity of one bolt over its shear planes. AISC 360-16 by default: 0.75 x Fnv x Ab x planes, Fnv 372 MPa when none is passed; to Eurocode (written EC3 or EN 1993-1-8): alpha_v x fub x A x planes / 1.25, the strength input then being fub. A nominal size is its ISO tensile stress area: M20 is 245 mm2, so M20 and 245 both give 68.36 kN on one plane and 136.71 kN on two. To EC3, class 8.8 gives fub 800 and alpha_v 0.6, 94.08 kN, and class 10.9 gives 1000 and 0.5, 98.0 kN. To EC3 with no class and the default strength, 372 MPa at 0.6 gives 43.75 kN; 1000 MPa is read as class 10.9, 98.0 kN; 400 MPa, shared by classes 4.6 and 4.8, keeps 0.6 and gives 47.04 kN. To AISC the class is not read: 10.9 still gives 68.36 kN. M21 and class 9.9 are refused. Bearing and slip resistance are not in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:weld_capacity",
+      "fingerprint": "sha256:5561621fbe6242bc",
+      "approved": false,
+      "purpose": "Design strength of an equal-leg fillet weld over its length, the throat being 0.707 x leg. AISC 360-16 by default: 0.75 x 0.60 x FEXX x throat per mm; to Eurocode (written EC3 or EN 1993-1-8): fu / (1.732 x beta_w x 1.25) x throat per mm. With neither passed, the strength is 490 MPa and beta_w 0.9. An 8 mm leg 200 mm long gives a 5.656 mm throat, 1.2471 kN per mm and 249.43 kN; a 6 mm leg 100 mm long gives 93.54 kN; a 482 MPa electrode on the 8 by 200 weld gives 245.36 kN. To EC3 the 8 by 200 weld gives 284.46 kN; with S275 steel the 430 MPa and 0.85 come from the grade, 264.31 kN, and S460 gives 282.14 kN. S999 to EC3 is refused unless the electrode strength and beta_w are both passed. To AISC the steel grade is not read: S275 still gives 249.43 kN. The load direction, the base metal and the leg-size limits are not in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:wind_pressure",
+      "fingerprint": "sha256:aedb6ade138c631f",
+      "approved": false,
+      "purpose": "Wind velocity pressure from a wind speed. ASCE 7-16 by default: 0.613 x Kz x Kzt x Kd x V^2 in Pa, each factor 1.0 when none is passed; to Eurocode the basic pressure 0.5 x rho x vb^2, rho 1.25 kg/m3 when none is passed, with Kz, Kzt and Kd not read. 40 m/s gives 980.8 Pa (0.9808 kN/m2) and 30 m/s 551.7 Pa; 40 m/s with Kz 0.85 and Kd 0.85 gives 708.6 Pa. To Eurocode 40 m/s gives 1000.0 Pa and 30 m/s 562.5 Pa. Only the words ec, eurocode and en select the Eurocode: EC1 and EN 1991-1-4 are computed to ASCE, 980.8 Pa at 40 m/s. 0 m/s gives 0 Pa. The Eurocode figure is the basic pressure before exposure, not the ASCE quantity; pressure coefficients and gust factors are in neither.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:seismic_base_shear",
+      "fingerprint": "sha256:0ed4d32eaaec1162",
+      "approved": false,
+      "purpose": "Equivalent lateral-force base shear, V = Cs x W. A seismic coefficient passed is Cs, whatever the code. Otherwise ASCE 7-16 by default: Cs = SDS x Ie / R, with SDS 1.0, Ie 1.0 and R 8.0 when none is passed; to Eurocode: Cs = ag/g x S x 2.5 / q x lambda, with 0.3, 1.2, 3.9 and 0.85 when none is passed. 10000 kN gives Cs 0.125 and 1250.0 kN; 5000 kN at SDS 0.8, R 5 and Ie 1.25 gives 0.2 and 1000.0 kN. To Eurocode 10000 kN gives 0.1962 and 1961.54 kN, and at ag/g 0.2, S 1.0, q 3.0 and lambda 1.0 gives 0.1667 and 1666.67 kN. A coefficient of 0.1 on 10000 kN gives 1000.0 kN. Only the words ec, eurocode and en select the Eurocode: EC8 is computed to ASCE, 1250.0 kN on 10000 kN. The period, the limits on Cs and the distribution up the height are not in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:live_load_reduction",
+      "fingerprint": "sha256:f13c234c7b46c6bf",
+      "approved": false,
+      "purpose": "Reduced design live load on a member from its tributary area. ASCE 7-16 by default: L0 x (0.25 + 4.57 / sqrt(KLL x AT)), not below min_factor x L0, with KLL 4.0 and min_factor 0.5 when none is passed, and no reduction while KLL x AT is under 37.2 m2. 4.8 kN/m2 on 50 m2 gives factor 0.573 and 2.751 kN/m2; 5 kN/m2 on 400 m2 stops at the floor, 0.5 and 2.5 kN/m2, or 0.4 and 2.0 with min_factor 0.4. At the bound, 9 m2 (36 m2 with KLL) gives 4.8 unreduced and 9.3 m2 (37.2) gives 0.999 and 4.797. To Eurocode: alpha_A = 5/7 x psi0 + 10 / A, at most 1.0, psi0 0.7 when none is passed: 4.8 kN/m2 on 50 m2 gives 0.7 and 3.36, and on 20 m2 gives 1.0 and 4.8. Only the words ec, eurocode and en select the Eurocode: EC1 is computed to ASCE, 2.751 kN/m2 on 50 m2. An area of 0 to Eurocode ends in a division-by-zero error; to ASCE it gives 4.8 unreduced. The reduction for the number of storeys is not in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:rc_beam_moment_capacity",
+      "fingerprint": "sha256:5cc55f06a01e620d",
+      "approved": false,
+      "purpose": "Design bending capacity of a singly reinforced rectangular concrete beam. ACI 318-19 by default: a = As x fy / (0.85 x fc x b), capacity 0.9 x As x fy x (d - a/2); to Eurocode: fcd = fc / 1.5, fyd = fy / 1.15, x = As x fyd / (0.8 x b x fcd), capacity As x fyd x (d - 0.4 x). 1500 mm2 of 420 MPa bar, 300 mm wide, 450 mm effective depth, at 30 MPa gives 231.8 kN.m; 2000 mm2 of 500 MPa bar, 350 by 550 mm, at 40 MPa gives 457.18 kN.m. To Eurocode the first gives 221.51 kN.m. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2, Eurocode 2 and EN 1992-1-1 are computed to ACI, 231.8 kN.m. 0 mm2 gives 0 kN.m. The ductility and maximum-steel checks are not in it: 20000 mm2 in the 300 by 450 mm section gives -748.59 kN.m (to Eurocode -1159.17), a negative figure and not a refusal.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:rc_beam_shear_capacity",
+      "fingerprint": "sha256:5b48b60b8c2829d3",
+      "approved": false,
+      "purpose": "Shear capacity of a concrete section without shear reinforcement. ACI 318-19 by default: 0.75 x 0.66 x lambda_s x rho^(1/3) x sqrt(fc) x b x d, with lambda_s = sqrt(2 / (1 + 0.004 x d)) at most 1, sqrt(fc) at most 8.3 MPa and the stress at most 0.42 x sqrt(fc); to Eurocode: 0.12 x k x (100 x rho x fck)^(1/3) x b x d, with k = 1 + sqrt(200 / d) at most 2.0 and rho at most 0.02, and not below 0.035 x k^1.5 x sqrt(fck) x b x d. rho is 0.01 when none is passed. 300 by 450 mm at 30 MPa gives 66.65 kN and at 100 MPa 100.99 kN; 400 by 600 mm at 40 MPa with rho 0.02 gives 156.42 kN. To Eurocode 300 by 450 mm at 30 MPa gives 83.9 kN; rho 0.03 is held at 0.02, 105.7 kN; rho 0 gives the minimum, 55.68 kN. To ACI rho 0 gives 0 kN. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2 is computed to ACI, 66.65 kN. Shear links and axial force are not in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:slab_thickness_min",
+      "fingerprint": "sha256:7a9428bd79ffcfa4",
+      "approved": false,
+      "purpose": "Minimum one-way slab thickness for deflection, from the span and the support. ACI 318-19 by default: span / 20 for simply_supported, 24 for one_end_continuous, 28 for both_ends_continuous and 10 for cantilever, times (0.4 + fy / 700), fy 420 MPa when none is passed; to Eurocode the effective depth span / 20, 26, 30 or 8, plus the cover (25 mm when none is passed) and half the bar diameter (0 when none is passed). A 4800 mm span gives 240.0, 200.0, 171.4 and 480.0 mm, and 192.0 mm simply supported at fy 280. To Eurocode 4800 mm simply supported gives 265.0 mm, and as a cantilever with 12 mm bars 631.0 mm. The support fixed is computed as simply supported, 240.0 mm, and fixed is echoed back as the support. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2 gives 240.0 mm. Two-way slabs are not in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:rebar_lap_length",
+      "fingerprint": "sha256:7915aaa56b7f5441",
+      "approved": false,
+      "purpose": "Tension lap length of a deformed bar. ACI 318-19 by default: Class B, 1.3 x ld, ld = fy x psi_s x psi_g / (1.1 x sqrt(fc) x c) x db, psi_s 0.8 at 19 mm and below and 1.0 above, psi_g 1.0 at 420 MPa and below, 1.15 up to 550 MPa and 1.3 above, c the confinement term, 1.5 when none is passed, taken from 1 to 2.5. At 30 MPa and 420 MPa bar: 16 mm gives 773.3 mm, 19 mm 918.3 mm, 20 mm 1208.3 mm and 25 mm 1510.4 mm; 25 mm at 500 MPa gives 2067.8 mm and at 600 MPa 2805.0 mm; 25 mm with c at 2.5 gives 906.2 mm, and c 3 is refused. To Eurocode: 1.5 x (db / 4) x (fy / 1.15) / fbd, fbd = 2.25 x eta2 x 0.7 x 0.3 x fck^(2/3) / 1.5, eta2 1.0 at 32 mm and below and (132 - db) / 100 above: at 30 MPa and 500 MPa bar, 16 mm gives 857.8 mm, 32 mm 1715.5 mm and 40 mm 2330.9 mm. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2 is computed to ACI, 1058.7 mm for 16 mm at 500 MPa. The top-bar, coating and lightweight factors are 1 and are not asked for; to Eurocode good bond is taken.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:column_axial_capacity",
+      "fingerprint": "sha256:6844b862b0b3e416",
+      "approved": false,
+      "purpose": "Axial capacity of a reinforced concrete column. ACI 318-19 by default: 0.85 x fc x (Ag - Ast) + fy x Ast, times 0.80 and 0.65 when tied (the default) or 0.85 and 0.75 when spiral; to Eurocode: fc / 1.5 x (Ag - As) + fy / 1.15 x As. 160000 mm2 with 3200 mm2 of 420 MPa bar at 30 MPa gives 2778.0 kN tied, 3405.8 kN spiral and 4304.7 kN to Eurocode; 250000 mm2 with 5000 mm2 of 500 MPa bar at 40 MPa gives 5631.6 kN; with no steel the first gives 2121.6 kN. Steel equal to the gross area is refused. Slenderness is assessed only when the unsupported length and the radius of gyration are both passed, and it does not lower the capacity: k x lu / r against a limit of 22 when none is passed, 3000 mm on 120 mm giving 25.0 and slender, with an Euler load of 26017.1 kN from EI = 0.4 x 4700 x sqrt(fc) x Ag x r^2; 2640 mm gives 22.0, not slender, and 2650 mm 22.08, slender. With an applied load of 1500 kN the magnifier Cm / (1 - Pu / (0.75 x Pc)) is 1.083; at 100000 kN, past 0.75 x Pc, it is inf, not a refusal. To Eurocode with 1500 kN the limit is 20 x 0.7 x 1.1 x 0.7 / sqrt(n), 15.59, and no Euler load or magnifier is given. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2 is computed to ACI, 2778.0 kN. Moments are not in it.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:composite_column_design",
+          "difference": "composite_column_design compares an encased-steel option with a bars-only option by squash resistance to EN 1994-1-1; this one is a reinforced concrete column to ACI or Eurocode with slenderness."
+        }
+      ]
+    },
+    {
+      "id": "formula:masonry_wall_capacity",
+      "fingerprint": "sha256:c15884d4d2a3eded",
+      "approved": false,
+      "purpose": "Axial capacity of a masonry wall with slenderness. TMS 402 by default: (0.25 x f'm x An + 0.65 x Ast x Fs) x R, R = 1 - (h / (140 x r))^2 when h / r is 99 or less and (70 x r / h)^2 above, r = t / sqrt(12) when none is passed. 10 MPa on 200000 mm2, 3000 mm high and 200 mm thick gives h / r 51.96, R 0.8622 and 431.1 kN; with 500 mm2 of steel at 200 MPa 487.2 kN; 8000 mm high gives h / r 138.56, R 0.2552 and 127.6 kN; 15 MPa on 300000 mm2, 4000 mm high and 250 mm thick gives 948.7 kN. To Eurocode (written ec, eurocode, en, en1996 or ec6): Phi_m x A x fk / gamma_m, gamma_m 2.7 when none is passed, Phi_m from Annex G with E = 1000 x fk and an eccentricity of 0.05 x t when none is passed: the 3000 by 200 mm wall gives lambda_c 0.4743, Phi_m 0.746 and 552.6 kN, and 632.0 kN at eccentricity 0. EC 6 and Eurocode 6 are computed to TMS 402, 431.1 kN. The lambda_c output is declared in degC; it is a ratio.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:modulus_of_elasticity_concrete",
+      "fingerprint": "sha256:c1e9d36552b2da7c",
+      "approved": false,
+      "purpose": "Modulus of elasticity of concrete from its strength. By default the metric-technical form 15000 x sqrt(f'c in kg/cm2), 1 N/mm2 being 10.197 kg/cm2, given in kg/cm2 with its MPa conversion: 30 N/mm2 gives 262354 kg/cm2 (25728 MPa) and 35 gives 283375 kg/cm2 (27790 MPa). ACI and ACI 318-19 give 4700 x sqrt(f'c) in MPa: 30 gives 25743 MPa and 35 gives 27806 MPa. There is no Eurocode form: eurocode and EC2 give the metric-technical 262354 kg/cm2. The value output is declared as currency; it is in the unit the unit output names.",
+      "not_to_be_confused_with": []
+    }
+  ],
+  "knowledge": [],
+  "skills": [],
+  "chains": [
+    {
+      "id": "support_shear_to_section_shear_stress",
+      "fingerprint": "sha256:20c8d634292beb27",
+      "approved": false,
+      "purpose": "Shear stress on a beam section at the support: the largest shear of the simply supported beam, uniform load plus a central point load, is the shear force the section carries, spread over its width times its effective depth. The stress is not checked against the concrete's capacity.",
+      "steps": [
+        {
+          "formula": "formula:beam_shear_simple",
+          "inputs": {
+            "udl_w_kn_m": 20,
+            "span_m": 6,
+            "central_point_load_kn": 40
+          }
+        },
+        {
+          "formula": "formula:shear_stress_check",
+          "inputs": {
+            "b_mm": 300,
+            "d_mm": 500,
+            "v_kn": {
+              "from": {
+                "step": 0,
+                "output": "max_shear_kn"
+              }
+            }
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "max_shear_kn",
+          "value": 80.0
+        },
+        {
+          "step": 1,
+          "output": "shear_stress_n_mm2",
+          "value": 0.533
+        }
+      ]
+    },
+    {
+      "id": "poured_volume_to_embodied_carbon",
+      "fingerprint": "sha256:c50842ed2f209f78",
+      "approved": false,
+      "purpose": "Embodied carbon of a rectangular pour: the volume with its waste allowance (the concrete bought, not only the concrete left in place) times the grade's indicative factor. The factor table is indicative; a supplier's EPD figure replaces it when passed.",
+      "steps": [
+        {
+          "formula": "formula:concrete_volume",
+          "inputs": {
+            "length_m": 20,
+            "width_m": 10,
+            "depth_m": 0.25
+          }
+        },
+        {
+          "formula": "formula:carbon_footprint_concrete",
+          "inputs": {
+            "grade": "C40",
+            "volume_m3": {
+              "from": {
+                "step": 0,
+                "output": "volume_with_waste_m3"
+              }
+            }
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "volume_with_waste_m3",
+          "value": 52.5
+        },
+        {
+          "step": 1,
+          "output": "total_kgco2e",
+          "value": 20475.0
+        },
+        {
+          "step": 1,
+          "output": "total_tco2e",
+          "value": 20.475
+        }
+      ]
+    }
+  ]
+}

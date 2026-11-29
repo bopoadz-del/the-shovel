@@ -2475,3 +2475,469 @@ def test_procurement_tender_lifecycle_words_follow_the_entry_states(procurement,
     assert idx == sorted(idx), idx
     a, b = pair
     assert words.index(a) < words.index(b) and states.index(named[a]) < states.index(named[b])
+
+
+# -- the design pack -------------------------------------------------------------------
+
+@pytest.fixture()
+def design(shipped):
+    return copy.deepcopy(shipped["kernel:design"])
+
+
+@pytest.mark.parametrize("dropped", ["formula:rc_beam_moment_capacity", "formula:wind_pressure"])
+def test_design_pack_holds_a_line_for_every_formula_its_kernel_owns(design, entries, dropped):
+    assert kp.problems(design, entries) == []
+    design["formulas"] = [line for line in design["formulas"] if line["id"] != dropped]
+    found = kp.problems(design, entries)
+    assert found == [f"formulas: no line for {dropped}, which the kernel owns"], found
+
+
+@pytest.mark.parametrize("chain_id", ["support_shear_to_section_shear_stress", "poured_volume_to_embodied_carbon"])
+def test_design_example_figures_are_what_the_formulas_give(design, entries, chain_id):
+    chain = _chain(design, chain_id)
+    assert kp.example_problems(chain, entries) == []
+    last = chain["example"][-1]
+    last["value"] = round(last["value"] * 1.01, 4)            # one per cent off
+    found = kp.example_problems(chain, entries)
+    assert len(found) == 1 and f"{last['output']} is written" in found[0], found
+
+
+_COL = {"gross_area_mm2": 160000, "steel_area_mm2": 3200, "fc_mpa": 30, "fy_mpa": 420}
+_COL_L = dict(_COL, unsupported_length_mm=3000, radius_gyration_mm=120)
+_WALL = {"masonry_strength_mpa": 10, "net_area_mm2": 200000, "height_mm": 3000, "thickness_mm": 200}
+_BEAM = {"steel_area_mm2": 1500, "fy_mpa": 420, "width_mm": 300, "eff_depth_mm": 450, "fc_mpa": 30}
+_SHEAR = {"width_mm": 300, "eff_depth_mm": 450, "fc_mpa": 30}
+_DEFL = {"span_m": 6, "ec_mpa": 200000, "i_mm4": 80000000}
+_FDN = {"foundation_width_m": 2, "foundation_length_m": 2, "column_load_kn": 800, "soil_bearing_capacity_kn_m2": 250}
+_LIFT = {"beam_weight_t": 20, "beam_length_m": 10, "crane_capacity_t": 40, "lift_radius_m": 15}
+_UDL = [{"kind": "udl", "w": 20}]
+_PT50 = [{"kind": "point", "P": 50, "a": 2}]
+_COMP = {"column_diameter_mm": 600, "steel_area_mm2": 10000, "rebar_area_mm2": 3000}
+_UPLIFT = {"water_depth": 8, "raft_thickness": 1.5, "floor_count": 5}
+_UPLIFT_B = {"water_depth": 6, "raft_thickness": 1.2, "floor_count": 4, "required_fos": 1.1}
+_PT = {"span_m": 8, "slab_thickness_m": 0.25, "live_load_kn_m2": 3}
+_PT_B = {"span_m": 10, "slab_thickness_m": 0.3, "live_load_kn_m2": 3, "dead_load_kn_m2": 9}
+
+# The 23 lines written first, in the same shape: each figure read from the words.
+# An output written "a.b" is the field b of the result's part a.
+_DESIGN_EXAMPLES_FIRST = [
+    ("beam_deflection_cantilever_point_load", dict(_DEFL, p_kn=10), "value", "mm4 deflects "),
+    ("beam_deflection_cantilever_point_load", dict(_DEFL, p_kn=10, span_m=4), "value", "and on 4 m "),
+    ("beam_deflection_cantilever_point_load", dict(_DEFL, p_kn=0), "value", "a load of 0 gives "),
+    ("beam_deflection_cantilever_udl", dict(_DEFL, w_kn_m=10), "value", "mm4 deflects "),
+    ("beam_deflection_cantilever_udl", dict(_DEFL, w_kn_m=10, span_m=4), "value", "and on 4 m "),
+    ("beam_deflection_ss_point_load_midspan", dict(_DEFL, p_kn=10), "value", "mm4 deflects "),
+    ("beam_deflection_ss_point_load_midspan", dict(_DEFL, p_kn=10, span_m=4), "value", "and on 4 m "),
+    ("beam_deflection_ss_udl", dict(_DEFL, w_kn_m=10), "value", "mm4 deflects "),
+    ("beam_deflection_ss_udl", dict(_DEFL, w_kn_m=10, span_m=4), "value", "and on 4 m "),
+    ("beam_deflection_ss_udl", dict(_DEFL, w_kn_m=10, span_m=0), "value", "a load of 0 gives "),
+    ("beam_moment_simple", {"udl_w_kn_m": 20, "span_m": 6}, "max_moment_kn_m", "20 kN/m on 6 m gives "),
+    ("beam_moment_simple", {"udl_w_kn_m": 15, "span_m": 8}, "max_moment_kn_m", "15 kN/m on 8 m gives "),
+    ("beam_moment_fixed_udl", {"udl_w_kn_m": 20, "span_m": 6}, "support_moment_kn_m", "20 kN/m on 6 m gives "),
+    ("beam_moment_fixed_udl", {"udl_w_kn_m": 20, "span_m": 6}, "midspan_moment_kn_m", "60.0 and "),
+    ("beam_moment_fixed_udl", {"udl_w_kn_m": 15, "span_m": 8}, "max_moment_kn_m", "15 kN/m on 8 m gives "),
+    ("beam_moment_fixed_udl", {"udl_w_kn_m": 15, "span_m": 8}, "midspan_moment_kn_m", "80.0 and "),
+    ("beam_moment_point_load", {"point_load_kn": 50, "span_m": 6}, "max_moment_kn_m", "50 kN on 6 m gives "),
+    ("beam_moment_point_load", {"point_load_kn": 50, "span_m": 6, "distance_from_left_m": 2}, "max_moment_kn_m",
+     "kN.m at midspan and "),
+    ("beam_moment_point_load", {"point_load_kn": 50, "span_m": 6, "distance_from_left_m": 6}, "max_moment_kn_m",
+     "6 m span) gives "),
+    ("beam_shear_simple", {"udl_w_kn_m": 20, "span_m": 6}, "max_shear_kn", "20 kN/m on 6 m gives "),
+    ("beam_shear_simple", {"udl_w_kn_m": 20, "span_m": 6, "central_point_load_kn": 40}, "max_shear_kn",
+     "central 40 kN load "),
+    ("beam_reactions", {"span_m": 6, "loads": _UDL}, "reaction_left_kn", "20 kN/m gives "),
+    ("beam_reactions", {"span_m": 6, "loads": _UDL, "support": "cantilever"}, "reaction_left_kn",
+     "simply supported; "),
+    ("beam_reactions", {"span_m": 6, "loads": _UDL, "support": "cantilever"}, "moment_left_kn_m", "120.0 kN and "),
+    ("beam_reactions", {"span_m": 6, "loads": _UDL, "support": "propped_cantilever"}, "reaction_left_kn",
+     "as a cantilever; "),
+    ("beam_reactions", {"span_m": 6, "loads": _UDL, "support": "propped_cantilever"}, "reaction_right_kn",
+     "75.0 and "),
+    ("beam_reactions", {"span_m": 6, "loads": _UDL, "support": "propped_cantilever"}, "moment_left_kn_m",
+     "45.0 kN and "),
+    ("beam_reactions", {"span_m": 6, "loads": _UDL, "support": "fixed_fixed"}, "moment_right_kn_m", "60.0 kN with "),
+    ("beam_reactions", {"span_m": 6, "loads": _PT50}, "reaction_left_kn", "50 kN at 2 m gives "),
+    ("beam_reactions", {"span_m": 6, "loads": _PT50}, "reaction_right_kn", "33.333 and "),
+    ("beam_reactions", {"span_m": 6, "loads": _PT50, "support": "fixed_fixed"}, "reaction_left_kn",
+     "kN simply supported, and "),
+    ("beam_reactions", {"span_m": 6, "loads": _PT50, "support": "fixed_fixed"}, "reaction_right_kn", "37.037 and "),
+    ("beam_reactions", {"span_m": 6, "loads": _PT50, "support": "fixed_fixed"}, "moment_left_kn_m",
+     "12.963 kN with "),
+    ("beam_reactions", {"span_m": 6, "loads": _PT50, "support": "fixed_fixed"}, "moment_right_kn_m",
+     "-44.444 and "),
+    ("beam_reactions", {"span_m": 6, "loads": []}, "reaction_left_kn", "every reaction is "),
+    ("beam_reactions", {"span_m": 6, "loads": []}, "reaction_right_kn", "every reaction is "),
+    ("beam_governing_moment", {"span_m": 6, "loads": _UDL}, "moment_kn_m", "20 kN/m gives "),
+    ("beam_governing_moment", {"span_m": 6, "loads": _UDL}, "position_m", "kN.m sagging at "),
+    ("beam_governing_moment", {"span_m": 6, "loads": _UDL, "support": "cantilever"}, "moment_kn_m",
+     "simply supported, "),
+    ("beam_governing_moment", {"span_m": 6, "loads": _UDL, "support": "propped_cantilever"}, "moment_kn_m",
+     "as a cantilever, "),
+    ("beam_governing_moment", {"span_m": 6, "loads": _UDL, "support": "fixed_fixed"}, "moment_kn_m",
+     "sagging) and "),
+    ("beam_governing_moment", {"span_m": 6, "loads": _PT50}, "moment_kn_m", "50 kN at 2 m gives "),
+    ("beam_governing_moment", {"span_m": 6, "loads": _PT50, "support": "propped_cantilever"}, "moment_kn_m",
+     "simply supported and "),
+    ("beam_governing_moment", {"span_m": 6, "loads": _UDL + _PT50}, "moment_kn_m", "together give "),
+    ("beam_governing_moment", {"span_m": 6, "loads": _UDL + _PT50}, "position_m", "146.667 at "),
+    ("shear_stress_check", {"v_kn": 60, "b_mm": 300, "d_mm": 500}, "shear_stress_n_mm2", "500 mm is "),
+    ("shear_stress_check", {"v_kn": 80, "b_mm": 250, "d_mm": 450}, "shear_stress_n_mm2", "450 mm is "),
+    ("shear_stress_check", {"v_kn": 0, "b_mm": 300, "d_mm": 500}, "shear_stress_n_mm2", "a shear of 0 gives "),
+    ("carbon_footprint_concrete", {"volume_m3": 50}, "total_kgco2e", "50 m3 gives "),
+    ("carbon_footprint_concrete", {"volume_m3": 50}, "total_tco2e", "kgCO2e ("),
+    ("carbon_footprint_concrete", {"volume_m3": 50, "grade": "C40"}, "total_kgco2e", "with no grade, "),
+    ("carbon_footprint_concrete", {"volume_m3": 50, "grade": "c20"}, "total_kgco2e", "at C40 and "),
+    ("carbon_footprint_concrete", {"volume_m3": 50, "grade": "C45", "embodied_kgco2e_m3": 410}, "total_kgco2e",
+     "410 passed, "),
+    ("carbon_footprint_concrete", {"volume_m3": 50, "grade": "c35"}, "factor_kgco2e_m3", "c35 "),
+    ("carbon_footprint_concrete", {"volume_m3": 50, "grade": "c25"}, "factor_kgco2e_m3", "c25 "),
+    ("unit_weight_concrete", {}, "unit_weight_kg_m3", "concrete when none is given: "),
+    ("unit_weight_concrete", {"reinforced": False}, "unit_weight_kg_m3", "is passed, and "),
+    ("unit_weight_concrete", {"reinforced": "no"}, "unit_weight_kg_m3", "is passed, and "),
+    ("thermal_shrinkage_equivalence", {}, "equivalent_temp_drop_c", "per degree is "),
+    ("thermal_shrinkage_equivalence", {"shrinkage_strain": 0.0003, "alpha_c": 0.000012}, "equivalent_temp_drop_c",
+     "0.000012 is "),
+    ("precast_beam_erection_check", _LIFT, "effective_lift_weight_t", "40 t allowable is "),
+    ("precast_beam_erection_check", _LIFT, "utilization_pct", "25.62 t and "),
+    ("precast_beam_erection_check", dict(_LIFT, beam_weight_t=31.5), "effective_lift_weight_t", "31.5 t is "),
+    ("precast_beam_erection_check", dict(_LIFT, beam_weight_t=31.5), "utilization_pct", "40.0 t and "),
+    ("precast_beam_erection_check", dict(_LIFT, beam_weight_t=31.6), "utilization_pct", "31.6 t is "),
+    ("precast_beam_erection_check", dict(_LIFT, rigging_weight_t=1, dynamic_factor=1.1), "effective_lift_weight_t",
+     "1.1, 20 t is "),
+    ("precast_beam_erection_check", dict(_LIFT, rigging_weight_t=1, dynamic_factor=1.1), "utilization_pct",
+     "23.1 t and "),
+    ("precast_beam_erection_check", dict(_LIFT, beam_length_m=30, lift_radius_m=40), "utilization_pct",
+     "25.62 t and "),
+    ("foundation_bearing_pressure", _FDN, "bearing_pressure_kn_m2", "250 kN/m2 gives "),
+    ("foundation_bearing_pressure", _FDN, "fos_against_bearing", "200.0 kN/m2 and "),
+    ("foundation_bearing_pressure", dict(_FDN, foundation_depth_m=1.5), "net_pressure_kn_m2", "the net is "),
+    ("foundation_bearing_pressure", dict(_FDN, foundation_depth_m=1.5), "fos_against_bearing", "173.0 and the factor "),
+    ("foundation_bearing_pressure", dict(_FDN, column_load_kn=1800, foundation_length_m=3),
+     "bearing_pressure_kn_m2", "2 m by 3 m gives "),
+    ("foundation_bearing_pressure", dict(_FDN, column_load_kn=1800, foundation_length_m=3), "fos_against_bearing",
+     "300.0 and "),
+    ("foundation_bearing_pressure", dict(_FDN, column_load_kn=1004), "fos_against_bearing", "2 m by 2 m shows "),
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20}, "factor_of_safety",
+     "20 degree slope gives "),
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 30}, "factor_of_safety", "30 degree slope "),
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10, "depth_m": 2},
+     "factor_of_safety", "2 m depth, "),
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10, "depth_m": 2},
+     "cohesive_term", "(cohesive term "),
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10}, "factor_of_safety",
+     "20 degree slope gives "),
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 90}, "factor_of_safety",
+     "90 degree slope gives "),
+    ("dewatering_uplift_check", _UPLIFT, "uplift_force_t_m2", "5 floors gives "),
+    ("dewatering_uplift_check", _UPLIFT, "counter_weight_t_m2", "8.0 against "),
+    ("dewatering_uplift_check", _UPLIFT, "fos", "a factor of "),
+    ("dewatering_uplift_check", _UPLIFT, "min_floors_for_stop", "cannot stop and needs "),
+    ("dewatering_uplift_check", dict(_UPLIFT, floor_count=12), "counter_weight_t_m2", "with 12 floors "),
+    ("dewatering_uplift_check", dict(_UPLIFT, floor_count=12), "fos", "12.75 and "),
+    ("dewatering_uplift_check", _UPLIFT_B, "fos", "required 1.1 is "),
+    ("dewatering_uplift_check", _UPLIFT_B, "min_floors_for_stop", "1.0: it cannot stop and needs "),
+    ("dewatering_well_point_spacing", {"soil_permeability_m_s": 0.002, "required_drawdown_m": 5},
+     "well_point_spacing_m", "coarse sand or gravel at "),
+    ("dewatering_well_point_spacing", {"soil_permeability_m_s": 0.001, "required_drawdown_m": 5},
+     "well_point_spacing_m", "medium sand at "),
+    ("dewatering_well_point_spacing", {"soil_permeability_m_s": 0.00005, "required_drawdown_m": 5},
+     "well_point_spacing_m", "fine sand at "),
+    ("dewatering_well_point_spacing", {"soil_permeability_m_s": 0.00001, "required_drawdown_m": 12},
+     "well_point_spacing_m", "silty sand at "),
+    ("dewatering_well_point_spacing", {"soil_permeability_m_s": 0.001, "required_drawdown_m": 5}, "stages_needed",
+     "5 m is "),
+    ("dewatering_well_point_spacing", {"soil_permeability_m_s": 0.001, "required_drawdown_m": 5.1},
+     "stages_needed", "5.1 m is "),
+    ("dewatering_well_point_spacing", {"soil_permeability_m_s": 0.00001, "required_drawdown_m": 12},
+     "stages_needed", "12 m at 0.00001 is "),
+    ("dewatering_well_point_spacing", {"soil_permeability_m_s": 0.00001, "required_drawdown_m": 18},
+     "stages_needed", "18 m is "),
+    ("dewatering_well_point_spacing", {"soil_permeability_m_s": 0.00001, "required_drawdown_m": 0},
+     "stages_needed", "drawdown of 0 gives "),
+    ("dewatering_well_point_spacing", {"soil_permeability_m_s": 0.00001, "required_drawdown_m": 12},
+     "well_point_diameter_m", "is passed back, "),
+    ("concrete_mix_design_sg", {"w_c_ratio": 0.5}, "cement_kg_m3", "w/c of 0.5 gives "),
+    ("concrete_mix_design_sg", {"w_c_ratio": 0.5}, "water_litres_m3", "318 kg cement, "),
+    ("concrete_mix_design_sg", {"w_c_ratio": 0.5}, "fine_aggregate_kg_m3", "litres of water, "),
+    ("concrete_mix_design_sg", {"w_c_ratio": 0.5}, "coarse_aggregate_kg_m3", "kg fine and "),
+    ("concrete_mix_design_sg", {"w_c_ratio": 0.5}, "total_weight_kg_m3", "kg coarse, "),
+    ("concrete_mix_design_sg", {"w_c_ratio": 0.45, "fine_agg_ratio": 1.5, "coarse_agg_ratio": 3},
+     "cement_kg_m3", "1:1.5:3 gives "),
+    ("concrete_mix_design_sg", {"w_c_ratio": 0.45, "fine_agg_ratio": 1.5, "coarse_agg_ratio": 3},
+     "coarse_aggregate_kg_m3", "398, 179, 597 and "),
+    ("concrete_mix_slip_form", {}, "cement_kg_m3", "which is "),
+    ("concrete_mix_slip_form", {}, "water_litres_m3", "398 kg cement, "),
+    ("concrete_mix_slip_form", {}, "total_weight_kg_m3", "per cubic metre ("),
+    ("concrete_mix_slip_form", {"slump_mm": 100}, "retarder_20c_lit_m3", "retarder "),
+    ("concrete_mix_slip_form", {"slump_mm": 100}, "retarder_10c_lit_m3", "20 degrees C and "),
+    ("post_tensioning_force", _PT, "balanced_load_kn_m", "0.25 m gives "),
+    ("post_tensioning_force", _PT, "eccentricity_mm", "balanced, e "),
+    ("post_tensioning_force", _PT, "tendon_force_kn", "37.5 mm, "),
+    ("post_tensioning_force", _PT, "tendon_area_mm2", "1000.0 kN, "),
+    ("post_tensioning_force", _PT, "num_strands", "N/mm2 and "),
+    ("post_tensioning_force", _PT_B, "balanced_load_kn_m", "of dead load gives "),
+    ("post_tensioning_force", _PT_B, "tendon_force_kn", "45.0 mm, "),
+    ("post_tensioning_force", _PT_B, "num_strands", "1875.0 kN and "),
+    ("post_tensioning_force", dict(_PT, live_load_kn_m2=30), "tendon_force_kn", "gives the same "),
+    ("post_tensioning_force", dict(_PT, eccentricity_ratio=0), "tendon_force_kn", "ratio of 0 gives "),
+    ("post_tensioning_force", dict(_PT, eccentricity_ratio=0), "num_strands", "gives 0 kN and "),
+    ("composite_column_design", {"axial_load_kn": 8000, "column_diameter_mm": 600}, "option_a.capacity_kn",
+     "(the grade when none is passed) gives "),
+    ("composite_column_design", {"axial_load_kn": 8000, "column_diameter_mm": 600}, "option_b.capacity_kn",
+     "(the grade when none is passed) gives "),
+    ("composite_column_design", dict(_COMP, axial_load_kn=8000), "option_a.capacity_kn", "A is "),
+    ("composite_column_design", dict(_COMP, axial_load_kn=8000), "option_b.capacity_kn", "kN and B "),
+    ("composite_column_design", dict(_COMP, axial_load_kn=8000, i_beam_weight_t=2), "option_a.capacity_kn",
+     "A is "),
+    ("composite_column_design", dict(_COMP, axial_load_kn=8000, use_i_beam=False), "option_a.capacity_kn",
+     "kN and B "),
+]
+
+# Each row: the formula, the call, the output, and the words in the formula's own
+# line right before the figure that output must be. The figure is read from the
+# words, so a line that misstates a result fails here.
+_DESIGN_EXAMPLES = _DESIGN_EXAMPLES_FIRST + [
+    ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600}, "yield_capacity_kn", "net give yield "),
+    ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600}, "capacity_kn", "and rupture "),
+    ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600, "code": "EC3"}, "yield_capacity_kn",
+     "to EC3 the same areas give "),
+    ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600, "code": "EC3"}, "capacity_kn",
+     "690.0 and "),
+    ("steel_tension_capacity", {"gross_area_mm2": 2000}, "capacity_kn", "the net is the gross: 2000 mm2 gives "),
+    ("steel_tension_capacity", {"gross_area_mm2": 3000, "net_area_mm2": 2000, "fy_mpa": 355, "fu_mpa": 510,
+                                "code": "Eurocode 3"}, "rupture_capacity_kn", "give 1065.0 and "),
+    ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600, "code": "BS 5950"}, "capacity_kn",
+     "BS 5950 is computed to AISC: "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20"}, "capacity_kn", "both give "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": 245}, "capacity_kn", "both give "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "n_shear_planes": 2}, "capacity_kn", "kN on one plane and "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "grade": "8.8"}, "capacity_kn", "alpha_v 0.6, "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "grade": "10.9"}, "capacity_kn", "and 0.5, "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3"}, "capacity_kn", "372 MPa at 0.6 gives "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "shear_strength_mpa": 1000}, "capacity_kn",
+     "read as class 10.9, "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "shear_strength_mpa": 400}, "capacity_kn",
+     "keeps 0.6 and gives "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "grade": "10.9"}, "capacity_kn", "10.9 still gives "),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200}, "effective_throat_mm", "gives a "),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200}, "capacity_per_mm_kn", "mm throat, "),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200}, "capacity_kn", "kN per mm and "),
+    ("weld_capacity", {"leg_size_mm": 6, "length_mm": 100}, "capacity_kn", "100 mm long gives "),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "electrode_strength_mpa": 482}, "capacity_kn",
+     "electrode on the 8 by 200 weld gives "),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "code": "EC3"}, "capacity_kn",
+     "To EC3 the 8 by 200 weld gives "),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "code": "EC3", "steel_grade": "S275"}, "capacity_kn",
+     "come from the grade, "),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "code": "EC3", "steel_grade": "S460"}, "capacity_kn",
+     "S460 gives "),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "steel_grade": "S275"}, "capacity_kn", "S275 still gives "),
+    ("wind_pressure", {"wind_speed_m_s": 40}, "velocity_pressure_pa", "40 m/s gives "),
+    ("wind_pressure", {"wind_speed_m_s": 40}, "velocity_pressure_kn_m2", "Pa ("),
+    ("wind_pressure", {"wind_speed_m_s": 30}, "velocity_pressure_pa", "and 30 m/s "),
+    ("wind_pressure", {"wind_speed_m_s": 40, "kz": 0.85, "kd": 0.85}, "velocity_pressure_pa", "Kd 0.85 gives "),
+    ("wind_pressure", {"wind_speed_m_s": 40, "code": "eurocode"}, "velocity_pressure_pa", "To Eurocode 40 m/s gives "),
+    ("wind_pressure", {"wind_speed_m_s": 30, "code": "EN"}, "velocity_pressure_pa", "1000.0 Pa and 30 m/s "),
+    ("wind_pressure", {"wind_speed_m_s": 40, "code": "EC1"}, "velocity_pressure_pa", "computed to ASCE, "),
+    ("wind_pressure", {"wind_speed_m_s": 40, "code": "EN 1991-1-4"}, "velocity_pressure_pa", "computed to ASCE, "),
+    ("wind_pressure", {"wind_speed_m_s": 0}, "velocity_pressure_pa", ". 0 m/s gives "),
+    ("seismic_base_shear", {"seismic_weight_kn": 10000}, "seismic_response_coefficient_cs", "10000 kN gives Cs "),
+    ("seismic_base_shear", {"seismic_weight_kn": 10000}, "base_shear_kn", "0.125 and "),
+    ("seismic_base_shear", {"seismic_weight_kn": 5000, "sds": 0.8, "r": 5, "ie": 1.25},
+     "seismic_response_coefficient_cs", "Ie 1.25 gives "),
+    ("seismic_base_shear", {"seismic_weight_kn": 5000, "sds": 0.8, "r": 5, "ie": 1.25}, "base_shear_kn",
+     "gives 0.2 and "),
+    ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "eurocode"}, "seismic_response_coefficient_cs",
+     "To Eurocode 10000 kN gives "),
+    ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "eurocode"}, "base_shear_kn", "0.1962 and "),
+    ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "ec", "ag_g": 0.2, "soil_factor_s": 1.0,
+                            "behaviour_factor_q": 3.0, "lambda_factor": 1.0}, "base_shear_kn", "0.1667 and "),
+    ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "ec", "seismic_coefficient": 0.1}, "base_shear_kn",
+     "0.1 on 10000 kN gives "),
+    ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "EC8"}, "base_shear_kn", "computed to ASCE, "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 50}, "reduction_factor",
+     "on 50 m2 gives factor "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 50}, "reduced_live_load_kn_m2",
+     "0.573 and "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 5, "tributary_area_m2": 400}, "reduced_live_load_kn_m2",
+     "floor, 0.5 and "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 5, "tributary_area_m2": 400, "min_factor": 0.4},
+     "reduced_live_load_kn_m2", "or 0.4 and "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 9}, "reduced_live_load_kn_m2",
+     "9 m2 (36 m2 with KLL) gives "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 9.3}, "reduction_factor",
+     "(37.2) gives "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 9.3}, "reduced_live_load_kn_m2",
+     "0.999 and "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 50, "code": "ec"}, "reduction_factor",
+     "on 50 m2 gives "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 50, "code": "ec"},
+     "reduced_live_load_kn_m2", "gives 0.7 and "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 20, "code": "eurocode"},
+     "reduced_live_load_kn_m2", "gives 1.0 and "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 50, "code": "EC1"},
+     "reduced_live_load_kn_m2", "computed to ASCE, "),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 0}, "reduced_live_load_kn_m2",
+     "to ASCE it gives "),
+    ("rc_beam_moment_capacity", _BEAM, "moment_capacity_kn_m", "at 30 MPa gives "),
+    ("rc_beam_moment_capacity", {"steel_area_mm2": 2000, "fy_mpa": 500, "width_mm": 350, "eff_depth_mm": 550,
+                                 "fc_mpa": 40}, "moment_capacity_kn_m", "at 40 MPa gives "),
+    ("rc_beam_moment_capacity", dict(_BEAM, code="eurocode"), "moment_capacity_kn_m", "To Eurocode the first gives "),
+    ("rc_beam_moment_capacity", dict(_BEAM, code="EN 1992-1-1"), "moment_capacity_kn_m", "computed to ACI, "),
+    ("rc_beam_moment_capacity", dict(_BEAM, code="Eurocode 2"), "moment_capacity_kn_m", "computed to ACI, "),
+    ("rc_beam_moment_capacity", dict(_BEAM, steel_area_mm2=0), "moment_capacity_kn_m", " 0 mm2 gives "),
+    ("rc_beam_moment_capacity", dict(_BEAM, steel_area_mm2=20000), "moment_capacity_kn_m", "section gives "),
+    ("rc_beam_moment_capacity", dict(_BEAM, steel_area_mm2=20000, code="en1992"), "moment_capacity_kn_m",
+     "(to Eurocode "),
+    ("rc_beam_shear_capacity", _SHEAR, "shear_capacity_kn", "at 30 MPa gives "),
+    ("rc_beam_shear_capacity", dict(_SHEAR, fc_mpa=100), "shear_capacity_kn", "at 100 MPa "),
+    ("rc_beam_shear_capacity", {"width_mm": 400, "eff_depth_mm": 600, "fc_mpa": 40, "rho_l": 0.02},
+     "shear_capacity_kn", "rho 0.02 gives "),
+    ("rc_beam_shear_capacity", dict(_SHEAR, code="ec"), "shear_capacity_kn",
+     "To Eurocode 300 by 450 mm at 30 MPa gives "),
+    ("rc_beam_shear_capacity", dict(_SHEAR, code="ec", rho_l=0.03), "shear_capacity_kn", "held at 0.02, "),
+    ("rc_beam_shear_capacity", dict(_SHEAR, code="ec", rho_l=0), "shear_capacity_kn", "the minimum, "),
+    ("rc_beam_shear_capacity", dict(_SHEAR, rho_l=0), "shear_capacity_kn", "To ACI rho 0 gives "),
+    ("rc_beam_shear_capacity", dict(_SHEAR, code="EC2"), "shear_capacity_kn", "computed to ACI, "),
+    ("slab_thickness_min", {"span_mm": 4800}, "min_thickness_mm", "A 4800 mm span gives "),
+    ("slab_thickness_min", {"span_mm": 4800, "support_condition": "one_end_continuous"}, "min_thickness_mm",
+     "240.0, "),
+    ("slab_thickness_min", {"span_mm": 4800, "support_condition": "both_ends_continuous"}, "min_thickness_mm",
+     "200.0, "),
+    ("slab_thickness_min", {"span_mm": 4800, "support_condition": "cantilever"}, "min_thickness_mm", "171.4 and "),
+    ("slab_thickness_min", {"span_mm": 4800, "fy_mpa": 280}, "min_thickness_mm", "480.0 mm, and "),
+    ("slab_thickness_min", {"span_mm": 4800, "code": "ec"}, "min_thickness_mm", "simply supported gives "),
+    ("slab_thickness_min", {"span_mm": 4800, "code": "ec", "support_condition": "cantilever",
+                            "bar_diameter_mm": 12}, "min_thickness_mm", "12 mm bars "),
+    ("slab_thickness_min", {"span_mm": 4800, "support_condition": "fixed"}, "min_thickness_mm",
+     "as simply supported, "),
+    ("slab_thickness_min", {"span_mm": 4800, "code": "EC2"}, "min_thickness_mm", "EC2 gives "),
+    ("rebar_lap_length", {"bar_diameter_mm": 16, "fy_mpa": 420, "fc_mpa": 30}, "lap_length_mm", "16 mm gives "),
+    ("rebar_lap_length", {"bar_diameter_mm": 19, "fy_mpa": 420, "fc_mpa": 30}, "lap_length_mm", "19 mm "),
+    ("rebar_lap_length", {"bar_diameter_mm": 20, "fy_mpa": 420, "fc_mpa": 30}, "lap_length_mm", "20 mm "),
+    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 30}, "lap_length_mm", "and 25 mm "),
+    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 500, "fc_mpa": 30}, "lap_length_mm",
+     "25 mm at 500 MPa gives "),
+    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 600, "fc_mpa": 30}, "lap_length_mm", "at 600 MPa "),
+    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 30, "confinement_ratio": 2.5},
+     "lap_length_mm", "c at 2.5 gives "),
+    ("rebar_lap_length", {"bar_diameter_mm": 16, "fy_mpa": 500, "fc_mpa": 30, "code": "ec"}, "lap_length_mm",
+     "500 MPa bar, 16 mm gives "),
+    ("rebar_lap_length", {"bar_diameter_mm": 32, "fy_mpa": 500, "fc_mpa": 30, "code": "ec"}, "lap_length_mm",
+     "32 mm "),
+    ("rebar_lap_length", {"bar_diameter_mm": 40, "fy_mpa": 500, "fc_mpa": 30, "code": "ec"}, "lap_length_mm",
+     "and 40 mm "),
+    ("rebar_lap_length", {"bar_diameter_mm": 16, "fy_mpa": 500, "fc_mpa": 30, "code": "EC2"}, "lap_length_mm",
+     "computed to ACI, "),
+    ("column_axial_capacity", _COL, "axial_capacity_kn", "at 30 MPa gives "),
+    ("column_axial_capacity", dict(_COL, tie_type="spiral"), "axial_capacity_kn", "tied, "),
+    ("column_axial_capacity", dict(_COL, code="ec"), "axial_capacity_kn", "spiral and "),
+    ("column_axial_capacity", {"gross_area_mm2": 250000, "steel_area_mm2": 5000, "fc_mpa": 40, "fy_mpa": 500},
+     "axial_capacity_kn", "at 40 MPa gives "),
+    ("column_axial_capacity", dict(_COL, steel_area_mm2=0), "axial_capacity_kn", "the first gives "),
+    ("column_axial_capacity", _COL_L, "slenderness_ratio", "3000 mm on 120 mm giving "),
+    ("column_axial_capacity", _COL_L, "euler_critical_load_kn", "Euler load of "),
+    ("column_axial_capacity", _COL_L, "axial_capacity_kn", "at 30 MPa gives "),
+    ("column_axial_capacity", dict(_COL_L, unsupported_length_mm=2640), "slenderness_ratio", "2640 mm gives "),
+    ("column_axial_capacity", dict(_COL_L, unsupported_length_mm=2650), "slenderness_ratio", "2650 mm "),
+    ("column_axial_capacity", dict(_COL_L, applied_load_kn=1500), "moment_magnifier_delta_ns", "Pc)) is "),
+    ("column_axial_capacity", dict(_COL_L, applied_load_kn=1500, code="ec"), "slenderness_limit", "sqrt(n), "),
+    ("column_axial_capacity", dict(_COL, code="EC2"), "axial_capacity_kn", "computed to ACI, "),
+    ("masonry_wall_capacity", _WALL, "h_over_r", "thick gives h / r "),
+    ("masonry_wall_capacity", _WALL, "slenderness_reduction_R", "51.96, R "),
+    ("masonry_wall_capacity", _WALL, "capacity_kn", "0.8622 and "),
+    ("masonry_wall_capacity", dict(_WALL, steel_area_mm2=500, steel_stress_mpa=200), "capacity_kn", "at 200 MPa "),
+    ("masonry_wall_capacity", dict(_WALL, height_mm=8000), "h_over_r", "8000 mm high gives h / r "),
+    ("masonry_wall_capacity", dict(_WALL, height_mm=8000), "capacity_kn", "0.2552 and "),
+    ("masonry_wall_capacity", {"masonry_strength_mpa": 15, "net_area_mm2": 300000, "height_mm": 4000,
+                               "thickness_mm": 250}, "capacity_kn", "250 mm thick gives "),
+    ("masonry_wall_capacity", dict(_WALL, code="ec6"), "slenderness_lambda_c", "gives lambda_c "),
+    ("masonry_wall_capacity", dict(_WALL, code="ec6"), "phi_reduction", "0.4743, Phi_m "),
+    ("masonry_wall_capacity", dict(_WALL, code="en1996"), "capacity_kn", "0.746 and "),
+    ("masonry_wall_capacity", dict(_WALL, code="ec", eccentricity_mm=0), "capacity_kn", "552.6 kN, and "),
+    ("masonry_wall_capacity", dict(_WALL, code="Eurocode 6"), "capacity_kn", "computed to TMS 402, "),
+    ("masonry_wall_capacity", dict(_WALL, code="EC 6"), "capacity_kn", "computed to TMS 402, "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30}, "value", "30 N/mm2 gives "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30}, "value_mpa", "262354 kg/cm2 ("),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35}, "value", "and 35 gives "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35}, "value_mpa", "283375 kg/cm2 ("),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "ACI 318-19"}, "value", "in MPa: 30 gives "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35, "code": "ACI"}, "value", "MPa and 35 gives "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "EC2"}, "value", "give the metric-technical "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "eurocode"}, "value", "give the metric-technical "),
+]
+
+
+@pytest.mark.parametrize("formula,inputs,output,lead", _DESIGN_EXAMPLES,
+                         ids=[f"{row[0]}-{i}" for i, row in enumerate(_DESIGN_EXAMPLES)])
+def test_design_line_figures_are_what_the_formula_gives(design, formula, inputs, output, lead):
+    words = _purpose(design, f"formula:{formula}")
+    status, result = _calc(formula, dict(inputs))
+    assert status == "success", result
+    value = result
+    for part in output.split("."):
+        value = value[part]
+    assert value == pytest.approx(_signed_after(words, lead), abs=1e-9), (output, result)
+
+
+@pytest.mark.parametrize("formula,inputs,phrase", [
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M21"}, "M21 and class 9.9 are refused"),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "grade": "9.9"}, "M21 and class 9.9 are refused"),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "code": "EC3", "steel_grade": "S999"},
+     "S999 to EC3 is refused"),
+    ("column_axial_capacity", dict(_COL, steel_area_mm2=160000), "Steel equal to the gross area is refused"),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 0, "code": "ec"},
+     "An area of 0 to Eurocode ends in a division-by-zero error"),
+    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 30, "confinement_ratio": 3},
+     "c 3 is refused"),
+])
+def test_design_line_refusals_are_what_the_formula_refuses(design, formula, inputs, phrase):
+    assert phrase in _purpose(design, f"formula:{formula}")
+    status, _ = _calc(formula, dict(inputs))
+    assert status != "success"
+
+
+@pytest.mark.parametrize("formula,inputs", [
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "grade": "8.8"}),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "code": "EC3", "steel_grade": "S999",
+                       "electrode_strength_mpa": 510, "beta_w": 0.9}),
+    ("column_axial_capacity", dict(_COL, steel_area_mm2=159999)),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 0.01, "code": "ec"}),
+])
+def test_design_next_to_a_refusal_the_formula_runs(formula, inputs):
+    status, result = _calc(formula, dict(inputs))
+    assert status == "success", result
+
+
+@pytest.mark.parametrize("load,finite", [(1500, True), (100000, False)])
+def test_design_column_magnifier_past_the_euler_bound_is_inf_not_a_refusal(design, load, finite):
+    import math
+
+    assert "it is inf, not a refusal" in _purpose(design, "formula:column_axial_capacity")
+    status, result = _calc("column_axial_capacity", dict(_COL_L, applied_load_kn=load))
+    assert status == "success", result
+    assert math.isfinite(result["moment_magnifier_delta_ns"]) is finite
+
+
+@pytest.mark.parametrize("code", ["aci", "eurocode"])
+@pytest.mark.parametrize("length,slender", [(2640, False), (2650, True)])
+def test_design_column_slenderness_limit_is_the_one_the_words_name(design, code, length, slender):
+    # with no applied load both codes hold the ratio against the one limit the words name
+    limit = _figure_after(_purpose(design, "formula:column_axial_capacity"), "against a limit of ")
+    status, result = _calc("column_axial_capacity", dict(_COL_L, unsupported_length_mm=length, code=code))
+    assert status == "success", result
+    assert result["is_slender"] is slender
+    assert (result["slenderness_ratio"] > limit) is slender
+
+
+@pytest.mark.parametrize("formula,output,unit", [
+    ("masonry_wall_capacity", "slenderness_lambda_c", "degC"),
+    ("modulus_of_elasticity_concrete", "value", "currency"),
+])
+def test_design_line_names_the_declared_unit_it_says_is_wrong(design, formula, output, unit):
+    import app.lib.construction_formulas  # noqa: F401  (registers the formulas)
+    from app.lib import formula_registry as fr
+
+    assert fr.get(formula).outputs[output] == unit
+    assert f"declared in {unit}" in _purpose(design, f"formula:{formula}") \
+        or f"declared as {unit}" in _purpose(design, f"formula:{formula}")
