@@ -670,3 +670,30 @@ def test_rebar_run_reads_no_mass_past_a_float(text, expected):
     from app.lib.construction_formulas_quantities import parse_rebar_metres_run_ask
 
     assert parse_rebar_metres_run_ask(text) == expected
+
+
+@pytest.mark.parametrize("ask, expected", [
+    ("cost 1e400 thousand", "1e400 thousand"), ("cost 1e400 now", "1e400"),
+    ("cost 2e1 thousand", 20.0), ("cost 12 now", 12.0),
+])
+def test_bound_figure_gives_the_number_or_the_figure_as_written(ask, expected):
+    import re as _re
+
+    match = _re.search(r"(\d[\de.]*)", ask)
+    got = cf._bound_figure(match, 1, ask)
+    assert got == expected and type(got) is type(expected)
+
+
+@pytest.mark.parametrize("num, unit, expected", [
+    ("1e400", "m", "1e400 m"), ("1e400 thousand", None, "1e400 thousand"),
+    (2.0, "mm", 0.002), (3.0, "m", 3.0),
+])
+def test_to_param_unit_keeps_a_figure_as_written_with_its_unit(num, unit, expected):
+    assert cf._to_param_unit(num, unit, "length_m") == expected
+
+
+@pytest.mark.parametrize("text", ["slab 4 by 2", "slab 1e400 by 2"])
+def test_plan_size_pairs_need_a_length_unit_written(text):
+    from app.lib.construction_formulas_quantities import plan_size_pairs
+
+    assert plan_size_pairs(text) == []
