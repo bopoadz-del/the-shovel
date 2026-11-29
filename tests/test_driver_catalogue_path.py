@@ -979,12 +979,32 @@ def test_an_input_for_a_step_without_a_result_is_still_asked_when_another_step_r
     replies = _found_then_ran(a, b)
     replies[0] = {"content": "", "tool_calls": [_call("sheet_update", {
         "missing": [{"for": "s1", "input": "b"}, {"for": "s2", "input": "rate"}]}, "c1")]}
-    replies[-1] = {"content": f"The total is {a + b} m. What is the rate?"}
+    replies[-1] = {"content": "What is the rate?"}
     _scripted(monkeypatch, replies)
-    _run(user_message="first", conversation_id=conv, sheet_mode=True)
+    shown = _text(_run(user_message="first", conversation_id=conv, sheet_mode=True))
+    assert "What is the rate?" in shown
     row = trace_store.records(_today(), conv)[0]
     assert row["ended"] == "asked_input"
     assert row["sheet"]["missing"] == [{"for": "s2", "input": "rate", "label": "rate", "asked": True}]
+
+
+@pytest.mark.parametrize("a,b", [(55, 77), (12, 30)])
+def test_an_input_is_not_marked_asked_when_the_reply_that_asked_was_withheld(monkeypatch, a, b):
+    """The reply that asked for the rate carries a figure the exit check
+    removes, so it is withheld and the user reads only the incomplete line:
+    the turn ended withheld, and the rate is not marked asked (the next
+    turn still asks for it)."""
+    conv = f"ran-w-{a}"
+    replies = _found_then_ran(a, b)
+    replies[0] = {"content": "", "tool_calls": [_call("sheet_update", {
+        "missing": [{"for": "s1", "input": "b"}, {"for": "s2", "input": "rate"}]}, "c1")]}
+    replies[-1] = {"content": f"The total is {a + b} m. What is the rate?"}
+    _scripted(monkeypatch, replies)
+    shown = _text(_run(user_message="first", conversation_id=conv, sheet_mode=True))
+    assert "What is the rate?" not in shown
+    row = trace_store.records(_today(), conv)[0]
+    assert row["ended"] == "withheld"
+    assert row["sheet"]["missing"] == [{"for": "s2", "input": "rate", "label": "rate", "asked": False}]
 
 
 # --- a result is credited only when every number under it was given to us -------
