@@ -102,10 +102,12 @@ class Param:
     #: series is refused when the formula is registered. Empty when the unit
     #: is the fixed ``unit`` above. Its ``lo``/``hi`` hold in the unit the
     #: calculator works in, which only the calculator knows (the unit of a
-    #: row it looks up): when a unit is given, the front door does not hold
-    #: them against the number in that unit; the calculator checks the
-    #: figure it converted into its own unit (``in_declared_range``).
-    #: A number with no unit at all is still range-checked at the front door.
+    #: row it looks up): when a unit is given, text or not, the front door
+    #: does not hold them against the number in that unit; the calculator
+    #: checks the figure it converted into its own unit
+    #: (``in_declared_range``), and refuses a unit that is not text by name.
+    #: A number with no unit at all (none given, blank or "-") is still
+    #: range-checked at the front door.
     unit_from: str = ""
 
     def __post_init__(self) -> None:
@@ -1090,13 +1092,15 @@ def check_inputs(name: str, values: Dict[str, Any]) -> Tuple[Dict[str, Any], Lis
                 continue
             out[key] = int(number)
         written_unit = out.get(p.unit_from) if p.unit_from else None
-        if isinstance(written_unit, str) and written_unit.strip() not in ("", "-"):
-            # A unit is given, as text (a unit that is anything else is not
-            # read here: the calculator refuses it, and a whole number past
-            # 4300 digits cannot even be printed, so it is never turned into
-            # text to look at). The range holds in the unit the calculator
+        no_unit = written_unit is None or (isinstance(written_unit, str) and written_unit.strip() in ("", "-"))
+        if not no_unit:
+            # A unit is given. The range holds in the unit the calculator
             # converts the figure into, which is not known here, so the
-            # calculator checks it there (``in_declared_range``).
+            # calculator checks it there (``in_declared_range``). That is so
+            # whatever was given as the unit: one that is not text is the
+            # calculator's to refuse, naming the unit, and it is only asked
+            # here whether it is text (a whole number past 4300 digits cannot
+            # even be printed, so it is never turned into text to look at).
             continue
         if not _in_range(p, number):
             row = _rejection(p, value, "out_of_range")

@@ -588,6 +588,57 @@ def test_a_unit_that_is_not_text_fails_the_sheet_step_in_words_and_never_raises(
     assert rejected == [], rejected
 
 
+@pytest.mark.parametrize("unit", [7, 10 ** 5000, ["m2"], True, 2.5], ids=_short_id)
+@pytest.mark.parametrize("quantity", [2e12, 5e13])
+def test_a_unit_that_is_not_text_is_named_even_when_the_quantity_is_past_the_range(unit, quantity):
+    """The 6f645aa grade: with a unit given that is not text, a quantity past
+    0..1e12 was refused at the front door as out of range, so the input that
+    is wrong (the unit) was never named. A unit that was given, whatever it
+    is, leaves the range to the calculator, which names the unit."""
+    from app.lib import formula_registry
+    inputs = {"work_item": "blockwork walls", "quantity": quantity, "quantity_unit": unit}
+    _values, rejected = formula_registry.check_inputs("crew_days_from_rate_row", dict(inputs))
+    assert rejected == [], rejected
+    step = _sheet_step(1, "m2", dict(inputs))
+    assert step["status"] == "failed", step
+    assert "written as text" in step["error"] and "m2" in step["error"], step
+    assert "out_of_range" not in step["error"] and "outside what" not in step["error"], step
+
+
+@pytest.mark.parametrize("unit", [7, True, 2.5])
+@pytest.mark.parametrize("quantity", [2e12, 5e13])
+def test_the_calculator_path_names_a_unit_that_is_not_text_before_the_quantitys_range(unit, quantity):
+    """The same input through ``run_calculation``: the refusal is the unit's,
+    in words, and the quantity is not called out of range."""
+    res = cf.run_calculation("crew_days_from_rate_row",
+                             {"work_item": "blockwork walls", "quantity": quantity, "quantity_unit": unit})
+    assert res["status"] == "error" and "written as text" in res["error"] and "m2" in res["error"], res
+    assert "outside what" not in json.dumps(res, default=str), res
+
+
+@pytest.mark.parametrize("unit", [None, "", "-", "  "], ids=["none", "empty", "dash", "spaces"])
+@pytest.mark.parametrize("quantity", [2e12, 5e13])
+def test_a_quantity_past_the_range_with_no_unit_at_all_is_still_refused_at_the_front_door(unit, quantity):
+    """The other side: no unit given (none, blank or "-") means the figure is
+    in the calculator's own unit, so the front door holds the range."""
+    from app.lib import formula_registry
+    inputs = {"work_item": "blockwork walls", "quantity": quantity}
+    if unit is not None:
+        inputs["quantity_unit"] = unit
+    _values, rejected = formula_registry.check_inputs("crew_days_from_rate_row", inputs)
+    assert [(r["parameter"], r["reason"]) for r in rejected] == [("quantity", "out_of_range")], rejected
+
+
+@pytest.mark.parametrize("unit", ["sq ft", "m2"])
+@pytest.mark.parametrize("quantity", [2e12, 5e13])
+def test_a_quantity_past_the_range_with_a_text_unit_is_the_calculators_to_judge(unit, quantity):
+    """Unchanged by this fix: a text unit leaves the range to the calculator."""
+    from app.lib import formula_registry
+    _values, rejected = formula_registry.check_inputs(
+        "crew_days_from_rate_row", {"work_item": "blockwork walls", "quantity": quantity, "quantity_unit": unit})
+    assert rejected == [], rejected
+
+
 @pytest.mark.parametrize("quantity", [_FLOAT_MAX, -_FLOAT_MAX, 2 ** 1023], ids=_short_id)
 def test_the_largest_whole_numbers_a_float_holds_are_numbers_refused_on_the_range(quantity):
     """The other side of the boundary: a whole number a float still holds is
