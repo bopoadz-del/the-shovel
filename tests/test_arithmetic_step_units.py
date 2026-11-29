@@ -16,24 +16,44 @@ from app.agents.driver import sheet as ws
 @pytest.mark.parametrize("value,unit,plain", [(10, "%", 0.1), (5, "percent", 0.05), (2, "‰", 0.002),
                                               (0.25, "fraction", 0.25)])
 def test_as_plain_scales_a_fraction_by_the_table(value, unit, plain):
-    got, composes, reading = arithmetic._as_plain(value, unit, "multiply")
+    got, composes, reading = arithmetic._as_plain(value, unit)
     assert got == pytest.approx(plain) and composes == "-"
     assert reading == f"{value:g} {unit} = {plain:g}"
-    got, composes, _ = arithmetic._as_plain(value, unit, "divide")
-    assert got == pytest.approx(plain) and composes == "-"
 
 
-@pytest.mark.parametrize("value,unit", [(40, "nr"), (7, "count")])
-def test_as_plain_drops_a_count_from_a_product_only(value, unit):
-    assert arithmetic._as_plain(value, unit, "multiply") == (value, "-", "")
-    # a quotient keeps it: "per nr" is what the rate is per
-    assert arithmetic._as_plain(value, unit, "divide") == (value, unit, "")
-
-
-@pytest.mark.parametrize("unit", ["m", "m3", "currency", "-", "nr*m", "kg/m"])
+@pytest.mark.parametrize("unit", ["m", "m3", "currency", "-", "nr*m", "kg/m", "nr", "count"])
 def test_as_plain_leaves_any_other_unit_as_given(unit):
-    for op in ("multiply", "divide"):
-        assert arithmetic._as_plain(3.5, unit, op) == (3.5, unit, "")
+    # a count too: it is kept for the product's unit, where a rate per it cancels
+    assert arithmetic._as_plain(3.5, unit) == (3.5, unit, "")
+
+
+@pytest.mark.parametrize("count", ["nr", "count"])
+def test_compose_drops_a_count_from_a_product_only(count):
+    assert arithmetic._compose(count, "m", "multiply") == "m"
+    assert arithmetic._compose("kg", count, "multiply") == "kg"
+    # a quotient keeps it: "per nr" is what the rate is per
+    assert arithmetic._compose("AED", count, "divide") == f"AED/{count}"
+
+
+# --- _per: a rate times the unit it is per ------------------------------------------
+
+@pytest.mark.parametrize("rate,other,of", [
+    ("AED/nr", "nr", "AED"), ("kg/nr", "count", "kg"), ("currency/m2", "m2", "currency"),
+    ("AED/m", "metre", "AED"), ("t/m3", "M3", "t"),
+])
+def test_per_names_what_a_rate_is_of_against_the_unit_it_is_per(rate, other, of):
+    assert arithmetic._per(rate, other) == of
+
+
+@pytest.mark.parametrize("rate,other", [
+    ("AED/m", "mm"),        # one kind, another scale: not cancelled by a name
+    ("kg/AED", "USD"),      # two currencies: no exchange rate is given
+    ("AED/nr", "-"), ("AED/nr", "m"), ("AED", "nr"), ("/nr", "nr"),
+    ("AED/m2/day", "day"),  # two denominators: not read
+    ("AED/degC", "degF"),   # an offset unit
+])
+def test_per_is_none_when_the_other_unit_is_not_what_the_rate_is_per(rate, other):
+    assert arithmetic._per(rate, other) is None
 
 
 # --- _length_power / _powered_name ------------------------------------------------
@@ -117,6 +137,39 @@ def test_percents_add_as_percents(a, b):
 def test_a_fraction_or_count_is_still_not_added_to_an_amount(unit):
     out = arithmetic_step("add", 100, 10, "currency", unit)
     assert out["error"] == f"cannot add currency and {unit}: they are not the same kind of quantity"
+
+
+@pytest.mark.parametrize("a,au,b,bu,unit", [
+    (7, "nr", 850, "AED/nr", "AED"), (12, "nr", 3, "kg/nr", "kg"), (5, "count", 100, "currency/nr", "currency"),
+    (10, "m", 50, "AED/m", "AED"), (2.5, "m3", 2.4, "t/m3", "t"),
+])
+def test_a_quantity_times_a_rate_per_its_unit_is_the_rate_s_unit(a, au, b, bu, unit):
+    for x, xu, y, yu in ((a, au, b, bu), (b, bu, a, au)):   # either order
+        out = arithmetic_step("multiply", x, y, xu, yu)
+        assert out["result"] == pytest.approx(a * b) and out["result_unit"] == unit
+        assert out["method"] == f"{x:g} {xu} * {y:g} {yu} = {a * b:g} {unit}"
+
+
+@pytest.mark.parametrize("a,au,b,bu,unit", [
+    (10, "mm", 50, "AED/m", "mm*AED/m"),     # per m, given in mm: composed, not cancelled
+    (10, "USD", 5, "kg/AED", "USD*kg/AED"),  # another currency
+    (3, "-", 850, "AED/nr", "AED/nr"),       # a plain number: still per nr
+])
+def test_a_quantity_not_in_the_unit_a_rate_is_per_does_not_cancel_it(a, au, b, bu, unit):
+    out = arithmetic_step("multiply", a, b, au, bu)
+    assert out["result"] == pytest.approx(a * b) and out["result_unit"] == unit
+
+
+@pytest.mark.parametrize("qty,rate", [(7, 850), (120, 37.5)])
+def test_quantity_times_unit_rate_through_run_calculation(qty, rate):
+    from app.lib.construction_formulas import run_calculation
+
+    out = run_calculation("arithmetic_step", {"operator": "multiply", "a": qty, "b": rate,
+                                              "a_unit": "nr", "b_unit": "AED/nr"})
+    assert out["status"] == "success", out
+    step = out["result"]
+    assert step["result"] == pytest.approx(qty * rate) and step["result_unit"] == "AED"
+    assert step["method"] == f"{qty:g} nr * {rate:g} AED/nr = {qty * rate:g} AED"
 
 
 @pytest.mark.parametrize("bars,length", [(40, 3.92), (12, 6.0)])
@@ -229,9 +282,32 @@ def test_arithmetic_step_method_prints_each_figure_as_long_as_the_one_used(op, a
     out = arithmetic_step(op, a, b, au, bu)
     head, _, reading = out["method"].partition(" (taking ")
     left, right = head.split(" = ")
-    assert right == f"{out['result']:.10g} {out['result_unit']}" and before not in out["method"]
-    assert left.startswith(f"{a:.10g} {au} ")
+    assert right == f"{out['result']:.15g} {out['result_unit']}" and before not in out["method"]
+    assert left.startswith(f"{a:.15g} {au} ")
     if reading:
         used = float(reading.rstrip(")").split(" = ")[1].split(" ")[0])
         sign = 1 if op == "add" else -1
         assert float(right.split(" ")[0]) == pytest.approx(a + sign * used, rel=1e-9)
+
+
+@pytest.mark.parametrize("op,a,au,b,bu,want,read", [
+    ("add", 5, "t", 1234567890123.45, "kg", 1234567895.12345, "1234567890123.45 kg = 1234567890.12345 t"),
+    ("add", 1, "m", 123456789012345, "mm", 123456789013.345, "123456789012345 mm = 123456789012.345 m"),
+    ("subtract", 987654321098, "kg", 1.25, "t", 987654319848, "1.25 t = 1250 kg"),
+])
+def test_a_converted_sum_keeps_fifteen_significant_figures(op, a, au, b, bu, want, read):
+    """The second value is put into the first one's unit by the two scales,
+    not by a reading rounded to twelve figures, and the working prints the
+    figures it used."""
+    out = arithmetic_step(op, a, b, au, bu)
+    assert out["result"] == pytest.approx(want, rel=1e-15, abs=1e-9) and out["result_unit"] == au
+    assert out["method"] == f"{a:.15g} {au} {'+' if op == 'add' else '-'} {b:.15g} {bu} = {want:.15g} {au} (taking {read})"
+
+
+@pytest.mark.parametrize("unit,target", [("mm", "m"), ("ft2", "m2"), ("kg", "t"), ("h", "d"), ("in", "cm")])
+def test_into_unit_agrees_with_the_unit_table_reading(unit, target):
+    from app.agents.base.formulas.construction_formulas_planning import convert_units
+
+    for value in (3.0, 1234.5678):
+        number, _ = arithmetic._into_unit(value, unit, target)
+        assert number == pytest.approx(convert_units(value, unit, target)["value_out"], rel=1e-11)

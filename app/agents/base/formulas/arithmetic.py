@@ -11,7 +11,8 @@ a working day) is refused naming both units. A product or quotient composes
 the units, and the written method is returned with the result. The units are read
 through the one unit table (``parse_unit``): in a product or quotient a
 fraction (a percent) is its number times the table's scale, a count is a
-plain number in a product, and a length unit raised to a power the table
+plain number in a product
+(a rate times the unit it is per is what it is a rate of), and a length unit raised to a power the table
 names is written as that unit (mm by mm is mm2, m3 over m is m2).
 
 The result's unit depends on the inputs, so it is returned beside the
@@ -103,7 +104,7 @@ def _into_unit(value: float, unit: str, target: str) -> Tuple[Optional[float], s
     currency at one scale, so converting would relabel the amount; the plain
     word "currency" names none and is read as the number, as at the front
     door)."""
-    from app.agents.base.formulas.construction_formulas_planning import convert_units, normalise_rate
+    from app.agents.base.formulas.construction_formulas_planning import normalise_rate
 
     refused = "they are not the same kind of quantity"
     src, dst = _table_unit(unit), _table_unit(target)
@@ -116,25 +117,37 @@ def _into_unit(value: float, unit: str, target: str) -> Tuple[Optional[float], s
         return None, "they are different currencies and no exchange rate is given"
     if src.scale == dst.scale:
         return value, ""
-    out = convert_units(value, unit, target)
-    if "value_out" not in out:
-        return None, refused
-    number = float(out["value_out"])
-    return number, f"{value:.10g} {unit} = {number:.10g} {target}"
+    # by the two scales, unrounded: the sum is built on this number
+    number = value * src.scale / dst.scale
+    return number, f"{value:.15g} {unit} = {number:.15g} {target}"
 
 
-def _as_plain(value: float, unit: str, operator: str) -> Tuple[float, str, str]:
+def _as_plain(value: float, unit: str) -> Tuple[float, str, str]:
     """A value about to be multiplied or divided, with a fraction unit (a
-    percent) turned into its plain number by the table's scale, and a count
-    unit dropped from a product (a count times a length is a length). Returns
-    the value, the unit that composes, and how it was read ("" when as given)."""
+    percent) turned into its plain number by the table's scale. Returns the
+    value, the unit that composes, and how it was read ("" when as given)."""
     table = _table_unit(unit)
     if table is not None and table.dimension == "fraction":
         plain = value * table.scale
-        return plain, "-", f"{value:.10g} {unit} = {plain:.10g}"
-    if table is not None and table.dimension == "count" and operator == "multiply":
-        return value, "-", ""
+        return plain, "-", f"{value:.15g} {unit} = {plain:.15g}"
     return value, unit, ""
+
+
+def _per(rate: str, other: str) -> Optional[str]:
+    """What ``rate`` ("AED/nr") is a rate of when ``other`` is the unit it is
+    per (the same name, or the table holds both as one kind at one scale,
+    two currencies aside), else None: a value per nr times nr is the value."""
+    num, slash, den = rate.partition("/")
+    if not slash or not num.strip() or "/" in den:
+        return None
+    if _same_unit(den, other):
+        return num.strip()
+    d, o = _table_unit(_unit(den)), _table_unit(other)
+    if d is None or o is None or d.dimension != o.dimension or d.dimension == "currency":
+        return None
+    if d.scale != o.scale or d.offset or o.offset or d.needs or o.needs:
+        return None
+    return num.strip()
 
 
 def _compose(a: str, b: str, operator: str) -> str:
@@ -146,6 +159,13 @@ def _compose(a: str, b: str, operator: str) -> str:
         if named is not None:
             return named
     if operator == "multiply":
+        for rate, other in ((a, b), (b, a)):
+            of = _per(rate, other)
+            if of is not None:
+                return of
+        # a count times anything else is that thing (a count times a length is a length)
+        a, b = ("-" if (_table_unit(u) is not None and _table_unit(u).dimension == "count") else u
+                for u in (a, b))
         if a == "-":
             return b
         return a if b == "-" else f"{a}*{b}"
@@ -196,8 +216,8 @@ def arithmetic_step(operator: str, a: float, b: float, a_unit: str = "-", b_unit
     if op == "divide" and y == 0:
         return {"error": "division by zero"}
     if op in ("multiply", "divide"):
-        px, cu_a, read_a = _as_plain(x, au, op)
-        py, cu_b, read_b = _as_plain(y, bu, op)
+        px, cu_a, read_a = _as_plain(x, au)
+        py, cu_b, read_b = _as_plain(y, bu)
         readings = [r for r in (read_a, read_b) if r]
     if op == "add":
         value, sign, unit = x + y_sum, "+", au
@@ -208,7 +228,7 @@ def arithmetic_step(operator: str, a: float, b: float, a_unit: str = "-", b_unit
     else:
         value, sign, unit = px / py, "/", _compose(cu_a, cu_b, op)
     value = round(value, 10)
-    method = f"{x:.10g} {au} {sign} {y:.10g} {bu} = {value:.10g} {unit}"
+    method = f"{x:.15g} {au} {sign} {y:.15g} {bu} = {value:.15g} {unit}"
     if readings:
         method += f" (taking {'; '.join(readings)})"
     return {"result": value, "result_unit": unit, "standard": "arithmetic", "method": method}
