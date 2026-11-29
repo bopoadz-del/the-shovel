@@ -10,7 +10,7 @@ import re
 import time
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
-from app.agents import driver
+from app.agents import answer_contract, driver
 from app.agents.core import computed_answer
 from app.agents.core.computed_answer import has_words, turn_complete
 from app.agents.core import tool_registry
@@ -22,9 +22,6 @@ from app.core.offload import off_loop
 
 _LOG = logging.getLogger(__name__)
 
-#: Where a streamed answer may be cut into checkable pieces: after a
-#: sentence's closing mark, or at a line break (list items, table rows).
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n")
 _HEADING = re.compile(r"^\s*#{1,6}\s+\S")
 
 #: How much of one tool result the model is given.
@@ -510,10 +507,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             buffer += value
             streamed[0] += len(value)
             while not hold_reply:
-                cut = _SENTENCE_END.search(buffer)
+                # Cut where the answer contract ends a sentence, or at a line
+                # break (answer_contract.stream_cut): never inside a citation.
+                cut = answer_contract.stream_cut(buffer)
                 if cut is None:
                     break
-                sentence, buffer = buffer[:cut.end()], buffer[cut.end():]
+                sentence, buffer = buffer[:cut], buffer[cut:]
                 if held is not None:
                     event = await off_loop(_release, held)
                     if event:
@@ -747,10 +746,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             buffer += value
             streamed[0] += len(value)
             while True:
-                cut = _SENTENCE_END.search(buffer)
+                cut = answer_contract.stream_cut(buffer)
                 if cut is None:
                     break
-                sentence, buffer = buffer[:cut.end()], buffer[cut.end():]
+                sentence, buffer = buffer[:cut], buffer[cut:]
                 event = await off_loop(_release, sentence)
                 if event:
                     finished = True
