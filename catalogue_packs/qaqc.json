@@ -4,9 +4,9 @@
   "formulas": [
     {
       "id": "formula:bim_clash_tolerance",
-      "fingerprint": "sha256:3ff52ec4ecf99531",
+      "fingerprint": "sha256:c0034c8e772dfe10",
       "approved": false,
-      "purpose": "Typical hard-clash tolerance for a model's level of development, from a fixed table (200: 50 mm, 300: 25 mm, 350: 12 mm, 400: 6 mm, 500: 3 mm; 100: none defined). Level 350 is the labelled default; any level not in the table is refused. A BIM execution plan convention, not a standard: the project's plan governs.",
+      "purpose": "Typical hard-clash tolerance for a model's level of development, from a fixed table (200: 50 mm, 300: 25 mm, 350: 12 mm, 400: 6 mm, 500: 3 mm; 100: none defined). Level 350 is the labelled default; pass a level from the table: 250 is refused, 600 is refused with a question, and 350.7 is asked for again as a whole number. A BIM execution plan convention, not a standard: the project's plan governs.",
       "not_to_be_confused_with": []
     },
     {
@@ -30,9 +30,9 @@
     },
     {
       "id": "formula:concrete_curing_time",
-      "fingerprint": "sha256:bd32ee46c136f6c2",
+      "fingerprint": "sha256:d64e964bf242f4b4",
       "approved": false,
-      "purpose": "Days for concrete to reach a fraction of its 28-day strength by the ACI 209 strength-gain curve, t = a times the fraction over (1 - b times the fraction); fraction 0.70, a 4 and b 0.85 are labelled defaults. A fraction below 0 or above 1 (0% to 100%) is refused with a question, and a fraction of exactly 0 is refused; a fraction of 1 gives 26.67 days with the default constants, and is refused as unreachable when b times the fraction reaches 1 (b given as 1). No temperature is taken: it assumes standard moist curing.",
+      "purpose": "Days for concrete to reach a fraction of its 28-day strength by the ACI 209 strength-gain curve, t = a times the fraction over (1 - b times the fraction); fraction 0.70, a 4 and b 0.85 are labelled defaults. Pass a fraction from 0 to 1 (0% to 100%): -0.1 and 1.01 are refused with a question, and a fraction of exactly 0 is refused; a fraction of 1 gives 26.67 days with the default constants, and is refused as unreachable when b times the fraction reaches 1 (b given as 1). No temperature is taken: it assumes standard moist curing.",
       "not_to_be_confused_with": [
         {
           "id": "formula:concrete_maturity_strength",
@@ -42,16 +42,16 @@
     },
     {
       "id": "formula:concrete_cylinders",
-      "fingerprint": "sha256:70fa29e3782bd31e",
+      "fingerprint": "sha256:b8732cef12cd1b15",
       "approved": false,
-      "purpose": "Compressive strength from a cylinder test: the failure load over the cylinder's cross-section, pi/4 times the diameter squared, in MPa, with the area in mm2. Diameter 150 mm is the labelled default; a diameter outside 100 to 300 mm is refused with a question. No cube or core conversion is applied.",
+      "purpose": "Compressive strength from a cylinder test: the failure load over the cylinder's cross-section, pi/4 times the diameter squared, in MPa, with the area in mm2. Diameter 150 mm is the labelled default; pass a diameter from 100 to 300 mm: 99.9 and 300.1 mm are refused with a question. No cube or core conversion is applied.",
       "not_to_be_confused_with": []
     },
     {
       "id": "formula:concrete_maturity_strength",
-      "fingerprint": "sha256:2ad41c987a7b5eb1",
+      "fingerprint": "sha256:2976eb8d537087b9",
       "approved": false,
-      "purpose": "Strength reached from a recorded temperature history by the Nurse-Saul maturity method: the maturity index is the sum of (temperature less the datum, never below 0) times each interval; the equivalent age is that index over (reference less datum) in days; the strength is the 28-day strength times age over (a + b times age), capped at 100%. Defaults, each labelled: datum -10 degC, reference 20 degC, 28-day strength 40 N/mm2, a 4, b 0.85. The temperatures and the intervals must be equal in number and every interval above 0, otherwise refused.",
+      "purpose": "Strength reached from a recorded temperature history by the Nurse-Saul maturity method: the maturity index is the sum of (temperature less the datum, taken as 0 below the datum) times each interval; the equivalent age is that index over (reference less datum) in days; the strength is the 28-day strength times age over (a + b times age), capped at 100%. Defaults, each labelled: datum -10 degC, reference 20 degC, 28-day strength 40 N/mm2, a 4, b 0.85. Pass one interval for each temperature, each above 0: two temperatures with one interval, or an interval of 0 h, is refused, and an interval of -1 h is refused with a question.",
       "not_to_be_confused_with": [
         {
           "id": "formula:concrete_curing_time",
@@ -73,16 +73,16 @@
     },
     {
       "id": "formula:concrete_thermal_cracking_check",
-      "fingerprint": "sha256:aee73e9a74a9d8b8",
+      "fingerprint": "sha256:2ea8ef75d827e3ec",
       "approved": false,
-      "purpose": "Mass-concrete check of two readings: the core temperature against a 70 degC limit and the core-to-surface difference against a 20 degC limit, with a thermal cracking risk flagged when either is exceeded. The limits are fixed in the code; no other limit can be given.",
+      "purpose": "Mass-concrete check of two readings: the core temperature against a 70 degC limit and the core-to-surface difference against a 20 degC limit, with a thermal cracking risk flagged when either is exceeded. The limits are fixed in the code and are not inputs: a limit passed in, such as core_limit_c, is refused as an unknown argument.",
       "not_to_be_confused_with": []
     },
     {
       "id": "formula:fineness_modulus",
-      "fingerprint": "sha256:95a0121bdc188622",
+      "fingerprint": "sha256:a3219e60bd3cb3a9",
       "approved": false,
-      "purpose": "Fineness modulus of an aggregate: the sum of the cumulative percentages retained over 100. Each percentage must be between 0 and 100, otherwise refused; an empty list is asked for. It does not check that the sieves are the standard set.",
+      "purpose": "Fineness modulus of an aggregate: the sum of the cumulative percentages retained over 100. Pass each percentage from 0 to 100: 100.5 and -0.1 are refused with a question; an empty list is asked for. It does not check that the sieves are the standard set.",
       "not_to_be_confused_with": []
     },
     {
@@ -108,9 +108,9 @@
     },
     {
       "id": "formula:modulus_of_rupture",
-      "fingerprint": "sha256:17fc09cd29080772",
+      "fingerprint": "sha256:6b13311c06449d41",
       "approved": false,
-      "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (in MPa, taking 1 N/mm2 as 10 kg/cm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; a code naming ACI gives ACI 318-19 0.62 times the square root of f'c in MPa only. The default form is labelled when no code is given.",
+      "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (in MPa, taking 1 N/mm2 as 10 kg/cm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; a code written with ACI, such as ACI 318-19 or aci318, gives ACI 318-19 0.62 times the square root of f'c in MPa; written out, American Concrete Institute gives the default form. The default form is labelled when no code is given.",
       "not_to_be_confused_with": [
         {
           "id": "formula:modulus_of_elasticity_concrete",
@@ -120,9 +120,9 @@
     },
     {
       "id": "formula:validate_design_status",
-      "fingerprint": "sha256:6c0d9a5b1433eed2",
+      "fingerprint": "sha256:a941bd498cbd7979",
       "approved": false,
-      "purpose": "Whether a status may be written on a design document under the design review procedure: FOR_COMMENT, ACCEPTANCE, BUY_OFF, PENDING_DEBRIEF and SUPERSEDED are valid (case, spaces and hyphens aside); APPROVED, APPROVAL and SIGN_OFF are forbidden; any other word is not valid. An empty status is refused.",
+      "purpose": "Whether a status may be written on a design document under the design review procedure: FOR_COMMENT, ACCEPTANCE, BUY_OFF, PENDING_DEBRIEF and SUPERSEDED are valid (for comment and For-Comment are read as FOR_COMMENT); APPROVED, APPROVAL and SIGN_OFF are forbidden; pass a status named here: REVIEWED is not valid, and the code upper-cases what it is given, so pendıng_debrıef, written with a dotless ı, is read as PENDING_DEBRIEF and is valid. An empty status is asked for.",
       "not_to_be_confused_with": [
         {
           "id": "formula:check_review_timeline",

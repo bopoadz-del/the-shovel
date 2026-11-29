@@ -1300,11 +1300,112 @@ def test_qaqc_curing_time_refuses_a_fraction_outside_0_to_1(qaqc, fraction, refu
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(qaqc, "formula:concrete_curing_time")
-    assert "below 0 or above 1" in words and "exactly 0 is refused" in words
+    assert "Pass a fraction from 0 to 1" in words and "exactly 0 is refused" in words
     envelope = run_calculation("concrete_curing_time", {"target_strength_fraction": fraction})
     assert (envelope["status"] != "success") is refused, envelope
     if fraction == 1.0:                                   # the figure the words give for a fraction of 1
         assert envelope["result"]["days_to_target"] == _figure_after(words, "a fraction of 1 gives")
+
+
+_QAQC_NAMED_EXAMPLES = [
+    # (line, the words naming each example, the input name, other inputs, the outcome the words give);
+    # "with a question" in the words means the refusal ends by asking for the figure again.
+    ("bim_clash_tolerance", r"from the table: (\S+) is refused,", "lod", {}, "error"),
+    ("bim_clash_tolerance", r", (\S+) is refused with a question,", "lod", {}, "error"),
+    ("bim_clash_tolerance", r"and (\S+) is asked for again as a whole number", "lod", {}, "needs_input"),
+    ("concrete_curing_time", r"\(0% to 100%\): (\S+) and (\S+) are refused with a question",
+     "target_strength_fraction", {}, "error"),
+    ("concrete_cylinders", r"from 100 to 300 mm: (\S+) and (\S+) mm are refused with a question",
+     "cylinder_diameter_mm", {"failure_load_kn": 500}, "error"),
+    ("fineness_modulus", r"from 0 to 100: (\S+) and (\S+) are refused with a question",
+     "sieve_retained_percentages", {}, "error"),
+    ("concrete_maturity_strength", r"or an interval of (\S+) h, is refused,",
+     "time_intervals_hours", {"temperature_history_c": "20"}, "error"),
+    ("concrete_maturity_strength", r"an interval of (\S+) h is refused with a question",
+     "time_intervals_hours", {"temperature_history_c": "20"}, "error"),
+]
+
+
+@pytest.mark.parametrize("formula,pattern,name,others,outcome", _QAQC_NAMED_EXAMPLES)
+def test_qaqc_named_examples_give_what_the_words_say(qaqc, formula, pattern, name, others, outcome):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, f"formula:{formula}")
+    found = re.search(pattern, words)
+    assert found, (pattern, words)
+    for example in found.groups():
+        envelope = run_calculation(formula, {**others, name: example})
+        assert envelope["status"] == outcome, (example, envelope)
+        if outcome == "error":
+            assert str(envelope.get("error") or "").endswith("?") is ("question" in pattern), envelope
+
+
+def test_qaqc_maturity_intervals_one_for_each_temperature(qaqc):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:concrete_maturity_strength")
+    assert "two temperatures with one interval" in words
+    one = run_calculation("concrete_maturity_strength",
+                          {"temperature_history_c": "20, 20", "time_intervals_hours": "24"})
+    two = run_calculation("concrete_maturity_strength",
+                          {"temperature_history_c": "20, 20", "time_intervals_hours": "24, 24"})
+    assert one["status"] == "error" and two["status"] == "success", (one, two)
+
+
+@pytest.mark.parametrize("given", [{}, {"surface_temp_c": 50}])
+def test_qaqc_thermal_limit_passed_in_is_refused(qaqc, given):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:concrete_thermal_cracking_check")
+    name = re.search(r"a limit passed in, such as (\w+), is refused as an unknown argument", words).group(1)
+    readings = {"core_temp_c": 72, "surface_temp_c": 60, **given}
+    assert run_calculation("concrete_thermal_cracking_check", readings)["status"] == "success"
+    envelope = run_calculation("concrete_thermal_cracking_check", {**readings, name: 80})
+    assert envelope["status"] == "error" and "Unknown argument" in str(envelope), envelope
+
+
+@pytest.mark.parametrize("fck", [30, 40])
+def test_qaqc_rupture_code_spellings_the_words_name(qaqc, fck):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:modulus_of_rupture")
+    aci = re.search(r"a code written with ACI, such as (.+?) or (\S+), gives", words).groups()
+    spelled = re.search(r"written out, (.+?) gives the default form", words).group(1)
+
+    def fr(code):
+        return run_calculation("modulus_of_rupture", {"fck_n_mm2": fck, "code": code})["result"]["value"]
+
+    default = run_calculation("modulus_of_rupture", {"fck_n_mm2": fck})["result"]["value"]
+    assert fr(aci[0]) == fr(aci[1]) == round(0.62 * fck ** 0.5, 3) != default
+    assert fr(spelled) == default
+
+
+def test_qaqc_design_status_examples_the_words_name(qaqc):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:validate_design_status")
+
+    def valid(status):
+        envelope = run_calculation("validate_design_status", {"design_status": status})
+        return envelope["status"], (envelope.get("result") or {}).get("valid")
+
+    read = re.search(r"\((.+?) and (.+?) are read as (\w+)\)", words).groups()
+    assert valid(read[0]) == valid(read[1]) == valid(read[2]) == ("success", True)
+    bad = re.search(r"pass a status named here: (\w+) is not valid", words).group(1)
+    assert valid(bad) == ("success", False)
+    upper = re.search(r"so (\S+), written with a dotless \S+, is read as (\w+) and is valid", words).groups()
+    assert upper[0] != upper[1] and upper[0].upper() == upper[1]
+    assert valid(upper[0]) == valid(upper[1]) == ("success", True)
+    assert "An empty status is asked for." in words
+    assert run_calculation("validate_design_status", {"design_status": " "})["status"] == "needs_input"
 
 
 @pytest.mark.parametrize("fraction,refused", [(1.0, True), (0.99, False), (0.5, False)])
