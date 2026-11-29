@@ -388,15 +388,17 @@ def _with_spec(monkeypatch, name, **changes):
     return spec
 
 
-@pytest.mark.parametrize("own", ["GPa", "psi"])
-def test_an_outputs_own_unit_key_comes_before_the_stated_unit(monkeypatch, own):
+# The stated unit differs from the declared N/mm2 (and from the own unit), so the
+# same-unit rule cannot drop it and only the order decides which one is recorded.
+@pytest.mark.parametrize("stated,own", [("kg/cm2", "GPa"), ("ksi", "psi")])
+def test_an_outputs_own_unit_key_comes_before_the_stated_unit(monkeypatch, stated, own):
     formula_registry._load_all()
     real = formula_registry._REGISTRY["modulus_of_rupture"].fn
 
     @functools.wraps(real)
     def fn(*a, **kw):
         out = dict(real(*a, **kw))
-        out.update({"unit": "MPa", "value_unit": own})
+        out.update({"unit": stated, "value_unit": own})
         return out
 
     _with_spec(monkeypatch, "modulus_of_rupture", fn=fn)
