@@ -11,9 +11,9 @@
     },
     {
       "id": "formula:enforce_critical_rules",
-      "fingerprint": "sha256:1d9d3cf236de5109",
+      "fingerprint": "sha256:39ec77f531f84f0c",
       "approved": false,
-      "purpose": "Checks a piece of document text for one critical rule: a form of the word approve or approval in text that also names a design context (design, drawing, package, review, consultant, architect, engineer or document) is a violation, with the words to use instead (accepted, for comment, buy-off). The other critical rules held beside it (stop-work resumption, RFM not a variation and the rest) are not checked by this formula; text that breaks only those comes back compliant.",
+      "purpose": "Checks a piece of document text for one critical rule: the word approve, approves, approved or approval (in any case) in text that also contains a design word (design, drawing, package, review, consultant, architect, engineer or document, anywhere in the text and also inside a longer word, such as engineering) is a violation, with the words to use instead (accepted, for comment, buy-off). Other forms, such as approving, are not checked. The other critical rules held beside it (stop-work resumption, RFM not a variation and the rest) are not checked by this formula; text that breaks only those comes back compliant.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",

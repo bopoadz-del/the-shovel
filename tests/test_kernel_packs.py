@@ -1956,3 +1956,22 @@ def test_contracts_a_link_of_another_unit_is_refused(contracts, entries, chain_i
     chain["steps"][step]["inputs"][name] = {"from": {"step": src, "output": output}}
     found = kp._chain_problems(chain, entries)
     assert any(expect in p for p in found), found
+
+
+@pytest.mark.parametrize("text,compliant", [
+    ("The engineer approves the drawing.", False),             # a form the words name, with a design word
+    ("Approval of the design package is pending.", False),     # another named form, another design word
+    ("The engineering invoice was approved.", False),          # a design word inside a longer word
+    ("The invoice was approved.", True),                       # a named form, no design word: must not fire
+    ("Approving the shop drawing review now.", True),          # a form the words say is not checked
+    ("The architect accepted the drawing for comment.", True), # the words to use instead
+])
+def test_contracts_critical_rules_flag_only_the_forms_the_words_name(contracts, text, compliant):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(contracts, "formula:enforce_critical_rules")
+    for form in ("approve, approves, approved or approval", "inside a longer word", "approving, are not checked"):
+        assert form in words, form
+    envelope = run_calculation("enforce_critical_rules", {"document_text": text})
+    assert envelope["status"] == "success", envelope
+    assert envelope["result"]["compliant"] is compliant, (text, envelope["result"])
