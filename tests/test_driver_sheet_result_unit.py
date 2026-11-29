@@ -1,0 +1,132 @@
+"""A sheet step that keeps a formula's ``value`` records the unit the result
+states for that value (its ``unit`` key) when the result holds both; a bare
+``unit`` with no ``value`` is never a figure's unit, and an output other than
+``value`` keeps its own declared unit. Every input below is invented."""
+import pytest
+
+from app.agents.driver import sheet as ws
+from app.lib import formula_registry
+
+
+def _sheet_with(givens, plan):
+    s = ws.new_sheet("t-unit", "q")
+    s, problems = ws.apply_update(s, {"givens": givens, "plan": plan})
+    assert problems == []
+    return s
+
+
+def _step(s, step_id):
+    return next(st for st in s["steps"] if st["id"] == step_id)
+
+
+def _direct(name, **inputs):
+    return formula_registry.get(name).fn(**inputs)
+
+
+# --- the result's own unit is recorded for ``value`` --------------------------
+
+@pytest.mark.parametrize("fck", [30, 45])
+def test_a_value_step_records_the_unit_the_result_states(fck):
+    s = _sheet_with([{"id": "g1", "value": fck, "unit": "N/mm2"}],
+                    [{"id": "s1", "entry": "formula:modulus_of_rupture", "output": "value",
+                      "inputs": {"fck_n_mm2": "g1"}}])
+    step = _step(ws.run_step(s, "s1", "c1"), "s1")
+    direct = _direct("modulus_of_rupture", fck_n_mm2=fck)
+    assert step["status"] == "done", step
+    assert step["result"] == {"name": "value", "value": pytest.approx(direct["value"]), "unit": direct["unit"]}
+    # the declaration says something else for this output: the result's own record wins
+    assert direct["unit"] != formula_registry.get("modulus_of_rupture").outputs["value"]
+
+
+@pytest.mark.parametrize("code,unit", [("aci", "MPa"), ("metric_technical", "kg/cm2")])
+def test_the_recorded_unit_follows_the_switch_input(code, unit):
+    s = _sheet_with([{"id": "g1", "value": 30, "unit": "N/mm2"}],
+                    [{"id": "s1", "entry": "formula:modulus_of_elasticity_concrete", "output": "value",
+                      "inputs": {"fck_n_mm2": "g1", "code": code}}])
+    step = _step(ws.run_step(s, "s1", "c1"), "s1")
+    assert step["status"] == "done", step
+    assert step["result"]["unit"] == unit
+    assert step["result"]["value"] == pytest.approx(
+        _direct("modulus_of_elasticity_concrete", fck_n_mm2=30, code=code)["value"])
+
+
+@pytest.mark.parametrize("fck", [25, 40])
+def test_two_value_steps_chain_with_their_own_units(fck):
+    # s1 and s2 each keep a formula's ``value``; s3 divides them in code.
+    # The chain carries MPa into s3, not the declared "currency".
+    s = _sheet_with([{"id": "g1", "value": fck, "unit": "N/mm2"}],
+                    [{"id": "s1", "entry": "formula:modulus_of_rupture", "output": "value",
+                      "inputs": {"fck_n_mm2": "g1"}},
+                     {"id": "s2", "entry": "formula:modulus_of_elasticity_concrete", "output": "value",
+                      "inputs": {"fck_n_mm2": "g1", "code": "aci"}},
+                     {"id": "s3", "entry": "formula:arithmetic_step",
+                      "inputs": {"operator": "divide", "a": "s2", "b": "s1"}}])
+    for sid in ("s1", "s2", "s3"):
+        s = ws.run_step(s, sid, f"c-{sid}")
+    assert [_step(s, sid)["result"]["unit"] for sid in ("s1", "s2")] == ["MPa", "MPa"]
+    rupture = _direct("modulus_of_rupture", fck_n_mm2=fck)["value"]
+    elastic = _direct("modulus_of_elasticity_concrete", fck_n_mm2=fck, code="aci")["value"]
+    final = _step(s, "s3")["result"]
+    assert final["value"] == pytest.approx(elastic / rupture)
+    assert "currency" not in final["unit"]
+    assert s["done"] is True
+
+
+# --- where it must NOT fire --------------------------------------------------
+
+@pytest.mark.parametrize("work_item,quantity", [("blockwork walls", 600), ("internal wall plaster", 1200)])
+def test_a_bare_unit_without_value_is_not_the_figures_unit(work_item, quantity):
+    # This formula's ``unit`` is the work item's measure (m2), not the unit of
+    # its crew-day figure: the step keeps the declared "d".
+    s = _sheet_with([{"id": "g1", "value": quantity, "unit": "m2"}],
+                    [{"id": "s1", "entry": "formula:crew_days_from_rate_row", "output": "duration_crew_days",
+                      "inputs": {"work_item": work_item, "quantity": "g1", "quantity_unit": "m2"}}])
+    step = _step(ws.run_step(s, "s1", "c1"), "s1")
+    direct = _direct("crew_days_from_rate_row", work_item=work_item, quantity=quantity, quantity_unit="m2")
+    assert "value" not in direct and direct["unit"] == "m2"
+    assert step["status"] == "done", step
+    assert step["result"] == {"name": "duration_crew_days", "value": pytest.approx(direct["duration_crew_days"]),
+                              "unit": formula_registry.get("crew_days_from_rate_row").outputs["duration_crew_days"]}
+    assert step["result"]["unit"] != "m2"
+
+
+@pytest.mark.parametrize("work_item", ["blockwork walls", "ceiling plaster"])
+def test_naming_value_on_a_result_without_value_fails_and_reads_no_unit(work_item):
+    s = _sheet_with([{"id": "g1", "value": 100, "unit": "m2"}],
+                    [{"id": "s1", "entry": "formula:crew_days_from_rate_row", "output": "value",
+                      "inputs": {"work_item": work_item, "quantity": "g1", "quantity_unit": "m2"}}])
+    step = _step(ws.run_step(s, "s1", "c1"), "s1")
+    assert step["status"] == "failed" and "result" not in step
+    assert "has no output 'value'" in step["error"]
+
+
+@pytest.mark.parametrize("fck", [30, 50])
+def test_another_output_keeps_its_declared_unit_beside_a_result_unit(fck):
+    # The result's ``unit`` belongs to its ``value``; a step keeping another
+    # output records that output's declared unit.
+    s = _sheet_with([{"id": "g1", "value": fck, "unit": "N/mm2"}],
+                    [{"id": "s1", "entry": "formula:modulus_of_rupture", "output": "split_cylinder_aci_n_mm2",
+                      "inputs": {"fck_n_mm2": "g1"}}])
+    step = _step(ws.run_step(s, "s1", "c1"), "s1")
+    assert step["status"] == "done", step
+    declared = formula_registry.get("modulus_of_rupture").outputs["split_cylinder_aci_n_mm2"]
+    assert step["result"]["unit"] == declared
+    assert step["result"]["value"] == pytest.approx(
+        _direct("modulus_of_rupture", fck_n_mm2=fck)["split_cylinder_aci_n_mm2"])
+
+
+# --- the same rule where a tool's result is recorded (record_result) ----------
+
+@pytest.mark.parametrize("body,units,output,expect", [
+    ({"value": 4.2, "unit": "MPa"}, {}, "value", "MPa"),
+    ({"value": 7.0, "unit": "kg/cm2"}, {}, "value", "kg/cm2"),
+    ({"value": 7.0, "unit": "kg/cm2"}, {"value": "t"}, "value", "t"),       # a named unit for the output wins
+    ({"value": 3.0, "unit": ""}, {}, "value", "-"),                         # an empty unit is none
+    ({"value": 3.0, "unit": 5}, {}, "value", "-"),                          # a unit that is not text is none
+    ({"days": 50.0, "unit": "m2"}, {}, "days", "-"),                        # bare unit: not this figure's
+    ({"days": 60.0, "unit": "m2"}, {"days": "d"}, "days", "d"),
+])
+def test_record_result_reads_the_value_unit_only_beside_value(body, units, output, expect):
+    tool_result = {"result": body, "units": units}
+    s = ws.record_result(ws.new_sheet("t-r", "q"), "s1", "c1", tool_result, output)
+    assert s["steps"][0]["result"] == {"name": output, "value": pytest.approx(body[output]), "unit": expect}

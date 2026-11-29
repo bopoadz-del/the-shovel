@@ -295,6 +295,19 @@ def record_result(sheet: Dict[str, Any], step_id: str, call_id: str,
     return out
 
 
+def _unit_of_value(result: Dict[str, Any], output: str) -> str:
+    """The unit a result states for its own ``value``: when the kept output
+    is ``value`` and the result holds both ``value`` and ``unit``, that
+    ``unit`` is the unit of that number (the formula's own record, which can
+    follow a switch input). A ``unit`` with no ``value`` beside it describes
+    something else (a work item's measure) and is never read; so is the
+    ``unit`` of a result whose kept output is another key. "" otherwise."""
+    if output != "value" or "value" not in result:
+        return ""
+    unit = result.get("unit")
+    return unit.strip() if isinstance(unit, str) else ""
+
+
 def _result_value(tool_result: Any, output: str) -> Tuple[Optional[float], str, str, str]:
     if not isinstance(tool_result, dict):
         return None, "", "", "the tool returned no result object"
@@ -308,7 +321,7 @@ def _result_value(tool_result: Any, output: str) -> Tuple[Optional[float], str, 
             return None, "", "", f"the tool result has no output {output!r}"
         number = _number(body[output])
         name = output
-        unit = str(units.get(output) or unit or "-")
+        unit = str(units.get(output) or _unit_of_value(body, output) or unit or "-")
     else:
         number = _number(body)
         name = str(tool_result.get("name") or "result")
@@ -631,7 +644,7 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     if number is None:
         return _end(status="failed", error=f"output {output!r} of {name} is not a number")
     declared = spec.outputs.get(output) or "-"
-    unit = str(result.get(f"{output}_unit") or declared).strip() or "-"
+    unit = str(result.get(f"{output}_unit") or _unit_of_value(result, output) or declared).strip() or "-"
     done = {"status": "done", "result": {"name": output, "value": number, "unit": unit},
             "inputs": supplied}
     if result.get("method"):
