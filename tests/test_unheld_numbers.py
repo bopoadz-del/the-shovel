@@ -1,0 +1,196 @@
+"""Record only: the exit check counts the answer's bare numbers that the
+turn's evidence does not hold, and writes them to the trace. Nothing is
+removed. Synthetic inputs; a scripted model for the whole turn."""
+from __future__ import annotations
+
+import json
+import logging
+
+import pytest
+
+from app.agents import unheld_numbers as un
+from tests.lane5_core_support import answer_text, drive, install_driver_stream
+
+
+def _passage(snippet, filename):
+    return {"role": "tool", "tool_call_id": "s1", "name": "search_documents",
+            "content": json.dumps({"ok": True, "result": {"results": [
+                {"snippet": snippet, "filename": filename, "page": 4}]}})}
+
+
+# -- what counts as a bare number ------------------------------------------
+
+@pytest.mark.parametrize("answer, expected", [
+    ("So 278,900 on your figures.", ["278,900"]),
+    ("The cap is reached after 100 calendar days.", ["100"]),  # unit not right after
+])
+def test_a_bare_number_no_evidence_holds_is_recorded(answer, expected):
+    assert un.unheld(answer, []) == expected
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("1. What the contract says\n2. The notice period\n", []),
+    ("3. Third point only\n", []),  # a list that starts at 3
+    ("Item 7 is open.\n", ["7"]),  # the same digit as words is counted
+    ("Rows 4 and 9 differ.\n", ["4", "9"]),
+])
+def test_an_ordered_list_marker_is_structure_not_a_number(answer, expected):
+    assert un.unheld(answer, []) == expected
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("Volume 7.5 m3 and cost USD 450.", []),  # unit / currency: the figure check's
+    ("Volume 7.5 and cost 450.", ["7.5", "450"]),
+])
+def test_a_number_with_a_unit_or_currency_is_not_bare(answer, expected):
+    assert un.unheld(answer, []) == expected
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("[the drawing](http://host/doc/99)", []),  # a link target is not text
+    ("the drawing 99", ["99"]),
+    ("```\n12345\n```", ["12345"]),  # code a reader sees is text
+    ("`6060`", ["6060"]),
+])
+def test_only_what_the_reader_sees_is_read(answer, expected):
+    assert un.unheld(answer, []) == expected
+
+
+@pytest.mark.parametrize("answer", ["", "   ", None, "No numbers here."])
+def test_nothing_to_count(answer):
+    assert un.unheld(answer, [{"role": "user", "content": "12"}]) == []
+
+
+# -- what holds a number ---------------------------------------------------
+
+@pytest.mark.parametrize("user, answer, expected", [
+    ("Total for 890 m at 310?", "310 per metre gives 278,900.", ["278,900"]),
+    ("Rate 85 over 2,100 m2?", "At 85 that is 178,500 and 2100 in all.", ["178,500"]),  # 2100 == 2,100
+])
+def test_the_users_words_hold_a_number(user, answer, expected):
+    assert un.unheld(answer, [{"role": "user", "content": user}]) == expected
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("Milestone 10 is in DD-2023-118.", []),  # passage holds 10, its name 2023 and 118
+    ("Milestone 11 is in DD-2023-117.", ["11", "117"]),
+])
+def test_a_passage_and_its_document_name_hold_a_number(answer, expected):
+    msgs = [{"role": "user", "content": "Which milestone?"},
+            _passage("Milestone 10: substructure complete", "DD-2023-118_Vol 3.pdf")]
+    assert un.unheld(answer, msgs) == expected
+
+
+@pytest.mark.parametrize("arg, answer, expected", [
+    (4242, "The figure is 4242.", ["4242"]),
+    (5151, "The figure is 5151 and 31.", ["5151"]),  # the result holds 31
+])
+def test_the_models_own_tool_arguments_hold_nothing(arg, answer, expected):
+    msgs = [{"role": "user", "content": "go"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "construction_calc", "arguments": json.dumps({"a": arg})}}]},
+            {"role": "tool", "tool_call_id": "c1", "name": "construction_calc",
+             "content": json.dumps({"ok": True, "result": {"value": 31}})}]
+    assert un.unheld(answer, msgs) == expected
+
+
+# -- the exit check records it and removes nothing ----------------------------
+
+@pytest.mark.parametrize("answer, expected", [
+    ("So 278,900 on your figures.", ["278,900"]),
+    ("1. Read the notice clause.\n", []),
+])
+def test_exit_check_reports_and_keeps_the_answer(answer, expected):
+    from app.agents.driver import loop
+
+    out, _trail, report = loop.exit_check(answer, [{"role": "user", "content": "890 at 310"}])
+    assert report["bare_numbers_unheld"] == expected
+    assert out.strip() == answer.strip()  # record only: nothing removed
+
+
+def test_exit_check_records_a_failed_count_as_not_checked(monkeypatch):
+    from app.agents.driver import loop
+
+    def boom(answer, msgs):
+        raise RuntimeError("reader broke")
+
+    monkeypatch.setattr(un, "unheld", boom)
+    out, _trail, report = loop.exit_check("So 278,900 on your figures.", [])
+    assert report["bare_numbers_unheld"] is None  # not checked, never []
+    assert "278,900" in out
+
+
+# -- one whole turn: the end event and the trace line ----------------------
+
+class _Lines(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.lines = []
+
+    def emit(self, record):
+        self.lines.append(record.getMessage())
+
+
+def _turn(monkeypatch, user, reply):
+    from app.agents.driver import loop
+
+    install_driver_stream(monkeypatch)
+    log = logging.getLogger(loop.__name__)
+    monkeypatch.setattr(log, "disabled", False)
+    seen = _Lines()
+    log.addHandler(seen)
+    log.setLevel(logging.INFO)
+    try:
+        events, _ = drive(monkeypatch, user, [{"content": reply}])
+    finally:
+        log.removeHandler(seen)
+    end = [e for e in events if e.get("type") == "end"][-1]
+    lines = [l for l in seen.lines if l.startswith("DRIVER_TURN ")]
+    assert len(lines) == 1
+    return events, end, json.loads(lines[0][len("DRIVER_TURN "):])
+
+
+@pytest.mark.parametrize("user, reply, expected", [
+    ("Total of 890 at 310?", "That is 278,900 on your figures.", ["278,900"]),
+    ("Points to check?", "1. The notice clause.\n2. Rows 890 and 900 differ.\n", ["890", "900"]),
+])
+def test_a_turn_writes_the_count_to_the_trace_and_shows_the_answer(monkeypatch, user, reply, expected):
+    events, end, trace = _turn(monkeypatch, user, reply)
+    want = [n for n in expected if n not in user]
+    assert end["exit_check"]["bare_numbers_unheld"] == want
+    assert trace["bare_numbers_unheld"] == {"count": len(want), "numbers": want, "pieces_not_checked": 0}
+    for n in expected:
+        assert n in answer_text(events)  # nothing removed
+
+
+def test_a_turn_whose_count_fails_says_not_checked(monkeypatch):
+    def boom(answer, msgs):
+        raise RuntimeError("reader broke")
+
+    monkeypatch.setattr(un, "unheld", boom)
+    events, end, trace = _turn(monkeypatch, "Total?", "That is 278,900 on your figures.")
+    assert trace["bare_numbers_unheld"]["count"] == 0
+    assert trace["bare_numbers_unheld"]["pieces_not_checked"] >= 1
+    assert "278,900" in answer_text(events)
+
+
+# -- a number's own notation -----------------------------------------------
+
+@pytest.mark.parametrize("answer, pool, expected", [
+    ("About 4e2 (approx).", "", ["4e2"]),  # never its mantissa 4
+    ("About 4e2 (approx).", "the passage says 400", []),  # 4e2 is 400
+    ("About 1.2E-3 here.", "the passage says 1.2E-3", []),
+    ("About 3e1 here.", "the passage says 3", ["3e1"]),  # 3 is not 30
+])
+def test_bare_numbers_reads_an_exponent_whole(answer, pool, expected):
+    msgs = [{"role": "user", "content": "x"}] + ([_passage(pool, "spec.pdf")] if pool else [])
+    assert un.unheld(answer, msgs) == expected
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("Counts 0, 5 and 6.", ["0", "5", "6"]),  # the clause comma is not part of 0
+    ("Counts 1,850 and 7.", ["1,850", "7"]),  # a thousands comma is
+])
+def test_bare_numbers_leaves_a_clause_comma_off(answer, expected):
+    assert un.bare_numbers(answer) == expected

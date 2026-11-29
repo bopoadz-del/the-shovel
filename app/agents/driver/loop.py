@@ -111,6 +111,14 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
         "passages_read": sum(1 for r in cp.build_evidence(None, msgs, tool_passages=True).records
                              if r.kind == "retrieval"),
     }
+    # Record only: the bare numbers of what is shown that no evidence holds
+    # (unheld_numbers). Nothing is removed on it.
+    from app.agents import unheld_numbers
+
+    try:
+        report["bare_numbers_unheld"] = unheld_numbers.unheld(out, msgs)
+    except Exception:  # noqa: BLE001 -- a record must never break an answer
+        report["bare_numbers_unheld"] = None  # not checked, never "none found"
     return out, trail, report
 
 
@@ -454,6 +462,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         check["figures_removed"].extend(report["figures_removed"])
         check["identifiers_replaced"] = check.get("identifiers_replaced", 0) + report["identifiers_replaced"]
         check["passages_read"] = report["passages_read"]
+        if report.get("bare_numbers_unheld") is None:
+            check["bare_numbers_not_checked"] = check.get("bare_numbers_not_checked", 0) + 1
+        else:
+            check.setdefault("bare_numbers_unheld", []).extend(report["bare_numbers_unheld"])
         if model_text and (opening or not has_words("".join(sent))):
             written[0] += len(piece.strip())
             # Kept: what the stages left, citations removed not counted as cut.
@@ -912,6 +924,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # shown, and why a reply was withheld with its lengths (never text).
         "stage_chars": stage_chars, "shown_chars": len("".join(sent)),
         "withheld": withheld, "trace_record": record_id,
+        # Record only: the answer's bare numbers no evidence of the turn
+        # holds, and the pieces whose count failed (not checked).
+        "bare_numbers_unheld": {"count": len(check.get("bare_numbers_unheld", [])),
+                                "numbers": check.get("bare_numbers_unheld", []),
+                                "pieces_not_checked": check.get("bare_numbers_not_checked", 0)},
         "elapsed_s": round(time.monotonic() - t0, 2)}, default=str))
     yield {"type": "end", "complete": complete, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
