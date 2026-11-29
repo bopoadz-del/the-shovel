@@ -62,3 +62,13 @@ def test_run_calculation_inside_runs_as_before(params, bank):
 def test_unit_step_rejects_outside_value(a, refused):
     _out, _conv, rejected = convert_written_units("arithmetic_step", {"operator": "divide", "a": a, "b": 3})
     assert [r["reason"] for r in rejected] == (["outside_envelope"] if refused else [])
+
+
+@pytest.mark.parametrize("value,quoted", [(10**16 + 1, "a whole number of 17 digits"), ("2e16", "2e16")])
+def test_input_question_quotes_the_refused_figure(value, quoted):
+    from app.lib.source_labels import input_question
+
+    row = {"parameter": "a", "label": "first value", "unit": "", "value": value,
+           "reason": "outside_envelope", "lo": None, "hi": None, "kind": "number"}
+    question = input_question("arithmetic_step", [row])
+    assert f"with {quoted}:" in question and "needs a number" not in question
