@@ -65,11 +65,19 @@ def test_a_calculation_is_not_carried_by_a_unit_digit(figure):
     assert render.carried(env, {}, f"It takes {figure} days; the pour is 7.875 m3.")
 
 
-def test_a_driver_turn_with_a_unit_digit_gets_no_table(monkeypatch):
-    text = _turn(monkeypatch, "Billing is priced per m3 of concrete; the peak is in the first month.")
+@pytest.mark.parametrize("answer", [
+    "Billing is priced per m3 of concrete; the peak is in the first month.",
+    "Billing is priced per m2 of slab; the peak is in the first month.",
+])
+def test_a_driver_turn_with_a_unit_digit_gets_no_table(monkeypatch, answer):
+    text = _turn(monkeypatch, answer)
     assert "first month" in text and not _row_lines(text), text
 
 
-def test_a_driver_turn_that_shows_one_month_sideways_still_gets_the_table(monkeypatch):
-    text = _turn(monkeypatch, "Month 3 billing is 394,250, priced per m2 of slab.")
+@pytest.mark.parametrize("answer", [
+    "Month 3 billing is 394,250, priced per m2 of slab.",
+    "Month 2 billing is 395,250, priced per m3 of concrete.",
+])
+def test_a_driver_turn_that_shows_one_month_sideways_still_gets_the_table(monkeypatch, answer):
+    text = _turn(monkeypatch, answer)
     assert len(_row_lines(text)) == len(ROWS) + 1, text
