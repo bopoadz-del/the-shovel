@@ -390,7 +390,7 @@ def _sheet_step(given_value, given_unit, inputs):
 @pytest.mark.parametrize("item,value,unit,want_days,shown", [
     # A given keeps its own unit on the sheet, so the quantity reaches the
     # row check in sq ft: it is put into the row's m2 there, not refused.
-    ("blockwork walls", 2000, "sq ft", 2000 * 0.09290304 / 12, "2000 sq ft = 185.80608 m2"),
+    ("blockwork walls", 2000, "sq ft", 2000 * 0.09290304 / 12, "2,000 sq ft = 185.80608 m2"),
     ("ceiling plaster", 6.5, "sqft", 6.5 * 0.09290304 / 20, "6.5 sqft = 0.60386976 m2"),
     ("internal wall plaster", 350, "m2", 17.5, "none"),
 ])
@@ -416,7 +416,7 @@ def test_a_given_of_another_kind_is_still_refused_on_the_sheet(item, value, unit
 
 
 @pytest.mark.parametrize("qty,unit,want", [
-    (2000, "sq ft", (185.80608, "2000 sq ft = 185.80608 m2")),
+    (2000, "sq ft", (185.80608, "2,000 sq ft = 185.80608 m2")),
     (10, "ft2", (0.9290304, "10 ft2 = 0.9290304 m2")),
     (600, "M2", (600.0, "")),
 ])
@@ -758,9 +758,9 @@ def test_a_refusal_reaches_the_public_path_as_a_question_not_a_break(item, qty, 
 
 
 @pytest.mark.parametrize("item,written,unit,want_days,shown", [
-    ("blockwork walls", "2000 sq ft", "m2", 2000 * 0.09290304 / 12, "2000 sq ft = 185.80608 m2"),
+    ("blockwork walls", "2000 sq ft", "m2", 2000 * 0.09290304 / 12, "2,000 sq ft = 185.80608 m2"),
     ("ceiling plaster", "6.5 sqft", "M2", 6.5 * 0.09290304 / 20, "6.5 sqft = 0.60386976 m2"),
-    ("blockwork walls", "2000 sq ft", "-", 2000 * 0.09290304 / 12, "2000 sq ft = 185.80608 m2"),
+    ("blockwork walls", "2000 sq ft", "-", 2000 * 0.09290304 / 12, "2,000 sq ft = 185.80608 m2"),
     # Negative: no conversion made, none reported.
     ("blockwork walls", "600 m2", "M2", 50.0, "none"),
     ("ceiling plaster", "1,000 sqm", "m2", 50.0, "none"),
@@ -962,12 +962,12 @@ def test_a_quantity_in_range_in_the_rows_unit_runs(item, written, unit, want_day
 
 @pytest.mark.parametrize("item,written,unit,shown", [
     # Out of range once converted, though the number as written is below 1e12.
-    ("blockwork walls", "2e11 ha", "m2", "2e+11 ha = 2e+15 m2"),
-    ("ceiling plaster", "5e11 km2", "m2", "5e+11 km2 = 5e+17 m2"),
-    ("blockwork walls", "2e11 ha", "", "2e+11 ha = 2e+15 m2"),
-    ("ceiling plaster", "2e11 ha", "-", "2e+11 ha = 2e+15 m2"),
+    ("blockwork walls", "2e11 ha", "m2", "200,000,000,000 ha = 2,000,000,000,000,000 m2"),
+    ("ceiling plaster", "5e11 km2", "m2", "500,000,000,000 km2 = 5e+17 m2"),
+    ("blockwork walls", "2e11 ha", "", "200,000,000,000 ha = 2,000,000,000,000,000 m2"),
+    ("ceiling plaster", "2e11 ha", "-", "200,000,000,000 ha = 2,000,000,000,000,000 m2"),
     # Already in the row's unit: held as it is.
-    ("blockwork walls", 1.2e12, "m2", "1.2e+12 m2"),
+    ("blockwork walls", 1.2e12, "m2", "1,200,000,000,000 m2"),
     ("ceiling plaster", "-5 m2", "m2", "-5 m2"),
 ])
 def test_a_quantity_out_of_range_in_the_rows_unit_is_asked_again(item, written, unit, shown):
@@ -975,9 +975,39 @@ def test_a_quantity_out_of_range_in_the_rows_unit_is_asked_again(item, written, 
     assert out["status"] == "error", out
     assert out["missing"] == ["quantity"], out
     question = out["question"]
-    assert shown in question and "0 to 1e+12 m2" in question, question
+    assert shown in question and "0 to 1,000,000,000,000 m2" in question, question
     assert question.endswith("should I use?"), question
     assert "duration_crew_days" not in (out.get("result") or {})
+
+
+@pytest.mark.parametrize("quantity,unit,figure", [
+    (1000000000001, "m2", "1,000,000,000,001 m2"),
+    (1000000000049, "m2", "1,000,000,000,049 m2"),
+    (1e12 + 0.0002, "m2", "1,000,000,000,000.0002 m2"),
+    (10763910416800, "sq ft", "10,763,910,416,800 sq ft = 1,000,000,000,010 m2"),
+])
+def test_a_quantity_just_past_the_bound_is_quoted_exactly_never_as_the_bound(quantity, unit, figure):
+    """The e2d6e97 grade: rounded to ten digits, 1,000,000,000,001 m2 was
+    refused as "1e+12 m2 ... outside (0 to 1e+12 m2)", a sentence that
+    contradicts itself. The figure is quoted with every digit it holds, on
+    the direct call, through run_calculation and on the sheet."""
+    bound = "(0 to 1,000,000,000,000 m2)"
+    res = pb.crew_days_from_rate_row("blockwork walls", quantity, unit)
+    assert figure in res["error"] and bound in res["error"] and "1e+12" not in res["error"], res
+    out = _run("blockwork walls", quantity, unit)
+    assert out["status"] == "error" and figure in out["question"] and "1e+12" not in out["question"], out
+    step = _sheet_step(1, "m2", {"work_item": "blockwork walls", "quantity": quantity, "quantity_unit": unit})
+    assert step["status"] == "failed" and figure in step["error"] and "1e+12" not in step["error"], step
+
+
+@pytest.mark.parametrize("value,want", [
+    (600, "600"), (600.0, "600"), (12.5, "12.5"), (0.05, "0.05"), (0, "0"), (-3, "-3"),
+    (1e12, "1,000,000,000,000"), (1000000000001, "1,000,000,000,001"),
+    (1e12 + 0.0002, "1,000,000,000,000.0002"), (9999999999999998.0, "9,999,999,999,999,998"),
+    (1e16, "1e+16"), (5e17, "5e+17"), (1e-5, "1e-05"), (0.0001, "0.0001"),
+], ids=_short_id)
+def test_figure_writes_every_digit_in_plain_notation_until_it_stops_being_readable(value, want):
+    assert pb._figure(value) == want
 
 
 @pytest.mark.parametrize("item,qty,unit,ok", [
@@ -993,7 +1023,7 @@ def test_the_calculator_checks_the_range_after_converting(item, qty, unit, ok):
         assert "duration_crew_days" in res, res
     else:
         msg = _refused(item, qty, unit)
-        assert "outside" in msg and "1e+12 m2" in msg, msg
+        assert "outside" in msg and "0 to 1,000,000,000,000 m2" in msg, msg
 
 
 @pytest.mark.parametrize("value,unit,ok", [

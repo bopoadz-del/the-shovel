@@ -8,6 +8,7 @@ project's own documents or asks for it.
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 import re
 import sys
 from typing import Any
@@ -164,7 +165,7 @@ def _into_row_unit(quantity: float, quantity_unit: Any, row_unit: str) -> tuple:
         out = convert_units(quantity, quantity_unit, row_unit)
         if "value_out" in out:
             value = float(out["value_out"])
-            return value, f"{float(quantity):.10g} {quantity_unit} = {value:.10g} {row_unit}"
+            return value, f"{_figure(quantity)} {quantity_unit} = {_figure(value)} {row_unit}"
     kinds = (f" ({given.dimension} against the row's {row.dimension})"
              if given is not None and row is not None and given.dimension != row.dimension else "")
     raise ValueError(
@@ -199,6 +200,20 @@ def _past_float(value: Any) -> bool:
     """A whole number too large to be a float (Python raises on turning it
     into one, and past a few thousand digits on printing it)."""
     return isinstance(value, int) and not isinstance(value, bool) and abs(value) > _FLOAT_MAX
+
+
+def _figure(value: Any) -> str:
+    """A number as a refusal or a conversion quotes it: every digit the
+    number holds, in plain notation with thousands separators, so a figure
+    just past a bound is never shown as the bound itself (rounded to ten
+    digits, 1,000,000,000,001 read "1e+12 ... outside 0 to 1e+12"). Where
+    plain notation stops being readable (from 1e16 up, below 1e-4) the
+    number's own shortest exact form is used."""
+    number = float(value)
+    if number == 0 or 1e-4 <= abs(number) < 1e16:
+        text = format(Decimal(repr(number)), ",f")
+        return text[:-2] if text.endswith(".0") else text
+    return repr(number)
 
 
 def _shown(value: Any) -> str:
@@ -311,9 +326,9 @@ def crew_days_from_rate_row(work_item: str, quantity: float, quantity_unit: str)
     if not in_declared_range(_QUANTITY, quantity):
         # Checked in the row's unit, the unit the quantity is divided in,
         # whatever unit it was written in.
-        shown = converted or f"{float(quantity):.10g} {unit}"
+        shown = converted or f"{_figure(quantity)} {unit}"
         return _refusal(f"the quantity of the work item, {shown}, is outside what this "
-                        f"calculator accepts ({_QUANTITY.lo:g} to {_QUANTITY.hi:g} {unit})",
+                        f"calculator accepts ({_figure(_QUANTITY.lo)} to {_figure(_QUANTITY.hi)} {unit})",
                         "quantity")
     not_covered = next(nc for item, _u, _c, _r, _f, nc in template_rows()
                        if _normalise_work_item(item) == key)
