@@ -72,12 +72,12 @@ def test_the_users_words_hold_a_number(user, answer, expected):
 
 
 @pytest.mark.parametrize("answer, expected", [
-    ("Milestone 10 is in DD-2023-118.", []),  # passage holds 10, its name 2023 and 118
-    ("Milestone 11 is in DD-2023-117.", ["11", "117"]),
+    ("Milestone 10 is in QX-1987-406.", []),  # passage holds 10, its name 1987 and 406
+    ("Milestone 11 is in QX-1987-405.", ["11", "405"]),
 ])
 def test_a_passage_and_its_document_name_hold_a_number(answer, expected):
     msgs = [{"role": "user", "content": "Which milestone?"},
-            _passage("Milestone 10: substructure complete", "DD-2023-118_Vol 3.pdf")]
+            _passage("Milestone 10: substructure complete", "QX-1987-406_Vol 3.pdf")]
     assert un.unheld(answer, msgs) == expected
 
 
