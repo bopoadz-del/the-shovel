@@ -334,6 +334,8 @@ def test_stated_value_unit_takes_only_a_unit_the_registry_reads_back(unit, expec
     ("MPa", "N/mm2", ""), ("N/mm2", "MPa", ""),          # one unit, two spellings: the declared stands
     ("kg/cm2", "N/mm2", "kg/cm2"), ("MPa", "kg/cm2", "MPa"),  # another scale: the stated unit is taken
     ("MPa", "currency", "MPa"), ("m3", "m2", "m3"),       # another kind
+    ("kelvin", "degC", "kelvin"), ("degC", "kelvin", "degC"),  # same scale, another zero
+    ("degC", "C", ""),                                    # same zero and scale: one unit
     ("MPa", "", "MPa"),                                   # nothing declared
 ])
 def test_a_stated_unit_that_is_the_declared_unit_keeps_the_declared_spelling(unit, declared, expect):
