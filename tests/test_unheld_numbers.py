@@ -56,6 +56,63 @@ def test_only_what_the_reader_sees_is_read(answer, expected):
     assert un.unheld(answer, []) == expected
 
 
+# -- a citation's locator is not content -----------------------------------
+
+@pytest.mark.parametrize("answer, expected", [
+    ("Area is 640 [1].", ["640"]),  # an index marker is structure
+    ("Area is 512 [2, 3].", ["512"]),
+    ("Area is 640 [x].", ["640"]),  # brackets without a number: nothing to skip
+    ("Bays [4 rows] differ.", ["4"]),  # a number with words in brackets is content
+])
+def test_an_index_marker_is_structure_not_a_number(answer, expected):
+    assert un.unheld(answer, []) == expected
+
+
+@pytest.mark.parametrize("answer, page, expected", [
+    ("Total 640 m2 (spec_slab.pdf, p. 4).", 4, []),  # the passage's own page
+    ("Total 640 m2 (spec_slab.pdf, page 8).", 8, []),
+    ("Total 640 m2 (spec_slab.pdf, p. 9).", 4, ["p. 9"]),  # no record carries it
+    ("Total 640 m2 (spec_slab.pdf, pages 4-5).", 4, ["pages 4-5"]),  # 5 is not carried
+    ("Total 640 m2 (spec_slab.pdf, page 8).", None, ["page 8"]),  # a passage with no page
+])
+def test_a_cited_page_is_held_by_a_record_that_carries_it(answer, page, expected):
+    passage = {"role": "tool", "tool_call_id": "s1", "name": "search_documents",
+               "content": json.dumps({"ok": True, "result": {"results": [
+                   {"snippet": "Total 640 m2.", "filename": "spec_slab.pdf", "page": page}]}})}
+    msgs = [{"role": "assistant", "content": "", "tool_calls": [
+        {"id": "s1", "type": "function", "function": {"name": "search_documents", "arguments": "{}"}}]},
+        passage]
+    assert un.unheld(answer, msgs) == expected
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("Total 640 m2 [doc_id=ab12 chunk=7].", ["chunk=7"]),  # no record carries chunk 7
+    ("Row 12 [doc_id=ab12 chunk=3].", ["12", "chunk=3"]),
+])
+def test_a_cited_chunk_no_record_carries_is_recorded_as_written(answer, expected):
+    assert un.unheld(answer, []) == expected
+
+
+@pytest.mark.parametrize("answer, chunk, expected", [
+    ("Total 640 m2 [doc_id=ab12 chunk=7].", 7, []),  # the passage's own chunk
+    ("Total 640 m2 [doc_id=ab12 chunk=3].", 3, []),
+    ("Total 640 m2 [doc_id=ab12 chunk=3].", 7, ["chunk=3"]),
+])
+def test_a_cited_chunk_is_held_by_a_record_that_carries_it(answer, chunk, expected):
+    msgs = [{"role": "assistant", "content": "", "tool_calls": [
+        {"id": "s1", "type": "function", "function": {"name": "search_documents", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "s1", "name": "search_documents",
+         "content": json.dumps({"ok": True, "result": {"results": [
+             {"snippet": "Total 640 m2.", "filename": "spec_slab.pdf", "chunk_index": chunk}]}})}]
+    assert un.unheld(answer, msgs) == expected
+
+
+def test_locators_lists_pages_and_chunks_not_index_markers():
+    assert un.locators("A [1] (f.pdf, p. 3) and [doc_id=ab12 chunk=5].") == [
+        ("page", "p. 3", [3]), ("chunk", "chunk=5", [5])]
+    assert un.locators("B [2, 3] only.") == []
+
+
 @pytest.mark.parametrize("answer", ["", "   ", None, "No numbers here."])
 def test_nothing_to_count(answer):
     assert un.unheld(answer, [{"role": "user", "content": "12"}]) == []
