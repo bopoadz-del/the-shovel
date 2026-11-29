@@ -122,20 +122,6 @@ def test_the_limit_is_the_platform_float_limit(name, expected):
     assert getattr(fr, name) == expected
 
 
-@pytest.mark.parametrize("text", ["ten", "3 e1 x"])
-def test_figure_value_logs_text_it_could_not_read(text, caplog):
-    with caplog.at_level("DEBUG", logger=fr.__name__):
-        assert fr.figure_value(text) is None
-    assert any(repr(text)[:40] in r.getMessage() for r in caplog.records)
-
-
-@pytest.mark.parametrize("text", ["12", "- 3e1"])
-def test_figure_value_logs_nothing_for_a_figure_it_read(text, caplog):
-    with caplog.at_level("DEBUG", logger=fr.__name__):
-        assert fr.figure_value(text) is not None
-    assert not [r for r in caplog.records if r.name == fr.__name__]
-
-
 # --- every position, through the public path --------------------------------
 
 @pytest.mark.parametrize("ask", [None, "level -3 m slab"])
@@ -232,12 +218,46 @@ def test_scaled_figure_reads_a_product_a_float_holds_exactly(text, factor, expec
     ("1e16", 1e3),
     ("1e305", 1e3),                    # finite, but past a float once scaled
     ("1e400", 1e3),                    # no finite figure at all
-    ("1.23456789012345678", 1e3),      # under the limit, but a digit a float drops
-    ("123456789.0123456789", 1e6),
     ("ten", 1e3),
 ], ids=_id)
 def test_scaled_figure_refuses_a_product_it_cannot_show_digit_for_digit(text, factor):
     assert fr.scaled_figure(text, factor) is None
+
+
+# A product with a fraction is read the way the same product written plainly
+# is read: the nearest float, not refused.
+_FRACTION_PRODUCTS = [
+    ("1.23456789012345678", 1e3, "1234.56789012345678"),
+    ("123456789.0123456789", 1e6, "123456789012345.6789"),
+    ("-0.0001234", 1e3, "-0.1234"),
+]
+
+
+@pytest.mark.parametrize("text, factor, plain", _FRACTION_PRODUCTS, ids=_id)
+def test_scaled_figure_reads_a_fraction_product_as_the_plain_figure(text, factor, plain):
+    assert fr.scaled_figure(text, factor) == fr.figure_value(plain)
+
+
+@pytest.mark.parametrize("pre", ["", "SAR "])
+@pytest.mark.parametrize("text, word, plain", [
+    ("1.23456789012345678", "thousand", "1234.56789012345678"),
+    ("123456789.0123456789", "million", "123456789012345.6789"),
+], ids=_id)
+def test_a_magnitude_suffix_with_a_fraction_reads_as_the_plain_figure(pre, text, word, plain):
+    shown = fr._with_magnitude(f"{pre}{text} {word}")
+    want = fr.figure_value(plain)
+    assert shown == (f"{pre.strip()} {want}" if pre else want)
+
+
+@pytest.mark.parametrize("text, plain", [
+    ("1.23456789012345678 thousand", "1234.56789012345678"),
+    ("0.0123456789012345678 million", "12345.6789012345678"),
+], ids=_id)
+def test_a_magnitude_with_a_fraction_calculates_as_the_plain_figure(text, plain):
+    got = _run(*_MONEY[0][:2], _MONEY[0][2], text)
+    want = _run(*_MONEY[0][:2], _MONEY[0][2], plain)
+    assert got["status"] == want["status"] == "success", (got, want)
+    assert got["result"]["break_even_units"] == want["result"]["break_even_units"]
 
 
 @pytest.mark.parametrize("pre", ["", "SAR "])
@@ -255,7 +275,7 @@ def test_a_magnitude_suffix_under_the_limit_keeps_every_digit(pre, value, expect
 @pytest.mark.parametrize("value", [
     "9007199254740.992 thousand", "9007199254741 thousand", "1e305 thousand",
     "1e300 million", "1e16 thousand", "9007199254740993 thousand", "-1e305 thousand",
-    "-1e305 bn", "1.23456789012345678 thousand",
+    "-1e305 bn",
 ], ids=_id)
 def test_a_magnitude_suffix_at_or_past_the_limit_is_left_as_written(pre, value):
     assert fr._with_magnitude(pre + value) == pre + value

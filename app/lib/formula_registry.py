@@ -47,7 +47,6 @@ import contextvars
 import decimal as _decimal
 import inspect
 import json as _json
-import logging as _logging
 import math
 import os as _os
 import re
@@ -61,8 +60,6 @@ BASE = "base"
 HATS = ("design", "quantities", "commercial", "contracts", "planning",
         "procurement", "qaqc", "safety")
 OWNERS = (BASE,) + HATS
-
-_log = _logging.getLogger(__name__)
 
 
 #: Kinds an input's annotation gives it. Only numeric kinds carry a range.
@@ -707,7 +704,6 @@ def figure_value(value: Any) -> Optional[float]:
             # float() of text has no digit limit: a figure past a float is inf.
             number = float(text)
         except ValueError:
-            _log.debug("figure_value: %.40r is not a number", value)
             return None
     elif isinstance(value, float):
         number = value
@@ -730,23 +726,26 @@ _EXACT_WHOLE = 2 ** _sys.float_info.mant_dig
 
 def scaled_figure(text: str, factor: float) -> Optional[float]:
     """A written figure times its magnitude word ("2.5 million" -> 2500000),
-    or None when the product cannot be shown as the user wrote it: the figure
-    is not finite, the product is not finite, the product is at or above the
-    size where a float stops holding every whole number, or the float misses
-    a digit of the exact product ("9007199254740.991 thousand"). Printing any
-    of those would show digits the user never wrote; the caller leaves the
-    text as written instead. The exact product is worked out in decimal, at
-    the figure's own length, so nothing is rounded before the comparison."""
+    worked out in decimal at the figure's own length so nothing is rounded
+    before the product is known. None when the product cannot be shown as
+    the user wrote it: the figure is not finite, or the product is not finite
+    or at or above the size where a float stops holding every whole number;
+    the caller then leaves the text as written. A whole product below that
+    size is taken from the decimal product, so every digit is kept
+    ("9007199254740.991 thousand" -> 9007199254740991). A product with a
+    fraction is the float nearest it, the same float the product written
+    plainly is read as ("1.23456789012345678 thousand" reads as
+    "1234.56789012345678")."""
     if figure_value(text) is None:
         return None
     digits = _SIGN_SPACE_RE.sub(r"\1", str(text).strip()).replace(",", "")
     with _decimal.localcontext() as ctx:
         ctx.prec = len(digits) + 20
         exact = _decimal.Decimal(digits) * _decimal.Decimal(factor)
+    # The float nearest the decimal product, never the float multiply: below
+    # the limit a whole product is held exactly, every digit kept.
     number = float(exact)
     if not math.isfinite(number) or abs(number) >= _EXACT_WHOLE:
-        return None
-    if _decimal.Decimal(repr(number)) != exact:
         return None
     return number
 
