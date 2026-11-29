@@ -5,7 +5,8 @@ A bare number is one the figure check reads with no currency before it and
 no unit after it (``citation_provenance._PROV_FIGURE_RE``) -- "278,900", a
 row "10", the 2023 of a document code. The figure check skips such numbers.
 This module counts them; it removes nothing and changes no answer. The exit
-check writes what it finds to the turn's trace, so the share of numbers no
+check writes what it finds to the turn's trace (the driver's DRIVER_TURN line
+and end event; the other answer path's audit record), so the share of numbers no
 evidence holds is measured on live turns before any rule acts on it.
 
 What holds a number: the turn's whole evidence pool, read by
@@ -85,25 +86,28 @@ def _values(token: str) -> set:
     return figure_values(token)
 
 
-def evidence_values(messages: Iterable[Dict[str, Any]]) -> set:
-    """Every figure the turn's evidence holds, by value."""
+def evidence_values(messages: Iterable[Dict[str, Any]],
+                    rag_sys_msg: Optional[Dict[str, Any]] = None) -> set:
+    """Every figure the turn's evidence holds, by value. ``rag_sys_msg``: the
+    passages injected for the turn on the path that injects them."""
     from app.agents.citation_provenance import build_evidence
     from app.core.llm_memory import figure_values
 
     held: set = set()
-    for rec in build_evidence(None, list(messages or []), tool_passages=True).records:
+    for rec in build_evidence(rag_sys_msg, list(messages or []), tool_passages=True).records:
         for text in (rec.text or "", rec.source_name or ""):
             held |= figure_values(text)
             held |= {float(t.replace(",", "")) for t in _EXPONENT_NUMBER.findall(text)}
     return held
 
 
-def unheld(answer: str, messages: Iterable[Dict[str, Any]]) -> List[str]:
+def unheld(answer: str, messages: Iterable[Dict[str, Any]],
+           rag_sys_msg: Optional[Dict[str, Any]] = None) -> List[str]:
     """The bare numbers of ``answer`` whose value no evidence record holds,
     as written, in order. The exit check records a failure here as not
     checked, never as nothing found."""
     numbers = bare_numbers(answer)
     if not numbers:
         return []
-    held = evidence_values(messages)
+    held = evidence_values(messages, rag_sys_msg)
     return [n for n in numbers if not (_values(n) & held)]
