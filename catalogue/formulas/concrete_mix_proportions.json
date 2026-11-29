@@ -139,6 +139,14 @@
   "hints": {
     "approved": false,
     "purpose": "",
-    "not_to_be_confused_with": []
+    "not_to_be_confused_with": [],
+    "output_meaning": {
+      "wet_volume": "the wet concrete volume supplied",
+      "dry_volume": "wet volume x dry_volume_factor, then x (1 + waste_factor) when a waste_factor is given",
+      "dry_volume_factor": "the factor used (default 1.54)",
+      "cement_volume": "dry volume x (cement parts / sum of parts)",
+      "sand_volume": "dry volume x (sand parts / sum of parts)",
+      "aggregate_volume": "dry volume x (aggregate parts / sum of parts)"
+    }
   }
 }
