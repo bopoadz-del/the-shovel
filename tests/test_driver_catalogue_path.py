@@ -1703,16 +1703,20 @@ def test_a_sheet_turn_states_the_default_the_answer_left_out_beside_the_carried_
     assert any('"rests_on_defaults"' in c for c in after_s2)
     assert "Assumed, not given, for the volume:" in text
     assert "waste allowance 0.05" in text and "carried into the loose backfill needed" in text
-    # The backfill figure is not in this answer: no line is added about it.
-    assert "for the loose backfill needed:" not in text and "swell 0.2" not in text
+    # The backfill step took a default of its own: it is said too, whether or
+    # not the answer shows the backfill figure.
+    assert "Assumed, not given, for the loose backfill needed: swell 0.2." in text
 
 
 @pytest.mark.parametrize("length", [5.0, 4.0])
-def test_a_sheet_turn_whose_answer_states_the_default_adds_no_line_for_it(monkeypatch, length):
+def test_a_sheet_turn_whose_answer_writes_the_same_value_still_gets_the_line(monkeypatch, length):
+    # Whether "0.2" in the answer is the swell, or something else that is 0.2,
+    # is not for code to judge from the wording: the step took the default,
+    # so it is said.
     volume = length * 2.5 * 0.6 * 1.05
-    seen, text = _footing_turn(monkeypatch, length, f"Concrete {volume:g} m3 with swell 0.2 on the backfill.")
-    assert "swell 0.2" in text and "for the loose backfill needed:" not in text  # stated: not added again
-    assert "Assumed, not given, for the volume:" in text  # the waste was not stated
+    _seen, text = _footing_turn(monkeypatch, length, f"Concrete {volume:g} m3 with swell 0.2 on the backfill.")
+    assert "Assumed, not given, for the loose backfill needed: swell 0.2." in text
+    assert "Assumed, not given, for the volume:" in text and "waste allowance 0.05" in text
 
 
 def _footing_and_panel_turn(monkeypatch, length, panel, answer):
@@ -1752,20 +1756,82 @@ def test_one_assumption_line_does_not_silence_the_next(monkeypatch, length, pane
 
 
 @pytest.mark.parametrize("length,panel", [(5.0, 6.0), (4.0, 7.0)])
-def test_an_answer_that_states_the_shared_value_adds_no_line_for_it(monkeypatch, length, panel):
-    volume, wall = length * 2.5 * 0.6 * 1.05, panel * 0.8 * 20
-    text = _footing_and_panel_turn(monkeypatch, length, panel,
-                                   f"Footing concrete {volume:g} m3. Diaphragm wall panel {wall:g} m3 "
-                                   f"for 1 panel.")
-    # The answer itself wrote 1: the panel's assumption is stated, not added.
-    assert f"{wall:g} m3" in text and "for the total volume:" not in text
-    assert "Assumed, not given, for the volume:" in text  # the waste was not stated
+@pytest.mark.parametrize("wording", ["Step 1 of the plan: the wall panel takes {wall:g} m3.",
+                                     "The diaphragm wall panel is {wall:g} m3 for 1 panel."])
+def test_a_number_in_the_answer_never_silences_an_assumption(monkeypatch, length, panel, wording):
+    # The 2fb5b98 grade: the 1 of "Step 1" was read as the answer stating
+    # "number of panels 1". No number in the answer decides the line.
+    wall = panel * 0.8 * 20
+    text = _footing_and_panel_turn(monkeypatch, length, panel, wording.format(wall=wall))
+    assert "Assumed, not given, for the total volume: number of panels 1" in text
+    assert "Assumed, not given, for the volume:" in text
 
 
 @pytest.mark.parametrize("length", [5.0, 4.0])
-def test_a_sheet_turn_whose_answer_shows_none_of_the_figures_adds_no_assumption_line(monkeypatch, length):
-    _seen, text = _footing_turn(monkeypatch, length, "The footing and its backfill are worked on the sheet.")
-    assert "Assumed, not given" not in text
+@pytest.mark.parametrize("answer", ["The footing and its backfill are worked on the sheet.",
+                                    "The volumes are worked out in m3 on the sheet."])
+def test_a_sheet_turn_says_what_was_assumed_whatever_figures_the_answer_shows(monkeypatch, length, answer):
+    # The 2fb5b98 grade: whether an answer "shows the figure" was read from
+    # its numbers (the 3 of "m3" counted). The line no longer depends on it.
+    _seen, text = _footing_turn(monkeypatch, length, answer)
+    assert "Assumed, not given, for the volume:" in text and "waste allowance 0.05" in text
+    assert "Assumed, not given, for the loose backfill needed: swell 0.2." in text
+
+
+def _one_step_turn(monkeypatch, givens, step, answer, message, tag):
+    plan = {"givens": givens, "plan": [step]}
+    _scripted(monkeypatch, [
+        {"content": "", "tool_calls": [_call("sheet_update", plan, "c1")]},
+        {"content": "", "tool_calls": [_call("run_step", {"step": step["id"]}, "c2")]},
+        {"content": answer},
+    ])
+    return _text(_run(user_message=message, conversation_id=f"ws-one-{tag}", project_id=None, sheet_mode=True))
+
+
+@pytest.mark.parametrize("steel,depth", [(1500.0, 500.0), (2000.0, 600.0)])
+@pytest.mark.parametrize("wording", ["The beam's moment capacity is worked on the sheet.",
+                                     "The beam's capacity is worked on the sheet."])
+def test_a_word_default_inside_another_word_of_the_answer_does_not_silence_its_line(
+        monkeypatch, steel, depth, wording):
+    # The 2fb5b98 grade: the default code "aci" was found inside "capacity",
+    # so the answer counted as stating it and the line was dropped.
+    givens = [{"id": "g1", "what": "steel area", "value": steel, "unit": "mm2", "source": "user"},
+              {"id": "g2", "what": "fy", "value": 420, "unit": "MPa", "source": "user"},
+              {"id": "g3", "what": "width", "value": 300, "unit": "mm", "source": "user"},
+              {"id": "g4", "what": "effective depth", "value": depth, "unit": "mm", "source": "user"},
+              {"id": "g5", "what": "fc", "value": 30, "unit": "MPa", "source": "user"}]
+    step = {"id": "s1", "entry": "formula:rc_beam_moment_capacity",
+            "inputs": {"steel_area_mm2": "g1", "fy_mpa": "g2", "width_mm": "g3", "eff_depth_mm": "g4",
+                       "fc_mpa": "g5"}}
+    text = _one_step_turn(monkeypatch, givens, step, wording,
+                          f"beam {steel:g} mm2 steel, fy 420 MPa, 300 mm wide, {depth:g} mm deep, fc 30 MPa",
+                          f"beam-{steel:g}-{len(wording)}")
+    assert "Assumed, not given, for the" in text and "design code aci" in text
+
+
+@pytest.mark.parametrize("a,b", [(12.0, 4.0), (7.5, 3.0)])
+def test_a_step_that_took_no_default_adds_no_assumption_line(monkeypatch, a, b):
+    givens = [{"id": "g1", "what": "length", "value": a, "unit": "m", "source": "user"},
+              {"id": "g2", "what": "width", "value": b, "unit": "m", "source": "user"}]
+    step = {"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "multiply", "a": "g1", "b": "g2"}}
+    text = _one_step_turn(monkeypatch, givens, step, "The area is worked on the sheet.",
+                          f"a slab {a:g} m by {b:g} m: the area", f"area-{a:g}")
+    assert "The area is worked on the sheet." in text and "Assumed, not given" not in text
+
+
+@pytest.mark.parametrize("waste", [0.0, 0.08])
+def test_a_default_the_plan_wrote_itself_is_not_said_as_assumed(monkeypatch, waste):
+    givens = [{"id": "g1", "what": "length", "value": 5.0, "unit": "m", "source": "user"},
+              {"id": "g2", "what": "width", "value": 2.5, "unit": "m", "source": "user"},
+              {"id": "g3", "what": "depth", "value": 0.6, "unit": "m", "source": "user"},
+              {"id": "g4", "what": "waste", "value": waste, "unit": "-", "source": "user"}]
+    step = {"id": "s1", "entry": "formula:concrete_volume",
+            "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3", "waste_factor": "g4"},
+            "output": "volume_m3"}
+    text = _one_step_turn(monkeypatch, givens, step, "The footing is worked on the sheet.",
+                          f"footing 5 x 2.5 x 0.6 m with waste {waste:g}", f"waste-{waste:g}")
+    # The other defaults of the formula are still said; the waste the plan gave is not.
+    assert "waste allowance" not in text and "number of elements 1" in text
 
 
 # --- the assumption line and a tool's table are the platform's: no check reads them as the answer
@@ -1853,7 +1919,7 @@ def test_an_assumption_line_does_not_make_a_list_the_answer_never_showed_into_a_
 
 @pytest.mark.parametrize("panel_length", [6.0, 7.0])
 def test_a_table_the_platform_added_does_not_state_the_next_assumption(monkeypatch, panel_length):
-    # The table's Units column is 1 on every row; the answer never wrote 1.
+    # A table of a tool's rows and a step's line in one answer, each once.
     wall = panel_length * 0.8 * 20
     rows = [{"zone": "Zone A", "floors": 3, "units": 1}, {"zone": "Zone B", "floors": 4, "units": 1}]
     text, _end = _steps_rows_turn(
@@ -1864,15 +1930,14 @@ def test_a_table_the_platform_added_does_not_state_the_next_assumption(monkeypat
 
 
 @pytest.mark.parametrize("length,panel", [(5.0, (2.5, 0.8, 0.5)), (4.0, (5.0, 0.4, 0.5))])
-def test_a_line_already_added_does_not_show_the_next_steps_figure(monkeypatch, length, panel):
-    # The panel's total is 1 m3 and the answer does not show it: the footing's
-    # line ("number of elements 1") is not the answer showing the panel.
+def test_every_step_that_took_a_default_gets_its_own_line_once(monkeypatch, length, panel):
+    # Two steps, each with a default of 1; the answer shows only the footing.
     volume = length * 2.5 * 0.6 * 1.05
-    assert panel[0] * panel[1] * panel[2] == 1.0
     text, _end = _steps_rows_turn(monkeypatch, [_FOOTING_STEP, _PANEL_STEP], length=length, panel=panel,
                                   answer=f"Footing concrete {volume:g} m3.")
-    assert "Assumed, not given, for the volume:" in text and _ASSUMED_WORDS in text
-    assert "for the total volume:" not in text and "number of panels" not in text
+    assert text.count("Assumed, not given, for the volume:") == 1 and _ASSUMED_WORDS in text
+    assert text.count("Assumed, not given, for the total volume: number of panels 1.") == 1
+    assert text.count("Assumed, not given") == 2
 
 
 def _pour_notes(length):

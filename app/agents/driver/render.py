@@ -361,32 +361,6 @@ def carried(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]], answer: 
     return True
 
 
-def states_values(values: Any, answer: str) -> bool:
-    """Does the answer state every one of these values: a number among the
-    answer's figures, a word value in its text? An empty list is not stated."""
-    values = [v for v in values or [] if not isinstance(v, bool)]
-    if not values:
-        return False
-    written = _numbers(answer)
-    text = (answer or "").lower()
-    for value in values:
-        if isinstance(value, (int, float)):
-            if not any(abs(w - value) <= max(abs(value) * 0.005, 1e-9) for w in written):
-                return False
-        elif str(value).strip().lower() not in text:
-            return False
-    return True
-
-
-def shows_any(figures: Any, answer: str) -> bool:
-    """Does the answer show at least one of these figures, to the rounding a
-    writer would use? An empty list shows nothing."""
-    written = _numbers(answer)
-    return any(isinstance(f, (int, float)) and not isinstance(f, bool)
-               and any(abs(w - f) <= max(abs(f) * 0.005, 0.005) for w in written)
-               for f in figures or [])
-
-
 def record_lists(result: Any) -> List[list]:
     """Every list of records (rows of the same kind, each a mapping) directly
     inside a tool's result."""

@@ -900,14 +900,16 @@ def test_a_concrete_step_that_took_the_waste_default_says_so_and_the_backfill_ca
     assert [c["step"] for c in carried] == ["s1"]
     assert carried[0]["result"]["value"] == pytest.approx(volume)
     assert {r["parameter"] for r in steps["s2"]["defaults_used"]} == {"swell_factor"}
-    by_line = {line: figures for line, _values, figures in ws.assumed_lines(s)}
-    first = next(line for line in by_line if line.startswith("Assumed, not given, for the volume:"))
+    lines = ws.assumed_lines(s)
+    first = next(line for line in lines if line.startswith("Assumed, not given, for the volume:"))
     assert "waste allowance 0.05" in first and "carried into the loose backfill needed" in first
     backfill = steps["s2"]["result"]["value"]
-    # The line is about both figures, and prints neither (a figure the check
+    # The line names both figures and prints neither (a figure the check
     # removed from the answer is never brought back by it).
-    assert by_line[first] == [pytest.approx(volume), pytest.approx(backfill)]
     assert f"{volume:g}" not in first and f"{backfill:g}" not in first
+    # The backfill step took its own default: it has its own line.
+    assert any(line.startswith("Assumed, not given, for the loose backfill needed: swell 0.2") for line in lines)
+    assert len(lines) == 2
     # The model reads the step back with what it assumed (the sheet it is handed).
     assert '"waste_factor"' in ws.render(s) and '"rests_on_defaults"' in ws.render(s)
 
@@ -928,11 +930,13 @@ def test_a_default_two_steps_back_is_carried_through_every_later_step(
     assert "defaults_used" not in steps["s3"]
     assert sorted(c["step"] for c in steps["s3"]["rests_on_defaults"]) == ["s1", "s2"]
     # The concrete step's line names both figures carried from it.
-    by_line = {line: figures for line, _values, figures in ws.assumed_lines(s)}
-    first = next(line for line in by_line if line.startswith("Assumed, not given, for the volume:"))
-    volume = length * width * thick * 1.05
-    assert by_line[first] == [pytest.approx(volume), pytest.approx(backfill),
-                              pytest.approx(backfill * times)]
+    lines = ws.assumed_lines(s)
+    first = next(line for line in lines if line.startswith("Assumed, not given, for the volume:"))
+    # carried into the backfill figure and into the figure made from that one
+    assert first.count("carried into the") == 1 and first.count(", the ") == 1
+    second = next(line for line in lines if line.startswith("Assumed, not given, for the loose backfill needed:"))
+    assert second.count("carried into the") == 1 and ", the " not in second.split("carried into")[1]
+    assert len(lines) == 2  # s3 took no default: no line of its own
 
 
 @pytest.mark.parametrize("waste", [0.05, 0.1])
@@ -941,7 +945,7 @@ def test_a_default_input_given_even_at_its_own_value_is_not_assumed(waste):
     steps = _steps(s)
     assert steps["s1"]["result"]["value"] == pytest.approx(5.0 * 2.5 * 0.6 * (1 + waste))
     assert "waste_factor" not in {r["parameter"] for r in steps["s1"]["defaults_used"]}
-    assert all("waste allowance" not in line for line, _v, _f in ws.assumed_lines(s))
+    assert all("waste allowance" not in line for line in ws.assumed_lines(s))
 
 
 @pytest.mark.parametrize("waste", [0.0, 0.08])
@@ -973,10 +977,9 @@ def test_a_planning_chain_states_the_default_utilisation_beside_the_crane_count(
     taken = {r["parameter"]: r["value"] for r in steps["s2"]["defaults_used"]}
     assert taken["utilization_pct"] == 65.0 and taken["working_days"] == 26
     assert "dry_hire_rate_per_month" not in taken and "currency" not in taken  # None / "" defaults
-    (line, values, figures), = ws.assumed_lines(s)
-    cranes = steps["s2"]["result"]["value"]
-    assert line.startswith("Assumed, not given, for the cranes required:") and figures == [cranes]
-    assert "65" in line and 65.0 in values and "carried into" not in line
+    line, = ws.assumed_lines(s)
+    assert line.startswith("Assumed, not given, for the cranes required:")
+    assert "65" in line and "26" in line and "carried into" not in line
 
 
 @pytest.mark.parametrize("weight", [1000.0, 5200.0])

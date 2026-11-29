@@ -224,39 +224,6 @@ def test_periods_are_rows_and_their_figures_are_columns():
     assert "one row per period or item, its figures as the columns, never turned sideways" in rules
 
 
-@pytest.mark.parametrize("values,answer,stated", [
-    ([0.05, 1], "Volume 7.875 m3 with a waste allowance of 0.05 on 1 footing.", True),
-    ([0.2], "Swell of 0.2 assumed.", True),
-    ([0.05, 1], "Volume 7.875 m3 on 1 footing.", False),
-    (["rectangular", 0.2], "a swell of 0.2", False),
-    (["rectangular", 0.2], "a rectangular footing, swell 0.2", True),
-    ([], "anything 0.05", False),
-    ([True], "True", False),
-    # a yes/no default is not the number 1 or 0 the answer happens to write
-    ([True], "1 footing", False),
-    ([True, False], "1 footing and 0 piles", False),
-    # a written value states the assumed one only when it is the same figure
-    ([0.05], "waste 0.06", False),
-    ([0.05], "waste 0.0502", True),
-    ([0.2], "swell 0.25", False),
-    ([0.2], "swell 0.2001", True),
-])
-def test_states_values_needs_every_value_written(values, answer, stated):
-    assert render.states_values(values, answer) is stated
-
-@pytest.mark.parametrize("figures,answer,shown", [
-    ([7.875, 14.55], "Concrete 7.875 m3.", True),
-    ([7.875, 14.55], "Backfill 14.6 m3.", True),
-    ([860.0], "The excavation is 900 m3.", False),
-    ([300.0], "", False),
-    ([], "Concrete 7.875 m3.", False),
-    ([True], "1 footing", False),
-])
-def test_shows_any_needs_one_of_the_figures_in_the_answer(figures, answer, shown):
-    assert render.shows_any(figures, answer) is shown
-
-
-
 # --- the one rule for an assumed default, read by both paths -----------------
 
 @pytest.mark.parametrize("calculation,rows,expected", [
