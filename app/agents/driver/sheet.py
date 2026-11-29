@@ -301,8 +301,10 @@ def _unit_of_value(result: Dict[str, Any], output: str) -> str:
     ``unit`` is the unit of that number (the formula's own record, which can
     follow a switch input). A ``unit`` with no ``value`` beside it describes
     something else (a work item's measure) and is never read; so is the
-    ``unit`` of a result whose kept output is another key. "" otherwise."""
-    if output != "value" or "value" not in result:
+    ``unit`` of a result whose kept output is another key. Both callers keep
+    an output only when the result holds it, so ``output == "value"`` means
+    the result holds ``value``. "" otherwise."""
+    if output != "value":
         return ""
     unit = result.get("unit")
     return unit.strip() if isinstance(unit, str) else ""
