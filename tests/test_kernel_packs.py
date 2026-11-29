@@ -983,17 +983,25 @@ def base_pack(shipped):
     return copy.deepcopy(shipped[_base_id()])
 
 
-def test_the_base_pack_has_a_line_for_every_formula_of_the_base_owner_and_no_kernel_owns_one(
-        shipped, entries, base_pack):
+@pytest.mark.parametrize("kernel_id", ["base", "kernel:quantities"])
+def test_a_pack_has_a_line_for_every_formula_its_owner_has_and_no_other(shipped, entries, kernel_id):
     from app.lib import formula_registry
 
-    base = sorted(f"formula:{s.name}" for s in formula_registry.all_specs()
-                  if s.owner == formula_registry.BASE)
-    kernel_owned = {i for e in entries.values() if e["kind"] == "kernel" for i in e["source"]["formulas"]}
-    assert len(base) >= 2 and not set(base) & kernel_owned
-    assert sorted(line["id"] for line in base_pack["formulas"]) == base
-    assert base_pack["skills"] == [] and kp.problems(base_pack, entries) == []
-    assert not any(line["approved"] for _, line in kp._lines(base_pack)), "nothing is approved yet"
+    if kernel_id == "base":
+        kernel_id = _base_id()
+        want_formulas = sorted(f"formula:{s.name}" for s in formula_registry.all_specs()
+                               if s.owner == formula_registry.BASE)
+        want_skills = []
+    else:
+        want_formulas = sorted(entries[kernel_id]["source"]["formulas"])
+        want_skills = sorted(entries[kernel_id]["source"]["skills"])
+    others = {i for k, e in entries.items() if e["kind"] == "kernel" and k != kernel_id
+              for i in e["source"]["formulas"]}
+    pack = shipped[kernel_id]
+    assert len(want_formulas) >= 2 and not set(want_formulas) & others
+    assert sorted(line["id"] for line in pack["formulas"]) == want_formulas
+    assert sorted(line["id"] for line in pack["skills"]) == want_skills
+    assert kp.problems(pack, entries) == []
 
 
 @pytest.mark.parametrize("index", [0, -1])
@@ -1047,7 +1055,8 @@ def test_an_entry_under_the_base_id_decides_before_the_registry(entries, kind, e
     assert got == ({"formulas": [one], "skills": []} if expect else None)
 
 
-def test_the_approved_hints_are_carried_into_the_base_pack_unchanged(base_pack):
+@pytest.mark.parametrize("field", ["purpose", "not_to_be_confused_with"])
+def test_the_approved_hints_are_carried_into_the_base_pack_unchanged(base_pack, field):
     carried = 0
     for line in base_pack["formulas"]:
         path = os.path.join(os.path.dirname(kp.packs_dir()), "catalogue", "formulas",
@@ -1056,8 +1065,8 @@ def test_the_approved_hints_are_carried_into_the_base_pack_unchanged(base_pack):
             hints = json.load(f).get("hints") or {}
         if hints.get("approved"):
             carried += 1
-            assert line["purpose"] == hints["purpose"], line["id"]
-            assert line["not_to_be_confused_with"] == hints["not_to_be_confused_with"], line["id"]
+            assert line[field] == hints[field], line["id"]
+            assert line["approved"] is False, "approving a pack line is the owner's step"
     assert carried >= 2
 
 
