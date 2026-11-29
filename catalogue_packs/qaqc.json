@@ -108,9 +108,9 @@
     },
     {
       "id": "formula:modulus_of_rupture",
-      "fingerprint": "sha256:6b13311c06449d41",
+      "fingerprint": "sha256:54e0f53a40e1cc21",
       "approved": false,
-      "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (in MPa, taking 1 N/mm2 as 10 kg/cm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; a code written with ACI, such as ACI 318-19 or aci318, gives ACI 318-19 0.62 times the square root of f'c in MPa; written out, American Concrete Institute gives the default form. The default form is labelled when no code is given.",
+      "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (in MPa, taking 1 N/mm2 as 10 kg/cm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; ACI 318-19 and aci318 give ACI 318-19 0.62 times the square root of f'c in MPa; write the code in one of those two forms: per ACI 318-19 and American Concrete Institute give the default form, and Acidic gives the ACI form. The default form is labelled when no code is given.",
       "not_to_be_confused_with": [
         {
           "id": "formula:modulus_of_elasticity_concrete",

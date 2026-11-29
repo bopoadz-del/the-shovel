@@ -1375,15 +1375,59 @@ def test_qaqc_rupture_code_spellings_the_words_name(qaqc, fck):
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(qaqc, "formula:modulus_of_rupture")
-    aci = re.search(r"a code written with ACI, such as (.+?) or (\S+), gives", words).groups()
-    spelled = re.search(r"written out, (.+?) gives the default form", words).group(1)
+    aci = re.search(r"in kg/cm2 .+?; (.+?) and (\S+) give ACI 318-19", words).groups()
+    spelled = re.search(r"in one of those two forms: (.+?) and (.+?) give the default form", words).groups()
+    unnamed = re.search(r", and (\S+) gives the ACI form", words).group(1)
 
     def fr(code):
         return run_calculation("modulus_of_rupture", {"fck_n_mm2": fck, "code": code})["result"]["value"]
 
     default = run_calculation("modulus_of_rupture", {"fck_n_mm2": fck})["result"]["value"]
     assert fr(aci[0]) == fr(aci[1]) == round(0.62 * fck ** 0.5, 3) != default
-    assert fr(spelled) == default
+    assert "aci" in spelled[0].lower()
+    assert fr(spelled[0]) == fr(spelled[1]) == default
+    assert "aci" in unnamed.lower() and fr(unnamed) == fr(aci[0])
+
+
+@pytest.mark.parametrize("cold,index", [(-20, 720.0), (-30, 720.0)])
+def test_qaqc_maturity_below_the_datum_is_taken_as_the_words_say(qaqc, cold, index):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:concrete_maturity_strength")
+    assert "temperature less the datum, taken as 0 below the datum" in words
+    datum = float(re.search(r"datum (-?\d+) degC", words).group(1))
+    warm = 20.0
+
+    def maturity(temps):
+        envelope = run_calculation("concrete_maturity_strength",
+                                   {"temperature_history_c": temps, "time_intervals_hours": [24, 24]})
+        assert envelope["status"] == "success", envelope
+        return envelope["result"]["maturity_index_c_hrs"]
+
+    assert cold < datum
+    assert maturity([cold, warm]) == index == (warm - datum) * 24
+    above = datum + 5
+    assert maturity([above, warm]) == (above - datum) * 24 + index
+
+
+@pytest.mark.parametrize("pad", ["", "  "])
+def test_qaqc_design_status_forbidden_list_is_the_one_the_words_name(qaqc, pad):
+    import re
+
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:validate_design_status")
+    forbidden = re.search(r"; (\w+), (\w+) and (\w+) are forbidden;", words).groups()
+    valid = re.search(r"procedure: ((?:\w+, )+\w+) and (\w+) are valid", words).groups()
+    for status in forbidden:
+        envelope = run_calculation("validate_design_status", {"design_status": pad + status + pad})
+        assert envelope["status"] == "success", envelope
+        assert envelope["result"]["valid"] is False and "forbidden" in envelope["result"]["message"], status
+    for status in valid[0].split(", ") + [valid[1]]:
+        envelope = run_calculation("validate_design_status", {"design_status": pad + status + pad})
+        assert envelope["result"]["valid"] is True, status
 
 
 @pytest.mark.parametrize("pad", ["", "  "])
