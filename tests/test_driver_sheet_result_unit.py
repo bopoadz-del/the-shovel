@@ -36,9 +36,11 @@ def test_a_value_step_records_the_unit_the_result_states(fck):
     step = _step(ws.run_step(s, "s1", "c1"), "s1")
     direct = _direct("modulus_of_rupture", fck_n_mm2=fck)
     assert step["status"] == "done", step
-    assert step["result"] == {"name": "value", "value": pytest.approx(direct["value"]), "unit": direct["unit"]}
-    # the declaration says something else for this output: the result's own record wins
-    assert direct["unit"] != formula_registry.get("modulus_of_rupture").outputs["value"]
+    declared = formula_registry.get("modulus_of_rupture").outputs["value"]
+    # the result states MPa, the declaration says N/mm2: one unit, so the
+    # declared spelling is recorded
+    assert direct["unit"] == "MPa" and declared == "N/mm2"
+    assert step["result"] == {"name": "value", "value": pytest.approx(direct["value"]), "unit": declared}
 
 
 @pytest.mark.parametrize("code,unit", [("aci", "MPa"), ("metric_technical", "kg/cm2")])
@@ -66,7 +68,7 @@ def test_two_value_steps_chain_with_their_own_units(fck):
                       "inputs": {"operator": "divide", "a": "s2", "b": "s1"}}])
     for sid in ("s1", "s2", "s3"):
         s = ws.run_step(s, sid, f"c-{sid}")
-    assert [_step(s, sid)["result"]["unit"] for sid in ("s1", "s2")] == ["MPa", "MPa"]
+    assert [_step(s, sid)["result"]["unit"] for sid in ("s1", "s2")] == ["N/mm2", "MPa"]
     rupture = _direct("modulus_of_rupture", fck_n_mm2=fck)["value"]
     elastic = _direct("modulus_of_elasticity_concrete", fck_n_mm2=fck, code="aci")["value"]
     final = _step(s, "s3")["result"]
@@ -253,15 +255,15 @@ def test_a_rate_whose_stated_unit_cannot_be_read_back_is_refused_as_a_unit(quant
 
 @pytest.mark.parametrize("fck", [100, 150])
 def test_a_stated_unit_the_registry_reads_carries_into_the_next_step(fck):
-    # modulus_of_rupture states MPa; the next step's N/mm2 input reads it.
+    # modulus_of_rupture's value is recorded in N/mm2; the next step reads it.
     s = _run_plan([{"id": "g1", "value": fck, "unit": "N/mm2"}],
                   [{"id": "s1", "entry": "formula:modulus_of_rupture", "output": "value",
                     "inputs": {"fck_n_mm2": "g1"}},
                    {"id": "s2", "entry": "formula:modulus_of_rupture", "output": "value",
                     "inputs": {"fck_n_mm2": "s1"}}])
     first, second = _step(s, "s1"), _step(s, "s2")
-    assert first["result"]["unit"] == "MPa"
-    assert _reads_as(first["result"]["value"], "MPa")[1] == "MPa"
+    assert first["result"]["unit"] == "N/mm2"
+    assert _reads_as(first["result"]["value"], "N/mm2")[1] == "N/mm2"
     assert second["status"] == "done", second
     assert second["result"]["value"] == pytest.approx(
         _direct("modulus_of_rupture", fck_n_mm2=first["result"]["value"])["value"])
@@ -281,17 +283,20 @@ def test_a_read_unit_too_large_for_the_next_input_is_refused_on_range(code, unit
 @pytest.mark.parametrize("length", [10, 20])
 def test_a_value_with_no_stated_unit_chains_on_its_declared_unit(length):
     s = _run_plan([{"id": "g1", "value": length, "unit": "m"}, {"id": "g2", "value": 5, "unit": "m"},
-                   {"id": "g3", "value": 0.2, "unit": "m"}],
+                   {"id": "g3", "value": 0.2, "unit": "m"}, {"id": "g4", "value": 4, "unit": "m3/day"},
+                   {"id": "g5", "value": 10, "unit": "days"}],
                   [{"id": "s1", "entry": "formula:concrete_volume", "output": "value",
                     "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3"}},
-                   {"id": "s2", "entry": "formula:crew_sizing",
-                    "inputs": {"quantity": "s1", "rate_per_crew_day": "g2"}}])
+                   {"id": "s2", "entry": "formula:crew_sizing", "output": "crew_days",
+                    "inputs": {"quantity": "s1", "rate_per_crew_day": "g4", "duration_days": "g5"}}])
     first = _step(s, "s1")
     assert "unit" not in _direct("concrete_volume", length_m=length, width_m=5, thickness_m=0.2)
     assert first["result"]["unit"] == formula_registry.get("concrete_volume").outputs["value"]
     assert first["result"]["value"] == pytest.approx(
         _direct("concrete_volume", length_m=length, width_m=5, thickness_m=0.2)["value"])
-    assert _step(s, "s2")["error"] == "quantity: wrong_unit; rate (units per crew-day): wrong_unit"
+    second = _step(s, "s2")
+    assert second["status"] == "done", second
+    assert second["result"]["value"] == pytest.approx(first["result"]["value"] / 4, abs=0.01)
 
 
 @pytest.mark.parametrize("unit,expect", [
@@ -303,6 +308,16 @@ def test_a_value_with_no_stated_unit_chains_on_its_declared_unit(length):
 ])
 def test_stated_value_unit_takes_only_a_unit_the_registry_reads_back(unit, expect):
     assert ws.stated_value_unit({"value": 1.0, "unit": unit}, "value") == expect
+
+
+@pytest.mark.parametrize("unit,declared,expect", [
+    ("MPa", "N/mm2", ""), ("N/mm2", "MPa", ""),          # one unit, two spellings: the declared stands
+    ("kg/cm2", "N/mm2", "kg/cm2"), ("MPa", "kg/cm2", "MPa"),  # another scale: the stated unit is taken
+    ("MPa", "currency", "MPa"), ("m3", "m2", "m3"),       # another kind
+    ("MPa", "", "MPa"),                                   # nothing declared
+])
+def test_a_stated_unit_that_is_the_declared_unit_keeps_the_declared_spelling(unit, declared, expect):
+    assert ws.stated_value_unit({"value": 1.0, "unit": unit}, "value", declared) == expect
 
 
 @pytest.mark.parametrize("quantity", [100, 240])
@@ -323,7 +338,7 @@ def test_a_stated_unit_is_recorded_and_printed_stripped(raw, clean):
     body = {"value": 4.2, "unit": raw}
     s = ws.record_result(ws.new_sheet("t-r", "q"), "s1", "c1", {"result": body, "units": {}}, "value")
     assert s["steps"][0]["result"]["unit"] == clean
-    envelope = {"calculation": "modulus_of_rupture", "status": "success", "result": body}
+    envelope = {"calculation": "modulus_of_elasticity_concrete", "status": "success", "result": body}
     assert render.headline(envelope).endswith(f" {clean}.")
     _plain, _labels, units = render._outputs(envelope, {})
     assert units["value"] == clean

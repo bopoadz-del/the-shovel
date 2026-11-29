@@ -201,7 +201,7 @@ def _output_unit(key: str, declared: str, result: Dict[str, Any]) -> str:
     when it is the money placeholder, read in the result's currency."""
     from app.agents.driver.sheet import stated_value_unit
 
-    return currency_unit(key, stated_value_unit(result, key) or declared, result.get("currency"))
+    return currency_unit(key, stated_value_unit(result, key, declared) or declared, result.get("currency"))
 
 
 def currency_unit(key: str, unit: str, currency: Any = None) -> str:

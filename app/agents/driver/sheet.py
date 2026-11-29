@@ -295,7 +295,7 @@ def record_result(sheet: Dict[str, Any], step_id: str, call_id: str,
     return out
 
 
-def stated_value_unit(result: Dict[str, Any], output: str) -> str:
+def stated_value_unit(result: Dict[str, Any], output: str, declared: str = "") -> str:
     """The unit a result states for its own ``value``: when the kept output
     is ``value`` and the result holds both ``value`` and ``unit``, that
     ``unit`` is the unit of that number (the formula's own record, which can
@@ -312,12 +312,25 @@ def stated_value_unit(result: Dict[str, Any], output: str) -> str:
     unit is taken only when the registry's reader reads that written figure
     back with the same unit; one it cannot read ("/hr", a rate with no
     measure) would reach the next step as a bad number rather than as a
-    unit it can convert or refuse, and the declared unit stands instead."""
+    unit it can convert or refuse, and the declared unit stands instead.
+    A stated unit that is the declared unit under another spelling (MPa for
+    N/mm2) adds nothing, and the declared spelling stands."""
     if output != "value":
         return ""
     unit = result.get("unit")
     unit = unit.strip() if isinstance(unit, str) else ""
-    return unit if _reads_back(unit) else ""
+    if not _reads_back(unit) or _same_unit(unit, declared):
+        return ""
+    return unit
+
+
+def _same_unit(a: str, b: str) -> bool:
+    """True when the unit table reads ``a`` and ``b`` as one unit."""
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+
+    ua, ub = parse_unit(a), parse_unit(b)
+    return (ua is not None and ub is not None and ua.dimension == ub.dimension
+            and ua.scale == ub.scale and ua.offset == ub.offset)
 
 
 def _reads_back(unit: str) -> bool:
@@ -670,7 +683,7 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     if number is None:
         return _end(status="failed", error=f"output {output!r} of {name} is not a number")
     declared = spec.outputs.get(output) or "-"
-    unit = str(result.get(f"{output}_unit") or stated_value_unit(result, output) or declared).strip() or "-"
+    unit = str(result.get(f"{output}_unit") or stated_value_unit(result, output, declared) or declared).strip() or "-"
     done = {"status": "done", "result": {"name": output, "value": number, "unit": unit},
             "inputs": supplied}
     if result.get("method"):
