@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
 from app.agents import driver
 from app.agents.core import computed_answer
-from app.agents.core.computed_answer import has_words
+from app.agents.core.computed_answer import has_words, turn_complete
 from app.agents.core.tool_registry import is_notes
 from app.agents.driver import catalogue, context, llm, render, routes, sheet, sources, tools, trace_record, trace_store
 from app.core import turn_progress
@@ -58,15 +58,6 @@ _STOP = ("I could not finish this answer within the steps a turn may take. "
 _FINISH = ("No more tool calls are available for this question. Answer the user now from the results "
            "above. Where something could not be worked out, say plainly what is missing and what the "
            "user would need to provide.")
-
-
-def turn_complete(shown: str, stood_in: bool) -> bool:
-    """Whether a turn completed, as its end event says: the user got words
-    (``shown``, everything the turn sent) and they are not only the
-    platform's line standing in for an answer that is not there
-    (``stood_in``: the step-ceiling stop or the incomplete line). A turn
-    that sent no words did not complete either."""
-    return bool(has_words(shown)) and not stood_in
 
 
 def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,

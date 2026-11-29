@@ -38,7 +38,20 @@ AR = computed_answer.LABELS["ar"]["incomplete"]
     ("**\n---\n", False, False),  # markdown alone carries no words
 ])
 def test_turn_complete(shown, stood_in, expect):
-    assert loop.turn_complete(shown, stood_in) is expect
+    assert computed_answer.turn_complete(shown, stood_in) is expect
+    # The driver asks the same function, not a copy of it.
+    assert loop.turn_complete is computed_answer.turn_complete
+
+
+@pytest.mark.parametrize("shown,expect", [
+    ("Exported the schedule.", True),
+    ("Which schedule file: A.xer or B.xer?", True),
+    ("", False),
+    ("**", False),
+    ("**\n---\n", False),
+])
+def test_turn_complete_with_nothing_stood_in_reads_the_words_alone(shown, expect):
+    assert computed_answer.turn_complete(shown) is expect
 
 
 @pytest.mark.parametrize("ended", ["withheld", "ceiling"])
@@ -188,6 +201,8 @@ def test_at_the_step_ceiling_the_stop_line_ends_not_complete(monkeypatch, user, 
     ("", False),
     ("   \n", False),
     (None, False),
+    ("**", False),          # markdown alone carries no words
+    ("**\n---\n", False),
 ])
 def test_stream_from_heavy_reasoning_end_says_complete_only_with_an_answer(monkeypatch, answer, complete):
     import asyncio
@@ -215,3 +230,108 @@ def test_stream_from_heavy_reasoning_end_says_complete_only_with_an_answer(monke
         assert words.strip() == answer
     else:
         assert "(no answer produced)" in words
+
+
+# -- every other end emitter in routers/chat.py asks the same rule ------------
+# Found with: grep -rnE "['\"]type['\"]\s*:\s*['\"]end['\"]" app  (both quote styles)
+
+def _sse(chunks):
+    return [json.loads(line[6:]) for c in chunks for line in c.splitlines()
+            if line.startswith("data: ")]
+
+
+async def _no_sleep(_seconds):
+    return None
+
+
+def _predefined(monkeypatch, message="build the report"):
+    import asyncio
+
+    from app.routers import chat as chat_router
+
+    monkeypatch.setattr(chat_router.asyncio, "sleep", _no_sleep)
+
+    async def drain():
+        return [c async for c in chat_router._stream_from_predefined(
+            action="daily_site_report", user_message=message, project_id=None,
+            user_id=None, session_id="t1", document_ids=[], emit_start=False)]
+
+    events = _sse(asyncio.run(drain()))
+    end = next(e for e in events if e.get("type") == "end")
+    words = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    return end, words
+
+
+@pytest.mark.parametrize("answer,complete", [
+    ("The report is ready.", True),
+    ("Site diary written for 3 crews.", True),
+    ("", False),
+    (None, False),
+    ("**", False),
+    ("**\n---\n", False),
+])
+def test_predefined_workflow_end_says_complete_only_with_an_answer(monkeypatch, answer, complete):
+    from app.core import predefined_reasoning
+
+    async def _run(action, context, session):
+        return {"handled": True, "built": True, "answer": answer}
+
+    monkeypatch.setattr(predefined_reasoning, "run_workflow", _run)
+    end, words = _predefined(monkeypatch)
+    assert end["complete"] is complete
+    if complete:
+        assert words.strip() == answer
+    else:
+        assert words.strip() == "(no answer produced)"
+
+
+@pytest.mark.parametrize("answer,complete", [
+    ("Exported the schedule as xlsx.", True),
+    ("The schedule has 12 activities; download below.", True),
+    ("", False),
+    ("**", False),
+])
+def test_predefined_export_end_says_complete_only_with_words(monkeypatch, answer, complete):
+    from app.core import conversation_wbs
+
+    monkeypatch.setattr(conversation_wbs, "message_wants_wbs_export", lambda _m: True)
+    monkeypatch.setattr(conversation_wbs, "fulfill_wbs_export", lambda *a, **k: (answer, []))
+    end, _words = _predefined(monkeypatch, "export the wbs as xlsx")
+    assert end["workflow"] == "export_wbs"
+    assert end["complete"] is complete
+
+
+@pytest.mark.parametrize("question", [
+    "Which schedule file should I use: A.xer or B.xer?",
+    "The project holds two programmes; name the one to read.",
+])
+def test_predefined_file_question_is_a_completed_turn(monkeypatch, question):
+    from app.routers import chat as chat_router
+
+    monkeypatch.setattr(chat_router, "_resolve_predefined_file_params", lambda *a, **k: ({}, question))
+    end, words = _predefined(monkeypatch)
+    assert words.strip() == question
+    assert end["complete"] is True
+
+
+@pytest.mark.parametrize("text,complete", [
+    ("The trench is 1.2 m deep", True),
+    ("Pours on Monday and Thursday", True),
+    ("", False),
+    ("** --- **", False),
+])
+def test_chat_block_stream_end_says_complete_only_with_words(monkeypatch, text, complete):
+    import asyncio
+
+    from app.routers import chat as chat_router
+    from tests.test_chat_stream_block_dispatch import _drain, _TextBlock
+
+    block = _TextBlock(text)
+    monkeypatch.setattr(chat_router, "BLOCK_REGISTRY", {"chat": lambda: block})
+    monkeypatch.setitem(chat_router.block_instances, "chat", block)
+    monkeypatch.setattr(chat_router, "_persist_chat_turn", lambda *a, **k: None)
+    monkeypatch.setattr(chat_router.asyncio, "sleep", _no_sleep)
+    response = asyncio.run(chat_router.chat_stream(chat_router.ChatRequest(message="ask"),
+                                                   auth={"user_id": "u-probe", "role": "user"}))
+    end = next(f for f in _drain(response) if f.get("type") == "end")
+    assert end["complete"] is complete

@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from app.routers.identity_exit import redact_frames
 from pydantic import BaseModel, Field
 
+from app.agents.core.computed_answer import has_words, turn_complete
 from app.blocks import BLOCK_REGISTRY
 from app.core.action_router import (
     best_action,
@@ -242,11 +243,13 @@ async def _stream_from_heavy_reasoning(
     # already been emitted by the agent loop above with the same answer,
     # but the UI's main bubble re-uses 'token' events to accumulate text.
     answer = result.get("answer") or ""
-    # The end event says what the words say: the stand-in line for an
-    # answer that is not there is not a completed turn.
-    complete = bool(answer.strip())
-    if not complete:
+    # The end event says what the words say: an answer with no words
+    # (nothing, or markdown alone) is replaced by the stand-in line, and
+    # the stand-in line is not a completed turn.
+    stood_in = not has_words(answer)
+    if stood_in:
         answer = "(no answer produced)"
+    complete = turn_complete(answer, stood_in)
     for word in answer.split(" "):
         yield f"data: {json.dumps({'type': 'token', 'content': word + ' '})}\n\n"
         await asyncio.sleep(0.01)
@@ -664,7 +667,7 @@ async def _stream_from_predefined(
         for word in answer.split(" "):
             yield f"data: {json.dumps({'type': 'token', 'content': word + ' '})}\n\n"
             await asyncio.sleep(0.01)
-        yield f"data: {json.dumps({'type': 'end', 'complete': True, 'mode': 'predefined', 'workflow': 'export_wbs', 'plan_steps': [], 'exports': exports, 'tools': ['export_wbs'], 'request_id': rid})}\n\n"
+        yield f"data: {json.dumps({'type': 'end', 'complete': turn_complete(answer), 'mode': 'predefined', 'workflow': 'export_wbs', 'plan_steps': [], 'exports': exports, 'tools': ['export_wbs'], 'request_id': rid})}\n\n"
         return
 
     # Tenant gate — same as the heavy path: drop project_id when not owned.
@@ -706,7 +709,7 @@ async def _stream_from_predefined(
         for word in param_error.split(" "):
             yield f"data: {json.dumps({'type': 'token', 'content': word + ' '})}\n\n"
             await asyncio.sleep(0.01)
-        yield f"data: {json.dumps({'type': 'end', 'complete': True, 'mode': 'predefined', 'workflow': action, 'plan_steps': [], 'exports': [], 'tools': [], 'request_id': rid})}\n\n"
+        yield f"data: {json.dumps({'type': 'end', 'complete': turn_complete(param_error), 'mode': 'predefined', 'workflow': action, 'plan_steps': [], 'exports': [], 'tools': [], 'request_id': rid})}\n\n"
         return
     context["params"] = resolved_params
 
@@ -741,7 +744,12 @@ async def _stream_from_predefined(
             yield chunk
         return
 
-    answer = out.get("answer") or "(no answer produced)"
+    answer = out.get("answer") or ""
+    # Same rule as every stream path: an answer with no words is replaced
+    # by the stand-in line, and that line is not a completed turn.
+    stood_in = not has_words(answer)
+    if stood_in:
+        answer = "(no answer produced)"
     _persist_predefined_turn(answer)
     for word in answer.split(" "):
         yield f"data: {json.dumps({'type': 'token', 'content': word + ' '})}\n\n"
@@ -752,7 +760,7 @@ async def _stream_from_predefined(
     # payment_certificate turn reached the UI with the key absent and rendered
     # as tools=[] -- the same answer/badge disagreement #390 fixed on the agent
     # path, on the one path #390 did not touch. The action IS the tool; name it.
-    yield f"data: {json.dumps({'type': 'end', 'complete': True, 'mode': 'predefined', 'workflow': action, 'plan_steps': out.get('plan_steps', []), 'exports': out.get('exports', []), 'tools': [action], 'request_id': rid})}\n\n"
+    yield f"data: {json.dumps({'type': 'end', 'complete': turn_complete(answer, stood_in), 'mode': 'predefined', 'workflow': action, 'plan_steps': out.get('plan_steps', []), 'exports': out.get('exports', []), 'tools': [action], 'request_id': rid})}\n\n"
 
 
 async def _with_domain_hint(prompt: str) -> str:
@@ -1249,7 +1257,7 @@ async def chat_stream(request: ChatRequest, auth: dict = Depends(require_user)):
                     await asyncio.sleep(0.05)
 
             await _off_loop(_persist_chat_turn, request, auth.get("user_id"), "".join(streamed).strip())
-            yield f"data: {json.dumps({'type': 'end', 'complete': True, 'tools': [], 'request_id': rid})}\n\n"
+            yield f"data: {json.dumps({'type': 'end', 'complete': turn_complete(''.join(streamed)), 'tools': [], 'request_id': rid})}\n\n"
 
         except Exception as e:
             _report_sse_llm_failure(str(e), path="/chat/stream")
