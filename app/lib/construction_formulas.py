@@ -13,7 +13,7 @@ the inputs do.
 """
 from __future__ import annotations
 
-from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, figure_value, formula, scaled_figure, unapplied_magnitude
+from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, figure_value, formula, outside_envelope, scaled_figure, unapplied_magnitude
 
 import math
 
@@ -3448,6 +3448,13 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         positional = _pop_positional(params)
     else:
         params.pop(_POSITIONAL_KEY, None)
+    # A figure in the user's own words that no calculator can carry exactly
+    # is refused, quoted, before the model's copy of it is read. A passed
+    # value is left to each input's own range check, which names the input.
+    refused = outside_envelope([_ask_blob(params), _CURRENT_ASK.get()])
+    if refused:
+        return {"status": "error", "needs_input": True, "calculation": name,
+                "error": refused, "question": refused, "rejected": [], "missing": []}
     # A minus sign the user wrote survives the call, by any key and in any
     # form the caller chose (LANE2 -120: the model sent productivity=120,
     # or "120 m2/day", or wrote its own positive paraphrase in ``text``).
