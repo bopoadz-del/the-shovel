@@ -191,7 +191,45 @@ def _outputs(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]]):
         outputs = {k: v for k, v in outputs.items() if k not in _PRIMARY_MIRROR}
     labels = {k: p.label for k, p in params.items() if p.label}
     units = {k: currency_unit(k, u, result.get("currency")) for k, u in (dict(spec.outputs) if spec else {}).items()}
-    return outputs, labels, units
+    return _without_stamps(outputs, set(params), units), labels, units
+
+
+def _is_figure(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _without_stamps(outputs: Dict[str, Any], inputs: set, units: Dict[str, str]) -> Dict[str, Any]:
+    """The outputs less the keys that present another output of the same
+    result rather than a result of their own:
+
+    - ``value`` holding the same figure as another output that is not an
+      input of the formula: the result repeated under the generic name (the
+      figure is still shown, under its own key);
+    - a unit written beside a figure (``<key>_unit`` beside ``<key>``, ``unit``
+      beside ``value``) when that figure is not shown, or is shown with a unit
+      of its own. A unit beside a figure printed without one is kept: it is
+      the only unit that figure has. A ``unit`` with no ``value`` beside it is
+      not a figure's unit and is kept."""
+    value = outputs.get("value")
+    twins = [k for k, v in outputs.items() if _is_figure(value) and k != "value" and k not in inputs
+             and _is_figure(v) and v == value]
+    kept = {k: v for k, v in outputs.items() if not (twins and k == "value")}
+
+    def shows_unit(key: str) -> bool:
+        figure = kept[key]
+        unit = _shown_unit(units.get(key, ""))
+        return input_phrase("", figure, unit) != input_phrase("", figure, "")
+
+    out = {}
+    for key, item in kept.items():
+        figure = "value" if key == "unit" else key[:-len("_unit")] if key.endswith("_unit") else None
+        # Where the figure is shown: under its own key, or (a repeated value)
+        # under the outputs it repeats.
+        shown_as = [figure] if figure in kept else twins if figure == "value" else []
+        if isinstance(item, str) and any(shows_unit(k) for k in shown_as):
+            continue
+        out[key] = item
+    return out
 
 
 def currency_unit(key: str, unit: str, currency: Any = None) -> str:
