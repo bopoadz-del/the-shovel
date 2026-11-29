@@ -52,20 +52,26 @@ def _calc_call(pit, cid="c1") -> Dict[str, Any]:
 # ── the bill count/sum tool through the real driver loop ────────────────────
 
 BILLS = [
-    # (terms asked, rows of the invented bill: (ref, description, unit, qty))
+    # (name, rows of the invented bill: (ref, description, unit, qty), the rows the model names)
     ("kerb", [("A1", "Precast kerb type B", "m", "120"), ("A2", "Precast kerb type C", "m", "35.5"),
-              ("A3", "Topsoil strip", "m2", "900")]),
+              ("A3", "Topsoil strip", "m2", "900")], [0, 1]),
     ("duct", [("D1", "uPVC duct 110 dia", "m", "48"), ("D2", "uPVC duct 160 dia", "m", "12"),
-              ("D3", "uPVC duct bend", "nr", "6"), ("D4", "Gully grating", "nr", "3")]),
+              ("D3", "uPVC duct bend", "nr", "6"), ("D4", "Gully grating", "nr", "3")], [0, 1, 2]),
 ]
+
+
+def _sheet(rows):
+    from app.core import bill_aggregate
+
+    return [bill_aggregate.SheetRow(path=("Bill 1",), ref=ref, description=desc, unit=unit,
+                                    quantity=qty, rate="", amount="", pages=[i + 1])
+            for i, (ref, desc, unit, qty) in enumerate(rows)]
 
 
 def _install_bill(monkeypatch, filename: str, rows) -> None:
     from app.core import bill_aggregate, projects
 
-    sheet = [bill_aggregate.SheetRow(path=("Bill 1",), ref=ref, description=desc, unit=unit,
-                                     quantity=qty, rate="", amount="", pages=[i + 1])
-             for i, (ref, desc, unit, qty) in enumerate(rows)]
+    sheet = _sheet(rows)
     monkeypatch.setattr(bill_aggregate, "derived_bill_documents",
                         lambda project_id, document_id=None: [
                             {"id": "doc-1", "original_name": filename, "metadata": {}}])
@@ -73,9 +79,18 @@ def _install_bill(monkeypatch, filename: str, rows) -> None:
     monkeypatch.setattr(bill_aggregate, "read_sheet_rows", lambda path: list(sheet))
 
 
-def _expected_bill(terms: str, rows):
-    words = terms.lower()
-    hit = [r for r in rows if words in r[1].lower()]
+def _ids(rows, pick):
+    """The ids the read gives the picked rows (one section: the sheet records none)."""
+    from app.core import bill_aggregate
+
+    items = bill_aggregate.join_page_continuations(_sheet(rows))
+    fp = bill_aggregate.bill_fingerprint(items)
+    [sec] = bill_aggregate.sections(items)
+    return [f"{fp}-{sec.number}.{i + 1}" for i in pick]
+
+
+def _expected_bill(rows, pick):
+    hit = [rows[i] for i in pick]
     by_unit: Dict[str, float] = {}
     for _ref, _desc, unit, qty in hit:
         by_unit[unit] = by_unit.get(unit, 0.0) + float(qty)
@@ -83,17 +98,17 @@ def _expected_bill(terms: str, rows):
 
 
 @pytest.mark.parametrize("synthesis", ["", "**\n\n---\n* "])
-@pytest.mark.parametrize("terms,rows", BILLS)
-def test_the_bill_count_and_sum_tool_answers_an_empty_synthesis(monkeypatch, terms, rows, synthesis):
-    filename = f"invented_{terms}_bill.xlsx"
+@pytest.mark.parametrize("name,rows,pick", BILLS)
+def test_the_bill_count_and_sum_tool_answers_an_empty_synthesis(monkeypatch, name, rows, pick, synthesis):
+    filename = f"invented_{name}_bill.xlsx"
     _install_bill(monkeypatch, filename, rows)
     install_driver_stream(monkeypatch)
-    events, seen = drive(monkeypatch, f"How many {terms} items are in the bill and what is the total?", [
-        {"content": "", "tool_calls": [call("bill_rows_aggregate", {"terms": terms}, "b1")]},
+    events, seen = drive(monkeypatch, f"How many {name} items are in the bill and what is the total?", [
+        {"content": "", "tool_calls": [call("bill_rows_aggregate", {"row_ids": _ids(rows, pick)}, "b1")]},
         {"content": synthesis},
     ], project_id="p-invented")
     text = answer_text(events)
-    hit, by_unit = _expected_bill(terms, rows)
+    hit, by_unit = _expected_bill(rows, pick)
     assert FALLBACK not in text and "unable to generate" not in text.lower(), text
     assert f"**{len(hit)}**" in text, text
     for unit, total in by_unit.items():
@@ -101,6 +116,8 @@ def test_the_bill_count_and_sum_tool_answers_an_empty_synthesis(monkeypatch, ter
     assert filename in text
     for ref, *_ in hit:
         assert ref in text
+    for ref, *_ in [r for i, r in enumerate(rows) if i not in pick]:
+        assert f"{ref} (p." not in text
     # The tool ran inside the loop: the model saw its result.
     assert any(m.get("role") == "tool" and m.get("name") == "bill_rows_aggregate"
                for m in seen[-1]["messages"])
