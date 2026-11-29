@@ -55,7 +55,7 @@ def headline(envelope: Dict[str, Any]) -> str:
     primary = result.get("primary_result")
     if main and isinstance(result.get(main), (int, float)) and not isinstance(result.get(main), bool):
         # The formula declares the output its answer leads with.
-        unit = currency_unit(main, dict(spec0.outputs).get(main, ""), result.get("currency"))
+        unit = _output_unit(main, dict(spec0.outputs).get(main, ""), result)
         primary = {"value": result[main], "unit": unit, "label": _label_without_unit(main, unit)}
     if not isinstance(primary, dict) or primary.get("value") in (None, ""):
         # No primary figure named: the formula's first declared output the
@@ -72,7 +72,7 @@ def headline(envelope: Dict[str, Any]) -> str:
         key = next((k for k in figures if k not in inputs), figures[0] if figures else None)
         if key is None:
             return ""
-        unit = currency_unit(key, declared[key], result.get("currency"))
+        unit = _output_unit(key, declared[key], result)
         primary = {"value": result[key], "unit": unit, "label": _label_without_unit(key, unit)}
     label = str(primary.get("label") or "").strip() or "result"
     unit = str(primary.get("unit") or "").strip()
@@ -190,8 +190,18 @@ def _outputs(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]]):
         # results of their own.
         outputs = {k: v for k, v in outputs.items() if k not in _PRIMARY_MIRROR}
     labels = {k: p.label for k, p in params.items() if p.label}
-    units = {k: currency_unit(k, u, result.get("currency")) for k, u in (dict(spec.outputs) if spec else {}).items()}
+    units = {k: _output_unit(k, u, result) for k, u in (dict(spec.outputs) if spec else {}).items()}
     return outputs, labels, units
+
+
+def _output_unit(key: str, declared: str, result: Dict[str, Any]) -> str:
+    """The unit printed beside output ``key``: the unit the result states for
+    its own ``value`` when it states one (``sheet.stated_value_unit``, the
+    rule the sheet's steps record by), else the declared unit, a money unit
+    read in the result's currency."""
+    from app.agents.driver.sheet import stated_value_unit
+
+    return stated_value_unit(result, key) or currency_unit(key, declared, result.get("currency"))
 
 
 def currency_unit(key: str, unit: str, currency: Any = None) -> str:

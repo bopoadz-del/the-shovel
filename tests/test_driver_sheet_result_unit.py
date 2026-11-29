@@ -2,6 +2,8 @@
 states for that value (its ``unit`` key) when the result holds both; a bare
 ``unit`` with no ``value`` is never a figure's unit, and an output other than
 ``value`` keeps its own declared unit. Every input below is invented."""
+import re
+
 import pytest
 
 from app.agents.driver import sheet as ws
@@ -130,3 +132,46 @@ def test_record_result_reads_the_value_unit_only_beside_value(body, units, outpu
     tool_result = {"result": body, "units": units}
     s = ws.record_result(ws.new_sheet("t-r", "q"), "s1", "c1", tool_result, output)
     assert s["steps"][0]["result"] == {"name": output, "value": pytest.approx(body[output]), "unit": expect}
+
+
+# --- the same rule where the calculator's answer is rendered (render) ---------
+
+from app.agents.driver import render  # noqa: E402
+
+
+@pytest.mark.parametrize("code,unit", [("aci", "MPa"), ("metric_technical", "kg/cm2")])
+@pytest.mark.parametrize("currency", [None, "SAR"])
+def test_render_prints_the_value_in_the_unit_the_result_states(code, unit, currency):
+    inputs = {"fck_n_mm2": 30, "code": code}
+    result = dict(_direct("modulus_of_elasticity_concrete", **inputs))
+    if currency:
+        result["currency"] = currency  # a money code on the result is not this figure's unit
+    envelope = {"calculation": "modulus_of_elasticity_concrete", "status": "success", "result": result}
+    head = render.headline(envelope)
+    assert head.endswith(f" {unit}."), head
+    assert "currency" not in head and "SAR" not in head
+    text = render.render_calculation(envelope, inputs)
+    line = next(ln for ln in text.splitlines() if ln.startswith("Result:"))
+    shown = re.search(r"\bvalue ([\d,.]+)( [^;]+)?[;.]", line)
+    assert shown and shown.group(2), line                      # the value carries a unit
+    assert shown.group(2).strip() not in ("currency", "SAR")    # and it is not the money one
+    assert shown.group(2).strip()[:2] == unit[:2]
+
+
+@pytest.mark.parametrize("currency,total", [("SAR", 500.0), ("AED", 1250.0)])
+def test_render_keeps_a_money_output_in_its_currency_beside_a_result_unit(currency, total):
+    # ``unit`` here sits beside ``total_cost``, not ``value``: it is not read.
+    envelope = {"calculation": "unit_cost_total", "status": "success",
+                "result": {"total_cost": total, "unit": "m3", "currency": currency}}
+    head = render.headline(envelope)
+    assert head.endswith(f" {currency}."), head
+    assert "m3" not in head
+
+
+@pytest.mark.parametrize("work_item,quantity", [("blockwork walls", 600), ("internal wall plaster", 1200)])
+def test_render_does_not_print_a_bare_unit_beside_another_figure(work_item, quantity):
+    inputs = {"work_item": work_item, "quantity": quantity, "quantity_unit": "m2"}
+    envelope = {"calculation": "crew_days_from_rate_row", "status": "success",
+                "result": _direct("crew_days_from_rate_row", **inputs)}
+    days = envelope["result"]["duration_crew_days"]
+    assert render.headline(envelope) == f"Headline: Duration crew days is {days:g} d."

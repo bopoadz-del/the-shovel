@@ -295,15 +295,17 @@ def record_result(sheet: Dict[str, Any], step_id: str, call_id: str,
     return out
 
 
-def _unit_of_value(result: Dict[str, Any], output: str) -> str:
+def stated_value_unit(result: Dict[str, Any], output: str) -> str:
     """The unit a result states for its own ``value``: when the kept output
     is ``value`` and the result holds both ``value`` and ``unit``, that
     ``unit`` is the unit of that number (the formula's own record, which can
     follow a switch input). A ``unit`` with no ``value`` beside it describes
     something else (a work item's measure) and is never read; so is the
-    ``unit`` of a result whose kept output is another key. Both callers keep
-    an output only when the result holds it, so ``output == "value"`` means
-    the result holds ``value``. "" otherwise."""
+    ``unit`` of a result whose kept output is another key. "" otherwise.
+    The sheet keeps an output only when the result holds it, and ``render``
+    prints a unit only beside a figure the result holds, so neither reads
+    this for a ``value`` that is absent. The sheet's steps and the
+    calculator's rendered answer both take the unit from here."""
     if output != "value":
         return ""
     unit = result.get("unit")
@@ -323,7 +325,7 @@ def _result_value(tool_result: Any, output: str) -> Tuple[Optional[float], str, 
             return None, "", "", f"the tool result has no output {output!r}"
         number = _number(body[output])
         name = output
-        unit = str(units.get(output) or _unit_of_value(body, output) or unit or "-")
+        unit = str(units.get(output) or stated_value_unit(body, output) or unit or "-")
     else:
         number = _number(body)
         name = str(tool_result.get("name") or "result")
@@ -646,7 +648,7 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     if number is None:
         return _end(status="failed", error=f"output {output!r} of {name} is not a number")
     declared = spec.outputs.get(output) or "-"
-    unit = str(result.get(f"{output}_unit") or _unit_of_value(result, output) or declared).strip() or "-"
+    unit = str(result.get(f"{output}_unit") or stated_value_unit(result, output) or declared).strip() or "-"
     done = {"status": "done", "result": {"name": output, "value": number, "unit": unit},
             "inputs": supplied}
     if result.get("method"):
