@@ -1277,3 +1277,64 @@ def test_qaqc_a_link_of_another_unit_is_refused(qaqc, entries, chain_id, name, o
     chain["steps"][1]["inputs"][name] = {"from": {"step": 0, "output": output}}
     found = kp._chain_problems(chain, entries)
     assert any(expect in p for p in found), found
+
+
+# -- the qaqc pack's words against what its formulas return -----------------------------
+
+def _purpose(pack, formula):
+    return next(line for line in pack["formulas"] if line["id"] == formula)["purpose"]
+
+
+def _figure_after(words, lead):
+    """The number written right after ``lead`` in ``words``."""
+    import re
+
+    found = re.search(re.escape(lead) + r"\s*([0-9]+(?:\.[0-9]+)?)", words)
+    assert found, (lead, words)
+    return float(found.group(1))
+
+
+@pytest.mark.parametrize("fraction,refused", [(1.0, False), (0.7, False), (1.01, True), (-0.1, True)])
+def test_qaqc_curing_time_refuses_a_fraction_outside_0_to_1(qaqc, fraction, refused):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:concrete_curing_time")
+    assert "outside 0 to 1" in words
+    envelope = run_calculation("concrete_curing_time", {"target_strength_fraction": fraction})
+    assert (envelope["status"] != "success") is refused, envelope
+    if fraction == 1.0:                                   # the figure the words give for a fraction of 1
+        assert envelope["result"]["days_to_target"] == _figure_after(words, "a fraction of 1 gives")
+
+
+@pytest.mark.parametrize("given,strength,defaulted", [
+    ({}, 7.0, True),
+    ({"proposed_hours": 10}, 7.0, True),
+    ({"concrete_strength_7h": 2}, 2, False),            # a strength given is not a default
+])
+def test_qaqc_striking_strength_default_is_the_one_the_words_name(qaqc, given, strength, defaulted):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:formwork_striking_time")
+    named = _figure_after(words, "a strength at striking (")
+    result = run_calculation("formwork_striking_time", given)["result"]
+    assert result["actual_early_strength_n_mm2"] == strength
+    used = {d["parameter"]: d["value"] for d in result.get("defaults_used", [])}
+    assert ("concrete_strength_7h" in used) is defaulted
+    if defaulted:
+        assert used["concrete_strength_7h"] == named == strength
+
+
+@pytest.mark.parametrize("fck", [30, 40])
+def test_qaqc_rupture_default_form_is_the_one_the_words_give(qaqc, fck):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:modulus_of_rupture")
+    k = _figure_after(words, "metric-technical form")
+    split_k = _figure_after(words, "split-cylinder figure (")
+    per_n_mm2 = _figure_after(words, "taking 1 N/mm2 as")
+    assert "that split-cylinder figure as a percentage of the compressive" in words
+    result = run_calculation("modulus_of_rupture", {"fck_n_mm2": fck})["result"]
+    root = (fck * per_n_mm2) ** 0.5
+    assert result["modulus_of_rupture_n_mm2"] == round(k * root / per_n_mm2, 3)
+    assert result["split_cylinder_aci_n_mm2"] == round(split_k * root / per_n_mm2, 3)
+    assert result["tensile_pct_of_compressive"] == round(result["split_cylinder_aci_n_mm2"] / fck * 100, 1)

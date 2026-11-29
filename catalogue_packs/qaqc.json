@@ -30,9 +30,9 @@
     },
     {
       "id": "formula:concrete_curing_time",
-      "fingerprint": "sha256:984bd36f52774359",
+      "fingerprint": "sha256:c61d39b156105fa6",
       "approved": false,
-      "purpose": "Days for concrete to reach a fraction of its 28-day strength by the ACI 209 strength-gain curve, t = a times the fraction over (1 - b times the fraction); fraction 0.70, a 4 and b 0.85 are labelled defaults. A fraction the curve cannot reach (b times the fraction at 1 or more) is refused. No temperature is taken: it assumes standard moist curing.",
+      "purpose": "Days for concrete to reach a fraction of its 28-day strength by the ACI 209 strength-gain curve, t = a times the fraction over (1 - b times the fraction); fraction 0.70, a 4 and b 0.85 are labelled defaults. A fraction outside 0 to 1 (0% to 100%) is refused with a question; a fraction of 1 gives 26.67 days with the default constants. No temperature is taken: it assumes standard moist curing.",
       "not_to_be_confused_with": [
         {
           "id": "formula:concrete_maturity_strength",
@@ -87,9 +87,9 @@
     },
     {
       "id": "formula:formwork_striking_time",
-      "fingerprint": "sha256:65b7d4656233419a",
+      "fingerprint": "sha256:c8623f1419679737",
       "approved": false,
-      "purpose": "Formwork striking from a strength at striking: when that strength meets both the CIRIA surface minimum (3 N/mm2 by default) and the design required strength (0.332 N/mm2 by default), the proposed time stands (8 h by default); when it falls short of either, the figure is the proposed time or the BS 8110 minimum (12 h by default), whichever is longer, with a verdict that the formwork stays. It does not estimate when the strength will be reached.",
+      "purpose": "Formwork striking from a strength at striking (7 N/mm2 as a labelled default when none is given): when that strength meets both the CIRIA surface minimum (3 N/mm2 by default) and the design required strength (0.332 N/mm2 by default), the proposed time stands (8 h by default); when it falls short of either, the figure is the proposed time or the BS 8110 minimum (12 h by default), whichever is longer, with a verdict that the formwork stays. It does not estimate when the strength will be reached.",
       "not_to_be_confused_with": []
     },
     {
@@ -108,9 +108,9 @@
     },
     {
       "id": "formula:modulus_of_rupture",
-      "fingerprint": "sha256:7b430acd2c283d17",
+      "fingerprint": "sha256:17fc09cd29080772",
       "approved": false,
-      "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (in MPa), with a split-cylinder figure (1.78 times that root) and the tensile strength as a percentage of the compressive; a code naming ACI gives ACI 318-19 0.62 times the square root of f'c in MPa only. The default form is labelled when no code is given.",
+      "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (in MPa, taking 1 N/mm2 as 10 kg/cm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; a code naming ACI gives ACI 318-19 0.62 times the square root of f'c in MPa only. The default form is labelled when no code is given.",
       "not_to_be_confused_with": [
         {
           "id": "formula:modulus_of_elasticity_concrete",
