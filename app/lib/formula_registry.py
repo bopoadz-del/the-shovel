@@ -52,7 +52,7 @@ import math
 import os as _os
 import re
 import sys as _sys
-from decimal import Decimal as _Decimal, InvalidOperation as _DecimalError
+from decimal import Decimal as _Decimal
 from dataclasses import dataclass, field, replace
 from functools import lru_cache as _lru_cache
 from pathlib import Path as _Path
@@ -875,10 +875,8 @@ def _quoted(text: str) -> str:
 
 
 def _outside_figure(text: str) -> bool:
-    try:
-        number = _Decimal(text.replace(",", ""))
-    except _DecimalError:
-        return False
+    # ``text`` is a float's repr or a match of _FIGURE: always a valid Decimal.
+    number = _Decimal(text.replace(",", ""))
     digits = "".join(map(str, number.as_tuple().digits)).strip("0")
     return len(digits) > ENVELOPE_DIGITS or abs(number) > ENVELOPE_SIZE
 
