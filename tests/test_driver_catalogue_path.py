@@ -1715,6 +1715,53 @@ def test_a_sheet_turn_whose_answer_states_the_default_adds_no_line_for_it(monkey
     assert "Assumed, not given, for the volume:" in text  # the waste was not stated
 
 
+def _footing_and_panel_turn(monkeypatch, length, panel, answer):
+    plan = {"givens": [{"id": "g1", "what": "length", "value": length, "unit": "m", "source": "user"},
+                       {"id": "g2", "what": "width", "value": 2.5, "unit": "m", "source": "user"},
+                       {"id": "g3", "what": "depth", "value": 0.6, "unit": "m", "source": "user"},
+                       {"id": "g4", "what": "panel length", "value": panel, "unit": "m", "source": "user"},
+                       {"id": "g5", "what": "wall thickness", "value": 0.8, "unit": "m", "source": "user"},
+                       {"id": "g6", "what": "excavation depth", "value": 20, "unit": "m", "source": "user"}],
+            "plan": [{"id": "s1", "entry": "formula:concrete_volume",
+                      "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3"}, "output": "volume_m3"},
+                     {"id": "s2", "entry": "formula:diaphragm_wall_panel_volume",
+                      "inputs": {"panel_length": "g4", "wall_thickness": "g5", "excavation_depth": "g6"},
+                      "output": "total_volume_m3"}]}
+    _scripted(monkeypatch, [
+        {"content": "", "tool_calls": [_call("sheet_update", plan, "c1")]},
+        {"content": "", "tool_calls": [_call("run_step", {"step": "s1"}, "c2")]},
+        {"content": "", "tool_calls": [_call("run_step", {"step": "s2"}, "c3")]},
+        {"content": answer},
+    ])
+    events = _run(user_message=f"footing {length} x 2.5 x 0.6 m and a {panel} m wall panel 0.8 m thick, 20 m deep",
+                  conversation_id=f"ws-two-{length:g}-{panel:g}-{len(answer)}", project_id=None,
+                  sheet_mode=True)
+    return _text(events)
+
+
+@pytest.mark.parametrize("length,panel", [(5.0, 6.0), (4.0, 7.0)])
+def test_one_assumption_line_does_not_silence_the_next(monkeypatch, length, panel):
+    # Both steps take a default of 1 (elements, panels): the first line's
+    # values are the platform's words, not the answer's.
+    volume, wall = length * 2.5 * 0.6 * 1.05, panel * 0.8 * 20
+    text = _footing_and_panel_turn(monkeypatch, length, panel,
+                                   f"Footing concrete {volume:g} m3. Diaphragm wall panel {wall:g} m3.")
+    assert f"{volume:g} m3" in text and f"{wall:g} m3" in text
+    assert "Assumed, not given, for the volume:" in text
+    assert "Assumed, not given, for the total volume: number of panels 1" in text
+
+
+@pytest.mark.parametrize("length,panel", [(5.0, 6.0), (4.0, 7.0)])
+def test_an_answer_that_states_the_shared_value_adds_no_line_for_it(monkeypatch, length, panel):
+    volume, wall = length * 2.5 * 0.6 * 1.05, panel * 0.8 * 20
+    text = _footing_and_panel_turn(monkeypatch, length, panel,
+                                   f"Footing concrete {volume:g} m3. Diaphragm wall panel {wall:g} m3 "
+                                   f"for 1 panel.")
+    # The answer itself wrote 1: the panel's assumption is stated, not added.
+    assert f"{wall:g} m3" in text and "for the total volume:" not in text
+    assert "Assumed, not given, for the volume:" in text  # the waste was not stated
+
+
 @pytest.mark.parametrize("length", [5.0, 4.0])
 def test_a_sheet_turn_whose_answer_shows_none_of_the_figures_adds_no_assumption_line(monkeypatch, length):
     _seen, text = _footing_turn(monkeypatch, length, "The footing and its backfill are worked on the sheet.")

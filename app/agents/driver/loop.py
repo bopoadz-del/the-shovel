@@ -787,17 +787,28 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             event = await off_loop(_release, piece, model_text=False)
             if event:
                 yield event
+    #: Pieces of ``sent`` that are the platform's assumption lines: shown to
+    #: the user, but never read as the answer having stated or shown
+    #: something (one line's assumed values must not silence the next).
+    assumed_pieces: set = set()
+
+    def _shown_without_assumptions() -> str:
+        return "".join(p for i, p in enumerate(sent) if i not in assumed_pieces)
+
     if model_answered and work is not None:
         # A sheet step that took a formula's default says so, naming its
         # figure and every figure carried from it, when the answer shows one
         # of those figures and does not already state the assumed values
         # (the calculator path's disclosure, on the sheet path).
         for line, values, figures in sheet.assumed_lines(work):
-            written = "".join(sent)
-            if render.states_values(values, written) or not render.shows_any(figures, written):
+            shown = _shown_without_assumptions()
+            if render.states_values(values, shown) or not render.shows_any(figures, shown):
                 continue
+            written = "".join(sent)
             piece = ("\n" if written.endswith("\n") else "\n\n") + line + "\n"
+            before = len(sent)
             event = await off_loop(_release, piece, model_text=False)
+            assumed_pieces.update(range(before, len(sent)))
             if event:
                 yield event
     if model_answered:

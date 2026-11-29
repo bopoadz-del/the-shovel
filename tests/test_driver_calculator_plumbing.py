@@ -232,6 +232,11 @@ def test_periods_are_rows_and_their_figures_are_columns():
     (["rectangular", 0.2], "a rectangular footing, swell 0.2", True),
     ([], "anything 0.05", False),
     ([True], "True", False),
+    # a written value states the assumed one only when it is the same figure
+    ([0.05], "waste 0.06", False),
+    ([0.05], "waste 0.0502", True),
+    ([0.2], "swell 0.25", False),
+    ([0.2], "swell 0.2001", True),
 ])
 def test_states_values_needs_every_value_written(values, answer, stated):
     assert render.states_values(values, answer) is stated

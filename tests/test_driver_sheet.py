@@ -912,6 +912,29 @@ def test_a_concrete_step_that_took_the_waste_default_says_so_and_the_backfill_ca
     assert '"waste_factor"' in ws.render(s) and '"rests_on_defaults"' in ws.render(s)
 
 
+@pytest.mark.parametrize("length,width,thick,bank,times", [
+    (5.0, 2.5, 0.6, 20.0, 2.0), (4.0, 3.0, 0.5, 15.0, 3.0)])
+def test_a_default_two_steps_back_is_carried_through_every_later_step(
+        length, width, thick, bank, times):
+    s = _footing_then_backfill(length, width, thick, bank)
+    s, _notes = ws.apply_update(s, {"givens": [{"id": "g9", "value": times, "unit": "-"}],
+                            "plan": [{"id": "s3", "entry": "formula:arithmetic_step",
+                                      "inputs": {"operator": "multiply", "a": "s2", "b": "g9"}}]})
+    s = ws.run_step(s, "s3", "c3")
+    steps = _steps(s)
+    backfill = steps["s2"]["result"]["value"]
+    assert steps["s3"]["result"]["value"] == pytest.approx(backfill * times)
+    # s3 took no default itself, and rests on both earlier steps' defaults.
+    assert "defaults_used" not in steps["s3"]
+    assert sorted(c["step"] for c in steps["s3"]["rests_on_defaults"]) == ["s1", "s2"]
+    # The concrete step's line names both figures carried from it.
+    by_line = {line: figures for line, _values, figures in ws.assumed_lines(s)}
+    first = next(line for line in by_line if line.startswith("Assumed, not given, for the volume:"))
+    volume = length * width * thick * 1.05
+    assert by_line[first] == [pytest.approx(volume), pytest.approx(backfill),
+                              pytest.approx(backfill * times)]
+
+
 @pytest.mark.parametrize("waste", [0.05, 0.1])
 def test_a_default_input_given_even_at_its_own_value_is_not_assumed(waste):
     s = _footing_then_backfill(5.0, 2.5, 0.6, 20.0, waste=waste)
