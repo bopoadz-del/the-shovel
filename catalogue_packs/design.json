@@ -129,6 +129,70 @@
           "difference": "beam_moment_simple is the closed form wL^2/8 for one uniform load on simple supports; this one solves any listed loads on four support conditions."
         }
       ]
+    },
+    {
+      "id": "formula:shear_stress_check",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Nominal shear stress on a section, V x 1000 / (b x d) in N/mm2, to 3 decimals: 60 kN on 300 mm by 500 mm is 0.4 N/mm2 and 80 kN on 250 mm by 450 mm is 0.711. Pass the shear in kN and the width and effective depth in mm; a width of 20 mm is taken and 19 is refused, and a shear of 0 gives 0.0. It returns the three inputs beside the stress and does not compare the stress with any capacity.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:rc_beam_shear_capacity",
+          "difference": "rc_beam_shear_capacity is what the concrete section can carry; this one is the stress the given shear puts on it."
+        }
+      ]
+    },
+    {
+      "id": "formula:carbon_footprint_concrete",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Embodied carbon of a concrete volume: the volume in m3 times a factor in kgCO2e/m3, given in kgCO2e and in tCO2e. The factor is the supplier's EPD figure when passed, otherwise an indicative table by grade: c20 260, c25 290, c30 320 (used when no grade is passed), c35 350 and c40 390. 50 m3 gives 16000.0 kgCO2e (16.0 t) with no grade, 19500.0 at C40 and 13000.0 at c20; at C45 with 410 passed, 20500.0. Another grade without a factor is refused naming the known ones; a written C32/40 is read as C32 and refused. A volume of 0 gives 0.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:concrete_volume",
+          "difference": "concrete_volume gives the volume this one is passed; it does not price carbon."
+        }
+      ]
+    },
+    {
+      "id": "formula:unit_weight_concrete",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Indicative unit weight of concrete when none is given: 2500 kg/m3 reinforced, which is what it gives when nothing is passed, and 2400 kg/m3 plain, with the plain range 2330 to 2470 kg/m3. reinforced given as False or as no gives the plain figure. A project's own figure, when the documents give one, comes first.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:thermal_shrinkage_equivalence",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "A shrinkage strain as the temperature drop that would give the same strain, strain / alpha_c in degrees C, to 1 decimal: with nothing passed 0.0002 at 0.00001 per degree is 20.0, and 0.0003 at 0.000012 is 25.0. A strain above 0.01 is refused. Pass an alpha_c above 0: at 0 the formula fails on a division by zero instead of asking.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:precast_beam_erection_check",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Erection demand of a precast member against the allowable pick weight at the radius: (member weight plus rigging) times the dynamic allowance, as a percentage of that allowable, to 1 decimal; safe up to and including 100. Without rigging and allowance it takes 0.5 t and 1.25: a 20 t member on a 40 t allowable is 25.62 t and 64.1 per cent, 31.5 t is 40.0 t and 100.0 (safe), and 31.6 t is 100.3 (not safe); with 1 t of rigging and 1.1, 20 t is 23.1 t and 57.8. An allowance below 1 is refused. Pass the allowable pick weight at the pick radius from the load chart, above 0: at 0 the formula fails on a division by zero instead of asking. The member length and the radius are taken but do not change the result.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:crane_lift_capacity",
+          "difference": "crane_lift_capacity checks a lift against the chart capacity less the rigging deductions; this one adds a dynamic allowance and gives the share of the allowable as a percentage."
+        }
+      ]
+    },
+    {
+      "id": "formula:foundation_bearing_pressure",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Bearing pressure under a pad: the column load over width times length, the net pressure after taking off the foundation depth times 18 kN/m3 of soil, and the factor of safety, the allowable soil pressure over the net pressure. The soil figure is an allowable pressure that already holds its own factor, so bearing_ok is true when the factor is 1 or more. 800 kN on 2 m by 2 m against 250 kN/m2 gives 200.0 kN/m2 and 1.25; at a depth of 1.5 m the net is 173.0 and the factor 1.45; 1800 kN on 2 m by 3 m gives 300.0 and 0.83, not ok. The factor is shown to 2 decimals and the test is on the unrounded one: 1004 kN on 2 m by 2 m shows 1.0 and is not ok. A width or length of 0 is refused. A net pressure of 0 or below gives an infinite factor.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:slope_fos_simple",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Factor of safety of a dry infinite slope: tan(friction angle) / tan(slope angle), plus, when both a cohesion and a depth are passed, cohesion / (unit weight x depth x sin(slope) x cos(slope)), the unit weight 18 kN/m3 when none is passed. 30 degrees of friction on a 20 degree slope gives 1.586 and on a 30 degree slope 1.0; with 10 kPa of cohesion at 2 m depth, 2.451 (cohesive term 0.864). A cohesion with no depth adds nothing. A 90 degree slope gives 0.0. Pass a slope angle above 0: at 0 the formula fails on a division by zero instead of asking. No water pressure is in it.",
+      "not_to_be_confused_with": []
     }
   ],
   "knowledge": [],
