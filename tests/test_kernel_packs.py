@@ -1961,7 +1961,7 @@ def test_contracts_a_link_of_another_unit_is_refused(contracts, entries, chain_i
 @pytest.mark.parametrize("text,compliant", [
     ("The engineer approves the drawing.", False),             # a form the words name, with a design word
     ("Approval of the design package is pending.", False),     # another named form, another design word
-    ("The engineering invoice was approved.", False),          # a design word inside a longer word
+    ("The engineering invoice was approved.", False),          # the design word the words name read inside engineering
     ("The invoice was approved.", True),                       # a named form, no design word: must not fire
     ("Approving the shop drawing review now.", True),          # a near form the words say is not flagged
     ("The architect accepted the drawing for comment.", True), # the words to use instead
@@ -1970,7 +1970,7 @@ def test_contracts_critical_rules_flag_only_the_forms_the_words_name(contracts, 
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(contracts, "formula:enforce_critical_rules")
-    for form in ("approve, approves, approved or approval", "inside a longer word", "such as approving"):
+    for form in ("approve, approves, approved or approval", "read inside engineering", "such as approving"):
         assert form in words, form
     envelope = run_calculation("enforce_critical_rules", {"document_text": text})
     assert envelope["status"] == "success", envelope
@@ -1995,9 +1995,12 @@ def test_contracts_critical_rules_near_forms_are_the_ones_the_words_name(contrac
     for form in unflagged:
         assert not _flagged(f"The {form} {design}."), form
     assert _flagged(f"The {flagged} {design}.")
-    capitals = re.search(r"Written in capitals it is flagged the same \((\w+) (\w+)\)", words).groups()
-    assert capitals[0] == capitals[0].upper() and _flagged(" ".join(capitals))
-    longer = re.search(r"\((approval of \w+) is flagged\)", words).group(1)
+    capitals = re.search(r"(\w+ \w+), in capitals, is flagged the same, but (\w+ \w+), written with a dotted", words).groups()
+    for text in capitals:
+        assert text == text.upper(), text
+    assert _flagged(capitals[0]) and _flagged(capitals[0].lower())
+    assert not _flagged(capitals[1])
+    longer = re.search(r"; (approval of \w+) is flagged", words).group(1)
     assert _flagged(longer) and not _flagged(longer.replace("approval", "acceptance"))
     other = re.search(r"not checked by this formula: (.+?) comes back compliant", words).group(1)
     assert not _flagged(other) and _flagged(other + f", approved {design}")

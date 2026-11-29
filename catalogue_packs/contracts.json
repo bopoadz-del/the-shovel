@@ -11,9 +11,9 @@
     },
     {
       "id": "formula:enforce_critical_rules",
-      "fingerprint": "sha256:726a7b03544d871c",
+      "fingerprint": "sha256:7b71ce8b530d2f3f",
       "approved": false,
-      "purpose": "Checks a piece of document text for one critical rule: the word approve, approves, approved or approval in text that also contains a design word (design, drawing, package, review, consultant, architect, engineer or document) is a violation, with the words to use instead (accepted, for comment, buy-off). Written in capitals it is flagged the same (APPROVED design), and a design word counts inside a longer word, such as engineering (approval of engineering is flagged). Name the forms the check read: some near forms are not flagged, such as approving, approvals and unapproved, and some are, such as pre-approved. The other critical rules held beside it (stop-work resumption, RFM not a variation and the rest) are not checked by this formula: work resumed without a written stop-work release comes back compliant.",
+      "purpose": "Checks a piece of document text for one critical rule: the word approve, approves, approved or approval in text that also contains a design word (design, drawing, package, review, consultant, architect, engineer or document) is a violation, with the words to use instead (accepted, for comment, buy-off). APPROVED DRAWING, in capitals, is flagged the same, but APPROVED DESİGN, written with a dotted İ, is not; approval of engineering is flagged, the design word engineer read inside engineering. Name the forms the check read: some near forms are not flagged, such as approving, approvals and unapproved, and some are, such as pre-approved. The other critical rules held beside it (stop-work resumption, RFM not a variation and the rest) are not checked by this formula: work resumed without a written stop-work release comes back compliant.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",
