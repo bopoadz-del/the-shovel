@@ -67,7 +67,7 @@ def test_a_figure_joined_to_a_reference_is_not_read(text):
 def test_run_calculation_refuses_a_figure_in_the_ask_before_reading(params, quoted):
     out = run_calculation("excavation_volume", params)
     assert out["status"] == "error" and out["needs_input"] is True
-    assert f"with {quoted}:" in out["error"] and out.get("result") is None
+    assert f"with {quoted}:" in out["error"] and out["question"] == out["error"] and out.get("result") is None
 
 
 @pytest.mark.parametrize("ask,quoted", [
@@ -80,7 +80,7 @@ def test_the_users_figure_is_refused_even_when_the_model_passed_another(ask, quo
         out = run_calculation("excavation_volume", {"length_m": 10, "width_m": 2, "depth_m": 1})
     finally:
         cf._CURRENT_ASK.reset(token)
-    assert out["status"] == "error" and f"with {quoted}:" in out["error"]
+    assert out["status"] == "error" and f"with {quoted}:" in out["error"] and out["question"] == out["error"]
 
 
 @pytest.mark.parametrize("params,bank", [
@@ -142,7 +142,7 @@ def test_a_minus_inside_the_limit_or_joined_to_a_word_is_not_refused(text):
 ])
 def test_run_calculation_quotes_a_negative_figure_as_written(ask, quoted):
     out = run_calculation("excavation_volume", {"text": ask})
-    assert out["status"] == "error" and f"with {quoted}:" in out["error"]
+    assert out["status"] == "error" and f"with {quoted}:" in out["error"] and out["question"] == out["error"]
 
 @pytest.mark.parametrize("text,quoted", [
     ("trench 3 x 10^16 m long", "3 x 10^16"),
@@ -178,7 +178,7 @@ def test_run_calculation_refuses_a_written_power_of_ten_the_model_replaced(ask, 
     finally:
         cf._CURRENT_ASK.reset(token)
     assert out["status"] == "error" and out.get("needs_input")
-    assert f"with {quoted}:" in out["error"]
+    assert f"with {quoted}:" in out["error"] and out["question"] == out["error"]
 
 
 @pytest.mark.parametrize("text", [
