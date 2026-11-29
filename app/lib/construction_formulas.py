@@ -1369,8 +1369,13 @@ def _figure_number(text: Any) -> Any:
     if number is None:
         return None
     whole = _SPACED_SIGN_RE.sub(r"\1", str(text).strip()).replace(",", "")
-    # A finite figure has at most 309 digits, so int() of it cannot raise.
-    return number if any(c in whole for c in ".eE") else int(whole)
+    if any(c in whole for c in ".eE"):
+        return number
+    # A finite figure has at most 309 significant digits, but it may be
+    # written with any number of leading zeros: drop them so int() cannot
+    # meet the interpreter's digit limit.
+    sign, digits = (whole[0], whole[1:]) if whole[:1] in "+-" else ("", whole)
+    return int(sign + (digits.lstrip("0") or "0"))
 
 
 def _ask_float(raw: str) -> Any:

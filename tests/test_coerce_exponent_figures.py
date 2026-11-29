@@ -96,3 +96,53 @@ def test_an_exponent_past_float_range_is_refused_naming_the_input(length):
 @pytest.mark.parametrize("value", [12, 2.5e3, True, None, [3, 4]])
 def test_coerce_scalar_leaves_a_value_that_is_not_text_as_given(value):
     assert cf._coerce_scalar(value) is value
+
+# A whole figure written with more leading zeros than the interpreter's
+# int digit limit still reads as its value, on every reading entry, and a
+# written sign is kept; a figure with a point or exponent is not cut.
+@pytest.mark.parametrize("text, expected", [
+    ("0" * 5000 + "2", 2),
+    ("0" * 5000 + "7", 7),
+    ("-" + "0" * 5000 + "3", -3),
+    ("+" + "0" * 5000 + "9", 9),
+    ("0" * 5000, 0),
+    ("- 0005", -5),
+    ("1,000", 1000),
+])
+def test_leading_zero_whole_figure_reads_as_its_value(text, expected):
+    from app.lib.construction_formulas import _ask_float, _figure_number
+    got = _figure_number(text)
+    assert got == expected and isinstance(got, int)
+    assert _ask_float(text) == float(expected)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("0" * 5000 + "2.5", 2.5),
+    ("0" * 400 + "1e2", 100.0),
+])
+def test_leading_zero_figure_with_point_or_exponent_stays_float(text, expected):
+    from app.lib.construction_formulas import _figure_number
+    got = _figure_number(text)
+    assert got == expected and isinstance(got, float)
+
+
+@pytest.mark.parametrize("pad, volume", [(5000, 0.42), (10, 0.42)])
+def test_leading_zero_figure_in_ask_text_is_computed(pad, volume):
+    from app.lib.construction_formulas import run_calculation
+    out = run_calculation(
+        "concrete_volume",
+        {"text": "0" * pad + "2 m long 2 m wide 0.1 m thick"},
+    )
+    assert out["status"] == "success"
+    assert out["result"]["volume_m3"] == volume
+
+
+@pytest.mark.parametrize("dims, volume", [
+    ("0" * 5000 + "3 m long 2 m wide 0.5 m thick", 3.15),
+    ("0" * 5000 + "4 m long 1 m wide 0.25 m thick", 1.05),
+])
+def test_leading_zero_length_changes_the_volume(dims, volume):
+    from app.lib.construction_formulas import run_calculation
+    out = run_calculation("concrete_volume", {"text": dims})
+    assert out["status"] == "success"
+    assert out["result"]["volume_m3"] == volume
