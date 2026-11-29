@@ -2189,3 +2189,289 @@ def test_contracts_critical_rules_every_named_word_pair_is_run(contracts, subjec
             assert _flagged(subject.format(d=d, a=a)), (a, d)
     yes, no = re.search(r"as in (.+?\.); (.+?\.), with no design word, is not", words).groups()
     assert _flagged(yes) and not _flagged(no)
+
+# -- the procurement pack --------------------------------------------------------------
+
+@pytest.fixture()
+def procurement(shipped):
+    return copy.deepcopy(shipped["kernel:procurement"])
+
+
+def _calc(name, inputs):
+    from app.lib.construction_formulas import run_calculation
+
+    envelope = run_calculation(name, inputs)
+    return envelope["status"], envelope.get("result") or {}
+
+
+@pytest.mark.parametrize("dropped", ["formula:crane_planning", "formula:evaluate_tender"])
+def test_procurement_pack_holds_a_line_for_every_formula_its_kernel_owns(procurement, entries, dropped):
+    assert kp.problems(procurement, entries) == []
+    procurement["formulas"] = [line for line in procurement["formulas"] if line["id"] != dropped]
+    found = kp.problems(procurement, entries)
+    assert found == [f"formulas: no line for {dropped}, which the kernel owns"], found
+
+
+@pytest.mark.parametrize("chain_id", ["net_chart_capacity_to_cranes_needed", "rebar_mass_to_cranes_and_hire"])
+def test_procurement_example_figures_are_what_the_formulas_give(procurement, entries, chain_id):
+    chain = _chain(procurement, chain_id)
+    assert kp.example_problems(chain, entries) == []
+    last = chain["example"][-1]
+    last["value"] = round(last["value"] * 1.01, 4)            # one per cent off
+    found = kp.example_problems(chain, entries)
+    assert len(found) == 1 and f"{last['output']} is written" in found[0], found
+
+
+@pytest.mark.parametrize("chart,deduct,demand,net,cranes", [
+    (12, 0.5, 15000, 11.5, 2),       # the shipped example
+    (25, 1.0, 30000, 24.0, 2),       # 24 t at 65 % lifts 889.2 t a day, 23119.2 t a month
+])
+def test_procurement_net_chart_capacity_is_the_crane_capacity_of_the_count(procurement, entries, chart, deduct,
+                                                                         demand, net, cranes):
+    chain = _chain(procurement, "net_chart_capacity_to_cranes_needed")
+    chain["steps"][0]["inputs"].update(chart_capacity_t=chart, deductions_t=deduct)
+    chain["steps"][1]["inputs"].update(total_lift_demand_tons=demand)
+    first, second = kp.run_chain(chain, entries)
+    assert first["net_capacity_t"] == net
+    assert second["crane_capacity_tons"] == first["net_capacity_t"]
+    assert second["cranes_required"] == cranes
+
+
+@pytest.mark.parametrize("length,capacity,rate,cranes,cost", [
+    (2500000, 3, 45000, 2, 90000.0),     # the shipped example: 3945.8 t against 2889.9 t a crane
+    (1000000, 3, 30000, 1, 30000.0),     # 1578.3 t: one crane
+])
+def test_procurement_rebar_mass_is_the_month_lift_demand(procurement, entries, length, capacity, rate, cranes, cost):
+    chain = _chain(procurement, "rebar_mass_to_cranes_and_hire")
+    chain["steps"][0]["inputs"].update(total_length_m=length)
+    chain["steps"][1]["inputs"].update(crane_capacity_tons=capacity, dry_hire_rate_per_month=rate)
+    first, second = kp.run_chain(chain, entries)
+    assert second["total_lift_demand_tons"] == first["total_mass_t"]
+    assert second["cranes_required"] == cranes
+    assert second["total_monthly_cost"] == cost == cranes * rate
+
+
+@pytest.mark.parametrize("chain_id,step,change,refused", [
+    ("net_chart_capacity_to_cranes_needed", 0, {"deductions_t": 13}, "crane_lift_capacity did not run"),
+    ("net_chart_capacity_to_cranes_needed", 1, {"utilization_pct": 100.5}, "crane_planning did not run"),
+    ("rebar_mass_to_cranes_and_hire", 0, {"bar_diameter_mm": 2}, "steps/0: formula:rebar_weight did not run"),
+])
+def test_procurement_a_step_refusal_stops_the_chain(procurement, entries, chain_id, step, change, refused):
+    chain = _chain(procurement, chain_id)
+    chain["steps"][step]["inputs"].update(change)
+    with pytest.raises(kp.KernelPackError) as err:
+        kp.run_chain(chain, entries)
+    assert refused in str(err.value)
+
+
+@pytest.mark.parametrize("chain_id,name,output,expect", [
+    ("net_chart_capacity_to_cranes_needed", "crane_capacity_tons", "utilization_percent",
+     "unit '%' of utilization_percent does not agree with unit 't'"),       # a percentage into a capacity
+    ("rebar_mass_to_cranes_and_hire", "total_lift_demand_tons", "total_mass_kg",
+     "unit 'kg' of total_mass_kg does not agree with unit 't'"),            # kilograms into tonnes
+])
+def test_procurement_a_link_of_another_unit_is_refused(procurement, entries, chain_id, name, output, expect):
+    chain = _chain(procurement, chain_id)
+    assert kp._chain_problems(chain, entries) == []
+    chain["steps"][1]["inputs"][name] = {"from": {"step": 0, "output": output}}
+    found = kp._chain_problems(chain, entries)
+    assert any(expect in p for p in found), found
+
+
+@pytest.mark.parametrize("scale", [1, 3])
+def test_procurement_crane_count_edges_are_the_ones_the_words_name(procurement, scale):
+    import re
+
+    words = _purpose(procurement, "formula:crane_planning")
+    cap, daily, one, two = re.search(
+        r"a (\d+) t crane lifts ([\d.]+) t a day, so (\d+) t in a month needs 1 crane and (\d+) t needs 2", words).groups()
+    cap, daily, one, two = float(cap), float(daily), float(one), float(two)
+    assert one == daily * 26 and two == one + 1
+    # the same edge at another size: scale the crane and the tonnage together
+    status, result = _calc("crane_planning", {"total_lift_demand_tons": one * scale, "crane_capacity_tons": cap * scale})
+    assert status == "success" and result["cranes_required"] == 1 and result["daily_tonnage_per_crane"] == daily * scale
+    status, result = _calc("crane_planning", {"total_lift_demand_tons": two * scale, "crane_capacity_tons": cap * scale})
+    assert status == "success" and result["cranes_required"] == 2
+
+
+@pytest.mark.parametrize("demand", [5000, 9633])
+def test_procurement_crane_bounds_and_zero_utilisation_are_as_the_words_say(procurement, demand):
+    words = _purpose(procurement, "formula:crane_planning")
+    for said in ("at 0 the formula gives 0 cranes", "A crane capacity of 0 is refused",
+                 "a utilisation of 100 is taken and 100.5 is refused", "31 working days are taken and 32 are refused",
+                 "1.5 shifts is asked for again"):
+        assert said in words, said
+    base = {"total_lift_demand_tons": demand, "crane_capacity_tons": 10}
+    status, result = _calc("crane_planning", {**base, "utilization_pct": 0})
+    assert status == "success" and result["cranes_required"] == 0
+    assert _calc("crane_planning", {**base, "utilization_pct": 1})[1]["cranes_required"] >= 1
+    assert _calc("crane_planning", {**base, "crane_capacity_tons": 0})[0] == "error"
+    assert _calc("crane_planning", {**base, "utilization_pct": 100})[0] == "success"
+    assert _calc("crane_planning", {**base, "utilization_pct": 100.5})[0] == "error"
+    assert _calc("crane_planning", {**base, "working_days": 31})[0] == "success"
+    assert _calc("crane_planning", {**base, "working_days": 32})[0] == "error"
+    assert _calc("crane_planning", {**base, "shifts_per_day": 1.5})[0] == "needs_input"
+    assert _calc("crane_planning", {**base, "shifts_per_day": 1})[0] == "success"
+
+
+@pytest.mark.parametrize("demand,capacity", [(20000, 8), (10000, 4)])
+def test_procurement_crane_cost_is_count_times_the_rate_passed(procurement, demand, capacity):
+    import re
+
+    words = _purpose(procurement, "formula:crane_planning")
+    n, rate, total = (float(x) for x in re.search(r"(\d+) cranes at (\d+) give (\d+) a month", words).groups())
+    assert n * rate == total
+    status, result = _calc("crane_planning", {"total_lift_demand_tons": demand, "crane_capacity_tons": capacity,
+                                             "dry_hire_rate_per_month": rate})
+    assert status == "success" and result["cranes_required"] == n
+    assert result["total_monthly_cost"] == total
+    status, result = _calc("crane_planning", {"total_lift_demand_tons": demand, "crane_capacity_tons": capacity})
+    assert status == "success" and result["total_monthly_cost"] is None and result["monthly_rate"] is None
+
+
+def _tender(tenderers, weights=None):
+    inputs = {"tenderers": tenderers}
+    if weights is not None:
+        inputs["weights"] = weights
+    return _calc("evaluate_tender", inputs)
+
+
+def _totals(result):
+    return [(t["name"], t["weighted_total"]) for t in result["ranked_tenderers"]]
+
+
+@pytest.mark.parametrize("order", [("A", "B"), ("B", "A")])
+def test_procurement_tender_default_weights_are_the_ones_the_words_name(procurement, order):
+    import re
+
+    words = _purpose(procurement, "formula:evaluate_tender")
+    named = re.search(r"it uses technical ([\d.]+), commercial ([\d.]+), hse ([\d.]+) and local_content ([\d.]+)",
+                      words).groups()
+    weights = dict(zip(("technical", "commercial", "hse", "local_content"), map(float, named)))
+    rows = {}
+    for who, scores, total in re.findall(r"(A|B) at (\d+, \d+, \d+ and \d+) totals ([\d.]+)", words):
+        rows[who] = (dict(zip(weights, map(float, re.split(r", | and ", scores)))), float(total))
+    assert set(rows) == {"A", "B"}
+    status, result = _tender([{"name": who, **rows[who][0]} for who in order])
+    assert status == "success" and result["weights_applied"] == weights
+    assert dict(_totals(result)) == {who: rows[who][1] for who in rows}
+    assert result["recommended"]["name"] == "B"
+    status, result = _tender([{"name": who, **rows[who][0]} for who in order], weights)
+    assert dict(_totals(result)) == {who: rows[who][1] for who in rows}
+
+
+@pytest.mark.parametrize("score", [80, 60])
+def test_procurement_tender_percent_weights_edge_is_the_one_the_words_name(procurement, score):
+    words = _purpose(procurement, "formula:evaluate_tender")
+    assert "60 and 39.5 are, but 60 and 39.4 are not" in words and "A at technical 80 totals 4800.0" in words
+    status, result = _tender([{"name": "A", "technical": score}], {"technical": 60, "commercial": 39.5})
+    assert status == "success" and result.get("weights_read_as_percent") is True
+    assert _totals(result) == [("A", round(score * 0.6, 2))]
+    status, result = _tender([{"name": "A", "technical": score}], {"technical": 60, "commercial": 39.4})
+    assert status == "success" and "weights_read_as_percent" not in result
+    assert _totals(result) == [("A", score * 60.0)]
+
+
+@pytest.mark.parametrize("criterion", ["price", "tender_price"])
+def test_procurement_tender_amount_rule_is_as_the_words_say(procurement, criterion):
+    words = _purpose(procurement, "formula:evaluate_tender")
+    assert "prices 1000000 and 800000 score 80 and 100" in words and "total 80.0 and 76.0 and A is recommended" in words
+    rows = [{"name": "A", "technical": 80, criterion: 1000000}, {"name": "B", "technical": 60, criterion: 800000}]
+    status, result = _tender(rows, {"technical": 60, criterion: 40})
+    assert status == "success" and _totals(result) == [("A", 80.0), ("B", 76.0)]
+    assert result["derived_scores"][criterion]["scores"] == {"A": 80.0, "B": 100.0}
+    # commercial is a score, not an amount: the same kind of figures are not converted
+    rows = [{"name": "A", "technical": 80, "commercial": 70}, {"name": "B", "technical": 60, "commercial": 90}]
+    status, result = _tender(rows, {"technical": 60, "commercial": 40})
+    assert status == "success" and "derived_scores" not in result
+    assert _totals(result) == [("A", 76.0), ("B", 72.0)]
+
+
+@pytest.mark.parametrize("price_b", [800000, 500000])
+def test_procurement_tender_mixed_price_score_is_as_the_words_say(procurement, price_b):
+    words = _purpose(procurement, "formula:evaluate_tender")
+    assert "with a price_score of 70 on A only, B's price of 800000 is read as its score and B totals 320036.0" in words
+    rows = [{"name": "A", "technical": 80, "price_score": 70, "price": 1000000},
+            {"name": "B", "technical": 60, "price": price_b}]
+    status, result = _tender(rows, {"technical": 0.6, "price": 0.4})
+    assert status == "success" and "derived_scores" not in result
+    assert dict(_totals(result)) == {"A": 76.0, "B": round(60 * 0.6 + price_b * 0.4, 2)}
+
+
+@pytest.mark.parametrize("first", ["A", "B"])
+def test_procurement_tender_missing_score_range_and_ties_are_as_the_words_say(procurement, first):
+    words = _purpose(procurement, "formula:evaluate_tender")
+    for said in ("A criterion a tenderer does not have counts as 0", "150 is used as written",
+                 "equal totals keep the order given"):
+        assert said in words, said
+    status, result = _tender([{"name": "A", "technical": 80}, {"name": "B", "commercial": 90}],
+                             {"technical": 50, "commercial": 50})
+    assert dict(_totals(result)) == {"A": 40.0, "B": 45.0}
+    status, result = _tender([{"name": "A", "technical": 150}], {"technical": 1})
+    assert _totals(result) == [("A", 150.0)]
+    second = "B" if first == "A" else "A"
+    status, result = _tender([{"name": first, "technical": 80}, {"name": second, "technical": 80}], {"technical": 1})
+    assert [t["name"] for t in result["ranked_tenderers"]] == [first, second]
+    assert result["recommended"]["name"] == first
+
+
+@pytest.mark.parametrize("rows", [[{"name": "A", "notes": "late"}], [{"name": "A"}, {"name": "B", "hse": "n/a"}]])
+def test_procurement_tender_refusals_are_as_the_words_say(procurement, rows):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(procurement, "formula:evaluate_tender")
+    assert "No tenderers is refused" in words and "get the question which scores each tenderer has" in words
+    assert run_calculation("evaluate_tender", {"tenderers": []})["status"] == "error"
+    envelope = run_calculation("evaluate_tender", {"tenderers": rows})
+    assert envelope["status"] == "error" and "Which scores does each tenderer have" in envelope["error"], envelope
+    rows = [dict(r, technical=70) for r in rows]
+    assert run_calculation("evaluate_tender", {"tenderers": rows})["status"] == "success"
+
+
+def _kb_entry(rule_id):
+    with open(os.path.join("app", "knowledge", "construction_kb.json"), encoding="utf-8") as f:
+        kb = json.load(f)
+    stack = [kb]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if node.get("id") == rule_id:
+                return node
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    raise AssertionError(rule_id)
+
+
+def _knowledge_words(pack, kid):
+    return next(line for line in pack["knowledge"] if line["id"] == kid)["purpose"]
+
+
+@pytest.mark.parametrize("cranes", [3, 4])
+def test_procurement_heavy_lift_example_is_the_entry_expression(procurement, cranes):
+    import re
+
+    words = _knowledge_words(procurement, "knowledge:roads.heavy_lift_feasibility")
+    weight, factor, n, each = re.search(r"\(([\d.]+) t at a factor of ([\d.]+) on (\d) cranes is ([\d.]+) t each\)",
+                                        words).groups()
+    entry = _kb_entry("roads.heavy_lift_feasibility")
+    assert entry["expression"] == "beam_wt * rigging_factor / n_cranes"
+    assert round(float(weight) * float(factor) / int(n), 2) == float(each)
+    assert f"{each} T per crane" in entry["statement"]
+    assert round(float(weight) * float(factor) / cranes, 2) != float(each)     # another crane count, another figure
+    assert "not verified against a standard" in words and entry["provenance"]["verified_against_standard"] is False
+
+
+@pytest.mark.parametrize("pair", [("Job Requisition", "Request for Authority to Tender"), ("tender queries", "BAFO")])
+def test_procurement_tender_lifecycle_words_follow_the_entry_states(procurement, pair):
+    words = _knowledge_words(procurement, "knowledge:procurement.tender_lifecycle")
+    named = {"Job Requisition": "JOB_REQUISITION", "Request for Authority to Tender": "RAT_REQUESTED",
+             "RFP": "RFP_ISSUED", "tender queries": "TENDER_QUERIES", "tender analysis": "TENDER_ANALYSIS",
+             "BAFO": "BAFO", "award": "AWARDED"}
+    states = _kb_entry("procurement.tender_lifecycle")["states"]
+    at = [words.index(step) for step in named]
+    assert at == sorted(at), at
+    idx = [states.index(state) for state in named.values()]
+    assert idx == sorted(idx), idx
+    a, b = pair
+    assert words.index(a) < words.index(b) and states.index(named[a]) < states.index(named[b])
