@@ -933,3 +933,17 @@ def test_a_heading_that_extends_the_one_before_prints_only_its_new_levels(tmp_pa
     out = agg.read_bill(_items(tmp_path, bill))
     assert [s["depth"] for s in out["sections"]] == depths
     assert [s["heading"] for s in out["sections"]] == headings
+
+
+@pytest.mark.parametrize("asked, tokens, same_as_spaced", [
+    ({"terms": "pre-cast concrete"}, {"pre-cast", "concrete"}, False),
+    ({"size": "1.5-2.0m"}, {"1.5-2.0m"}, False),
+    ({"terms": "precast concrete"}, {"precast", "concrete"}, True),
+])
+def test_selection_keeps_a_hyphenated_word_whole_for_every_tool(asked, tokens, same_as_spaced):
+    """The hyphen joins a token for any tool's arguments, not only row ids:
+    a call written with a hyphen and one written with a space are two parts."""
+    from app.agents.core.computed_answer import selection
+    assert selection(asked) == frozenset(tokens)
+    spaced = {k: v.replace("-", " ") for k, v in asked.items()}
+    assert (selection(spaced) == selection(asked)) is same_as_spaced
