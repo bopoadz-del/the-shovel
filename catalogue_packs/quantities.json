@@ -16,7 +16,7 @@
     },
     {
       "id": "formula:cost_buildup_concrete",
-      "fingerprint": "sha256:a0b9da17704802e9",
+      "fingerprint": "sha256:2ee52b254d1a752b",
       "approved": false,
       "purpose": "Selling price per cubic metre of concrete and the value of a given volume, built from material prices and contents, per-m3 plant, labour, erection, power and indirect lines, waste, indirect share and markup.",
       "not_to_be_confused_with": [
@@ -193,7 +193,7 @@
   "chains": [
     {
       "id": "slab_concrete_to_price",
-      "fingerprint": "sha256:1ca05ad930cf21ef",
+      "fingerprint": "sha256:aded84be5f388965",
       "approved": false,
       "purpose": "Price the concrete of a rectangular slab: measure the volume with its waste, then build up the price of that volume.",
       "steps": [

@@ -137,6 +137,7 @@ def test_a_pack_off_the_schema_gives_the_schema_fault_alone(pack, entries, break
 @pytest.mark.parametrize("chain_id,step,name,output", [
     ("slab_concrete_to_price", 1, "quantity_m3", "net_volume_m3"),         # m3 -> m3: still agrees
     ("slab_rebar_to_price", 2, "quantity_kg", "total_mass_kg"),             # kg -> kg: agrees
+    ("slab_concrete_to_price", 1, "quantity_m3", "value"),                 # value is declared m3
 ])
 def test_linked_units_that_agree_pass(pack, entries, chain_id, step, name, output):
     chain = _chain(pack, chain_id)
@@ -146,7 +147,7 @@ def test_linked_units_that_agree_pass(pack, entries, chain_id, step, name, outpu
 
 @pytest.mark.parametrize("chain_id,step,name,output,unit_out", [
     ("slab_rebar_to_price", 2, "quantity_kg", "total_mass_t", "t"),        # t into kg
-    ("slab_concrete_to_price", 1, "quantity_m3", "value", "currency"),     # money into m3
+    ("slab_concrete_to_price", 1, "cement_price_per_t", "volume_m3", "m3"),  # a volume into a price
 ])
 def test_linked_units_that_disagree_are_refused(pack, entries, chain_id, step, name, output, unit_out):
     chain = _chain(pack, chain_id)
