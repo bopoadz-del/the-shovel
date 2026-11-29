@@ -250,6 +250,27 @@
           "difference": "column_axial_capacity is a reinforced concrete column to ACI or Eurocode with slenderness; this one compares an encased-steel option with a bars-only option by squash resistance."
         }
       ]
+    },
+    {
+      "id": "formula:steel_tension_capacity",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Design tension capacity of a steel member, the lesser of gross-section yield and net-section rupture. AISC 360-16 by default: 0.90 x Fy x Ag against 0.75 x Fu x Anet; to Eurocode (written EC3, Eurocode 3 or EN 1993-1-1): Ag x fy / 1.0 against 0.9 x Anet x fu / 1.25. Fy is 345 and Fu 450 MPa when none is passed. 2000 mm2 gross and 1600 mm2 net give yield 621.0 kN and rupture 540.0 kN, so 540.0 kN with rupture governing; to EC3 the same areas give 690.0 and 518.4 kN. With no net area the net is the gross: 2000 mm2 gives 621.0 kN with yield governing. 3000 and 2000 mm2 at 355 and 510 MPa to Eurocode 3 give 1065.0 and 734.4 kN. BS 5950 is computed to AISC: 540.0 kN. Block shear and the shear-lag factor are not in it: the net area is used as passed.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:bolt_shear_capacity",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Design shear capacity of one bolt over its shear planes. AISC 360-16 by default: 0.75 x Fnv x Ab x planes, Fnv 372 MPa when none is passed; to Eurocode (written EC3 or EN 1993-1-8): alpha_v x fub x A x planes / 1.25, the strength input then being fub. A nominal size is its ISO tensile stress area: M20 is 245 mm2, so M20 and 245 both give 68.36 kN on one plane and 136.71 kN on two. To EC3, class 8.8 gives fub 800 and alpha_v 0.6, 94.08 kN, and class 10.9 gives 1000 and 0.5, 98.0 kN. To EC3 with no class and the default strength, 372 MPa at 0.6 gives 43.75 kN; 1000 MPa is read as class 10.9, 98.0 kN; 400 MPa, shared by classes 4.6 and 4.8, keeps 0.6 and gives 47.04 kN. To AISC the class is not read: 10.9 still gives 68.36 kN. M21 and class 9.9 are refused. Bearing and slip resistance are not in it.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:weld_capacity",
+      "fingerprint": "sha256:0000000000000000",
+      "approved": false,
+      "purpose": "Design strength of an equal-leg fillet weld over its length, the throat being 0.707 x leg. AISC 360-16 by default: 0.75 x 0.60 x FEXX x throat per mm; to Eurocode (written EC3 or EN 1993-1-8): fu / (1.732 x beta_w x 1.25) x throat per mm. With neither passed, the strength is 490 MPa and beta_w 0.9. An 8 mm leg 200 mm long gives a 5.656 mm throat, 1.2471 kN per mm and 249.43 kN; a 6 mm leg 100 mm long gives 93.54 kN; a 482 MPa electrode on the 8 by 200 weld gives 245.36 kN. To EC3 the 8 by 200 weld gives 284.46 kN; with S275 steel the 430 MPa and 0.85 come from the grade, 264.31 kN, and S460 gives 282.14 kN. S999 to EC3 is refused unless the electrode strength and beta_w are both passed. To AISC the steel grade is not read: S275 still gives 249.43 kN. The load direction, the base metal and the leg-size limits are not in it.",
+      "not_to_be_confused_with": []
     }
   ],
   "knowledge": [],
