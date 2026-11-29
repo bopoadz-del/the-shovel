@@ -118,6 +118,17 @@ def test_a_key_unit_beside_a_figure_printed_without_a_unit_is_kept(figure, unit)
     assert f"rate {figure}" in line and unit in line
 
 
+@pytest.mark.parametrize("figure,unit", [(4, "kg/day"), (6, "t/h")])
+def test_a_key_unit_beside_a_figure_declared_with_a_phrase_is_kept(figure, unit):
+    """A declared unit written as words that is not a unit is not printed, so
+    the figure is shown without a unit and its ``<key>_unit`` stays."""
+    outputs = {"rate": figure, "rate_unit": unit}
+    assert render._without_stamps(dict(outputs), set(), {"rate": "same unit as input"}) == outputs
+    assert render._without_stamps(dict(outputs), set(), {"rate": "as given by the user"}) == outputs
+    # Must fire: the same figure declared with a real unit drops its stamp.
+    assert render._without_stamps(dict(outputs), set(), {"rate": unit}) == {"rate": figure}
+
+
 @pytest.mark.parametrize("unit", ["kg/day", "t/h"])
 def test_a_key_unit_whose_figure_is_absent_is_kept(unit):
     env = {"status": "success", "calculation": "", "result": {"total": 5, "rate_unit": unit}}
@@ -134,9 +145,11 @@ def test_a_unit_that_is_a_figure_is_kept_even_beside_a_repeated_value(count):
 
 
 @pytest.mark.parametrize("quantity,crew", [(100, 2), (90, 3)])
-def test_carried_reads_the_same_outputs_as_the_result_line(quantity, crew):
-    """The check that the answer carries the result reads the outputs the
-    Result line shows: the answer need not write a stamped unit as a figure."""
+def test_carried_still_requires_every_figure_once_the_stamps_are_dropped(quantity, crew):
+    """``_outputs`` drops the stamps, and ``carried`` reads ``_outputs``. Its
+    verdicts do not change: a string output never had to be written, and a
+    dropped ``value`` has a kept twin holding the same figure, which the answer
+    must still write. This pins that the drop does not loosen the check."""
     inputs = dict(output_quantity=quantity, crew_size=crew, hours=4)
     env = run_calculation("productivity_rate", dict(inputs))
     outputs, _labels, _units = render._outputs(env, inputs)
