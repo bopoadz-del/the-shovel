@@ -40,6 +40,7 @@ def test_compose_drops_a_count_from_a_product_only(count):
 @pytest.mark.parametrize("rate,other,of", [
     ("AED/nr", "nr", "AED"), ("kg/nr", "count", "kg"), ("currency/m2", "m2", "currency"),
     ("AED/m", "metre", "AED"), ("t/m3", "M3", "t"),
+    ("AED/bag", "bag", "AED"), ("kg/Coil", "coil", "kg"),   # a name the table does not hold: the same name
 ])
 def test_per_names_what_a_rate_is_of_against_the_unit_it_is_per(rate, other, of):
     assert arithmetic._per(rate, other) == of
@@ -49,8 +50,10 @@ def test_per_names_what_a_rate_is_of_against_the_unit_it_is_per(rate, other, of)
     ("AED/m", "mm"),        # one kind, another scale: not cancelled by a name
     ("kg/AED", "USD"),      # two currencies: no exchange rate is given
     ("AED/nr", "-"), ("AED/nr", "m"), ("AED", "nr"), ("/nr", "nr"),
-    ("AED/m2/day", "day"),  # two denominators: not read
-    ("AED/degC", "degF"),   # an offset unit
+    ("AED/m2/day", "day"), ("AED/m2/day", "m2/day"),   # two denominators: not read
+    ("AED/degC", "degF"), ("AED/kelvin", "degC"),       # an offset unit, at another scale or the same one
+    ("AED/bag", "bags"),    # not in the table, not the same name
+    ("AED/man-day", "man-hour"), ("AED/man-hour", "working day"),  # one scale, but a day needs its hours
 ])
 def test_per_is_none_when_the_other_unit_is_not_what_the_rate_is_per(rate, other):
     assert arithmetic._per(rate, other) is None
@@ -154,6 +157,7 @@ def test_a_quantity_times_a_rate_per_its_unit_is_the_rate_s_unit(a, au, b, bu, u
     (10, "mm", 50, "AED/m", "mm*AED/m"),     # per m, given in mm: composed, not cancelled
     (10, "USD", 5, "kg/AED", "USD*kg/AED"),  # another currency
     (3, "-", 850, "AED/nr", "AED/nr"),       # a plain number: still per nr
+    (4, "degC", 9, "AED/kelvin", "degC*AED/kelvin"),   # an offset unit
 ])
 def test_a_quantity_not_in_the_unit_a_rate_is_per_does_not_cancel_it(a, au, b, bu, unit):
     out = arithmetic_step("multiply", a, b, au, bu)
@@ -183,6 +187,12 @@ def test_a_count_times_a_length_is_a_length(bars, length):
 def test_a_length_times_the_same_length_unit_is_an_area(a, b):
     out = arithmetic_step("multiply", a, b, "mm", "mm")
     assert out["result"] == pytest.approx(a * b) and out["result_unit"] == "mm2"
+
+
+@pytest.mark.parametrize("operator", ["power", "", "modulo"])
+def test_an_operator_not_among_the_four_is_refused(operator):
+    assert arithmetic_step(operator, 7, 850, "nr", "AED/nr") == {
+        "error": "operator must be one of add, subtract, multiply, divide"}
 
 
 def test_a_percent_divisor_that_is_zero_is_refused():
