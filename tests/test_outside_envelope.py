@@ -52,7 +52,7 @@ def test_a_long_figure_is_quoted_short():
 
 @pytest.mark.parametrize("text", ["PO-12345678901234567 excavation", "ref#12345678901234567",
                                   "doc 12345678901234567x", "a/12345678901234567",
-                                  "v1.12345678901234567"])
+                                  "v1.12345678901234567", "12345678901234567-B rev"])
 def test_a_figure_joined_to_a_reference_is_not_read(text):
     assert outside_envelope(text) is None
 
