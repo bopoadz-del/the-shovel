@@ -3448,11 +3448,10 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         positional = _pop_positional(params)
     else:
         params.pop(_POSITIONAL_KEY, None)
-    # A figure no calculator can carry exactly is refused, quoted, before any
-    # reader turns it into a float or an int.
-    refused = outside_envelope(
-        [v for k, v in params.items() if not _is_junk_key(k)] + [positional],
-    ) or outside_envelope([_ask_blob(params), _CURRENT_ASK.get()], standalone_only=True)
+    # A figure in the user's own words that no calculator can carry exactly
+    # is refused, quoted, before the model's copy of it is read. A passed
+    # value is left to each input's own range check, which names the input.
+    refused = outside_envelope([_ask_blob(params), _CURRENT_ASK.get()])
     if refused:
         return {"status": "error", "needs_input": True, "calculation": name,
                 "error": refused, "question": refused, "rejected": [], "missing": []}

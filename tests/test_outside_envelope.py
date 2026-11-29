@@ -1,52 +1,83 @@
-"""A figure no calculator can carry exactly is refused, quoted as given."""
+"""A figure in the user's words that no float holds exactly is refused, quoted as written."""
 import pytest
 
+from app.lib import construction_formulas as cf
 from app.lib.construction_formulas import run_calculation
-from app.lib.formula_registry import convert_written_units, outside_envelope
+from app.lib.formula_registry import outside_envelope
 
 
-@pytest.mark.parametrize("value", ["999999999999999", "1000000000000000", 10**15, 2.5,
-                                   "0.000000000000000000001234", "1,000,000,000,000,000"])
-def test_inside_the_envelope_is_not_refused(value):
+@pytest.mark.parametrize("text", [
+    "length 9007199254740991 m",           # one below the exact-whole limit
+    "length 9,007,199,254,740,991 m",
+    "length 0.333333333333333333 m",       # fraction digits only round
+    "length 999999999999999.123456789 m",
+    "slab 1e400 x 2 x 0.1 m",              # no finite size: the readers refuse it
+    "",
+])
+def test_inside_or_not_finite_is_not_refused(text):
+    assert outside_envelope(text) is None
+
+
+@pytest.mark.parametrize("value", [None, 12345678901234567, 1e300, True])
+def test_a_value_that_is_not_text_is_not_read(value):
     assert outside_envelope(value) is None
 
 
-@pytest.mark.parametrize("value,quoted", [
-    ("9999999999999999", "9999999999999999"),
-    ("1000000000000001", "1000000000000001"),
-    ("1.000000000000001e15", "1.000000000000001e15"),
-    ("1e400 floors", "1e400"),
-    ({"a": [1, "2e16 m"]}, "2e16"),
-    (10**15 + 1, "a whole number of 16 digits"),
-    (float("nan"), "nan"),
-    (float("inf"), "inf"),
+@pytest.mark.parametrize("text,quoted", [
+    ("length 9007199254740992 m", "9007199254740992"),   # the limit itself
+    ("length 9,007,199,254,740,993 m", "9,007,199,254,740,993"),
+    ("call 12345678901234567 now", "12345678901234567"),
+    ("slab 2e16 x 2 x 0.1 m", "2e16"),
+    ("width 1.5e300 m", "1.5e300"),
 ])
-def test_outside_the_envelope_is_refused_quoting_it(value, quoted):
+def test_a_standalone_figure_at_or_past_the_limit_is_refused_quoting_it(text, quoted):
+    said = outside_envelope(text)
+    assert said is not None and f"with {quoted}:" in said
+
+
+@pytest.mark.parametrize("value,quoted", [
+    ({"a": ["ok 3", "slab 2e16 m"]}, "2e16"),
+    (["fine 4", "fine 5", "x 90071992547409930 y"], "90071992547409930"),
+])
+def test_text_at_any_depth_is_read(value, quoted):
     said = outside_envelope(value)
     assert said is not None and f"with {quoted}:" in said
 
 
+def test_a_long_figure_is_quoted_short():
+    figure = "1" * 40
+    said = outside_envelope(f"x {figure} y")
+    assert said is not None and "(40 characters)" in said and figure not in said
+
+
 @pytest.mark.parametrize("text", ["PO-12345678901234567 excavation", "ref#12345678901234567",
-                                  "doc 12345678901234567x", "a/12345678901234567"])
-def test_joined_reference_in_the_ask_is_not_read(text):
-    assert outside_envelope(text, standalone_only=True) is None
-    assert outside_envelope(text) is not None  # a passed value is read in full
-
-
-@pytest.mark.parametrize("text", ["call 12345678901234567 now", "slab 1e400 x 2 x 0.1 m"])
-def test_standalone_figure_in_the_ask_is_read(text):
-    assert outside_envelope(text, standalone_only=True) is not None
+                                  "doc 12345678901234567x", "a/12345678901234567",
+                                  "v1.12345678901234567"])
+def test_a_figure_joined_to_a_reference_is_not_read(text):
+    assert outside_envelope(text) is None
 
 
 @pytest.mark.parametrize("params,quoted", [
-    ({"text": "excavation 1e400 x 2 x 1 m"}, "1e400"),
-    ({"length_m": "9007199254740993", "width_m": 2, "depth_m": 1}, "9007199254740993"),
-    ({"length_m": 10**400, "width_m": 2, "depth_m": 1}, "a whole number of 401 digits"),
+    ({"text": "excavation 12345678901234567 x 2 x 1 m"}, "12345678901234567"),
+    ({"text": "excavation 12 x 3 x 2e16 m"}, "2e16"),
 ])
-def test_run_calculation_refuses_before_reading(params, quoted):
+def test_run_calculation_refuses_a_figure_in_the_ask_before_reading(params, quoted):
     out = run_calculation("excavation_volume", params)
     assert out["status"] == "error" and out["needs_input"] is True
     assert f"with {quoted}:" in out["error"] and out.get("result") is None
+
+
+@pytest.mark.parametrize("ask,quoted", [
+    ("dig a trench 12345678901234567 m long, 2 m wide, 1 m deep", "12345678901234567"),
+    ("trench 10 m by 2 m by 1 m, budget 90071992547409930 AED", "90071992547409930"),
+])
+def test_the_users_figure_is_refused_even_when_the_model_passed_another(ask, quoted):
+    token = cf._CURRENT_ASK.set(ask)
+    try:
+        out = run_calculation("excavation_volume", {"length_m": 10, "width_m": 2, "depth_m": 1})
+    finally:
+        cf._CURRENT_ASK.reset(token)
+    assert out["status"] == "error" and f"with {quoted}:" in out["error"]
 
 
 @pytest.mark.parametrize("params,bank", [
@@ -58,17 +89,16 @@ def test_run_calculation_inside_runs_as_before(params, bank):
     assert out["status"] == "success" and out["result"]["bank_volume_m3"] == pytest.approx(bank)
 
 
-@pytest.mark.parametrize("a,refused", [(2059200, False), (3000, False), (10**16 + 1, True), (2e16, True)])
-def test_unit_step_rejects_outside_value(a, refused):
-    _out, _conv, rejected = convert_written_units("arithmetic_step", {"operator": "divide", "a": a, "b": 3})
-    assert [r["reason"] for r in rejected] == (["outside_envelope"] if refused else [])
+@pytest.mark.parametrize("length,net", [("0.333333333333333333", 0.667), ("1.23456789012345678", 2.469)])
+def test_an_over_precise_fraction_calculates_as_on_main(length, net):
+    out = run_calculation("concrete_volume", {"length_m": length, "width_m": "2", "depth_m": "1"})
+    assert out["status"] == "success"
+    assert out["result"]["net_volume_m3"] == pytest.approx(net, abs=1e-3)
 
 
-@pytest.mark.parametrize("value,quoted", [(10**16 + 1, "a whole number of 17 digits"), ("2e16", "2e16")])
-def test_input_question_quotes_the_refused_figure(value, quoted):
-    from app.lib.source_labels import input_question
-
-    row = {"parameter": "a", "label": "first value", "unit": "", "value": value,
-           "reason": "outside_envelope", "lo": None, "hi": None, "kind": "number"}
-    question = input_question("arithmetic_step", [row])
-    assert f"with {quoted}:" in question and "needs a number" not in question
+@pytest.mark.parametrize("length", ["2000000000000000", "1234567.891234567891"])
+def test_a_passed_figure_is_left_to_its_input_range_which_names_it(length):
+    out = run_calculation("concrete_volume", {"length_m": length, "width_m": "2", "depth_m": "1"})
+    said = out.get("question") or out.get("error") or ""
+    assert out["status"] == "error" and "outside what" in said and "length" in said
+    assert "I cannot calculate with" not in said
