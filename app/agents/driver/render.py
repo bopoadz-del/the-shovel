@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
+import string
 from typing import Any, Dict, List, Optional
 
 from app.lib.source_labels import CALCULATOR_SUFFIX, input_phrase
@@ -309,20 +310,24 @@ def result_lines(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = No
 
 
 _NUMBER = re.compile(r"-?\d+(?:[.,]\d+)*")
-_WORD_BEFORE = re.compile(r"[A-Za-z]+$")
+_LETTERS = frozenset(string.ascii_letters)
 
 
 def _unit_power(text: str, match: "re.Match[str]") -> bool:
     """The digits of ``match`` are a unit's power ("m3", "ft2", the "m2" of
     "kN/m2"), not a figure: they are written onto the letters before them,
     and those letters with these digits are a unit the converter knows. A
-    code ("B10") or an amount ("AED1000") is no unit."""
-    word = _WORD_BEFORE.search(text, 0, match.start())
-    if word is None:
+    code ("B10") or an amount ("AED1000") is no unit. Only the letters
+    touching the digits are read, walking back from them, so each letter
+    of the text is read at most once however many figures it holds."""
+    end = start = match.start()
+    while start > 0 and text[start - 1] in _LETTERS:
+        start -= 1
+    if start == end:
         return False
     from app.agents.base.formulas.construction_formulas_planning import parse_unit
 
-    return parse_unit(word.group() + match.group()) is not None
+    return parse_unit(text[start:end] + match.group()) is not None
 
 
 def _numbers(text: str) -> List[float]:

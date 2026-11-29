@@ -99,3 +99,34 @@ def test_a_cited_entry_is_not_used_by_a_unit_digit(figure):
     assert cited_entry_rows(trail, "The pour is 7.875 m3 and the slab 40 m2.") == []
     shown = cited_entry_rows(trail, f"The factor is {figure}; the pour is 7.875 m3.")
     assert len(shown) == 1, shown
+
+
+def _period_table(rows, unit):
+    return "\n".join(f"Month {i}: billing {i}.5 {unit}, total {i},000 AED." for i in range(1, rows + 1))
+
+
+@pytest.mark.parametrize("unit,rows", [("m2", 3000), ("m3", 4000)])
+def test_a_long_answer_is_read_in_linear_time(unit, rows):
+    """Each figure reads only the letters touching it, not the text before
+    it: a long table of figures is read about as fast as a short one. The
+    look-back from the start of the text took 23 s on 100k chars."""
+    import time
+
+    text = _period_table(rows, unit)
+    assert len(text) > 100_000
+    began = time.perf_counter()
+    figures = render._numbers(text)
+    took = time.perf_counter() - began
+    assert len(figures) == 3 * rows
+    assert 2 not in figures[2::3] and 3 not in figures[2::3]
+    assert took < 2.0, took
+
+
+@pytest.mark.parametrize("text,figures", [
+    ("m3 7", [7]),           # the letters start the text
+    ("7 m2", [7]),
+    ("x" * 5000 + "m3 4", [3, 4]),   # a long run of letters is no unit
+    ("q" * 5000 + " m2 4", [4]),
+])
+def test_the_letters_touching_the_digits_decide(text, figures):
+    assert render._numbers(text) == figures
