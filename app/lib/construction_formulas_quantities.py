@@ -7,7 +7,7 @@ parameters; arithmetic shown in ``note``.
 """
 from __future__ import annotations
 
-from app.lib.formula_registry import SIGNED_FIGURE, formula
+from app.lib.formula_registry import SIGNED_FIGURE, figure_value, formula
 
 import functools
 
@@ -82,7 +82,11 @@ def dimension_chains(text: str) -> list[list[tuple[float, str | None]]]:
     chains = []
     for match in _lwt_chain_re().finditer(text or ""):
         groups = match.groups()
-        numbers = [float(groups[i].replace(",", "")) for i in (0, 2, 4)]
+        numbers = [figure_value(groups[i]) for i in (0, 2, 4)]
+        if None in numbers:
+            # A figure with no finite size ("1e400") makes no chain: the
+            # readers after this one take it as written and it is refused.
+            continue
         chains.append(list(zip(numbers, _chain_units([groups[i] for i in (1, 3, 5)]))))
     return chains
 
@@ -103,7 +107,7 @@ def _plan_pair_re() -> re.Pattern[str]:
     )
 
 
-def plan_size_pairs(text: str) -> list[tuple[float, float]]:
+def plan_size_pairs(text: str) -> list[tuple[float | str, float | str]]:
     """Every two-figure plan size ("24 m by 12 m", "30 x 20 m") in ``text``,
     in metres. A pair needs a length unit written on at least one figure; a
     bare figure takes the unit written on the other."""
@@ -115,9 +119,12 @@ def plan_size_pairs(text: str) -> list[tuple[float, float]]:
         units = _chain_units([groups[1], groups[3]])
         if not all(units):
             continue
-        numbers = [float(groups[i].replace(",", "")) for i in (0, 2)]
+        # A figure with no finite size ("1e400") is kept as the user wrote
+        # it, with its unit, so the calculator refuses it in their words.
         length, width = (
-            convert_units(n, u, "m")["value_out"] for n, u in zip(numbers, units)
+            f"{written.strip()} {u}" if n is None else convert_units(n, u, "m")["value_out"]
+            for n, u, written in zip(
+                (figure_value(groups[i]) for i in (0, 2)), units, (groups[0], groups[2]))
         )
         pairs.append((length, width))
     return pairs
@@ -145,7 +152,10 @@ def third_dimension_metres(text: str) -> list[float]:
     for match in _third_dimension_re().finditer(text or ""):
         groups = match.groups()
         number, unit = (groups[0], groups[1]) if groups[0] else (groups[2], groups[3])
-        value = convert_units(float(number.replace(",", "")), unit, "m")["value_out"]
+        figure = figure_value(number)
+        if figure is None:
+            continue
+        value = convert_units(figure, unit, "m")["value_out"]
         if value not in found:
             found.append(value)
     return found
@@ -850,11 +860,14 @@ def parse_rebar_metres_run_ask(text: str) -> tuple[float, float] | None:
     if dia is None or dia <= 0:
         return None
     tonnes = _TONNES_RE.search(raw)
+    # A mass with no finite size ("1e400 t") is no mass: nothing is derived.
     if tonnes:
-        return dia, float(tonnes.group(1).replace(",", "")) * 1000.0
+        mass = figure_value(tonnes.group(1))
+        return None if mass is None else (dia, mass * 1000.0)
     kg = _KG_MASS_RE.search(raw)
     if kg:
-        return dia, float(kg.group(1).replace(",", ""))
+        mass = figure_value(kg.group(1))
+        return None if mass is None else (dia, mass)
     return None
 
 def format_rebar_metres_run_line(inner: dict) -> str:

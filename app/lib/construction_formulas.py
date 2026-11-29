@@ -1874,15 +1874,31 @@ def _figure_unit_pattern(extra: Iterable[str] = ()) -> str:
     return f"(?:{_TEXT_UNIT_RE}" + (f"|(?:{own})(?![A-Za-z0-9])" if own else "") + ")"
 
 def _parse_text_number(raw: str) -> Optional[float]:
+    """The finite number a written figure gives, or None: None also for a
+    figure with no finite size ("1e400", "1 x 10^400"), so no reader takes
+    inf for a figure the user wrote."""
     text = str(raw).replace(",", "").strip()
     sci = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)\s*[x×*]\s*10\s*\^\s*([+-]?\d+)", text)
-    if sci:
-        return float(sci.group(1)) * 10 ** int(sci.group(2))
     try:
-        return float(text)
-    except (TypeError, ValueError):
-        logger.debug("engineer-ask token %r is not numeric", raw)
+        number = (float(sci.group(1)) * 10 ** int(sci.group(2))) if sci else float(text)
+    except (TypeError, ValueError, OverflowError):
+        logger.debug("engineer-ask token %r is not a finite number", raw)
         return None
+    return number if math.isfinite(number) else None
+
+
+def _bound_figure(match: "re.Match[str]", group: int, text: str) -> Any:
+    """What a binder places for the figure ``match`` found in ``text``: its
+    number, or the figure as the user wrote it -- with the magnitude word
+    written after it ("1e400 thousand") -- when it gives no finite number,
+    so the input check refuses it in the user's own words instead of the
+    input reading as missing."""
+    figure = match.group(group)
+    number = _parse_text_number(figure)
+    if number is not None:
+        return number
+    scaled = _SPELLED_MAGNITUDE_RE.match(text, match.start(group))
+    return (scaled.group(0) if scaled else figure).strip()
 
 def _text_label_map(fn: Any) -> Dict[str, str]:
     """Normalized ask labels → unique signature dest for this calculator."""
@@ -1956,6 +1972,8 @@ def _to_param_unit(num: float, unit: Optional[str], dest: str, declared: str = "
     asks. An input with no unit of its own takes the figure as written.
     """
     written = (unit or "").strip()
+    if isinstance(num, str):
+        return f"{num} {written}".strip()
     target = (declared or "").strip() or _unit_from_name(dest)
     if not written or not target or target == "-" or _parse_unit(target) is None:
         return num
@@ -2096,7 +2114,7 @@ def _bind_label_word_before_figure(
                     dests.add(dest)
         if len(dests) != 1:
             continue
-        num = _parse_text_number(match.group(2))
+        num = _bound_figure(match, 2, raw)
         if num is not None:
             named.setdefault(dests.pop(), []).append((span, num, written_unit))
     for dest, figures in named.items():
@@ -2176,7 +2194,7 @@ def extract_calculation_params_from_text(
                 match = _first_open(glued, raw, _overlaps)
         if match is None:
             continue
-        num = _parse_text_number(match.group(1))
+        num = _bound_figure(match, 1, raw)
         if num is None:
             continue
         found[dest] = _to_param_unit(num, match.group(2) if match.lastindex and match.lastindex >= 2 else None,
@@ -2203,7 +2221,7 @@ def extract_calculation_params_from_text(
         dest = labels.get(_norm_label(noun))
         if not dest or dest in found:
             continue
-        num = _parse_text_number(match.group(1))
+        num = _bound_figure(match, 1, raw)
         if num is None:
             continue
         found[dest] = _to_param_unit(num, match.group(2), dest, declared_units.get(dest, ""))
@@ -2238,7 +2256,7 @@ def extract_calculation_params_from_text(
         declared = str(declared_units.get(dest) or _unit_from_name(dest) or "")
         if not declared or not _same_kind(match.group(2), declared):
             continue
-        num = _parse_text_number(match.group(1))
+        num = _bound_figure(match, 1, raw)
         if num is None:
             continue
         found[dest] = _to_param_unit(num, match.group(2), dest, declared_units.get(dest, ""))
@@ -2303,7 +2321,7 @@ def extract_calculation_params_from_text(
     for match in leftover_rx.finditer(raw):
         if _overlaps(match.span()):
             continue
-        num = _parse_text_number(match.group(1))
+        num = _bound_figure(match, 1, raw)
         unit = _norm_unit_token(match.group(2))
         if num is None or not unit:
             continue
@@ -2342,7 +2360,7 @@ def extract_calculation_params_from_text(
     for match in bare_rx.finditer(raw):
         if _overlaps(match.span()):
             continue
-        num = _parse_text_number(match.group(1))
+        num = _bound_figure(match, 1, raw)
         if num is None:
             continue
         bare_nums.append(num)

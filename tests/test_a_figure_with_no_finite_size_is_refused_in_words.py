@@ -573,3 +573,100 @@ def test_fmt_value_still_shows_yes_no_and_whole_numbers(value, shown):
     from app.lib.source_labels import _fmt_value
 
     assert _fmt_value(value) == shown
+
+
+# --- every reader of the ask text, through the public path -----------------
+
+def _ask_run(name, ask):
+    token = cf._CURRENT_ASK.set(ask)
+    try:
+        return cf.run_calculation(name, {"text": ask})
+    finally:
+        cf._CURRENT_ASK.reset(token)
+
+
+BREAK_EVEN_REST = ", price per unit 50, variable cost per unit 30, expected units 400"
+
+
+@pytest.mark.parametrize("name, ask, quoted", [
+    ("concrete_volume", "slab 1e400 x 2 x 0.1 m", "1e400"),
+    ("concrete_volume", "slab 1e400 m by 2 m, 0.1 m thick", "1e400 m"),
+    ("concrete_volume", "slab 1e400 m long, 2 m wide, 0.1 m thick", "1e400"),
+    ("concrete_volume", "slab " + TEXT_400 + " m long, 2 m wide, 0.1 m thick, no waste", TEXT_400),
+    ("concrete_volume", "1" * 310 + " m long 2 m wide 0.1 m thick", "1" * 310),
+    ("break_even_point", "fixed costs 1e400 thousand" + BREAK_EVEN_REST, "1e400 thousand"),
+    ("break_even_point", "fixed costs " + TEXT_400 + " thousand" + BREAK_EVEN_REST, TEXT_400 + " thousand"),
+    ("dewatering_uplift_check",
+     "dewatering uplift check 3 m of water, 0.5 m thick raft, 1e400 floors", "1e400"),
+], ids=_id)
+def test_an_ask_figure_with_no_finite_size_is_refused_quoting_the_ask(name, ask, quoted):
+    out = _ask_run(name, ask)
+    message = str(out.get("error") or out.get("message") or "")
+    assert out.get("status") == "needs_input", out
+    assert f"“{quoted}”" in message
+    assert "inf" not in message and "no finite size" not in message
+    assert "missing required" not in message
+
+
+@pytest.mark.parametrize("name, ask, key, expected", [
+    ("concrete_volume", "slab 3e1 x 2 x 0.1 m", "net_volume_m3", 6.0),
+    ("concrete_volume", "slab 3e1 m by 2 m, 0.1 m thick", "net_volume_m3", 6.0),
+    ("concrete_volume", "slab 40 m by 2 m, 0.1 m thick", "net_volume_m3", 8.0),
+    ("break_even_point", "fixed costs 2e1 thousand" + BREAK_EVEN_REST, "break_even_units", 1000.0),
+    ("break_even_point", "fixed costs 4 thousand" + BREAK_EVEN_REST, "break_even_units", 200.0),
+])
+def test_a_finite_ask_figure_is_still_read_on_the_same_readers(name, ask, key, expected):
+    out = _ask_run(name, ask)
+    assert out.get("status") == "success", out
+    assert out["result"][key] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("1e400", None), ("1 x 10^400", None), ("-1e400", None),
+    ("2e1", 20.0), ("1,250", 1250.0), ("2 x 10^3", 2000.0), ("abc", None),
+])
+def test_parse_text_number_gives_no_number_past_a_float(text, expected):
+    assert cf._parse_text_number(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("slab 1e400 x 2 x 0.1 m", []),
+    ("slab 3 x 2 x 0.1 m", [[(3.0, "m"), (2.0, "m"), (0.1, "m")]]),
+    ("slab 5e0 x 2 x 0.1 m", [[(5.0, "m"), (2.0, "m"), (0.1, "m")]]),
+])
+def test_dimension_chains_make_no_chain_from_a_figure_past_a_float(text, expected):
+    from app.lib.construction_formulas_quantities import dimension_chains
+
+    assert dimension_chains(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("slab 1e400 m by 2 m", [("1e400 m", 2.0)]),
+    ("slab 4 m by -1e400 m", [(4.0, "-1e400 m")]),
+    ("slab 4 m by 2 m", [(4.0, 2.0)]),
+    ("slab 3e1 m by 2 m", [(30.0, 2.0)]),
+])
+def test_plan_size_pairs_keep_a_figure_past_a_float_as_written(text, expected):
+    from app.lib.construction_formulas_quantities import plan_size_pairs
+
+    assert plan_size_pairs(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("1e400 m thick", []), ("depth 1e400 m", []),
+    ("250 mm thick", [0.25]), ("depth 1.2 m", [1.2]),
+])
+def test_third_dimension_reads_no_figure_past_a_float(text, expected):
+    from app.lib.construction_formulas_quantities import third_dimension_metres
+
+    assert third_dimension_metres(text) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Y12 bars 1e400 t", None), ("Y12 bars 1e400 kg", None),
+    ("Y12 bars 2.5 t", (12.0, 2500.0)), ("Y16 bars 800 kg", (16.0, 800.0)),
+])
+def test_rebar_run_reads_no_mass_past_a_float(text, expected):
+    from app.lib.construction_formulas_quantities import parse_rebar_metres_run_ask
+
+    assert parse_rebar_metres_run_ask(text) == expected
