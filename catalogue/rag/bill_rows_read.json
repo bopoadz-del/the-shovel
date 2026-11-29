@@ -1,0 +1,72 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "tool:bill_rows_read",
+  "kind": "rag",
+  "facts": {
+    "name": "Bill rows read",
+    "described_as": "Read a priced bill's rows as the derived copy holds them. Without section: the bill's sections, one line each (number, pages, items, the kind of its last line -- a collection or repeat line carries the section's figure on -- and its heading). With section: that section's heading once, then every row with its id, reference, page, description, unit, quantity, rate, amount and kind. Paged. Pass the ids to bill_rows_aggregate to count or total them.",
+    "inputs": [
+      {
+        "name": "document_id",
+        "label": "document id",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "The bill document. Optional when the project has one bill."
+      },
+      {
+        "name": "section",
+        "label": "section number",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "A section number from the index."
+      },
+      {
+        "name": "page",
+        "label": "page of the listing",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "The page of the listing, from 1."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "unit": "",
+        "kind": "search"
+      }
+    ],
+    "call": {
+      "tool": "bill_rows_read",
+      "arguments": {}
+    },
+    "cites": {
+      "result": "search",
+      "passages_are_sources": true,
+      "reason_codes": [
+        "no_derived_bill_sheet",
+        "derived_sheet_has_no_readable_bytes",
+        "derived_sheet_is_not_a_readable_workbook"
+      ]
+    },
+    "source": {
+      "registry": "tool",
+      "owner": "base",
+      "file": "app/agents/base/bill_rows.py"
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": [],
+    "question_kinds": []
+  }
+}

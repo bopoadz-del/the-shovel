@@ -1,0 +1,495 @@
+"""The model reads a bill's rows and names them by id; code checks the ids,
+sums the rows named and states what it did not add (app.core.bill_aggregate,
+app.agents.base.bill_rows).
+
+Every bill here is built in the test and written through the derivation's
+own ``write_bill_workbook`` (one sheet per heading path), so the reader runs
+on the real sheet layout. Two of them have the shapes the stored copy of a
+real priced bill has:
+
+* a section whose heading holds the words of its first item (the item's
+  first line was stored as the heading), its other items below, and the
+  page's carry line;
+* one table printed over two sheets, each closed by its own carry line.
+
+No word selects a row anywhere in this file: the rows are named by id.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app.agents.base import bill_rows as tool
+from app.agents.base.bill_rows import (
+    handle_bill_rows_aggregate,
+    handle_bill_rows_read,
+    read_hits,
+    row_ids,
+    whole,
+)
+from app.agents.base.tools import bill_rows_statement
+from app.agents.core.tool_registry import ToolCall
+from app.core import bill_aggregate as agg
+from app.core import bill_table_geometry as g
+
+
+def _row(path, page, ref, desc, unit="", qty="", rate="", amount=""):
+    fields = {"description": desc}
+    for k, v in (("unit", unit), ("quantity", qty), ("rate", rate), ("total", amount)):
+        if v:
+            fields[k] = v
+    return g.BillRow(section=path[-1], source_page=page, fields=fields,
+                     extra={"Item": ref} if ref else {}, path=tuple(path))
+
+
+SECURITY = ("Bill No. 4 - Security", "Gate cameras on poles for vehicle plate")
+#: The heading holds the first item's words; its row prints only the rest.
+CAMERAS = [
+    _row(SECURITY, 66, "", "reading (External)", "Nr", "157", "15,000", "2,355,000.00"),
+    _row(SECURITY, 66, "B", "Dome camera (External)", "Nr", "323", "5,500", "1,776,500.00"),
+    _row(SECURITY, 66, "C", "Pan tilt zoom camera", "Nr", "40", "6,200", "248,000.00"),
+    _row(SECURITY, 66, "", "Carried to Collection", amount="4,379,500.00"),
+]
+
+STORM = "Bill No. 7 - Storm water"
+PITS_1 = (STORM, "Chambers")
+PITS_2 = (STORM, "Chambers 2")
+#: One table over two sheets: 7 rows on p.31, 6 more of the same size on
+#: p.32 before a larger size starts, each sheet closed by its carry line.
+CHAMBERS = [
+    *[_row(PITS_1, 31, ref, f"Size 1.5 x 1.5m, depth {d}", "No", q, r, a)
+      for ref, d, q, r, a in [
+          ("A", "1.5-2.0m", "18", "17,000", "306,000.00"),
+          ("B", "2.0-2.5m", "26", "19,200", "499,200.00"),
+          ("C", "2.5-3.0m", "64", "21,500", "1,376,000.00"),
+          ("D", "3.0-3.5m", "22", "25,000", "550,000.00"),
+          ("E", "3.5-4.0m", "15", "31,000", "465,000.00"),
+          ("F", "4.0-4.5m", "7", "36,000", "252,000.00"),
+          ("G", "4.5-5.0m", "2", "38,500", "77,000.00")]],
+    _row(PITS_1, 31, "", "Carried to Collection", amount="3,525,200.00"),
+    *[_row(PITS_2, 32, ref, f"Size {s}, depth {d}", "No", q, r, a)
+      for ref, s, d, q, r, a in [
+          ("A", "1.5 x 1.5m", "5.0-5.5m", "1", "40,000", "40,000.00"),
+          ("B", "1.5 x 1.5m", "6.0-6.5m", "1", "42,000", "42,000.00"),
+          ("C", "1.5 x 1.5m", "6.5-7.0m", "1", "45,000", "45,000.00"),
+          ("D", "1.5 x 1.5m", "7.0-7.5m", "1", "50,000", "50,000.00"),
+          ("E", "1.5 x 1.5m", "7.5-8.0m", "1", "60,000", "60,000.00"),
+          ("F", "1.5 x 1.5m", "18-18.5m", "1", "100,000", "100,000.00"),
+          ("G", "1.8 x 1.8m", "2.0-2.5m", "2", "19,000", "38,000.00")]],
+    _row(PITS_2, 32, "", "Carried to Collection", amount="375,000.00"),
+]
+
+
+def _rows(tmp_path, bill, name="bill.xlsx"):
+    path = tmp_path / name
+    g.write_bill_workbook(bill, str(path))
+    return agg.read_sheet_rows(str(path))
+
+
+def _items(tmp_path, bill):
+    return agg.join_page_continuations(_rows(tmp_path, bill))
+
+
+def _ids(read: dict) -> list[str]:
+    return [line.split(" | ", 1)[0] for line in read["rows"]]
+
+
+def _item_ids(read: dict) -> list[str]:
+    return [line.split(" | ", 1)[0] for line in read["rows"] if line.endswith("| item")]
+
+
+# ── the read ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("bill, sections, items, last", [
+    (CAMERAS, 1, [3], ["collection"]),
+    (CHAMBERS, 2, [7, 7], ["collection", "collection"]),
+], ids=["cameras", "chambers"])
+def test_index_lists_every_section_with_its_items_and_last_line(tmp_path, bill, sections, items, last):
+    out = agg.read_bill(_items(tmp_path, bill))
+    assert out["status"] == "success"
+    assert out["sections_total"] == sections
+    assert [s["items"] for s in out["sections"]] == items
+    assert [s["total_lines"] for s in out["sections"]] == [1] * sections
+    assert [s["last_line"] for s in out["sections"]] == last
+
+
+def test_index_prints_a_shared_heading_once(tmp_path):
+    out = agg.read_bill(_items(tmp_path, CHAMBERS))
+    first, second = out["sections"]
+    assert (first["depth"], first["heading"]) == (0, list(PITS_1))
+    # The second sheet shares the bill level: only its own level is printed.
+    assert (second["depth"], second["heading"]) == (1, ["Chambers 2"])
+
+
+@pytest.mark.parametrize("bill, heading, descriptions", [
+    (CAMERAS, list(SECURITY), ["reading (External)", "Dome camera (External)",
+                               "Pan tilt zoom camera", "Carried to Collection"]),
+    (CHAMBERS, list(PITS_1), [f"Size 1.5 x 1.5m, depth {d}" for d in (
+        "1.5-2.0m", "2.0-2.5m", "2.5-3.0m", "3.0-3.5m", "3.5-4.0m", "4.0-4.5m", "4.5-5.0m")]
+     + ["Carried to Collection"]),
+], ids=["cameras", "chambers"])
+def test_a_section_is_read_whole_under_its_heading_with_ids(tmp_path, bill, heading, descriptions):
+    out = agg.read_bill(_items(tmp_path, bill), section=1)
+    assert out["heading"] == heading
+    assert out["columns"] == agg.ROW_COLUMNS
+    assert [line.split(" | ")[3] for line in out["rows"]] == descriptions
+    fp = out["bill"]
+    assert _ids(out) == [f"{fp}-1.{n}" for n in range(1, len(descriptions) + 1)]
+    # The carry line is printed where it stands, with its kind.
+    assert out["rows"][-1].endswith("| collection")
+
+
+@pytest.mark.parametrize("section, rows_total", [(1, 8), (2, 8)])
+def test_section_of_the_second_sheet(tmp_path, section, rows_total):
+    out = agg.read_bill(_items(tmp_path, CHAMBERS), section=section)
+    assert out["rows_total"] == rows_total
+    assert out["heading"] == list((PITS_1, PITS_2)[section - 1])
+
+
+@pytest.mark.parametrize("section", [0, 3, -1])
+def test_a_section_the_bill_does_not_have_is_an_error_naming_the_range(tmp_path, section):
+    out = agg.read_bill(_items(tmp_path, CHAMBERS), section=section)
+    assert out["status"] == "error"
+    assert "sections 1 to 2" in out["error"]
+
+
+def _long_section(n):
+    return [_row(("Bill No. 9 - Roads", "Kerbs"), 5 + i // 40, f"K{i}", f"Kerb type {i}",
+                 "m", str(i + 1), "10", str(10 * (i + 1))) for i in range(n)]
+
+
+@pytest.mark.parametrize("n, pages, last_page_rows", [
+    (agg.READ_PAGE_LINES, 1, agg.READ_PAGE_LINES),        # exactly one page
+    (agg.READ_PAGE_LINES + 1, 2, 1),                      # one line over
+    (2 * agg.READ_PAGE_LINES + 7, 3, 7),
+], ids=["budget", "budget+1", "three"])
+def test_a_long_section_is_paged_never_dumped(tmp_path, n, pages, last_page_rows):
+    items = _items(tmp_path, _long_section(n))
+    first = agg.read_bill(items, section=1)
+    assert first["pages"] == pages
+    assert len(first["rows"]) == min(n, agg.READ_PAGE_LINES)
+    assert bool(first["next"]) is (pages > 1)
+    last = agg.read_bill(items, section=1, page=pages)
+    assert len(last["rows"]) == last_page_rows
+    assert last["next"] == ""
+    # Every id once over all pages, in order.
+    seen = [i for p in range(1, pages + 1) for i in _ids(agg.read_bill(items, section=1, page=p))]
+    assert seen == [f"{first['bill']}-1.{k}" for k in range(1, n + 1)]
+
+
+@pytest.mark.parametrize("page, given", [(0, 1), (99, 2)])
+def test_a_page_out_of_range_gives_the_nearest_page(tmp_path, page, given):
+    items = _items(tmp_path, _long_section(agg.READ_PAGE_LINES + 3))
+    assert agg.read_bill(items, section=1, page=page)["page"] == given
+
+
+def test_the_index_is_paged_too(tmp_path):
+    bill = [_row(("Bill No. 1 - Works", f"Part {i}"), 3 + i, "A", f"Item {i}", "m", "1", "2", "2")
+            for i in range(agg.READ_PAGE_LINES + 2)]
+    items = _items(tmp_path, bill)
+    first, second = agg.read_bill(items), agg.read_bill(items, page=2)
+    assert (first["pages"], len(first["sections"]), len(second["sections"])) == (2, agg.READ_PAGE_LINES, 2)
+    # A page reads on its own: its first line prints the whole heading.
+    assert second["sections"][0]["depth"] == 0
+    assert second["sections"][0]["heading"] == ["Bill No. 1 - Works", f"Part {agg.READ_PAGE_LINES}"]
+    assert "bill_checks" in first and "bill_checks" not in second
+
+
+def test_an_empty_bill_reads_as_no_sections(tmp_path):
+    out = agg.read_bill([])
+    assert (out["sections_total"], out["sections"], out["pages"]) == (0, [], 1)
+
+
+# ── the sum over named rows ──────────────────────────────────────────────────
+
+def _read_ids(tmp_path, bill, section):
+    return _item_ids(agg.read_bill(_items(tmp_path, bill), section=section))
+
+
+def test_cameras_all_three_named(tmp_path):
+    ids = _read_ids(tmp_path, CAMERAS, 1)
+    out = agg.aggregate_ids(_rows(tmp_path, CAMERAS), ids)
+    assert (out["count"], out["sum"], out["unit"]) == (3, 520.0, "Nr")
+    assert out["other_measure"]["sum"] == pytest.approx(4_379_500.0)
+    assert out["not_named"] == [{
+        "section": 1, "heading": list(SECURITY), "items_held": 3, "items_not_named": 0,
+        "not_named_quantity": {"sum": 0.0, "unit": "", "sum_by_unit": {}},
+        "not_named_amount": 0.0, "not_named_ids": []}]
+
+
+def test_cameras_short_selection_states_what_was_not_named(tmp_path):
+    ids = _read_ids(tmp_path, CAMERAS, 1)
+    out = agg.aggregate_ids(_rows(tmp_path, CAMERAS), ids[1:], measure="amount")
+    assert (out["count"], out["sum"]) == (2, pytest.approx(2_024_500.0))
+    (sec,) = out["not_named"]
+    assert (sec["items_held"], sec["items_not_named"]) == (3, 1)
+    assert sec["not_named_amount"] == pytest.approx(2_355_000.0)
+    assert sec["not_named_ids"] == ids[:1]
+
+
+def test_chambers_thirteen_rows_over_two_sheets(tmp_path):
+    first = _read_ids(tmp_path, CHAMBERS, 1)
+    second = _read_ids(tmp_path, CHAMBERS, 2)[:6]
+    out = agg.aggregate_ids(_rows(tmp_path, CHAMBERS), first + second)
+    assert (out["count"], out["sum"], out["unit"]) == (13, 160.0, "No")
+    assert out["other_measure"]["sum"] == pytest.approx(3_862_200.0)
+    assert [(s["section"], s["items_not_named"]) for s in out["not_named"]] == [(1, 0), (2, 1)]
+    assert out["not_named"][1]["not_named_quantity"]["sum"] == 2.0
+
+
+def test_chambers_first_sheet_only_is_complete_by_its_own_count(tmp_path):
+    out = agg.aggregate_ids(_rows(tmp_path, CHAMBERS), _read_ids(tmp_path, CHAMBERS, 1))
+    assert (out["count"], out["sum"]) == (7, 154.0)
+    assert out["other_measure"]["sum"] == pytest.approx(3_525_200.0)
+    # The second sheet was not touched, so it is not stated: the index shows
+    # it (both sections, adjacent, each ending in its carry line).
+    assert [s["section"] for s in out["not_named"]] == [1]
+
+
+@pytest.mark.parametrize("make_id, reason", [
+    (lambda fp: f"{fp}-9.1", agg.UNKNOWN_ID),         # no such section
+    (lambda fp: f"{fp}-1.99", agg.UNKNOWN_ID),        # no such row
+    (lambda fp: f"{fp}-1.0", agg.UNKNOWN_ID),         # rows count from 1
+    (lambda fp: "000000-1.1" if fp != "000000" else "ffffff-1.1", agg.REREAD),
+    (lambda fp: "row 1", agg.NOT_AN_ID),
+    (lambda fp: "", agg.NOT_AN_ID),
+], ids=["section", "row", "zero", "reread", "words", "blank"])
+def test_a_bad_id_is_refused_by_id_and_the_rest_still_sum(tmp_path, make_id, reason):
+    rows = _rows(tmp_path, CAMERAS)
+    fp = agg.bill_fingerprint(agg.join_page_continuations(rows))
+    good = _read_ids(tmp_path, CAMERAS, 1)[:1]
+    bad = make_id(fp)
+    out = agg.aggregate_ids(rows, good + [bad])
+    assert out["refused"] == [{"id": bad, "reason": reason}]
+    assert (out["count"], out["sum"]) == (1, 157.0)
+
+
+@pytest.mark.parametrize("ids", [[], ["nonsense"], ["000000-1.1"]])
+def test_no_valid_id_is_an_error_in_words_never_a_silent_zero(tmp_path, ids):
+    out = agg.aggregate_ids(_rows(tmp_path, CAMERAS), ids)
+    assert out["status"] == "error"
+    assert out["error"] == agg.NO_IDS
+    assert "count" not in out
+    assert len(out["refused"]) == len(ids)
+
+
+@pytest.mark.parametrize("which", [0, 2])
+def test_the_same_id_twice_counts_once_and_is_named(tmp_path, which):
+    ids = _read_ids(tmp_path, CAMERAS, 1)
+    out = agg.aggregate_ids(_rows(tmp_path, CAMERAS), ids + [ids[which]])
+    assert out["count"] == 3 and out["sum"] == 520.0
+    assert out["repeated"] == [ids[which]]
+
+
+@pytest.mark.parametrize("bill, section", [(CAMERAS, 1), (CHAMBERS, 2)])
+def test_a_total_line_named_is_listed_and_not_summed(tmp_path, bill, section):
+    read = agg.read_bill(_items(tmp_path, bill), section=section)
+    carry = _ids(read)[-1]
+    items = _item_ids(read)
+    out = agg.aggregate_ids(_rows(tmp_path, bill), items + [carry], measure="amount")
+    alone = agg.aggregate_ids(_rows(tmp_path, bill), items, measure="amount")
+    assert out["sum"] == alone["sum"]
+    assert [(n["id"], n["kind"]) for n in out["not_items"]] == [(carry, "collection")]
+
+
+def test_an_id_from_a_copy_derived_again_is_refused_never_rematched(tmp_path):
+    ids = _read_ids(tmp_path, CAMERAS, 1)
+    # The same place in a copy with one cell changed: a different fingerprint.
+    again = [CAMERAS[0], CAMERAS[1],
+             _row(SECURITY, 66, "C", "Pan tilt zoom camera", "Nr", "41", "6,200", "254,200.00"),
+             CAMERAS[3]]
+    out = agg.aggregate_ids(_rows(tmp_path, again, "again.xlsx"), ids)
+    assert out["status"] == "error"
+    assert {r["reason"] for r in out["refused"]} == {agg.REREAD}
+    # The same copy read twice keeps its ids.
+    assert agg.aggregate_ids(_rows(tmp_path, CAMERAS, "same.xlsx"), ids)["count"] == 3
+
+
+@pytest.mark.parametrize("bill", [CAMERAS, CHAMBERS])
+def test_the_fingerprint_is_stable_and_six_hex(tmp_path, bill):
+    a = agg.bill_fingerprint(_items(tmp_path, bill))
+    b = agg.bill_fingerprint(agg.join_page_continuations(_rows(tmp_path, bill, "b.xlsx")))
+    assert a == b and len(a) == 6 and int(a, 16) >= 0
+
+
+def test_an_unknown_measure_is_refused(tmp_path):
+    with pytest.raises(ValueError):
+        agg.aggregate_ids(_rows(tmp_path, CAMERAS), [], measure="rate")
+
+
+@pytest.mark.parametrize("bill", [CAMERAS, CHAMBERS])
+def test_the_bill_check_of_the_named_rows_bill_is_stated(tmp_path, bill):
+    ids = _read_ids(tmp_path, bill, 1)
+    out = agg.aggregate_ids(_rows(tmp_path, bill), ids)
+    assert [c["bill"] for c in out["bill_checks"]] == [("4" if bill is CAMERAS else "7")]
+
+
+# ── the statement ────────────────────────────────────────────────────────────
+
+def _project_result(bill_result):
+    return {"status": "success", "bills": [{"filename": "b.bill.xlsx", **bill_result}]}
+
+
+@pytest.mark.parametrize("drop, stated", [(0, None), (1, 1), (2, 2)])
+def test_statement_states_the_items_a_section_holds_that_were_not_named(tmp_path, drop, stated):
+    ids = _read_ids(tmp_path, CAMERAS, 1)
+    out = agg.aggregate_ids(_rows(tmp_path, CAMERAS), ids[drop:])
+    sts = bill_rows_statement(_project_result(out))
+    assert sts[0].count == 3 - drop
+    not_named = [s for s in sts if "not named" in s.what]
+    if stated is None:
+        assert not_named == []
+    else:
+        assert [s.count for s in not_named] == [stated]
+        assert "of 3" in not_named[0].what
+
+
+def test_statement_of_a_bill_that_did_not_return_names_its_reason():
+    sts = bill_rows_statement({"status": "error", "bills": [
+        {"document_id": "d", "status": "error", "reason": agg.UNREADABLE_SHEET}]})
+    assert [(s.figure, s.failure) for s in sts] == [(None, agg.UNREADABLE_SHEET)]
+
+
+# ── the tools, by name ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("value, ids", [
+    (["a1b2c3-1.1", " a1b2c3-1.2 "], ["a1b2c3-1.1", "a1b2c3-1.2"]),
+    ("a1b2c3-1.1, a1b2c3-2.3;a1b2c3-2.4", ["a1b2c3-1.1", "a1b2c3-2.3", "a1b2c3-2.4"]),
+    ("", []), (None, []), ([], []),
+])
+def test_row_ids_reads_a_list_or_a_string(value, ids):
+    assert row_ids(value) == ids
+
+
+@pytest.mark.parametrize("value, n", [(3, 3), ("12", 12), ("two", None), (True, None),
+                                      (None, None), ("1.5", None)])
+def test_whole_reads_only_a_whole_number(value, n):
+    assert whole(value) == n
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """Two derived bills in one project, plus a source PDF."""
+    from app.core import bill_derived, projects
+
+    paths = {}
+    for name, rows in (("cams", CAMERAS), ("pits", CHAMBERS)):
+        paths[name] = str(tmp_path / f"{name}.xlsx")
+        g.write_bill_workbook(rows, paths[name])
+    derived = {"derivation": bill_derived.DERIVATION}
+    docs = [
+        {"id": "d1", "original_name": "cams.bill.xlsx", "path": paths["cams"],
+         "metadata": {**derived, "derived_from": "s1"}},
+        {"id": "d2", "original_name": "pits.bill.xlsx", "path": paths["pits"],
+         "metadata": {**derived, "derived_from": "s2"}},
+        {"id": "s1", "original_name": "cams.pdf", "path": "", "metadata": {}},
+    ]
+    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
+    monkeypatch.setattr(projects, "materialize_document_path", lambda d: d["path"])
+    return docs
+
+
+def _call(name, args, project_id="p"):
+    from app.agents.runtime import Agent
+    agent = Agent(name="t", description="t", system_prompt="t", allowed_blocks=[])
+    return ToolCall(agent=agent, name=name, args=args, project_id=project_id)
+
+
+@pytest.mark.asyncio
+async def test_read_with_two_bills_and_no_document_lists_them(project):
+    out = await handle_bill_rows_read(_call(tool.READ, {}))
+    assert out["ok"] is False
+    assert [b["document_id"] for b in out["result"]["bills"]] == ["d1", "d2"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("doc, total, ids", [("s1", 3, 3), ("d2", 7, 7)])
+async def test_read_then_aggregate_through_the_tools(project, doc, total, ids):
+    read = await handle_bill_rows_read(_call(tool.READ, {"document_id": doc, "section": "1"}))
+    assert read["ok"] is True
+    result = read["result"]
+    # The read is also a passage, so a figure quoted from a row is backed.
+    (hit,) = result["results"]
+    assert hit["document_id"] == result["document_id"] and hit["page"] in (66, 31)
+    named = _item_ids(result)
+    assert len(named) == ids
+    out = await handle_bill_rows_aggregate(_call(tool.AGGREGATE, {"row_ids": named}))
+    assert out["ok"] is True
+    (bill,) = out["result"]["bills"]
+    assert bill["count"] == total
+    assert out["result"]["refused"] == []
+
+
+@pytest.mark.asyncio
+async def test_ids_from_two_bills_give_two_results_never_one_sum(project):
+    a = await handle_bill_rows_read(_call(tool.READ, {"document_id": "d1", "section": 1}))
+    b = await handle_bill_rows_read(_call(tool.READ, {"document_id": "d2", "section": 2}))
+    named = _item_ids(a["result"])[:1] + _item_ids(b["result"])[:2]
+    out = await handle_bill_rows_aggregate(_call(tool.AGGREGATE, {"row_ids": named}))
+    assert [(x["document_id"], x["count"]) for x in out["result"]["bills"]] == [("d1", 1), ("d2", 2)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args, error", [
+    ({"row_ids": []}, agg.NO_IDS),
+    ({"row_ids": "123456-1.1"}, agg.NO_IDS),
+])
+async def test_aggregate_without_a_valid_id_says_what_to_do(project, args, error):
+    out = await handle_bill_rows_aggregate(_call(tool.AGGREGATE, args))
+    assert out["ok"] is False
+    assert out["result"]["error"] == error
+    assert [r["id"] for r in out["result"]["refused"]] == row_ids(args["row_ids"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler, name, args", [
+    (handle_bill_rows_read, tool.READ, {}),
+    (handle_bill_rows_aggregate, tool.AGGREGATE, {"row_ids": ["a"]}),
+])
+async def test_tools_need_a_project(handler, name, args):
+    out = await handler(_call(name, args, project_id=None))
+    assert out == {"name": name, "ok": False,
+                   "result": {"status": "error", "error": "no project in scope"}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("section", ["two", "1.5"])
+async def test_read_refuses_a_section_that_is_not_a_number(project, section):
+    out = await handle_bill_rows_read(_call(tool.READ, {"document_id": "d1", "section": section}))
+    assert out["ok"] is False and repr(section) in out["result"]["error"]
+
+
+@pytest.mark.asyncio
+async def test_read_and_aggregate_with_no_derived_bill(monkeypatch):
+    from app.core import projects
+    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: [])
+    for handler, name, args in ((handle_bill_rows_read, tool.READ, {}),
+                                (handle_bill_rows_aggregate, tool.AGGREGATE, {"row_ids": ["x"]})):
+        out = await handler(_call(name, args))
+        assert out["result"]["reason"] == agg.NO_DERIVED_SHEET
+
+
+def test_read_hits_of_the_index_is_one_passage_of_section_lines(tmp_path):
+    res = {"document_id": "d", "filename": "f", **agg.read_bill(_items(tmp_path, CHAMBERS))}
+    (hit,) = read_hits(res)
+    lines = hit["text"].split("\n")
+    assert len(lines) == 2
+    assert lines[0].startswith("section 1 | p.31 | 7 items")
+    assert lines[1].startswith("  section 2 | p.32 | 7 items")
+
+
+def test_both_tools_are_offered_and_in_the_manifest():
+    from pathlib import Path
+
+    from app.agents.core import tool_registry
+    from app.agents.driver import sources
+
+    manifest = json.loads(Path("app/agents/manifests/fork.base.json").read_text(encoding="utf-8"))
+    tool_registry.load()
+    for name in (tool.READ, tool.AGGREGATE):
+        assert name in manifest["available_tools"]
+        assert name in tool_registry.tools_of("base")
+    assert tool.READ in sources.RETRIEVAL_TOOLS
+    assert tool.AGGREGATE not in sources.RETRIEVAL_TOOLS
