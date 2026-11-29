@@ -16,6 +16,7 @@ import json
 import pytest
 
 from app.agents import answer_contract
+from app.agents.driver import loop
 from app.core import llm_client
 from tests._dev_key import DEV_KEY
 
@@ -167,16 +168,28 @@ def _turns(monkeypatch, user, runs, doc):
                                                      "document_id": "d-" + str(page), "page": page,
                                                      "score": 0.9, "origin": "own"}]}}
 
+    # Every turn here is the driver's: the route runs loop.stream, the
+    # function whose cut these tests read.
+    driven: list = []
+    real_stream = loop.stream
+
+    def stream(*args, **kwargs):
+        driven.append(1)
+        return real_stream(*args, **kwargs)
+
     monkeypatch.setattr(llm_client, "provider_stream", provider_stream)
     monkeypatch.setattr(Agent, "_run_tool_call", search)
+    monkeypatch.setattr(loop, "stream", stream)
     out = []
     for run in runs:
         replies[:] = list(run)
+        driven.clear()
         body = client.post("/v1/chat/stream", json={"message": user, "history": []},
                            headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "on"}).text
         events = [json.loads(line[len("data: "):]) for line in body.split("\n") if line.startswith("data: ")]
         assert any(e.get("type") == "start" and e.get("mode") == "driver" for e in events), body[:400]
         assert not replies, "every scripted completion is used"
+        assert driven == [1], "the turn ran the driver's loop.stream once"
         out.append(events)
     return out
 

@@ -508,7 +508,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             streamed[0] += len(value)
             while not hold_reply:
                 # Cut where the answer contract ends a sentence, or at a line
-                # break (answer_contract.stream_cut): never inside a citation.
+                # break (answer_contract.stream_cut): an open bracket or quote holds it.
                 cut = answer_contract.stream_cut(buffer)
                 if cut is None:
                     break
