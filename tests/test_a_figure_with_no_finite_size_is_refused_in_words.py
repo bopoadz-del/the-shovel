@@ -113,8 +113,13 @@ def test_figure_value_refuses_a_whole_number_at_the_float_limit(value):
         float(value)  # the limit is where float() itself gives up
 
 
-def test_the_limit_is_the_platform_float_limit():
-    assert fr._PAST_FLOAT == _FLOAT_LIMIT
+@pytest.mark.parametrize("name, expected", [
+    ("_PAST_FLOAT", _FLOAT_LIMIT),
+    ("_EXACT_WHOLE", 2 ** sys.float_info.mant_dig),
+])
+def test_the_limit_is_the_platform_float_limit(name, expected):
+    # Both limits are read from the platform's float format.
+    assert getattr(fr, name) == expected
 
 
 @pytest.mark.parametrize("text", ["ten", "3 e1 x"])
