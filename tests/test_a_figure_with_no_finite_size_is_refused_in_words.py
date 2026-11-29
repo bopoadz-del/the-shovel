@@ -122,6 +122,20 @@ def test_the_limit_is_the_platform_float_limit(name, expected):
     assert getattr(fr, name) == expected
 
 
+@pytest.mark.parametrize("text", ["ten", "3 e1 x"])
+def test_figure_value_logs_text_it_could_not_read(text, caplog):
+    with caplog.at_level("DEBUG", logger=fr.__name__):
+        assert fr.figure_value(text) is None
+    assert any(repr(text)[:40] in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("text", ["12", "- 3e1"])
+def test_figure_value_logs_nothing_for_a_figure_it_read(text, caplog):
+    with caplog.at_level("DEBUG", logger=fr.__name__):
+        assert fr.figure_value(text) is not None
+    assert not [r for r in caplog.records if r.name == fr.__name__]
+
+
 # --- every position, through the public path --------------------------------
 
 @pytest.mark.parametrize("ask", [None, "level -3 m slab"])

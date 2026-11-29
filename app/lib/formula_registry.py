@@ -47,6 +47,7 @@ import contextvars
 import decimal as _decimal
 import inspect
 import json as _json
+import logging as _logging
 import math
 import os as _os
 import re
@@ -60,6 +61,8 @@ BASE = "base"
 HATS = ("design", "quantities", "commercial", "contracts", "planning",
         "procurement", "qaqc", "safety")
 OWNERS = (BASE,) + HATS
+
+_log = _logging.getLogger(__name__)
 
 
 #: Kinds an input's annotation gives it. Only numeric kinds carry a range.
@@ -704,6 +707,7 @@ def figure_value(value: Any) -> Optional[float]:
             # float() of text has no digit limit: a figure past a float is inf.
             number = float(text)
         except ValueError:
+            _log.debug("figure_value: %.40r is not a number", value)
             return None
     elif isinstance(value, float):
         number = value
