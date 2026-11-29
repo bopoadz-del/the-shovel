@@ -298,6 +298,7 @@ def test_a_value_with_no_stated_unit_chains_on_its_declared_unit(length):
     ("MPa", "MPa"), ("kg/cm2", "kg/cm2"),          # read back: taken
     ("/hr", ""), ("/worker-hr", ""),               # not read back: the declared unit stands
     ("MPa (aci)", ""), ("N/mm2 approx", ""),       # read back as another unit: not this record
+    ("e3", "e3"),                                  # read in the written form "1 e3" (unspaced it is a number)
     ("", ""), ("   ", ""),
 ])
 def test_stated_value_unit_takes_only_a_unit_the_registry_reads_back(unit, expect):

@@ -325,8 +325,13 @@ def _reads_back(unit: str) -> bool:
     is read back by the registry as a number carrying that same unit."""
     from app.lib.formula_registry import value_and_unit
 
-    got = value_and_unit(f"1 {unit}")
+    got = value_and_unit(_written_figure(1, unit))
     return got is not None and got[1] == unit
+
+
+def _written_figure(number: Any, unit: str) -> str:
+    """A sheet value with a unit as it is passed to a formula's input."""
+    return f"{number:g} {unit}"
 
 
 def _result_value(tool_result: Any, output: str) -> Tuple[Optional[float], str, str, str]:
@@ -580,7 +585,7 @@ def _formula_values(spec: Any, values: Dict[str, Any]) -> Dict[str, Any]:
         elif unit == "-":
             out[name] = number
         else:
-            out[name] = f"{number:g} {unit}"
+            out[name] = _written_figure(number, unit)
     out.update(carried)
     return out
 
