@@ -427,6 +427,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     #: The lines a check adds about a piece (a clause's own figure), with the
     #: piece they belong to: given once, after the reply, for pieces shown.
     piece_notes: List[Tuple[str, List[str]]] = []
+    #: Indexes into ``sent`` of the lines the closing step adds about the
+    #: sheet's defaults (not read as the answer's own words by the check of
+    #: which documents the answer used), and of the platform's stand-in for
+    #: a reply that did not come: neither is the model's answer.
+    assumed_pieces: set = set()
+    stand_in_pieces: set = set()
 
     def _shown_notes() -> Optional[Dict[str, Any]]:
         """The check lines about pieces that were shown, once, after them.
@@ -441,6 +447,27 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             return None
         sent.append("\n\n" + "\n\n".join(added) + "\n")
         return {"type": "token", "content": sent[-1]}
+
+    async def _closing() -> AsyncIterator[Dict[str, Any]]:
+        """The one closing step of the turn, on every exit that reaches the
+        user: the reply's end and a provider round that failed. Each sheet
+        step that took a formula's default says so (a fact on the sheet,
+        never read from the answer's words), then the check lines about the
+        pieces that were shown. It adds nothing when nothing was shown and
+        the model never answered."""
+        answered = "".join(p for i, p in enumerate(sent) if i not in stand_in_pieces)
+        if work is not None and (model_answered or has_words(answered)):
+            for line in sheet.assumed_lines(work):
+                written_now = "".join(sent)
+                piece = ("\n" if written_now.endswith("\n") else "\n\n") + line + "\n"
+                before = len(sent)
+                event = await off_loop(_release, piece, model_text=False)
+                assumed_pieces.update(range(before, len(sent)))
+                if event:
+                    yield event
+        event = _shown_notes()
+        if event:
+            yield event
 
     def _flush() -> Optional[Dict[str, Any]]:
         text = "".join(opening)
@@ -554,10 +581,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                         yield event
                 held = sentence
         if result is None or result["status"] != "success":
-            # Pieces released before this round failed stay on screen: their
-            # check lines go with them, before the error.
-            event = _shown_notes()
-            if event:
+            # Pieces released before this round failed stay on screen: what
+            # the closing step owes them goes with them, before the error.
+            async for event in _closing():
                 yield event
             yield {"type": "error", "message": (result or {}).get("error") or "The language model did not answer."}
             return
@@ -806,7 +832,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         trace.append({"step": "finish", "finish": finish, "withheld": withheld.get("reason")})
         model_answered = finished
         if not finished or not "".join(sent).strip():
+            before = len(sent)
             event = await off_loop(_release, _STOP, model_text=False)
+            stand_in_pieces.update(range(before, len(sent)))
             if event:
                 stood_in = True
                 yield event
@@ -847,11 +875,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             event = await off_loop(_release, piece, model_text=False)
             if event:
                 yield event
-    #: Pieces of ``sent`` that are the platform's assumption lines: shown to
-    #: the user, and not read as the answer's own words by the check after
-    #: them (which documents the answer used).
-    assumed_pieces: set = set()
-
     if model_answered:
         # Rows a tool returned per period or per item reach the user as one
         # row each (Lane 1: a cash flow turned sideways, or Month 1 as
@@ -889,28 +912,14 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         if event:
             stood_in = withheld_out = True
             yield event
-    if model_answered and work is not None:
-        # Every sheet step that took a formula's default says so, naming its
-        # figure and every figure carried from it. The line is added because
-        # the step took the default (a fact on the sheet), whatever the
-        # answer's words are: nothing is read from them to decide it. It is
-        # the last thing added to the answer, after every check above that
-        # reads what the answer carried, so none of them reads a line as the
-        # answer.
-        for line in sheet.assumed_lines(work):
-            written = "".join(sent)
-            piece = ("\n" if written.endswith("\n") else "\n\n") + line + "\n"
-            before = len(sent)
-            event = await off_loop(_release, piece, model_text=False)
-            assumed_pieces.update(range(before, len(sent)))
-            if event:
-                yield event
     from app.agents import citation_provenance as cp
 
-    # After the reply, once: a check's line about a clause never lands
-    # between the pieces of the sentence it is about.
-    event = _shown_notes()
-    if event:
+    # The closing step, last of what is added to the answer: after every
+    # check above that reads what the answer carried, so none of them reads
+    # an assumption line as the answer, and once after the reply, so a
+    # check's line about a clause never lands between the pieces of the
+    # sentence it is about.
+    async for event in _closing():
         yield event
 
     # Once, at the end: the calculator credit the answer does not carry, and

@@ -609,3 +609,108 @@ def test_a_cited_sentence_stays_whole_when_the_reply_arrives_in_small_deltas(mon
                                                                             figures, page, size):
     events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, range(size, len(reply), size))], doc)
     end, _ = _check_whole(events, figures, page, doc)
+
+
+# ── the closing step: a sheet step's default is said on every exit ──────────
+
+def _tool_call(name, args, cid):
+    return [_sse({"delta": {"tool_calls": [{"index": 0, "id": cid, "type": "function",
+                                            "function": {"name": name, "arguments": json.dumps(args)}}]}}),
+            _sse({"delta": {}, "finish_reason": "tool_calls"})]
+
+
+def _sheet_turn(monkeypatch, length, shown, last, *, max_rounds=None):
+    """POST /v1/chat/stream for a project on the catalogue path: the model
+    plans one footing step that takes the formula's waste default, runs it,
+    writes ``shown`` beside its next tool call, then ``last`` (``None``: the
+    provider fails). ``max_rounds`` sets the sheet's round ceiling."""
+    from app.agents import driver
+    from app.agents.runtime import Agent
+
+    plan = {"givens": [{"id": "g1", "what": "length", "value": length, "unit": "m", "source": "user"},
+                       {"id": "g2", "what": "width", "value": 2.5, "unit": "m", "source": "user"},
+                       {"id": "g3", "what": "depth", "value": 0.6, "unit": "m", "source": "user"}],
+            "plan": [{"id": "s1", "entry": "formula:concrete_volume",
+                      "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3"},
+                      "output": "volume_m3"}]}
+    said = shown + _MORE if shown else ""  # the opening is held until it is long enough to show
+    third = (_text(said, range(4, len(said), 4))[:-1] if said else []) + _tool_call(
+        "search_project_documents", {"query": "pour notes"}, "c3")
+    replies = [_tool_call("sheet_update", plan, "c1"), _tool_call("run_step", {"step": "s1"}, "c2"), third, last]
+    real = Agent._run_tool_call
+
+    async def provider_stream(url, payload, headers, *, timeout=None, provider="", model="",
+                              user_id=None, agent_name=""):
+        lines = replies.pop(0)
+        if lines is None:
+            raise llm_client.ProviderStreamError(503, "invented outage")
+        for line in lines:
+            yield line
+        yield "data: [DONE]"
+
+    async def tool(self, call, *a, **k):
+        if call["function"]["name"] == "search_project_documents":
+            return {"ok": True, "result": {"results": []}}
+        return await real(self, call, *a, **k)
+
+    monkeypatch.setattr(llm_client, "provider_stream", provider_stream)
+    monkeypatch.setattr(Agent, "_run_tool_call", tool)
+    monkeypatch.setattr(driver, "catalogue_path", lambda pid, uid=None: True)
+    if max_rounds:
+        monkeypatch.setenv("DRIVER_SHEET_MAX_ROUNDS", str(max_rounds))
+    body = _APP["client"].post(
+        "/v1/chat/stream", json={"message": f"footing {length:g} x 2.5 x 0.6 m: the concrete", "history": [],
+                                 "project_id": f"sheet-close-{length:g}-{len(shown)}"},
+        headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "on"}).text
+    events = [json.loads(line[len("data: "):]) for line in body.split("\n") if line.startswith("data: ")]
+    assert any(e.get("type") == "start" and e.get("mode") == "driver" for e in events), body[:400]
+    assert not replies, "every scripted completion is used"
+    return events
+
+
+_LINE = "Assumed, not given, for the volume:"
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_a_shown_figures_assumption_line_is_given_when_a_later_round_fails(monkeypatch, length):
+    volume = f"{length * 2.5 * 0.6 * 1.05:g}"
+    events = _sheet_turn(monkeypatch, length, f"The footing takes {volume} m3 of concrete. ", None)
+    kinds = [e.get("type") for e in events]
+    assert "error" in kinds, kinds
+    text = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert volume in text, text
+    assert text.count(_LINE) == 1 and "waste allowance 0.05" in text, text
+    # After the figure it is about, and before the error.
+    assert text.index(_LINE) > text.index(volume)
+    line_at = next(i for i, e in enumerate(events) if _LINE in (e.get("content") or ""))
+    assert line_at < kinds.index("error"), kinds
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_a_round_that_fails_before_anything_was_shown_adds_no_assumption_line(monkeypatch, length):
+    events = _sheet_turn(monkeypatch, length, "", None)
+    assert "error" in [e.get("type") for e in events]
+    text = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert "Assumed, not given" not in text and not text.strip(), text
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_a_shown_figures_assumption_line_is_given_when_the_closing_call_fails(monkeypatch, length):
+    # Three rounds is the ceiling: the closing call (no tools) is the fourth
+    # completion, and it fails after the figure was shown.
+    volume = f"{length * 2.5 * 0.6 * 1.05:g}"
+    events = _sheet_turn(monkeypatch, length, f"The footing takes {volume} m3 of concrete. ", None, max_rounds=3)
+    text = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert volume in text and text.count(_LINE) == 1, text
+    assert text.index(_LINE) > text.index(volume)
+    assert events[-1].get("type") == "end"
+
+
+@pytest.mark.parametrize("length", [5.0, 4.0])
+def test_a_closing_call_that_fails_with_nothing_shown_adds_no_assumption_line(monkeypatch, length):
+    # The platform's stand-in for the missing reply is not the answer: it
+    # does not make the sheet's defaults owed.
+    events = _sheet_turn(monkeypatch, length, "", None, max_rounds=3)
+    text = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert text.strip() and "Assumed, not given" not in text, text
+    assert events[-1].get("type") == "end"
