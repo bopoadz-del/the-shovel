@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
+import string
 from typing import Any, Dict, List, Optional
 
 from app.lib.source_labels import CALCULATOR_SUFFIX, input_phrase
@@ -311,28 +312,49 @@ def _more(count: int) -> List[str]:
     return [f"- and {count - _MAX_LIST} more"] if count > _MAX_LIST else []
 
 
-def _defaults_line(envelope: Dict[str, Any]) -> Optional[str]:
+def _states_nothing(value: Any) -> bool:
+    """A default that states no value: blank, or "-", the platform's "no
+    unit / not stated" marker (a unit input left at "-" is a figure with no
+    unit, not an assumed unit). Taking it assumes nothing to tell the user."""
+    return isinstance(value, str) and value.strip() in ("", "-")
+
+
+def assumed_defaults(calculation: str, rows: Any) -> List[Dict[str, Any]]:
+    """The default rows a run took that are assumptions to tell the user:
+    only an input the formula declares to its users (a switch or an internal
+    option the formula keeps to itself is not "assumed"), never a bool, never
+    a default that states nothing (blank or "-"), and only a value that can
+    be shown. One rule for every path that runs a
+    formula; each row gains its ``shown`` text and a ``label``."""
     from app.lib import formula_registry
 
-    result = envelope.get("result") if isinstance(envelope.get("result"), dict) else {}
-    rows = result.get("defaults_used") or envelope.get("defaults_used") or []
     if isinstance(rows, dict):
         rows = [{"parameter": k, "value": v} for k, v in rows.items()]
-    spec = _spec(str(envelope.get("calculation") or ""))
+    spec = _spec(str(calculation or ""))
     declared = formula_registry.parameters(spec) if spec else {}
-    parts = []
+    out = []
     for row in rows if isinstance(rows, list) else []:
-        # Only an input the formula declares to its users: a switch or an
-        # internal option the formula keeps to itself is not "assumed".
         if not isinstance(row, dict) or str(row.get("parameter")) not in declared:
             continue
-        if isinstance(row.get("value"), bool):
+        if isinstance(row.get("value"), bool) or _states_nothing(row.get("value")):
             continue
         shown = _value(row.get("value"))
         if shown is not None:
             label = row.get("label") or input_phrase(str(row.get("parameter") or ""), "").strip()
-            parts.append(f"{label} {shown}")
-    return ("Assumed, not given: " + "; ".join(parts) + ".") if parts else None
+            out.append({**row, "label": label, "shown": shown})
+    return out
+
+
+def assumed_words(rows: Any) -> str:
+    """Assumed rows as the user reads them: "<label> <value>; ..."."""
+    return "; ".join(f"{r['label']} {r['shown']}" for r in rows or [] if isinstance(r, dict) and r.get("shown"))
+
+
+def _defaults_line(envelope: Dict[str, Any]) -> Optional[str]:
+    result = envelope.get("result") if isinstance(envelope.get("result"), dict) else {}
+    rows = result.get("defaults_used") or envelope.get("defaults_used") or []
+    words = assumed_words(assumed_defaults(str(envelope.get("calculation") or ""), rows))
+    return ("Assumed, not given: " + words + ".") if words else None
 
 
 def result_lines(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = None) -> List[str]:
@@ -357,13 +379,35 @@ def result_lines(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = No
 
 
 _NUMBER = re.compile(r"-?\d+(?:[.,]\d+)*")
+_LETTERS = frozenset(string.ascii_letters)
+
+
+def _unit_power(text: str, match: "re.Match[str]") -> bool:
+    """The digits of ``match`` are a unit's power ("m3", "ft2", the "m2" of
+    "kN/m2"), not a figure: they are written onto the letters before them,
+    and those letters with these digits are a unit the converter knows. A
+    code ("B10") or an amount ("AED1000") is no unit. Only the letters
+    touching the digits are read, walking back from them, so each letter
+    of the text is read at most once however many figures it holds."""
+    end = start = match.start()
+    while start > 0 and text[start - 1] in _LETTERS:
+        start -= 1
+    if start == end:
+        return False
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+
+    return parse_unit(text[start:end] + match.group()) is not None
 
 
 def _numbers(text: str) -> List[float]:
+    """The figures ``text`` writes; a unit's power is not one of them."""
     out = []
-    for raw in _NUMBER.findall(text or ""):
+    text = text or ""
+    for match in _NUMBER.finditer(text):
+        if _unit_power(text, match):
+            continue
         try:
-            out.append(float(raw.replace(",", "")))
+            out.append(float(match.group().replace(",", "")))
         except ValueError:
             continue
     return out

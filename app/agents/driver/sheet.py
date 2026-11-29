@@ -688,4 +688,91 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
             "inputs": supplied}
     if result.get("method"):
         done["method"] = str(result["method"])
+    # An optional input this run took from the formula's default, found by
+    # the rule the calculator path uses, so the model reading the step back
+    # can re-plan with the value the user meant; and every step this one
+    # rests on that took one, so the assumption travels with the figure.
+    taken = defaults_taken(spec, name, supplied)
+    if taken:
+        done["defaults_used"] = taken
+    upstream = rests_on_defaults(out, step_id)
+    if upstream:
+        done["rests_on_defaults"] = upstream
     return _end(**done)
+
+
+def defaults_taken(spec: Any, name: str, supplied: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The declared optional inputs a run with ``supplied`` takes from the
+    formula's defaults, as the calculator path finds them and the answer
+    states them. An input supplied, even at the default's own value, is not
+    taken; nor is a None default, a bool, or an input the formula does not
+    declare to its users."""
+    from app.agents.driver import render
+    from app.lib.construction_formulas import _defaults_taken
+
+    rows = render.assumed_defaults(name, _defaults_taken(spec.fn, supplied, name))
+    return [{k: r[k] for k in ("parameter", "value", "label")} for r in rows]
+
+
+def _upstream(sheet: Dict[str, Any], step_id: str) -> List[str]:
+    """Every plan step that ``step_id`` rests on, nearest first, each once."""
+    plan = {str(p.get("id")): p for p in sheet.get("plan") or [] if isinstance(p, dict)}
+    seen: List[str] = []
+    frontier = [step_id]
+    while frontier:
+        sid = frontier.pop(0)
+        for ref in ((plan.get(sid) or {}).get("inputs") or {}).values():
+            if isinstance(ref, str) and ref in plan and ref != step_id and ref not in seen:
+                seen.append(ref)
+                frontier.append(ref)
+    return seen
+
+
+def rests_on_defaults(sheet: Dict[str, Any], step_id: str) -> List[Dict[str, Any]]:
+    """The done steps ``step_id`` rests on that took a default: each with
+    its figure and the defaults it took."""
+    out = []
+    for sid in _upstream(sheet, step_id):
+        st = _step(sheet, sid) or {}
+        if st.get("status") == "done" and st.get("defaults_used") and isinstance(st.get("result"), dict):
+            out.append({"step": sid, "result": dict(st["result"]), "defaults_used": list(st["defaults_used"])})
+    return out
+
+
+def _figure_label(result: Dict[str, Any]) -> str:
+    """A step's figure named in words, without its value: the line that
+    tells the user what was assumed never prints a figure itself, so it
+    cannot bring back one the answer's check removed."""
+    from app.agents.driver import render
+
+    unit = str(result.get("unit") or "").strip()
+    return render._label_without_unit(str(result.get("name") or ""), unit)
+
+
+def assumed_lines(sheet: Any) -> List[str]:
+    """One line for each done step that took a default: it tells the user
+    what was assumed, naming the step's figure and every later figure
+    carried from it. A step gets its line because it took the default, a
+    fact the sheet holds; nothing about the answer's wording decides it.
+    Anything not shaped like a sheet gives []."""
+    from app.agents.driver import render
+
+    if not isinstance(sheet, dict):
+        return []
+    lines = []
+    for st in sheet.get("steps") or []:
+        if not isinstance(st, dict) or st.get("status") != "done" or not st.get("defaults_used"):
+            continue
+        sid = str(st.get("id") or "")
+        later = [s["result"] for s in sheet.get("steps") or []
+                 if isinstance(s, dict) and s.get("status") == "done" and isinstance(s.get("result"), dict)
+                 and any(r.get("step") == sid for r in s.get("rests_on_defaults") or [])]
+        words = render.assumed_words(render.assumed_defaults(str(st.get("entry") or "").partition(":")[2],
+                                                             st["defaults_used"]))
+        if not words:
+            continue
+        line = f"Assumed, not given, for the {_figure_label(st['result'])}: {words}"
+        if later:
+            line += "; carried into the " + ", the ".join(_figure_label(r) for r in later)
+        lines.append(line + ".")
+    return lines
