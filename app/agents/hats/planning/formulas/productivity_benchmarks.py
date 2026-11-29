@@ -152,14 +152,21 @@ def _same_unit(a: Any, b: Any) -> bool:
     return (ua.dimension, ua.scale, ua.offset, ua.needs) == (ub.dimension, ub.scale, ub.offset, ub.needs)
 
 
+#: Text that writes a whole number: a sign and digits, nothing else.
+_WHOLE_NUMBER_TEXT = re.compile(r"[+-]?[0-9]+")
+
+
 def _exact(value: Any) -> Fraction:
     """A finite number exactly as this calculator holds it: a whole number
     as itself; anything else as the shortest decimal that names its float,
-    which is what is read when the float is printed. Text is read as its
-    float, as the platform's front door reads it, so a quantity is the same
-    figure whichever way it reaches the calculator."""
+    which is what is read when the float is printed. Text is read the way
+    the platform's front door reads it before it calls a calculator: text
+    that writes a whole number is that whole number, any other text is its
+    float. So the direct call and the front door hold the same figure."""
     if isinstance(value, int):
         return Fraction(value)
+    if isinstance(value, str) and _WHOLE_NUMBER_TEXT.fullmatch(value.strip()):
+        return Fraction(int(value.strip()))
     return Fraction(Decimal(repr(float(value))))
 
 

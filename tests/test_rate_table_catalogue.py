@@ -1082,12 +1082,30 @@ def test_a_figure_past_plain_notation_is_still_written_exactly(quantity, unit, s
 @pytest.mark.parametrize("value,want", [
     (600, Fraction(600)), (-3, Fraction(-3)), (0.1, Fraction(1, 10)), (1e12 + 0.0002, Fraction(10000000000000002, 10000)),
     (10 ** 30 + 1, Fraction(10 ** 30 + 1)), (2 ** 53 + 1, Fraction(9007199254740993)),
-    # Text is read as its float, as the front door reads it: the same figure on every path.
+    # Text is read as the front door reads it: whole-number text is that whole number, other text its float.
+    ("9007199254740993", Fraction(9007199254740993)), (" 1000000000000000001 ", Fraction(10 ** 18 + 1)),
+    ("-42", Fraction(-42)),
     (" 12.5 ", Fraction(25, 2)), ("1e3", Fraction(1000)), ("1000000000000.00001", Fraction(10 ** 12)),
     ("1e-99999", Fraction(0)),
 ], ids=_short_id)
 def test_exact_reads_a_number_as_it_was_given(value, want):
     assert _exact(value) == want
+
+
+@pytest.mark.parametrize("written,unit,shown", [
+    ("9007199254740993", "m2", "9,007,199,254,740,993 m2"),
+    ("1000000000000000001", "mm2", "1,000,000,000,000,000,001 mm2 = 1,000,000,000,000.000001 m2"),
+    ("10000000000000001", "cm2", "10,000,000,000,000,001 cm2 = 1,000,000,000,000.0001 m2"),
+])
+def test_a_whole_number_written_as_text_is_the_same_figure_on_the_direct_call_and_the_front_door(written, unit,
+                                                                                               shown):
+    """The e7b7a0e grade: the direct call read whole-number text as a float
+    (accepting 1000000000000000001 mm2 as 1e+18 mm2 = the bound, and quoting
+    ...993 as ...992) while the front door kept the whole number."""
+    res = pb.crew_days_from_rate_row("blockwork walls", written, unit)
+    assert shown in res["error"] and "(0 to 1,000,000,000,000 m2)" in res["error"], res
+    out = _run("blockwork walls", written, unit)
+    assert out["status"] == "error" and shown in out["question"], out
 
 
 @pytest.mark.parametrize("figure,want", [
