@@ -251,15 +251,19 @@ def test_a_checks_note_goes_after_the_reply_once(monkeypatch, doc, user, reply, 
     _check_whole(events, figures, page, doc)
 
 
-def test_exit_check_hands_its_notes_back_apart(monkeypatch):
-    _noting(monkeypatch, "Note: synthetic.")
-    msgs = [{"role": "user", "content": "How long is the wall? It is 12 m."}]
-    out, _, report = loop.exit_check("The wall is 12 m long.", msgs)
-    assert "Note:" not in out and report["notes"] == ["Note: synthetic."]
-    out2, _, report2 = loop.exit_check("The wall is 9 m long.", [{"role": "user", "content": "It is 9 m."}])
-    assert "Note:" not in out2 and report2["notes"] == ["Note: synthetic."]
-    out3, _, report3 = loop.exit_check("Platform words, 3 m.", msgs, platform=True)
-    assert report3["notes"] == []
+@pytest.mark.parametrize("user,answer,note", [
+    ("How long is the wall? It is 12 m.", "The wall is 12 m long.", "Note: synthetic wall."),
+    ("How deep is the pit? It is 9 m.", "The pit is 9 m deep.", "Note: synthetic pit."),
+])
+def test_exit_check_hands_its_notes_back_apart(monkeypatch, user, answer, note):
+    _noting(monkeypatch, note)
+    msgs = [{"role": "user", "content": user}]
+    out, _, report = loop.exit_check(answer, msgs)
+    assert "Note:" not in out and report["notes"] == [note]
+    assert out.strip() == answer
+    # The platform's own words pass no figure check, so no Note is added.
+    _, _, platform = loop.exit_check(answer, msgs, platform=True)
+    assert platform["notes"] == []
 
 
 @pytest.mark.parametrize("doc,user,reply,preamble", [
