@@ -1,0 +1,238 @@
+"""A figure with no finite size -- nan, inf, a whole number or an exponent
+past what a float holds -- is refused in words on every path that reads a
+figure, quoting what the user wrote; no path raises, and no refusal shows
+"inf" for a figure the user did not write that way."""
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+from app.lib import construction_formulas as cf
+from app.lib import formula_registry as fr
+from app.lib.source_labels import _shown_quantity
+
+BIG = 10 ** 400
+HUGE = 10 ** 5000
+PAST_FLOAT = 2 ** 1024 - 1
+TEXT_400 = "1" + "0" * 400
+TEXT_5000 = "1" + "0" * 5000
+
+# Inputs the caller passes as numbers: none of them is a figure the user wrote.
+PASSED = [BIG, HUGE, PAST_FLOAT, float("nan"), float("inf"), -float("inf"), [HUGE]]
+# Inputs written as text, each refused quoting exactly that text.
+WRITTEN = [TEXT_400, TEXT_5000, "1e400", "-1e400", "nan", "inf", "1e400 m",
+           "1e400 thousand", "1e400 k", "SAR 1e400"]
+
+# Two calculators, three inputs, each with its other inputs valid.
+POSITIONS = [
+    ("concrete_volume", "length_m", {"width_m": 2, "depth_m": 0.1}),
+    ("break_even_point", "fixed_costs",
+     {"price_per_unit": 50, "variable_cost_per_unit": 30, "expected_units": 400}),
+    ("break_even_point", "expected_units",
+     {"fixed_costs": 10000, "price_per_unit": 50, "variable_cost_per_unit": 30}),
+]
+
+
+def _id(value):
+    """A test id that never prints a number too long to show."""
+    if isinstance(value, list):
+        return "list-" + "-".join(_id(v) for v in value)
+    if isinstance(value, int) and not isinstance(value, bool):
+        return f"int{value.bit_length()}bits"
+    text = str(value)
+    return text if len(text) <= 20 else f"text{len(text)}chars"
+
+
+def _run(name, key, others, value, ask=None):
+    token = cf._CURRENT_ASK.set(ask) if ask is not None else None
+    try:
+        return cf.run_calculation(name, {key: value, **others})
+    finally:
+        if token is not None:
+            cf._CURRENT_ASK.reset(token)
+
+
+# --- the one reader --------------------------------------------------------
+
+@pytest.mark.parametrize("value, expected", [
+    ("1,250", 1250.0), ("- 3e1", -30.0), (".5", 0.5), (7, 7.0), (-2.5, -2.5),
+    (sys.float_info.max, sys.float_info.max), (repr(sys.float_info.max), sys.float_info.max),
+    (10 ** 308, 1e308),
+], ids=_id)
+def test_figure_value_reads_every_finite_figure(value, expected):
+    assert fr.figure_value(value) == expected
+
+
+@pytest.mark.parametrize("value", [
+    True, False, None, "", "ten", [1], BIG, HUGE, PAST_FLOAT, float("nan"),
+    float("inf"), -float("inf"), "1e400", "-1e400", TEXT_400, TEXT_5000, "nan", "inf",
+], ids=_id)
+def test_figure_value_gives_none_for_no_finite_figure(value):
+    assert fr.figure_value(value) is None
+
+
+@pytest.mark.parametrize("value, shown", [
+    (HUGE, "100000… (a whole number of 5,001 digits)"),
+    (BIG, "100000… (a whole number of 401 digits)"),
+    (-PAST_FLOAT, "-179769… (a whole number of 309 digits)"),
+    (12345, "12,345"),
+    (-7, "-7"),
+], ids=_id)
+def test_written_figure_never_prints_past_the_digit_limit(value, shown):
+    assert fr.written_figure(value) == shown
+
+
+def test_written_figure_prints_a_float_sized_whole_number_in_full():
+    # The largest whole numbers a float holds are still shown digit by digit.
+    for value in (10 ** 308, int(sys.float_info.max)):
+        shown = fr.written_figure(value)
+        assert "…" not in shown and shown.replace(",", "") == str(value)
+
+
+# --- every position, through the public path --------------------------------
+
+@pytest.mark.parametrize("ask", [None, "level -3 m slab"])
+@pytest.mark.parametrize("value", PASSED, ids=_id)
+@pytest.mark.parametrize("name, key, others", POSITIONS)
+def test_a_passed_figure_with_no_finite_size_is_refused_in_words(name, key, others, value, ask):
+    out = _run(name, key, others, value, ask)
+    assert out["status"] == "needs_input", out
+    text = out["error"]
+    assert "needs a number" in text
+    assert "inf" not in text and "nan" not in text
+    if isinstance(value, float):
+        assert "a value with no finite size" in text
+    else:
+        assert "a whole number of" in text and "digits" in text
+
+
+@pytest.mark.parametrize("ask", [None, "level -3 m slab"])
+@pytest.mark.parametrize("value", WRITTEN, ids=_id)
+@pytest.mark.parametrize("name, key, others", POSITIONS)
+def test_a_written_figure_with_no_finite_size_is_quoted_as_written(name, key, others, value, ask):
+    out = _run(name, key, others, value, ask)
+    assert out["status"] == "needs_input", out
+    assert f"needs a number, not “{value}”" in out["error"]
+
+
+@pytest.mark.parametrize("name, key, others", POSITIONS)
+def test_the_largest_float_is_still_read_and_checked_against_the_range(name, key, others):
+    # Finite: it reaches the range check, it is not refused as unreadable.
+    for value in (sys.float_info.max, repr(sys.float_info.max)):
+        out = _run(name, key, others, value)
+        assert "outside what" in out["error"] and "needs a number" not in out["error"]
+
+
+@pytest.mark.parametrize("name, key, others", POSITIONS)
+def test_a_finite_figure_in_range_still_calculates(name, key, others):
+    for value in (5, "8"):
+        out = _run(name, key, others, value)
+        assert out["status"] == "success", out
+
+
+# --- magnitude words --------------------------------------------------------
+
+@pytest.mark.parametrize("ask, expected", [
+    ("fixed costs 1e2 thousand, units 400", "fixed costs 100000, units 400"),
+    ("fixed costs 2.5 million, units 400", "fixed costs 2500000, units 400"),
+], ids=_id)
+def test_a_spelled_magnitude_still_scales_a_finite_figure(ask, expected):
+    assert cf._normalize_ask(ask) == expected
+
+
+@pytest.mark.parametrize("ask", [
+    "fixed costs 1e400 million, units 400",
+    "fixed costs 1e305 billion, units 400",   # finite, but past a float once scaled
+], ids=_id)
+def test_a_spelled_magnitude_with_no_finite_product_is_left_as_written(ask):
+    assert cf._normalize_ask(ask) == ask
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("SAR 1.5 bn", "SAR 1500000000"), ("2 million", 2000000),
+], ids=_id)
+def test_a_magnitude_suffix_still_scales_a_finite_figure(value, expected):
+    assert fr._with_magnitude(value) == expected
+
+
+@pytest.mark.parametrize("value", ["SAR 1e400 bn", "SAR 1e305 bn", "1e306 thousand"])
+def test_a_magnitude_suffix_with_no_finite_product_is_left_as_written(value):
+    assert fr._with_magnitude(value) == value
+
+
+# --- the other readers ------------------------------------------------------
+
+@pytest.mark.parametrize("value", [BIG, PAST_FLOAT, float("inf"), "1e400 m", TEXT_400], ids=_id)
+def test_restoring_a_written_sign_skips_a_figure_with_no_finite_size(value):
+    params = {"length_m": value}
+    assert cf._restore_written_signs(params, "level -3 m slab")["length_m"] is value
+
+
+@pytest.mark.parametrize("value, signed", [(3, -3), ("3 m", "-3 m")])
+def test_restoring_a_written_sign_still_restores_a_finite_figure(value, signed):
+    assert cf._restore_written_signs({"length_m": value}, "level -3 m slab")["length_m"] == signed
+
+
+@pytest.mark.parametrize("value", ["1e400", TEXT_5000, "-1e400 m", "nan"], ids=_id)
+def test_coerce_keeps_text_with_no_finite_figure_as_written(value):
+    assert cf._coerce_scalar(value) is value
+
+
+@pytest.mark.parametrize("value, expected", [("1.25e+06", 1250000.0), ("1,250", 1250)])
+def test_coerce_still_reads_a_finite_figure(value, expected):
+    assert cf._coerce_scalar(value) == expected
+
+
+@pytest.mark.parametrize("value", ["1e400", -float("inf"), BIG], ids=_id)
+def test_bare_figure_gives_none_for_no_finite_figure(value):
+    assert cf._bare_figure(value) is None
+
+
+@pytest.mark.parametrize("value, expected", [("12", 12.0), (4, 4.0)])
+def test_bare_figure_still_reads_a_finite_figure(value, expected):
+    assert cf._bare_figure(value) == expected
+
+
+@pytest.mark.parametrize("value", ["SAR 1e400", "1e400 ft", {"value": BIG, "unit": "ft"}], ids=_id)
+def test_value_and_unit_gives_none_for_no_finite_figure(value):
+    assert fr.value_and_unit(value) is None
+
+
+@pytest.mark.parametrize("value, expected", [("20 ft", (20.0, "ft")), ("AED 5,000", (5000.0, "AED"))])
+def test_value_and_unit_still_reads_a_finite_figure(value, expected):
+    assert fr.value_and_unit(value) == expected
+
+
+@pytest.mark.parametrize("value, row, shown", [
+    ([HUGE, 2], {"unit": "count"}, "100000… (a whole number of 5,001 digits), 2"),
+    (float("nan"), {"unit": "m"}, "a value with no finite size"),
+    (float("inf"), {"unit": "%"}, "a value with no finite size"),
+    (1500, {"unit": "m"}, "1,500 m"),
+], ids=_id)
+def test_shown_quantity_never_prints_a_figure_with_no_finite_size(value, row, shown):
+    assert _shown_quantity(value, row) == shown
+
+
+# --- figures read from the ask's own words ----------------------------------
+
+@pytest.mark.parametrize("name, ask, label, written", [
+    ("concrete_volume", "slab 1e400 m long 2 m wide 0.1 m deep", "length", "1e400"),
+    ("excavation_volume", "trench 2 m long 1e401 m wide 1 m deep", "width", "1e401"),
+    ("cost_buildup_rebar", "rebar 1e400 tonnes at 3000 SAR/t", "quantity", "1e400"),
+    ("carbon_footprint_concrete", "-1e402 m3 of concrete", "volume", "-1e402"),
+], ids=_id)
+def test_a_figure_in_the_ask_with_no_finite_size_is_quoted_as_written(name, ask, label, written):
+    out = cf.run_calculation(name, {"text": ask})
+    assert out["status"] == "needs_input", out
+    assert f"The {label} needs a number, not “{written}”" in out["error"]
+
+
+@pytest.mark.parametrize("ask, volume", [
+    ("slab 12 m long 2 m wide 0.1 m deep", 2.4),
+    ("slab 1.5e1 m long 2 m wide 0.1 m deep", 3.0),
+])
+def test_a_finite_figure_in_the_ask_still_calculates(ask, volume):
+    out = cf.run_calculation("concrete_volume", {"text": ask})
+    assert out["status"] == "success", out
+    assert out["result"]["net_volume_m3"] == pytest.approx(volume)

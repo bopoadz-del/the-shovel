@@ -13,7 +13,7 @@ the inputs do.
 """
 from __future__ import annotations
 
-from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, formula
+from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, figure_value, formula
 
 import math
 
@@ -1363,14 +1363,22 @@ _SPACED_SIGN_RE = re.compile(r"^([+\-])\s+")
 def _figure_number(text: Any) -> Any:
     """The number a figure matched by one of the patterns above writes, its
     thousands commas and the space after a written sign ("- 3e1") taken out:
-    an int when it has neither a decimal point nor an exponent, else a float.
-    The one place a figure's text becomes a number in this module."""
-    number = _SPACED_SIGN_RE.sub(r"\1", str(text).strip()).replace(",", "")
-    return float(number) if any(c in number for c in ".eE") else int(number)
+    an int when it has neither a decimal point nor an exponent, else a float;
+    None when it writes no finite number (``figure_value``)."""
+    number = figure_value(str(text))
+    if number is None:
+        return None
+    whole = _SPACED_SIGN_RE.sub(r"\1", str(text).strip()).replace(",", "")
+    # A finite figure has at most 309 digits, so int() of it cannot raise.
+    return number if any(c in whole for c in ".eE") else int(whole)
 
 
-def _ask_float(raw: str) -> float:
-    return float(_figure_number(raw))
+def _ask_float(raw: str) -> Any:
+    """The figure ``raw`` writes as a float, or ``raw`` itself as the user
+    wrote it when it writes no finite number ("1e400"): it then reaches the
+    calculator as text and is refused in the user's own words."""
+    number = _figure_number(raw)
+    return raw if number is None else float(number)
 
 def _ask_present(params: Dict[str, Any], *keys: str) -> bool:
     return any(params.get(k) not in (None, "") for k in keys)
@@ -1522,7 +1530,8 @@ def _extract_dewatering_from_ask(text: str, out: Dict[str, Any]) -> None:
             text, re.IGNORECASE,
         )
         if match:
-            out["floor_count"] = int(_ask_float(match.group(1)))
+            floors = _ask_float(match.group(1))
+            out["floor_count"] = int(floors) if isinstance(floors, float) else floors
 
 def _extract_carbon_from_ask(text: str, out: Dict[str, Any]) -> None:
     if not _ask_present(out, "volume_m3"):
@@ -1591,7 +1600,8 @@ def _extract_rebar_cost_from_ask(text: str, out: Dict[str, Any]) -> None:
                 text, re.IGNORECASE,
             )
             if match:
-                out["quantity_kg"] = _ask_float(match.group(1)) * 1000.0
+                tonnes = _ask_float(match.group(1))
+                out["quantity_kg"] = tonnes * 1000.0 if isinstance(tonnes, float) else tonnes
     if not _ask_present(out, "material_price_per_t"):
         match = re.search(
             rf"{_ASK_NUM}\s*(?:SAR|USD|AED)?\s*/\s*t(?:onne)?s?\b",
@@ -1693,7 +1703,7 @@ def _coerce_scalar(val: Any) -> Any:
     number = _figure_number(match.group(1))
     # Past float range ("1e400") there is no number to calculate with: the
     # text goes on as the user wrote it and is refused as written.
-    return number if math.isfinite(number) else val
+    return val if number is None else number
 
 
 def _coerce_list(val: Any) -> Any:
@@ -2014,7 +2024,11 @@ def _normalize_ask(raw: str) -> str:
         text = rx.sub(unit, text)
 
     def _scale(m: "re.Match[str]") -> str:
-        value = _ask_float(m.group(1)) * _SPELLED_MAGNITUDE[m.group(2).lower()]
+        written = _figure_number(m.group(1))
+        value = figure_value(written * _SPELLED_MAGNITUDE[m.group(2).lower()]) if written is not None else None
+        if value is None:
+            # No finite figure, or none once scaled: left as the user wrote it.
+            return m.group(0)
         return f"{int(value) if value.is_integer() else value}"
     text = _SPELLED_MAGNITUDE_RE.sub(_scale, text)
     return _CURRENCY_BEFORE_RE.sub("", text)
@@ -2432,7 +2446,9 @@ def _derive_missing_by_unit(
 
     sides = [convert_units(n, u, "m")["value_out"] if u else n for n, u in chains[0]]
     count = int(counts[0]) if counts else 1
-    density = _ask_float(figure)
+    density = _figure_number(figure)
+    if density is None:
+        return params, []
     value = count * sides[0] * sides[1] * sides[2] * density
     row = {
         "parameter": targets[0],
@@ -2909,13 +2925,11 @@ def _input_rejection_envelope(
 
 
 def _bare_figure(value: Any) -> Optional[float]:
-    """A figure passed with no unit of its own, or None."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
+    """A finite figure passed with no unit of its own, or None."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return figure_value(value)
     if isinstance(value, str) and _PLAIN_NUM_RE.match(value):
-        return _ask_float(value)
+        return figure_value(value)
     return None
 
 
@@ -2936,11 +2950,12 @@ def _restore_written_signs(params: Dict[str, Any], user_words: str) -> Dict[str,
         if _is_junk_key(key) or isinstance(val, bool):
             continue
         if isinstance(val, (int, float)):
-            if val > 0 and _written_only_negative(float(val), user_words):
+            figure = figure_value(val)
+            if figure and figure > 0 and _written_only_negative(figure, user_words):
                 out[key] = -val
         elif isinstance(val, str):
             m = _LEADING_FIGURE_RE.match(val)
-            figure = _ask_float(m.group(1)) if m else None
+            figure = figure_value(m.group(1)) if m else None
             if figure and figure > 0 and _written_only_negative(figure, user_words):
                 out[key] = val[:m.start(1)] + "-" + val[m.start(1):]
     return out

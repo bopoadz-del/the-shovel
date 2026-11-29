@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import math
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -85,11 +86,20 @@ def tool_display_name(tool: str) -> Optional[str]:
 def _fmt_value(value: Any) -> str:
     if isinstance(value, bool):
         return "yes" if value else "no"
+    if isinstance(value, float) and not math.isfinite(value):
+        return _NOT_FINITE
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     if isinstance(value, int):
-        return f"{value:,}"
+        from app.lib.formula_registry import written_figure
+
+        return written_figure(value)
     return str(value)
+
+
+#: How a passed figure with no finite size (nan, inf) is shown: it was never
+#: written by the user, so there is nothing of theirs to quote.
+_NOT_FINITE = "a value with no finite size"
 
 
 _param_labels: Dict[str, str] = {}
@@ -165,6 +175,8 @@ def _shown_quantity(value: Any, row: Dict[str, Any]) -> str:
     if isinstance(value, str):
         return f"\u201c{value}\u201d"
     shown = _fmt_value(value)
+    if shown == _NOT_FINITE:
+        return shown
     if _norm(unit) == "%":
         return shown + "%"
     if _norm(unit) in _UNITLESS:

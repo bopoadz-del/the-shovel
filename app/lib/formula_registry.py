@@ -677,10 +677,59 @@ def _rejection(spec: ParamSpec, value: Any, reason: str) -> Dict[str, Any]:
             "above_lo": spec.above_lo}
 
 
+_SIGN_SPACE_RE = re.compile(r"^([+\-])\s+")
+
+
+def figure_value(value: Any) -> Optional[float]:
+    """The finite number a figure writes ("1,250", "- 3e1") or a caller
+    passes (an int or a float), or None. None for a bool, for text that is
+    not a number, and for any figure with no finite size: nan, inf, a whole
+    number or an exponent past what a float holds. The one place a figure
+    becomes a number; it never raises, so every caller can refuse what it
+    could not read in words instead of failing."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        text = _SIGN_SPACE_RE.sub(r"\1", value.strip()).replace(",", "")
+        try:
+            # float() of text has no digit limit: a figure past a float is inf.
+            number = float(text)
+        except ValueError:
+            return None
+    elif isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except OverflowError:
+            return None
+    else:
+        return None
+    return number if math.isfinite(number) else None
+
+
+#: How many leading digits a whole number too long to show is shown with.
+_LEADING_DIGITS = 6
+
+
+def written_figure(value: int) -> str:
+    """A whole number as a person reads it; one too long to print in full
+    ("10**5000") as its leading digits and its length, worked out by
+    integer arithmetic so it never meets the interpreter's digit limit."""
+    if figure_value(value) is not None:
+        return f"{value:,}"
+    size = abs(value)
+    digits = int(size.bit_length() * math.log10(2))
+    while 10 ** digits <= size:
+        digits += 1
+    while digits > 1 and 10 ** (digits - 1) > size:
+        digits -= 1
+    lead = size // 10 ** (digits - _LEADING_DIGITS)
+    return f"{'-' if value < 0 else ''}{lead}\u2026 (a whole number of {digits:,} digits)"
+
+
 def _number(value: Any) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    return figure_value(value)
 
 
 def _in_range(spec: ParamSpec, number: float) -> bool:
@@ -778,11 +827,13 @@ def value_and_unit(value: Any) -> Optional[Tuple[float, str]]:
     # that is not a rate is not this form.
     rate = normalise_rate(m.group(3)) if m and m.group(3) else ""
     if m and (not m.group(3) or rate.startswith("/")):
-        return float(m.group(2).replace(",", "")), m.group(1) + rate
+        number = figure_value(m.group(2))
+        return (number, m.group(1) + rate) if number is not None else None
     m = _VALUE_UNIT_RE.match(value)
     if not m or not m.group(2):
         return None
-    return float(m.group(1).replace(",", "")), _unit_head(m.group(2))
+    number = figure_value(m.group(1))
+    return (number, _unit_head(m.group(2))) if number is not None else None
 
 
 def conversion_context(values: Dict[str, Any]) -> Dict[str, Any]:
@@ -797,10 +848,7 @@ def conversion_context(values: Dict[str, Any]) -> Dict[str, Any]:
             parsed = value_and_unit(raw)
             number = parsed[0] if parsed else None
             if number is None and isinstance(raw, str):
-                try:
-                    number = float(raw.replace(",", ""))
-                except ValueError:
-                    number = None
+                number = figure_value(raw)
         if number is not None:
             out[key] = number
     return out
@@ -1148,7 +1196,12 @@ def _with_magnitude(value: Any) -> Any:
     m = _MAGNITUDE_RE.match(value)
     if not m:
         return value
-    number = float(m.group("num").replace(",", "")) * _MAGNITUDE[m.group("mag").lower()]
+    written = figure_value(m.group("num"))
+    number = figure_value(written * _MAGNITUDE[m.group("mag").lower()]) if written is not None else None
+    if number is None:
+        # No finite figure ("1e400 million", or past a float once scaled):
+        # left as written, so it is refused as written.
+        return value
     shown = int(number) if number.is_integer() else number
     pre, post = m.group("pre").strip(), m.group("post").strip()
     return shown if not pre and not post else " ".join(x for x in (pre, str(shown), post) if x)
