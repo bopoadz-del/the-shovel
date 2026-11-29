@@ -121,7 +121,8 @@ def test_exit_check_records_a_failed_count_as_not_checked(monkeypatch):
     assert "278,900" in out
 
 
-# -- one whole turn: the end event and the trace line ----------------------
+# -- one whole turn (loop.stream, each piece through _release): the end
+# event and the trace line ------------------------------------------------
 
 class _Lines(logging.Handler):
     def __init__(self):
@@ -162,17 +163,41 @@ def test_a_turn_writes_the_count_to_the_trace_and_shows_the_answer(monkeypatch, 
     assert trace["bare_numbers_unheld"] == {"count": len(want), "numbers": want, "pieces_not_checked": 0}
     for n in expected:
         assert n in answer_text(events)  # nothing removed
+    assert answer_text(events).strip() == reply.strip()  # layout kept, nothing cut
 
 
-def test_a_turn_whose_count_fails_says_not_checked(monkeypatch):
+@pytest.mark.parametrize("reply, shown", [
+    ("That is 278,900 on your figures.", "278,900"),
+    ("Rows 890 and 900 differ.", "900"),
+])
+def test_a_turn_whose_count_fails_says_not_checked(monkeypatch, reply, shown):
     def boom(answer, msgs):
         raise RuntimeError("reader broke")
 
     monkeypatch.setattr(un, "unheld", boom)
-    events, end, trace = _turn(monkeypatch, "Total?", "That is 278,900 on your figures.")
+    events, end, trace = _turn(monkeypatch, "Total?", reply)
     assert trace["bare_numbers_unheld"]["count"] == 0
     assert trace["bare_numbers_unheld"]["pieces_not_checked"] >= 1
-    assert "278,900" in answer_text(events)
+    assert "bare_numbers_unheld" not in end["exit_check"]  # not checked is not "none found"
+    assert shown in answer_text(events)
+
+
+@pytest.mark.parametrize("answer", ["No numbers here.", "1. a list item\n2. another\n"])
+def test_unheld_reads_no_evidence_when_the_answer_has_no_bare_number(monkeypatch, answer):
+    def boom(messages):
+        raise AssertionError("evidence read for an answer with nothing to check")
+
+    monkeypatch.setattr(un, "evidence_values", boom)
+    assert un.unheld(answer, [{"role": "user", "content": "5"}]) == []
+
+
+@pytest.mark.parametrize("shared, staged", [(True, True), (False, False)])
+def test_exit_check_runs_the_shared_exit_only_on_model_words(shared, staged):
+    from app.agents.driver import loop
+
+    _out, _trail, report = loop.exit_check("So 278,900 on your figures.", [], shared=shared)
+    assert ("answer_exit" in [name for name, _n in report["stages"]]) is staged
+    assert report["bare_numbers_unheld"] == ["278,900"]
 
 
 # -- a number's own notation -----------------------------------------------
