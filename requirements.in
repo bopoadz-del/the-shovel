@@ -123,4 +123,5 @@ python-magic>=0.4.27
 # "No matching distribution found for pywin32".
 pywin32==312; platform_system == "Windows"
 dnspython>=2.9.2
-
+# The exit check reads an answer as markdown (app/agents/unheld_numbers.py).
+markdown-it-py==4.2.0
