@@ -126,19 +126,37 @@ def _text(content, cuts):
     return lines + [_sse({"delta": {}, "finish_reason": "stop"})]
 
 
-def _turn(monkeypatch, user, replies, doc):
+_APP: dict = {}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _one_app():
+    """One running app for the module's turns: its start and stop cost more
+    than the turns themselves (each mutant of the gate reruns this file)."""
     from fastapi.testclient import TestClient
 
-    from app.agents.runtime import Agent
     from app.main import app
     from tests.test_driver_mode import _no_retrieval
 
-    _no_retrieval(monkeypatch)
-    monkeypatch.setenv("DRIVER_MODE", "request")
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "invented-key")
-    monkeypatch.delenv("LLM_PROVIDER", raising=False)
-    monkeypatch.delenv("USAGE_DAILY_CAP_USD", raising=False)
-    replies = list(replies)
+    with pytest.MonkeyPatch.context() as mp:
+        _no_retrieval(mp)
+        mp.setenv("DRIVER_MODE", "request")
+        mp.setenv("DEEPSEEK_API_KEY", "invented-key")
+        mp.delenv("LLM_PROVIDER", raising=False)
+        mp.delenv("USAGE_DAILY_CAP_USD", raising=False)
+        with TestClient(app) as client:
+            _APP["client"] = client
+            yield
+    _APP.clear()
+
+
+def _turns(monkeypatch, user, runs, doc):
+    """Each run (the provider completions of one turn) through POST
+    /v1/chat/stream on the module's app; the events of each turn."""
+    from app.agents.runtime import Agent
+
+    client = _APP["client"]
+    replies: list = []
 
     async def provider_stream(url, payload, headers, *, timeout=None, provider="", model="",
                               user_id=None, agent_name=""):
@@ -154,12 +172,20 @@ def _turn(monkeypatch, user, replies, doc):
 
     monkeypatch.setattr(llm_client, "provider_stream", provider_stream)
     monkeypatch.setattr(Agent, "_run_tool_call", search)
-    with TestClient(app) as client:
+    out = []
+    for run in runs:
+        replies[:] = list(run)
         body = client.post("/v1/chat/stream", json={"message": user, "history": []},
                            headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "on"}).text
-    events = [json.loads(line[len("data: "):]) for line in body.split("\n") if line.startswith("data: ")]
-    assert any(e.get("type") == "start" and e.get("mode") == "driver" for e in events), body[:400]
-    return events
+        events = [json.loads(line[len("data: "):]) for line in body.split("\n") if line.startswith("data: ")]
+        assert any(e.get("type") == "start" and e.get("mode") == "driver" for e in events), body[:400]
+        assert not replies, "every scripted completion is used"
+        out.append(events)
+    return out
+
+
+def _turn(monkeypatch, user, replies, doc):
+    return _turns(monkeypatch, user, [replies], doc)[0]
 
 
 CASES = [
@@ -176,29 +202,11 @@ def _check_whole(events, figures, page, doc):
         assert fig in lead, (lead, end.get("details"))
     # One whole citation: the section names the page, never a bare "p".
     cites = end.get("citations") or []
-    assert [c.get("section") for c in cites if c.get("doc_name") == doc or doc in str(c)] == [f"p. {page}"] or \
-        any(f"p. {page}" in str(c.get("section")) for c in cites), cites
+    assert any(str(c.get("section")).strip() == f"p. {page}" for c in cites), cites
     assert not any(str(c.get("section")).strip() == "p" for c in cites), cites
     # No stray tail of a split citation ("174]." standing alone).
     assert f"{page}]." not in tokens.replace(f"p. {page}].", "")
     return end, tokens
-
-
-@pytest.mark.parametrize("doc,user,reply,figures,page", CASES)
-def test_a_cited_sentence_stays_whole_in_the_visible_lead_at_every_break(monkeypatch, doc, user, reply,
-                                                                        figures, page):
-    first = reply.split("\n\n")[0]
-    for at in range(1, len(first) + 1):
-        events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, [at])], doc)
-        _check_whole(events, figures, page, doc)
-
-
-@pytest.mark.parametrize("doc,user,reply,figures,page", CASES)
-@pytest.mark.parametrize("size", [1, 2, 3, 5, 7])
-def test_a_cited_sentence_stays_whole_when_the_reply_arrives_in_small_deltas(monkeypatch, doc, user, reply,
-                                                                            figures, page, size):
-    events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, range(size, len(reply), size))], doc)
-    end, _ = _check_whole(events, figures, page, doc)
 
 
 @pytest.mark.parametrize("doc,user,reply", [
@@ -363,3 +371,22 @@ def test_exit_check_runs_the_shared_exit_on_model_words_only(answer, shared, wit
 ])
 def test_a_finished_line_keeps_its_last_unstopped_sentence(line, expected):
     assert answer_contract._sentences(line) == expected
+
+
+# ── slowest last: every break point, every delta size, through the route ─
+
+@pytest.mark.parametrize("doc,user,reply,figures,page", CASES)
+def test_a_cited_sentence_stays_whole_in_the_visible_lead_at_every_break(monkeypatch, doc, user, reply,
+                                                                        figures, page):
+    first = reply.split("\n\n")[0]
+    runs = [[_search_call("rate"), _text(reply, [at])] for at in range(1, len(first) + 1)]
+    for events in _turns(monkeypatch, user, runs, doc):
+        _check_whole(events, figures, page, doc)
+
+
+@pytest.mark.parametrize("doc,user,reply,figures,page", CASES)
+@pytest.mark.parametrize("size", [1, 2, 3, 5, 7])
+def test_a_cited_sentence_stays_whole_when_the_reply_arrives_in_small_deltas(monkeypatch, doc, user, reply,
+                                                                            figures, page, size):
+    events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, range(size, len(reply), size))], doc)
+    end, _ = _check_whole(events, figures, page, doc)
