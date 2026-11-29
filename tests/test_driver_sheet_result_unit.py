@@ -353,6 +353,20 @@ def test_the_answer_prints_the_unit_the_step_records(quantity):
     assert units["value"] == formula_registry.get("productivity_rate").outputs["value"]
 
 
+@pytest.mark.parametrize("fck", [30, 45])
+def test_the_answer_and_the_step_print_one_spelling_for_one_unit(fck):
+    # modulus_of_rupture states MPa beside a value declared N/mm2: the step
+    # records N/mm2 and the answer prints N/mm2, not MPa.
+    envelope = {"calculation": "modulus_of_rupture", "status": "success",
+                "result": _direct("modulus_of_rupture", fck_n_mm2=fck)}
+    s = _run_plan([{"id": "g1", "value": fck, "unit": "N/mm2"}],
+                  [{"id": "s1", "entry": "formula:modulus_of_rupture", "output": "value",
+                    "inputs": {"fck_n_mm2": "g1"}}])
+    _plain, _labels, units = render._outputs(envelope, {"fck_n_mm2": fck})
+    assert envelope["result"]["unit"] == "MPa"
+    assert units["value"] == _step(s, "s1")["result"]["unit"] == "N/mm2"
+
+
 # --- TEST DEBT from the 6c6a4dc verdict ----------------------------------------
 
 @pytest.mark.parametrize("raw,clean", [(" MPa ", "MPa"), ("\tkg/cm2 ", "kg/cm2")])
