@@ -41,13 +41,13 @@
     },
     {
       "id": "formula:wind_load_on_formwork",
-      "fingerprint": "sha256:f3306cb72b875ac6",
+      "fingerprint": "sha256:0b1df428d096e4e6",
       "approved": false,
-      "purpose": "Wind on a climbing formwork panel: pressure 0.613 times the wind speed squared (kPa), force = pressure times area times the shape factor (kN; shape factor 1 by default), overturning moment = force times half the height (kN.m) and the bending stress over a section of width times height squared over 6 (N/m2). The area is width times height when it is not given. Without a height the moment is 0, and without a width the bending stress is 0; neither is refused.",
+      "purpose": "Wind on a climbing formwork panel: pressure 0.613 times the wind speed squared (kPa), force = pressure times area times the shape factor (kN; shape factor 1 by default), overturning moment = force times half the height (kN.m) and the bending stress over a section of width times height squared over 6 (N/m2). When the area is not given, it is width times height and both are then needed; with neither the area nor both of them, the call is refused. With the area given, a missing height gives a moment of 0 and a missing width a bending stress of 0, and neither is refused.",
       "not_to_be_confused_with": [
         {
           "id": "formula:wind_pressure",
-          "difference": "wind_pressure gives only the velocity pressure, with the code factors Kz, Kzt and Kd (1 when not given); wind_load_on_formwork takes the plain 0.613 times the speed squared and goes on to the force, moment and bending stress on the panel."
+          "difference": "wind_pressure gives only the velocity pressure, on one of two codes: ASCE 7 by default, 0.613 times Kz, Kzt and Kd (each 1 when not given) times the speed squared, in Pa; or EN 1991-1-4, 0.5 times the air density (1.25 by default) times the speed squared, where Kz, Kzt and Kd play no part; wind_load_on_formwork takes the plain 0.613 times the speed squared and goes on to the force, moment and bending stress on the panel."
         }
       ]
     }

@@ -600,6 +600,49 @@ def test_safety_a_link_of_another_unit_is_refused(safety, entries, chain_id, nam
     assert any(expect in p for p in found), found
 
 
+def _wind_line(safety):
+    return next(line for line in safety["formulas"] if line["id"] == "formula:wind_load_on_formwork")
+
+
+def _run(name, params):
+    from app.lib.construction_formulas import run_calculation
+    return run_calculation(name, dict(params))
+
+
+@pytest.mark.parametrize("given", [
+    {"wind_velocity_m_s": 20, "formwork_width_m": 2},     # a width, no height, no area
+    {"wind_velocity_m_s": 35, "formwork_height_m": 3},    # a height, no width, no area
+    {"wind_velocity_m_s": 20},                            # neither, no area
+])
+def test_safety_wind_line_says_a_call_without_the_area_needs_both_sides(safety, given):
+    assert "the call is refused" in _wind_line(safety)["purpose"]
+    out = _run("wind_load_on_formwork", given)
+    assert out.get("status") != "success" and "area" in str(out.get("error")), out
+
+
+@pytest.mark.parametrize("given,zero", [
+    ({"wind_velocity_m_s": 20, "formwork_area_m2": 6, "formwork_width_m": 2}, "overturning_moment_kn_m"),
+    ({"wind_velocity_m_s": 35, "formwork_area_m2": 9, "formwork_height_m": 3}, "bending_stress_n_m2"),
+])
+def test_safety_wind_line_with_the_area_a_missing_side_gives_0_and_runs(safety, given, zero):
+    assert "With the area given" in _wind_line(safety)["purpose"]
+    out = _run("wind_load_on_formwork", given)
+    assert out["status"] == "success", out
+    assert out["result"][zero] == 0
+    assert out["result"]["wind_force_kn"] == round(0.613 * given["wind_velocity_m_s"] ** 2
+                                                   * given["formwork_area_m2"] / 1000, 3)
+
+
+@pytest.mark.parametrize("speed,kz", [(40, 2.0), (25, 1.5)])
+def test_safety_wind_pressure_neighbour_names_both_codes(safety, speed, kz):
+    words = _wind_line(safety)["not_to_be_confused_with"][0]["difference"]
+    assert "ASCE 7" in words and "EN 1991-1-4" in words and "play no part" in words
+    asce = _run("wind_pressure", {"wind_speed_m_s": speed, "kz": kz})["result"]
+    en = _run("wind_pressure", {"wind_speed_m_s": speed, "code": "EC", "kz": kz})["result"]
+    assert asce["velocity_pressure_pa"] == round(0.613 * kz * speed ** 2, 1)      # the K factors apply
+    assert en["velocity_pressure_pa"] == round(0.5 * 1.25 * speed ** 2, 1)        # and here they do not
+
+
 # -- neighbours are of the line's kind (KIND_OF) ---------------------------------------
 
 @pytest.mark.parametrize("part,index,neighbour,kind", [
