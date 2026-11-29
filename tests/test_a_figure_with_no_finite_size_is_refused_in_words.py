@@ -236,3 +236,95 @@ def test_a_finite_figure_in_the_ask_still_calculates(ask, volume):
     out = cf.run_calculation("concrete_volume", {"text": ask})
     assert out["status"] == "success", out
     assert out["result"]["net_volume_m3"] == pytest.approx(volume)
+
+
+# _extract_dewatering_from_ask: the raft thickness and the floor count.
+@pytest.mark.parametrize("ask, label, written", [
+    ("raft 1e400 m thick, 3 floors, water depth 4 m", "raft thickness", "1e400"),
+    ("1.2 m thick raft, 1e400 floors, water depth 4 m", "number of floors", "1e400"),
+])
+def test_a_dewatering_figure_with_no_finite_size_is_quoted_as_written(ask, label, written):
+    out = cf.run_calculation("dewatering_uplift_check", {"text": ask})
+    assert out["status"] == "needs_input", out
+    assert f"The {label} needs a number, not “{written}”" in out["error"]
+
+
+@pytest.mark.parametrize("ask, raft, floors", [
+    ("1.2 m thick raft, 3 floors, water depth 4 m", 1.2, 3),
+    ("raft thickness 1.5e0 m, 5 floors, water depth 4 m", 1.5, 5),
+])
+def test_a_finite_dewatering_figure_is_still_read_from_the_ask(ask, raft, floors):
+    out = {}
+    cf._extract_dewatering_from_ask(ask, out)
+    assert out == {"water_depth": 4.0, "raft_thickness": raft, "floor_count": floors}
+
+
+# _derive_missing_by_unit: a per-m3 figure with no finite size derives nothing.
+def _shear_fn():
+    return cf._build_calculator_registry()["seismic_base_shear"]
+
+
+@pytest.mark.parametrize("ask, weight", [
+    ("slab 30 x 20 x 0.25 m, concrete 25 kN/m3", 3_750.0),
+    ("slab 10 x 8 x 0.5 m, concrete 2.4e1 kN/m3", 960.0),
+])
+def test_a_finite_per_cubic_metre_figure_still_derives(ask, weight):
+    params, rows = cf._derive_missing_by_unit(_shear_fn(), {}, ["seismic_weight_kn"], ask)
+    assert params["seismic_weight_kn"] == pytest.approx(weight) and len(rows) == 1
+
+
+@pytest.mark.parametrize("missing, ask", [
+    (["seismic_weight_kn"], "slab 30 x 20 x 0.25 m, concrete 1e400 kN/m3"),
+    (["seismic_weight_kn"], None),
+    ([], "slab 30 x 20 x 0.25 m, concrete 25 kN/m3"),
+])
+def test_derive_missing_by_unit_takes_nothing_without_a_finite_figure_or_a_gap(missing, ask):
+    given = {"sds": 1.0}
+    assert cf._derive_missing_by_unit(_shear_fn(), given, missing, ask) == (given, [])
+
+
+# _restore_written_signs with no words of the user's: the params come back as given.
+@pytest.mark.parametrize("params", [{"length_m": 3}, {"length_m": BIG}], ids=_id)
+def test_restore_written_signs_without_user_words_returns_the_params_given(params):
+    assert cf._restore_written_signs(params, "") is params
+
+
+# _scale (inside _normalize_ask) is named here so the gate selects this file.
+@pytest.mark.parametrize("ask", ["cost 1e400 thousand", "cost 1e307 billion"])
+def test_scale_leaves_a_figure_with_no_finite_product_as_written(ask):
+    assert cf._normalize_ask(ask) == ask
+
+
+# _number reads only a passed number, never text or a bool.
+@pytest.mark.parametrize("value", ["12", "3 m", True, False, BIG], ids=_id)
+def test_number_reads_no_text_no_bool_and_no_figure_past_a_float(value):
+    assert fr._number(value) is None
+
+
+@pytest.mark.parametrize("value, expected", [(12, 12.0), (-0.5, -0.5)])
+def test_number_still_reads_a_finite_passed_number(value, expected):
+    assert fr._number(value) == expected
+
+
+@pytest.mark.parametrize("value, expected", [
+    ({"value": 20, "unit": "ft"}, (20.0, "ft")),
+    ({"value": "5 m", "unit": "m"}, (5.0, "m")),
+])
+def test_value_and_unit_still_reads_a_value_and_unit_pair(value, expected):
+    assert fr.value_and_unit(value) == expected
+
+
+@pytest.mark.parametrize("values, expected", [
+    ({"crew_size": "1e400", "hours_per_day": "8"}, {"hours_per_day": 8.0}),
+    ({"crew_size": BIG, "days_per_week": "5.5"}, {"days_per_week": 5.5}),
+    ({"crew_size": 4, "hours_per_day": "10 h"}, {"crew_size": 4.0, "hours_per_day": 10.0}),
+], ids=_id)
+def test_conversion_context_keeps_only_finite_figures(values, expected):
+    assert fr.conversion_context(values) == expected
+
+
+@pytest.mark.parametrize("value, shown", [(True, "yes"), (False, "no"), (2.0, "2"), (1234, "1,234")])
+def test_fmt_value_still_shows_yes_no_and_whole_numbers(value, shown):
+    from app.lib.source_labels import _fmt_value
+
+    assert _fmt_value(value) == shown
