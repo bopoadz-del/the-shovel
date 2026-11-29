@@ -554,6 +554,36 @@ def test_shown_quotes_a_given_value_cut_and_never_prints_a_number_past_a_float(v
     assert len(pb._shown(value)) <= 80
 
 
+_UNPRINTABLE = [[10 ** 5000], {"v": 10 ** 5000}, (1, 10 ** 5000)]
+
+
+@pytest.mark.parametrize("value", _UNPRINTABLE, ids=["list", "dict", "tuple"])
+@pytest.mark.parametrize("position", ["work_item", "quantity", "quantity_unit"])
+def test_a_value_holding_a_number_too_large_to_print_is_refused_in_words_in_every_position(value, position):
+    """A list or mapping that HOLDS a whole number past 4300 digits cannot be
+    printed either: the refusal is still returned, naming the input, and
+    nothing raises (the calculator, the sheet step and the front door)."""
+    inputs = {"work_item": "blockwork walls", "quantity": 600, "quantity_unit": "m2", position: value}
+    res = pb.crew_days_from_rate_row(inputs["work_item"], inputs["quantity"], inputs["quantity_unit"])
+    assert res["needs_input"] == [position] and res["required"] == [position], res
+    assert "too large to print" in res["error"] and type(value).__name__ in res["error"], res
+    step = _sheet_step(1, "m2", dict(inputs))
+    assert step["status"] in ("failed", "waiting_input"), step
+    assert "Exceeds the limit" not in json.dumps(step, default=lambda o: type(o).__name__), step
+
+
+@pytest.mark.parametrize("value,want", [
+    ([10 ** 5000], "a list holding a whole number too large to print"),
+    ({"v": 10 ** 5000}, "a dict holding a whole number too large to print"),
+    ([10 ** 400], None),      # 401 digits: Python prints it, so it is quoted (cut)
+    ([1, 2], "[1, 2]"),
+], ids=["list", "dict", "printable_big", "small"])
+def test_shown_names_a_container_it_cannot_print_and_still_quotes_one_it_can(value, want):
+    shown = pb._shown(value)
+    assert len(shown) <= 80
+    assert shown == want if want is not None else shown.startswith("[1000000000") and shown.endswith("...")
+
+
 @pytest.mark.parametrize("unit", [7, ["m2"], {"unit": "m2"}, True, 2.5])
 def test_a_unit_that_is_not_text_is_refused_as_given_naming_the_rows_unit(unit):
     """A unit is written as text: anything else that was given is a wrong

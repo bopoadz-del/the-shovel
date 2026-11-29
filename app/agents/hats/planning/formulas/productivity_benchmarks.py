@@ -204,10 +204,14 @@ def _past_float(value: Any) -> bool:
 def _shown(value: Any) -> str:
     """A given value as a refusal quotes it: as written, cut to a length a
     reader can take in. A whole number too large to be a float is described
-    by its size, never printed."""
+    by its size, never printed; a list or mapping that holds a number
+    Python cannot print (past 4300 digits) is named by its kind."""
     if _past_float(value):
         return f"a whole number of {value.bit_length()} bits"
-    text = repr(value)
+    try:
+        text = repr(value)
+    except ValueError:
+        text = f"a {type(value).__name__} holding a whole number too large to print"
     return text if len(text) <= _SHOWN_CHARS else text[:_SHOWN_CHARS - 3] + "..."
 
 
