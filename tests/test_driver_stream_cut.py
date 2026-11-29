@@ -413,6 +413,10 @@ def test_a_note_names_a_library_file_by_its_title_and_has_no_empty_brackets(user
     assert note.startswith(f"Note: the clause's figure is {figure}"), note
     assert title in note and stored not in note, note
     assert "( )" not in note and "[ ]" not in note, note
+    # The reply that names the stored file itself passes the same steps.
+    named = f"The figure is {figure} ( ), as {stored} states."
+    out_named, _, _ = loop.exit_check(named, msgs, shared=True)
+    assert title in out_named and stored not in out_named and "( )" not in out_named, out_named
 
 
 @pytest.mark.parametrize("user,passage,stored,title,wrong,figure", LIBRARY)
