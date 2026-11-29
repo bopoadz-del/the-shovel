@@ -113,6 +113,9 @@ class Statement:
     #: says something else chose them): the words still name the part of the
     #: question this figure is for, but are not shown as what matched.
     words_matched: bool = True
+    #: The model's own words for what the named rows are, shown beside the
+    #: figure as written. Never read: it chooses, matches and checks nothing.
+    label: str = ""
 
 
 Stater = Callable[[Dict[str, Any]], List[Statement]]

@@ -7,6 +7,11 @@ of every row and totals the measure not asked over the same rows
 figure the model prints from it is backed by the call. Every row and bill
 here is invented in the test; each decision is driven by at least two inputs
 with different outcomes, with a negative where a rule must not fire.
+
+Rows are named by id, as the model names them (``row_ids``); ``_ids`` makes
+the ids with the module's own ``sections`` and ``bill_fingerprint`` over the
+same invented sheet. No word chooses a row any more, so the old check that a
+statement says whether the model's words chose the rows is gone with it.
 """
 
 from __future__ import annotations
@@ -34,6 +39,14 @@ CHAMBERS = [
 ]
 
 
+def _ids(rows, refs=None) -> list[str]:
+    """The ids of the rows whose ref is in ``refs`` (every row when None)."""
+    items = agg.join_page_continuations(rows)
+    fp = agg.bill_fingerprint(items)
+    return [f"{fp}-{sec.number}.{n}" for sec in agg.sections(items)
+            for n, i in enumerate(sec.rows, start=1) if refs is None or items[i].ref in refs]
+
+
 # -- _measure_totals: the one place a bill result's sums are made -------------
 
 @pytest.mark.parametrize("rows,measure,want_sum,want_unit,want_by_unit,without", [
@@ -52,9 +65,9 @@ def test_measure_totals(rows, measure, want_sum, want_unit, want_by_unit, withou
 
 @pytest.mark.parametrize("measure", ["rate", "", "Quantity "])
 def test_aggregate_refuses_a_measure_it_does_not_know(measure):
-    """The one check of the measure is aggregate's; the totals trust it."""
+    """The one check of the measure is aggregate_ids'; the totals trust it."""
     with pytest.raises(ValueError, match="measure must be one of"):
-        agg.aggregate(KERBS, terms="kerb", measure=measure)
+        agg.aggregate_ids(KERBS, _ids(KERBS), measure=measure)
 
 
 # -- _other_measure_totals: no list repeated, no 0 read off nothing ------------
@@ -83,15 +96,15 @@ def test_other_measure_totals(rows, measure, want_sum, want_unit, missing):
 
 # -- aggregate: both figures per row, the other measure over the same rows ----
 
-@pytest.mark.parametrize("rows,terms,measure,other,other_sum,other_by_unit", [
-    (KERBS, "kerb", "quantity", "amount", 4650.0, None),
-    (KERBS, "kerb", "amount", "quantity", 162.0, {"m": 162.0}),
-    (CHAMBERS, "chamber", "amount", "quantity", None, {"nr": 4.0, "m2": 6.5}),
-    (CHAMBERS, "chamber", "quantity", "amount", 9550.0, None),
+@pytest.mark.parametrize("rows,measure,other,other_sum,other_by_unit", [
+    (KERBS, "quantity", "amount", 4650.0, None),
+    (KERBS, "amount", "quantity", 162.0, {"m": 162.0}),
+    (CHAMBERS, "amount", "quantity", None, {"nr": 4.0, "m2": 6.5}),
+    (CHAMBERS, "quantity", "amount", 9550.0, None),
 ])
 def test_aggregate_totals_the_other_measure_over_the_same_rows(
-        rows, terms, measure, other, other_sum, other_by_unit):
-    out = agg.aggregate(rows, terms=terms, measure=measure)
+        rows, measure, other, other_sum, other_by_unit):
+    out = agg.aggregate_ids(rows, _ids(rows), measure=measure)
     assert out["measure"] == measure
     om = out["other_measure"]
     assert om["measure"] == other
@@ -108,32 +121,34 @@ def test_aggregate_totals_the_other_measure_over_the_same_rows(
     assert keys.index("other_measure") < keys.index("rows")
 
 
-@pytest.mark.parametrize("terms,want_refs,other_sum", [
-    ("curved", ["K2"], 1050.0),
-    ("straight", ["K1"], 3600.0),
+@pytest.mark.parametrize("want_refs,other_sum", [
+    (["K2"], 1050.0),
+    (["K1"], 3600.0),
 ])
-def test_aggregate_other_measure_follows_the_selection(terms, want_refs, other_sum):
-    """The other total is over the selected rows only, never the whole sheet."""
-    out = agg.aggregate(KERBS + CHAMBERS, terms=terms, measure="quantity")
+def test_aggregate_other_measure_follows_the_selection(want_refs, other_sum):
+    """The other total is over the named rows only, never the whole sheet."""
+    sheet = KERBS + CHAMBERS
+    out = agg.aggregate_ids(sheet, _ids(sheet, set(want_refs)), measure="quantity")
     assert [r["ref"] for r in out["rows"]] == want_refs
     assert out["other_measure"]["sum"] == other_sum
 
 
 # -- bill_rows_statement: the other total is stated where a row carries it ----
 
-def _bill(rows, terms, measure):
+def _bill(rows, measure):
+    """The tool's result over a sheet of ``rows``, every row named."""
     return {"status": "success", "bills": [
         {"status": "success", "filename": "bill.xlsx",
-         **agg.aggregate(rows, terms=terms, measure=measure)}]}
+         **agg.aggregate_ids(rows, _ids(rows), measure=measure)}]}
 
 
-@pytest.mark.parametrize("rows,terms,measure,other,want", [
-    (KERBS, "kerb", "quantity", "amount", [(4650.0, "")]),
-    (KERBS, "kerb", "amount", "quantity", [(162.0, "m")]),
-    (CHAMBERS, "chamber", "amount", "quantity", [(4.0, "nr"), (6.5, "m2")]),
+@pytest.mark.parametrize("rows,measure,other,want", [
+    (KERBS, "quantity", "amount", [(4650.0, "")]),
+    (KERBS, "amount", "quantity", [(162.0, "m")]),
+    (CHAMBERS, "amount", "quantity", [(4.0, "nr"), (6.5, "m2")]),
 ])
-def test_bill_rows_statement_states_the_other_measure(rows, terms, measure, other, want):
-    sts = bill_rows_statement(_bill(rows, terms, measure))
+def test_bill_rows_statement_states_the_other_measure(rows, measure, other, want):
+    sts = bill_rows_statement(_bill(rows, measure))
     asked = [s for s in sts if s.basis == "sum" and s.what == measure]
     others = [s for s in sts if s.basis == "sum" and s.what == other]
     assert asked, sts
@@ -144,12 +159,12 @@ def test_bill_rows_statement_states_the_other_measure(rows, terms, measure, othe
         assert len(s.rows) == len(s.row_figures) > 0
 
 
-@pytest.mark.parametrize("rows,terms,measure", [
-    ([KERBS[2]], "dropped", "quantity"),     # no amount on the one row
-    ([CHAMBERS[2]], "irons", "amount"),      # no quantity on the one row
+@pytest.mark.parametrize("rows,measure", [
+    ([KERBS[2]], "quantity"),     # no amount on the one row
+    ([CHAMBERS[2]], "amount"),    # no quantity on the one row
 ])
-def test_bill_rows_statement_states_no_other_total_off_nothing(rows, terms, measure):
-    sts = bill_rows_statement(_bill(rows, terms, measure))
+def test_bill_rows_statement_states_no_other_total_off_nothing(rows, measure):
+    sts = bill_rows_statement(_bill(rows, measure))
     other = next(m for m in agg.MEASURES if m != measure)
     assert [s for s in sts if s.what == other] == []
     assert [s for s in sts if s.basis == "count"], sts
@@ -163,7 +178,7 @@ def test_bill_rows_statement_states_no_other_total_off_nothing(rows, terms, meas
 def test_bill_rows_statement_ignores_an_other_measure_it_cannot_read(bad):
     """A missing, malformed or same-measure ``other_measure`` adds nothing:
     the statement is what it was for the asked measure alone."""
-    body = _bill(KERBS[:2], "kerb", "quantity")
+    body = _bill(KERBS[:2], "quantity")
     body["bills"][0]["other_measure"] = bad
     sts = bill_rows_statement(body)
     assert [(s.basis, s.what, s.figure) for s in sts] == [
@@ -174,26 +189,8 @@ def test_bill_rows_statement_ignores_an_other_measure_it_cannot_read(bad):
 def test_bill_rows_statement_skips_an_entry_that_is_not_a_bill(junk):
     """A malformed entry beside a good bill states nothing; the good bill is
     stated whole, both measures."""
-    body = _bill(KERBS[:2], "kerb", "quantity")
+    body = _bill(KERBS[:2], "quantity")
     body["bills"].insert(0, junk)
     sts = bill_rows_statement(body)
     assert [(s.basis, s.what, s.figure) for s in sts] == [
         ("count", "quantity", 2.0), ("sum", "quantity", 150.0), ("sum", "amount", 4650.0)]
-
-@pytest.mark.parametrize("rows,terms,measure,applied", [
-    (KERBS[:2], "kerb", "quantity", False),
-    (CHAMBERS, "chamber", "amount", False),
-    (KERBS[:2], "kerb", "quantity", True),
-    (CHAMBERS, "chamber", "amount", True),
-])
-def test_bill_rows_statement_other_measure_says_what_chose_the_rows(rows, terms, measure, applied):
-    """The other measure's totals carry the same ``words_matched`` as the asked
-    measure's: when the question's own scope chose the rows, no statement of
-    the call names the model's words as what chose them; when the words chose
-    them, every statement does."""
-    body = _bill(rows, terms, measure)
-    body["bills"][0]["terms_applied"] = applied
-    sts = bill_rows_statement(body)
-    other = next(m for m in agg.MEASURES if m != measure)
-    assert [s for s in sts if s.basis == "sum" and s.what == other], sts
-    assert {(s.what, s.words_matched) for s in sts} == {(measure, applied), (other, applied)}

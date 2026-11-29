@@ -21,23 +21,11 @@ next page with no reference, directly following the previous page's last row
 of the same heading path, where one of the two rows carries no figure, is the
 rest of that item.
 
-Matching is by words, not by a phrase: every term must appear as a word in
-the row's description (and every section term in its heading path). Nothing
-here names a bill, a section, a row or a question.
-
-When the caller passes the ask itself (``ask=``), the scope is read off the
-ask rather than off the model's per-turn word set (see :class:`AskScope`): a
-size and a depth band are compared as numbers with the cells of the row's own
-line, a bill named in the ask admits only the rows whose own path names it,
-and the ask's other words scope by the cell the document prints them in. The
-same ask therefore selects the same rows on every trial.
-
-A dimension the ask asks to total (``the total billed length``, ``how many
-metres of pipe``) admits only rows whose own Unit cell measures that dimension
-and that carry the figure: a row measured in counts, a section's carry total
-and a row with no figure are not lengths, so they never enter a length total.
-Each side is read through the same vocabulary -- the ask's word and the row's
-unit cell are the same table -- so neither side is a list of spellings.
+No word selects a row. The model reads the bill (:func:`read_bill`: its
+sections, then a section's rows, each with an id) and names the rows the
+question means by id; :func:`aggregate_ids` checks every id, sums the rows
+named and states what each section it touched holds that was not named.
+Nothing here names a bill, a section, a row or a question.
 """
 
 from __future__ import annotations
@@ -76,6 +64,9 @@ class SheetRow:
     rate: str
     amount: str
     pages: list[int] = field(default_factory=list)
+    #: The sheet of the derived copy the row was read from (from 0); -1 for
+    #: a row built without one.
+    sheet: int = -1
 
     def figure(self, measure: str) -> float | None:
         text = self.quantity if measure == MEASURE_QUANTITY else self.amount
@@ -127,7 +118,7 @@ def _read_workbook_rows(xlsx_path: str) -> list[SheetRow]:
     wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
     out: list[SheetRow] = []
     try:
-        for ws in wb.worksheets:
+        for sheet, ws in enumerate(wb.worksheets):
             path: tuple[str, ...] = ()
             header: list[str] | None = None
             for raw in ws.iter_rows(values_only=True):
@@ -156,6 +147,7 @@ def _read_workbook_rows(xlsx_path: str) -> list[SheetRow]:
                     rate=named.get("Rate", ""),
                     amount=named.get("Amount", ""),
                     pages=[page] if page is not None else [],
+                    sheet=sheet,
                 ))
     finally:
         wb.close()
@@ -437,67 +429,7 @@ def bill_checks(
     return out
 
 
-def _words(text: str) -> set[str]:
-    return {w.casefold() for w in _WORD_RE.findall(text or "")}
 
-
-def _terms(terms: Iterable[str] | str | None) -> set[str]:
-    if isinstance(terms, str):
-        return _words(terms)
-    return set().union(*(_words(t) for t in terms)) if terms else set()
-
-
-def matches(row: SheetRow, terms: set[str], section_terms: set[str]) -> bool:
-    if terms and not terms <= _words(row.description):
-        return False
-    return not section_terms or section_terms <= _words(" ".join(row.path))
-
-
-# ── the scope an ask states ──────────────────────────────────────────────────
-#
-# A count or a total over bill rows is scoped by what the ask says, not by the
-# word set the model happens to pass on one turn: the same ask must select the
-# same rows on every trial. Three phrases in it carry a scope, and each is read
-# as a NUMBER or as a structural cell of the row's own line, never as a token:
-#
-# * a size -- "W x H m" -> the two dimensions, compared numerically with
-#   the dimensions the row's own description states. The word splitting that
-#   turns "W.5m" into "W" and "5m" cannot satisfy a size, and neither can an
-#   item code that happens to carry one of its digits.
-# * a band -- "LO to HI m", "LO-HI m" -> the two ends of a depth band,
-#   compared numerically with the band cell of the row ITSELF (never with a
-#   neighbour's, a header's or the previous row's label).
-# * a bill -- "Bill No. <n>" -> a row is admitted only when its own path names
-#   that bill: a bill heading, or the document's page label.
-# * a dimension -- "the total billed length" -> the measurement the ask wants
-#   totalled. A row is admitted only when its own Unit cell measures that
-#   dimension and the row carries the figure; one vocabulary reads the ask's
-#   noun and the row's unit cell the same way, so a count ("No", "Nr"), a
-#   section's carry total ("sum") and a row with no figure cannot satisfy it.
-#
-# The ask's remaining words scope by the cell the document prints them in: a
-# word the document prints in heading paths (a network, a section, a sheet
-# head) scopes structurally, a word it prints in item descriptions scopes the
-# item, and a word it prints nowhere scopes nothing -- it cannot select a row
-# and must not empty the answer.
-
-#: How a bill separates the groups of a long number and where it puts the
-#: decimal mark: a tender prints both conventions, so a number is read the same
-#: whichever it is written in. Groups of three are joined by a comma, a space,
-#: a no-break space or a thin space; a comma with one or two digits behind it
-#: is the decimal mark (``2,5`` is two and a half, ``1,500`` is fifteen hundred).
-_GROUP = "[,\u00a0\u2009 ]"
-_GROUPED_SEP_RE = re.compile(rf"(?<=\d){_GROUP}(?=\d{{3}}(?!\d))")
-_DIM = rf"\d{{1,3}}(?:{_GROUP}\d{{3}})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?"
-#: A size: two dimensions multiplied, each with an optional unit.
-_SIZE_RE = re.compile(
-    rf"({_DIM})\s*(mm|cm|m)?\s*[x\u00d7X]\s*({_DIM})\s*(mm|cm|m)?(?!\w)", re.IGNORECASE,
-)
-#: A depth band: two ends joined by "to", a hyphen or a dash, with a unit.
-_BAND_RE = re.compile(
-    rf"({_DIM})\s*(mm|cm|m)?\s*(?:to|[\-\u2013\u2014])\s*({_DIM})\s*(mm|cm|m)\b",
-    re.IGNORECASE,
-)
 #: A bill named in an ask: "Bill No. <n>", "bill <n>", "Bill Number <n><a>".
 #: A bill number may be grouped like any other number (``Bill No. 1,313``), so
 #: the groups are part of the number and never a second bill.
@@ -506,342 +438,6 @@ _ASK_BILL_RE = re.compile(
 )
 #: A bill named by the document's own page label: "Page D/13/2", "D/13/10".
 _PAGE_LABEL_RE = re.compile(r"\b([A-Za-z]{1,4})\s*/\s*(\d{1,3}[a-z]?)\s*/\s*\d{1,4}\b")
-
-_UNIT_M = {"mm": 0.001, "cm": 0.01, "m": 1.0}
-#: A dimension printed with no unit at all is metres unless it is too large to
-#: be one: a bill prints a pipe in millimetres as a bare 4-digit number.
-_UNITLESS_MM_FROM = 100.0
-
-#: The dimensions a quantity is measured in. One vocabulary reads BOTH sides of
-#: a dimensional test: the unit a document prints in a row's own Unit cell and
-#: the noun an ask uses for the figure it wants totalled. Nothing here names a
-#: document, a row, a bill or a question -- these are the spellings a bill and
-#: an ask use for a measurement.
-LENGTH = "length"
-AREA = "area"
-VOLUME = "volume"
-MASS = "mass"
-COUNT = "count"
-TIME = "time"
-TOTAL = "total"
-
-#: Unit spellings a document prints in its Unit cell, normalised to letters and
-#: digits: ``m?``, ``m>`` and ``M`` are one unit, ``| sum`` is ``sum``. Only the
-#: singular is listed; a plural printed with a trailing ``s`` is read through
-#: the same entry by :func:`_read`, so ``Mtrs`` and ``Mtr`` are one unit.
-_UNIT_DIMENSION = {
-    "m": LENGTH, "mm": LENGTH, "cm": LENGTH, "km": LENGTH, "mtr": LENGTH,
-    "metre": LENGTH, "meter": LENGTH,
-    "in": LENGTH, "inch": LENGTH, "inches": LENGTH, "ft": LENGTH, "feet": LENGTH,
-    "m2": AREA, "cm2": AREA, "mm2": AREA, "ft2": AREA, "sqm": AREA, "sqft": AREA,
-    "sft": AREA,
-    "m3": VOLUME, "cm3": VOLUME, "cum": VOLUME, "litre": VOLUME, "liter": VOLUME,
-    "kg": MASS, "g": MASS, "t": MASS, "ton": MASS, "tonne": MASS,
-    "tonnage": MASS,
-    "no": COUNT, "nr": COUNT, "ea": COUNT, "each": COUNT,
-    "pc": COUNT, "piece": COUNT,
-    "day": TIME, "hr": TIME, "hour": TIME,
-    "sum": TOTAL, "total": TOTAL, "subtotal": TOTAL, "carry": TOTAL, "carried": TOTAL,
-}
-
-#: The nouns an ask uses for a dimension it wants totalled, singular only (the
-#: same :func:`_read` covers a plural). An ask can also name the measurement by
-#: its unit ("how many metres of pipe"); that reading is :func:`_ask_unit_measure`
-#: and is deliberately narrower, because a unit spelling in prose is usually the
-#: size of a thing ("at 2.5 to 3 m depth") rather than a total of it.
-_ASK_DIMENSION_NOUNS = {
-    "length": LENGTH,
-    "area": AREA,
-    "volume": VOLUME,
-    "weight": MASS, "mass": MASS, "tonnage": MASS,
-}
-_DIMENSION_NOUN_RE = re.compile(
-    r"\b(?:" + "|".join(sorted(_ASK_DIMENSION_NOUNS, key=len, reverse=True)) + r")s?\b",
-    re.IGNORECASE,
-)
-#: The dimensions an ask can total and a row's own Unit cell can state. A count
-#: and a carry total are what a row measures *instead* of a dimension, so an ask
-#: printing one of those spellings ("each of the pipes") states no dimension:
-#: those rows are counted, not measured, and a count total is not a length.
-_MEASURED_DIMENSIONS = frozenset({LENGTH, AREA, VOLUME, MASS})
-#: The qualifiers that make a metre a square or a cubic one: "square metres of
-#: formwork" totals an area and "cubic metres of concrete" a volume, so the word
-#: in front of the unit, not the unit alone, names the dimension.
-_UNIT_QUALIFIERS = {"square": AREA, "sq": AREA, "cubic": VOLUME, "cu": VOLUME}
-#: The words that put a dimension noun in a measuring position: it asks for a
-#: total ("the total billed length"), or it heads a genitive ("the length of
-#: the pipes"). The same noun elsewhere ("the surface water area") names a
-#: place or an item and scopes nothing by dimension. The cue must sit within
-#: the run of words before the noun, never across a sentence or a punctuation.
-_TOTAL_CUE_RE = re.compile(
-    r"\b(?:total|totalled|totaled|combined|overall|whole|sum|summed|aggregate)\b",
-    re.IGNORECASE,
-)
-_SCOPE_STOP = frozenset({
-    "and", "the", "for", "how", "many", "much", "what", "which", "all", "any",
-    "are", "was", "were", "its", "with", "from", "that", "this", "total", "totals",
-    "unit", "rate", "rated", "billed", "bill", "bills", "number", "count", "counted",
-    "value", "amount", "quantity", "price", "priced", "depth", "depths", "together",
-    "across", "does", "did", "into", "per", "each", "row", "rows", "item", "items",
-    "give", "list", "show", "tell", "please", "there", "their", "over", "under",
-})
-
-
-@dataclass(frozen=True)
-class AskScope:
-    """The scope an ask states, read as numbers and structural cells.
-
-    ``size``/``band`` are in metres; ``bills`` are the bill numbers the ask
-    names and ``spans`` the stored page range of each of them that has one;
-    ``placement`` is every stored range of the sheet (:func:`bill_page_ranges`),
-    the one placement every bill reader uses (:func:`placed_bills`); ``dimension`` is the measurement the ask asks to total (see
-    :func:`_ask_dimension`); ``level``/``item``/``either`` are the ask's
-    content words graded by where the document prints them (a heading path,
-    an item description, or both). Empty dimensions do not scope.
-    """
-
-    size: tuple[float, float] | None = None
-    band: tuple[float, float] | None = None
-    bills: frozenset[str] = frozenset()
-    spans: tuple[tuple[str, int, int], ...] = ()
-    placement: tuple[tuple[str, int, int], ...] = ()
-    dimension: str | None = None
-    level: frozenset[str] = frozenset()
-    item: frozenset[str] = frozenset()
-    either: frozenset[str] = frozenset()
-
-    def states(self) -> bool:
-        return bool(self.size or self.band or self.bills or self.dimension
-                    or self.level or self.item or self.either)
-
-    def states_a_dimension(self) -> bool:
-        """Whether the ask states the scope a word set cannot express: a size,
-        a depth band, a bill or the dimension it asks to total. Those are read
-        as numbers and as structural cells, so they -- not a per-turn token
-        set -- govern the row set."""
-        return bool(self.size or self.band or self.bills or self.dimension)
-
-    def in_bills(self, row: SheetRow) -> bool:
-        """Whether the row is in one of the bills the ask names, placed by
-        :func:`placed_bills` -- the rule :func:`bill_checks` applies -- so a
-        heading carried down from the bill before never moves a row. A bill
-        with no stored range falls back to the row's own path; its check then
-        says ``not_read``."""
-        ranges = {bill: (first, last) for bill, first, last in self.placement}
-        return bool(placed_bills(row, ranges) & self.bills)
-
-    def admits(self, row: SheetRow, measure: str = MEASURE_QUANTITY) -> bool:
-        """Whether the row is inside every scope the ask states."""
-        if self.size is not None and _row_size(row) != self.size:
-            return False
-        if self.band is not None and _row_band(row) != self.band:
-            return False
-        if self.bills and not self.in_bills(row):
-            return False
-        if self.dimension is not None and not _measures(row, self.dimension, measure):
-            return False
-        if self.level and not self.level <= _row_path_words(row):
-            return False
-        # The scope's words are folded when they are read from the ask, so the
-        # row's words are folded the same way here: a row that prints an item
-        # in the plural binds a scope word written in either number. Grading
-        # one side folded and the other unfolded empties the item and either
-        # scopes on every ask whose noun the document prints with an "s".
-        if self.item and not self.item <= _desc_words(row):
-            return False
-        if self.either and not (self.either & (_desc_words(row) | _row_path_words(row))):
-            return False
-        return True
-
-
-def _fold(word: str) -> str:
-    return word[:-1] if word.endswith("s") and len(word) > 3 else word
-
-
-def _scope_words(text: str) -> set[str]:
-    """The ask's content words, folded, with the words a bill question uses to
-    ask rather than to name an item left out (they name no row anyway)."""
-    out = set()
-    for word in _WORD_RE.findall((text or "").casefold()):
-        if len(word) < 3 or word.isdigit() or word in _SCOPE_STOP:
-            continue
-        out.add(_fold(word))
-    return out
-
-
-def _row_path_words(row: SheetRow) -> set[str]:
-    return {_fold(w) for w in _words(" ".join(row.path))}
-
-
-def _desc_words(row: SheetRow) -> set[str]:
-    return {_fold(w) for w in _words(row.description)}
-
-
-def _number(text: str) -> float:
-    """One number as the document prints it.
-
-    Groups of three are joined (``1,500``, ``1 500``); a comma left with one or
-    two digits behind it is the decimal mark (``2,5``)."""
-    plain = _GROUPED_SEP_RE.sub("", (text or "").strip())
-    return float(plain.replace(",", "."))
-
-
-def _dimensions(match: re.Match[str]) -> tuple[float, float]:
-    """The two ends of a dimension expression, in metres, low end first.
-
-    A unit written on either end applies to both; a size written with no unit
-    at all is metres unless both ends are too large for that, in which case it
-    is millimetres (a bill prints a chamber in millimetres as bare numbers).
-    A dimension is an extent, not a print order: ``2.0 x 1.5`` and
-    ``1.5 x 2.0`` are one size, and a band written high-to-low is the band."""
-    first, unit_a, second, unit_b = match.groups()
-    values = (_number(first), _number(second))
-    unit = (unit_a or unit_b or "").lower()
-    if unit:
-        scale = _UNIT_M.get(unit, 1.0)
-        ends = (values[0] * scale, values[1] * scale)
-    elif min(values) >= _UNITLESS_MM_FROM:
-        ends = (values[0] / 1000.0, values[1] / 1000.0)
-    else:
-        ends = values
-    return (round(min(ends), 6), round(max(ends), 6))
-
-
-def _row_size(row: SheetRow) -> tuple[float, float] | None:
-    """The size the row's own description states, in metres, or ``None``."""
-    found = _SIZE_RE.search(row.description or "")
-    return _dimensions(found) if found else None
-
-
-def _row_band(row: SheetRow) -> tuple[float, float] | None:
-    """The depth band of the row's OWN band cell, in metres, or ``None``.
-
-    The band is the row's own description when it states one, else the deepest
-    heading-path level of that row that is a band. A neighbour's label, the
-    sheet's header and the previous row's band are never used."""
-    found = _BAND_RE.search(row.description or "")
-    if found:
-        return _dimensions(found)
-    for level in reversed(row.path):
-        found = _BAND_RE.search(level or "")
-        if found:
-            return _dimensions(found)
-    return None
-
-
-def _read(table: dict[str, str], token: str) -> str | None:
-    """One word read through one vocabulary, both sides read the same way.
-
-    A word printed in the plural is the word printed in the singular: a bill
-    writes ``Nos`` where its neighbour writes ``No``, an ask writes ``lengths``
-    where another writes ``length``. The rule is the vocabulary's, not any one
-    spelling's, so a word the table does not list in the plural still reads.
-    """
-    if token and token not in table and token.endswith("s"):
-        token = token[:-1]
-    return table.get(token or "")
-
-
-def _unit_dimension(unit: str) -> str | None:
-    """The dimension a row's own Unit cell measures, or ``None``.
-
-    The cell is normalised the way the document prints it -- case, spacing,
-    punctuation and superscripts belong to the print, not to the unit -- and
-    read through the one vocabulary above, the same way the ask's noun is.
-    A blank cell, a count (``No``, ``Nr``), a section's carry total (``sum``)
-    and any spelling the vocabulary does not know measure nothing, so they
-    cannot satisfy a stated dimension.
-    """
-    text = (unit or "").casefold().replace("\u00b2", "2").replace("\u00b3", "3")
-    return _read(_UNIT_DIMENSION, re.sub(r"[^a-z0-9]", "", text))
-
-
-def _measuring_nouns(text: str) -> list[tuple[str, str]]:
-    """Every dimension noun in a measuring position, in the ask's own order.
-
-    A noun is in a measuring position behind a total word, as "the total
-    billed length of ...", or before "of", as "the length of the pipes"; a
-    place name ("the surface water area") is not. Each pair is the word as the
-    ask's content words are folded and the dimension it names, so the caller
-    can keep a word read as a measurement out of the word scopes: it named a
-    measurement, not a word to look for in a row.
-    """
-    text = text or ""
-    found: list[tuple[str, str]] = []
-    for match in _DIMENSION_NOUN_RE.finditer(text):
-        before = text[max(0, match.start() - 40):match.start()]
-        after = text[match.end():match.end() + 4]
-        if not (_TOTAL_CUE_RE.search(before) or after.lstrip().casefold().startswith("of")):
-            continue
-        dimension = _read(_ASK_DIMENSION_NOUNS, match.group(0).casefold())
-        if dimension is not None:
-            found.append((_fold(match.group(0).casefold()), dimension))
-    return found
-
-
-def _ask_unit_measure(text: str) -> tuple[frozenset[str], str] | None:
-    """A measurement the ask names by its unit, in a measuring position.
-
-    "how many metres of pipe" and "the total tonnes of steel" name the
-    dimension with a unit instead of with the noun :func:`_measuring_nouns`
-    reads. The unit is the row's own vocabulary read the same way -- one table,
-    both sides -- and it names a measurement only where the ask totals the
-    thing the unit measures: the unit directly heads a genitive and is not
-    attached to a number. "at 2.5 to 3 m depth" states the size of a thing,
-    not a total of it, and "in Bill No. 13" is a preposition the unit table
-    happens to spell, so neither names a dimension.
-
-    The first half of the pair is every word the ask printed to name the
-    measurement -- the unit and, when it decided the dimension, the qualifier in
-    front of it ("square metres") -- folded as content words are, so the caller
-    keeps them out of the word scopes: they named a measurement, not a row.
-    """
-    words = [(match.group(0), _fold(match.group(0).casefold()))
-             for match in _WORD_RE.finditer(text or "")]
-    for index, (word, folded) in enumerate(words):
-        dimension = _read(_UNIT_DIMENSION, re.sub(r"[^a-z0-9]", "", word.casefold()))
-        if dimension not in _MEASURED_DIMENSIONS:
-            continue
-        if index + 1 >= len(words) or words[index + 1][0].casefold() != "of":
-            continue
-        before = words[index - 1][0].casefold() if index else ""
-        if before[:1].isdigit() or before in {"x", "to", "and"}:
-            continue
-        qualifier = _UNIT_QUALIFIERS.get(before)
-        if qualifier is None:
-            return frozenset({folded}), dimension
-        return frozenset({folded, _fold(before)}), qualifier
-    return None
-
-
-def _ask_dimension(text: str) -> str | None:
-    """The dimension the ask asks to total, or ``None`` (the first it states).
-
-    The noun the ask totals is read first; an ask that names the measurement by
-    its unit ("how many metres of pipe") is read by :func:`_ask_unit_measure`,
-    which never reads a unit attached to a number -- "at 2.5 to 3 m depth"
-    states a band, not a length total.
-    """
-    found = _measuring_nouns(text)
-    if found:
-        return found[0][1]
-    unit = _ask_unit_measure(text)
-    return unit[1] if unit else None
-
-
-def _measures(row: SheetRow, dimension: str, measure: str) -> bool:
-    """Whether the row itself measures ``dimension`` with the figure
-    ``measure`` asks for.
-
-    Both halves are the row's own: its Unit cell states the dimension (read
-    through the same vocabulary the ask's noun is read through), and the row
-    carries the figure the total is built from. A row whose unit is a count or
-    a carry total, or that carries no figure, is not a member of a total of
-    that dimension."""
-    if _unit_dimension(row.unit) != dimension:
-        return False
-    return row.figure(measure) is not None
-
 
 def _bill_number(text: str) -> str:
     """A bill number as the ask or the heading prints it, its groups joined:
@@ -884,243 +480,316 @@ def placed_bills(row: SheetRow, ranges: dict[str, tuple[int, int]] | None = None
     return found
 
 
-def ask_scope(
-    ask: str | None,
-    items: Sequence[SheetRow],
-    ranges: dict[str, tuple[int, int]] | None = None,
-) -> AskScope | None:
-    """The scope ``ask`` states over ``items``; ``None`` when it states none.
+# ── sections, row ids, the read and the sum over named rows ──────────────────
+#
+# Code never decides which rows a question means. The model reads a section's
+# rows (:func:`read_bill`) and names the ones it wants by id; code checks that
+# every id exists, sums the rows named, and states what each section touched
+# holds that was NOT named (:func:`aggregate_ids`), so a short selection shows.
 
-    ``ranges`` are the bills' stored page ranges (:func:`bill_page_ranges`);
-    a named bill that has one selects its rows by page (:meth:`AskScope.in_bills`).
+#: Lines in one page of a read: an index page or a page of a section's rows.
+#: A compact line measures under ~100 characters, so a page stays well inside
+#: the driver's tool-result cap; nothing is dumped whole.
+READ_PAGE_LINES = 100
 
-    The ask's words are graded by the cell the document prints them in, so a
-    word that names a heading level scopes structurally and a word that names
-    an item scopes the description. A word the document prints nowhere is left
-    out: it cannot select a row, and requiring it would empty the answer.
-    """
-    text = (ask or "").strip()
-    if not items:
-        return None
-    if not text:
-        return None
-    size = _SIZE_RE.search(text)
-    band = _BAND_RE.search(text)
-    bills = frozenset(_bill_number(m.group(1)) for m in _ASK_BILL_RE.finditer(text))
-    in_paths: set[str] = set()
-    in_desc: set[str] = set()
-    for row in items:
-        in_paths |= _row_path_words(row)
-        in_desc |= _desc_words(row)
-    asked = _scope_words(text)
-    measured = _measuring_nouns(text)
-    # A word read as a measurement is not also a content word: the row set is
-    # bound by the row's own unit and figure (``dimension``), so requiring the
-    # word in the row as well would narrow a dimension total to the rows that
-    # happen to print the noun -- and empty it on a document that prints none.
-    # The same holds for the unit an ask names its measurement by ("metres").
-    nouns = {word for word, _dimension in measured}
-    named_unit = _ask_unit_measure(text) if not measured else None
-    if named_unit is not None:
-        nouns |= named_unit[0]
-    # A named bill that has a stored range selects its rows by page. The words
-    # of the heading that names that bill are its title: the page range already
-    # places the rows, so requiring the title again would drop the rows a
-    # heading carried from the bill before sits over -- the rows the range is
-    # there to place. They are not content words of the ask.
-    nouns |= _title_words(items, bills & set(ranges or {}))
-    scope = AskScope(
-        size=_dimensions(size) if size else None,
-        band=_dimensions(band) if band else None,
-        bills=bills,
-        spans=tuple(sorted((bill, *(ranges or {})[bill]) for bill in bills
-                           if bill in (ranges or {}))),
-        placement=tuple(sorted((bill, *span) for bill, span in (ranges or {}).items())),
-        dimension=_ask_dimension(text),
-        level=frozenset((asked & in_paths) - in_desc - nouns),
-        item=frozenset((asked & in_desc) - in_paths - nouns),
-        either=frozenset((asked & in_paths & in_desc) - nouns),
-    )
-    return scope if scope.states() else None
+#: A row id: ``<bill fingerprint>-<section>.<row>``. The fingerprint is taken
+#: over every row of the derived copy, so an id given before the bill was
+#: derived again does not name a row of the new copy: it is refused, never
+#: matched to whatever row now sits at that place. Section and row are
+#: written as the read prints them: ASCII digits, without leading zeros,
+#: so ``1.01``, ``01.1`` and an id with any other script's digits are not
+#: ids. A repeat is found on the row an id resolves to (:func:`aggregate_ids`),
+#: not on its text.
+_ROW_ID_RE = re.compile(r"([0-9a-f]{6})-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+
+REREAD = "this bill was read again since that id was given; read the section again with bill_rows_read"
+UNKNOWN_ID = "no row has this id in this bill; read the section with bill_rows_read for its ids"
+NOT_AN_ID = "not a row id; ids look like abc123-12.3 and come from bill_rows_read"
+OTHER_BILL = ("this id is of another bill than the document_id given; pass that bill's "
+              "document_id, or leave document_id out")
+SAME_BILL = ("this bill is in more than one document of the project; pass the document_id "
+             "of the one you read")
+NO_IDS = ("name the rows by id: read the bill's sections with bill_rows_read, then its "
+          "section's rows, and pass the ids of the rows the question means")
 
 
-def _title_words(items: Sequence[SheetRow], bills: Iterable[str]) -> set[str]:
-    """The words of every heading level that names one of ``bills`` (the
-    level :func:`row_bills` reads a bill number from), folded as the ask's
-    words are (:func:`_scope_words`)."""
-    wanted = set(bills)
-    if not wanted:
-        return set()
-    out: set[str] = set()
-    for row in items:
-        for level in row.path:
-            if _level_bills(level) & wanted:
-                out |= _scope_words(level or "")
+@dataclass
+class Section:
+    """One sheet of the derived copy, read as the document prints it: its
+    heading path and its rows (indices into the joined rows), in order."""
+
+    number: int
+    path: tuple[str, ...]
+    rows: list[int]
+
+
+def sections(items: Sequence[SheetRow]) -> list[Section]:
+    """The sections of ``items`` (rows after :func:`join_page_continuations`),
+    numbered from 1 in sheet order. A section is one sheet of the copy, or,
+    for rows that record no sheet, one run of rows under one heading path."""
+    out: list[Section] = []
+    key: tuple[int, tuple[str, ...]] | None = None
+    for i, row in enumerate(items):
+        here = (row.sheet, row.path) if row.sheet < 0 else (row.sheet, ())
+        if here != key:
+            out.append(Section(number=len(out) + 1, path=row.path, rows=[]))
+            key = here
+        out[-1].rows.append(i)
     return out
 
 
-def fullest_sections(scope: AskScope, admitted: Sequence[SheetRow]) -> list[SheetRow]:
-    """The admitted rows whose heading section is not named by fewer of the
-    ask's words than another admitted section.
+def bill_fingerprint(items: Sequence[SheetRow]) -> str:
+    """Six hex digits over every row of the copy (section, path, cells and
+    pages): two reads of the same copy give the same fingerprint, a copy
+    derived again with any cell changed gives another."""
+    return _digest([[r.sheet, list(r.path), r.ref, r.description, r.unit, r.quantity,
+                     r.rate, r.amount, r.pages] for r in items])[:6]
 
-    The ask's content words are graded over the whole document, so a word that
-    one stray description prints anywhere is read as optional rather than as a
-    heading the row must sit under, and a sibling section that shares only a
-    generic word is admitted beside the section the ask names. The rows that
-    are already admitted settle it among themselves: each heading section
-    (the rows that share one heading path) is read as the ask's words its path
-    and its admitted rows print. A section whose words are a strict subset of
-    another admitted section's words is a sibling the ask did not name, and it
-    is left out. Two sections that each print a word the other does not are
-    both named (an ask that lists two items), so both stay. A section is read
-    as a whole, so a word one of its rows happens to print never splits it,
-    and a row outside the admitted set never moves a section in or out.
-    """
-    words = scope.level | scope.item | scope.either
-    named: dict[tuple[str, ...], set[str]] = {}
-    for row in admitted:
-        key = tuple(row.path)
-        named.setdefault(key, set(words & _row_path_words(row)))
-        named[key] |= words & _desc_words(row)
-    keep = {
-        key for key, have in named.items()
-        if not any(have < other for other in named.values())
+
+def _pages_text(pages: Sequence[int]) -> str:
+    if not pages:
+        return "p.-"
+    low, high = min(pages), max(pages)
+    return f"p.{low}" if low == high else f"p.{low}-{high}"
+
+
+def _page_of(lines: list[Any], page: int) -> tuple[list[Any], int, int]:
+    """Page ``page`` (from 1) of ``lines``, the page actually given and the
+    page count. A page past the end gives the last page; below 1 the first."""
+    count = max(1, -(-len(lines) // READ_PAGE_LINES))
+    page = min(max(1, page), count)
+    start = (page - 1) * READ_PAGE_LINES
+    return lines[start:start + READ_PAGE_LINES], page, count
+
+
+def _next_page(page: int, count: int, section: int | None) -> str:
+    if page >= count:
+        return ""
+    where = f"section={section}, " if section is not None else ""
+    return f"call bill_rows_read again with {where}page={page + 1} for the next page"
+
+
+def read_index(
+    items: Sequence[SheetRow],
+    ranges: dict[str, tuple[int, int]] | None = None,
+    page: int = 1,
+) -> dict[str, Any]:
+    """The bill's sections, one line each, paged: number, pages, how many
+    items and how many total lines (collection or repeat, :func:`row_kinds`)
+    it holds, and the kind of its last line -- a section whose last line is a
+    collection or a repeat ends by carrying its figure on, read by arithmetic,
+    not by its words. The heading is printed once: each line prints only the
+    heading levels that differ from the section before it (``depth`` says how
+    many outer levels it shares), and the first line of a page prints all of
+    them, so a page reads on its own. Page 1 also carries each ranged bill's
+    check (:func:`bill_checks`)."""
+    kinds = row_kinds(items, ranges)
+    secs = sections(items)
+    lines: list[dict[str, Any]] = []
+    for sec in secs:
+        rows = [items[i] for i in sec.rows]
+        sec_kinds = [kinds[i] for i in sec.rows]
+        pages = sorted({p for r in rows for p in r.pages})
+        lines.append({
+            "section": sec.number,
+            "path": sec.path,
+            "pages": _pages_text(pages),
+            "items": sum(1 for k in sec_kinds if k == ROW_ITEM),
+            "total_lines": sum(1 for k in sec_kinds if k != ROW_ITEM),
+            "last_line": sec_kinds[-1] if sec_kinds else None,
+        })
+    shown, page, count = _page_of(lines, page)
+    prev: tuple[str, ...] = ()
+    for n, line in enumerate(shown):
+        path = line.pop("path")
+        depth = 0 if n == 0 else next(
+            (d for d, (a, b) in enumerate(zip(path, prev)) if a != b), min(len(path), len(prev)))
+        line["depth"] = depth
+        line["heading"] = list(path[depth:])
+        prev = path
+    out: dict[str, Any] = {
+        "bill": bill_fingerprint(items),
+        "sections_total": len(secs),
+        "page": page,
+        "pages": count,
+        "sections": shown,
+        "next": _next_page(page, count, None),
     }
-    return [row for row in admitted if tuple(row.path) in keep]
+    if page == 1:
+        out["bill_checks"] = bill_checks(items, sorted(ranges or {}), ranges)
+    return out
 
 
-#: What selected a result's rows (the ``selected_by`` field): the scope the
-#: question states (a size, a depth band, a bill, a dimension, or the ask's own
-#: item words when the model passed none), or the model's terms and section.
-SELECTED_BY_QUESTION = "the question's stated scope; the terms and section passed were not applied"
-SELECTED_BY_TERMS = "the terms and section passed"
+def _row_line(row_id: str, row: SheetRow, kind: str) -> str:
+    cells = (row_id, row.ref, _pages_text(row.pages), row.description, row.unit,
+             row.quantity, row.rate, row.amount, kind)
+    return " | ".join(c if c else "-" for c in cells)
 
 
-def aggregate(
+ROW_COLUMNS = "id | ref | page | description | unit | quantity | rate | amount | kind"
+
+
+def read_section(
+    items: Sequence[SheetRow],
+    section: int,
+    ranges: dict[str, tuple[int, int]] | None = None,
+    page: int = 1,
+) -> dict[str, Any]:
+    """One section's rows, in sheet order, paged: the heading path once, then
+    one line per row (:data:`ROW_COLUMNS`). Every row is printed where it
+    stands, a total line too, with its kind (item, collection, repeat), so a
+    section that carries its total to a collection page shows it. A section
+    number the bill does not have is an error naming how many it has."""
+    secs = sections(items)
+    if not 1 <= section <= len(secs):
+        return {"status": "error",
+                "error": f"this bill has sections 1 to {len(secs)}; section {section} is not one of them"}
+    fp = bill_fingerprint(items)
+    kinds = row_kinds(items, ranges)
+    sec = secs[section - 1]
+    lines = [_row_line(f"{fp}-{section}.{n}", items[i], kinds[i])
+             for n, i in enumerate(sec.rows, start=1)]
+    shown, page, count = _page_of(lines, page)
+    return {
+        "status": "success",
+        "bill": fp,
+        "section": section,
+        "heading": list(sec.path),
+        "rows_total": len(lines),
+        "page": page,
+        "pages": count,
+        "columns": ROW_COLUMNS,
+        "rows": shown,
+        "next": _next_page(page, count, section),
+    }
+
+
+def read_bill(
+    items: Sequence[SheetRow],
+    ranges: dict[str, tuple[int, int]] | None = None,
+    section: int | None = None,
+    page: int = 1,
+) -> dict[str, Any]:
+    """:func:`read_index` without ``section``, :func:`read_section` with it."""
+    if section is None:
+        return {"status": "success", **read_index(items, ranges, page)}
+    return read_section(items, section, ranges, page)
+
+
+def aggregate_ids(
     rows: Sequence[SheetRow],
+    row_ids: Iterable[str],
     *,
-    terms: Iterable[str] | str | None,
-    section: Iterable[str] | str | None = None,
     measure: str = MEASURE_QUANTITY,
-    ask: str | None = None,
     ranges: dict[str, tuple[int, int]] | None = None,
 ) -> dict[str, Any]:
-    """Count and sum the items matching ``terms`` (and ``section``).
+    """Count and sum the rows named by id (:func:`read_section` gives the ids).
 
-    ``ranges`` are the bills' page ranges (:func:`bill_page_ranges`); a bill
-    the ask names selects its rows by them, and the ``bill_checks`` of the
-    result place rows by them, so the rows summed and the rows checked are
-    the same rows.
+    Code checks and states; it never chooses a row:
 
-    Quantities are summed per unit: adding cubic metres to metres is not a
-    total, so a mixed-unit match returns one sum per unit and no single sum.
-    A matching item without the figure is counted, listed, and named in
-    ``without_figure``; it adds nothing to a sum. An item that records no page
-    and whose path names a ranged bill the ask names is listed in
-    ``without_page``: it cannot be placed by page, so it is in no sum, and it
-    is named rather than lost.
+    * an id that is malformed, names no row, or was given before the bill was
+      derived again is refused BY ID in ``refused`` with what to do; it is
+      never matched to another row;
+    * an id naming a row already named counts once and is listed in
+      ``repeated`` (compared by the row it resolves to);
+    * a collection or repeat line named is listed in ``not_items`` and not
+      summed (a total line restates figures already in the items);
+    * the sum is made by :func:`_measure_totals` (per unit), with
+      ``other_measure`` over the same rows;
+    * for every section an id falls in, ``not_named`` states the items that
+      section holds and that were not named: count, the measure's total per
+      unit and the amount total -- a short selection shows;
+    * ``bill_checks`` checks each bill a named row is placed in.
 
-    Every listed row carries both its quantity and its amount, and
-    ``other_measure`` totals the measure not asked over the same rows
-    (:func:`_measure_totals`, the same summing), so a question that wants both
-    is answered by one call. The rows are selected for ``measure`` alone.
-
-    With ``ask``, a size, a depth band, a bill or a dimension the ask totals
-    governs the row set (:func:`ask_scope`): those are read as numbers and as
-    the row's own structural cells, so the same ask selects the same rows
-    whatever ``terms`` the model passed on the turn. A dimension admits only
-    rows whose own Unit cell measures it and that carry the figure. The
-    model's terms are then reported but not applied -- an unparsed token set
-    never defines a scope the ask states. An ask that states none of the four
-    leaves ``terms`` and ``section`` to select, exactly as before, so a
-    question asked in several parts still gets one result per part.
-
-    Collection and repeat lines are never summed (:func:`row_kinds`); those
-    the same selection admits are listed in ``not_items`` (a bill ask lists
-    that bill's lines only, never the rest of the sheet's). Each bill the ask names gets its check in
-    ``bill_checks`` (:func:`bill_checks`): rows summed, rows without an amount,
-    the bill's printed total and the state, so a sum is never handed back as
-    a bill's total without saying whether it reconciles.
+    No valid id gives ``status: error`` with words the model can act on, never
+    a silent count of 0.
     """
     if measure not in MEASURES:
         raise ValueError(f"measure must be one of {MEASURES}")
-    want, where = _terms(terms), _terms(section)
     items = join_page_continuations(rows)
-    scope = ask_scope(ask, items, ranges)
-    if scope is not None and not scope.states_a_dimension() and (want or where):
-        # The ask names no size, band or bill: the model's terms select, and an
-        # ask word only selects when the model passed none.
-        scope = None
-    if scope is None and not want and not where:
-        raise ValueError("give description terms or a section to match")
-    joined = items
+    fp = bill_fingerprint(items)
+    secs = sections(items)
     kinds = row_kinds(items, ranges)
-    others = [(row, kind) for row, kind in zip(items, kinds) if kind != ROW_ITEM]
-    items = [row for row, kind in zip(items, kinds) if kind == ROW_ITEM]
-
-    def admitted(row: SheetRow) -> bool:
-        return scope.admits(row, measure) if scope is not None else matches(row, want, where)
-
-    not_items = [
-        {"ref": row.ref, "pages": row.pages, "section": list(row.path),
-         "description": row.description, "kind": kind, "amount": g.parse_number(row.amount)}
-        for row, kind in others if admitted(row)
-    ]
-    # An item that records no page cannot be placed in a ranged bill the ask
-    # names; one whose own path names that bill is listed, never dropped unseen.
-    asked_ranged = {bill for bill, _first, _last in scope.spans} if scope is not None else set()
-    without_page = [
-        {"ref": row.ref, "section": list(row.path), "description": row.description,
-         "amount": g.parse_number(row.amount)}
-        for row in items if not row.pages and row_bills(row) & asked_ranged
-    ]
-    if scope is not None:
-        selected = fullest_sections(scope, [row for row in items if admitted(row)])
-    else:
-        selected = [row for row in items if admitted(row)]
-    # Each row carries both of its figures, whichever measure was asked, and
-    # the other measure is totalled over the same rows (``other_measure``):
-    # one call answers a question that wants the quantity and the amount.
-    used = [{
-        "ref": row.ref,
-        "pages": row.pages,
-        "section": list(row.path),
-        "description": row.description,
-        "unit": row.unit,
-        MEASURE_QUANTITY: row.figure(MEASURE_QUANTITY),
-        MEASURE_AMOUNT: row.figure(MEASURE_AMOUNT),
-    } for row in selected]
+    refused: list[dict[str, str]] = []
+    repeated: list[str] = []
+    seen: dict[int, str] = {}
+    for raw in row_ids:
+        rid = str(raw or "").strip()
+        m = _ROW_ID_RE.fullmatch(rid)
+        if not m:
+            refused.append({"id": rid, "reason": NOT_AN_ID})
+            continue
+        if m.group(1) != fp:
+            refused.append({"id": rid, "reason": REREAD})
+            continue
+        s, r = int(m.group(2)), int(m.group(3))
+        if not (1 <= s <= len(secs) and 1 <= r <= len(secs[s - 1].rows)):
+            refused.append({"id": rid, "reason": UNKNOWN_ID})
+            continue
+        row = secs[s - 1].rows[r - 1]
+        if row in seen:
+            repeated.append(rid)
+            continue
+        seen[row] = rid
+    if not seen:
+        return {"status": "error", "error": NO_IDS, "bill": fp, "refused": refused}
+    named = set(seen)
+    chosen = [(rid, i) for i, rid in seen.items() if kinds[i] == ROW_ITEM]
+    selected = [items[i] for _rid, i in chosen]
+    not_items = [{"id": rid, "ref": items[i].ref, "pages": items[i].pages,
+                  "section": list(items[i].path),
+                  "description": items[i].description, "kind": kinds[i],
+                  "amount": g.parse_number(items[i].amount)}
+                 for i, rid in seen.items() if kinds[i] != ROW_ITEM]
+    touched = sorted({s for s, sec in enumerate(secs, start=1) if named & set(sec.rows)})
+    not_named = []
+    for s in touched:
+        sec = secs[s - 1]
+        rest = [items[i] for i in sec.rows if kinds[i] == ROW_ITEM and i not in named]
+        held = sum(1 for i in sec.rows if kinds[i] == ROW_ITEM)
+        mine = _measure_totals(rest, measure)
+        amounts = _measure_totals(rest, MEASURE_AMOUNT)
+        pages = [p for i in sec.rows for p in items[i].pages]
+        not_named.append({
+            "section": s,
+            "heading": list(sec.path),
+            "pages": [min(pages), max(pages)] if pages else [],
+            "items_held": held,
+            "items_not_named": len(rest),
+            "not_named_" + measure: {"sum": mine["sum"], "unit": mine["unit"],
+                                     "sum_by_unit": mine["sum_by_unit"]},
+            "not_named_amount": amounts["sum"] if rest else 0.0,
+            "not_named_ids": [f"{fp}-{s}.{n}" for n, i in enumerate(sec.rows, start=1)
+                              if kinds[i] == ROW_ITEM and i not in named],
+        })
+    bills = sorted(set().union(*(placed_bills(r, ranges) for r in selected))) if selected else []
     asked = _measure_totals(selected, measure)
     other = next(m for m in MEASURES if m != measure)
-    # What chose the rows, stated in the result itself: the question's own
-    # scope, or the model's terms. A model that sees its terms were not
-    # applied knows that other words will return the same rows.
-    by_question = scope is not None
+    used = [{
+        "id": rid,
+        "ref": items[i].ref,
+        "pages": items[i].pages,
+        "section": list(items[i].path),
+        "description": items[i].description,
+        "unit": items[i].unit,
+        MEASURE_QUANTITY: items[i].figure(MEASURE_QUANTITY),
+        MEASURE_AMOUNT: items[i].figure(MEASURE_AMOUNT),
+    } for rid, i in chosen]
     return {
+        "status": "success",
+        "bill": fp,
         "measure": measure,
-        "selected_by": SELECTED_BY_QUESTION if by_question else SELECTED_BY_TERMS,
-        "terms_applied": not by_question,
-        "terms": sorted(want),
-        "section_terms": sorted(where),
-        "scope": ({
-            "size": list(scope.size) if scope.size else None,
-            "band": list(scope.band) if scope.band else None,
-            "bills": sorted(scope.bills),
-            "bill_pages": {bill: [first, last] for bill, first, last in scope.spans},
-            "dimension": scope.dimension,
-            "level": sorted(scope.level),
-            "item": sorted(scope.item),
-            "either": sorted(scope.either),
-        } if scope is not None else None),
-        "rows_scanned": len(items) + len(others),
+        "rows_scanned": len(items),
+        "refused": refused,
+        "repeated": repeated,
         "not_items": not_items,
-        "bill_checks": bill_checks(joined, scope.bills if scope is not None else (), ranges),
+        "not_named": not_named,
+        "bill_checks": bill_checks(items, bills, ranges),
         "count": len(used),
         "sum": asked["sum"],
         "unit": asked["unit"],
         "sum_by_unit": asked["sum_by_unit"],
         "without_figure": asked["without_figure"],
-        "without_page": without_page,
         # Before the rows: past the tool-result cap the message keeps the
         # head of the result, and the other measure's total must survive it.
         "other_measure": _other_measure_totals(selected, other),
@@ -1149,7 +818,7 @@ def _measure_totals(rows: Sequence[SheetRow], measure: str) -> dict[str, Any]:
     total): a single unit gives ``sum`` and ``unit``, mixed units give
     ``sum_by_unit`` and no single ``sum``. Amounts are one sum. A row without
     the figure adds nothing and is named in ``without_figure``. ``measure``
-    is one :func:`aggregate` has already checked.
+    is one :func:`aggregate_ids` has already checked.
     """
     sums: dict[str, float] = {}
     without = []
@@ -1208,44 +877,135 @@ def derived_bill_documents(project_id: str, document_id: str | None = None) -> l
     return out
 
 
+def _load_bill(doc: dict[str, Any]) -> tuple[dict[str, Any], list[SheetRow] | None, Any]:
+    """``(head, joined rows or None, ranges)`` for one derived bill document;
+    rows is ``None`` and ``head`` carries the reason when it cannot be read."""
+    from app.core import projects
+
+    path = projects.materialize_document_path(doc)
+    meta = projects.coerce_document_metadata(doc.get("metadata"))
+    head = {"document_id": doc.get("id"), "filename": doc.get("original_name"),
+            "derived_from": meta.get("derived_from")}
+    if not path:
+        return {**head, "status": "error", "reason": NO_READABLE_BYTES}, None, None
+    try:
+        rows = read_sheet_rows(path)
+    except _unreadable_sheet_errors() as exc:
+        _LOG.warning("derived bill sheet %s is not readable: %s", doc.get("id"), type(exc).__name__)
+        return {**head, "status": "error", "reason": UNREADABLE_SHEET}, None, None
+    return head, rows, bill_page_ranges(meta)
+
+
+def read_project_bill(
+    project_id: str,
+    *,
+    document_id: str | None = None,
+    section: int | None = None,
+    page: int = 1,
+) -> dict[str, Any]:
+    """:func:`read_bill` over one derived bill of the project. With no
+    ``document_id`` and more than one derived bill, nothing is chosen for the
+    model: the bills are listed by id and it names one."""
+    docs = derived_bill_documents(project_id, document_id)
+    if not docs:
+        return {"status": "error", "reason": NO_DERIVED_SHEET}
+    if len(docs) > 1:
+        return {"status": "error",
+                "error": "more than one bill; pass the document_id of the one to read",
+                "bills": [{"document_id": d.get("id"), "filename": d.get("original_name")}
+                          for d in docs]}
+    head, rows, ranges = _load_bill(docs[0])
+    if rows is None:
+        return head
+    items = join_page_continuations(rows)
+    return {**head, **read_bill(items, ranges, section, page)}
+
+
 def aggregate_project_bills(
     project_id: str,
     *,
-    terms: Iterable[str] | str | None,
-    section: Iterable[str] | str | None = None,
+    row_ids: Iterable[str],
     measure: str = MEASURE_QUANTITY,
     document_id: str | None = None,
-    ask: str | None = None,
 ) -> dict[str, Any]:
-    """:func:`aggregate` over every row of each derived bill sheet in scope,
-    one result per bill (two bills are never added together)."""
-    from app.core import projects
+    """:func:`aggregate_ids` over each derived bill of the project that an id
+    names (by its fingerprint), one result per bill: two bills are never added
+    together. An id is refused, with what to do, when:
 
+    * its fingerprint is that of a bill the ``document_id`` given left out
+      (:data:`OTHER_BILL`, naming that bill's document);
+    * its fingerprint is that of more than one document in scope, so the
+      ids do not say which one was read (:data:`SAME_BILL`, naming them);
+      no result is given for either document;
+    * its fingerprint is no bill's in the project (:data:`REREAD`), or it is
+      not an id (:data:`NOT_AN_ID`)."""
+    ids = [str(i or "").strip() for i in row_ids]
     docs = derived_bill_documents(project_id, document_id)
     if not docs:
         out = {"status": "error", "reason": NO_DERIVED_SHEET}
-        _LOG.info("%s", selection_log_line(out, terms=terms, section=section, measure=measure))
+        _LOG.info("%s", selection_log_line(out, row_ids=ids, measure=measure))
         return out
-    bills = []
+    bills: list[dict[str, Any]] = []
+    loaded = []
     for doc in docs:
-        path = projects.materialize_document_path(doc)
-        meta = projects.coerce_document_metadata(doc.get("metadata"))
-        head = {"document_id": doc.get("id"), "filename": doc.get("original_name"),
-                "derived_from": meta.get("derived_from")}
-        if not path:
-            bills.append({**head, "status": "error", "reason": NO_READABLE_BYTES})
+        head, rows, ranges = _load_bill(doc)
+        fp = bill_fingerprint(join_page_continuations(rows)) if rows is not None else ""
+        loaded.append((head, rows, ranges, fp))
+    holders: dict[str, list[dict[str, Any]]] = {}
+    for head, rows, _ranges, fp in loaded:
+        if rows is not None:
+            holders.setdefault(fp, []).append(_doc_ref(head))
+    claimed: set[str] = set()
+    for head, rows, ranges, fp in loaded:
+        if rows is None:
+            bills.append(head)
             continue
-        try:
-            rows = read_sheet_rows(path)
-        except _unreadable_sheet_errors() as exc:
-            _LOG.warning("derived bill sheet %s is not readable: %s", doc.get("id"), type(exc).__name__)
-            bills.append({**head, "status": "error", "reason": UNREADABLE_SHEET})
+        mine = [i for i in ids if i.startswith(fp + "-")]
+        if not mine or len(holders[fp]) > 1:
             continue
-        result = aggregate(rows, terms=terms, section=section, measure=measure, ask=ask,
-                           ranges=bill_page_ranges(meta))
-        bills.append({**head, "status": "success", **result})
-    out = {"status": "success", "bills": bills}
-    _LOG.info("%s", selection_log_line(out, terms=terms, section=section, measure=measure))
+        claimed.update(mine)
+        bills.append({**head, **aggregate_ids(rows, mine, measure=measure, ranges=ranges)})
+    left_out: dict[str, list[dict[str, Any]]] | None = None
+    refused = []
+    for rid in ids:
+        if rid in claimed:
+            continue
+        m = _ROW_ID_RE.fullmatch(rid)
+        if not m:
+            refused.append({"id": rid, "reason": NOT_AN_ID})
+            continue
+        if len(holders.get(m.group(1), [])) > 1:
+            refused.append({"id": rid, "reason": SAME_BILL, "documents": holders[m.group(1)]})
+            continue
+        if document_id and left_out is None:
+            left_out = _fingerprint_holders(project_id)
+        others = (left_out or {}).get(m.group(1))
+        if others:
+            refused.append({"id": rid, "reason": OTHER_BILL, "documents": others})
+            continue
+        refused.append({"id": rid, "reason": REREAD})
+    ok = any(b.get("status") == "success" for b in bills)
+    out: dict[str, Any] = {"status": "success" if ok else "error", "bills": bills, "refused": refused}
+    if not ok:
+        out["error"] = NO_IDS
+    _LOG.info("%s", selection_log_line(out, row_ids=ids, measure=measure))
+    return out
+
+
+def _doc_ref(head: dict[str, Any]) -> dict[str, Any]:
+    return {"document_id": head.get("document_id"), "filename": head.get("filename")}
+
+
+def _fingerprint_holders(project_id: str) -> dict[str, list[dict[str, Any]]]:
+    """Fingerprint -> documents, over every readable derived bill of the
+    project: where an id given with a ``document_id`` that left its bill out
+    can be told apart from an id of no bill. (An id whose bill is in scope
+    never gets here: it was claimed, or refused as :data:`SAME_BILL`.)"""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for doc in derived_bill_documents(project_id):
+        head, rows, _ranges = _load_bill(doc)
+        if rows is not None:
+            out.setdefault(bill_fingerprint(join_page_continuations(rows)), []).append(_doc_ref(head))
     return out
 
 
@@ -1257,33 +1017,26 @@ def _digest(items: Any) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
 
 
-def _set_field(words: set[str]) -> str:
-    return f"{len(words)}:{_digest(sorted(words)) if words else '-'}"
-
-
 def selection_log_line(
     result: dict[str, Any],
     *,
-    terms: Iterable[str] | str | None,
-    section: Iterable[str] | str | None,
+    row_ids: Sequence[str],
     measure: str,
 ) -> str:
-    """One line naming which term set and which rows a call selected.
+    """One line naming which ids a call named and which rows it summed.
 
-    The term sets are logged as size and digest of the casefolded word set
-    (the matcher's own view of them, so word order and case do not change
-    it); each bill as its status, rows scanned, rows counted and a digest of
-    the selected rows (reference, pages and heading path). Two asks that
-    selected different rows show different row digests; whether they also
-    show different term digests says whether the term choice was the cause.
-    No description text and no figure is written.
+    The ids are logged as count and digest; each bill as its status, rows
+    scanned, rows counted, ids refused and a digest of the summed rows
+    (id, reference, pages, in id order). Two calls that summed different rows
+    show different row digests; the same rows named in another order show
+    the same one. No description text and no figure is written.
     """
     parts = [
         "bill_rows_aggregate",
         f"measure={measure}",
-        f"terms={_set_field(_terms(terms))}",
-        f"section={_set_field(_terms(section))}",
+        f"ids={len(row_ids)}:{_digest(sorted(row_ids)) if row_ids else '-'}",
         f"status={result.get('status')}",
+        f"refused={len(result.get('refused') or [])}",
     ]
     if result.get("reason"):
         parts.append(f"reason={result['reason']}")
@@ -1291,12 +1044,15 @@ def selection_log_line(
     parts.append(f"bills={len(bills)}")
     for bill in bills:
         if bill.get("status") != "success":
-            parts.append(f"[{bill.get('document_id')} {bill.get('status')} reason={bill.get('reason')}]")
+            parts.append(f"[{bill.get('document_id')} {bill.get('status')} "
+                         f"reason={bill.get('reason') or 'no_valid_id'}]")
             continue
-        selected = [[r.get("ref"), r.get("pages"), r.get("section")] for r in bill.get("rows") or []]
+        # Sorted: the same rows named in another order are the same rows.
+        selected = sorted([[str(r.get("id")), str(r.get("ref")), r.get("pages")]
+                           for r in bill.get("rows") or []], key=json.dumps)
         parts.append(
             f"[{bill.get('document_id')} success scanned={bill.get('rows_scanned')} "
-            f"count={bill.get('count')} without_figure={len(bill.get('without_figure') or [])} "
+            f"count={bill.get('count')} refused={len(bill.get('refused') or [])} "
             f"rows={_digest(selected) if selected else '-'}]"
         )
     return " ".join(parts)

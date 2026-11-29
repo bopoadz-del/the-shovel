@@ -101,58 +101,61 @@ def test_joined_item_keeps_both_halves(tmp_path, ref, figures, starts):
     assert item.description.startswith(starts)
 
 
-@pytest.mark.parametrize("bill, kwargs, refs, total, unit, without", [
-    # section-scoped: the split item counts, the other section's row does not
-    (BILL_ONE, {"terms": "backfill", "section": "trenches"},
+def _ids(rows, want) -> list[str]:
+    """The ids of the joined items whose ref or description is in ``want``, in
+    sheet order, made by the module's own ``sections`` and ``bill_fingerprint``
+    over the same invented sheet (never typed in)."""
+    items = agg.join_page_continuations(rows)
+    fp = agg.bill_fingerprint(items)
+    return [f"{fp}-{sec.number}.{n}" for sec in agg.sections(items)
+            for n, i in enumerate(sec.rows, start=1)
+            if items[i].ref in want or items[i].description in want]
+
+
+@pytest.mark.parametrize("bill, named, measure, refs, total, unit, without", [
+    # one section's items: the split item counts once, joined
+    (BILL_ONE, ["T1", "T2", "T4", "T5", "T6"], "quantity",
      ["T1", "T2", "T4", "T5", "T6"], 10 + 4.5 + 2.5 + 1250, "m3", ["T6"]),
-    # no section: the other section's row is included
-    (BILL_ONE, {"terms": "backfill"},
+    # an item of the other section named too: it is in the sum
+    (BILL_ONE, ["T1", "T2", "T4", "T5", "T6", "P1"], "quantity",
      ["T1", "T2", "T4", "T5", "T6", "P1"], 10 + 4.5 + 2.5 + 1250 + 100, "m3", ["T6"]),
-    # every term must appear (one of them only after the page join)
-    (BILL_ONE, {"terms": "backfill granular"}, ["T2", "T4"], 7.0, "m3", []),
-    (BILL_ONE, {"terms": "backfill gravel"}, [], 0.0, "", []),
-    # a word, not a substring: "fill" is not "backfill"
-    (BILL_ONE, {"terms": ["fill"]}, ["T2"], 4.5, "m3", []),
-    # section only
-    (BILL_ONE, {"terms": "", "section": "pits"}, ["P1"], 100.0, "m3", []),
-    # amounts
-    (BILL_TWO, {"terms": "emulsion paint", "measure": "amount"},
-     ["F1", "F2", "F3"], 1650.0, None, []),
-    (BILL_ONE, {"terms": "backfill", "section": "trenches", "measure": "amount"},
+    # two items, one of them joined over a page
+    (BILL_ONE, ["T2", "T4"], "quantity", ["T2", "T4"], 7.0, "m3", []),
+    # amounts over two sections
+    (BILL_TWO, ["F1", "F2", "F3"], "amount", ["F1", "F2", "F3"], 1650.0, None, []),
+    (BILL_ONE, ["T1", "T2", "T4", "T5", "T6"], "amount",
      ["T1", "T2", "T4", "T5", "T6"], 50 + 36 + 30 + 2500, None, ["T6"]),
-    # one unit in the section: one sum
-    (BILL_TWO, {"terms": "paint", "section": "ceilings"}, ["F3"], 50.0, "m2", []),
-], ids=["section", "no-section", "two-terms", "no-match", "word", "section-only",
-        "amount-two", "amount-one", "one-unit"])
-def test_aggregate(tmp_path, bill, kwargs, refs, total, unit, without):
-    out = agg.aggregate(_sheet(tmp_path, bill), **kwargs)
+    # one unit among the rows named: one sum
+    (BILL_TWO, ["F3"], "quantity", ["F3"], 50.0, "m2", []),
+], ids=["section", "two-sections", "two-items", "amount-two", "amount-one", "one-unit"])
+def test_aggregate(tmp_path, bill, named, measure, refs, total, unit, without):
+    rows = _sheet(tmp_path, bill)
+    out = agg.aggregate_ids(rows, _ids(rows, named), measure=measure)
     assert [r["ref"] for r in out["rows"]] == refs
     assert out["count"] == len(refs)
     assert out["sum"] == pytest.approx(total)
     assert out["unit"] == unit
     assert [w["ref"] for w in out["without_figure"]] == without
-    assert out["rows_scanned"] == len(agg.join_page_continuations(_sheet(tmp_path, bill)))
+    assert out["rows_scanned"] == len(agg.join_page_continuations(rows))
 
 
-@pytest.mark.parametrize("section, by_unit", [
-    ("walls", {"m2": 300, "m": 80}),
-    ("finishes", {"m2": 350, "m": 80}),
-])
-def test_mixed_units_give_no_single_sum(tmp_path, section, by_unit):
-    out = agg.aggregate(_sheet(tmp_path, BILL_TWO), terms="paint", section=section)
+@pytest.mark.parametrize("named, by_unit", [
+    (["F1", "F2", "Gloss paint to door frames"], {"m2": 300, "m": 80}),
+    (["F1", "F2", "Gloss paint to door frames", "F3"], {"m2": 350, "m": 80}),
+], ids=["walls", "finishes"])
+def test_mixed_units_give_no_single_sum(tmp_path, named, by_unit):
+    rows = _sheet(tmp_path, BILL_TWO)
+    out = agg.aggregate_ids(rows, _ids(rows, named))
     assert out["sum"] is None and out["unit"] is None
     assert out["sum_by_unit"] == by_unit
     assert [w["description"] for w in out["without_figure"]] == ["Gloss paint to door frames"]
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"terms": "", "section": ""},
-    {"terms": [], "section": None},
-    {"terms": "paint", "measure": "rate"},
-])
-def test_refuses_an_empty_filter_and_an_unknown_measure(tmp_path, kwargs):
+@pytest.mark.parametrize("measure", ["rate", ""])
+def test_refuses_an_unknown_measure(tmp_path, measure):
+    rows = _sheet(tmp_path, BILL_TWO)
     with pytest.raises(ValueError):
-        agg.aggregate(_sheet(tmp_path, BILL_TWO), **kwargs)
+        agg.aggregate_ids(rows, _ids(rows, ["F1"]), measure=measure)
 
 
 @pytest.fixture
@@ -179,23 +182,48 @@ def two_bills(tmp_path, monkeypatch):
     monkeypatch.setattr(projects, "materialize_document_path", lambda d: d["path"])
 
 
-@pytest.mark.parametrize("document_id, terms, expected", [
-    (None, "paint", [("d1", 0), ("d2", 4), ("gone", None)]),
-    ("s1", "backfill", [("d1", 6)]),
-    ("d2", "emulsion", [("d2", 3)]),
-    ("s3", "paint", [("gone", None)]),
-], ids=["every", "by-source", "by-derived", "no-bytes"])
-def test_project_scope_reads_each_derived_sheet_separately(two_bills, document_id, terms, expected):
-    out = agg.aggregate_project_bills("p", terms=terms, document_id=document_id)
-    assert out["status"] == "success"
+_BILLS = {"one": BILL_ONE, "two": BILL_TWO}
+
+
+def _named(tmp_path, spec) -> list[str]:
+    """Ids for ``{bill name: [refs]}``, each from that bill's own sheet."""
+    out = []
+    for name, refs in spec.items():
+        path = tmp_path / f"ids-{name}.xlsx"
+        g.write_bill_workbook(_BILLS[name], str(path))
+        out += _ids(agg.read_sheet_rows(str(path)), refs)
+    return out
+
+
+@pytest.mark.parametrize("document_id, spec, status, expected", [
+    # ids of both bills, no document: one result per bill an id names; the
+    # hidden copy of bill two claims none of them; the bill with no bytes says so
+    (None, {"one": ["T1", "T2"], "two": ["F1"]}, "success", [("d1", 2), ("d2", 1), ("gone", None)]),
+    (None, {"two": ["F1", "F3"]}, "success", [("d2", 2), ("gone", None)]),
+    ("s1", {"one": ["T1", "T2", "T4", "T5", "T6", "P1"]}, "success", [("d1", 6)]),
+    ("d2", {"two": ["F1", "F2", "F3"]}, "success", [("d2", 3)]),
+    # the ids name another bill than the one asked for: no result, refused
+    ("s1", {"two": ["F1"]}, "error", []),
+    ("s3", {"one": ["T1"]}, "error", [("gone", None)]),
+], ids=["every", "every-one-bill", "by-source", "by-derived", "other-bill", "no-bytes"])
+def test_project_scope_reads_each_derived_sheet_separately(two_bills, tmp_path, document_id,
+                                                          spec, status, expected):
+    ids = _named(tmp_path, spec)
+    out = agg.aggregate_project_bills("p", row_ids=ids, document_id=document_id)
+    assert out["status"] == status
     assert [(b["document_id"], b.get("count")) for b in out["bills"]] == expected
     for b in out["bills"]:
         assert b["status"] == ("success" if b.get("count") is not None else "error")
+    # every id given is either in a result's rows or refused, never dropped
+    claimed = {r["id"] for b in out["bills"] for r in b.get("rows") or []}
+    refused = {r["id"] for r in out["refused"]}
+    assert claimed | refused == set(ids) and not claimed & refused
 
 
 @pytest.mark.parametrize("document_id", ["s9", "s2-missing"])
-def test_project_scope_without_a_derived_sheet(two_bills, document_id):
-    out = agg.aggregate_project_bills("p", terms="paint", document_id=document_id)
+def test_project_scope_without_a_derived_sheet(two_bills, tmp_path, document_id):
+    out = agg.aggregate_project_bills("p", row_ids=_named(tmp_path, {"two": ["F1"]}),
+                                      document_id=document_id)
     assert out == {"status": "error", "reason": agg.NO_DERIVED_SHEET}
 
 
@@ -210,18 +238,19 @@ def runtime():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("project_id, args, ok, field, value", [
-    (None, {"terms": "paint"}, False, "error", "no project in scope"),
-    ("p", {"terms": "backfill", "section": "trenches", "document_id": "s1"}, True, "sum", 1267.0),
-    ("p", {"terms": "emulsion", "measure": "AMOUNT", "document_id": "d2"}, True, "sum", 1650.0),
-    ("p", {"terms": "paint", "measure": "rate"}, False, "error",
+@pytest.mark.parametrize("project_id, spec, args, ok, field, value", [
+    (None, {"two": ["F1"]}, {}, False, "error", "no project in scope"),
+    ("p", {"one": ["T1", "T2", "T4", "T5", "T6"]}, {"document_id": "s1"}, True, "sum", 1267.0),
+    ("p", {"two": ["F1", "F2", "F3"]}, {"measure": "AMOUNT", "document_id": "d2"}, True, "sum", 1650.0),
+    ("p", {"two": ["F1"]}, {"measure": "rate"}, False, "error",
      "measure must be one of ('quantity', 'amount')"),
-    ("p", {"terms": "paint", "document_id": "s9"}, False, "reason", agg.NO_DERIVED_SHEET),
+    ("p", {"two": ["F1"]}, {"document_id": "s9"}, False, "reason", agg.NO_DERIVED_SHEET),
 ], ids=["no-project", "quantity", "amount", "bad-measure", "no-sheet"])
-async def test_tool_handler(runtime, two_bills, project_id, args, ok, field, value):
-    from app.agents.base.tools import handle_bill_rows_aggregate
+async def test_tool_handler(runtime, two_bills, tmp_path, project_id, spec, args, ok, field, value):
+    from app.agents.base.bill_rows import handle_bill_rows_aggregate
     from app.agents.core.tool_registry import ToolCall
 
+    args = {**args, "row_ids": _named(tmp_path, spec)}
     direct = await handle_bill_rows_aggregate(ToolCall(
         agent=runtime, name="bill_rows_aggregate", args=args, project_id=project_id,
     ))
@@ -261,7 +290,7 @@ def test_source_page_cell_is_read_without_guessing(cell, expected):
     assert agg._page(cell) == expected
 
 
-# --- the statement names the words only when they chose the rows ------------
+# --- the statement of a bill result ----------------------------------------
 
 BILL_NAMED = [
     _row(("Bill No. 2 - Earthworks",), 2, "E1", "Excavate topsoil to stockpile", "m3", "10", "5", "50"),
@@ -269,64 +298,16 @@ BILL_NAMED = [
 ]
 
 
-@pytest.mark.parametrize("terms", ["topsoil", "levels"])
-def test_statement_names_no_words_when_the_question_scope_chose_the_rows(tmp_path, terms):
-    from app.agents.base.tools import bill_rows_statement
-
-    out = agg.aggregate(_sheet(tmp_path, BILL_NAMED), terms=terms, section="earthworks",
-                        measure=agg.MEASURE_AMOUNT, ask="What is the total amount of Bill No. 2?")
-    assert out["terms_applied"] is False and out["count"] == 2
-    stated = bill_rows_statement({"bills": [{"status": "success", **out}]})
-    # The words stay on the statement, marked as not what chose the rows, and
-    # what the answer shows for the statement names none of them.
-    from app.agents.core import computed_answer as ca
-
-    assert stated and all(s.words_matched is False and s.terms == (terms,) for s in stated)
-    shown = [ca._what(s, ca.labels_for("en")) for s in stated]
-    assert all(terms not in line and "earthworks" not in line for line in shown)
-
-
-@pytest.mark.parametrize("terms, count", [("topsoil", 1), ("levels", 1)])
-def test_statement_names_the_words_when_they_chose_the_rows(tmp_path, terms, count):
-    """Negative: no scope in the question, so the words matched the rows and are named."""
-    from app.agents.base.tools import bill_rows_statement
-
-    out = agg.aggregate(_sheet(tmp_path, BILL_NAMED), terms=terms, measure=agg.MEASURE_AMOUNT,
-                        ask="how much is it")
-    assert out["terms_applied"] is True and out["count"] == count
-    stated = bill_rows_statement({"bills": [{"status": "success", **out}]})
-    assert {s.terms for s in stated} == {(terms,)}
-
-
-@pytest.mark.parametrize("junk", ["not a bill", ["a", "list"]])
-def test_statement_skips_an_entry_that_is_not_a_bill_object(tmp_path, junk):
-    """A malformed entry beside a good bill states nothing; the good bill is stated whole
+@pytest.mark.parametrize("junk, ref, expected", [
+    ("not a bill", "E1", [("count", "amount", 1.0), ("sum", "amount", 50.0), ("sum", "quantity", 10.0)]),
+    (["a", "list"], "E2", [("count", "amount", 1.0), ("sum", "amount", 20.0), ("sum", "quantity", 4.0)]),
+], ids=["text", "list"])
+def test_statement_skips_an_entry_that_is_not_a_bill_object(tmp_path, junk, ref, expected):
+    """A malformed entry beside a good bill states nothing; the good bill is stated
     (its count, the amount asked, and the quantity the same call totalled)."""
     from app.agents.base.tools import bill_rows_statement
 
-    out = agg.aggregate(_sheet(tmp_path, BILL_NAMED), terms="topsoil", measure=agg.MEASURE_AMOUNT,
-                        ask="how much is it")
+    rows = _sheet(tmp_path, BILL_NAMED)
+    out = agg.aggregate_ids(rows, _ids(rows, [ref]), measure=agg.MEASURE_AMOUNT)
     stated = bill_rows_statement({"bills": [junk, {"status": "success", **out}]})
-    assert [(s.basis, s.what, s.figure) for s in stated] == [
-        ("count", "amount", 1.0), ("sum", "amount", 50.0), ("sum", "quantity", 10.0)]
-
-
-@pytest.mark.parametrize("terms, within, status", [
-    (["topsoil"], ["earthworks"], "success"),
-    (["kerb", "edging"], ["works"], "error"),
-])
-def test_statement_names_the_words_of_a_bill_with_no_terms_applied_field(terms, within, status):
-    """A bill result written before the field existed (no ``terms_applied``
-    key), success or error, still states its words: only an explicit False
-    hides them."""
-    from app.agents.base.tools import bill_rows_statement
-
-    bill = {"status": status, "filename": "b.xlsx", "terms": terms, "section_terms": within,
-            "rows": [], "reason": "no_derived_bill_sheet"}
-    stated = bill_rows_statement({"bills": [bill]})
-    assert [(s.terms, s.within) for s in stated] == [(tuple(terms), tuple(within))]
-    assert all(s.words_matched for s in stated)
-    # An explicit False: the words stay on the statement (they name the part
-    # of the question it is for) and are marked as not what matched.
-    hidden = bill_rows_statement({"bills": [{**bill, "terms_applied": False}]})
-    assert [(s.terms, s.within, s.words_matched) for s in hidden] == [(tuple(terms), tuple(within), False)]
+    assert [(s.basis, s.what, s.figure) for s in stated[:3]] == expected

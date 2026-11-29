@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from app.agents.core.tool_registry import Statement, ToolCall, tool
 from app.lib.formula_registry import Param
-from app.core.bill_aggregate import REASON_CODES as BILL_REASON_CODES
 
 
 @tool("delegate_to_agent", owner="base", display_name='Specialist hand-off', params={
@@ -319,54 +318,93 @@ def _row_label(row: dict) -> str:
 
 def bill_rows_statement(result: dict) -> list[Statement]:
     """What a ``bill_rows_aggregate`` result states: per bill, the count of
-    the matching rows and the sum of the measure per unit, each with the
-    rows behind it, then the other measure's sum over the same rows where
-    any row carries that figure. Two bills are never added together. A bill that did not
-    return is stated as not returned, with its reason, so a partial result is
-    never read as complete; a bill with no matching row states a count of 0."""
+    the rows named and the sum of the measure per unit, each with the rows
+    behind it, then the other measure's sum over the same rows where any row
+    carries that figure, then, per section a named row lies in, how many of
+    its items were not named. Two bills are never added together. A bill that
+    did not return is stated as not returned, with its reason, so a partial
+    result is never read as complete."""
     body = result if isinstance(result, dict) else {}
     while "bills" not in body and isinstance(body.get("result"), dict):
         body = body["result"]
     out: list[Statement] = []
+    # The model's name for the rows it named: carried to every figure the
+    # call states, never read.
+    label = str(body.get("label") or "").strip()
     for bill in body.get("bills") or []:
         if not isinstance(bill, dict):
             continue
         source = str(bill.get("filename") or bill.get("document_id") or "")
-        # The words are shown as what matched the rows only when they did:
-        # a result whose question scope chose the rows says its terms were
-        # not applied. The statement still carries them (they name the part
-        # of the question the figure is for) and says they did not match.
-        applied = bill.get("terms_applied") is not False
-        terms = tuple(str(t) for t in bill.get("terms") or [])
-        within = tuple(str(t) for t in bill.get("section_terms") or [])
         if bill.get("status") != "success":
             out.append(Statement(figure=None, what="", source=source, basis="count",
-                                 terms=terms, within=within, words_matched=applied,
                                  failure=str(bill.get("reason") or bill.get("error") or "")))
             continue
         rows = [r for r in bill.get("rows") or [] if isinstance(r, dict)]
         measure = str(bill.get("measure") or "quantity")
+        # The total lines named are not counted, but they are what was named:
+        # a count of 0 over them still says which section it is for.
+        named = rows + [r for r in bill.get("not_items") or [] if isinstance(r, dict)]
+        within = _row_sections(named)
         out.append(Statement(figure=float(len(rows)), what=measure, source=source,
                              rows=tuple(_row_label(r) for r in rows), count=len(rows),
-                             basis="count", terms=terms, within=within, words_matched=applied))
-        if not rows:
-            continue
-        out.extend(_bill_sum_statements(bill, measure, rows, source, terms, within, applied))
-        # The measure not asked, totalled by the same call over the same rows,
-        # is stated the same way (it has no total, so states none, when no
-        # row carries that figure).
-        other = bill.get("other_measure")
-        if isinstance(other, dict) and other.get("measure") and other.get("measure") != measure:
-            out.extend(_bill_sum_statements(other, str(other["measure"]), rows, source, terms, within,
-                                               applied))
+                             basis="count", within=within, label=label))
+        if rows:
+            out.extend(_bill_sum_statements(bill, measure, rows, source, within, label))
+            # The measure not asked, totalled by the same call over the same
+            # rows, is stated the same way (it has no total, so states none,
+            # when no row carries that figure).
+            other = bill.get("other_measure")
+            if isinstance(other, dict) and other.get("measure") and other.get("measure") != measure:
+                out.extend(_bill_sum_statements(other, str(other["measure"]), rows, source, within,
+                                                 label))
+        # A section the named rows lie in that holds items not named: stated,
+        # so an answer cannot give a short selection as the section's total.
+        for sec in bill.get("not_named") or []:
+            if not isinstance(sec, dict) or not sec.get("items_not_named"):
+                continue
+            n = int(sec["items_not_named"])
+            out.append(Statement(figure=float(n), count=n, source=source,
+                                 what=f"items of {_section_named(sec)} not named "
+                                      f"(of {sec.get('items_held')})"))
     return out
 
 
-def _bill_sum_statements(totals: dict, measure: str, rows: list[dict], source: str,
-                         terms: tuple[str, ...], within: tuple[str, ...],
-                         words_matched) -> list[Statement]:
+def _section_named(sec: dict) -> str:
+    """A section as the bill prints it: the last level of its heading, else
+    the pages it stands on. The copy's own section number is an index of the
+    derived sheet that no page of the bill shows, so it is never the name."""
+    path = sec.get("heading")
+    head = str(path[-1]).strip() if isinstance(path, (list, tuple)) and path else ""
+    if head:
+        return head
+    pages = [p for p in sec.get("pages") or [] if isinstance(p, int) and not isinstance(p, bool)]
+    if pages:
+        low, high = min(pages), max(pages)
+        return f"the section on p.{low}" if low == high else f"the section on p.{low}-{high}"
+    return "the same section"
+
+
+def _row_sections(rows: list[dict]) -> tuple[str, ...]:
+    """The heading each named row's section prints (the last level of its
+    path), once each, in row order: what the bill itself calls the part a
+    figure is for. No word of the model's chose the rows, so none labels
+    them."""
+    out: list[str] = []
+    for r in rows:
+        path = r.get("section")
+        head = str(path[-1]).strip() if isinstance(path, (list, tuple)) and path else ""
+        if head and head not in out:
+            out.append(head)
+    return tuple(out)
+
+
+def _bill_sum_statements(totals: dict, measure: str, rows: list[dict],
+                         source: str, within: tuple[str, ...] = (),
+                         label: str = "") -> list[Statement]:
     """One sum statement per unit of ``measure`` in ``totals`` (a bill result,
-    or its ``other_measure``), each with the rows that carry that figure."""
+    or its ``other_measure``), each with the rows that carry that figure and
+    the section headings of all the rows named (``within``) and the model's
+    ``label`` for them."""
     out: list[Statement] = []
     by_unit = totals.get("sum_by_unit")
     if not isinstance(by_unit, dict) or not by_unit:
@@ -378,52 +416,9 @@ def _bill_sum_statements(totals: dict, measure: str, rows: list[dict], source: s
                   and (measure != "quantity" or str(r.get("unit") or "") == unit)]
         out.append(Statement(figure=float(total), unit=str(unit or ""), what=measure,
                              source=source, rows=tuple(_row_label(r) for r in behind),
-                             basis="sum", terms=terms, within=within, words_matched=words_matched,
-                             row_figures=tuple(float(r[measure]) for r in behind)))
+                             basis="sum", row_figures=tuple(float(r[measure]) for r in behind),
+                             within=within, label=label))
     return out
-
-
-@tool("bill_rows_aggregate", owner="base", display_name='Bill row count and total',
-      kind="computed", statement=bill_rows_statement, reason_codes=BILL_REASON_CODES, params={
-    "terms": Param(label="description words", kind="text", required=False),
-    "section": Param(label="section words", kind="text", required=False),
-    "measure": Param(label="quantity or amount", kind="text", required=False),
-    "document_id": Param(label="document id", kind="text", required=False),
-})
-async def handle_bill_rows_aggregate(call: ToolCall) -> dict:
-    """The ``bill_rows_aggregate`` tool: a deterministic count and sum over
-    every row of the derived bill sheet (``app.core.bill_aggregate``)."""
-    from app.core import bill_aggregate
-    from app.core.offload import off_loop
-    args = call.args
-    name = call.name
-    project_id = call.project_id
-    if not project_id:
-        return {
-            "name": name,
-            "ok": False,
-            "result": {
-                "status": "error",
-                "error": "no project in scope",
-                "hint": "This tool requires a project-scoped chat.",
-            },
-        }
-    measure = (str(args.get("measure") or "") or bill_aggregate.MEASURE_QUANTITY).strip().lower()
-    try:
-        result = await off_loop(
-            bill_aggregate.aggregate_project_bills,
-            project_id,
-            terms=str(args.get("terms") or ""),
-            section=str(args.get("section") or ""),
-            measure=measure,
-            document_id=(str(args.get("document_id") or "").strip() or None),
-            # The ask itself, so the row set is scoped by what the user asked
-            # and not by the word set the model passed on this turn.
-            ask=call.user_message,
-        )
-    except ValueError as exc:
-        return {"name": name, "ok": False, "result": {"status": "error", "error": str(exc)}}
-    return {"name": name, "ok": result.get("status") == "success", "result": result}
 
 
 # Not offered on the driver path: there, what the user tells the model to

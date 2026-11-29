@@ -4,27 +4,17 @@
   "kind": "rag",
   "facts": {
     "name": "Bill row count and total",
-    "described_as": "Count, or total the quantity or amount of, the bill of quantities rows whose description contains every given term (optionally only inside a section). Use this for 'how many items ...' and 'what is the total quantity / amount of ...' over a bill: it reads every row of the bill and lists the rows it used with reference and page. Report its count, sum and rows as given; do not add figures yourself.",
+    "described_as": "Count, and total the quantity and amount of, the bill rows you name by id. Read the bill first with bill_rows_read and pass the ids of the rows the question means. It checks every id, sums the rows named and says, for each section a named row lies in, how many items it holds that you did not name. Report its count, sums and rows as given; do not add figures yourself.",
     "inputs": [
       {
-        "name": "terms",
-        "label": "description words",
+        "name": "row_ids",
+        "label": "row ids",
         "type": "text",
         "unit": "",
         "range": null,
-        "required": false,
+        "required": true,
         "basis": "",
-        "described_as": "Words every matching row's description contains."
-      },
-      {
-        "name": "section",
-        "label": "section words",
-        "type": "text",
-        "unit": "",
-        "range": null,
-        "required": false,
-        "basis": "",
-        "described_as": "Words of the bill section (heading path) to stay inside. Optional."
+        "described_as": "Ids of the rows, as bill_rows_read printed them."
       },
       {
         "name": "measure",
@@ -38,7 +28,7 @@
           "quantity",
           "amount"
         ],
-        "described_as": "What to sum (default quantity)."
+        "described_as": "What to sum first (default quantity); the other measure is totalled too."
       },
       {
         "name": "document_id",
@@ -48,7 +38,17 @@
         "range": null,
         "required": false,
         "basis": "",
-        "described_as": "The bill document (source PDF or its derived sheet). Optional: default every derived bill."
+        "described_as": "The bill document. Optional: each id names its bill."
+      },
+      {
+        "name": "label",
+        "label": "your name for these rows",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Optional: your words for what these rows are, shown beside the figure as you write them; they choose no row."
       }
     ],
     "outputs": [
@@ -74,12 +74,12 @@
     "source": {
       "registry": "tool",
       "owner": "base",
-      "file": "app/agents/base/tools.py"
+      "file": "app/agents/base/bill_rows.py"
     }
   },
   "hints": {
     "approved": false,
-    "purpose": "Counts and totals the bill rows matching the words given. One call reads every row of each derived bill sheet (or only the one of document_id) and returns per bill the count, the sum (one sum per unit when units differ), each row used with reference and page where the sheet gives them, and the rows without a figure. Bills are never added together. The same call again returns the same rows.",
+    "purpose": "Counts and totals the bill rows named by id (ids from bill_rows_read). It checks every id, refuses an unknown one or one from a copy derived again since, and returns per bill the count, the sum (one sum per unit when units differ), each row named with reference and page, and for each section a named row lies in the items it holds that were not named. Bills are never added together.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_project_documents",
@@ -99,7 +99,7 @@
       {
         "kind": "totals_across_bill_rows",
         "role": "leads",
-        "how": "Pass the words of the item, and the section when the question names one; report its count, sum and rows as given, without adding figures."
+        "how": "Read the section's rows with bill_rows_read, pass the ids of the rows the question means; report its count, sums and rows as given, and say so when a section holds items not named."
       },
       {
         "kind": "specification_and_bill",
