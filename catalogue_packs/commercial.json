@@ -16,13 +16,13 @@
     },
     {
       "id": "formula:calculate_evm",
-      "fingerprint": "sha256:0d8759deb73cb471",
+      "fingerprint": "sha256:1542f7c1531ebd56",
       "approved": false,
       "purpose": "Earned value measures from planned value, earned value and actual cost: cost and schedule variance, CPI and SPI; with a budget at completion also the estimate at completion (budget over CPI), the estimate to complete and the variance at completion.",
       "not_to_be_confused_with": [
         {
           "id": "formula:progress_kpi",
-          "difference": "progress_kpi takes planned and actual progress quantities and gives an SPI only; calculate_evm takes money values and also gives the cost measures."
+          "difference": "progress_kpi takes planned and actual cumulative progress quantities and gives a progress-based SPI, and with the planned total also the planned, actual and variance percent complete; calculate_evm takes money values (planned value, earned value, actual cost) and also gives the cost measures."
         }
       ]
     },
@@ -60,9 +60,9 @@
     },
     {
       "id": "formula:interim_payment_to_date",
-      "fingerprint": "sha256:d4aedb7d51e0fbdd",
+      "fingerprint": "sha256:bc0abd2584d8ebb3",
       "approved": false,
-      "purpose": "Amount due on an interim payment certificate measured to date: work done to date plus materials on site, less retention at the contract rate up to its limit, less what earlier certificates already paid.",
+      "purpose": "Amount due on an interim payment certificate measured to date: work done to date plus materials on site, less retention at the contract rate up to its limit, less what earlier certificates already certified.",
       "not_to_be_confused_with": [
         {
           "id": "formula:calculate_payment",
@@ -136,9 +136,9 @@
   "chains": [
     {
       "id": "measured_work_to_certificate",
-      "fingerprint": "sha256:d249a03ac843e9f6",
+      "fingerprint": "sha256:d77607d71a1638d4",
       "approved": false,
-      "purpose": "Amount due on a certificate from a measured item: value the quantity done to date at its unit rate, then add the materials on site, take retention on the work at the contract rate up to its limit, and deduct what earlier certificates paid; when they paid more than is now due the amount due is negative.",
+      "purpose": "Amount due on a certificate from a measured item: value the quantity done to date at its unit rate, then add the materials on site, take retention on the work at the contract rate up to its limit, and deduct what earlier certificates certified; when they certified more than is now due the amount due is negative.",
       "steps": [
         {
           "formula": "formula:unit_cost_total",
