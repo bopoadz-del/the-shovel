@@ -251,6 +251,8 @@ def test_a_page_image_plan_passes_on_its_own_bill_check(states):
     {"columns": _MODEL_COLS},                                  # no bill check at all
     {"columns": _MODEL_COLS, "bill_states": None},
     {"columns": {"header_conflicts": None}, "bill_states": [{"state": "RECONCILED"}]},
+    {"columns": _MODEL_COLS, "bill_states": _states()},          # a check over no bill
+    {"columns": _MODEL_COLS, "bill_states": {"rows_unassigned": 4}},
 ])
 def test_unobserved_conflicts_need_the_readers_own_check(over):
     assert bpo.gate_refusals(_plan(**over), H1, bpo.Gates()) == [bpo.REFUSE_COUNTS_MISSING]

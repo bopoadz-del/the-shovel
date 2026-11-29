@@ -261,19 +261,20 @@ def gate_refusals(plan: Mapping[str, Any], execute_hash: str, gates: Gates) -> l
         out.append(REFUSE_NO_PATH)
     # Header conflicts are observed only by the geometry reader (``None`` from
     # another reader: not checked). A plan without them must carry its
-    # reader's own per-bill check, or nothing stands in for that condition.
+    # reader's own per-bill check over at least one bill, or nothing stands in
+    # for that condition (a check over no bill observed nothing).
     conflicts = cols.get("header_conflicts")
     states = plan.get("bill_states")
+    bills = states.get("bills") if isinstance(states, Mapping) else None
     if isinstance(conflicts, int):
         if conflicts > gates.max_header_conflicts:
             out.append(REFUSE_CONFLICTS)
-    elif not isinstance(states, Mapping):
+    elif not (isinstance(bills, list) and bills):
         out.append(REFUSE_COUNTS_MISSING)
     # Named here, before the derive call, which itself writes nothing for a
     # plan with a page not read; so it has no ceiling to set.
     if plan.get("pages_not_read"):
         out.append(REFUSE_NOT_READ)
-    bills = states.get("bills") if isinstance(states, Mapping) else None
     failed = sum(1 for b in bills or [] if isinstance(b, Mapping)
                  and b.get("state") == _STATE_FAILED)
     if failed > gates.max_bills_failed:
