@@ -193,6 +193,7 @@ export function endingWords(ended) {
   if (ended === 'answer') return 'answered'
   if (ended === 'asked_input') return 'asked you for an input'
   if (ended === 'ceiling') return 'stopped at the round limit'
+  if (ended === 'withheld') return 'did not complete: the reply was withheld'
   return ''
 }
 

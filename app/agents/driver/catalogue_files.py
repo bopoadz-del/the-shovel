@@ -234,8 +234,9 @@ def problems(doc: Any) -> List[str]:
     """Why ``doc`` is not a valid catalogue file, each as ``where: what``;
     empty when it is valid. The schema first (an unknown or missing field, a
     wrong type); then what the schema cannot say: a retrieval tool's question
-    kinds are each spoken to exactly once, and a file's neighbours name
-    neither the file itself nor one id twice."""
+    kinds are each spoken to exactly once, every output an output meaning
+    names is one of the file's own outputs and its words are not blank, and
+    a file's neighbours name neither the file itself nor one id twice."""
     found = [f"{'/'.join(str(p) for p in error.absolute_path) or 'file'}: {error.message[:200]}"
              for error in sorted(_validator().iter_errors(doc),
                                  key=lambda e: [str(p) for p in e.absolute_path])]
@@ -246,6 +247,12 @@ def problems(doc: Any) -> List[str]:
     if kinds and sorted(kinds) != sorted(QUESTION_KINDS):
         found.append("hints/question_kinds: each question kind is spoken to exactly once ("
                      + ", ".join(QUESTION_KINDS) + ")")
+    outputs = {o["name"] for o in doc["facts"].get("outputs") or [] if isinstance(o, dict)}
+    for name, text in (hints.get("output_meaning") or {}).items():
+        if name not in outputs:
+            found.append(f"hints/output_meaning: names {name!r}, which is not one of this file's outputs")
+        elif not text.strip():
+            found.append(f"hints/output_meaning: the words for {name!r} are blank")
     neighbours = [n["id"] for n in hints["not_to_be_confused_with"]]
     if doc["id"] in neighbours:
         found.append("hints/not_to_be_confused_with: names the file itself")
@@ -460,7 +467,8 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
     (a registry's own declaration is never replaced) and takes them off the
     entry's ``gaps``. A non-blank approved purpose is also the entry's
     ``for`` -- the text its index line shows -- cut to one line the way
-    every ``for`` is. Every other field, and every entry without such a
+    every ``for`` is. An approved output meaning is put on the entry's
+    output of that name as ``meaning``, beside its unit. Every other field, and every entry without such a
     file, is returned as it came: which tool runs is not touched."""
     from app.agents.driver import catalogue
 
@@ -481,6 +489,11 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
         purpose = catalogue._one_line(doc["hints"]["purpose"])
         if purpose:
             entry["for"] = purpose
+        meaning = doc["hints"].get("output_meaning") or {}
+        for output in entry.get("outputs") or []:
+            words = meaning.get(output.get("name"), "").strip()
+            if words:
+                output["meaning"] = words
         entry["gaps"] = [g for g in entry["gaps"]
                          if g not in ("for", "when_to_use", "when_not") or not entry[g]]
     return out

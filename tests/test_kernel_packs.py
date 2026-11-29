@@ -67,8 +67,11 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
 @pytest.mark.parametrize("part", ["formulas", "skills"])
 def test_shipped_pack_has_every_formula_and_skill_of_its_kernel(shipped, entries, part):
     for kernel, pack in shipped.items():
-        owned = entries[kernel]["source"][part]
-        assert owned, f"{kernel} owns no {part}"
+        owned = kp.owned_ids(kernel, entries)[part]
+        # every discipline kernel owns formulas; a skill only where its manifest declares
+        # one (the base pack owns none, its own test below; a kernel may declare none)
+        if kernel in entries and part == "formulas":
+            assert owned, f"{kernel} owns no {part}"
         assert sorted(line["id"] for line in pack[part]) == sorted(owned)
         assert not any(line["approved"] for line in pack[part]), "nothing is approved yet"
 
@@ -137,6 +140,7 @@ def test_a_pack_off_the_schema_gives_the_schema_fault_alone(pack, entries, break
 @pytest.mark.parametrize("chain_id,step,name,output", [
     ("slab_concrete_to_price", 1, "quantity_m3", "net_volume_m3"),         # m3 -> m3: still agrees
     ("slab_rebar_to_price", 2, "quantity_kg", "total_mass_kg"),             # kg -> kg: agrees
+    ("slab_concrete_to_price", 1, "quantity_m3", "value"),                 # value is declared m3
 ])
 def test_linked_units_that_agree_pass(pack, entries, chain_id, step, name, output):
     chain = _chain(pack, chain_id)
@@ -146,7 +150,7 @@ def test_linked_units_that_agree_pass(pack, entries, chain_id, step, name, outpu
 
 @pytest.mark.parametrize("chain_id,step,name,output,unit_out", [
     ("slab_rebar_to_price", 2, "quantity_kg", "total_mass_t", "t"),        # t into kg
-    ("slab_concrete_to_price", 1, "quantity_m3", "value", "currency"),     # money into m3
+    ("slab_concrete_to_price", 1, "cement_price_per_t", "volume_m3", "m3"),  # a volume into a price
 ])
 def test_linked_units_that_disagree_are_refused(pack, entries, chain_id, step, name, output, unit_out):
     chain = _chain(pack, chain_id)
@@ -516,6 +520,127 @@ def test_commercial_a_link_the_cards_do_not_bear_is_refused(commercial, entries,
     chain["steps"][step]["inputs"][name] = {"from": {"step": step - 1, "output": output}}
     found = kp._chain_problems(chain, entries)
     assert any(expect in p for p in found), found
+
+
+# -- the safety pack -------------------------------------------------------------------
+
+@pytest.fixture()
+def safety(shipped):
+    return copy.deepcopy(shipped["kernel:safety"])
+
+
+@pytest.mark.parametrize("dropped", ["formula:crane_lift_capacity", "formula:wind_load_on_formwork"])
+def test_safety_pack_holds_a_line_for_every_formula_its_kernel_owns(safety, entries, dropped):
+    assert kp.problems(safety, entries) == []
+    safety["formulas"] = [line for line in safety["formulas"] if line["id"] != dropped]
+    found = kp.problems(safety, entries)
+    assert found == [f"formulas: no line for {dropped}, which the kernel owns"], found
+
+
+@pytest.mark.parametrize("chain_id", ["rebar_bundle_to_crane_lift", "ceiling_works_scaffold"])
+def test_safety_example_figures_are_what_the_formulas_give(safety, entries, chain_id):
+    chain = _chain(safety, chain_id)
+    assert kp.example_problems(chain, entries) == []
+    last = chain["example"][-1]
+    last["value"] = round(last["value"] * 1.01, 4)            # one per cent off
+    found = kp.example_problems(chain, entries)
+    assert len(found) == 1 and f"{last['output']} is written" in found[0], found
+
+
+@pytest.mark.parametrize("quantity,passed,over_net", [
+    (100, True, False),       # the shipped example: well inside the default limit
+    (200, False, False),      # inside the net capacity, above the 85% default limit
+    (250, False, True),       # above the net capacity: fails with the reason
+])
+def test_safety_bundle_mass_is_the_crane_load(safety, entries, quantity, passed, over_net):
+    chain = _chain(safety, "rebar_bundle_to_crane_lift")
+    chain["steps"][0]["inputs"]["quantity"] = quantity
+    first, second = kp.run_chain(chain, entries)
+    assert first["total_mass_t"] == round(first["total_mass_kg"] / 1000, 4)
+    assert second["net_capacity_t"] == 12 - 1.5
+    assert second["utilization_percent"] == round(first["total_mass_t"] / 10.5 * 100, 2)
+    assert second["passed"] is passed
+    assert ("reason" in second) is over_net
+
+
+@pytest.mark.parametrize("area,perimeter,duty,kpa", [
+    (120, 46, "light", 1.2),  # the shipped example
+    (60, 32, "heavy", 3.6),   # another room set and duty
+])
+def test_safety_ceiling_area_is_the_scaffold_platform(safety, entries, area, perimeter, duty, kpa):
+    chain = _chain(safety, "ceiling_works_scaffold")
+    chain["steps"][0]["inputs"].update(floor_area_m2=area, perimeter_m=perimeter)
+    chain["steps"][1]["inputs"]["duty"] = duty
+    first, second = kp.run_chain(chain, entries)
+    assert first["ceiling_finish_m2"] == area
+    assert second["intended_load_kn"] == round(kpa * area, 2)
+    assert second["required_capacity_kn"] == round(kpa * area * 4, 2)
+
+
+@pytest.mark.parametrize("duty", ["extra", ""])
+def test_safety_scaffold_step_refusal_stops_the_chain(safety, entries, duty):
+    chain = _chain(safety, "ceiling_works_scaffold")
+    chain["steps"][1]["inputs"]["duty"] = duty
+    with pytest.raises(kp.KernelPackError) as err:
+        kp.run_chain(chain, entries)
+    assert "scaffold_load_capacity did not run" in str(err.value)
+
+
+@pytest.mark.parametrize("chain_id,name,output,expect", [
+    ("rebar_bundle_to_crane_lift", "load_t", "total_mass_kg",
+     "unit 'kg' of total_mass_kg does not agree with unit 't'"),             # kilograms into tonnes
+    ("ceiling_works_scaffold", "platform_area_m2", "skirting_m",
+     "unit 'm' of skirting_m does not agree with unit 'm2'"),                # a length into an area
+])
+def test_safety_a_link_of_another_unit_is_refused(safety, entries, chain_id, name, output, expect):
+    chain = _chain(safety, chain_id)
+    assert kp._chain_problems(chain, entries) == []
+    chain["steps"][1]["inputs"][name] = {"from": {"step": 0, "output": output}}
+    found = kp._chain_problems(chain, entries)
+    assert any(expect in p for p in found), found
+
+
+def _wind_line(safety):
+    return next(line for line in safety["formulas"] if line["id"] == "formula:wind_load_on_formwork")
+
+
+def _run(name, params):
+    from app.lib.construction_formulas import run_calculation
+    return run_calculation(name, dict(params))
+
+
+@pytest.mark.parametrize("given", [
+    {"wind_velocity_m_s": 20, "formwork_width_m": 2},     # a width, no height, no area
+    {"wind_velocity_m_s": 35, "formwork_height_m": 3},    # a height, no width, no area
+    {"wind_velocity_m_s": 20},                            # neither, no area
+])
+def test_safety_wind_line_says_a_call_without_the_area_needs_both_sides(safety, given):
+    assert "the call is refused" in _wind_line(safety)["purpose"]
+    out = _run("wind_load_on_formwork", given)
+    assert out.get("status") != "success" and "area" in str(out.get("error")), out
+
+
+@pytest.mark.parametrize("given,zero", [
+    ({"wind_velocity_m_s": 20, "formwork_area_m2": 6, "formwork_width_m": 2}, "overturning_moment_kn_m"),
+    ({"wind_velocity_m_s": 35, "formwork_area_m2": 9, "formwork_height_m": 3}, "bending_stress_n_m2"),
+])
+def test_safety_wind_line_with_the_area_a_missing_side_gives_0_and_runs(safety, given, zero):
+    assert "With the area given" in _wind_line(safety)["purpose"]
+    out = _run("wind_load_on_formwork", given)
+    assert out["status"] == "success", out
+    assert out["result"][zero] == 0
+    assert out["result"]["wind_force_kn"] == round(0.613 * given["wind_velocity_m_s"] ** 2
+                                                   * given["formwork_area_m2"] / 1000, 3)
+
+
+@pytest.mark.parametrize("speed,kz", [(40, 2.0), (25, 1.5)])
+def test_safety_wind_pressure_neighbour_names_both_codes(safety, speed, kz):
+    words = _wind_line(safety)["not_to_be_confused_with"][0]["difference"]
+    assert "ASCE 7" in words and "EN 1991-1-4" in words and "play no part" in words
+    asce = _run("wind_pressure", {"wind_speed_m_s": speed, "kz": kz})["result"]
+    en = _run("wind_pressure", {"wind_speed_m_s": speed, "code": "EC", "kz": kz})["result"]
+    assert asce["velocity_pressure_pa"] == round(0.613 * kz * speed ** 2, 1)      # the K factors apply
+    assert en["velocity_pressure_pa"] == round(0.5 * 1.25 * speed ** 2, 1)        # and here they do not
 
 
 # -- neighbours are of the line's kind (KIND_OF) ---------------------------------------
@@ -966,3 +1091,111 @@ def test_planning_a_link_of_another_unit_is_refused(planning, entries, chain_id,
     expect = (f"unit {unit_out!r} of {output} does not agree" if unit_out
               else "not declared on both sides")
     assert any(expect in p for p in found), found
+
+
+# -- the base pack: the formulas every kernel is offered and no kernel owns ----------
+
+def _base_id():
+    from app.lib import formula_registry
+
+    return f"kernel:{formula_registry.BASE}"
+
+
+@pytest.fixture()
+def base_pack(shipped):
+    return copy.deepcopy(shipped[_base_id()])
+
+
+@pytest.mark.parametrize("kernel_id", ["base", "kernel:quantities"])
+def test_a_pack_has_a_line_for_every_formula_its_owner_has_and_no_other(shipped, entries, kernel_id):
+    from app.lib import formula_registry
+
+    if kernel_id == "base":
+        kernel_id = _base_id()
+        want_formulas = sorted(f"formula:{s.name}" for s in formula_registry.all_specs()
+                               if s.owner == formula_registry.BASE)
+        want_skills = []
+    else:
+        want_formulas = sorted(entries[kernel_id]["source"]["formulas"])
+        want_skills = sorted(entries[kernel_id]["source"]["skills"])
+    others = {i for k, e in entries.items() if e["kind"] == "kernel" and k != kernel_id
+              for i in e["source"]["formulas"]}
+    pack = shipped[kernel_id]
+    assert len(want_formulas) >= 2 and not set(want_formulas) & others
+    assert sorted(line["id"] for line in pack["formulas"]) == want_formulas
+    assert sorted(line["id"] for line in pack["skills"]) == want_skills
+    assert kp.problems(pack, entries) == []
+
+
+@pytest.mark.parametrize("index", [0, -1])
+def test_a_base_pack_missing_a_base_formula_is_refused(base_pack, entries, index):
+    gone = base_pack["formulas"].pop(index)["id"]
+    assert f"formulas: no line for {gone}, which the kernel owns" in kp.problems(base_pack, entries)
+
+
+@pytest.mark.parametrize("kernel", ["kernel:quantities", "kernel:design"])
+def test_a_base_pack_line_for_a_formula_a_kernel_owns_is_refused(base_pack, entries, kernel):
+    stranger = entries[kernel]["source"]["formulas"][0]
+    base_pack["formulas"].append(dict(copy.deepcopy(base_pack["formulas"][0]), id=stranger))
+    assert (f"formulas: a line for {stranger}, which the kernel does not own"
+            in kp.problems(base_pack, entries))
+
+
+@pytest.mark.parametrize("kernel", ["kernel:quantities", "kernel:planning"])
+def test_the_base_pack_takes_no_skill_line(base_pack, entries, kernel):
+    skill = entries[kernel]["source"]["skills"][0]
+    base_pack["skills"].append({"id": skill, "fingerprint": "sha256:" + "0" * 16, "approved": False,
+                                "purpose": "a procedure", "not_to_be_confused_with": []})
+    assert f"skills: a line for {skill}, which the kernel does not own" in kp.problems(base_pack, entries)
+
+
+@pytest.mark.parametrize("suffix", ["s", "_x"])
+def test_a_pack_keyed_to_an_owner_near_base_is_still_refused(base_pack, entries, suffix):
+    base_pack["kernel"] = _base_id() + suffix
+    assert kp.problems(base_pack, entries) == [f"kernel: {base_pack['kernel']!r} is not a discipline kernel"]
+
+
+@pytest.mark.parametrize("kernel", ["kernel:quantities", "kernel:contracts"])
+def test_owned_ids_of_a_discipline_kernel_is_its_source(entries, kernel):
+    src = entries[kernel]["source"]
+    assert kp.owned_ids(kernel, entries) == {"formulas": src["formulas"], "skills": src["skills"]}
+
+
+@pytest.mark.parametrize("other", ["formula:concrete_volume", "knowledge:boq_units_of_measurement"])
+def test_owned_ids_of_an_entry_that_is_not_a_kernel_is_none(entries, other):
+    assert other in entries
+    assert kp.owned_ids(other, entries) is None
+
+
+@pytest.mark.parametrize("kind,expect", [("kernel", "own"), ("formula", None)])
+def test_an_entry_under_the_base_id_decides_before_the_registry(entries, kind, expect):
+    # ownership is read from the code: were the base id ever a catalogue
+    # entry, that entry (not the registry owner) would say what it owns
+    one = next(i for i, e in entries.items() if e["kind"] == "formula")
+    faked = dict(entries, **{_base_id(): {"id": _base_id(), "kind": kind,
+                                          "source": {"formulas": [one], "skills": []}}})
+    got = kp.owned_ids(_base_id(), faked)
+    assert got == ({"formulas": [one], "skills": []} if expect else None)
+
+
+@pytest.mark.parametrize("field", ["purpose", "not_to_be_confused_with"])
+def test_the_approved_hints_are_carried_into_the_base_pack_unchanged(base_pack, field):
+    carried = 0
+    for line in base_pack["formulas"]:
+        path = os.path.join(os.path.dirname(kp.packs_dir()), "catalogue", "formulas",
+                            line["id"].split(":", 1)[1] + ".json")
+        with open(path, encoding="utf-8") as f:
+            hints = json.load(f).get("hints") or {}
+        if hints.get("approved"):
+            carried += 1
+            assert line[field] == hints[field], line["id"]
+            assert line["approved"] is False, "approving a pack line is the owner's step"
+    assert carried >= 2
+
+
+@pytest.mark.parametrize("chain_index,factor", [(0, 1.5), (1, 0.5)])
+def test_a_wrong_example_figure_in_the_base_pack_is_a_fault(base_pack, entries, chain_index, factor):
+    chain = base_pack["chains"][chain_index]
+    assert kp.example_problems(chain, entries) == []
+    chain["example"][-1]["value"] = round(chain["example"][-1]["value"] * factor, 2)
+    assert any(p.startswith(f"chains/{chain['id']}/example: step") for p in kp.faults(base_pack, entries))

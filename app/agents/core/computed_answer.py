@@ -128,6 +128,16 @@ def has_words(text: str) -> bool:
     return bool(re.sub(r"[\W_]+", "", text or ""))
 
 
+def turn_complete(shown: str, stood_in: bool = False) -> bool:
+    """Whether a turn completed, as every end event says it: the user got
+    words (``shown``, everything the turn sent) and they are not only the
+    platform's line standing in for an answer that is not there
+    (``stood_in``). Markdown alone, or nothing, is not a completed turn.
+    Every stream path asks this one rule, so no two paths disagree on the
+    same words."""
+    return has_words(shown) and not stood_in
+
+
 #: The finish reason of a completion the model ended itself.
 NORMAL_FINISH = "stop"
 #: What a stream reports when its provider never said why it ended. Many
