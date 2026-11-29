@@ -201,7 +201,9 @@ def test_value_and_unit_beside_a_primary_result_are_not_listed_again(code):
     result = dict(_direct("modulus_of_elasticity_concrete", **inputs))
     envelope = {"calculation": "modulus_of_elasticity_concrete", "status": "success", "result": result}
     plain, _labels, units = render._outputs(envelope, inputs)
-    assert "value" in plain and "unit" in plain             # listed when nothing repeats them
+    # value is listed when nothing repeats it; its stated unit is printed beside
+    # it, so the stamped "unit" key is not listed as a result of its own.
+    assert "value" in plain and "unit" not in plain
     assert units["value"] == result["unit"]
     result["primary_result"] = {"value": result["value"], "unit": result["unit"], "label": "modulus"}
     outputs, _labels, _units = render._outputs(envelope, inputs)
