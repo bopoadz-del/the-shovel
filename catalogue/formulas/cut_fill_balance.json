@@ -81,7 +81,7 @@
     "not_to_be_confused_with": [],
     "output_meaning": {
       "balance_bank_m3": "cut - fill in bank m3; positive = surplus to export, negative = deficit to import",
-      "haul_loose_m3": "loose export/import, for haulage"
+      "haul_loose_m3": "the size of balance_bank_m3 x (1 + bulking_factor): the loose volume to haul out or in"
     }
   }
 }

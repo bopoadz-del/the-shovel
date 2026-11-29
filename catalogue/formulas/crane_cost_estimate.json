@@ -210,7 +210,7 @@
     "purpose": "",
     "not_to_be_confused_with": [],
     "output_meaning": {
-      "mobilization": "50% of one month's dry hire per crane",
+      "mobilization": "50% of one month's dry hire per crane; remote_area_factor does not scale it",
       "demobilization": "75% of mobilisation",
       "currency": "the currency input, echoed back"
     }

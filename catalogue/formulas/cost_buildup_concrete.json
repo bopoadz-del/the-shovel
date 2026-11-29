@@ -269,7 +269,7 @@
     "purpose": "",
     "not_to_be_confused_with": [],
     "output_meaning": {
-      "selling_price_per_m3": "direct x (1 + indirect_pct) / (1 - markup_pct)"
+      "selling_price_per_m3": "direct_cost_per_m3 x (1 + indirect_pct) / (1 - markup_pct)"
     }
   }
 }

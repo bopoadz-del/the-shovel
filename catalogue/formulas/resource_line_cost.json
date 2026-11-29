@@ -133,7 +133,7 @@
     "output_meaning": {
       "labour_cost": "quantity / daily output x day rate",
       "plant_cost": "a declared fraction of labour (small plant and scaffold allowance)",
-      "material_cost": "reported as NO SOURCED RATE, not a number, when the material rate is absent"
+      "material_cost": "quantity x material rate; the words NO SOURCED RATE, not a number, when no material rate is given"
     }
   }
 }

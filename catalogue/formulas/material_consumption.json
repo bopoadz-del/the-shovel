@@ -97,7 +97,7 @@
     "purpose": "",
     "not_to_be_confused_with": [],
     "output_meaning": {
-      "material_required": "quantity of work / output per unit, x waste factor when one is passed"
+      "material_required": "quantity of work / output per unit, then x (1 + the waste allowance) when waste_factor or waste_percent is given"
     }
   }
 }
