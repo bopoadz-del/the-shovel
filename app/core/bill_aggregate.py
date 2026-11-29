@@ -970,8 +970,9 @@ def selection_log_line(
 
     The ids are logged as count and digest; each bill as its status, rows
     scanned, rows counted, ids refused and a digest of the summed rows
-    (id, reference, pages). Two calls that summed different rows show
-    different row digests. No description text and no figure is written.
+    (id, reference, pages, in id order). Two calls that summed different rows
+    show different row digests; the same rows named in another order show
+    the same one. No description text and no figure is written.
     """
     parts = [
         "bill_rows_aggregate",
@@ -989,7 +990,9 @@ def selection_log_line(
             parts.append(f"[{bill.get('document_id')} {bill.get('status')} "
                          f"reason={bill.get('reason') or 'no_valid_id'}]")
             continue
-        selected = [[r.get("id"), r.get("ref"), r.get("pages")] for r in bill.get("rows") or []]
+        # Sorted: the same rows named in another order are the same rows.
+        selected = sorted([[str(r.get("id")), str(r.get("ref")), r.get("pages")]
+                           for r in bill.get("rows") or []], key=json.dumps)
         parts.append(
             f"[{bill.get('document_id')} success scanned={bill.get('rows_scanned')} "
             f"count={bill.get('count')} refused={len(bill.get('refused') or [])} "
