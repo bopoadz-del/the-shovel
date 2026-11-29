@@ -115,12 +115,25 @@ def test_index_lists_every_section_with_its_items_and_last_line(tmp_path, bill, 
     assert [s["last_line"] for s in out["sections"]] == last
 
 
-def test_index_prints_a_shared_heading_once(tmp_path):
-    out = agg.read_bill(_items(tmp_path, CHAMBERS))
-    first, second = out["sections"]
-    assert (first["depth"], first["heading"]) == (0, list(PITS_1))
-    # The second sheet shares the bill level: only its own level is printed.
-    assert (second["depth"], second["heading"]) == (1, ["Chambers 2"])
+def _two_sections(first_path, second_path):
+    return [_row(first_path, 10, "A", "Kerb type 1", "m", "120", "45", "5,400.00"),
+            _row(second_path, 11, "A", "Paving block 80mm", "m2", "300", "60", "18,000.00")]
+
+
+@pytest.mark.parametrize("bill, first, second", [
+    (CHAMBERS, (0, list(PITS_1)), (1, ["Chambers 2"])),
+    (_two_sections(("Bill No. 2 - Roads", "Kerbs"), ("Bill No. 2 - Roads", "Paving")),
+     (0, ["Bill No. 2 - Roads", "Kerbs"]), (1, ["Paving"])),
+    # Nothing shared: the second section prints its whole heading.
+    (_two_sections(("Bill No. 2 - Roads", "Kerbs"), ("Bill No. 3 - Drainage", "Paving")),
+     (0, ["Bill No. 2 - Roads", "Kerbs"]), (0, ["Bill No. 3 - Drainage", "Paving"])),
+], ids=["chambers", "roads-shared", "nothing-shared"])
+def test_index_prints_a_shared_heading_once(tmp_path, bill, first, second):
+    out = agg.read_bill(_items(tmp_path, bill))
+    one, two = out["sections"]
+    assert (one["depth"], one["heading"]) == first
+    # A level the previous line already printed is not printed again.
+    assert (two["depth"], two["heading"]) == second
 
 
 @pytest.mark.parametrize("bill, heading, descriptions", [
@@ -185,21 +198,40 @@ def test_a_page_out_of_range_gives_the_nearest_page(tmp_path, page, given):
     assert agg.read_bill(items, section=1, page=page)["page"] == given
 
 
-def test_the_index_is_paged_too(tmp_path):
+@pytest.mark.parametrize("extra", [2, 5])
+def test_the_index_is_paged_too(tmp_path, extra):
     bill = [_row(("Bill No. 1 - Works", f"Part {i}"), 3 + i, "A", f"Item {i}", "m", "1", "2", "2")
-            for i in range(agg.READ_PAGE_LINES + 2)]
+            for i in range(agg.READ_PAGE_LINES + extra)]
     items = _items(tmp_path, bill)
     first, second = agg.read_bill(items), agg.read_bill(items, page=2)
-    assert (first["pages"], len(first["sections"]), len(second["sections"])) == (2, agg.READ_PAGE_LINES, 2)
+    assert first["sections_total"] == second["sections_total"] == agg.READ_PAGE_LINES + extra
+    assert (first["pages"], len(first["sections"]), len(second["sections"])) == (2, agg.READ_PAGE_LINES, extra)
     # A page reads on its own: its first line prints the whole heading.
     assert second["sections"][0]["depth"] == 0
     assert second["sections"][0]["heading"] == ["Bill No. 1 - Works", f"Part {agg.READ_PAGE_LINES}"]
     assert "bill_checks" in first and "bill_checks" not in second
 
 
-def test_an_empty_bill_reads_as_no_sections(tmp_path):
-    out = agg.read_bill([])
-    assert (out["sections_total"], out["sections"], out["pages"]) == (0, [], 1)
+@pytest.mark.parametrize("page", [1, 4])
+def test_an_empty_bill_reads_as_no_sections(tmp_path, page):
+    out = agg.read_bill([], page=page)
+    assert (out["sections_total"], out["sections"], out["pages"], out["page"]) == (0, [], 1, 1)
+    assert out["next"] == ""
+
+
+@pytest.mark.parametrize("bill, section, n_rows", [
+    ([_row(("Bill No. 2 - Roads", "Kerbs"), None, "A", "Kerb type 1", "m", "120", "45", "5,400.00"),
+      _row(("Bill No. 2 - Roads", "Kerbs"), 10, "B", "Kerb type 2", "m", "80", "50", "4,000.00")], 1, 2),
+    ([_row(("Bill No. 3 - Drainage", "Pipes"), None, "A", "Pipe 150mm", "m", "40", "90", "3,600.00")], 1, 1),
+], ids=["one-of-two-without-page", "only-row-without-page"])
+def test_a_row_with_no_page_reads_with_a_dash_page(tmp_path, bill, section, n_rows):
+    out = agg.read_bill(_items(tmp_path, bill), section=section)
+    assert out["status"] == "success"
+    pages = [line.split(" | ")[2] for line in out["rows"]]
+    assert len(pages) == n_rows
+    assert pages[0] == "p.-"
+    # A row that has a page still prints it.
+    assert pages[1:] == [f"p.{r.source_page}" for r in bill[1:]]
 
 
 # ── the sum over named rows ──────────────────────────────────────────────────
@@ -208,44 +240,50 @@ def _read_ids(tmp_path, bill, section):
     return _item_ids(agg.read_bill(_items(tmp_path, bill), section=section))
 
 
-def test_cameras_all_three_named(tmp_path):
-    ids = _read_ids(tmp_path, CAMERAS, 1)
-    out = agg.aggregate_ids(_rows(tmp_path, CAMERAS), ids)
-    assert (out["count"], out["sum"], out["unit"]) == (3, 520.0, "Nr")
-    assert out["other_measure"]["sum"] == pytest.approx(4_379_500.0)
+@pytest.mark.parametrize("bill, count, qty, unit, amount, heading", [
+    (CAMERAS, 3, 520.0, "Nr", 4_379_500.0, list(SECURITY)),
+    (CHAMBERS, 7, 154.0, "No", 3_525_200.0, list(PITS_1)),
+], ids=["cameras", "chambers-first-sheet"])
+def test_every_item_of_a_section_named_is_summed_and_none_left_out(
+        tmp_path, bill, count, qty, unit, amount, heading):
+    ids = _read_ids(tmp_path, bill, 1)
+    out = agg.aggregate_ids(_rows(tmp_path, bill), ids)
+    assert (out["count"], out["sum"], out["unit"]) == (count, qty, unit)
+    assert out["other_measure"]["sum"] == pytest.approx(amount)
+    # Only the section touched is stated: an untouched second sheet is not.
     assert out["not_named"] == [{
-        "section": 1, "heading": list(SECURITY), "items_held": 3, "items_not_named": 0,
+        "section": 1, "heading": heading, "items_held": count, "items_not_named": 0,
         "not_named_quantity": {"sum": 0.0, "unit": "", "sum_by_unit": {}},
         "not_named_amount": 0.0, "not_named_ids": []}]
 
 
-def test_cameras_short_selection_states_what_was_not_named(tmp_path):
-    ids = _read_ids(tmp_path, CAMERAS, 1)
-    out = agg.aggregate_ids(_rows(tmp_path, CAMERAS), ids[1:], measure="amount")
-    assert (out["count"], out["sum"]) == (2, pytest.approx(2_024_500.0))
+@pytest.mark.parametrize("bill, keep, count, amount, left_amount", [
+    (CAMERAS, slice(1, None), 2, 2_024_500.0, 2_355_000.0),
+    (CHAMBERS, slice(0, 6), 6, 3_448_200.0, 77_000.0),
+], ids=["cameras-first-left-out", "chambers-last-left-out"])
+def test_a_short_selection_states_what_was_not_named(tmp_path, bill, keep, count, amount, left_amount):
+    ids = _read_ids(tmp_path, bill, 1)
+    out = agg.aggregate_ids(_rows(tmp_path, bill), ids[keep], measure="amount")
+    assert (out["count"], out["sum"]) == (count, pytest.approx(amount))
     (sec,) = out["not_named"]
-    assert (sec["items_held"], sec["items_not_named"]) == (3, 1)
-    assert sec["not_named_amount"] == pytest.approx(2_355_000.0)
-    assert sec["not_named_ids"] == ids[:1]
+    assert (sec["items_held"], sec["items_not_named"]) == (len(ids), len(ids) - count)
+    assert sec["not_named_amount"] == pytest.approx(left_amount)
+    assert sec["not_named_ids"] == [i for i in ids if i not in ids[keep]]
 
 
-def test_chambers_thirteen_rows_over_two_sheets(tmp_path):
-    first = _read_ids(tmp_path, CHAMBERS, 1)
-    second = _read_ids(tmp_path, CHAMBERS, 2)[:6]
+@pytest.mark.parametrize("first_keep, second_keep, count, qty, amount, left, left_qty", [
+    (slice(None), slice(0, 6), 13, 160.0, 3_862_200.0, [(1, 0), (2, 1)], [0.0, 2.0]),
+    (slice(0, 5), slice(None), 12, 153.0, 3_571_200.0, [(1, 2), (2, 0)], [9.0, 0.0]),
+], ids=["second-sheet-short", "first-sheet-short"])
+def test_rows_named_over_two_sheets_sum_as_one_selection(
+        tmp_path, first_keep, second_keep, count, qty, amount, left, left_qty):
+    first = _read_ids(tmp_path, CHAMBERS, 1)[first_keep]
+    second = _read_ids(tmp_path, CHAMBERS, 2)[second_keep]
     out = agg.aggregate_ids(_rows(tmp_path, CHAMBERS), first + second)
-    assert (out["count"], out["sum"], out["unit"]) == (13, 160.0, "No")
-    assert out["other_measure"]["sum"] == pytest.approx(3_862_200.0)
-    assert [(s["section"], s["items_not_named"]) for s in out["not_named"]] == [(1, 0), (2, 1)]
-    assert out["not_named"][1]["not_named_quantity"]["sum"] == 2.0
-
-
-def test_chambers_first_sheet_only_is_complete_by_its_own_count(tmp_path):
-    out = agg.aggregate_ids(_rows(tmp_path, CHAMBERS), _read_ids(tmp_path, CHAMBERS, 1))
-    assert (out["count"], out["sum"]) == (7, 154.0)
-    assert out["other_measure"]["sum"] == pytest.approx(3_525_200.0)
-    # The second sheet was not touched, so it is not stated: the index shows
-    # it (both sections, adjacent, each ending in its carry line).
-    assert [s["section"] for s in out["not_named"]] == [1]
+    assert (out["count"], out["sum"], out["unit"]) == (count, qty, "No")
+    assert out["other_measure"]["sum"] == pytest.approx(amount)
+    assert [(s["section"], s["items_not_named"]) for s in out["not_named"]] == left
+    assert [s["not_named_quantity"]["sum"] for s in out["not_named"]] == left_qty
 
 
 @pytest.mark.parametrize("make_id, reason", [
@@ -294,12 +332,14 @@ def test_a_total_line_named_is_listed_and_not_summed(tmp_path, bill, section):
     assert [(n["id"], n["kind"]) for n in out["not_items"]] == [(carry, "collection")]
 
 
-def test_an_id_from_a_copy_derived_again_is_refused_never_rematched(tmp_path):
+@pytest.mark.parametrize("at, changed", [
+    (2, _row(SECURITY, 66, "C", "Pan tilt zoom camera", "Nr", "41", "6,200", "254,200.00")),
+    (1, _row(SECURITY, 67, "B", "Dome camera (External)", "Nr", "323", "5,500", "1,776,500.00")),
+], ids=["quantity-changed", "page-changed"])
+def test_an_id_from_a_copy_derived_again_is_refused_never_rematched(tmp_path, at, changed):
     ids = _read_ids(tmp_path, CAMERAS, 1)
     # The same place in a copy with one cell changed: a different fingerprint.
-    again = [CAMERAS[0], CAMERAS[1],
-             _row(SECURITY, 66, "C", "Pan tilt zoom camera", "Nr", "41", "6,200", "254,200.00"),
-             CAMERAS[3]]
+    again = [changed if i == at else r for i, r in enumerate(CAMERAS)]
     out = agg.aggregate_ids(_rows(tmp_path, again, "again.xlsx"), ids)
     assert out["status"] == "error"
     assert {r["reason"] for r in out["refused"]} == {agg.REREAD}
@@ -346,10 +386,11 @@ def test_statement_states_the_items_a_section_holds_that_were_not_named(tmp_path
         assert "of 3" in not_named[0].what
 
 
-def test_statement_of_a_bill_that_did_not_return_names_its_reason():
+@pytest.mark.parametrize("reason", [agg.UNREADABLE_SHEET, agg.NO_READABLE_BYTES])
+def test_statement_of_a_bill_that_did_not_return_names_its_reason(reason):
     sts = bill_rows_statement({"status": "error", "bills": [
-        {"document_id": "d", "status": "error", "reason": agg.UNREADABLE_SHEET}]})
-    assert [(s.figure, s.failure) for s in sts] == [(None, agg.UNREADABLE_SHEET)]
+        {"document_id": "d", "status": "error", "reason": reason}]})
+    assert [(s.figure, s.failure) for s in sts] == [(None, reason)]
 
 
 # ── the tools, by name ───────────────────────────────────────────────────────
@@ -398,10 +439,34 @@ def _call(name, args, project_id="p"):
 
 
 @pytest.mark.asyncio
-async def test_read_with_two_bills_and_no_document_lists_them(project):
-    out = await handle_bill_rows_read(_call(tool.READ, {}))
+@pytest.mark.parametrize("args", [{}, {"section": 1, "page": 2}])
+async def test_read_with_two_bills_and_no_document_lists_them(project, args):
+    out = await handle_bill_rows_read(_call(tool.READ, args))
     assert out["ok"] is False
     assert [b["document_id"] for b in out["result"]["bills"]] == ["d1", "d2"]
+    assert [b["filename"] for b in out["result"]["bills"]] == ["cams.bill.xlsx", "pits.bill.xlsx"]
+    assert "rows" not in out["result"] and "sections" not in out["result"]
+
+
+@pytest.mark.parametrize("document_id, section, n_rows, heading", [
+    ("d1", 1, 4, list(SECURITY)),
+    ("s2", 2, 8, ["Chambers 2"]),
+], ids=["by-own-id", "by-source-id"])
+def test_read_project_bill_reads_the_one_bill_named(project, document_id, section, n_rows, heading):
+    out = agg.read_project_bill("p", document_id=document_id, section=section)
+    assert out["status"] == "success"
+    assert len(out["rows"]) == n_rows
+    assert out["heading"][-len(heading):] == heading
+
+
+@pytest.mark.parametrize("document_id", [None, "nope"])
+def test_read_project_bill_chooses_no_bill_for_the_model(project, document_id):
+    out = agg.read_project_bill("p", document_id=document_id)
+    assert out["status"] == "error"
+    if document_id is None:
+        assert [b["document_id"] for b in out["bills"]] == ["d1", "d2"]
+    else:
+        assert out == {"status": "error", "reason": agg.NO_DERIVED_SHEET}
 
 
 @pytest.mark.asyncio
@@ -423,12 +488,13 @@ async def test_read_then_aggregate_through_the_tools(project, doc, total, ids):
 
 
 @pytest.mark.asyncio
-async def test_ids_from_two_bills_give_two_results_never_one_sum(project):
+@pytest.mark.parametrize("b_section, take_a, take_b", [(2, 1, 2), (1, 3, 5)])
+async def test_ids_from_two_bills_give_two_results_never_one_sum(project, b_section, take_a, take_b):
     a = await handle_bill_rows_read(_call(tool.READ, {"document_id": "d1", "section": 1}))
-    b = await handle_bill_rows_read(_call(tool.READ, {"document_id": "d2", "section": 2}))
-    named = _item_ids(a["result"])[:1] + _item_ids(b["result"])[:2]
+    b = await handle_bill_rows_read(_call(tool.READ, {"document_id": "d2", "section": b_section}))
+    named = _item_ids(a["result"])[:take_a] + _item_ids(b["result"])[:take_b]
     out = await handle_bill_rows_aggregate(_call(tool.AGGREGATE, {"row_ids": named}))
-    assert [(x["document_id"], x["count"]) for x in out["result"]["bills"]] == [("d1", 1), ("d2", 2)]
+    assert [(x["document_id"], x["count"]) for x in out["result"]["bills"]] == [("d1", take_a), ("d2", take_b)]
 
 
 @pytest.mark.asyncio
@@ -462,22 +528,32 @@ async def test_read_refuses_a_section_that_is_not_a_number(project, section):
 
 
 @pytest.mark.asyncio
-async def test_read_and_aggregate_with_no_derived_bill(monkeypatch):
+@pytest.mark.parametrize("docs", [
+    [],
+    [{"id": "s1", "original_name": "cams.pdf", "path": "", "metadata": {}}],
+], ids=["no-documents", "only-a-source-pdf"])
+@pytest.mark.parametrize("handler, name, args", [
+    (handle_bill_rows_read, tool.READ, {}),
+    (handle_bill_rows_aggregate, tool.AGGREGATE, {"row_ids": ["x"]}),
+])
+async def test_read_and_aggregate_with_no_derived_bill(monkeypatch, docs, handler, name, args):
     from app.core import projects
-    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: [])
-    for handler, name, args in ((handle_bill_rows_read, tool.READ, {}),
-                                (handle_bill_rows_aggregate, tool.AGGREGATE, {"row_ids": ["x"]})):
-        out = await handler(_call(name, args))
-        assert out["result"]["reason"] == agg.NO_DERIVED_SHEET
+    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
+    out = await handler(_call(name, args))
+    assert out["ok"] is False
+    assert out["result"]["reason"] == agg.NO_DERIVED_SHEET
 
 
-def test_read_hits_of_the_index_is_one_passage_of_section_lines(tmp_path):
-    res = {"document_id": "d", "filename": "f", **agg.read_bill(_items(tmp_path, CHAMBERS))}
+@pytest.mark.parametrize("bill, starts", [
+    (CHAMBERS, ["section 1 | p.31 | 7 items", "  section 2 | p.32 | 7 items"]),
+    (CAMERAS, ["section 1 | p.66 | 3 items"]),
+], ids=["chambers", "cameras"])
+def test_read_hits_of_the_index_is_one_passage_of_section_lines(tmp_path, bill, starts):
+    res = {"document_id": "d", "filename": "f", **agg.read_bill(_items(tmp_path, bill))}
     (hit,) = read_hits(res)
     lines = hit["text"].split("\n")
-    assert len(lines) == 2
-    assert lines[0].startswith("section 1 | p.31 | 7 items")
-    assert lines[1].startswith("  section 2 | p.32 | 7 items")
+    assert len(lines) == len(starts)
+    assert all(line.startswith(s) for line, s in zip(lines, starts))
 
 
 def test_both_tools_are_offered_and_in_the_manifest():
