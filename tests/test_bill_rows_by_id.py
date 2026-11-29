@@ -665,6 +665,10 @@ async def test_a_label_naming_other_rows_changes_no_figure(project, doc, section
     for lab in (LABELS["en"], LABELS["ar"]):
         for shown, bare in zip(_shown(labelled, lab), _shown(plain, lab)):
             assert shown == "- " + lab["part"].format(label=label) + bare[2:]
+            # The label leads, the bill's own description follows it, and
+            # nothing between them reads as "label: figure".
+            gap = shown[len("- ") + len(label):len(shown) - len(bare) + len("- ")]
+            assert shown.startswith("- " + label) and gap.strip() and ":" not in gap
         # What the section holds that was not named is not the model's rows.
         assert _not_named_line(labelled, lab) == _not_named_line(plain, lab) != []
 
