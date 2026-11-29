@@ -1,0 +1,186 @@
+{
+  "schema": "kernel-pack/1",
+  "kernel": "kernel:safety",
+  "formulas": [
+    {
+      "id": "formula:crane_lift_capacity",
+      "fingerprint": "sha256:c99ef8f18c09ee09",
+      "approved": false,
+      "purpose": "One lift against one crane: the net capacity (the chart capacity less the rigging, block and jib deductions, in tonnes) and the utilisation (the load over the net capacity, in per cent). The lift passes when the utilisation is within the limit given, or within 85% as a labelled default when no limit is given; a load above the net capacity fails with the reason. The chart capacity is taken as given for the lift's radius and boom; no chart is read.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:precast_beam_erection_check",
+          "difference": "precast_beam_erection_check adds the rigging weight to the member weight, multiplies by a dynamic allowance (1.25 by default) and calls the lift safe up to 100% of the crane capacity at the radius; crane_lift_capacity takes the load as given, subtracts the deductions from the chart capacity and checks the utilisation against a limit."
+        },
+        {
+          "id": "formula:crane_planning",
+          "difference": "crane_planning counts the cranes needed to lift a total tonnage over the working days; crane_lift_capacity checks one lift against one crane."
+        }
+      ]
+    },
+    {
+      "id": "formula:fall_arrest_force",
+      "fingerprint": "sha256:edea9ce74e94799b",
+      "approved": false,
+      "purpose": "Peak arresting force on a worker held by a personal fall arrest system, from an energy balance: worker mass times g times (1 + free-fall distance over deceleration distance), in kN, and whether it is within the 8 kN limit of OSHA 1926.502. An input not given takes a labelled default (100 kg, 1.8 m free fall, 1.0 m deceleration, g 9.81).",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:guardrail_top_rail_height",
+      "fingerprint": "sha256:9d32eb0241d97c1b",
+      "approved": false,
+      "purpose": "The guardrail heights of OSHA 1926.502(b), fixed and with no inputs: top rail 1067 mm (42 in) above the walking or working level, plus or minus 76 mm (3 in), and mid-rail 533 mm (21 in), in inches, millimetres and metres. It does not check a measured height.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:scaffold_load_capacity",
+      "fingerprint": "sha256:0feefef108a977b2",
+      "approved": false,
+      "purpose": "Intended load on a scaffold platform (the duty's rated load, light 1.2, medium 2.4 or heavy 3.6 kPa, times the platform area, in kN) and the capacity the scaffold must be built to support (the intended load times the safety factor, 4 by default after OSHA 1926.451). Medium is the default duty, labelled as assumed; any duty other than light, medium or heavy is refused with a question. The scaffold's own weight is not in either figure.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "formula:wind_load_on_formwork",
+      "fingerprint": "sha256:f3306cb72b875ac6",
+      "approved": false,
+      "purpose": "Wind on a climbing formwork panel: pressure 0.613 times the wind speed squared (kPa), force = pressure times area times the shape factor (kN; shape factor 1 by default), overturning moment = force times half the height (kN.m) and the bending stress over a section of width times height squared over 6 (N/m2). The area is width times height when it is not given. Without a height the moment is 0, and without a width the bending stress is 0; neither is refused.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:wind_pressure",
+          "difference": "wind_pressure gives only the velocity pressure, with the code factors Kz, Kzt and Kd (1 when not given); wind_load_on_formwork takes the plain 0.613 times the speed squared and goes on to the force, moment and bending stress on the panel."
+        }
+      ]
+    }
+  ],
+  "knowledge": [
+    {
+      "id": "knowledge:osha_1926_fall_protection",
+      "fingerprint": "sha256:b96be988d76cfcd3",
+      "approved": false,
+      "purpose": "OSHA 1926.502 fall-protection figures: guardrail top-rail height and strength, midrail gap and toeboard; the personal fall arrest limits (8 kN arresting force, 1.8 m free fall, 1.07 m deceleration, 22.2 kN anchorage per worker); hole covers rated to twice the imposed load. To read with fall_arrest_force and guardrail_top_rail_height.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "knowledge:osha_1926_scaffolds",
+      "fingerprint": "sha256:47a6cfe03732166b",
+      "approved": false,
+      "purpose": "OSHA 1926.451 scaffold figures: capacity for its own weight plus 4 times the intended load, restraint above a 4:1 height-to-base ratio, fall protection above 3.05 m, guardrail height and platform gaps, and clearances from energised power lines. To read with scaffold_load_capacity.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "knowledge:equipment.crane_rating_check",
+      "fingerprint": "sha256:e73c79e3ea4595b0",
+      "approved": false,
+      "purpose": "Check a lift against the crane's rated-load chart at the actual boom length and working radius, not the headline capacity, with the rigging deducted first (a site-experience reference, not verified against a standard). To read before crane_lift_capacity, whose chart capacity is that chart reading.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "knowledge:osha_1926_crane_power_line_clearance",
+      "fingerprint": "sha256:2eb4d34b8962d79c",
+      "approved": false,
+      "purpose": "Minimum clearances between a crane and energised overhead power lines by line voltage (OSHA 1926.1408 Table A, from 3.05 m up to 50 kV to 13.72 m up to 1,000 kV); the line's utility owner sets the distance that governs.",
+      "not_to_be_confused_with": []
+    }
+  ],
+  "skills": [],
+  "chains": [
+    {
+      "id": "rebar_bundle_to_crane_lift",
+      "fingerprint": "sha256:a530d14882e83318",
+      "approved": false,
+      "purpose": "Lift of a bundle of reinforcing bars: the bundle's mass from the bar diameter, length and count, then that mass as the load against the crane's net capacity and utilisation limit.",
+      "steps": [
+        {
+          "formula": "formula:rebar_weight",
+          "inputs": {
+            "bar_diameter_mm": 25,
+            "total_length_m": 12,
+            "quantity": 100
+          }
+        },
+        {
+          "formula": "formula:crane_lift_capacity",
+          "inputs": {
+            "chart_capacity_t": 12,
+            "deductions_t": 1.5,
+            "load_t": {
+              "from": {
+                "step": 0,
+                "output": "total_mass_t"
+              }
+            }
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "total_mass_t",
+          "value": 4.624
+        },
+        {
+          "step": 1,
+          "output": "net_capacity_t",
+          "value": 10.5
+        },
+        {
+          "step": 1,
+          "output": "utilization_percent",
+          "value": 44.04
+        }
+      ]
+    },
+    {
+      "id": "ceiling_works_scaffold",
+      "fingerprint": "sha256:7591bc56d8cca127",
+      "approved": false,
+      "purpose": "Scaffold for ceiling finishing: the ceiling area of the rooms from the take-off, then that area as the scaffold platform for its intended load and the capacity it must be built to support.",
+      "steps": [
+        {
+          "formula": "formula:interior_finishes_takeoff",
+          "inputs": {
+            "floor_area_m2": 120,
+            "perimeter_m": 46,
+            "room_count": 4,
+            "floor_to_ceiling_m": 3.0
+          }
+        },
+        {
+          "formula": "formula:scaffold_load_capacity",
+          "inputs": {
+            "platform_area_m2": {
+              "from": {
+                "step": 0,
+                "output": "ceiling_finish_m2"
+              }
+            },
+            "duty": "light",
+            "safety_factor": 4
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "ceiling_finish_m2",
+          "value": 120.0
+        },
+        {
+          "step": 1,
+          "output": "duty_load_kpa",
+          "value": 1.2
+        },
+        {
+          "step": 1,
+          "output": "intended_load_kn",
+          "value": 144.0
+        },
+        {
+          "step": 1,
+          "output": "required_capacity_kn",
+          "value": 576.0
+        }
+      ]
+    }
+  ]
+}
