@@ -201,8 +201,11 @@ def test_a_count_times_a_plain_number_or_a_percent_keeps_the_count(a, au, b, bu,
 ])
 def test_a_count_against_a_rate_per_two_things_is_not_dropped(a, b, rate, unit):
     # _per does not read two denominators, so the count stays to cancel the one it is per
-    out = arithmetic_step("multiply", a, b, unit.split("*")[0], rate)
+    count = unit.split("*")[0]
+    out = arithmetic_step("multiply", a, b, count, rate)
     assert out["result"] == pytest.approx(a * b) and out["result_unit"] == unit
+    back = arithmetic_step("multiply", b, a, rate, count)   # the other order keeps it too
+    assert back["result"] == pytest.approx(a * b) and back["result_unit"] == f"{rate}*{count}"
 
 
 @pytest.mark.parametrize("count", ["nr", "count"])
