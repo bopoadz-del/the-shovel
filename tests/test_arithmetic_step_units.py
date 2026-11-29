@@ -183,6 +183,46 @@ def test_a_count_times_a_length_is_a_length(bars, length):
     assert "taking" not in out["method"]
 
 
+@pytest.mark.parametrize("a,au,b,bu,value", [
+    (12, "nr", 2, "-", 24), (40, "count", 1.5, "-", 60),      # a plain multiplier
+    (200, "nr", 5, "%", 10), (64, "count", 12.5, "%", 8),    # a waste percent, read as its fraction
+])
+def test_a_count_times_a_plain_number_or_a_percent_keeps_the_count(a, au, b, bu, value):
+    for x, xu, y, yu in ((a, au, b, bu), (b, bu, a, au)):   # either order
+        out = arithmetic_step("multiply", x, y, xu, yu)
+        assert out["result"] == pytest.approx(value) and out["result_unit"] == au
+        assert out["method"].split(" = ")[1].startswith(f"{value:g} {au}")
+    # a blank unit is the plain number too
+    assert arithmetic_step("multiply", a, 2, au, "")["result_unit"] == au
+
+
+@pytest.mark.parametrize("a,b,rate,unit", [
+    (7, 50, "AED/nr/day", "nr*AED/nr/day"), (3, 40, "kg/count/m", "count*kg/count/m"),
+])
+def test_a_count_against_a_rate_per_two_things_is_not_dropped(a, b, rate, unit):
+    # _per does not read two denominators, so the count stays to cancel the one it is per
+    out = arithmetic_step("multiply", a, b, unit.split("*")[0], rate)
+    assert out["result"] == pytest.approx(a * b) and out["result_unit"] == unit
+
+
+@pytest.mark.parametrize("count", ["nr", "count"])
+def test_a_count_times_a_unit_that_is_not_per_anything_is_still_that_unit(count):
+    # the edge beside the two above: no slash in the other unit, so the count goes
+    assert arithmetic_step("multiply", 6, 2.5, count, "kg")["result_unit"] == "kg"
+    assert arithmetic_step("multiply", 3, 4, "m2", count)["result_unit"] == "m2"
+    assert arithmetic_step("multiply", 3, 4, count, count)["result_unit"] == "-"   # as before
+
+
+@pytest.mark.parametrize("a,au,b,bu,unit", [(200, "nr", 5, "%", "nr"), (7, "nr", 50, "AED/nr/day", "nr*AED/nr/day")])
+def test_count_products_through_run_calculation(a, au, b, bu, unit):
+    from app.lib.construction_formulas import run_calculation
+
+    out = run_calculation("arithmetic_step", {"operator": "multiply", "a": a, "b": b,
+                                              "a_unit": au, "b_unit": bu})
+    assert out["status"] == "success", out
+    assert out["result"]["result_unit"] == unit
+
+
 @pytest.mark.parametrize("a,b", [(12, 12), (16, 20)])
 def test_a_length_times_the_same_length_unit_is_an_area(a, b):
     out = arithmetic_step("multiply", a, b, "mm", "mm")

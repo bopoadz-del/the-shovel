@@ -163,9 +163,12 @@ def _compose(a: str, b: str, operator: str) -> str:
             of = _per(rate, other)
             if of is not None:
                 return of
-        # a count times anything else is that thing (a count times a length is a length)
-        a, b = ("-" if (_table_unit(u) is not None and _table_unit(u).dimension == "count") else u
-                for u in (a, b))
+        if "-" in (a, b):   # a plain number (a percent read as one) leaves the other unit as it is
+            return b if a == "-" else a
+        # a count times a unit that is not per something is that unit (a count
+        # times a length is a length); against a rate _per could not read, it stays
+        a, b = ("-" if "/" not in o and _table_unit(u) is not None and _table_unit(u).dimension == "count"
+                else u for u, o in ((a, b), (b, a)))
         if a == "-":
             return b
         return a if b == "-" else f"{a}*{b}"
