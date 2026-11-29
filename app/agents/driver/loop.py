@@ -424,6 +424,20 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     #: piece they belong to: given once, after the reply, for pieces shown.
     piece_notes: List[Tuple[str, List[str]]] = []
 
+    def _shown_notes() -> Optional[Dict[str, Any]]:
+        """The check lines about pieces that were shown, once, after them.
+        Both exits of the turn ask this after their last piece: the reply's
+        end, and a provider round that failed after earlier pieces of the
+        answer were already on screen."""
+        shown = "".join(sent)
+        added = [line for line in dict.fromkeys(line for piece, lines in piece_notes
+                                                if piece.strip() and piece.strip() in shown for line in lines)
+                 if line not in shown]
+        if not added:
+            return None
+        sent.append("\n\n" + "\n\n".join(added) + "\n")
+        return {"type": "token", "content": sent[-1]}
+
     def _flush() -> Optional[Dict[str, Any]]:
         text = "".join(opening)
         opening.clear()
@@ -536,6 +550,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                         yield event
                 held = sentence
         if result is None or result["status"] != "success":
+            # Pieces released before this round failed stay on screen: their
+            # check lines go with them, before the error.
+            event = _shown_notes()
+            if event:
+                yield event
             yield {"type": "error", "message": (result or {}).get("error") or "The language model did not answer."}
             return
         message = result["message"]
@@ -861,15 +880,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             yield event
     from app.agents import citation_provenance as cp
 
-    shown = "".join(sent)
-    added = [line for line in dict.fromkeys(line for piece, lines in piece_notes
-                                            if piece.strip() and piece.strip() in shown for line in lines)
-             if line not in shown]
-    if added:
-        # After the reply, once: a check's line about a clause never lands
-        # between the pieces of the sentence it is about.
-        sent.append("\n\n" + "\n\n".join(added) + "\n")
-        yield {"type": "token", "content": sent[-1]}
+    # After the reply, once: a check's line about a clause never lands
+    # between the pieces of the sentence it is about.
+    event = _shown_notes()
+    if event:
+        yield event
 
     # Once, at the end: the calculator credit the answer does not carry, and
     # the note if any piece lost an unbacked attribution.

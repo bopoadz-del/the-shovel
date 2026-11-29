@@ -463,6 +463,118 @@ def test_the_streamed_note_names_the_library_file_by_its_title(monkeypatch, user
         assert "( )" not in shown and "[ ]" not in shown, shown
 
 
+# ── every exit of the turn: a later round that fails ────────────────────────
+
+def _failing_turn(monkeypatch, caplog, user, passage, doc, page, rounds):
+    """POST /v1/chat/stream in driver mode: the search returns ``passage``;
+    each entry of ``rounds`` is one provider completion, and ``None`` is a
+    round where the provider fails (llm_client.ProviderStreamError)."""
+    import logging
+
+    from app.agents.runtime import Agent
+
+    client = _APP["client"]
+    replies = list(rounds)
+
+    async def provider_stream(url, payload, headers, *, timeout=None, provider="", model="",
+                              user_id=None, agent_name=""):
+        lines = replies.pop(0)
+        if lines is None:
+            raise llm_client.ProviderStreamError(503, "invented outage")
+        for line in lines:
+            yield line
+        yield "data: [DONE]"
+
+    async def search(self, call, api_key=None, project_id=None, conversation_id=None, **kw):
+        return {"ok": True, "result": {"results": [{"text": passage, "doc_name": doc, "filename": doc,
+                                                     "document_id": "d-" + str(page), "page": page,
+                                                     "score": 0.9, "origin": "own"}]}}
+
+    monkeypatch.setattr(llm_client, "provider_stream", provider_stream)
+    monkeypatch.setattr(Agent, "_run_tool_call", search)
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=loop.__name__):
+        body = client.post("/v1/chat/stream", json={"message": user, "history": []},
+                           headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "on"}).text
+    events = [json.loads(line[len("data: "):]) for line in body.split("\n") if line.startswith("data: ")]
+    assert not replies, "every scripted completion is used"
+    return events
+
+
+#: A shown sentence whose figure the cited passage contradicts, then a round
+#: that fails: (user, passage, doc, page, shown sentence, the passage's figure).
+CONTRADICTED = [
+    ("How long is the gas pipe?", "Gas pipe length is 4,736 m. Water main length is 1,500 m.",
+     "Pipe schedule A.pdf", 4, "The gas pipe length is 1,500 m [Source: Pipe schedule A.pdf, p. 4]. ",
+     "4,736 m"),
+    ("How long is the cable duct?", "Cable duct length is 2,210 m. Drain length is 640 m.",
+     "Duct list B.pdf", 9, "The cable duct length is 640 m [Source: Duct list B.pdf, p. 9]. ",
+     "2,210 m"),
+]
+_MORE = "I will check one more source for the fittings. Then I will sum them. "
+
+
+def _rounds(shown):
+    second = _text(shown + _MORE, range(3, len(shown + _MORE), 3))[:-1] + _search_call("fittings")
+    return [_search_call("length"), second, None]
+
+
+@pytest.mark.parametrize("user,passage,doc,page,shown,figure", CONTRADICTED)
+def test_a_shown_sentences_note_is_given_when_a_later_round_fails(monkeypatch, caplog, user, passage, doc,
+                                                                 page, shown, figure):
+    events = _failing_turn(monkeypatch, caplog, user, passage, doc, page, _rounds(shown))
+    kinds = [e.get("type") for e in events]
+    assert "error" in kinds, kinds
+    tokens = [e.get("content", "") for e in events if e.get("type") == "token"]
+    text = "".join(tokens)
+    note = f"Note: the clause's figure is {figure}"
+    assert shown.split(" [")[0] in text, text
+    assert text.count(note) == 1, text
+    # After the sentence it is about, and before the error.
+    assert text.index(note) > text.index(shown.split(" [")[0])
+    note_at = next(i for i, e in enumerate(events) if note in (e.get("content") or ""))
+    assert note_at < kinds.index("error"), kinds
+
+
+@pytest.mark.parametrize("user,passage,doc,page,shown,figure", [
+    (c[0], c[1], c[2], c[3], c[4].replace(c[4].split(" length is ")[1].split(" [")[0], c[5]), c[5])
+    for c in CONTRADICTED
+])
+def test_a_later_round_that_fails_adds_no_note_when_the_shown_figure_agrees(monkeypatch, caplog, user, passage,
+                                                                          doc, page, shown, figure):
+    events = _failing_turn(monkeypatch, caplog, user, passage, doc, page, _rounds(shown))
+    assert "error" in [e.get("type") for e in events]
+    text = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert figure in text, text
+    assert "Note:" not in text, text
+
+
+@pytest.mark.parametrize("user,passage,doc,page,shown,figure", CONTRADICTED)
+def test_the_end_note_is_counted_in_what_the_turn_showed(monkeypatch, caplog, user, passage, doc, page,
+                                                        shown, figure):
+    # The turn's record of what it said (DRIVER_TURN shown_chars) holds the
+    # Note given after the reply: every token the user saw, no more, no less.
+    reply = shown + "That is the whole length."
+    events = _failing_turn(monkeypatch, caplog, user, passage, doc, page,
+                           [_search_call("length"), _text(reply, range(4, len(reply), 4))])
+    text = "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert f"Note: the clause's figure is {figure}" in text, text
+    logged = [json.loads(r.getMessage().split("DRIVER_TURN ", 1)[1])
+              for r in caplog.records if r.getMessage().startswith("DRIVER_TURN ")]
+    assert len(logged) == 1, [r.getMessage()[:80] for r in caplog.records]
+    assert logged[0]["shown_chars"] == len(text), (logged[0]["shown_chars"], len(text))
+
+
+@pytest.mark.parametrize("text,cut", [
+    ('He said "Use 12 bars. Not ten." Then he', 32),
+    ('Mark "Type A. Grade B" is used. Next', 32),
+])
+def test_a_straight_quote_holds_the_cut_until_it_closes(text, cut):
+    assert answer_contract.stream_cut(text) == cut
+    # Still open: nothing inside it ends a piece.
+    assert answer_contract.stream_cut(text[:text.index('"', text.index('"') + 1) - 3]) is None
+
+
 # ── slowest last: every break point, every delta size, through the route ─
 
 @pytest.mark.parametrize("doc,user,reply,figures,page", CASES)
