@@ -124,9 +124,15 @@ def cost_plus_additions(cost: float, rates_percent: list, basis: str) -> dict:
     price_other = _apply_additions(c, rates, other)[-1][3]
     markup = price - c
     margin = (markup / price * 100).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    if margin >= 100 and markup < price:
+        # a margin just under the whole price is not shown as all of it
+        margin = Decimal("99.9999")
     of = "the cost" if chosen == "on_cost" else "the running total"
-    working = [f"{_figure(r)}% of {_amount(on)} ({of}) = {_amount(add)}; "
-               f"total {_amount(after)}" for r, on, add, after in steps]
+    working = []
+    if c != _as_written(cost):
+        working.append(f"Cost {_figure(cost)}, taken to the cent: {_amount(c)}.")
+    working += [f"{_figure(r)}% of {_amount(on)} ({of}) = {_amount(add)}; "
+                f"total {_amount(after)}" for r, on, add, after in steps]
     working.append(f"Price = {_amount(c)} + {' + '.join(_amount(s[2]) for s in steps)}"
                    f" = {_amount(price)}.")
     working.append(f"Margin on the selling price = {_amount(markup)} / {_amount(price)}"

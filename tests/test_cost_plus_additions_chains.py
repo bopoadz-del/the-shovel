@@ -199,3 +199,42 @@ def test_kernel_called_directly_refuses_rates_that_are_not_a_list(additions):
     # called directly (the manifest names it), refuses on its own
     out = commercial_formulas.cost_plus_additions(1_000, additions, "on_cost")
     assert set(out) == {"error"} and "as a list" in out["error"], out
+
+
+@pytest.mark.parametrize("cost, first", [
+    (0.125, "Cost 0.125, taken to the cent: 0.13."),
+    (1_234.5678, "Cost 1,234.5678, taken to the cent: 1,234.57."),
+])
+def test_cost_with_more_than_cents_is_shown_as_given_then_to_the_cent(cost, first):
+    r = _ok(_PRICE, {"cost": cost, "rates_percent": [10], "basis": "on_cost"})
+    assert r["working"][0] == first
+
+
+@pytest.mark.parametrize("cost", [1_000, 12.5])
+def test_cost_in_cents_gets_no_rounding_line(cost):
+    r = _ok(_PRICE, {"cost": cost, "rates_percent": [10], "basis": "on_cost"})
+    assert not r["working"][0].startswith("Cost "), r["working"]
+
+
+@pytest.mark.parametrize("count, price", [
+    # 1 x 11^7 = 19,487,171; margin 19,487,170 / 19,487,171 = 99.999995%
+    (7, 19_487_171.0),
+    # 1 x 11^8 = 214,358,881; margin 99.9999995%
+    (8, 214_358_881.0),
+])
+def test_margin_just_under_the_whole_price_is_not_shown_as_100(count, price):
+    r = _ok(_PRICE, {"cost": 1, "rates_percent": [1000] * count, "basis": "compounding"})
+    assert r["price"] == price
+    assert r["margin_on_price_percent"] == 99.9999
+    assert "= 99.9999%." in r["working"][-2]
+
+
+@pytest.mark.parametrize("count, margin", [
+    # 11^6 = 1,771,561; 1,771,560 / 1,771,561 = 99.99994355% -> 99.9999
+    (6, 99.9999),
+    # 11^2 = 121; 120 / 121 = 99.17355% -> 99.1736
+    (2, 99.1736),
+])
+def test_margin_below_the_edge_is_rounded_as_usual(count, margin):
+    r = _ok(_PRICE, {"cost": 1, "rates_percent": [1000] * count, "basis": "compounding"})
+    assert r["margin_on_price_percent"] == margin
