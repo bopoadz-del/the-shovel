@@ -13,6 +13,7 @@ import pytest
 
 from app.agents.base.tools import handle_construction_calc
 from app.agents.core.tool_registry import ToolCall
+from app.agents.runtime import _defaulted_run_refusal
 from app.lib.construction_formulas import _operand_value, run_carries_operand
 
 ASK = (
@@ -90,7 +91,7 @@ def test_scalar_calculator_defaulted_and_given_runs_are_as_before(
     ((None, False), False),
 ])
 def test_a_table_is_an_operand_only_when_some_value_inside_is_one(table, holds):
-    assert (_operand_value(table) is not None) is holds
+    assert _operand_value(table) is None  # the scalar reader is main's, unchanged
     assert run_carries_operand("bid_weighted_totals", {"weights": table}) is holds
 
 
@@ -108,7 +109,6 @@ def _nest(leaf, depth):
 ], ids=["int_1e400", "text_1e400", "none", "empty_list"])
 def test_deep_and_huge_tables_do_not_raise(leaf, holds):
     for table in (_nest(leaf, 50), {"a": _nest({"b": leaf}, 50)}, _nest(leaf, 5000)):
-        assert (_operand_value(table) is not None) is holds
         assert run_carries_operand("bid_weighted_totals", {"bidders": table}) is holds
 
 
@@ -125,5 +125,88 @@ def test_a_table_that_holds_itself_ends_the_walk(figure):
     empty.append(empty)
     held: list = [empty]
     held.append(figure)
-    assert _operand_value(empty) is None
-    assert _operand_value(held) is held
+    assert run_carries_operand("bid_weighted_totals", {"weights": empty}) is False
+    assert run_carries_operand("bid_weighted_totals", {"weights": held}) is True
+
+
+# A default wrapped in a table is still that default: each leaf is compared
+# with the key's own signature default, as a scalar is.
+NO_FIGURE_ASKS = [
+    "What does the specification say about curing of the slab concrete?",
+    "Summarise the BIM execution plan for the tower.",
+]
+
+
+@pytest.mark.parametrize("ask", NO_FIGURE_ASKS)
+@pytest.mark.parametrize("calculation,param,wrapped", [
+    ("concrete_curing_time", "target_strength_fraction", [0.7]),
+    ("concrete_curing_time", "target_strength_fraction", (0.7,)),
+    ("concrete_curing_time", "target_strength_fraction", ["0.7"]),
+    ("concrete_curing_time", "target_strength_fraction", [[0.7]]),
+    ("concrete_curing_time", "target_strength_fraction", {"v": [0.7]}),
+    ("bim_clash_tolerance", "lod", [350]),
+    ("bim_clash_tolerance", "lod", (350,)),
+])
+def test_a_default_wrapped_in_a_table_is_still_not_run(ask, calculation, param, wrapped):
+    out = _run(calculation, {param: wrapped}, ask)
+    assert out["result"].get("status") == "not_run", out["result"]
+
+
+@pytest.mark.parametrize("wrapped", [[7], (7,), [[7]], ["7"]])
+@pytest.mark.parametrize("ask", [
+    "When can I strike the wall formwork?",
+    "What does the method statement say about formwork to the columns?",
+])
+def test_the_runtime_guard_refuses_a_wrapped_default_the_user_never_wrote(wrapped, ask):
+    refused = _defaulted_run_refusal("formwork_striking_time",
+                                     {"concrete_strength_7h": wrapped}, ask)
+    assert refused is not None and refused["status"] == "not_run"
+
+
+@pytest.mark.parametrize("wrapped", [[7], (7,), [[7]], ["7"]])
+@pytest.mark.parametrize("ask", [
+    "Wall pour, cube 7 MPa at striking, want to strike at 8 h - ok?",
+    "Cube strength reached 7 MPa; can we strike the slab soffit now?",
+])
+def test_a_wrapped_default_the_user_wrote_runs(wrapped, ask):
+    assert run_carries_operand("formwork_striking_time",
+                               {"concrete_strength_7h": wrapped}, stated=ask) is True
+    assert _defaulted_run_refusal("formwork_striking_time",
+                                  {"concrete_strength_7h": wrapped}, ask) is None
+
+
+@pytest.mark.parametrize("calculation,param,wrapped,ask", [
+    ("concrete_curing_time", "target_strength_fraction", [0.7],
+     "Days of curing to reach 0.7 of the 28-day strength?"),
+    ("concrete_curing_time", "target_strength_fraction", ("0.7",),
+     "How long until the slab is at 0.7 of design strength?"),
+    ("bim_clash_tolerance", "lod", [350],
+     "What clash tolerance applies at LOD 350?"),
+    ("bim_clash_tolerance", "lod", [[350]],
+     "Model is at 350 LOD - clash tolerance please."),
+])
+def test_a_wrapped_default_the_ask_writes_runs(calculation, param, wrapped, ask):
+    assert run_carries_operand(calculation, {param: wrapped}, stated=ask) is True
+    out = _run(calculation, {param: wrapped}, ask)
+    assert out["result"].get("status") != "not_run", out["result"]
+
+
+@pytest.mark.parametrize("ask", NO_FIGURE_ASKS)
+@pytest.mark.parametrize("calculation,param,wrapped", [
+    ("concrete_curing_time", "target_strength_fraction", [0.5]),
+    ("concrete_curing_time", "target_strength_fraction", (0.8,)),
+    ("bim_clash_tolerance", "lod", [300]),
+    ("bim_clash_tolerance", "lod", [[400]]),
+])
+def test_a_wrapped_non_default_runs(ask, calculation, param, wrapped):
+    out = _run(calculation, {param: wrapped}, ask)
+    assert out["result"].get("status") != "not_run", out["result"]
+
+
+@pytest.mark.parametrize("mixed", [[0.7, 0.5], (0.8, [0.7])])
+@pytest.mark.parametrize("ask", NO_FIGURE_ASKS)
+def test_a_table_mixing_a_default_and_a_non_default_leaf_carries_an_operand(mixed, ask):
+    assert run_carries_operand("concrete_curing_time",
+                               {"target_strength_fraction": mixed}, stated=ask) is True
+    assert run_carries_operand("concrete_curing_time",
+                               {"target_strength_fraction": [0.7, [0.7]]}, stated=ask) is False

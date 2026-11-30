@@ -2558,12 +2558,7 @@ def named_formula_operands(text: str) -> Optional[Tuple[str, Dict[str, Any]]]:
 
 
 def _operand_value(raw: Any) -> Any:
-    """A number or a non-empty string a call passed, else None.
-
-    A table (list, tuple or dict) is an operand when it holds one: some
-    value inside it, at any depth, is a number or a non-empty string. It is
-    returned whole; a table that holds none is None, as an empty value is.
-    """
+    """A number or a non-empty string a call passed, else None."""
     if isinstance(raw, bool) or raw is None:
         return None
     if isinstance(raw, (int, float)):
@@ -2571,16 +2566,6 @@ def _operand_value(raw: Any) -> Any:
     if isinstance(raw, str) and raw.strip():
         parsed = _parse_text_number(raw.strip())
         return parsed if parsed is not None else raw.strip()
-    if isinstance(raw, (list, tuple, dict)):
-        stack, seen = [raw], set()
-        while stack:
-            item = stack.pop()
-            if isinstance(item, (list, tuple, dict)):
-                if id(item) not in seen:
-                    seen.add(id(item))
-                    stack.extend(item.values() if isinstance(item, dict) else item)
-            elif _operand_value(item) is not None:
-                return raw
     return None
 
 
@@ -2627,13 +2612,22 @@ def run_carries_operand(
     for key, val in flat.items():
         if _snake_key(key) in junk:
             continue
-        value = _operand_value(val)
-        if value is None:
-            continue
-        if not _is_signature_default(signature.parameters.get(key), value):
-            return True
-        if isinstance(value, (int, float)) and round(float(value), 9) in written:
-            return True
+        # A table is judged by its leaves: each gets the checks a scalar gets.
+        param, stack, seen = signature.parameters.get(key), [val], set()
+        while stack:
+            item = stack.pop()
+            if isinstance(item, (list, tuple, dict)):
+                if id(item) not in seen:
+                    seen.add(id(item))
+                    stack.extend(item.values() if isinstance(item, dict) else item)
+                continue
+            value = _operand_value(item)
+            if value is None:
+                continue
+            if not _is_signature_default(param, value):
+                return True
+            if isinstance(value, (int, float)) and round(float(value), 9) in written:
+                return True
     blob = " ".join(
         str(part) for part in (
             text, raw.get("text"), raw.get("formula"), raw.get("message"),
