@@ -346,3 +346,35 @@ def test_record_figure_provenance_records_a_failed_count_as_not_checked(monkeypa
     audit: dict = {}
     assert runtime._record_figure_provenance(answer, None, [], audit) == answer
     assert audit["bare_numbers_unheld"] is None
+
+
+@pytest.mark.parametrize("user, reply", [
+    ("Concrete for a 30 x 20 raft, 1.5 deep?",
+     "Volume is 30 x 20 x 1.5 = 900 m3, written 9e2, see p. 12.\n\n3. Then 945 with waste."),
+    ("Tiles for a 12 x 4 floor?",
+     "Area is 12 x 4 = 600 m2 of tiles.\n\n2. Then 77 boxes with waste."),
+])
+def test_stream_records_no_number_of_a_withheld_reply(monkeypatch, user, reply):
+    # loop.stream / _release / _settle: a held opening that is withheld was
+    # never shown, so none of its numbers is recorded as shown.
+    events, end, trace = _turn(monkeypatch, user, reply)
+    shown = answer_text(events)
+    assert trace["withheld"].get("reason")  # the reply was withheld
+    assert "945" not in shown and "77" not in shown
+    assert end["exit_check"].get("bare_numbers_unheld", []) == []
+    assert trace["bare_numbers_unheld"] == {"count": 0, "numbers": [], "pieces_not_checked": 0}
+
+
+@pytest.mark.parametrize("reply, held", [
+    ("Row 5.\n\nThen row 900 of the bill, which is the last row.", ["5", "900"]),
+    ("Item 8.\n\nThen item 31 of the list, which closes it out.", ["8", "31"]),
+])
+def test_stream_records_a_held_opening_once_it_is_shown(monkeypatch, reply, held):
+    # _flush: the short opening is held, then shown with the next piece; its
+    # numbers are recorded then, once each, in the order shown.
+    events, end, trace = _turn(monkeypatch, "Which rows?", reply)
+    assert not trace["withheld"]
+    for n in held:
+        assert n in answer_text(events)
+    assert end["exit_check"]["bare_numbers_unheld"] == held
+    assert trace["bare_numbers_unheld"]["count"] == len(held)

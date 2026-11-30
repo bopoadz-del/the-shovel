@@ -416,10 +416,22 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     withheld: Dict[str, Any] = {}  # why, and how many characters (never the text)
     #: Per stage, the characters that went in and came out over the turn.
     stage_chars: Dict[str, int] = {}
+    #: The bare-number counts of the pieces in ``opening``: recorded when the
+    #: opening is shown, dropped with it when it is withheld (never shown).
+    opening_counts: List[Optional[List[str]]] = []
+
+    def _count(found: Optional[List[str]]) -> None:
+        if found is None:  # the count failed: not checked, never "none found"
+            check["bare_numbers_not_checked"] = check.get("bare_numbers_not_checked", 0) + 1
+        else:
+            check.setdefault("bare_numbers_unheld", []).extend(found)
 
     def _flush() -> Optional[Dict[str, Any]]:
         text = "".join(opening)
         opening.clear()
+        for found in opening_counts:
+            _count(found)
+        opening_counts.clear()
         if text:  # what is shown is what the turn records as said
             sent.append(text)
         return {"type": "token", "content": text} if text.strip() else None
@@ -431,6 +443,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         if why:
             withheld.update(reason=why, finish=finish, written=written[0], kept=written[1])
             opening.clear()
+            opening_counts.clear()
             return None
         return _flush()
 
@@ -462,21 +475,19 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         check["figures_removed"].extend(report["figures_removed"])
         check["identifiers_replaced"] = check.get("identifiers_replaced", 0) + report["identifiers_replaced"]
         check["passages_read"] = report["passages_read"]
-        if report.get("bare_numbers_unheld") is None:
-            check["bare_numbers_not_checked"] = check.get("bare_numbers_not_checked", 0) + 1
-        else:
-            check.setdefault("bare_numbers_unheld", []).extend(report["bare_numbers_unheld"])
         if model_text and (opening or not has_words("".join(sent))):
             written[0] += len(piece.strip())
             # Kept: what the stages left, citations removed not counted as cut.
             written[1] += computed_answer.kept_after_stages(report.get("stages") or ())
             opening.append(checked)
+            opening_counts.append(report.get("bare_numbers_unheld"))
             # The reply is at least as long as what has streamed: a sentence
             # held back for the next one is not held for its length as well.
             if max(written[0], streamed[0]) < computed_answer.SHORT_REPLY_CHARS or computed_answer.not_the_answer(
                     written[0], written[1], computed_answer.NORMAL_FINISH):
                 return None
             return _flush()
+        _count(report.get("bare_numbers_unheld"))
         sent.append(checked)
         return {"type": "token", "content": checked} if checked.strip() else None
 
