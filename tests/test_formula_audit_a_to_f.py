@@ -61,6 +61,7 @@ _AUDIT_A_TO_F = [
     "cost_buildup_formwork",
     "cost_buildup_rebar",
     "cost_per_area",
+    "cost_plus_additions",
     "cpm_network",
     "crane_cost_estimate",
     "crane_lift_capacity",
@@ -1164,6 +1165,29 @@ def test_audit_case_rate_per_hours_worked(cases, hours, base, want):
     _err("case_rate_per_hours_worked", {"cases": cases, "hours_worked": 0, "base_hours": base})
     _err("case_rate_per_hours_worked", {"cases": cases, "hours_worked": hours},
          expect="needs_input")
+
+
+# ── cost_plus_additions ───────────────────────────────────────────────────
+
+@pytest.mark.parametrize("cost, rates, basis, want, other", [
+    # on cost: 10% + 5% of 800,000 = 120,000 -> 920,000; compounding 924,000
+    (800_000, [10, 5], "on_cost", 920_000.0, 924_000.0),
+    # compounding: 30,250 + 3,630 = 33,880; + 1,185.80 = 35,065.80;
+    # + 701.32 = 35,767.12; on cost 35,543.75
+    (30_250, [12, 3.5, 2], "compounding", 35_767.12, 35_543.75),
+])
+def test_audit_cost_plus_additions(cost, rates, basis, want, other):
+    """price = cost + each addition to the cent, on the cost or on the
+    running total. Chained back: price - cost (an arithmetic step) is the
+    markup the answer states. Boundary: a cost of 0 is refused in words; a
+    missing basis is asked for, never assumed."""
+    r = _ok("cost_plus_additions", {"cost": cost, "rates_percent": rates, "basis": basis})
+    assert r["price"] == pytest.approx(want, abs=0.001)
+    assert r["price_other_basis"] == pytest.approx(other, abs=0.001)
+    back = _ok("arithmetic_step", {"operator": "subtract", "a": r["price"], "b": cost})
+    assert back["result"] == pytest.approx(r["markup_amount"], abs=0.001)
+    _err("cost_plus_additions", {"cost": 0, "rates_percent": rates, "basis": basis})
+    _err("cost_plus_additions", {"cost": cost, "rates_percent": rates}, expect="needs_input")
 
 
 # ── cash_flow (project-control A1) ─────────────────────────────────────────

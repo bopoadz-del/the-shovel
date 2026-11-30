@@ -38,6 +38,7 @@
     "construction_calc:cost_buildup_concrete",
     "construction_calc:cost_buildup_rebar",
     "construction_calc:cost_buildup_formwork",
+    "construction_calc:cost_plus_additions",
     "construction_calc:calculate_payment",
     "construction:boq_process",
     "cash_flow_forecast",
@@ -88,6 +89,13 @@
         "id": "cost_buildup_formwork",
         "description": "Formwork cost build-up per m2 (shuttering + scaffold + labour + crane)",
         "implemented_by": "app.lib.construction_formulas.cost_buildup_formwork",
+        "domain": "commercial",
+        "tier": "operational"
+      },
+      {
+        "id": "cost_plus_additions",
+        "description": "Selling price from a cost and the tender's percentage additions, on cost or compounding (rates and basis supplied)",
+        "implemented_by": "app.lib.construction_formulas.cost_plus_additions",
         "domain": "commercial",
         "tier": "operational"
       },
