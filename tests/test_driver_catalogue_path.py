@@ -896,7 +896,7 @@ def test_the_public_route_takes_the_sheet_on_request_and_the_question_goes_back(
 @pytest.mark.parametrize("a,ua,op,b,ub,reply,figure", [
     (55, "m", "add", 2, "m", "The total is 57 m.", "57 m"),
     (550, "m", "add", 2.75, "m", "The total is 552.75 m.", "552.75 m"),
-    (12, "m", "multiply", 4, "m", "The area is 48 m*m.", "48 m*m"),
+    (12, "m", "multiply", 4, "m", "The area is 48 m2.", "48 m2"),
     (100, "m3", "divide", 4, "-", "The volume is 25 m3.", "25 m3"),
     (12.5, "m2", "multiply", 3, "-", "The area is 37.5 m2.", "37.5 m2"),
 ])
@@ -1464,16 +1464,17 @@ def test_a_step_result_of_zero_is_credited_to_its_step_and_shown(monkeypatch, le
     assert [(f["figure"], f.get("step")) for f in row["figures"]] == [("0 m", "s1")]
 
 
-@pytest.mark.parametrize("level,rise,rise_unit,wrong,unit_first", [
-    (-43, 250, "mm", "207 m", False), (-43, 250, "mm", "207 m", True),
-    (12, 500, "mm", "512 m", False), (12, 500, "mm", "512 m", True),
-    (40, 3, "km", "43 m", False), (40, 3, "km", "43 m", True),
+@pytest.mark.parametrize("level,rise,rise_unit,wrong,right,unit_first", [
+    (-43, 250, "mm", "207 m", -42.75, False), (-43, 250, "mm", "207 m", -42.75, True),
+    (12, 500, "mm", "512 m", 12.5, False), (12, 500, "mm", "512 m", 12.5, True),
+    (40, 3, "km", "43 m", 3040, False), (40, 3, "km", "43 m", 3040, True),
 ])
 def test_a_unit_the_plan_writes_beside_a_given_does_not_change_the_givens_unit(monkeypatch, level, rise, rise_unit,
-                                                                               wrong, unit_first):
+                                                                               wrong, right, unit_first):
     """The user gave the rise in mm (or km). The plan names the given and
-    writes "m" beside it. The step is not run as metres plus metres, and
-    the sum of the two bare numbers is not shown."""
+    writes "m" beside it. The step is not run as metres plus metres: the
+    rise is put into metres by the step, and the sum of the two bare
+    numbers is not a figure of the turn."""
     conv = f"beside-{level}-{rise_unit}-{unit_first}"
     inputs = {"operator": "add", "a": "g1"}
     inputs.update([("b_unit", "m"), ("b", "g2")] if unit_first else [("b", "g2"), ("b_unit", "m")])
@@ -1483,8 +1484,10 @@ def test_a_unit_the_plan_writes_beside_a_given_does_not_change_the_givens_unit(m
         conversation_id=conv, sheet_mode=True))
     row = trace_store.records(_today(), conv)[0]
     step = row["sheet"]["steps"][0]
-    assert step["status"] == "failed" and "result" not in step
-    assert step["error"] == f"cannot add m and {rise_unit}: convert one to the other's unit first"
+    assert step["status"] == "done", step.get("error")
+    assert step["inputs"]["b_unit"] == rise_unit
+    assert step["result"] == {"name": "result", "value": pytest.approx(right), "unit": "m"}
+    assert f"(taking {rise} {rise_unit} = " in step["method"]
     assert wrong not in shown
     assert [f for f in row["figures"] if f["figure"] == wrong] == []
 

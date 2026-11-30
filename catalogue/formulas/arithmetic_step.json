@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Arithmetic step",
-    "described_as": "One arithmetic step on two values with their units: add, subtract, multiply or divide. Use it for every in-between step of a worked answer, even a single division. Values in different units are added or subtracted only after one is converted to the other's unit.",
+    "described_as": "One arithmetic step on two values with their units: add, subtract, multiply or divide. Use it for every in-between step of a worked answer, even a single division. In a sum or difference the second value is put into the first one's unit when it is the same kind (mm into m); another kind is refused.",
     "inputs": [
       {
         "name": "operator",

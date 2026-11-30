@@ -4,13 +4,13 @@
   "formulas": [
     {
       "id": "formula:arithmetic_step",
-      "fingerprint": "sha256:7d4f563540462c83",
+      "fingerprint": "sha256:5470d881ef39a451",
       "approved": false,
-      "purpose": "One step of add, subtract, multiply or divide on two values with their units; a sum or difference of two different units, any other operator and a division by zero are refused, never guessed.",
+      "purpose": "One step of add, subtract, multiply or divide on two values with their units; in a sum or difference the second value is put into the first one's unit when the unit table holds both as one kind by a scale alone; another kind, two named currencies, any other operator and a division by zero are refused, never guessed.",
       "not_to_be_confused_with": [
         {
           "id": "formula:pe_unit_convert",
-          "difference": "pe_unit_convert changes one value from one unit to another; arithmetic_step combines two values and converts neither."
+          "difference": "pe_unit_convert changes one value from one unit to another and gives it; arithmetic_step combines two values and gives only the combined one."
         }
       ]
     },
@@ -84,7 +84,7 @@
     },
     {
       "id": "formula:pe_unit_convert",
-      "fingerprint": "sha256:41e13539ee31ae34",
+      "fingerprint": "sha256:3ed833c5a27a4473",
       "approved": false,
       "purpose": "Converts one value between units of the same dimension (length, area, volume, force, pressure, mass, time, angle, temperature, ratios of these) and labour effort into working time; a conversion across dimensions is refused, and labour effort without the crew size and hours per day is asked for.",
       "not_to_be_confused_with": [
@@ -112,7 +112,7 @@
     },
     {
       "id": "formula:tolerance_check",
-      "fingerprint": "sha256:dc50bfdf55c4b439",
+      "fingerprint": "sha256:fd81311231dae1d0",
       "approved": false,
       "purpose": "Whether a measured value lies within a specified value plus or minus its tolerances, with the deviation, the two limits and the margin left (negative when outside); the minus tolerance is the plus one when not given.",
       "not_to_be_confused_with": [
