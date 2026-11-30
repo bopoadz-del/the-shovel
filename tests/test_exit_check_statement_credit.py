@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from decimal import Decimal
 
 import pytest
 
@@ -234,16 +235,11 @@ def test_a_calculators_result_is_credited_as_before(dims, written):
 def _declared(monkeypatch, statements, name="a_declared_tool"):
     from app.agents.core import tool_registry
 
-    class _Spec:
-        display_name = "A declared tool"
-
-        @staticmethod
-        def statement(_result):
-            return statements
-
+    spec = tool_registry.ResultSpec(name=name, owner="test", display_name="A declared tool",
+                                    kind="computed", statement=lambda _result: statements)
     real = tool_registry.result_spec
     monkeypatch.setattr(tool_registry, "result_spec",
-                        lambda n: _Spec if n == name else real(n))
+                        lambda n: spec if n == name else real(n))
     return name
 
 
@@ -279,7 +275,7 @@ def test_statement_credits_nothing_for_a_tool_without_a_statement(tool):
     assert _statement_credits(tool, {"result": {"bills": []}}, "calculator") == []
 
 
-@pytest.mark.parametrize("error", [TypeError, KeyError])
+@pytest.mark.parametrize("error", [TypeError, KeyError, OverflowError])
 def test_statement_credits_nothing_when_the_statement_cannot_read_the_result(monkeypatch, error):
     from app.agents.citation_provenance import _statement_credits
     from app.agents.core import tool_registry
@@ -294,3 +290,99 @@ def test_statement_credits_nothing_when_the_statement_cannot_read_the_result(mon
     real = tool_registry.result_spec
     monkeypatch.setattr(tool_registry, "result_spec", lambda n: _Spec if n == "x" else real(n))
     assert _statement_credits("x", {}, "calculator") == []
+
+
+# A statement whose figure is not a plain number. The exit check runs on every
+# answer: nothing raises, the answer leaves, and a figure that is not a finite
+# number credits nothing (a stated one takes its statement's row figures with
+# it; a row one is left out).
+
+def _declared_turn(name: str) -> list[dict]:
+    return _tool_turn(name, {"row_ids": ["r1"]}, {"ok": True, "result": {"rows": 1}},
+                      "What do the named rows total?")
+
+
+@pytest.mark.parametrize("figure, written, credited", [
+    ("4,756", "4,756 m3", False),
+    ("4756", "4,756 m3", False),
+    (Decimal("4756"), "4,756 m3", True),
+    (Decimal("615.5"), "615.5 m3", True),
+    (True, "1 m3", False),
+    (False, "0 m3", False),
+], ids=["text-sep", "text-bare", "decimal-a", "decimal-b", "true", "false"])
+def test_exit_check_a_stated_figure_that_is_not_a_plain_number(
+        monkeypatch, figure, written, credited):
+    from app.agents.core.tool_registry import Statement
+
+    name = _declared(monkeypatch, [Statement(figure=figure, what="quantity", rows=("r1",))])
+    out, _trail, report = loop.exit_check(f"The rows were read. The named rows total {written}.",
+                                          _declared_turn(name))
+    assert isinstance(out, str) and out.startswith("The rows were read.")
+    if credited:
+        assert written in out and report["figures_removed"] == []
+    else:
+        assert written not in out and report["figures_removed"] == [written]
+
+
+@pytest.mark.parametrize("figure", [float("nan"), float("inf"), -float("inf"), 10**400,
+                                    Decimal("NaN"), Decimal("sNaN"), Decimal("1E+400")],
+                         ids=["nan", "inf", "-inf", "int-10e400", "decimal-nan", "decimal-snan",
+                              "decimal-overflow"])
+def test_exit_check_a_stated_figure_that_is_not_finite_credits_its_rows_nothing(monkeypatch, figure):
+    from app.agents.core.tool_registry import Statement
+
+    name = _declared(monkeypatch, [Statement(figure=figure, what="quantity", rows=("r1", "r2"),
+                                             row_figures=(615.0, 1892.0))])
+    for written in ("615 m3", "1,892 m3"):
+        out, _trail, report = loop.exit_check(f"The rows were read. One row holds {written}.",
+                                              _declared_turn(name))
+        assert out.startswith("The rows were read.")
+        assert written not in out and report["figures_removed"] == [written]
+
+
+@pytest.mark.parametrize("row_figures, kept, removed", [
+    ([None, "777", float("nan"), 1892.0], "1,892 m3", "777 m3"),
+    ((float("inf"), None, "1,234", 615.0, True), "615 m3", "1,234 m3"),
+], ids=["list", "tuple"])
+def test_exit_check_row_figures_that_are_not_finite_numbers_are_left_out(
+        monkeypatch, row_figures, kept, removed):
+    from app.agents.core.tool_registry import Statement
+
+    name = _declared(monkeypatch, [Statement(figure=2507.0, what="quantity", rows=("r1",) * 4,
+                                             row_figures=row_figures)])
+    out, _trail, report = loop.exit_check(f"The rows total 2,507 m3; one holds {kept}.",
+                                          _declared_turn(name))
+    assert "2,507 m3" in out and kept in out and report["figures_removed"] == []
+    gone, _t, gone_report = loop.exit_check(f"The rows were read. One row holds {removed}.",
+                                            _declared_turn(name))
+    assert gone.startswith("The rows were read.")
+    assert removed not in gone and gone_report["figures_removed"] == [removed]
+
+
+@pytest.mark.parametrize("row_figures, expected", [
+    ([None, "615", float("nan"), 1892.0, True, 10**400], {2507.0, 1892.0}),
+    ((Decimal("615"), float("-inf"), "x", 3.5), {2507.0, 615.0, 3.5}),
+    (None, {2507.0}),
+    (7, {2507.0}),
+], ids=["list", "tuple", "none", "not-a-sequence"])
+def test_statement_credits_pools_only_finite_figures(monkeypatch, row_figures, expected):
+    from app.agents.citation_provenance import _statement_credits
+    from app.agents.core.tool_registry import Statement
+
+    name = _declared(monkeypatch, [Statement(figure=2507, what="quantity", rows=("r1",),
+                                             row_figures=row_figures)])
+    [(nums, _meta)] = _statement_credits(name, {}, "calculator")
+    assert nums == expected
+
+
+@pytest.mark.parametrize("total", [10**400, -(10**400)], ids=["plus", "minus"])
+def test_exit_check_a_bill_sum_too_large_for_a_float_credits_nothing(total):
+    """The real bill statement reads the sum with float(): an int beyond a
+    float raises there, and the turn still leaves with nothing credited."""
+    result = {"ok": True, "result": {"bills": [
+        {"status": "success", "filename": "b.bill.xlsx", "measure": "quantity",
+         "rows": [{"ref": "E1", "quantity": 1200, "unit": "m3"}], "sum_by_unit": {"m3": total}}]}}
+    msgs = _tool_turn("bill_rows_aggregate", {"row_ids": ["x"]}, result, "What do they total?")
+    out, _trail, report = loop.exit_check("The rows were read. The named rows total 1,200 m3.", msgs)
+    assert out.startswith("The rows were read.")
+    assert report["figures_removed"] == ["1,200 m3"]

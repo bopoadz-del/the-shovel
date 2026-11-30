@@ -60,9 +60,11 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Iterable
 
 _LOG = logging.getLogger(__name__)
@@ -799,23 +801,36 @@ def _statement_credits(tool: str | None, payload: dict,
     result numbers. A statement credits only a figure it states with the
     source rows behind it (``rows``): a figure worked on numbers nobody gave
     names no rows. One that did not return (``failure``), or states no
-    figure, credits nothing; nor does a tool that declares no statement."""
+    figure, credits nothing; nor does a tool that declares no statement.
+    The exit check runs on every answer, so a figure that is not a finite
+    number (text, a bool, NaN, inf, an int too large for a float) is read
+    as no figure: a stated figure of that kind credits nothing, a row
+    figure of that kind is left out."""
     from app.agents.core import tool_registry
 
     spec = tool_registry.result_spec(str(tool or ""))
     stater = getattr(spec, "statement", None) or (lambda _result: ())
     try:
         statements = list(stater(payload) or [])
-    except (TypeError, ValueError, KeyError, AttributeError):
+    except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
         _LOG.debug("citation_provenance: %s result states no figure", tool, exc_info=True)
         return []
     out: list[tuple[set[float], dict[str, Any]]] = []
     for st in statements:
-        if st.failure or st.figure is None or not st.rows:
+        if st.failure or not st.rows:
             continue
-        nums = {float(st.figure)} | {float(f) for f in st.row_figures if f is not None}
-        out.append((nums, {"source": source, "formula": spec.display_name or spec.name,
-                           "inputs": {}}))
+        row_figures = st.row_figures if isinstance(st.row_figures, (tuple, list)) else ()
+        figures: list[float] = []
+        for f in (st.figure, *row_figures):
+            try:
+                figures.append(float(f) if isinstance(f, (int, float, Decimal))
+                               and not isinstance(f, bool) else math.nan)
+            except (OverflowError, ValueError):
+                figures.append(math.nan)
+        if not math.isfinite(figures[0]):
+            continue
+        out.append(({n for n in figures if math.isfinite(n)},
+                    {"source": source, "formula": spec.display_name or spec.name, "inputs": {}}))
     return out
 
 
