@@ -107,10 +107,14 @@ def test_a_cited_chunk_is_held_by_a_record_that_carries_it(answer, chunk, expect
     assert un.unheld(answer, msgs) == expected
 
 
-def test_locators_lists_pages_and_chunks_not_index_markers():
-    assert un.locators("A [1] (f.pdf, p. 3) and [doc_id=ab12 chunk=5].") == [
-        ("page", "p. 3", [3]), ("chunk", "chunk=5", [5])]
-    assert un.locators("B [2, 3] only.") == []
+@pytest.mark.parametrize("answer, expected", [
+    ("A [1] (f.pdf, p. 3) and [doc_id=ab12 chunk=5].", [("page", "p. 3", [3]), ("chunk", "chunk=5", [5])]),
+    ("C [4] (g.pdf, p. 17) then [doc_id=cd34 chunk=9].", [("page", "p. 17", [17]), ("chunk", "chunk=9", [9])]),
+    ("B [2, 3] only.", []),
+    ("D [7] and [8, 9] alone.", []),
+])
+def test_locators_lists_pages_and_chunks_not_index_markers(answer, expected):
+    assert un.locators(answer) == expected
 
 
 @pytest.mark.parametrize("answer", ["", "   ", None, "No numbers here."])
