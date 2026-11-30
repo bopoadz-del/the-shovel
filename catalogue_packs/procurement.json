@@ -54,7 +54,51 @@
       "not_to_be_confused_with": []
     }
   ],
-  "skills": [],
+  "skills": [
+    {
+      "id": "skill:procurement.p1",
+      "fingerprint": "sha256:08c266cac4263501",
+      "approved": false,
+      "purpose": "Tender comparison matrix: a common spine built from the issued bill or work breakdown, one column per bidder, rows for the lump sum, key bill lines, provisional sums, preliminaries, inclusions, exclusions, programme, bond, validity and qualifications, non-conforming returns flagged at the top, money as stated in the return's currency, ending on the gaps to close before award as questions and the line \"HOLD POINT, not an award recommendation\"; it picks no winner and adds no number.",
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:procurement.p2",
+          "difference": "p2 sets a status and an evidence note for each tender requirement against each bid; p1 lays the bidders' returns side by side on the issued bill's spine."
+        }
+      ]
+    },
+    {
+      "id": "skill:procurement.p2",
+      "fingerprint": "sha256:98f5bba2892c7a61",
+      "approved": false,
+      "purpose": "Bid coverage and completeness: for each requirement of the register built from the tender documents and each bidder, one status (INCLUDED, EXCLUDED, SILENT, PARTIAL or DIFFERENT) with a one-line evidence note citing the bid page, bid items with no requirement listed as EXTRA, and a SILENT on a mandatory requirement flagged; silence is never read as inclusion and nothing is scored before each row has evidence or MISSING.",
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:procurement.p3",
+          "difference": "p3 classes a bid's defects as curable or not and says whether it is awardable as submitted; p2 records what each bid covers against each requirement."
+        }
+      ]
+    },
+    {
+      "id": "skill:procurement.p3",
+      "fingerprint": "sha256:fbd11824ce6d4b44",
+      "approved": false,
+      "purpose": "Responsiveness and defects: each defect of a bid classed as curable (it stays ranked with the cure as a named condition) or non-curable (\"not awardable as submitted\", ranked but not recommended); a figure for an illegible line only when it reconciles exactly to the stated total, labelled \"derived, confirm\"; no defect is cured by assumption.",
+      "not_to_be_confused_with": []
+    },
+    {
+      "id": "skill:procurement.p4",
+      "fingerprint": "sha256:f01c66720378ef9f",
+      "approved": false,
+      "purpose": "Gates before scores: each gate PASS, FAIL or UNRESOLVED with evidence, scoring stopped for an unresolved gate, scores only for passing bidders with their anchor and evidence page, each input marked supplied, proposed or approved, and the weighted totals computed by formula:bid_weighted_totals with the weights supplied and the working shown; it proposes no weight or anchor and scores no bidder who fails a gate.",
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:procurement.p3",
+          "difference": "p3 classes a bid's defects and says whether it is awardable as submitted; p4 applies the tender's gates, then scores and totals the bidders that pass them."
+        }
+      ]
+    }
+  ],
   "chains": [
     {
       "id": "net_chart_capacity_to_cranes_needed",

@@ -26,7 +26,12 @@
       "tools": [
         "tool:procurement_list_generator"
       ],
-      "skills": []
+      "skills": [
+        "skill:procurement.p1",
+        "skill:procurement.p2",
+        "skill:procurement.p3",
+        "skill:procurement.p4"
+      ]
     }
   },
   "hints": {
