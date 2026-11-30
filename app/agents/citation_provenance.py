@@ -60,9 +60,11 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Iterable
 
 _LOG = logging.getLogger(__name__)
@@ -790,6 +792,46 @@ def _defaulted_run(calculation: str, inputs: str, ask: str) -> bool:
     args = _parse_dict(inputs) or {}
     operator = _unwrap_rag_folded_operator_text(ask or "")
     return _defaulted_run_refusal(calculation, args, operator) is not None
+
+
+def _statement_credits(tool: str | None, payload: dict,
+                       source: str) -> list[tuple[set[float], dict[str, Any]]]:
+    """The figures a tool's registered statement (``tool_registry``,
+    ``statement=``) says its result states, pooled like a calculator's
+    result numbers. A statement credits only a figure it states with the
+    source rows behind it (``rows``): a figure worked on numbers nobody gave
+    names no rows. One that did not return (``failure``), or states no
+    figure, credits nothing; nor does a tool that declares no statement.
+    The exit check runs on every answer, so a figure that is not a finite
+    number (text, a bool, NaN, inf, an int too large for a float) is read
+    as no figure: a stated figure of that kind credits nothing, a row
+    figure of that kind is left out."""
+    from app.agents.core import tool_registry
+
+    spec = tool_registry.result_spec(str(tool or ""))
+    stater = getattr(spec, "statement", None) or (lambda _result: ())
+    try:
+        statements = list(stater(payload) or [])
+    except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
+        _LOG.debug("citation_provenance: %s result states no figure", tool, exc_info=True)
+        return []
+    out: list[tuple[set[float], dict[str, Any]]] = []
+    for st in statements:
+        if st.failure or not st.rows:
+            continue
+        row_figures = st.row_figures if isinstance(st.row_figures, (tuple, list)) else ()
+        figures: list[float] = []
+        for f in (st.figure, *row_figures):
+            try:
+                figures.append(float(f) if isinstance(f, (int, float, Decimal))
+                               and not isinstance(f, bool) else math.nan)
+            except (OverflowError, ValueError):
+                figures.append(math.nan)
+        if not math.isfinite(figures[0]):
+            continue
+        out.append(({n for n in figures if math.isfinite(n)},
+                    {"source": source, "formula": spec.display_name or spec.name, "inputs": {}}))
+    return out
 
 
 def _calculator_credits(ev: Evidence) -> list[_CalculatorCredit]:
@@ -1748,6 +1790,9 @@ def figure_provenance(
         cited = [r for r in retrievals if _answer_cites_record(text, r)]
         attrib_pool = cited + [r for r in retrievals if r not in cited]
         calc_entries: list[tuple[set[float], dict[str, Any]]] = []
+        # A tool's stated figures are matched directly and by nothing else:
+        # they stay out of the pool the pairwise working is built from.
+        stated_entries: list[tuple[set[float], dict[str, Any]]] = []
         for credit in _calculator_credits(ev):
             # A figure is credited to a tool for the number it RETURNED, never
             # for a value it was merely GIVEN: an input came from the user or
@@ -1794,6 +1839,10 @@ def figure_provenance(
                                                 "formula": str(payload["workflow"]), "inputs": {}}))
             if isinstance(payload, dict) and isinstance(payload.get("sheet"), dict):
                 sheets.append(payload["sheet"])
+            if isinstance(payload, dict):
+                # What the tool declares its result states (``statement=``):
+                # only a figure stated with the source rows behind it.
+                stated_entries.extend(_statement_credits(rec.tool, payload, pt.SOURCE_CALCULATOR))
         # A working sheet handed back by a tool run carries the results code
         # wrote on it (a step run by the formula registry). The step is code's
         # arithmetic, but on numbers the model put on the sheet, so a result
@@ -1855,7 +1904,7 @@ def figure_provenance(
             # credited to that chunk, and user_input is reached only when the
             # value matches the user's numbers AND nothing else produced it. A
             # figure the user never typed can therefore never read user_input.
-            for nums, meta in calc_entries:
+            for nums, meta in (*calc_entries, *stated_entries):
                 if _match(value, _rescaled(nums)):
                     if _RESULT_SIGN in meta and meta[_RESULT_SIGN] != _written_negative(text, m):
                         continue  # a step's result, stated with the other sign
