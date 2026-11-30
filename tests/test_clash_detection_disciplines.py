@@ -42,7 +42,7 @@ def _aabb(a, b, cat_a, cat_b, overlap):
     "cat_a,cat_b,overlap",
     [("ducts", "beams", 120.0), ("pipes", "walls", 35.5)],
 )
-def test_geometric_clash_filed_under_both_side_categories(cat_a, cat_b, overlap):
+def test_normalize_block_clash_geometric_filed_under_both_side_categories(cat_a, cat_b, overlap):
     out = _run([_aabb("A1", "B1", cat_a, cat_b, overlap)])
     assert out["status"] == "success"
     assert set(out["by_discipline"]) == {cat_a, cat_b}
@@ -52,30 +52,32 @@ def test_geometric_clash_filed_under_both_side_categories(cat_a, cat_b, overlap)
     assert clash["overlap_mm"] == overlap
 
 
-def test_clashes_counted_per_discipline_across_pairs():
+@pytest.mark.parametrize("x,y,z,w", [("ducts", "beams", "pipes", "walls"), ("trays", "columns", "sprinklers", "slabs")])
+def test_normalize_block_clash_counted_per_discipline_across_pairs(x, y, z, w):
     out = _run([
-        _aabb("D1", "B1", "ducts", "beams", 10.0),
-        _aabb("D1", "B2", "ducts", "beams", 20.0),
-        _aabb("P1", "W1", "pipes", "walls", 30.0),
+        _aabb("D1", "B1", x, y, 10.0),
+        _aabb("D1", "B2", x, y, 20.0),
+        _aabb("P1", "W1", z, w, 30.0),
     ])
     counts = {k: len(v) for k, v in out["by_discipline"].items()}
-    assert counts == {"ducts": 2, "beams": 2, "pipes": 1, "walls": 1}
+    assert counts == {x: 2, y: 2, z: 1, w: 1}
 
 
-def test_one_sided_category_names_only_that_side():
-    clash = _aabb("A1", "B1", "ducts", "", 5.0)
-    out = _run([clash])
-    assert out["clashes"][0]["involved_disciplines"] == ["ducts"]
+@pytest.mark.parametrize("a,b,named", [("ducts", "", "ducts"), (None, "beams", "beams")])
+def test_normalize_block_clash_one_sided_category_names_only_that_side(a, b, named):
+    out = _run([_aabb("A1", "B1", a, b, 5.0)])
+    assert out["clashes"][0]["involved_disciplines"] == [named]
 
 
-def test_same_category_both_sides_listed_once():
-    out = _run([_aabb("A1", "B1", "slabs", "slabs", 5.0)])
-    assert out["clashes"][0]["involved_disciplines"] == ["slabs"]
-    assert {k: len(v) for k, v in out["by_discipline"].items()} == {"slabs": 1}
+@pytest.mark.parametrize("cat", ["slabs", "walls"])
+def test_normalize_block_clash_same_category_both_sides_listed_once(cat):
+    out = _run([_aabb("A1", "B1", cat, cat, 5.0)])
+    assert out["clashes"][0]["involved_disciplines"] == [cat]
+    assert {k: len(v) for k, v in out["by_discipline"].items()} == {cat: 1}
 
 
 @pytest.mark.parametrize("category", ["walls", "doors"])
-def test_name_duplicate_clash_keeps_its_single_category(category):
+def test_normalize_block_clash_name_duplicate_keeps_its_single_category(category):
     # Must NOT fire: a clash with one "category" and no per-side ones is
     # filed exactly as before, and carries no overlap.
     clash = {
@@ -90,12 +92,16 @@ def test_name_duplicate_clash_keeps_its_single_category(category):
     assert set(out["by_discipline"]) == {category}
 
 
-def test_clash_with_no_category_at_all_stays_unknown():
-    out = _run([{"type": "aabb_overlap", "element_a": "A", "element_b": "B"}])
+@pytest.mark.parametrize("extra", [{}, {"category_a": "", "category_b": None}])
+def test_normalize_block_clash_no_category_at_all_stays_unknown(extra):
+    out = _run([{"type": "aabb_overlap", "element_a": "A", "element_b": "B", **extra}])
     assert out["clashes"][0]["involved_disciplines"] == ["unknown"]
 
 
-def test_empty_clash_list_has_no_disciplines():
-    out = _run([])
+@pytest.mark.parametrize("elements", [0, 25])
+def test_normalize_block_clash_empty_clash_list_has_no_disciplines(elements):
+    c = ConstructionContainer()
+    c._get_bim_extractor_block = lambda: _FakeBlock([], elements)
+    out = asyncio.run(c.bim_clash_detection({"ifc_file": "model.ifc"}, {}))
     assert out["by_discipline"] == {}
     assert out["clash_summary"]["total_clashes"] == 0
