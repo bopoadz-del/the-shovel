@@ -15,7 +15,7 @@ project, tender or document is named. Each decision has one input each way.
 from __future__ import annotations
 
 import re
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 import pytest
 
@@ -248,3 +248,111 @@ def test_margin_just_under_the_whole_price_is_not_shown_as_100(count, price):
 def test_margin_below_the_edge_is_rounded_as_usual(count, margin):
     r = _ok(_PRICE, {"cost": 1, "rates_percent": [1000] * count, "basis": "compounding"})
     assert r["margin_on_price_percent"] == margin
+
+
+# ------------- exact to the cent, and nothing past what the answer carries
+
+_NOT_CARRIED = "more than this answer can state to the cent"
+
+
+@pytest.mark.parametrize("cost, rate, addition", [
+    # cost digits + rate digits past the default 28: the product must not
+    # be rounded before its own cent is taken
+    (9_999_999_999_999.99, 50.000000000001, 5_000_000_000_000.09),
+    (9_999_999_999_999.97, 16.666666666667, 1_666_666_666_666.69),
+    (9_876_543_210_987.61, 31.779928777159, 3_138_758_398_097.19),
+])
+def test_large_cost_times_long_rate_is_exact_to_the_cent(cost, rate, addition):
+    r = _ok(_PRICE, {"cost": cost, "rates_percent": [rate], "basis": "on_cost"})
+    with localcontext() as whole:
+        whole.prec = 60
+        exact = (Decimal(repr(cost)) * Decimal(repr(rate)) / 100).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP)
+    assert Decimal(repr(r["markup_amount"])) == exact == Decimal(repr(addition))
+    assert f"= {addition:,.2f}; total" in r["working"][0], r["working"]
+
+
+@pytest.mark.parametrize("additions, price, stops_at", [
+    ([50] * 400, 201_000.0, "at addition 62 of 400"),
+    ([100] * 100, 101_000.0, "36,028,797,018,963,968,000.00 at addition 55 of 100"),
+])
+def test_long_chain_on_cost_is_priced_and_the_other_basis_said_in_words(
+        additions, price, stops_at):
+    r = _ok(_PRICE, {"cost": 1_000, "rates_percent": additions, "basis": "on_cost"})
+    assert r["price"] == price and r["price_other_basis"] is None
+    assert _NOT_CARRIED in r["working"][-1] and stops_at in r["working"][-1], r["working"][-1]
+    assert r["working"][-1].startswith("On the compounding basis the total reaches ")
+
+
+@pytest.mark.parametrize("cost, additions, words", [
+    (1_000, [1000] * 25, "at addition 16 of 25"),
+    (9_999_999_999_999.99, [1000, 1000], "1,209,999,999,999,998.79 at addition 2 of 2"),
+])
+def test_chosen_basis_past_what_the_answer_carries_is_refused_in_words(cost, additions, words):
+    error = _refused({"cost": cost, "rates_percent": additions, "basis": "compounding"})
+    assert _NOT_CARRIED in error and words in error, error
+
+
+@pytest.mark.parametrize("cost, additions", [
+    (1_000, [1000] * 13),
+    (5_000, [10] * 30),
+])
+def test_both_bases_carried_states_the_other_price(cost, additions):
+    # must NOT fire: every total reads back exactly, so both prices are given
+    r = _ok(_PRICE, {"cost": cost, "rates_percent": additions, "basis": "on_cost"})
+    assert r["price_other_basis"] is not None
+    assert r["working"][-1] == (f"On the other basis (compounding) the price would be "
+                                f"{r['price_other_basis']:,.2f}.")
+
+
+@pytest.mark.parametrize("rate, markup", [
+    (955.5311626649609, "95,553,116,266,495.99"),
+    (955.5311626649614, "95,553,116,266,496.04"),
+])
+def test_markup_the_answer_cannot_carry_is_refused_in_words(rate, markup):
+    error = _refused({"cost": 9_999_999_999_999.99, "rates_percent": [rate],
+                      "basis": "on_cost"})
+    assert f"The markup on this price, {markup}, " in error and _NOT_CARRIED in error, error
+
+
+@pytest.mark.parametrize("cost, additions, addition, price", [
+    (10, [0.15], "0.02", 10.02),
+    (1_000, [0.35], "3.50", 1_003.5),
+])
+def test_small_rate_is_read_as_written_not_as_its_binary_float(cost, additions, addition, price):
+    r = _ok(_PRICE, {"cost": cost, "rates_percent": additions, "basis": "on_cost"})
+    assert r["price"] == price
+    assert r["working"][0] == (f"{additions[0]}% of {cost:,.2f} (the cost) = {addition}; "
+                               f"total {price:,.2f}")
+
+
+@pytest.mark.parametrize("cost, additions, markup", [
+    (0.125, [10, 5], 0.02),
+    (2.675, [10, 5], 0.42),
+])
+def test_markup_is_on_the_cost_taken_to_the_cent(cost, additions, markup):
+    r = _ok(_PRICE, {"cost": cost, "rates_percent": additions, "basis": "compounding"})
+    assert r["markup_amount"] == markup
+
+
+@pytest.mark.parametrize("cost, additions, basis, price_line, other_line", [
+    (1_000, [10, 5], "compounding", "Price = 1,000.00 + 100.00 + 55.00 = 1,155.00.",
+     "On the other basis (on_cost) the price would be 1,150.00."),
+    (800_000, [10, 5], "on_cost", "Price = 800,000.00 + 80,000.00 + 40,000.00 = 920,000.00.",
+     "On the other basis (compounding) the price would be 924,000.00."),
+])
+def test_price_line_and_other_basis_line_are_written_exactly(
+        cost, additions, basis, price_line, other_line):
+    working = _ok(_PRICE, {"cost": cost, "rates_percent": additions, "basis": basis})["working"]
+    assert price_line in working and working[-1] == other_line, working
+
+
+@pytest.mark.parametrize("additions, shown", [
+    ([True], "addition 1 (True)"),
+    ([float("nan")], "addition 1 (nan)"),
+    ([float("inf")], "addition 1 (inf)"),
+    ([5, float("-inf")], "addition 2 (-inf)"),
+])
+def test_kernel_called_directly_refuses_a_rate_that_is_not_a_finite_number(additions, shown):
+    out = commercial_formulas.cost_plus_additions(1_000, additions, "on_cost")
+    assert set(out) == {"error"} and shown in out["error"], out

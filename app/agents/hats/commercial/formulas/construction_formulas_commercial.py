@@ -4,10 +4,11 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 import math
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Any
 
 from app.agents.hats.commercial.formulas.construction_formulas_additions import (
+    _EXACT_DIGITS,
     _amount,
     _as_written,
     _figure,
@@ -66,16 +67,34 @@ def _addition_rates(rates_percent: Any) -> tuple[list, str]:
     return rates, ""
 
 
-def _apply_additions(cost: Decimal, rates: list, basis: str) -> list:
+def _carried(x: Decimal) -> bool:
+    """Whether the number the answer hands on reads back as this exact
+    figure: past that, a cent would be lost or invented in the output."""
+    return Decimal(repr(float(x))) == x
+
+
+def _apply_additions(cost: Decimal, rates: list, basis: str) -> tuple[list, bool]:
     """Each addition to the cent, with the total it is added to and the
-    total after it; every figure is the one the next line uses."""
+    total after it; every figure is the one the next line uses. Stops at the
+    first total the answer could not carry to the cent and says so (False).
+    Call inside an exact context: no product is rounded before its cent."""
     steps, running = [], cost
     for rate in rates:
         on = cost if basis == "on_cost" else running
         add = _to_cent(on * rate / 100)
         steps.append((rate, on, add, running + add))
         running += add
-    return steps
+        if not _carried(running):
+            return steps, False
+    return steps, True
+
+
+def _past_what_is_carried(basis: str, steps: list, count: int) -> str:
+    """In words: where the running total on a basis passed what the answer
+    can state to the cent."""
+    return (f"On the {basis} basis the total reaches {_amount(steps[-1][3])} at "
+            f"addition {len(steps)} of {count}, more than this answer can state "
+            "to the cent.")
 
 
 @formula(
@@ -115,18 +134,37 @@ def cost_plus_additions(cost: float, rates_percent: list, basis: str) -> dict:
     rates, reason = _addition_rates(rates_percent)
     if not rates:
         return {"error": reason}
+    with localcontext() as exact:
+        # Every product worked whole before its own cent is taken: the
+        # default 28 digits would round a large cost times a long rate
+        # before the cent, or fail outright on a long chain of additions.
+        exact.prec = _EXACT_DIGITS
+        return _priced(cost, rates, chosen)
+
+
+def _priced(cost: float, rates: list, chosen: str) -> dict:
+    """The price, its working and the other basis, for a basis and rates
+    already read. A figure the answer could not carry to the cent is refused
+    in words, never returned rounded or raised."""
     c = _to_cent(cost)
     if c <= 0:
         return {"error": "The cost must be more than 0 for additions to apply to it."}
     other = _ADDITION_BASES[1 - _ADDITION_BASES.index(chosen)]
-    steps = _apply_additions(c, rates, chosen)
+    steps, carried = _apply_additions(c, rates, chosen)
+    if not carried:
+        return {"error": _past_what_is_carried(chosen, steps, len(rates))
+                + " Check the cost and the rates."}
     price = steps[-1][3]
-    price_other = _apply_additions(c, rates, other)[-1][3]
+    other_steps, other_carried = _apply_additions(c, rates, other)
+    price_other = other_steps[-1][3] if other_carried else None
     markup = price - c
     margin = (markup / price * 100).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
     if margin >= 100 and markup < price:
         # a margin just under the whole price is not shown as all of it
         margin = Decimal("99.9999")
+    if not (_carried(markup) and _carried(margin)):
+        return {"error": f"The markup on this price, {_amount(markup)}, is more than "
+                         "this answer can state to the cent. Check the cost and the rates."}
     of = "the cost" if chosen == "on_cost" else "the running total"
     working = []
     if c != _as_written(cost):
@@ -137,12 +175,16 @@ def cost_plus_additions(cost: float, rates_percent: list, basis: str) -> dict:
                    f" = {_amount(price)}.")
     working.append(f"Margin on the selling price = {_amount(markup)} / {_amount(price)}"
                    f" = {_figure(margin)}%.")
-    working.append(f"On the other basis ({other}) the price would be {_amount(price_other)}.")
+    if price_other is None:
+        working.append(_past_what_is_carried(other, other_steps, len(rates))
+                       + " Its price is not stated.")
+    else:
+        working.append(f"On the other basis ({other}) the price would be {_amount(price_other)}.")
     return {
         "basis": chosen,
         "price": float(price),
         "markup_amount": float(markup),
         "margin_on_price_percent": float(margin),
-        "price_other_basis": float(price_other),
+        "price_other_basis": None if price_other is None else float(price_other),
         "working": working,
     }
