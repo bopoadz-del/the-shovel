@@ -178,14 +178,14 @@
   "skills": [
     {
       "id": "skill:qaqc.s1",
-      "fingerprint": "sha256:6ab8d2be21d55300",
+      "fingerprint": "sha256:3daebbc5ef32772e",
       "approved": false,
       "purpose": "Inspection and test plan hold-point check: for an activity, each hold and witness point in sequence with its acceptance criterion quoted with its citation or UNKNOWN, the witnessing party, the record and the notice period where the specification states it; it never invents an acceptance value or passes a point whose criterion is UNKNOWN.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:qaqc.s2",
-      "fingerprint": "sha256:422f1dcaacb4881e",
+      "fingerprint": "sha256:45d21c29fcadaa52",
       "approved": false,
       "purpose": "Non-conformance and punch item record: location, the requirement quoted, the observation dated, the evidence, the disposition options (rework, repair, use as is, reject) with who approves each, and the status from open to closed with verification; it states no cause or responsible party as fact and closes nothing without the verification record.",
       "not_to_be_confused_with": [
@@ -197,7 +197,7 @@
     },
     {
       "id": "skill:qaqc.s3",
-      "fingerprint": "sha256:f94962bcf8369c3c",
+      "fingerprint": "sha256:210175248b0d35a3",
       "approved": false,
       "purpose": "Daily site diary: the day's notes under fixed headings (weather, labour and plant, activities, deliveries, instructions, visitors, delays, incidents), every number as given or UNKNOWN, delays as the stated cause with who stated it, and a to-confirm list; it fills no count that was not given.",
       "not_to_be_confused_with": []
