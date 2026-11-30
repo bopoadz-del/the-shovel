@@ -105,3 +105,16 @@ def test_normalize_block_clash_empty_clash_list_has_no_disciplines(elements):
     out = asyncio.run(c.bim_clash_detection({"ifc_file": "model.ifc"}, {}))
     assert out["by_discipline"] == {}
     assert out["clash_summary"]["total_clashes"] == 0
+
+
+@pytest.mark.parametrize(
+    "clash,expected",
+    [
+        (_aabb("A", "B", "ducts", "beams", 1.0), ["ducts", "beams"]),
+        ({"element_a": "A", "element_b": "B", "category": "walls"}, ["walls"]),
+    ],
+)
+def test_normalize_block_clash_direct(clash, expected):
+    out = ConstructionContainer()._normalize_block_clash(clash, "m.ifc")
+    assert out["involved_disciplines"] == expected
+    assert out["model_file"] == "m.ifc"
