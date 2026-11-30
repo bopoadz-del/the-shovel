@@ -198,6 +198,8 @@ def _said(env: dict) -> str:
     ({"price": 1e-13, "technical": 3e-13}, "add to 4e-13, not 1"),
     # 33.3 x 3 = 99.9: just below 100 is still not 100
     ({"price": 33.3, "technical": 33.3, "programme": 33.3}, "add to 99.9, not 100"),
+    # 0.5 + 60 = 60.5: one weight above 1 means percentages, so the want is 100
+    ({"price": 0.5, "technical": 60}, "add to 60.5, not 100"),
 ])
 def test_weights_off_100_are_refused_naming_the_sum_then_corrected(weights, sum_words):
     marks = {c: (70, 90) for c in weights}
