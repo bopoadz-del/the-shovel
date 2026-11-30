@@ -152,7 +152,8 @@ def _into_row_unit(quantity: float, quantity_unit: Any, row_unit: str) -> tuple:
     """``quantity`` (in ``quantity_unit``) in the row's unit, and what was
     converted (empty when the quantity is already in it). A unit of the same
     kind as the row's is converted by the platform's unit converter; another
-    kind, or a unit the converter does not know, is refused naming both."""
+    kind is refused naming both; a missing unit or a word the converter does
+    not know is refused saying which."""
     from app.agents.base.formulas.construction_formulas_planning import convert_units, parse_unit
 
     if _same_unit(quantity_unit, row_unit):
@@ -164,11 +165,23 @@ def _into_row_unit(quantity: float, quantity_unit: Any, row_unit: str) -> tuple:
         if "value_out" in out:
             value = float(out["value_out"])
             return value, f"{float(quantity):.10g} {quantity_unit} = {value:.10g} {row_unit}"
+    # Each refusal gives its own true reason. Only a unit of another kind
+    # means the row does not apply; a missing unit (blank, or the platform's
+    # "-" for no unit) or a word the unit table does not know says so.
+    if quantity_unit is None or (isinstance(quantity_unit, str)
+                                 and quantity_unit.strip() in ("", "-")):
+        raise ValueError(
+            f"is measured in {row_unit}; the quantity's unit is not given, "
+            f"so it cannot be put into {row_unit}: say what unit it is in")
+    if given is None or row is None:
+        raise ValueError(
+            f"is measured in {row_unit}; {quantity_unit!r} is not a unit the unit "
+            f"table knows, so the quantity cannot be converted into {row_unit}")
     kinds = (f" ({given.dimension} against the row's {row.dimension})"
-             if given is not None and row is not None and given.dimension != row.dimension else "")
+             if given.dimension != row.dimension else "")
     raise ValueError(
         f"is measured in {row_unit}; the quantity is in "
-        f"{quantity_unit or 'no unit'}{kinds}, so this row does not apply to it")
+        f"{quantity_unit}{kinds}, so this row does not apply to it")
 
 
 @formula(

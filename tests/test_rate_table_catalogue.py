@@ -51,7 +51,7 @@ def test_a_quantity_in_another_unit_is_refused_naming_both(item, qty, unit):
         pb.crew_days_from_rate_row(item, qty, unit)
     msg = str(err.value)
     assert item in msg and "m2" in msg
-    assert (unit or "no unit") in msg
+    assert (unit or "not given") in msg
     out = _run(item, qty, unit or "none")
     assert out["status"] != "success", out
 
@@ -423,3 +423,46 @@ def test_into_row_unit_refuses_another_kind_or_no_unit(qty, unit):
     with pytest.raises(ValueError) as err:
         pb._into_row_unit(qty, unit, "m2")
     assert "measured in m2" in str(err.value)
+
+
+# Each refusal of the row check gives its own true reason: only a unit of
+# another kind says the row does not apply.
+@pytest.mark.parametrize("unit", [None, "", "  ", "-", " - "])
+@pytest.mark.parametrize("row", ["m2", "m"])
+def test_into_row_unit_a_missing_unit_is_asked_for_not_called_another_kind(unit, row):
+    with pytest.raises(ValueError) as err:
+        pb._into_row_unit(5, unit, row)
+    text = str(err.value)
+    assert f"measured in {row}" in text and "not given" in text
+    assert "does not apply" not in text and "not a unit" not in text
+
+
+@pytest.mark.parametrize("unit", ["square metres", "bananas", "widgets"])
+@pytest.mark.parametrize("row", ["m2", "m"])
+def test_into_row_unit_an_unknown_unit_word_is_named_not_called_another_kind(unit, row):
+    with pytest.raises(ValueError) as err:
+        pb._into_row_unit(5, unit, row)
+    text = str(err.value)
+    assert repr(unit) in text and "not a unit" in text and f"into {row}" in text
+    assert "does not apply" not in text and "not given" not in text
+
+
+@pytest.mark.parametrize("unit,row,kinds", [("m3", "m2", "volume against the row's area"),
+                                            ("kg", "m", "mass against the row's length")])
+def test_into_row_unit_only_another_kind_says_the_row_does_not_apply(unit, row, kinds):
+    with pytest.raises(ValueError) as err:
+        pb._into_row_unit(5, unit, row)
+    text = str(err.value)
+    assert kinds in text and "does not apply" in text
+    assert "not given" not in text and "not a unit" not in text
+
+
+@pytest.mark.parametrize("unit,reason", [("-", "not given"), ("bananas", "not a unit")])
+@pytest.mark.parametrize("item", ["blockwork walls", "ceiling plaster"])
+def test_the_public_path_carries_the_true_reason(item, unit, reason):
+    from app.lib.construction_formulas import run_calculation
+    out = run_calculation("crew_days_from_rate_row",
+                          {"work_item": item, "quantity": 600, "quantity_unit": unit})
+    text = out.get("error") or ""
+    assert out["status"] != "success" and reason in text
+    assert "does not apply" not in text and "duration_crew_days" not in (out.get("result") or {})
