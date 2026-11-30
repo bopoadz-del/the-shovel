@@ -19,6 +19,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 
+from app.agents.hats.commercial.formulas import construction_formulas_commercial as commercial_formulas
 from app.lib.construction_formulas import run_calculation
 
 _PRICE = "cost_plus_additions"
@@ -180,3 +181,21 @@ def test_no_rates_is_refused(additions):
 ])
 def test_rate_refusal_names_the_addition(additions, message):
     assert message in _refused({"cost": 100, "rates_percent": additions, "basis": "on_cost"})
+
+
+# ------------------- the chat entry runs the commercial hat's own kernel
+@pytest.mark.parametrize("cost, additions, basis", [
+    (800_000, [10, 5], "on_cost"),
+    (30_250, [12, 3.5, 2], "compounding"),
+])
+def test_entry_answer_equals_the_commercial_kernel(cost, additions, basis):
+    direct = commercial_formulas.cost_plus_additions(cost, additions, basis)
+    assert _ok(_PRICE, {"cost": cost, "rates_percent": additions, "basis": basis}) == direct
+
+
+@pytest.mark.parametrize("additions", [[], {"overheads": 10}])
+def test_kernel_called_directly_refuses_rates_that_are_not_a_list(additions):
+    # the entry asks for an empty list before the kernel runs; the kernel,
+    # called directly (the manifest names it), refuses on its own
+    out = commercial_formulas.cost_plus_additions(1_000, additions, "on_cost")
+    assert set(out) == {"error"} and "as a list" in out["error"], out
