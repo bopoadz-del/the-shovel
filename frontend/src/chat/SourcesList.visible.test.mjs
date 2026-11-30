@@ -399,7 +399,7 @@ test('W3: the coverage reader keeps a well-formed value and refuses malformed on
 
 // ── Rule 5: the lead is the answer, the details fold under it ─────────────
 // The answer text (.chat-bubble__markdown) holds the lead only; the moved
-// supporting text renders word for word in a closed <details> beside it,
+// supporting text renders word for word in an open <details> beside it,
 // with its markers as "[n]" controls. Every case is an invented answer.
 
 function sectionText(html, cls) {
@@ -425,6 +425,13 @@ const DETAIL_CASES = [
     lead: /The lift pit is 1\.6 m deep\./,
     moved: [/pit ladder is galvanised/, /sump is 600 mm square/],
   },
+  {
+    content: 'The two yards hold 3,410 m3 of fill in total.',
+    details: '| Yard | Fill |\n| --- | --- |\n| North | 1,270 m3 |\n| South | 2,140 m3 |',
+    citations: [],
+    lead: /The two yards hold 3,410 m3 of fill in total\./,
+    moved: [/North\s*1,270 m3/, /South\s*2,140 m3/],
+  },
 ]
 
 for (const [i, c] of DETAIL_CASES.entries()) {
@@ -436,7 +443,7 @@ for (const [i, c] of DETAIL_CASES.entries()) {
     assert.ok(answer !== null, 'the answer text renders')
     assert.match(answer, c.lead)
     for (const re of c.moved) assert.doesNotMatch(answer, re, 'moved text is not in the answer text')
-    assert.match(html, /<details class="chat-bubble__details">/, 'the details render closed')
+    assert.match(html, /<details class="chat-bubble__details" open="">/, 'the details render open')
     const folded = sectionText(html, 'chat-bubble__details-body')
     for (const re of c.moved) assert.match(folded, re, 'moved text is shown word for word')
   })
