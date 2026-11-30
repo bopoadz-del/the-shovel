@@ -426,6 +426,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         else:
             check.setdefault("bare_numbers_unheld", []).extend(found)
 
+    def _drop_opening() -> None:
+        """The held opening is not shown: its text and its bare-number
+        counts go together, so a number never shown is never recorded."""
+        opening.clear()
+        opening_counts.clear()
+
     def _flush() -> Optional[Dict[str, Any]]:
         text = "".join(opening)
         opening.clear()
@@ -442,8 +448,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         why = computed_answer.not_the_answer(written[0], written[1], finish) if opening else ""
         if why:
             withheld.update(reason=why, finish=finish, written=written[0], kept=written[1])
-            opening.clear()
-            opening_counts.clear()
+            _drop_opening()
             return None
         return _flush()
 
@@ -520,7 +525,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # ("Let me look that up.") is dropped when the reply turns out to be
         # tool calls.
         buffer, held, result = "", None, None
-        opening.clear()
+        _drop_opening()
         written[:], streamed[0] = [0, 0], 0
         hold_reply = bool(refused)
         async for kind, value in llm.stream(agent, msgs, offered, model=driver.model()):
@@ -551,7 +556,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # ended (a length and a reason only, never the text).
         trace[-1].update(finish=finish, reply_chars=len(message.get("content") or ""))
         if calls or refused:
-            opening.clear()  # a preamble beside tool calls, or a held reply: never shown
+            _drop_opening()  # a preamble beside tool calls, or a held reply: never shown
         if not calls and refused and not reminded:
             # The model answered while a refused workflow is still open. Its
             # reply is not shown; it is told once to call the workflow again
@@ -758,7 +763,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         msgs.append({"role": "system", "content": _FINISH})
         finished = False
         buffer = ""
-        opening.clear()
+        _drop_opening()
         written[:], streamed[0] = [0, 0], 0
         finish = computed_answer.NORMAL_FINISH
         async for kind, value in llm.stream(agent, msgs, [], model=driver.model()):

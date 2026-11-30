@@ -142,6 +142,23 @@ def test_a_passage_and_its_document_name_hold_a_number(answer, expected):
     assert un.unheld(answer, msgs) == expected
 
 
+class _Rec:
+    def __init__(self, text, source_name):
+        self.text, self.source_name, self.page, self.chunk_index = text, source_name, None, None
+
+
+@pytest.mark.parametrize("text, name, holds, not_held", [
+    ("", "QX-1987-406_Vol 3.pdf", {1987.0, 406.0}, {10.0}),
+    ("no figures here", "Annex 52.pdf", {52.0}, {1987.0}),
+    ("Milestone 10", "", {10.0}, {52.0}),
+])
+def test_a_records_document_name_holds_its_numbers(text, name, holds, not_held):
+    # _values_of reads the record's document name as well as its text.
+    held = un._values_of([_Rec(text, name)])
+    assert holds <= held
+    assert not (not_held & held)
+
+
 @pytest.mark.parametrize("arg, answer, expected", [
     (4242, "The figure is 4242.", ["4242"]),
     (5151, "The figure is 5151 and 31.", ["5151"]),  # the result holds 31
@@ -283,6 +300,14 @@ def test_exit_check_runs_the_shared_exit_only_on_model_words(shared, staged):
     ("About 4e2 (approx).", "the passage says 400", []),  # 4e2 is 400
     ("About 1.2E-3 here.", "the passage says 1.2E-3", []),
     ("About 3e1 here.", "the passage says 3", ["3e1"]),  # 3 is not 30
+    # Last in its sentence: the full stop ends the sentence, the exponent is read.
+    ("Volume is 4e2.", "the passage says 400", []),
+    ("Volume is 4e2.", "the passage says 4", ["4e2"]),
+    ("Big 1e15.", "the passage says 1000000000000000", []),
+    # A negative exponent's digits are not a number of their own.
+    ("It is 1.2E-3 now.", "the passage says 0.0012", []),
+    ("It is 1.2E-3.", "the passage says 0.0012", []),
+    ("It is 1.2E-3.", "the passage says 3", ["1.2E-3"]),
 ])
 def test_bare_numbers_reads_an_exponent_whole(answer, pool, expected):
     msgs = [{"role": "user", "content": "x"}] + ([_passage(pool, "spec.pdf")] if pool else [])
@@ -294,6 +319,17 @@ def test_bare_numbers_reads_an_exponent_whole(answer, pool, expected):
     ("Counts 1,850 and 7.", ["1,850", "7"]),  # a thousands comma is
 ])
 def test_bare_numbers_leaves_a_clause_comma_off(answer, expected):
+    assert un.bare_numbers(answer) == expected
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("It is 1.2E-3.", ["1.2E-3"]),  # the 3 is the exponent's, read with it
+    ("Go 2e-1, then 9.", ["2e-1", "9"]),  # a number after the exponent is its own
+    ("Total 7e3 and 12.", ["7e3", "12"]),
+    ("Rate 4.5e2.5 here.", ["4.5"]),  # a full stop and a digit: not an exponent
+    ("Rate 6e1.7 here.", ["6"]),
+])
+def test_bare_numbers_reads_an_exponent_once(answer, expected):
     assert un.bare_numbers(answer) == expected
 
 
@@ -382,3 +418,39 @@ def test_stream_records_a_held_opening_once_it_is_shown(monkeypatch, reply, held
         assert n in answer_text(events)
     assert end["exit_check"]["bare_numbers_unheld"] == held
     assert trace["bare_numbers_unheld"]["count"] == len(held)
+
+
+@pytest.mark.parametrize("user, preamble, answer, recorded", [
+    ("Which row?", "Bill 2. Row 14. One moment.",
+     "The notes list nothing more for this question, so there is nothing further to add here.", []),
+    ("Which row?", "Item 5. Row 9. Checking.",
+     "Row 31 of the list closes the bill, so nothing further is needed here.", ["31"]),
+])
+def test_stream_records_no_number_of_a_preamble_cleared_by_tool_calls(monkeypatch, user, preamble, answer, recorded):
+    # _drop_opening: a short preamble beside tool calls is held, never shown,
+    # and dropped with its counts; the next round's shown answer is recorded alone.
+    from tests.lane5_core_support import call
+
+    install_driver_stream(monkeypatch)
+    from app.agents.driver import loop
+
+    log = logging.getLogger(loop.__name__)
+    monkeypatch.setattr(log, "disabled", False)
+    seen = _Lines()
+    log.addHandler(seen)
+    log.setLevel(logging.INFO)
+    try:
+        events, _ = drive(monkeypatch, user, [
+            {"content": preamble, "tool_calls": [call("select_hat", {"hat": "planning"}, "c1")]},
+            {"content": answer},
+        ])
+    finally:
+        log.removeHandler(seen)
+    shown = answer_text(events)
+    assert preamble.split(".")[0] not in shown  # the preamble was never shown
+    assert shown.strip() == answer
+    end = [e for e in events if e.get("type") == "end"][-1]
+    assert end["exit_check"].get("bare_numbers_unheld", []) == recorded
+    line = [l for l in seen.lines if l.startswith("DRIVER_TURN ")][-1]
+    trace = json.loads(line[len("DRIVER_TURN "):])
+    assert trace["bare_numbers_unheld"]["numbers"] == recorded

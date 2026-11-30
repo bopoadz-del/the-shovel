@@ -36,9 +36,12 @@ from typing import Any, Dict, Iterable, List, Optional
 from markdown_it import MarkdownIt
 
 #: A number written with an exponent ("4e2", "1.2E-3"): its own notation,
-#: read whole, so "4e2" is 400 and never its mantissa 4.
-_EXPONENT = re.compile(r"[eE][+-]?\d+(?![\w.])")
-_EXPONENT_NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?[eE][+-]?\d+(?![\w.])")
+#: read whole, so "4e2" is 400 and never its mantissa 4, and the digits of
+#: its exponent ("1.2E-3") are not a number of their own. A full stop after
+#: it ends the sentence ("is 4e2."); only a full stop and a digit continue it.
+_EXPONENT_END = r"(?!\w)(?!\.\d)"
+_EXPONENT = re.compile(r"[eE][+-]?\d+" + _EXPONENT_END)
+_EXPONENT_NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?[eE][+-]?\d+" + _EXPONENT_END)
 
 #: Token types whose ``content`` is text the reader sees.
 _TEXT_TOKENS = ("text", "code_inline")
@@ -102,14 +105,20 @@ def bare_numbers(answer: str) -> List[str]:
     out: List[str] = []
     for run in answer_text(answer):
         spans = _locator_spans(run)
+        read_to = 0  # the end of the last exponent read: its digits are read
         for m in _PROV_FIGURE_RE.finditer(run):
+            if m.start("num") < read_to:
+                continue
             if m.group("pre") or m.group("post"):
                 continue
             if any(start <= m.start("num") < end for start, end, _k, _n in spans):
                 continue
             num = m.group("num").rstrip(",")  # "0," ends a clause, not a figure
             exponent = _EXPONENT.match(run, m.end("num"))
-            out.append(num + exponent.group(0) if exponent and num == m.group("num") else num)
+            if exponent and num == m.group("num"):
+                read_to = exponent.end()
+                num += exponent.group(0)
+            out.append(num)
     return out
 
 
