@@ -4,8 +4,9 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
+from app.agents.hats.procurement.formulas.construction_knowledge import _score_number
 import math
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional, Tuple
 
 
 @formula(
@@ -103,4 +104,139 @@ def crane_planning(
         "total_monthly_cost": total_monthly_cost,
         "currency": currency,
         "notes": notes,
+    }
+
+
+def _weight_or_score(value: object) -> Optional[float]:
+    """A weight or a score as a finite float, or None when it is not one
+    (read by the hat's own score reader; nan and inf are not numbers here)."""
+    number = _score_number(value)
+    return number if number is not None and math.isfinite(number) else None
+
+
+def _shown(value: float) -> str:
+    """A figure as used: up to 12 significant figures, no trailing zeros."""
+    return f"{value + 0.0:,.12g}"
+
+
+def _read_weights(weights: Any) -> Tuple[Optional[Dict[str, float]], str]:
+    """The supplied weights by criterion, or None and the reason in words."""
+    if not isinstance(weights, dict) or not weights:
+        return None, (
+            "No totals are computed without the weights: give a weight for "
+            "each criterion. No weights are assumed."
+        )
+    read: Dict[str, float] = {}
+    bad = []
+    for criterion, raw in weights.items():
+        number = _weight_or_score(raw)
+        if number is None or number < 0:
+            bad.append(f"{criterion} ({raw})")
+            continue
+        read[str(criterion)] = number
+    if bad:
+        return None, (
+            "Each weight must be a number of 0 or more; not "
+            + ", ".join(bad) + "."
+        )
+    if not math.isfinite(sum(read.values())):
+        return None, "The weights add up to more than can be stated as a number."
+    if sum(read.values()) <= 0:
+        return None, "The weights add up to 0, so no weighted total exists."
+    return read, ""
+
+
+@formula(
+    owner='procurement',
+    display_name='Weighted totals of bid scores',
+    description=(
+        "Weighted total of each bidder's criterion scores: the sum of weight "
+        'times score, divided by the sum of the weights. The weights and every '
+        'score are supplied; none is assumed and a missing score is not '
+        'counted as 0.'
+    ),
+    inputs={
+        'bidders': Param(label='bidders with a score for each criterion'),
+        'weights': Param(label='criterion weights'),
+    },
+    outputs={'totals': '-', 'weights_applied': '-', 'weight_sum': '-'},
+)
+def bid_weighted_totals(
+    bidders: List[Dict],
+    weights: Dict,
+) -> Dict[str, Any]:
+    """Weighted total = sum(weight x score) / sum(weights), per bidder.
+
+    ``bidders``: one dict per bidder, with ``name`` and a score under each
+    weighted criterion's name. ``weights``: criterion -> weight, as the user
+    or the tender gives them (fractions or percentages alike: dividing by
+    their sum states the total on the scores' own scale).
+
+    Refused in words, with no total: no weights, a weight that is not a
+    number of 0 or more, weights adding up to 0, no bidders, and any bidder
+    without a number for a weighted criterion (every such gap is named).
+    Equal totals share a rank. Nothing is recommended.
+    """
+    read, reason = _read_weights(weights)
+    if read is None:
+        return {"error": reason}
+    if not isinstance(bidders, list):
+        return {"error": "The bidders must be a list, one set of scores per bidder."}
+    if not bidders:
+        return {"error": "No bidders were given, so there is nothing to total."}
+    gaps = []
+    rows = []
+    for position, bidder in enumerate(bidders, start=1):
+        if not isinstance(bidder, dict):
+            gaps.append(f"bidder {position} is not a set of scores")
+            continue
+        name = str(bidder.get("name") or f"bidder {position}")
+        scores = {}
+        for criterion in read:
+            raw = bidder.get(criterion)
+            score = _weight_or_score(raw)
+            if score is None and (raw is None or str(raw).strip() == ""):
+                gaps.append(f"{name} has no score for {criterion}")
+            elif score is None:
+                gaps.append(f"{name}'s score for {criterion} is not a number ({raw})")
+            else:
+                scores[criterion] = score
+        rows.append((name, scores))
+    if gaps:
+        return {
+            "error": (
+                "No totals are computed: " + "; ".join(gaps) + ". A missing "
+                "score is not counted as 0; give it, or take the criterion "
+                "out of the weights for every bidder."
+            ),
+        }
+    weight_sum = sum(read.values())
+    totals = []
+    for name, scores in rows:
+        total = sum(read[c] * scores[c] for c in read) / weight_sum
+        if not math.isfinite(total):
+            return {
+                "error": (
+                    f"The weighted total for {name} is too large to state as "
+                    "a number; check its scores and the weights."
+                ),
+            }
+        terms = " + ".join(f"{_shown(read[c])} x {_shown(scores[c])}" for c in read)
+        totals.append({
+            "name": name,
+            "weighted_total": round(total, 2),
+            "working": f"({terms}) / {_shown(weight_sum)} = {_shown(round(total, 2))}",
+        })
+    for row in totals:
+        row["rank"] = 1 + sum(
+            1 for other in totals if other["weighted_total"] > row["weighted_total"]
+        )
+    return {
+        "totals": totals,
+        "weights_applied": read,
+        "weight_sum": weight_sum,
+        "note": (
+            "Totals of the supplied scores and weights; equal totals share a "
+            "rank. This is not an award recommendation."
+        ),
     }

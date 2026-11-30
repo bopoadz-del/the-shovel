@@ -148,6 +148,14 @@ CASES: Dict[str, Case] = {
          "moment_left_kn_m": 0.0, "moment_right_kn_m": 0.0}, "span_m",
         ({"span_m": "600 cm", "loads": [{"kind": "point", "P": 12, "a": 2}]},
          {"reaction_left_kn": 8.0, "reaction_right_kn": 4.0})),
+    # (0.6 x 80 + 0.4 x 70) / 1 = 76 and (0.6 x 60 + 0.4 x 90) / 1 = 72; the
+    # weights sum to 1. Weights are required (no default): dropped, they are
+    # asked for by their label. Scores and weights have no unit: no unit case.
+    "bid_weighted_totals": Case(
+        {"bidders": [{"name": "X", "technical": 80, "commercial": 70},
+                     {"name": "Y", "technical": 60, "commercial": 90}],
+         "weights": {"technical": 0.6, "commercial": 0.4}},
+        {"weight_sum": 1.0}, "weights", None),
     # Reference table, not arithmetic: the BEP convention the calculator
     # documents gives LOD 300 -> 25 mm hard-clash tolerance (LOD 200 50 mm,
     # 350 12 mm, 400 6 mm, 500 3 mm). LOD is a count: no unit case.

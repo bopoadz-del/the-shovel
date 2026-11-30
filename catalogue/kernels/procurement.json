@@ -19,6 +19,7 @@
       "file": "app/agents/manifests/fork.hat.procurement.json",
       "manifest": "fork.hat.procurement",
       "formulas": [
+        "formula:bid_weighted_totals",
         "formula:crane_planning",
         "formula:evaluate_tender"
       ],

@@ -1,0 +1,40 @@
+[
+  {
+    "formula": "bid_weighted_totals",
+    "inputs": {
+      "bidders": [
+        {"name": "A", "technical": 80, "commercial": 70},
+        {"name": "B", "technical": 60, "commercial": 90}
+      ],
+      "weights": {"technical": 0.6, "commercial": 0.4}
+    },
+    "expect": {
+      "weight_sum": 1.0,
+      "totals": [
+        {"name": "A", "weighted_total": 76.0, "working": "(0.6 x 80 + 0.4 x 70) / 1 = 76", "rank": 1},
+        {"name": "B", "weighted_total": 72.0, "working": "(0.6 x 60 + 0.4 x 90) / 1 = 72", "rank": 2}
+      ]
+    },
+    "working": "Weights sum 0.6 + 0.4 = 1. A = (0.6 x 80 + 0.4 x 70) / 1 = (48 + 28) / 1 = 76. B = (0.6 x 60 + 0.4 x 90) / 1 = (36 + 36) / 1 = 72. A ranks 1, B 2."
+  },
+  {
+    "formula": "bid_weighted_totals",
+    "inputs": {
+      "bidders": [
+        {"name": "A", "technical": 50, "commercial": 90},
+        {"name": "B", "technical": 100, "commercial": 40},
+        {"name": "C", "technical": 90, "commercial": 70}
+      ],
+      "weights": {"technical": 30, "commercial": 70}
+    },
+    "expect": {
+      "weight_sum": 100.0,
+      "totals": [
+        {"name": "A", "weighted_total": 78.0, "working": "(30 x 50 + 70 x 90) / 100 = 78", "rank": 1},
+        {"name": "B", "weighted_total": 58.0, "working": "(30 x 100 + 70 x 40) / 100 = 58", "rank": 3},
+        {"name": "C", "weighted_total": 76.0, "working": "(30 x 90 + 70 x 70) / 100 = 76", "rank": 2}
+      ]
+    },
+    "working": "Weights sum 30 + 70 = 100. A = (1,500 + 6,300) / 100 = 78. B = (3,000 + 2,800) / 100 = 58. C = (2,700 + 4,900) / 100 = 76. Ranks: A 1, C 2, B 3."
+  }
+]
