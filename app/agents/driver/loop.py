@@ -111,6 +111,14 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
         "passages_read": sum(1 for r in cp.build_evidence(None, msgs, tool_passages=True).records
                              if r.kind == "retrieval"),
     }
+    # Record only: the bare numbers of what is shown that no evidence holds
+    # (unheld_numbers). Nothing is removed on it.
+    from app.agents import unheld_numbers
+
+    try:
+        report["bare_numbers_unheld"] = unheld_numbers.unheld(out, msgs)
+    except Exception:  # noqa: BLE001 -- a record must never break an answer
+        report["bare_numbers_unheld"] = None  # not checked, never "none found"
     return out, trail, report
 
 
@@ -408,10 +416,28 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     withheld: Dict[str, Any] = {}  # why, and how many characters (never the text)
     #: Per stage, the characters that went in and came out over the turn.
     stage_chars: Dict[str, int] = {}
+    #: The bare-number counts of the pieces in ``opening``: recorded when the
+    #: opening is shown, dropped with it when it is withheld (never shown).
+    opening_counts: List[Optional[List[str]]] = []
+
+    def _count(found: Optional[List[str]]) -> None:
+        if found is None:  # the count failed: not checked, never "none found"
+            check["bare_numbers_not_checked"] = check.get("bare_numbers_not_checked", 0) + 1
+        else:
+            check.setdefault("bare_numbers_unheld", []).extend(found)
+
+    def _drop_opening() -> None:
+        """The held opening is not shown: its text and its bare-number
+        counts go together, so a number never shown is never recorded."""
+        opening.clear()
+        opening_counts.clear()
 
     def _flush() -> Optional[Dict[str, Any]]:
         text = "".join(opening)
         opening.clear()
+        for found in opening_counts:
+            _count(found)
+        opening_counts.clear()
         if text:  # what is shown is what the turn records as said
             sent.append(text)
         return {"type": "token", "content": text} if text.strip() else None
@@ -422,7 +448,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         why = computed_answer.not_the_answer(written[0], written[1], finish) if opening else ""
         if why:
             withheld.update(reason=why, finish=finish, written=written[0], kept=written[1])
-            opening.clear()
+            _drop_opening()
             return None
         return _flush()
 
@@ -459,12 +485,14 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # Kept: what the stages left, citations removed not counted as cut.
             written[1] += computed_answer.kept_after_stages(report.get("stages") or ())
             opening.append(checked)
+            opening_counts.append(report.get("bare_numbers_unheld"))
             # The reply is at least as long as what has streamed: a sentence
             # held back for the next one is not held for its length as well.
             if max(written[0], streamed[0]) < computed_answer.SHORT_REPLY_CHARS or computed_answer.not_the_answer(
                     written[0], written[1], computed_answer.NORMAL_FINISH):
                 return None
             return _flush()
+        _count(report.get("bare_numbers_unheld"))
         sent.append(checked)
         return {"type": "token", "content": checked} if checked.strip() else None
 
@@ -497,7 +525,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # ("Let me look that up.") is dropped when the reply turns out to be
         # tool calls.
         buffer, held, result, scan = "", None, None, []
-        opening.clear()
+        _drop_opening()
         written[:], streamed[0] = [0, 0], 0
         hold_reply = bool(refused)
         async for kind, value in llm.stream(agent, msgs, offered, model=driver.model()):
@@ -528,7 +556,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # ended (a length and a reason only, never the text).
         trace[-1].update(finish=finish, reply_chars=len(message.get("content") or ""))
         if calls or refused:
-            opening.clear()  # a preamble beside tool calls, or a held reply: never shown
+            _drop_opening()  # a preamble beside tool calls, or a held reply: never shown
         if not calls and refused and not reminded:
             # The model answered while a refused workflow is still open. Its
             # reply is not shown; it is told once to call the workflow again
@@ -735,7 +763,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         msgs.append({"role": "system", "content": _FINISH})
         finished = False
         buffer, scan = "", []
-        opening.clear()
+        _drop_opening()
         written[:], streamed[0] = [0, 0], 0
         finish = computed_answer.NORMAL_FINISH
         async for kind, value in llm.stream(agent, msgs, [], model=driver.model()):
@@ -912,6 +940,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # shown, and why a reply was withheld with its lengths (never text).
         "stage_chars": stage_chars, "shown_chars": len("".join(sent)),
         "withheld": withheld, "trace_record": record_id,
+        # Record only: the answer's bare numbers no evidence of the turn
+        # holds, and the pieces whose count failed (not checked).
+        "bare_numbers_unheld": {"count": len(check.get("bare_numbers_unheld", [])),
+                                "numbers": check.get("bare_numbers_unheld", []),
+                                "pieces_not_checked": check.get("bare_numbers_not_checked", 0)},
         "elapsed_s": round(time.monotonic() - t0, 2)}, default=str))
     yield {"type": "end", "complete": complete, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
