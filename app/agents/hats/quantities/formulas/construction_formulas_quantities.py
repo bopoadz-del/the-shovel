@@ -182,9 +182,6 @@ def rebar_by_area(
         "total_mass_kg": round(total_mass, 2),
         "both_ways": both_ways,
         "standard": "geometry / bar-mass relation",
-        # Each equation is written from the given figures, so it multiplies
-        # out to the figure it prints; the rounded bars per metre is shown
-        # beside the working, never used as a factor in it.
         "note": (f"bars per metre 1000/{spacing_mm} = {bars_per_m:.3f} (rounded); "
                  f"length = {area_m2} m2 x 1000/{spacing_mm} x {ways} way(s) = "
                  f"{total_length:.2f} m; unit mass = "
@@ -288,8 +285,6 @@ def interior_finishes_takeoff(
             "wall paint = perimeter x height - doors - windows; "
             "blockwork = wall face x shared fraction; "
             "skirting = perimeter - door widths",
-            # Written from the given figures, not from rounded totals above,
-            # so each line multiplies out to the figure it prints.
             f"wall paint = {pm} x {h} - {doors_per_room} x {rooms} x "
             f"{door_width_m} x {door_height_m} - {window_deduction_m2} = "
             f"{_floored(paint_difference, net_wall_paint)} m2",
