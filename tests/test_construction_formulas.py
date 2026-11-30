@@ -115,6 +115,9 @@ _SMOKE_INPUTS = {
                                 dry_hire_rate_per_month=18000, operator_rate_per_month=3500,
                                 riggers_rate_per_month=5600),
     "crane_planning": dict(total_lift_demand_tons=1000, crane_capacity_tons=50),
+    "bid_weighted_totals": dict(
+        bidders=[{"name": "A", "technical": 80}, {"name": "B", "technical": 60}],
+        weights={"technical": 1}),
     "dewatering_uplift_check": dict(water_depth=23, raft_thickness=2, floor_count=5),
     "dewatering_well_point_spacing": dict(soil_permeability_m_s=2e-3, required_drawdown_m=12),
     "diaphragm_wall_panel_volume": dict(panel_length=6, wall_thickness=0.8, excavation_depth=20),

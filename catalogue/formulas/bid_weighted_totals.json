@@ -1,0 +1,70 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "formula:bid_weighted_totals",
+  "kind": "formula",
+  "facts": {
+    "name": "Weighted totals of bid scores",
+    "described_as": "Weighted total of each bidder's criterion scores: the sum of weight times score, divided by the sum of the weights. The weights and every score are supplied; none is assumed and a missing score is not counted as 0.",
+    "inputs": [
+      {
+        "name": "bidders",
+        "label": "bidders with a score for each criterion",
+        "type": "table",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "weights",
+        "label": "criterion weights",
+        "type": "table",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": ""
+      }
+    ],
+    "outputs": [
+      {
+        "name": "totals",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "weights_applied",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "weight_sum",
+        "unit": "",
+        "main": false
+      }
+    ],
+    "call": {
+      "tool": "construction_calc",
+      "arguments": {
+        "calculation": "bid_weighted_totals"
+      },
+      "inputs_as": "params"
+    },
+    "cites": {
+      "standard": null,
+      "credit": "Weighted totals of bid scores"
+    },
+    "source": {
+      "registry": "formula",
+      "owner": "procurement",
+      "file": "app/agents/hats/procurement/formulas/construction_formulas.py"
+    },
+    "required_groups": [],
+    "feeds": [],
+    "fed_by": []
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}
