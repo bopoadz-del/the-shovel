@@ -110,35 +110,41 @@ def _agents_wearing(hat_id: str):
     return [a for a in load_agents().values() if hat_id in a.hats]
 
 
-def test_safety_block_carries_the_binding_rules_once_before_the_procedures():
-    out = render_procedures(_safety())
-    assert out.count(_RULES) == 1
-    assert out.index(_RULES) < out.index("### s4.")
+@pytest.mark.parametrize("hat", _hats_with_procedures(), ids=lambda h: h.id)
+def test_binding_rules_render_once_before_the_first_procedure(hat):
+    out = render_procedures(hat)
+    rules = f"Binding rules: {hat.playbook.rules}"
+    assert out.count(rules) == 1
+    assert out.index(rules) < out.index("### ")
 
 
-@pytest.mark.parametrize("pid", sorted(_EXPECTED))
-def test_each_safety_procedure_renders_the_playbook_text_whole(pid):
+@pytest.mark.parametrize("key", ["rules", *sorted(_EXPECTED)])
+def test_each_safety_block_renders_the_playbook_text_whole(key):
     out = render_procedures(_safety())
-    block = _EXPECTED[pid]
-    assert block in out, f"{pid} differs from the playbook text"
-    # The block ends where the next procedure (or the prompt) begins: nothing
-    # extra is appended to a procedure.
+    block = _RULES if key == "rules" else _EXPECTED[key]
+    assert block in out, f"{key} differs from the playbook text"
+    # The block ends where the next one (or the prompt) begins: nothing extra
+    # is appended to it.
     end = out.index(block) + len(block)
     assert out[end:end + 2] in ("", "\n\n")
+    # Only the playbook's procedures ship on the safety hat.
+    assert out.count("\n### ") == len(_EXPECTED)
 
 
-def test_safety_procedures_are_in_playbook_order_and_only_these():
-    procs = _safety().playbook.procedures
-    assert [p.id for p in procs] == ["s4", "s5", "s6"]
-    out = render_procedures(_safety())
-    starts = [out.index(f"### {pid}.") for pid in ("s4", "s5", "s6")]
+@pytest.mark.parametrize("hat", _hats_with_procedures(), ids=lambda h: h.id)
+def test_procedures_render_in_manifest_order(hat):
+    out = render_procedures(hat)
+    starts = [out.index(f"### {p.id}. {p.title}") for p in hat.playbook.procedures]
     assert starts == sorted(starts)
+    if hat.id == _safety().id:
+        assert [p.id for p in hat.playbook.procedures] == ["s4", "s5", "s6"]
 
 
-def test_safety_procedures_are_off_with_the_kill_switch(monkeypatch):
-    monkeypatch.setenv("SKILL_PLAYBOOKS", "0")
+@pytest.mark.parametrize("off, on", [("0", "1"), ("false", "true"), ("False", "yes")])
+def test_safety_procedures_are_off_with_the_kill_switch(monkeypatch, off, on):
+    monkeypatch.setenv("SKILL_PLAYBOOKS", off)
     assert render_procedures(_safety()) == ""
-    monkeypatch.setenv("SKILL_PLAYBOOKS", "1")
+    monkeypatch.setenv("SKILL_PLAYBOOKS", on)
     assert "### s4. Incident record" in render_procedures(_safety())
 
 
