@@ -1,0 +1,112 @@
+"""A table a calculator call passes is an operand when it holds a figure.
+
+The defaulted-run guard refuses a call that gives the calculator no figure
+of its own. A list or dict input used to count as no figure whatever it
+held, so a calculator whose inputs are tables never ran from the tool path.
+These chains go through the tool handler the driver calls, with a real ask.
+"""
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from app.agents.base.tools import handle_construction_calc
+from app.agents.core.tool_registry import ToolCall
+from app.lib.construction_formulas import _operand_value, run_carries_operand
+
+ASK = (
+    "Procurement: score two bids with weights price {p}%, programme {g}%, "
+    "safety {s}%. Bidder A scores 80, 70, 90. Bidder B scores 90, 60, 70. "
+    "Which one wins?"
+)
+
+
+def _run(calculation, params, ask):
+    call = ToolCall(agent=None, name="construction_calc",
+                    args={"calculation": calculation, "params": params},
+                    user_message=ask, history=[])
+    return asyncio.run(handle_construction_calc(call))
+
+
+def _bid_params(p, g, s):
+    return {
+        "weights": {"price": p, "programme": g, "safety": s},
+        "bidders": [
+            {"name": "Bidder A", "price": 80, "programme": 70, "safety": 90},
+            {"name": "Bidder B", "price": 90, "programme": 60, "safety": 70},
+        ],
+    }
+
+
+@pytest.mark.parametrize("p,g,s,total", [(60, 30, 20, 110), (50, 40, 30, 120)])
+def test_weights_not_adding_to_100_reach_the_formulas_own_refusal(p, g, s, total):
+    out = _run("bid_weighted_totals", _bid_params(p, g, s), ASK.format(p=p, g=g, s=s))
+    result = out["result"]
+    assert result.get("status") != "not_run", result
+    assert f"The weights add to {total}, not 100" in result.get("error", ""), result
+
+
+@pytest.mark.parametrize("p,g,s,a_total,b_total", [
+    (60, 25, 15, 79.0, 79.5),
+    (50, 30, 20, 79.0, 77.0),
+])
+def test_weights_adding_to_100_return_the_totals(p, g, s, a_total, b_total):
+    out = _run("bid_weighted_totals", _bid_params(p, g, s), ASK.format(p=p, g=g, s=s))
+    result = out["result"]
+    assert result.get("status") == "success", result
+    totals = {row["name"]: row["weighted_total"] for row in result["result"]["totals"]}
+    assert totals == {"Bidder A": a_total, "Bidder B": b_total}
+
+
+@pytest.mark.parametrize("params", [
+    {"weights": {}, "bidders": []},
+    {"weights": {"price": ""}, "bidders": [[]]},
+    {"weights": [None], "bidders": [{"name": " "}]},
+    {"weights": [True, False], "bidders": [[[]], {}]},
+])
+def test_a_table_holding_no_figure_is_still_not_run(params):
+    out = _run("bid_weighted_totals", params, ASK.format(p=60, g=30, s=20))
+    assert out["result"].get("status") == "not_run", out["result"]
+
+
+@pytest.mark.parametrize("calculation,param,default,given", [
+    ("bim_clash_tolerance", "lod", 350, 300),
+    ("concrete_curing_time", "target_strength_fraction", 0.7, 0.5),
+])
+def test_scalar_calculator_defaulted_and_given_runs_are_as_before(
+        calculation, param, default, given):
+    ask = ASK.format(p=60, g=30, s=20)
+    assert _run(calculation, {param: default}, ask)["result"].get("status") == "not_run"
+    assert _run(calculation, {param: given}, ask)["result"].get("status") != "not_run"
+
+
+@pytest.mark.parametrize("table,holds", [
+    ({"x": [None, 7]}, True),
+    ({"x": [None, "", []]}, False),
+    ([[["12"]]], True),
+    ([[[" "]]], False),
+    ((None, 3.5), True),
+    ((None, False), False),
+])
+def test_a_table_is_an_operand_only_when_some_value_inside_is_one(table, holds):
+    assert (_operand_value(table) is not None) is holds
+    assert run_carries_operand("bid_weighted_totals", {"weights": table}) is holds
+
+
+def _nest(leaf, depth):
+    for _ in range(depth):
+        leaf = [leaf]
+    return leaf
+
+
+@pytest.mark.parametrize("leaf,holds", [
+    (10 ** 400, True),
+    ("1" + "0" * 400, True),
+    (None, False),
+    ([], False),
+])
+def test_deep_and_huge_tables_do_not_raise(leaf, holds):
+    for table in (_nest(leaf, 50), {"a": _nest({"b": leaf}, 50)}):
+        assert (_operand_value(table) is not None) is holds
+        assert run_carries_operand("bid_weighted_totals", {"bidders": table}) is holds

@@ -2558,7 +2558,12 @@ def named_formula_operands(text: str) -> Optional[Tuple[str, Dict[str, Any]]]:
 
 
 def _operand_value(raw: Any) -> Any:
-    """A number or a non-empty string a call passed, else None."""
+    """A number or a non-empty string a call passed, else None.
+
+    A table (list, tuple or dict) is an operand when it holds one: some
+    value inside it, at any depth, is a number or a non-empty string. It is
+    returned whole; a table that holds none is None, as an empty value is.
+    """
     if isinstance(raw, bool) or raw is None:
         return None
     if isinstance(raw, (int, float)):
@@ -2566,6 +2571,9 @@ def _operand_value(raw: Any) -> Any:
     if isinstance(raw, str) and raw.strip():
         parsed = _parse_text_number(raw.strip())
         return parsed if parsed is not None else raw.strip()
+    if isinstance(raw, (list, tuple, dict)):
+        items = raw.values() if isinstance(raw, dict) else raw
+        return raw if any(_operand_value(v) is not None for v in items) else None
     return None
 
 
