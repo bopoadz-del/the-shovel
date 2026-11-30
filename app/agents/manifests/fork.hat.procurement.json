@@ -159,6 +159,7 @@
  ],
  "allowed_actions": [
   "construction_calc:evaluate_tender",
+  "construction_calc:bid_weighted_totals",
   "construction_calc:crane_planning"
  ],
  "available_tools": ["procurement_list_generator"],
@@ -226,6 +227,13 @@
     "id": "evaluate_tender",
     "description": "Weighted tender evaluation across price, technical, and commercial criteria",
     "implemented_by": "app.core.construction_knowledge.evaluate_tender",
+    "domain": "procurement",
+    "tier": "strategic"
+   },
+   {
+    "id": "bid_weighted_totals",
+    "description": "Weighted totals of bid scores with the weights and every score supplied",
+    "implemented_by": "app.lib.construction_formulas.bid_weighted_totals",
     "domain": "procurement",
     "tier": "strategic"
    }

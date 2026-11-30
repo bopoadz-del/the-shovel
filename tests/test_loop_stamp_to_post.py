@@ -354,3 +354,36 @@ def test_the_snapshot_thread_publishes_its_reading_and_never_raises(fail, monkey
     else:
         assert mon._snap[:3] == (7.0, {1: 3.0}, {"total": 9})
         assert mon.snapshots == 1
+
+
+@pytest.mark.parametrize("hold_s", [0.3, 0.45])
+def test_a_heartbeat_served_on_time_whose_set_reaches_the_monitor_late_is_not_a_stall(hold_s, monkeypatch):
+    """(f) The loop serves each heartbeat at once (its stamp is on time), but
+    the serve's ``served.set()`` reaches the monitor only ``hold_s`` later,
+    past the 250 ms threshold, so the monitor's wait times out. The loop was
+    not late: no stall, and the lag stays near zero. A loop that is truly late
+    is still a stall (b, c, d)."""
+    _slow_snapshot(0.0, monkeypatch)
+    mon = _monitor()
+    held: list = []
+
+    class _LateSet(threading.Event):
+        def set(self) -> None:
+            try:
+                on_loop = asyncio.get_running_loop() is mon.loop
+            except RuntimeError:
+                on_loop = False
+            if on_loop:  # the serve: already stamped, its set() is late
+                held.append(1)
+                time.sleep(hold_s)
+            super().set()
+
+    monkeypatch.setattr(threading, "Event", _LateSet)
+
+    async def idle(mon):
+        await asyncio.sleep(hold_s * 3)
+
+    mon = _run(mon, idle)
+    assert held, "no heartbeat was served"
+    assert not mon.stalls, [lag for lag, _ in mon.stalls]
+    assert mon.max_lag_ms < 50, mon.max_lag_ms

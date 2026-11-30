@@ -34,6 +34,7 @@ _AUDIT_A_TO_F = [
     "beam_moment_simple",
     "beam_reactions",
     "beam_shear_simple",
+    "bid_weighted_totals",
     "bim_clash_tolerance",
     "bolt_shear_capacity",
     "break_even_point",
@@ -287,6 +288,35 @@ def test_audit_beam_shear_simple():
 
 
 # ── 8 bim_clash_tolerance ──────────────────────────────────────────────────
+
+# ── bid_weighted_totals ───────────────────────────────────────────────────
+
+@pytest.mark.parametrize("weights, a_scores, b_scores, want_a, want_b", [
+    # (0.6 x 80 + 0.4 x 70) / 1 = 76; (0.6 x 60 + 0.4 x 90) / 1 = 72
+    ({"technical": 0.6, "commercial": 0.4}, (80, 70), (60, 90), 76.0, 72.0),
+    # (30 x 50 + 70 x 90) / 100 = (1,500 + 6,300) / 100 = 78;
+    # (30 x 100 + 70 x 40) / 100 = (3,000 + 2,800) / 100 = 58
+    ({"technical": 30, "commercial": 70}, (50, 90), (100, 40), 78.0, 58.0),
+])
+def test_audit_bid_weighted_totals(weights, a_scores, b_scores, want_a, want_b):
+    """total = sum(weight x score) / sum(weights), weights and scores given.
+    Chained back: the gap between the two totals, times the weight sum
+    (two arithmetic steps), is the gap of the weighted sums by hand.
+    Missing weights are asked for; a missing score is refused, not 0."""
+    names = list(weights)
+    bidders = [dict(zip(names, a_scores), name="A"), dict(zip(names, b_scores), name="B")]
+    r = _ok("bid_weighted_totals", {"bidders": bidders, "weights": weights})
+    got = {t["name"]: t["weighted_total"] for t in r["totals"]}
+    assert got == {"A": pytest.approx(want_a), "B": pytest.approx(want_b)}
+    gap = _ok("arithmetic_step", {"operator": "subtract", "a": got["A"], "b": got["B"]})
+    back = _ok("arithmetic_step", {"operator": "multiply", "a": gap["result"],
+                                   "b": r["weight_sum"]})
+    by_hand = sum(weights[c] * (x - y) for c, x, y in zip(names, a_scores, b_scores))
+    assert back["result"] == pytest.approx(by_hand)
+    _err("bid_weighted_totals", {"bidders": bidders}, expect="needs_input")
+    short = [bidders[0], {"name": "B", names[0]: b_scores[0]}]
+    _err("bid_weighted_totals", {"bidders": short, "weights": weights})
+
 
 def test_audit_bim_clash_tolerance():
     """Indicative BEP lookup (not a standard constant): LOD 350 → ±12 mm;

@@ -19,6 +19,7 @@ import time
 
 import pytest
 
+from app.core import loop_watchdog
 from app.core.loop_watchdog import LagMonitor, gc_summary, stamp_to_post_summary
 from tests import _wake_sidecar
 from tests._fixture_values import STUB_TOKEN_06
@@ -146,6 +147,12 @@ def test_fifteen_users_never_block_the_loop_for_more_than_250_ms(seeded, monkeyp
         async for _ in agent.chat_stream(_QUESTIONS[0], project_id=PID, user_id="load-warm",
                                          conversation_id="load-warm", history=[]):
             pass
+        # Then start-up is over, and the heap is frozen exactly as the app's
+        # lifespan freezes it (app/main.py, ``freeze_startup_heap``), so a full
+        # collection in the load does not re-scan this test process's whole
+        # heap: the loop is measured under the product's own start-up
+        # conditions. Released when the run ends. The limit is unchanged.
+        loop_watchdog.freeze_startup_heap()
         # Idle baseline: the loop does nothing for IDLE_BASELINE_S on THIS
         # runner; the worst lag here is pure runner/OS scheduling noise.
         idle = LagMonitor(asyncio.get_running_loop(), threshold_ms=LIMIT_MS, tick_ms=20, log=False).start()
@@ -176,6 +183,7 @@ def test_fifteen_users_never_block_the_loop_for_more_than_250_ms(seeded, monkeyp
     try:
         idle, mon = asyncio.run(run())
     finally:
+        loop_watchdog.release_startup_heap()
         wakes = side.collect()
     worst = max(mon.stalls, default=(0, ""))
     excess = excess_over_baseline(mon.max_lag_ms, idle.max_lag_ms)

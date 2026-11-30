@@ -77,6 +77,7 @@ from app.agents.hats.commercial.formulas.construction_formulas_commercial import
     cost_plus_additions,
 )
 from app.agents.hats.procurement.formulas.construction_formulas import (  # noqa: F401 -- moved
+    bid_weighted_totals,
     crane_planning,
 )
 from app.agents.hats.qaqc.formulas.construction_formulas import (  # noqa: F401 -- moved
