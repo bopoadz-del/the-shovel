@@ -192,8 +192,8 @@ def plan_resplit(
     tables: dict[str, Any] = {}
     work: dict[str, dict[str, Any]] = {}
     hash_rows: list[str] = []
+    read: dict[str, dict[str, list[tuple[str, int, str]]]] = {}
     for table in _guard_chunk_tables(session):
-        per_type: dict[str, dict[str, int]] = {}
         by_doc: dict[str, list[tuple[str, int, str]]] = {}
         for cid, did, idx, txt in session.execute(
             text(
@@ -203,6 +203,14 @@ def plan_resplit(
             {"pid": project_id, "ids": ids},
         ):
             by_doc.setdefault(str(did), []).append((str(cid), int(idx), str(txt or "")))
+        read[table] = by_doc
+    # Every row is in memory: end the read transaction before tokenizing, so
+    # the connection never sits idle in a transaction for the tokenizing time.
+    # The plan writes nothing; the execute re-checks each document's rows hash
+    # in its own write transaction.
+    session.rollback()
+    for table, by_doc in read.items():
+        per_type: dict[str, dict[str, int]] = {}
         for did in sorted(by_doc):
             rows = sorted(by_doc[did], key=lambda r: r[1])
             dtype = doc_types.get(did, "document")
