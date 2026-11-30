@@ -792,6 +792,35 @@ def _defaulted_run(calculation: str, inputs: str, ask: str) -> bool:
     return _defaulted_run_refusal(calculation, args, operator) is not None
 
 
+def _statement_credits(tool: str | None, payload: dict,
+                       source: str) -> list[tuple[set[float], dict[str, Any]]]:
+    """The figures a tool's registered statement (``tool_registry``,
+    ``statement=``) says its result states, pooled like a calculator's
+    result numbers. A statement credits only a figure it states with the
+    source rows behind it (``rows``): a figure worked on numbers nobody gave
+    names no rows. One that did not return (``failure``), or states no
+    figure, credits nothing; nor does a tool that declares no statement."""
+    from app.agents.core import tool_registry
+
+    spec = tool_registry.result_spec(str(tool or ""))
+    stater = getattr(spec, "statement", None)
+    if stater is None:
+        return []
+    try:
+        statements = list(stater(payload) or [])
+    except (TypeError, ValueError, KeyError, AttributeError):
+        _LOG.debug("citation_provenance: %s result states no figure", tool, exc_info=True)
+        return []
+    out: list[tuple[set[float], dict[str, Any]]] = []
+    for st in statements:
+        if st.failure or st.figure is None or not st.rows:
+            continue
+        nums = {float(st.figure)} | {float(f) for f in st.row_figures if f is not None}
+        out.append((nums, {"source": source, "formula": spec.display_name or spec.name,
+                           "inputs": {}}))
+    return out
+
+
 def _calculator_credits(ev: Evidence) -> list[_CalculatorCredit]:
     credits: list[_CalculatorCredit] = []
     users = [r.text for r in ev.records if r.kind == "user"]
@@ -1794,6 +1823,10 @@ def figure_provenance(
                                                 "formula": str(payload["workflow"]), "inputs": {}}))
             if isinstance(payload, dict) and isinstance(payload.get("sheet"), dict):
                 sheets.append(payload["sheet"])
+            if isinstance(payload, dict):
+                # What the tool declares its result states (``statement=``):
+                # only a figure stated with the source rows behind it.
+                calc_entries.extend(_statement_credits(rec.tool, payload, pt.SOURCE_CALCULATOR))
         # A working sheet handed back by a tool run carries the results code
         # wrote on it (a step run by the formula registry). The step is code's
         # arithmetic, but on numbers the model put on the sheet, so a result
