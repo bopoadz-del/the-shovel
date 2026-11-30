@@ -115,7 +115,7 @@ function ChatBubble({ message, onDownload, onExport, onCitation }: Props) {
 
         {/* Rule 5 of the answer contract: the lead above is the answer; the
             supporting text the contract moved out of it travels here, word
-            for word, folded under the answer and opened on request. It sits
+            for word, under the answer, shown open; the user may close it. It sits
             outside the answer's own text, like the Sources panel. */}
         {/* The working sheet of a catalogue-path turn, folded under the
             answer: display only, the answer text above is untouched. */}
@@ -124,7 +124,7 @@ function ChatBubble({ message, onDownload, onExport, onCitation }: Props) {
         )}
 
         {detailsMarkdown && !message.streaming && (
-          <details className="chat-bubble__details">
+          <details className="chat-bubble__details" open>
             <summary className="chat-bubble__details-summary">More detail</summary>
             <div className="chat-bubble__details-body">
               <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{detailsMarkdown}</ReactMarkdown>
