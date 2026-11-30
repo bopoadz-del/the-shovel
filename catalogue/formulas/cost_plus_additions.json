@@ -22,8 +22,11 @@
         "name": "rates_percent",
         "label": "percentage additions, in order",
         "type": "series",
-        "unit": "",
-        "range": null,
+        "unit": "%",
+        "range": [
+          0,
+          1000
+        ],
         "required": true,
         "basis": ""
       },

@@ -175,12 +175,22 @@ def test_no_rates_is_refused(additions):
     assert env["status"] in ("error", "needs_input"), env
 
 
-@pytest.mark.parametrize("additions, message", [
-    ([1001], "addition 1 (1001)"),
-    ([5, 2000], "addition 2 (2000)"),
+@pytest.mark.parametrize("additions, given", [
+    ([1001], "1,001%"),
+    ([5, 2000], "2,000%"),
+    ([10, -1], "-1%"),
 ])
-def test_rate_refusal_names_the_addition(additions, message):
-    assert message in _refused({"cost": 100, "rates_percent": additions, "basis": "on_cost"})
+def test_rate_refusal_quotes_the_rate_and_the_declared_range(additions, given):
+    error = _refused({"cost": 100, "rates_percent": additions, "basis": "on_cost"})
+    assert given in error and "0% to 1,000%" in error, error
+
+
+@pytest.mark.parametrize("additions, price", [
+    (["12%", 5], 1170.0),
+    (["3.5 %", "2%"], 1055.0),
+])
+def test_rates_written_with_a_percent_sign_are_read_as_written(additions, price):
+    assert _ok(_PRICE, {"cost": 1000, "rates_percent": additions, "basis": "on_cost"})["price"] == price
 
 
 # ------------------- the chat entry runs the commercial hat's own kernel

@@ -90,7 +90,7 @@ def _apply_additions(cost: Decimal, rates: list, basis: str) -> list:
                  'selling price.'),
     inputs={
         'cost': Param('currency', 0, 1e13, label='cost before additions'),
-        'rates_percent': Param(label='percentage additions, in order'),
+        'rates_percent': Param('%', 0, 1000, label='percentage additions, in order'),
         'basis': Param(label='basis of the additions (on_cost or compounding)'),
     },
     outputs={'price': 'currency', 'markup_amount': 'currency',
