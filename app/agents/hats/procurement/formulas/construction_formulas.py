@@ -119,12 +119,21 @@ def _shown(value: float) -> str:
     return f"{value + 0.0:,.12g}"
 
 
+# The one shape the kernel reads, in the words of its declared input labels;
+# every refusal of a shape it cannot read ends with this same sentence.
+_SHAPE = (
+    " The calculator takes the criterion weights as one object of criterion "
+    "name to weight, and the bidders with a score for each criterion as a list "
+    "of objects, each with its name and a score under each criterion's name."
+)
+
+
 def _read_weights(weights: Any) -> Tuple[Optional[Dict[str, float]], str]:
     """The supplied weights by criterion, or None and the reason in words."""
     if not isinstance(weights, dict) or not weights:
         return None, (
             "No totals are computed without the weights: give a weight for "
-            "each criterion. No weights are assumed."
+            "each criterion. No weights are assumed." + _SHAPE
         )
     read: Dict[str, float] = {}
     bad = []
@@ -143,7 +152,28 @@ def _read_weights(weights: Any) -> Tuple[Optional[Dict[str, float]], str]:
         return None, "The weights add up to more than can be stated as a number."
     if sum(read.values()) <= 0:
         return None, "The weights add up to 0, so no weighted total exists."
+    total = sum(read.values())
+    if not (math.isclose(total, 100, rel_tol=1e-9) or math.isclose(total, 1, rel_tol=1e-9)):
+        given = ", ".join(f"{criterion} {raw}" for criterion, raw in weights.items())
+        return None, (
+            f"The weights add to {_shown(total)}, not 100 (or 1 as fractions): "
+            f"{given}. No totals are computed and no weight is rescaled: give "
+            "weights that add to 100, or to 1 as fractions."
+        )
     return read, ""
+
+
+def _bidder_name(bidder: Dict, criteria: Dict[str, float], position: int) -> str:
+    """The bidder's name as given: its ``name``, else its one text field that
+    is not a weighted criterion, else its place in the list."""
+    if str(bidder.get("name") or "").strip():
+        return str(bidder["name"]).strip()
+    texts = [
+        value.strip() for key, value in bidder.items()
+        if key not in criteria and isinstance(value, str) and value.strip()
+        and _weight_or_score(value) is None
+    ]
+    return texts[0] if len(texts) == 1 else f"bidder {position}"
 
 
 @formula(
@@ -173,7 +203,9 @@ def bid_weighted_totals(
     their sum states the total on the scores' own scale).
 
     Refused in words, with no total: no weights, a weight that is not a
-    number of 0 or more, weights adding up to 0, no bidders, and any bidder
+    number of 0 or more, weights not adding to 100 (or to 1 as fractions;
+    the sum and each weight as given are named, nothing is rescaled), no
+    bidders, and any bidder
     without a number for a weighted criterion (every such gap is named).
     Equal totals share a rank. Nothing is recommended.
     """
@@ -181,7 +213,7 @@ def bid_weighted_totals(
     if read is None:
         return {"error": reason}
     if not isinstance(bidders, list):
-        return {"error": "The bidders must be a list, one set of scores per bidder."}
+        return {"error": "The bidders must be a list, one set of scores per bidder." + _SHAPE}
     if not bidders:
         return {"error": "No bidders were given, so there is nothing to total."}
     gaps = []
@@ -190,7 +222,7 @@ def bid_weighted_totals(
         if not isinstance(bidder, dict):
             gaps.append(f"bidder {position} is not a set of scores")
             continue
-        name = str(bidder.get("name") or f"bidder {position}")
+        name = _bidder_name(bidder, read, position)
         scores = {}
         for criterion in read:
             raw = bidder.get(criterion)
