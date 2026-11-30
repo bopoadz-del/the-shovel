@@ -8,6 +8,7 @@ import re
 from app.lib.formula_registry import Param, formula
 import math
 from typing import Optional
+from app.agents.hats.design.formulas import read_as_eurocode_by_a_design_reader
 
 
 _ACI = "aci"
@@ -47,25 +48,25 @@ def _fillet_parent_metal(value):
 _EC_CODE_RE = re.compile(r"^(?:bs\s*)?(?:ec\s*\d*|eurocode(?:\s*\d+)?|en(?:\s*1993\S*)?)\b", re.IGNORECASE)
 
 
+def _reads_eurocode(code) -> bool:
+    return bool(_EC_CODE_RE.match((code or "").strip()))
+
+
 def _norm_code(code: str) -> Optional[str]:
-    c = (code or "").strip()
-    if _EC_CODE_RE.match(c):
+    if _reads_eurocode(code):
         return _EC
-    if not c or _US_CODE_WORDS & set(re.split(r"[^a-z]+", c.lower().replace(".", ""))):
-        return _ACI
-    return None
-
-
-# The code bodies whose texts read as the default (US) family. A text that
-# names neither this family nor the Eurocode is refused in words, never
-# computed to another code.
-_US_CODE_WORDS = frozenset(("aci", "asce", "aisc", "tms", "ibc", "ansi", "sei", "us", "usa", "american", "lrfd"))
+    if read_as_eurocode_by_a_design_reader(code):
+        # Another design reader takes this text as the Eurocode: computing it
+        # to the default (US) family would be computing it to another code.
+        return None
+    return _ACI
 
 
 def _code_refusal(code) -> dict:
-    return {"error": f"design code {str(code)!r} is not one this formula knows: it computes to the "
-                     "Eurocode or to the US family (ACI, ASCE, AISC, TMS, IBC). Give the code in one of those names."}
-
+    return {"error": f"design code {str(code)!r} reads as the Eurocode, but not in a form this formula "
+                     "takes as the Eurocode (EC, Eurocode or EN, as in EC3, Eurocode 3 or EN 1993). It is "
+                     "refused, not computed to the US code. Give the Eurocode in one of those forms, or "
+                     "name the US code."}
 
 @formula(
     owner='design',

@@ -4,8 +4,9 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
-import math
 from typing import Optional
+from app.agents.hats.design.formulas import read_as_eurocode_by_a_design_reader
+import math
 import re
 
 
@@ -13,25 +14,27 @@ _ACI = "aci"
 
 _EC = "eurocode"
 
+_EC_SPELLINGS = ("ec", "eurocode", "en", "en1992")
+
+
+def _reads_eurocode(code) -> bool:
+    return (code or "").strip().lower() in _EC_SPELLINGS
+
+
 def _norm_code(code: str) -> Optional[str]:
-    c = (code or "").strip().lower()
-    if c in ("ec", "eurocode", "en", "en1992"):
+    if _reads_eurocode(code):
         return _EC
-    if not c or _US_CODE_WORDS & set(re.split(r"[^a-z]+", c.replace(".", ""))):
-        return _ACI
-    return None
-
-
-# The code bodies whose texts read as the default (US) family. A text that
-# names neither this family nor the Eurocode is refused in words, never
-# computed to another code.
-_US_CODE_WORDS = frozenset(("aci", "asce", "aisc", "tms", "ibc", "ansi", "sei", "us", "usa", "american", "lrfd"))
+    if read_as_eurocode_by_a_design_reader(code):
+        # Another design reader takes this text as the Eurocode: computing it
+        # to the default (US) family would be computing it to another code.
+        return None
+    return _ACI
 
 
 def _code_refusal(code) -> dict:
-    return {"error": f"design code {str(code)!r} is not one this formula knows: it computes to the "
-                     "Eurocode or to the US family (ACI, ASCE, AISC, TMS, IBC). Give the code in one of those names."}
-
+    return {"error": f"design code {str(code)!r} reads as the Eurocode, but not in a form this formula "
+                     f"takes as the Eurocode ({', '.join(_EC_SPELLINGS)}). It is refused, not computed to "
+                     "the US code. Give the Eurocode in one of those forms, or name the US code."}
 
 
 # ACI 318-19 Table 25.4.2.5. ψg holds for fy up to the stated limit.
