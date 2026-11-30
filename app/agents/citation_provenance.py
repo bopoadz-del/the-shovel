@@ -803,9 +803,7 @@ def _statement_credits(tool: str | None, payload: dict,
     from app.agents.core import tool_registry
 
     spec = tool_registry.result_spec(str(tool or ""))
-    stater = getattr(spec, "statement", None)
-    if stater is None:
-        return []
+    stater = getattr(spec, "statement", None) or (lambda _result: ())
     try:
         statements = list(stater(payload) or [])
     except (TypeError, ValueError, KeyError, AttributeError):
