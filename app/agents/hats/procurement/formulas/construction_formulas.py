@@ -186,13 +186,9 @@ def _weight_table(weights: Any) -> Tuple[Optional[Dict[str, Any]], str]:
     criterion/weight pairs, or one such pair alone (a list of one pair can
     reach here unwrapped). None and a reason when a criterion is given more
     than once; None and no reason when they cannot be read as any of these.
-    An object is read as a table first: as one pair only when it is not a
-    table of figures."""
+    An object is one pair only when it holds one label and one figure; an
+    object of figures is a table."""
     weights = _decoded(weights)
-    if isinstance(weights, dict) and weights and all(
-        not _is_label(v) for v in weights.values()
-    ):
-        return dict(weights), ""
     pair = _criterion_and_weight(weights)
     if pair is not None:
         return {pair[0]: pair[1]}, ""
