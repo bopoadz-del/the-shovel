@@ -86,6 +86,17 @@ def test_the_finished_answer_reads_its_sentences_as_before(line):
     assert answer_contract._sentences(line) == expected
 
 
+@pytest.mark.parametrize("line,first", [
+    ("Is it ok? 12 bars are used.", "Is it ok?"),
+    ("Stop now! 3 are left.", "Stop now!"),
+])
+def test_only_a_single_point_can_name_a_place(line, first):
+    # A short word, a question or exclamation mark, then a number: that mark
+    # still ends the sentence (``p. 12`` is a point, never ``ok? 12``).
+    assert answer_contract._sentences(line)[0] == first
+    assert answer_contract.stream_cut(line, []) == len(first) + 1
+
+
 # ── a growing reply is read once (the caller's ``scan``) ────────────────────
 
 #: Replies that exercise every way a cut is held or made: references, a
