@@ -163,19 +163,6 @@ def _read_weights(weights: Any) -> Tuple[Optional[Dict[str, float]], str]:
     return read, ""
 
 
-def _bidder_name(bidder: Dict, criteria: Dict[str, float], position: int) -> str:
-    """The bidder's name as given: its ``name``, else its one text field that
-    is not a weighted criterion, else its place in the list."""
-    if str(bidder.get("name") or "").strip():
-        return str(bidder["name"]).strip()
-    texts = [
-        value.strip() for key, value in bidder.items()
-        if key not in criteria and isinstance(value, str) and value.strip()
-        and _weight_or_score(value) is None
-    ]
-    return texts[0] if len(texts) == 1 else f"bidder {position}"
-
-
 @formula(
     owner='procurement',
     display_name='Weighted totals of bid scores',
@@ -222,7 +209,7 @@ def bid_weighted_totals(
         if not isinstance(bidder, dict):
             gaps.append(f"bidder {position} is not a set of scores")
             continue
-        name = _bidder_name(bidder, read, position)
+        name = str(bidder.get("name") or f"bidder {position}")
         scores = {}
         for criterion in read:
             raw = bidder.get(criterion)
