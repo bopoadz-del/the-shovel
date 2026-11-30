@@ -386,3 +386,75 @@ def test_exit_check_a_bill_sum_too_large_for_a_float_credits_nothing(total):
     out, _trail, report = loop.exit_check("The rows were read. The named rows total 1,200 m3.", msgs)
     assert out.startswith("The rows were read.")
     assert report["figures_removed"] == ["1,200 m3"]
+
+
+# A stated figure is credited by a direct match and by nothing else. The
+# calculator's pairwise working is built from the same pool as on main, so a
+# bill aggregate in the same turn, of any size, changes nothing the working
+# keeps or removes.
+
+def _bill_of(tmp_path, n: int) -> str:
+    """A stored bill of ``n`` invented rows (quantities 101, 108, 115, ...)."""
+    rows = [_row(1 + i // 20, f"R{i + 1}", f"Item {i + 1}", "m3", str(101 + 7 * i), "")
+            for i in range(n)]
+    plain = tmp_path / f"plain{n}.xlsx"
+    g.write_bill_workbook(rows, str(plain))
+    return _store(tmp_path, f"bill{n}.bill.xlsx", plain.read_bytes())
+
+
+def _calc_and_bill_turn(tmp_path, monkeypatch, ordered: str, n: int) -> list[dict]:
+    """A concrete_volume run (12 x 8 x 0.2 = 19.2 m3) with the user's ordered
+    quantity and, for ``n`` > 0, the real bill aggregate over ``n`` rows."""
+    from app.lib import construction_formulas as cf
+
+    dims = {"length_m": 12, "width_m": 8, "thickness_m": 0.2}
+    calc = {"name": "construction_calc", "ok": True,
+            "result": cf.run_calculation("concrete_volume", dims)}
+    ask = f"slab 12 m by 8 m, 0.2 m thick. {ordered} m3 is ordered. How much more do I need?"
+    msgs = _tool_turn("construction_calc", {"calculation": "concrete_volume", **dims}, calc, ask)
+    if n:
+        path = _bill_of(tmp_path, n)
+        refs = {f"R{i + 1}" for i in range(n)}
+        msgs += _aggregate(monkeypatch, [_derived("b1", path)], {"row_ids": _ids(path, refs)})[1:]
+    return msgs
+
+
+@pytest.mark.parametrize("n", [0, 10, 20, 30, 200])
+@pytest.mark.parametrize("ordered, short", [("15", "4.2"), ("11", "8.2")])
+def test_a_bill_aggregate_beside_a_calculator_leaves_its_working_as_on_main(
+        tmp_path, monkeypatch, n, ordered, short):
+    msgs = _calc_and_bill_turn(tmp_path, monkeypatch, ordered, n)
+    answer = f"You need 19.2 m3, which is {short} m3 more than the {ordered} m3 ordered."
+    out, _trail, report = loop.exit_check(answer, msgs)
+    assert f"{short} m3" in out and report["figures_removed"] == []
+    # The working of the calculator's result with the user's own figure.
+    kept, _t, kept_report = loop.exit_check("Both together are 31.2 m3.",
+                                            _calc_and_bill_turn(tmp_path, monkeypatch, "12", n))
+    assert "31.2 m3" in kept and kept_report["figures_removed"] == []
+    # A figure neither the calculator, the user nor the working gave.
+    gone, _t, gone_report = loop.exit_check(f"You need {short}7 m3 more.", msgs)
+    assert gone_report["figures_removed"] == [f"{short}7 m3"]
+
+
+#: (refs, stated total, two row figures, their sum, an invented total)
+BILL_ONLY = [
+    ({"E1", "E2", "E3", "E4"}, "6,052", ("615 m3", "1,892 m3"), "1,815 m3", "6,111 m3"),
+    ({"E1", "E2", "E3"}, "4,160", ("1,200 m3", "2,345 m3"), "2,960 m3", "4,190 m3"),
+]
+
+
+@pytest.mark.parametrize("refs, total, rows, two_row_sum, invented", BILL_ONLY)
+def test_a_bill_only_turn_credits_what_the_statement_states_and_no_working(
+        tmp_path, monkeypatch, refs, total, rows, two_row_sum, invented):
+    path = _workbook(tmp_path)
+    msgs = _aggregate(monkeypatch, [_derived("b1", path)], {"row_ids": _ids(path, refs)})
+    count = len(refs)
+    out, _t, report = loop.exit_check(f"The {count} rows total {total} m3.", msgs)
+    assert f"{total} m3" in out and report["figures_removed"] == []
+    for row_figure in rows:
+        out, _t, report = loop.exit_check(f"One row holds {row_figure}.", msgs)
+        assert row_figure in out and report["figures_removed"] == []
+    # A sum of two row figures is the model's own arithmetic: removed, as on main.
+    for made in (two_row_sum, invented):
+        out, _t, report = loop.exit_check(f"Those rows come to {made}.", msgs)
+        assert made not in out and report["figures_removed"] == [made]

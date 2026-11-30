@@ -1790,6 +1790,9 @@ def figure_provenance(
         cited = [r for r in retrievals if _answer_cites_record(text, r)]
         attrib_pool = cited + [r for r in retrievals if r not in cited]
         calc_entries: list[tuple[set[float], dict[str, Any]]] = []
+        # A tool's stated figures are matched directly and by nothing else:
+        # they stay out of the pool the pairwise working is built from.
+        stated_entries: list[tuple[set[float], dict[str, Any]]] = []
         for credit in _calculator_credits(ev):
             # A figure is credited to a tool for the number it RETURNED, never
             # for a value it was merely GIVEN: an input came from the user or
@@ -1839,7 +1842,7 @@ def figure_provenance(
             if isinstance(payload, dict):
                 # What the tool declares its result states (``statement=``):
                 # only a figure stated with the source rows behind it.
-                calc_entries.extend(_statement_credits(rec.tool, payload, pt.SOURCE_CALCULATOR))
+                stated_entries.extend(_statement_credits(rec.tool, payload, pt.SOURCE_CALCULATOR))
         # A working sheet handed back by a tool run carries the results code
         # wrote on it (a step run by the formula registry). The step is code's
         # arithmetic, but on numbers the model put on the sheet, so a result
@@ -1901,7 +1904,7 @@ def figure_provenance(
             # credited to that chunk, and user_input is reached only when the
             # value matches the user's numbers AND nothing else produced it. A
             # figure the user never typed can therefore never read user_input.
-            for nums, meta in calc_entries:
+            for nums, meta in (*calc_entries, *stated_entries):
                 if _match(value, _rescaled(nums)):
                     if _RESULT_SIGN in meta and meta[_RESULT_SIGN] != _written_negative(text, m):
                         continue  # a step's result, stated with the other sign
