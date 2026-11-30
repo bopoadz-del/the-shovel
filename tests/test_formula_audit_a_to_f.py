@@ -41,6 +41,7 @@ _AUDIT_A_TO_F = [
     "calculate_interim_payment",
     "calculate_payment",
     "carbon_footprint_concrete",
+    "case_rate_per_hours_worked",
     "cash_flow",
     "check_review_timeline",
     "column_axial_capacity",
@@ -1109,6 +1110,30 @@ def test_audit_fall_arrest_force():
 
     _err("fall_arrest_force",
          {"worker_mass_kg": 100, "free_fall_m": 1.8, "deceleration_distance_m": 0})
+
+
+# ── case_rate_per_hours_worked ────────────────────────────────────────────
+
+@pytest.mark.parametrize("cases, hours, base, want", [
+    # 3 x 200,000 / 240,000 = 2.5
+    (3, 240_000, 200_000, 2.5),
+    # 7 x 1,000,000 = 7,000,000; / 3,500,000 = 2.0
+    (7, 3_500_000, 1_000_000, 2.0),
+])
+def test_audit_case_rate_per_hours_worked(cases, hours, base, want):
+    """rate = cases x base / hours worked, the base a required input.
+    Chained back: rate x hours / base (two arithmetic steps) returns the
+    count of cases the rate was taken on. Boundary: 0 hours is refused in
+    words; a missing base is asked for, never defaulted."""
+    r = _ok("case_rate_per_hours_worked",
+            {"cases": cases, "hours_worked": hours, "base_hours": base})
+    assert r["rate"] == pytest.approx(want)
+    times = _ok("arithmetic_step", {"operator": "multiply", "a": r["rate"], "b": hours})
+    back = _ok("arithmetic_step", {"operator": "divide", "a": times["result"], "b": base})
+    assert back["result"] == pytest.approx(cases)
+    _err("case_rate_per_hours_worked", {"cases": cases, "hours_worked": 0, "base_hours": base})
+    _err("case_rate_per_hours_worked", {"cases": cases, "hours_worked": hours},
+         expect="needs_input")
 
 
 # ── cash_flow (project-control A1) ─────────────────────────────────────────

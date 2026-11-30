@@ -3,6 +3,13 @@
   "kernel": "kernel:safety",
   "formulas": [
     {
+      "id": "formula:case_rate_per_hours_worked",
+      "fingerprint": "sha256:67c938ae103ac3b1",
+      "approved": false,
+      "purpose": "Incident rate for a period: the number of cases times the base, divided by the hours worked, as cases per the base hours (for example per 200,000 hours, the US OSHA base, or per 1,000,000 hours, the ILO base). The base is a required input from the user or the document and is never assumed; hours worked or a base that is missing or not more than 0 is refused in words, and so is a count of cases that is below 0 or not a whole number. It does not count the cases or the hours from records: both are given.",
+      "not_to_be_confused_with": []
+    },
+    {
       "id": "formula:crane_lift_capacity",
       "fingerprint": "sha256:c99ef8f18c09ee09",
       "approved": false,
