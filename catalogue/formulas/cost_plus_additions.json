@@ -1,0 +1,87 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "formula:cost_plus_additions",
+  "kind": "formula",
+  "facts": {
+    "name": "Price from cost and percentage additions",
+    "described_as": "Selling price from a cost and the percentage additions a tender states (overheads, profit, risk), on the basis it states: each rate on the cost, so the additions sum, or compounding, each rate on the running total in the order given. The rates and the basis are supplied; none is assumed. States the price on the other basis and the margin on the selling price.",
+    "inputs": [
+      {
+        "name": "cost",
+        "label": "cost before additions",
+        "type": "number",
+        "unit": "currency",
+        "range": [
+          0,
+          10000000000000.0
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "rates_percent",
+        "label": "percentage additions, in order",
+        "type": "series",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "basis",
+        "label": "basis of the additions (on_cost or compounding)",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": ""
+      }
+    ],
+    "outputs": [
+      {
+        "name": "price",
+        "unit": "currency",
+        "main": true
+      },
+      {
+        "name": "markup_amount",
+        "unit": "currency",
+        "main": false
+      },
+      {
+        "name": "margin_on_price_percent",
+        "unit": "%",
+        "main": false
+      },
+      {
+        "name": "price_other_basis",
+        "unit": "currency",
+        "main": false
+      }
+    ],
+    "call": {
+      "tool": "construction_calc",
+      "arguments": {
+        "calculation": "cost_plus_additions"
+      },
+      "inputs_as": "params"
+    },
+    "cites": {
+      "standard": null,
+      "credit": "Price from cost and percentage additions"
+    },
+    "source": {
+      "registry": "formula",
+      "owner": "commercial",
+      "file": "app/agents/hats/commercial/formulas/construction_formulas_commercial.py"
+    },
+    "required_groups": [],
+    "feeds": [],
+    "fed_by": []
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}

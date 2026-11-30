@@ -229,6 +229,13 @@ CASES: Dict[str, Case] = {
     # working days in a table. The near-critical band is the input with a
     # unit: 1 working week at 5 working days per week = 5 working days, and
     # B's float of 2 <= 5 names B near-critical.
+    # 1,000,000 compounding 10% then 5%: 1,100,000 then + 55,000 = 1,155,000
+    # (on cost 1,150,000). The basis has no default: dropped, it is asked for
+    # by its label. No unit case: the cost is money and the rates are
+    # percentages, so no input takes a physical unit.
+    "cost_plus_additions": Case(
+        {"cost": 1_000_000, "rates_percent": [10, 5], "basis": "compounding"},
+        {"price": 1_155_000.0, "price_other_basis": 1_150_000.0}, "basis", None),
     "cpm_network": Case(
         {"activities": _CPM_ACTIVITIES},
         {"project_duration": 8, "critical_path": ["A", "C", "D"]},
