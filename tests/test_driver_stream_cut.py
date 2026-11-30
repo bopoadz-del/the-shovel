@@ -86,6 +86,80 @@ def test_the_finished_answer_reads_its_sentences_as_before(line):
     assert answer_contract._sentences(line) == expected
 
 
+# ── a growing reply is read once (the caller's ``scan``) ────────────────────
+
+#: Replies that exercise every way a cut is held or made: references, a
+#: bracket and a straight quote closed after a stop, one left open, stops in
+#: a run, a line break, a stop then spaces at the very end.
+GROWING = [
+    'He said "Use 12 bars. Not ten." Then he left (see p. 12). Done!! Next\nRow two is 6 m. Fin. ',
+    "Open [never closed. still going. Bill No. 10 is it.\nTotal (incl. VAT) is due?) Pay. Width 5 m. 12 bars.  ",
+]
+
+
+def _fed(text, size, scan):
+    # As the driver loop feeds it: deltas appended, a cut sliced off at once.
+    cuts, buffer, done = [], "", 0
+    for s in range(0, len(text), size):
+        buffer += text[s:s + size]
+        while (cut := answer_contract.stream_cut(buffer, scan)) is not None:
+            cuts.append(done + cut)
+            done, buffer = done + cut, buffer[cut:]
+    return cuts
+
+
+@pytest.mark.parametrize("text", GROWING, ids=["quote", "open-bracket"])
+@pytest.mark.parametrize("size", [1, 2, 3, 7])
+def test_small_deltas_with_a_scan_cut_where_the_whole_text_cuts(text, size):
+    pieces, _ = _pieces(text)
+    whole = [sum(len(p) for p in pieces[:k + 1]) for k in range(len(pieces))]
+    assert len(whole) >= 4
+    assert _fed(text, size, []) == _fed(text, size, None) == whole
+
+
+@pytest.mark.parametrize("text,held,cut", [("Plain one. Plain", 10, 11), ("Row 4 m\nRow", 5, 8)])
+def test_a_cut_empties_the_scan_and_no_cut_keeps_where_it_stopped(text, held, cut):
+    # Nothing finished: the scan keeps where it stopped (a stop at the very
+    # end is read again once the next character is here).
+    scan = []
+    assert answer_contract.stream_cut(text[:held], scan) is None
+    assert scan[0] in (held - 1, held)
+    assert answer_contract.stream_cut(text, scan) == cut
+    assert scan == []
+
+
+class _Counted(str):
+    """A reply whose every character read by the cut is counted."""
+    read = 0
+
+    def __getitem__(self, k):
+        out = str.__getitem__(self, k)
+        _Counted.read += len(out)
+        return out
+
+    def find(self, sub, start=0, *rest):
+        out = str.find(self, sub, start, *rest)
+        _Counted.read += (len(self) if out < 0 else out + 1) - start
+        return out
+
+
+@pytest.mark.parametrize("line", [
+    "Rate [" + "word and more. " * 533,   # a bracket that never closes
+    "See p. 12 and " * 570,              # a reference point every few words
+    "Plain sentence here. " * 380,       # a cut every sentence
+], ids=["open-bracket", "references", "plain"])
+@pytest.mark.parametrize("size", [1, 4])
+def test_a_delta_costs_reads_in_proportion_to_the_delta(line, size):
+    # About 8,000 characters. Read again from the start on every delta, the
+    # cut read millions of characters here; with the scan, at most six per character.
+    scan, buffer, _Counted.read = [], "", 0
+    for s in range(0, len(line), size):
+        buffer = _Counted(buffer + line[s:s + size])
+        while (cut := answer_contract.stream_cut(buffer, scan)) is not None:
+            buffer = _Counted(str.__getitem__(buffer, slice(cut, None)))
+    assert 7_900 < len(line) and _Counted.read <= 6 * len(line), _Counted.read
+
+
 # ── the whole turn, through the route ───────────────────────────────────────
 
 DOC_A = "Synthetic priced bill.pdf"
