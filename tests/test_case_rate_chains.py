@@ -108,6 +108,10 @@ def test_one_timesheet_total_stated_per_two_bases(hours, cases, base_a, base_b, 
         # 200,000 + 250,000 = 450,000 h; 3 x 200,000 / 450,000 = 1.3333... -> 1.333
         ([200_000, 250_000], 3, 200_000, 1.333,
          "Rate = 3 x 200,000 / 450,000 = 1.333 cases per 200,000 hours worked."),
+        # 20,000 + 10,000 = 30,000 h; 2 x 200,000 / 30,000 = 13.3333... -> 13.333
+        # (three decimals kept above 10, not cut to two)
+        ([20_000, 10_000], 2, 200_000, 13.333,
+         "Rate = 2 x 200,000 / 30,000 = 13.333 cases per 200,000 hours worked."),
         # 1,000 + 0.25 = 1,000.25 h; 2 x 200,000 / 1,000.25 = 399.900025 -> 399.9
         ([1_000, 0.25], 2, 200_000, 399.9,
          "Rate = 2 x 200,000 / 1,000.25 = 399.9 cases per 200,000 hours worked."),
@@ -170,3 +174,4 @@ def test_no_cases_or_a_whole_count_written_as_decimal_still_gives_a_rate(hours, 
                       "base_hours": base})
     assert got["rate"] == rate
     assert got["cases"] == int(cases)
+    assert str(got["cases"]) == str(int(cases))  # shown as a count: "3", not "3.0"
