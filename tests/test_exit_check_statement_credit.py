@@ -458,3 +458,20 @@ def test_a_bill_only_turn_credits_what_the_statement_states_and_no_working(
     for made in (two_row_sum, invented):
         out, _t, report = loop.exit_check(f"Those rows come to {made}.", msgs)
         assert made not in out and report["figures_removed"] == [made]
+
+
+@pytest.mark.parametrize("given, worked", [(("500", "300"), "800 m3"), (("450", "120"), "570 m3")])
+def test_a_bill_only_turn_does_not_work_the_users_own_figures(tmp_path, monkeypatch, given, worked):
+    """The bill's statement turns no pairwise working on: a sum of two
+    figures the user gave is the model's arithmetic, removed as on main."""
+    path = _workbook(tmp_path)
+    msgs = _aggregate(monkeypatch, [_derived("b1", path)], {"row_ids": _ids(path, {"E1", "E2"})})
+    msgs[0] = {"role": "user", "content": (f"{given[0]} m3 and {given[1]} m3 are already dug. "
+                                           "What do the named excavation rows total?")}
+    out, _t, report = loop.exit_check("The rows total 3,545 m3.", msgs)
+    assert "3,545 m3" in out and report["figures_removed"] == []
+    out, _t, report = loop.exit_check(f"Together you dug {worked}.", msgs)
+    assert worked not in out and report["figures_removed"] == [worked]
+    # The user's own figure is still the user's.
+    out, _t, report = loop.exit_check(f"You dug {given[0]} m3.", msgs)
+    assert f"{given[0]} m3" in out and report["figures_removed"] == []
