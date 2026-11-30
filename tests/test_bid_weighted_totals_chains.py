@@ -297,7 +297,7 @@ def test_shape_sentence_uses_declared_labels_and_readable_shapes_do_not_get_it(p
     ([{"bidder": "Bidder A", "t": 80, "c": 70}, {"bidder": "Bidder B", "t": 60, "c": 90}],
      ["Bidder A", "Bidder B"]),
     ([{"company": " Alpha Ltd ", "ref": "12", "t": 80, "c": 70},
-      {"name": "Beta", "company": "ignored", "t": 60, "c": 90}],
+      {"name": "  Beta ", "company": "ignored", "t": 60, "c": 90}],
      ["Alpha Ltd", "Beta"]),
     # two text fields, or a blank name and no other text: the place is used
     ([{"firm": "X", "city": "Y", "t": 80, "c": 70}, {"name": "  ", "t": 60, "c": 90}],
