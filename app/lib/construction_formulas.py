@@ -2572,8 +2572,15 @@ def _operand_value(raw: Any) -> Any:
         parsed = _parse_text_number(raw.strip())
         return parsed if parsed is not None else raw.strip()
     if isinstance(raw, (list, tuple, dict)):
-        items = raw.values() if isinstance(raw, dict) else raw
-        return raw if any(_operand_value(v) is not None for v in items) else None
+        stack, seen = [raw], set()
+        while stack:
+            item = stack.pop()
+            if isinstance(item, (list, tuple, dict)):
+                if id(item) not in seen:
+                    seen.add(id(item))
+                    stack.extend(item.values() if isinstance(item, dict) else item)
+            elif _operand_value(item) is not None:
+                return raw
     return None
 
 

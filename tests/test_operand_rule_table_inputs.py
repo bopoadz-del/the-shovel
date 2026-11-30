@@ -105,8 +105,25 @@ def _nest(leaf, depth):
     ("1" + "0" * 400, True),
     (None, False),
     ([], False),
-])
+], ids=["int_1e400", "text_1e400", "none", "empty_list"])
 def test_deep_and_huge_tables_do_not_raise(leaf, holds):
-    for table in (_nest(leaf, 50), {"a": _nest({"b": leaf}, 50)}):
+    for table in (_nest(leaf, 50), {"a": _nest({"b": leaf}, 50)}, _nest(leaf, 5000)):
         assert (_operand_value(table) is not None) is holds
         assert run_carries_operand("bid_weighted_totals", {"bidders": table}) is holds
+
+
+@pytest.mark.parametrize("leaf,status_is_not_run", [(5, False), (None, True)])
+def test_a_table_5000_deep_through_the_tool_handler_does_not_raise(leaf, status_is_not_run):
+    params = {"weights": _nest(leaf, 5000), "bidders": []}
+    out = _run("bid_weighted_totals", params, ASK.format(p=60, g=30, s=20))
+    assert (out["result"].get("status") == "not_run") is status_is_not_run, out["result"]
+
+
+@pytest.mark.parametrize("figure", [4, "4"])
+def test_a_table_that_holds_itself_ends_the_walk(figure):
+    empty: list = []
+    empty.append(empty)
+    held: list = [empty]
+    held.append(figure)
+    assert _operand_value(empty) is None
+    assert _operand_value(held) is held
