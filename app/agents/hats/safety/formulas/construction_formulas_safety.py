@@ -152,7 +152,18 @@ def case_rate_per_hours_worked(
         }
     hours = float(hours_worked)
     base = float(base_hours)
-    rate = _rounded_rate(n * base / hours)
+    raw = n * base / hours
+    if not math.isfinite(raw):
+        # hours worked so small against the base that the rate overflows a
+        # float: refused in words, never shown as a figure
+        return {
+            "error": (
+                f"The rate of {int(n)} cases per {_figure_words(base)} hours over "
+                f"{hours_worked} hours worked is too large to state as a number; "
+                "check the hours worked."
+            ),
+        }
+    rate = _rounded_rate(raw)
     return {
         "rate": rate,
         "cases": int(n),

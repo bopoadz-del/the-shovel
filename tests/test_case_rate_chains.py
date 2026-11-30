@@ -150,6 +150,10 @@ def test_the_rate_note_shows_the_timesheet_total_it_used(hours, cases, base, rat
         ([5_000, 5_000], {"cases": 0.4, "base_hours": 1_000_000}, "error", "whole number"),
         # cases below 0
         ([1_000, 2_000], {"cases": -1, "base_hours": 200_000}, "error", "number of cases"),
+        # hours so small the rate overflows a float: refused in words, not a
+        # raised error. 1e9 / 1e-323 and 1 x 1e9 / 3e-300 = 3.3e308 > float max
+        ([1e-323, 0], {"cases": 1, "base_hours": 1e9}, "error", "too large to state"),
+        ([2e-300, 1e-300], {"cases": 1, "base_hours": 1e9}, "error", "too large to state"),
     ])
 def test_a_rate_that_cannot_be_taken_is_refused_in_words(hours, params, status, words):
     total = hours[0] + hours[1]  # hand: the timesheet figures summed
@@ -175,3 +179,16 @@ def test_no_cases_or_a_whole_count_written_as_decimal_still_gives_a_rate(hours, 
     assert got["rate"] == rate
     assert got["cases"] == int(cases)
     assert str(got["cases"]) == str(int(cases))  # shown as a count: "3", not "3.0"
+
+
+@pytest.mark.parametrize("hours, cases, base, want", [
+    # just below the overflow the rate is still a figure, not refused:
+    # 1 x 1e9 / (5e-291 + 5e-291) = 1e299; 2 x 1e9 / (1e-280 + 1e-280) = 1e289
+    ([5e-291, 5e-291], 1, 1e9, 1e299),
+    ([1e-280, 1e-280], 2, 1e9, 1e289),
+])
+def test_a_very_large_but_finite_rate_is_still_given(hours, cases, base, want):
+    # hand sum: the arithmetic step rounds figures this small to 0
+    got = _ok(_RATE, {"cases": cases, "hours_worked": hours[0] + hours[1],
+                      "base_hours": base})
+    assert got["rate"] == pytest.approx(want, rel=1e-9)
