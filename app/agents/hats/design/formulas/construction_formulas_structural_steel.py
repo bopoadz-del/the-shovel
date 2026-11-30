@@ -8,6 +8,7 @@ import re
 from app.lib.formula_registry import Param, formula
 import math
 from typing import Optional
+from app.agents.hats.design.formulas import read_as_eurocode_by_a_design_reader
 
 
 _ACI = "aci"
@@ -47,11 +48,25 @@ def _fillet_parent_metal(value):
 _EC_CODE_RE = re.compile(r"^(?:bs\s*)?(?:ec\s*\d*|eurocode(?:\s*\d+)?|en(?:\s*1993\S*)?)\b", re.IGNORECASE)
 
 
-def _norm_code(code: str) -> str:
-    c = (code or "").strip()
-    if _EC_CODE_RE.match(c):
+def _reads_eurocode(code) -> bool:
+    return bool(_EC_CODE_RE.match((code or "").strip()))
+
+
+def _norm_code(code: str) -> Optional[str]:
+    if _reads_eurocode(code):
         return _EC
-    return _ACI  # default AISC/ACI family
+    if read_as_eurocode_by_a_design_reader(code):
+        # Another design reader takes this text as the Eurocode: computing it
+        # to the default (US) family would be computing it to another code.
+        return None
+    return _ACI
+
+
+def _code_refusal(code) -> dict:
+    return {"error": f"design code {str(code)!r} reads as the Eurocode, but not in a form this formula "
+                     "takes as the Eurocode (EC, Eurocode or EN, as in EC3, Eurocode 3 or EN 1993). It is "
+                     "refused, not computed to the US code. Give the Eurocode in one of those forms, or "
+                     "name the US code."}
 
 @formula(
     owner='design',
@@ -81,6 +96,8 @@ def steel_tension_capacity(
     Governing capacity = min(yield, rupture).
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     net = float(net_area_mm2) if net_area_mm2 is not None else float(gross_area_mm2)
     ag = float(gross_area_mm2)
     if cc == _EC:
@@ -199,6 +216,8 @@ def bolt_shear_capacity(
     ``shear_strength_mpa`` carries fub for the Eurocode branch.
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     ab, area_error = _bolt_tensile_area_mm2(bolt_area_mm2)
     if area_error:
         return {"error": area_error}
@@ -290,6 +309,8 @@ def weld_capacity(
     (0.8 S235 / 0.85 S275 / 0.9 S355).
     """
     cc = _norm_code(code)
+    if cc is None:
+        return _code_refusal(code)
     throat = 0.707 * float(leg_size_mm)
     L = float(length_mm)
     fu = electrode_strength_mpa
