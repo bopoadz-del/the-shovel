@@ -5,6 +5,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
 from app.agents.hats.procurement.formulas.construction_knowledge import _score_number
+import json
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -119,17 +120,129 @@ def _shown(value: float) -> str:
     return f"{value + 0.0:,.12g}"
 
 
+#: What a set of weights may add up to: 100 as percentages, 1 as fractions.
+#: Any other total is refused with the total found; no weight is rescaled.
+_WEIGHT_TOTALS = (100.0, 1.0)
+
+#: The one shape the kernel takes, named in every refusal of a shape it
+#: cannot read, so each retry hears the same thing.
+_SHAPE = (
+    'Give the weights as one table of criterion to weight '
+    '({"<criterion>": <weight>, ...}) adding to 100, and the bidders as a '
+    "list with each bidder's name and a score under each weighted criterion "
+    '([{"name": "<bidder>", "<criterion>": <score>, ...}, ...]).'
+)
+
+
+def _decoded(value: Any) -> Any:
+    """A JSON object or array sent as text, decoded; anything else as sent."""
+    if isinstance(value, str) and value.strip()[:1] in ("{", "["):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+def _weight_number(raw: Any) -> Optional[float]:
+    """A weight as a number; a weight written as a percent ("60%") is that
+    number of percent."""
+    number = _weight_or_score(raw)
+    if number is None and isinstance(raw, str) and raw.strip().endswith("%"):
+        number = _weight_or_score(raw.strip()[:-1])
+    return number
+
+
+def _is_label(value: Any) -> bool:
+    """A non-empty piece of text that is not written as a number (a figure
+    such as "nan%" or "1,000" that is not a usable weight is still a figure)."""
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        float(value.strip().rstrip("%").replace(",", ""))
+    except ValueError:
+        return True
+    return False
+
+
+def _criterion_and_weight(entry: Any) -> Optional[Tuple[str, Any]]:
+    """One weight given as a pair -- [criterion, weight], or an object of one
+    label and one figure -- as (criterion, weight); None when it is not one."""
+    if isinstance(entry, (list, tuple)) and len(entry) == 2:
+        values = list(entry)
+    elif isinstance(entry, dict) and len(entry) == 2:
+        values = list(entry.values())
+    else:
+        return None
+    labels = [v for v in values if _is_label(v)]
+    figures = [v for v in values if not _is_label(v)]
+    if len(labels) != 1 or len(figures) != 1:
+        return None
+    return labels[0].strip(), figures[0]
+
+
+def _weight_table(weights: Any) -> Tuple[Optional[Dict[str, Any]], str]:
+    """The weights as criterion -> weight as given, from a table or a list of
+    criterion/weight pairs, or one such pair alone (a list of one pair can
+    reach here unwrapped). None and a reason when a criterion is given more
+    than once; None and no reason when they cannot be read as any of these.
+    An object is read as a table first: as one pair only when it is not a
+    table of figures."""
+    weights = _decoded(weights)
+    if isinstance(weights, dict) and weights and all(
+        not _is_label(v) for v in weights.values()
+    ):
+        return dict(weights), ""
+    pair = _criterion_and_weight(weights)
+    if pair is not None:
+        return {pair[0]: pair[1]}, ""
+    if isinstance(weights, dict):
+        return (dict(weights), "") if weights else (None, "")
+    if isinstance(weights, list) and weights:
+        pairs = [_criterion_and_weight(entry) for entry in weights]
+        if all(pair is not None for pair in pairs):
+            criteria = [criterion for criterion, _ in pairs]
+            twice = sorted({c for c in criteria if criteria.count(c) > 1})
+            if twice:
+                return None, (
+                    "No totals are computed: " + ", ".join(twice) + " is given "
+                    "more than one weight. Give each criterion one weight."
+                )
+            return {criterion: raw for criterion, raw in pairs}, ""
+    return None, ""
+
+
+def _what_was_given(value: Any) -> str:
+    """The shape of an input in words, for a refusal."""
+    if isinstance(value, (list, tuple)):
+        return f"a list of {len(value)} entries"
+    if isinstance(value, dict):
+        return f"an object with {len(value)} fields"
+    if isinstance(value, str):
+        return "text"
+    return f"a {type(value).__name__}"
+
+
 def _read_weights(weights: Any) -> Tuple[Optional[Dict[str, float]], str]:
     """The supplied weights by criterion, or None and the reason in words."""
-    if not isinstance(weights, dict) or not weights:
+    table, twice = _weight_table(weights)
+    if twice:
+        return None, twice
+    if table is None:
+        if weights is None or weights == "" or weights == {} or weights == []:
+            return None, (
+                "No totals are computed without the weights: give a weight for "
+                "each criterion. No weights are assumed. " + _SHAPE
+            )
         return None, (
-            "No totals are computed without the weights: give a weight for "
-            "each criterion. No weights are assumed."
+            "No totals are computed: the weights could not be read as "
+            f"criterion and weight ({_what_was_given(_decoded(weights))} was "
+            "given). No weights are assumed. " + _SHAPE
         )
     read: Dict[str, float] = {}
     bad = []
-    for criterion, raw in weights.items():
-        number = _weight_or_score(raw)
+    for criterion, raw in table.items():
+        number = _weight_number(raw)
         if number is None or number < 0:
             bad.append(f"{criterion} ({raw})")
             continue
@@ -139,11 +252,54 @@ def _read_weights(weights: Any) -> Tuple[Optional[Dict[str, float]], str]:
             "Each weight must be a number of 0 or more; not "
             + ", ".join(bad) + "."
         )
-    if not math.isfinite(sum(read.values())):
+    total = sum(read.values())
+    if not math.isfinite(total):
         return None, "The weights add up to more than can be stated as a number."
-    if sum(read.values()) <= 0:
+    if total <= 0:
         return None, "The weights add up to 0, so no weighted total exists."
+    if not any(math.isclose(total, want, rel_tol=1e-9) for want in _WEIGHT_TOTALS):
+        fractions = all(w <= _WEIGHT_TOTALS[1] for w in read.values())
+        want = _WEIGHT_TOTALS[1] if fractions else _WEIGHT_TOTALS[0]
+        return None, (
+            f"The weights add to {_shown(total)}, not {_shown(want)} ("
+            + " + ".join(f"{c} {_shown(w)}" for c, w in read.items())
+            + "). No totals are computed and no weight is rescaled: give "
+            f"weights that add to {_shown(_WEIGHT_TOTALS[0])}, or to "
+            f"{_shown(_WEIGHT_TOTALS[1])} as fractions."
+        )
     return read, ""
+
+
+def _bidder_list(bidders: Any) -> Optional[List[Any]]:
+    """The bidders as a list: a list as given, or an object of bidder name ->
+    that bidder's scores; None when they are neither."""
+    bidders = _decoded(bidders)
+    if isinstance(bidders, list):
+        return bidders
+    if isinstance(bidders, dict) and bidders and all(
+        isinstance(v, dict) for v in bidders.values()
+    ):
+        return [{"name": str(k), **v} for k, v in bidders.items()]
+    return None
+
+
+def _bidder_row(bidder: Dict[str, Any], criteria: Any, position: int) -> Tuple[str, Dict[str, Any]]:
+    """A bidder's name and fields, with scores grouped one level down (under
+    any key of the bidder's own) brought up beside the name. The name is the
+    ``name`` field, else the bidder's one text field that is not a weighted
+    criterion, else its place in the list."""
+    row: Dict[str, Any] = {}
+    for key, value in bidder.items():
+        if isinstance(value, dict):
+            for inner, score in value.items():
+                row.setdefault(inner, score)
+        else:
+            row[key] = value
+    name = str(row.get("name") or "").strip()
+    if not name:
+        labels = [v.strip() for k, v in row.items() if k not in criteria and _is_label(v)]
+        name = labels[0] if len(labels) == 1 else ""
+    return (name or f"bidder {position}"), row
 
 
 @formula(
@@ -172,28 +328,42 @@ def bid_weighted_totals(
     or the tender gives them (fractions or percentages alike: dividing by
     their sum states the total on the scores' own scale).
 
+    The weights are read as a table of criterion -> weight or as a list of
+    criterion/weight pairs, a weight as a number or a percent ("60%"); the
+    bidders as a list, or as bidder name -> scores, with scores beside the
+    name or grouped one level down. A bidder keeps its own name.
+
     Refused in words, with no total: no weights, a weight that is not a
-    number of 0 or more, weights adding up to 0, no bidders, and any bidder
-    without a number for a weighted criterion (every such gap is named).
+    number of 0 or more, weights adding up to 0, weights adding to neither
+    100 nor 1 (the total found is named; nothing is rescaled), no bidders,
+    and any bidder without a number for a weighted criterion (every such gap
+    is named). A shape that cannot be read is refused with the one shape
+    taken.
     Equal totals share a rank. Nothing is recommended.
     """
     read, reason = _read_weights(weights)
     if read is None:
         return {"error": reason}
-    if not isinstance(bidders, list):
-        return {"error": "The bidders must be a list, one set of scores per bidder."}
-    if not bidders:
+    listed = _bidder_list(bidders)
+    if listed is None:
+        return {"error": (
+            "The bidders must be a list, one set of scores per bidder "
+            f"({_what_was_given(_decoded(bidders))} was given). " + _SHAPE
+        )}
+    if not listed:
         return {"error": "No bidders were given, so there is nothing to total."}
     gaps = []
     rows = []
-    for position, bidder in enumerate(bidders, start=1):
+    unread = False
+    for position, bidder in enumerate(listed, start=1):
         if not isinstance(bidder, dict):
             gaps.append(f"bidder {position} is not a set of scores")
+            unread = True
             continue
-        name = str(bidder.get("name") or f"bidder {position}")
+        name, fields = _bidder_row(bidder, read, position)
         scores = {}
         for criterion in read:
-            raw = bidder.get(criterion)
+            raw = fields.get(criterion)
             score = _weight_or_score(raw)
             if score is None and (raw is None or str(raw).strip() == ""):
                 gaps.append(f"{name} has no score for {criterion}")
@@ -201,6 +371,7 @@ def bid_weighted_totals(
                 gaps.append(f"{name}'s score for {criterion} is not a number ({raw})")
             else:
                 scores[criterion] = score
+        unread = unread or not scores
         rows.append((name, scores))
     if gaps:
         return {
@@ -208,6 +379,7 @@ def bid_weighted_totals(
                 "No totals are computed: " + "; ".join(gaps) + ". A missing "
                 "score is not counted as 0; give it, or take the criterion "
                 "out of the weights for every bidder."
+                + (" " + _SHAPE if unread else "")
             ),
         }
     weight_sum = sum(read.values())

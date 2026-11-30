@@ -91,24 +91,20 @@ def test_fractions_and_percents_give_one_total(fractions, percents, marks, want)
 
 # ------------------------------------ the shown working adds up, ties share
 @pytest.mark.parametrize("weights, bidders, rows", [
-    # (1 x 80 + 1 x 70) / 2 = 75 and (1 x 60 + 1 x 90) / 2 = 75: a tie, rank 1 each
-    ({"t": 1, "c": 1},
+    # (50 x 80 + 50 x 70) / 100 = 75 and (50 x 60 + 50 x 90) / 100 = 75: a tie, rank 1 each
+    ({"t": 50, "c": 50},
      [{"name": "A", "t": 80, "c": 70}, {"name": "B", "t": 60, "c": 90}],
-     [("A", 75.0, 1, "(1 x 80 + 1 x 70) / 2 = 75"),
-      ("B", 75.0, 1, "(1 x 60 + 1 x 90) / 2 = 75")]),
-    # (2 x 90 + 1 x 30) / 3 = 70; (2 x 60 + 1 x 90) / 3 = 70; (2 x 50 + 1 x 50) / 3 = 50
-    ({"t": 2, "c": 1},
-     [{"name": "A", "t": 90, "c": 30}, {"name": "B", "t": 60, "c": 90},
+     [("A", 75.0, 1, "(50 x 80 + 50 x 70) / 100 = 75"),
+      ("B", 75.0, 1, "(50 x 60 + 50 x 90) / 100 = 75")]),
+    # (60 x 90 + 40 x 30) / 100 = (5,400 + 1,200) / 100 = 66;
+    # (60 x 50 + 40 x 90) / 100 = (3,000 + 3,600) / 100 = 66;
+    # (60 x 50 + 40 x 50) / 100 = (3,000 + 2,000) / 100 = 50
+    ({"t": 60, "c": 40},
+     [{"name": "A", "t": 90, "c": 30}, {"name": "B", "t": 50, "c": 90},
       {"name": "C", "t": 50, "c": 50}],
-     [("A", 70.0, 1, "(2 x 90 + 1 x 30) / 3 = 70"),
-      ("B", 70.0, 1, "(2 x 60 + 1 x 90) / 3 = 70"),
-      ("C", 50.0, 3, "(2 x 50 + 1 x 50) / 3 = 50")]),
-    # tiny weights are shown as given, not rounded to 0:
-    # (1e-13 x 80 + 3e-13 x 70) / 4e-13 = (8e-12 + 2.1e-11) / 4e-13 = 72.5
-    ({"t": 1e-13, "c": 3e-13},
-     [{"name": "A", "t": 80, "c": 70}, {"name": "B", "t": 60, "c": 90}],
-     [("A", 72.5, 2, "(1e-13 x 80 + 3e-13 x 70) / 4e-13 = 72.5"),
-      ("B", 82.5, 1, "(1e-13 x 60 + 3e-13 x 90) / 4e-13 = 82.5")]),
+     [("A", 66.0, 1, "(60 x 90 + 40 x 30) / 100 = 66"),
+      ("B", 66.0, 1, "(60 x 50 + 40 x 90) / 100 = 66"),
+      ("C", 50.0, 3, "(60 x 50 + 40 x 50) / 100 = 50")]),
 ])
 def test_working_and_ranks(weights, bidders, rows):
     got = _ok(_TOTALS, {"bidders": bidders, "weights": weights})
@@ -132,7 +128,7 @@ def test_working_and_ranks(weights, bidders, rows):
     ({"bidders": [{"name": "A", "t": 80, "c": 70}, {"name": "B", "c": 95}],
       "weights": {"t": 0.6, "c": 0.4}}, "error", "B has no score for t"),
     ({"bidders": [{"name": "P", "t": 1, "c": ""}, {"name": "Q", "t": 2, "c": None}],
-      "weights": {"t": 1, "c": 1}}, "error", "P has no score for c; Q has no score for c"),
+      "weights": {"t": 0.5, "c": 0.5}}, "error", "P has no score for c; Q has no score for c"),
     # a score that is not a number is named as such
     ({"bidders": [{"name": "A", "t": float("nan")}], "weights": {"t": 1}}, "error",
      "A's score for t is not a number (nan)"),
@@ -151,7 +147,7 @@ def test_working_and_ranks(weights, bidders, rows):
     ({"bidders": {"name": "A", "t": 1}, "weights": {"t": 1}}, "error", "must be a list"),
     ({"bidders": ["A", "B"], "weights": {"t": 1}}, "error", "bidder 2 is not a set of scores"),
     # a total too large for a float
-    ({"bidders": [{"name": "Z", "t": 1e308, "c": 1e308}], "weights": {"t": 1, "c": 1}},
+    ({"bidders": [{"name": "Z", "t": 1e308, "c": 1e308}], "weights": {"t": 50, "c": 50}},
      "error", "total for Z is too large"),
 ])
 def test_refusals_name_the_gap(params, status, words):
@@ -181,3 +177,191 @@ def test_edges_still_total(weights, bidders, want):
     assert all(isinstance(n, str) and n for n in names)
     both = _ok("arithmetic_step", {"operator": "add", "a": want[0], "b": want[-1]})
     assert both["result"] == pytest.approx(want[0] + want[-1])
+
+
+# ---------- weights that add to neither 100 nor 1: refused with the sum found
+_REFUSAL_HEAD = "No totals are computed and no weight is rescaled"
+
+
+def _said(env: dict) -> str:
+    return str(env.get("error", "")) + " " + str(env.get("question", ""))
+
+
+@pytest.mark.parametrize("weights, sum_words", [
+    # 60 + 30 + 20 = 110 as percentages
+    ({"price": 60, "technical": 30, "programme": 20}, "add to 110, not 100"),
+    # 0.5 + 0.6 = 1.1 as fractions
+    ({"price": 0.5, "technical": 0.6}, "add to 1.1, not 1"),
+    # 1 + 1 = 2: relative weights are not rescaled
+    ({"price": 1, "technical": 1}, "add to 2, not 1"),
+    # 1e-13 + 3e-13 = 4e-13: tiny weights are named as given, not rounded
+    ({"price": 1e-13, "technical": 3e-13}, "add to 4e-13, not 1"),
+    # 33.3 x 3 = 99.9: just below 100 is still not 100
+    ({"price": 33.3, "technical": 33.3, "programme": 33.3}, "add to 99.9, not 100"),
+])
+def test_weights_off_100_are_refused_naming_the_sum_then_corrected(weights, sum_words):
+    marks = {c: (70, 90) for c in weights}
+    bidders = [_bidder("Bidder A", marks), _bidder("Bidder B", marks)]
+    env = run_calculation(_TOTALS, {"bidders": bidders, "weights": weights})
+    assert env["status"] == "error", env
+    assert sum_words in _said(env) and _REFUSAL_HEAD in _said(env), _said(env)
+    assert not (env.get("result") or {}).get("totals")
+    # every weight is named beside the sum it was taken from
+    for criterion in weights:
+        assert criterion in _said(env)
+    # the same marks under weights that add to 100: each criterion scores
+    # (70 + 90) / 2 = 80, so every bidder totals 80
+    even = {c: 100 / len(weights) for c in weights}
+    got = _ok(_TOTALS, {"bidders": bidders, "weights": even})
+    assert [t["weighted_total"] for t in got["totals"]] == [80.0, 80.0]
+
+
+@pytest.mark.parametrize("weights", [
+    # 0.1 + 0.2 + 0.7 is 1.0000000000000002 in floating point: still 1
+    {"t": 0.1, "c": 0.2, "p": 0.7},
+    # 33.33 + 33.33 + 33.34 is 100.00000000000001 in floating point: still 100
+    {"t": 33.33, "c": 33.33, "p": 33.34},
+])
+def test_weights_at_100_or_1_in_floating_point_are_not_refused(weights):
+    bidders = [{"name": "A", "t": 50, "c": 50, "p": 50},
+               {"name": "B", "t": 90, "c": 90, "p": 90}]
+    got = _ok(_TOTALS, {"bidders": bidders, "weights": weights})
+    # an even score of 50 (or 90) on every criterion totals 50 (or 90)
+    assert [t["weighted_total"] for t in got["totals"]] == [50.0, 90.0]
+
+
+# ------ every shape the kernel can read gives the table's totals and names
+def _shapes(weights: dict, rows: list) -> dict:
+    """The same weights and bidders in each shape a caller sends them."""
+    import json
+    named = [{"name": n, **s} for n, s in rows]
+    return {
+        "table": (weights, named),
+        "pairs": ([{"criterion": c, "weight": w} for c, w in weights.items()], named),
+        "two_item_lists": ([[c, w] for c, w in weights.items()], named),
+        "percent_text": ({c: f"{w}%" for c, w in weights.items()}, named),
+        "json_text": (json.dumps(weights), json.dumps(named)),
+        "bidder_key": (weights, [{"bidder": n, **s} for n, s in rows]),
+        "nested_scores": (weights, [{"name": n, "scores": s} for n, s in rows]),
+        "name_to_scores": (weights, {n: s for n, s in rows}),
+    }
+
+
+_SHAPE_NAMES = list(_shapes({"a": 1}, [("x", {"a": 1})]))
+
+
+@pytest.mark.parametrize("shape", _SHAPE_NAMES)
+@pytest.mark.parametrize("weights, rows, want", [
+    # A = (50 x 80 + 30 x 70 + 20 x 90) / 100 = (4,000 + 2,100 + 1,800) / 100 = 79
+    # B = (50 x 75 + 30 x 85 + 20 x 70) / 100 = (3,750 + 2,550 + 1,400) / 100 = 77
+    ({"price": 50, "technical": 30, "programme": 20},
+     [("Bidder A", {"price": 80, "technical": 70, "programme": 90}),
+      ("Bidder B", {"price": 75, "technical": 85, "programme": 70})],
+     [("Bidder A", 79.0), ("Bidder B", 77.0)]),
+    # North = (0.25 x 40 + 0.75 x 60) / 1 = 10 + 45 = 55
+    # South = (0.25 x 100 + 0.75 x 20) / 1 = 25 + 15 = 40
+    ({"quality": 0.25, "cost": 0.75},
+     [("North Co", {"quality": 40, "cost": 60}),
+      ("South Co", {"quality": 100, "cost": 20})],
+     [("North Co", 55.0), ("South Co", 40.0)]),
+])
+def test_each_readable_shape_totals_and_keeps_names(shape, weights, rows, want):
+    w, b = _shapes(weights, rows)[shape]
+    got = _ok(_TOTALS, {"bidders": b, "weights": w})
+    assert [(t["name"], t["weighted_total"]) for t in got["totals"]] == want
+    gap = _ok("arithmetic_step", {"operator": "subtract",
+                                  "a": want[0][1], "b": want[1][1]})
+    assert gap["result"] == pytest.approx(want[0][1] - want[1][1])
+
+
+@pytest.mark.parametrize("shape", _SHAPE_NAMES)
+@pytest.mark.parametrize("weights, words", [
+    ({"price": 60, "technical": 30, "programme": 20}, "add to 110, not 100"),
+    ({"quality": 0.5, "cost": 0.6}, "add to 1.1, not 1"),
+])
+def test_each_readable_shape_hears_the_same_sum_refusal(shape, weights, words):
+    rows = [("Bidder A", {c: 70 for c in weights}), ("Bidder B", {c: 80 for c in weights})]
+    w, b = _shapes(weights, rows)[shape]
+    table = run_calculation(_TOTALS, {"bidders": [{"name": n, **s} for n, s in rows],
+                                      "weights": weights})
+    env = run_calculation(_TOTALS, {"bidders": b, "weights": w})
+    assert env["status"] == "error" and words in _said(env), _said(env)
+    # whatever the shape, the caller hears exactly what the table shape hears
+    assert env["error"] == table["error"]
+
+
+# ------- a shape the kernel cannot read: refused naming the one shape taken
+_SHAPE_WORDS = "Give the weights as one table of criterion to weight"
+
+
+@pytest.mark.parametrize("params, given", [
+    # weights as bare numbers: no criterion to pair each with
+    ({"bidders": [{"name": "A", "t": 80}], "weights": [60, 40]}, "a list of 2 entries"),
+    ({"bidders": [{"name": "A", "t": 80}], "weights": [[60, 40, 1], [1, 2]]},
+     "a list of 2 entries"),
+    # a pair of two labels has no weight in it
+    ({"bidders": [{"name": "A", "t": 80}],
+      "weights": [{"criterion": "t", "note": "high"}, {"criterion": "c", "note": "low"}]},
+     "a list of 2 entries"),
+    # bidders as one object of scores, not one per bidder
+    ({"bidders": {"name": "A", "t": 80}, "weights": {"t": 100}}, "an object with 2 fields"),
+    ({"bidders": "A 80, B 70", "weights": {"t": 100}}, "text was given"),
+    # scores under keys that are not the weighted criteria
+    ({"bidders": [{"name": "A", "x": 80}, {"name": "B", "y": 70}], "weights": {"t": 100}},
+     "A has no score for t; B has no score for t"),
+])
+def test_unreadable_shape_names_the_one_shape(params, given):
+    env = run_calculation(_TOTALS, params)
+    assert env["status"] == "error", env
+    assert _SHAPE_WORDS in _said(env) and given in _said(env), _said(env)
+    assert not (env.get("result") or {}).get("totals")
+
+
+@pytest.mark.parametrize("bidders, names", [
+    # two text fields beside the scores: no guess, the place is the name
+    ([{"bidder": "Bidder A", "region": "North", "t": 80},
+      {"bidder": "Bidder B", "region": "South", "t": 70}], ["bidder 1", "bidder 2"]),
+    # the one text field is the name, whatever its key
+    ([{"ref": "Q-1", "t": 80}, {"ref": "Q-2", "t": 70}], ["Q-1", "Q-2"]),
+])
+def test_name_is_the_one_text_field_else_the_place(bidders, names):
+    got = _ok(_TOTALS, {"bidders": bidders, "weights": {"t": 100}})
+    assert [t["name"] for t in got["totals"]] == names
+    # (100 x 80) / 100 = 80; (100 x 70) / 100 = 70
+    assert [t["weighted_total"] for t in got["totals"]] == [80.0, 70.0]
+
+
+@pytest.mark.parametrize("weights, score, want", [
+    # one criterion alone, as a pair object: (100 x 64) / 100 = 64
+    ([{"criterion": "t", "weight": 100}], 64, 64.0),
+    # one criterion alone, as a two-item list: (1 x 37) / 1 = 37
+    ([["t", 1]], 37, 37.0),
+])
+def test_a_single_weight_pair_is_read(weights, score, want):
+    got = _ok(_TOTALS, {"bidders": [{"name": "A", "t": score}], "weights": weights})
+    assert [(t["name"], t["weighted_total"]) for t in got["totals"]] == [("A", want)]
+    # a pair whose weight is not 100 or 1 is still refused with its sum
+    off = [{"criterion": "t", "weight": 90}]
+    env = run_calculation(_TOTALS, {"bidders": [{"name": "A", "t": score}], "weights": off})
+    assert "add to 90, not 100" in _said(env), _said(env)
+
+
+@pytest.mark.parametrize("weights, words", [
+    # a two-entry table with a figure that is not a usable weight is still a
+    # table: the weight is named, it is not read as one criterion/weight pair
+    ({"t": "nan%", "c": "100%"}, "not t (nan%)"),
+    ({"t": "inf", "c": "50"}, "not t (inf)"),
+    # the same criterion given twice as pairs is refused, not merged
+    ([["t", 50], ["t", 50]], "t is given more than one weight"),
+    ([{"criterion": "c", "weight": 40}, {"criterion": "t", "weight": 20},
+      {"criterion": "c", "weight": 40}], "c is given more than one weight"),
+])
+def test_tables_with_bad_figures_and_repeated_criteria_are_refused(weights, words):
+    bidders = [{"name": "A", "t": 80, "c": 60}, {"name": "B", "t": 50, "c": 90}]
+    env = run_calculation(_TOTALS, {"bidders": bidders, "weights": weights})
+    assert env["status"] == "error" and words in _said(env), _said(env)
+    assert not (env.get("result") or {}).get("totals")
+    # the same bidders on one weight per criterion, adding to 100:
+    # A = (50 x 80 + 50 x 60) / 100 = 70; B = (50 x 50 + 50 x 90) / 100 = 70
+    got = _ok(_TOTALS, {"bidders": bidders, "weights": [["t", 50], ["c", 50]]})
+    assert [t["weighted_total"] for t in got["totals"]] == [70.0, 70.0]
