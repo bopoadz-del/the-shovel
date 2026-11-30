@@ -635,10 +635,10 @@ class LagMonitor:
                 self._stop.set()
                 break
             sample = ""
-            stalled = not served.wait(self.threshold)
+            waited_out = not served.wait(self.threshold)
             resumed = time.monotonic()
             could_fire = False
-            if live is not None and not stalled:
+            if live is not None and not waited_out:
                 # Back with the GIL: the gap the serve re-armed for is over.
                 # Cancelled here, the monitor's own work below never fires it.
                 live.cancel()
@@ -646,7 +646,7 @@ class LagMonitor:
                 # armed at ``posted`` or later; neither can have fired unless
                 # the round lasted ``live_ms``. Only then is the file read.
                 could_fire = time.monotonic() - posted >= live.after_s
-            if stalled:
+            if waited_out:
                 # Sample now and keep re-sampling while the stall persists, so
                 # the stack we keep is the loop caught in the act (the deepest,
                 # most recent frames), not just the instant the threshold passed.
@@ -658,10 +658,14 @@ class LagMonitor:
             lag_ms = heartbeat_lag_ms(posted, served_at[0] if served_at else None,
                                       time.monotonic())
             self.max_lag_ms = max(self.max_lag_ms, lag_ms)
-            # The loop's own lateness decides: a heartbeat served past the
-            # threshold is a stall even if this thread woke too late to sample
-            # it during the stall (it then samples below).
-            stalled = stalled or lag_ms >= self.threshold * 1000
+            # The loop's own lateness decides, and only it: a heartbeat served
+            # past the threshold is a stall even if this thread woke too late to
+            # sample it during the stall (it then samples below), and a wait
+            # that timed out is NOT one when the loop served the heartbeat on
+            # time: the time left is the serve's own ``served.set()`` reaching
+            # this thread, not the loop being late (a timed-out wait used to be
+            # recorded as a stall of lag 0.1 ms, the loop inside that ``set``).
+            stalled = lag_ms >= self.threshold * 1000
             self.note_stamp_to_post(lag_ms, stamp_to_post_ms, stalled)
             if served_at:
                 self._last_served = served_at[0]
