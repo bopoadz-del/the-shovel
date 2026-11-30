@@ -245,14 +245,14 @@ def test_float_sum_of_fractions_is_one(scores_a, scores_b, want):
 
 # ------ a two-criterion table with one weight that is not a number is
 # answered as before: that weight is named, no sum is claimed
+@pytest.mark.parametrize("good", [70, 100])
 @pytest.mark.parametrize("bad", ["TBD", "40 points", "n/a"])
-def test_two_criteria_one_bad_weight_names_it(bad):
-    for good in (70, 100):
-        bidders = [_bidder("A", {"price": (80, 80), "technical": (60, 70)})]
-        env = run_calculation(_TOTALS, {"bidders": bidders,
-                                        "weights": {"price": good, "technical": bad}})
-        assert env["status"] == "error", env
-        assert env["error"] == f"Each weight must be a number of 0 or more; not technical ({bad})."
+def test_two_criteria_one_bad_weight_names_it(bad, good):
+    bidders = [_bidder("A", {"price": (80, 80), "technical": (60, 70)})]
+    env = run_calculation(_TOTALS, {"bidders": bidders,
+                                    "weights": {"price": good, "technical": bad}})
+    assert env["status"] == "error", env
+    assert env["error"] == f"Each weight must be a number of 0 or more; not technical ({bad})."
 
 
 # ------ a shape the kernel cannot read: its refusal ends with one sentence,
@@ -274,19 +274,21 @@ def test_unread_shape_ends_with_one_sentence(params):
     assert env["error"].count(_shape_sentence()) == 1
 
 
-def test_shape_sentence_uses_declared_labels_and_readable_shapes_do_not_get_it():
+@pytest.mark.parametrize("params", [
+    # a readable shape with a bad value is not told about shapes
+    {"bidders": [{"name": "A", "t": "high"}], "weights": {"t": 1}},
+    {"bidders": [{"name": "A", "t": 1}], "weights": {"t": 60, "c": 30}},
+])
+def test_shape_sentence_uses_declared_labels_and_readable_shapes_do_not_get_it(params):
     import json
     from pathlib import Path
     entry = json.loads(Path("catalogue/formulas/bid_weighted_totals.json")
                        .read_text(encoding="utf-8"))
     for field in entry["facts"]["inputs"]:
         assert field["label"] in _shape_sentence(), field["label"]
-    # a readable shape with a bad value is not told about shapes
-    for params in ({"bidders": [{"name": "A", "t": "high"}], "weights": {"t": 1}},
-                   {"bidders": [{"name": "A", "t": 1}], "weights": {"t": 60, "c": 30}}):
-        env = run_calculation(_TOTALS, params)
-        assert env["status"] == "error", env
-        assert _shape_sentence() not in env["error"]
+    env = run_calculation(_TOTALS, params)
+    assert env["status"] == "error", env
+    assert _shape_sentence() not in env["error"]
 
 
 # ------ names as given: the name field, else the one text field that is not
@@ -314,9 +316,9 @@ def test_bidders_keep_their_names(bidders, names):
     assert both["result"] == pytest.approx(150.0)
 
 
-def test_text_score_refusal_names_the_bidder_by_its_given_name():
-    for who in ("Bidder A", "Gamma"):
-        env = run_calculation(_TOTALS, {"bidders": [{"bidder": who, "t": "eighty"}],
-                                        "weights": {"t": 100}})
-        assert env["status"] == "error", env
-        assert f"{who}'s score for t is not a number (eighty)" in env["error"]
+@pytest.mark.parametrize("who", ["Bidder A", "Gamma"])
+def test_text_score_refusal_names_the_bidder_by_its_given_name(who):
+    env = run_calculation(_TOTALS, {"bidders": [{"bidder": who, "t": "eighty"}],
+                                    "weights": {"t": 100}})
+    assert env["status"] == "error", env
+    assert f"{who}'s score for t is not a number (eighty)" in env["error"]
