@@ -121,6 +121,13 @@ _MAIN_TABLE = [
     ('SBC 304', 'UUUUU'),
     ('bus code', 'UUUUU'),
     ('Eurocode 2 not ACI', 'UUUUE'),
+    # Padding around the text: every reader strips it before reading.
+    ('  EC3  ', 'UUUUE'),
+    (' en1996 ', 'UUEUU'),
+    ('\tEurocode 2\n', 'UUUUE'),
+    (' ACI 318 ', 'UUUUU'),
+    (' EC ', 'EEEEE'),
+    (' en1992 ', 'EUUEU'),
 ]
 
 
@@ -152,17 +159,19 @@ def test_no_code_keeps_the_default_family(text):
     assert [r._norm_code(text) for r in _READERS] == ["aci"] * len(_READERS)
 
 
-def test_every_design_module_with_a_code_reader_is_borrowed_from():
+_PACKAGE_MODULES = sorted(info.name for info in pkgutil.iter_modules(design_formulas.__path__))
+
+
+@pytest.mark.parametrize("name", _PACKAGE_MODULES)
+def test_a_design_module_is_borrowed_from_exactly_when_it_has_its_own_code_reader(name):
     # A reader left out of the table would let its Eurocode names fall through
-    # to the default family in the other four.
-    found = set()
-    for info in pkgutil.iter_modules(design_formulas.__path__):
-        module = importlib.import_module(f"{design_formulas.__name__}.{info.name}")
-        reader = getattr(module, "_norm_code", None)
-        if reader is not None and reader.__module__ == module.__name__:
-            found.add(info.name)
-    assert found == set(design_formulas._CODE_READERS)
-    assert len(found) == len(_READERS)
+    # to the default family in the other four; a module without one is not in it.
+    module = importlib.import_module(f"{design_formulas.__name__}.{name}")
+    reader = getattr(module, "_norm_code", None)
+    own = reader is not None and reader.__module__ == module.__name__
+    assert own is (name in design_formulas._CODE_READERS)
+    if own:
+        assert callable(module._reads_eurocode)
 
 
 @pytest.mark.parametrize("text,want", [("en1996", True), ("EC2", True), ("Eurocode 3", True),
