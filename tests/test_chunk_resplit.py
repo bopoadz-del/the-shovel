@@ -674,3 +674,67 @@ def test_execute_refuses_without_a_tokenizer_window(monkeypatch, tmp_path, execu
                            expected_plan_hash="0" * 64, sample=0)
     assert out["executed"] is False and "tokenizer window" in out["refused"]
     assert _rows(did) == before
+
+
+@pytest.mark.parametrize("texts, doc_type", [
+    (["Short heading.", PROSE, "Closing line."], "method_statement"),
+    ([TABLE, "| 9.1 | Manhole | nr | 4 | 900 |"], "boq"),
+])
+def test_the_plan_tokenizes_with_no_read_transaction_open(
+    monkeypatch, tmp_path, texts, doc_type,
+):
+    """A long tokenizing pass must not hold a transaction idle on the server."""
+    from app.core.db import SessionLocal
+
+    pm = _project(monkeypatch, tmp_path, "tproj")
+    did = _doc(pm, "tproj", "a.pdf", texts, doc_type, page=3)
+    seen: list[bool] = []
+    with SessionLocal() as s:
+        def counting(piece: str) -> int:
+            seen.append(s.in_transaction())
+            return words(piece)
+
+        plan = cr.plan_resplit(s, "tproj", [did], counting, 12, "test-model")
+    assert seen and not any(seen)  # every count ran with the read ended
+    active = plan["tables"][plan["active_table"]]
+    assert active["by_doc_type"][doc_type]["chunks"] == len(texts)
+    assert active["parents_over_window"] == 1
+    assert plan["_work"][did]["parents"]  # the rows read are the rows planned
+
+
+@pytest.mark.parametrize("legacy, active_texts, legacy_over, active_over", [
+    ([PROSE, "Tail."], ["Short heading.", "Closing line."], 1, 0),
+    (["Tail.", "Head."], [TABLE, PROSE], 0, 2),
+])
+def test_both_tables_are_read_before_the_read_ends(
+    monkeypatch, tmp_path, legacy, active_texts, legacy_over, active_over,
+):
+    """The legacy table and the active table each keep their own counts."""
+    import numpy as np
+
+    from app.core.db import SessionLocal, engine
+    from app.core.models import RagChunk
+    from app.core.rag.vector_store import ensure_table
+
+    pm = _project(monkeypatch, tmp_path, "lproj")
+    did = _doc(pm, "lproj", "a.pdf", active_texts, "spec", page=1)
+    ensure_table(RagChunk.__table__, bind=engine)
+    vec = np.zeros(8, dtype=np.float32)
+    with SessionLocal() as s:
+        for i, body in enumerate(legacy):
+            s.add(RagChunk(chunk_id=f"old-{did}-{i}", project_id="lproj", doc_id=did,
+                           chunk_index=i, text=body, embedding=vec,
+                           created_at=datetime.now(timezone.utc).isoformat()))
+        s.commit()
+    seen: list[bool] = []
+    with SessionLocal() as s:
+        def counting(piece: str) -> int:
+            seen.append(s.in_transaction())
+            return words(piece)
+
+        plan = cr.plan_resplit(s, "lproj", [did], counting, 12, "test-model")
+    assert seen and not any(seen)
+    tables = plan["tables"]
+    assert tables["chunks"]["parents_over_window"] == legacy_over
+    assert tables[plan["active_table"]]["parents_over_window"] == active_over
+    assert len(plan["_work"].get(did, {}).get("parents", {})) == active_over
