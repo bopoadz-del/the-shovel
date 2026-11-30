@@ -210,3 +210,33 @@ def test_a_table_mixing_a_default_and_a_non_default_leaf_carries_an_operand(mixe
                                {"target_strength_fraction": mixed}, stated=ask) is True
     assert run_carries_operand("concrete_curing_time",
                                {"target_strength_fraction": [0.7, [0.7]]}, stated=ask) is False
+
+
+@pytest.mark.parametrize("name,params,known", [
+    ("not_a_registered_calculator", {"target_strength_fraction": [0.7]}, False),
+    ("  ", {"lod": [350]}, False),
+    ("concrete_curing_time", {"target_strength_fraction": [0.7]}, True),
+    ("bim_clash_tolerance", {"lod": [350]}, True),
+])
+def test_run_carries_operand_leaves_an_unknown_calculator_to_run_calculation(
+        name, params, known, monkeypatch):
+    # An unknown name is not judged here (True) and its signature is never
+    # read; a known one given only a wrapped default is judged, and carries
+    # no operand.
+    import inspect
+    import types
+
+    from app.lib import construction_formulas as cf
+
+    read: list = []
+
+    def _signature(fn):
+        read.append(fn)
+        return inspect.signature(fn)
+
+    stub = types.SimpleNamespace(**{k: getattr(inspect, k) for k in dir(inspect)
+                                    if not k.startswith("__")})
+    stub.signature = _signature
+    monkeypatch.setattr(cf, "_inspect", stub)
+    assert run_carries_operand(name, params, stated=NO_FIGURE_ASKS[0]) is (not known)
+    assert bool(read) is known
