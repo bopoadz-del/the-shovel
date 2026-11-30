@@ -73,6 +73,22 @@ def test_render_calculation_tells_an_envelope_that_asks_as_before_even_with_an_e
 
 
 @pytest.mark.parametrize("on_sheet,told", [
+    (True, f"{HEAD}: did not run; needs input. Its question: {{q}} Supply each input as a bare number in the"
+           " calculator's own unit from a given, an earlier step or a document and call it again, or record"
+           " it under missing and ask the user."),
+    (False, f"{HEAD}: needs input. Ask the user exactly this: {{q}}"),
+])
+@pytest.mark.parametrize("question", ["You wrote 1e400 for the price; what figure did you mean?",
+                                      "Is the 12.5 a percentage or a fraction?"])
+def test_render_calculation_tells_a_question_with_nothing_missing_as_before(on_sheet, told, question):
+    # The refusal-with-a-question shape: missing is empty and the error is
+    # the question again. Pinned on main and on this head.
+    envelope = {"calculation": CALC, "status": "error", "needs_input": True, "missing": [],
+                "rejected": [], "error": question, "question": question}
+    assert render.render_calculation(envelope, {}, on_sheet=on_sheet) == told.format(q=question)
+
+
+@pytest.mark.parametrize("on_sheet,told", [
     (True, f"{HEAD}: did not run; needs input (weights, bidders). Supply each input as a bare number in the"
            " calculator's own unit from a given, an earlier step or a document and call it again, or record"
            " it under missing and ask the user."),
