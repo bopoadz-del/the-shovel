@@ -834,6 +834,23 @@ def _statement_credits(tool: str | None, payload: dict,
     return out
 
 
+def _refusal_credits(payload: dict, source: str) -> list[tuple[set[float], dict[str, Any]]]:
+    """The figures a registered calculator's refusal writes in its reason (the
+    envelope's ``error`` sentence, the envelope itself or one level down),
+    read as an answer's figures are read. They are what the calculator said,
+    never a result: matched directly only, never worked on pairwise."""
+    from app.lib import formula_registry
+
+    for env in (payload, payload.get("result")):
+        if not isinstance(env, dict) or env.get("status") != "error":
+            continue
+        reason, name = env.get("error"), str(env.get("calculation") or "")
+        if isinstance(reason, str) and formula_registry.get(name) is not None:
+            nums = {n for n in _nums(reason) if math.isfinite(n)}  # 309+ digits read as inf
+            return [(nums, {"source": source, "formula": name, "inputs": {}})] if nums else []
+    return []
+
+
 def _calculator_credits(ev: Evidence) -> list[_CalculatorCredit]:
     credits: list[_CalculatorCredit] = []
     users = [r.text for r in ev.records if r.kind == "user"]
@@ -1843,6 +1860,7 @@ def figure_provenance(
                 # What the tool declares its result states (``statement=``):
                 # only a figure stated with the source rows behind it.
                 stated_entries.extend(_statement_credits(rec.tool, payload, pt.SOURCE_CALCULATOR))
+                stated_entries.extend(_refusal_credits(payload, pt.SOURCE_CALCULATOR))
         # A working sheet handed back by a tool run carries the results code
         # wrote on it (a step run by the formula registry). The step is code's
         # arithmetic, but on numbers the model put on the sheet, so a result
