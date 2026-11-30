@@ -304,3 +304,13 @@ def test_finishes_floored_working_still_multiplies_out(window):
     assert r["wall_paint_m2"] == 0 and r["blockwork_m2"] == 0
     assert sum("below zero" in line for line in r["basis"]) >= 2, r["basis"]
     _assert_working_multiplies_out(r, at_least=4)
+
+
+@pytest.mark.parametrize("height", [0.0, -2.7])
+def test_finishes_without_a_height_is_refused_with_no_working(height):
+    r = interior_finishes_takeoff(
+        floor_area_m2=80.0, perimeter_m=36.4, room_count=3,
+        floor_to_ceiling_m=height,
+    )
+    assert r.get("status") == "error" and "floor_to_ceiling_m" in r["error"], r
+    assert "basis" not in r and "wall_paint_m2" not in r, r
