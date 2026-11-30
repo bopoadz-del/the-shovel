@@ -146,8 +146,13 @@ def render_calculation(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]
     head = f"{name} — {CALCULATOR_SUFFIX}"
     question = envelope.get("question")
     if envelope.get("status") != "success":
+        lacking = ", ".join(str(m) for m in (envelope.get("missing") or []) if str(m).strip())
+        reason = str(envelope.get("error") or "").strip()
+        if reason and not lacking and not question:
+            # A calculator that asks nothing but refused with a reason is
+            # told that reason in its own words, never to call it again.
+            return f"{head}: did not run. Its reason: {reason}"
         if on_sheet:
-            lacking = ", ".join(str(m) for m in (envelope.get("missing") or []) if str(m).strip())
             told = f"{head}: did not run; needs input" + (f" ({lacking})" if lacking else "") + "."
             if question:
                 told += f" Its question: {question}"
