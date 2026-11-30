@@ -60,6 +60,7 @@ _AUDIT_A_TO_F = [
     "cost_buildup_formwork",
     "cost_buildup_rebar",
     "cost_per_area",
+    "cost_plus_additions",
     "cpm_network",
     "crane_cost_estimate",
     "crane_lift_capacity",
