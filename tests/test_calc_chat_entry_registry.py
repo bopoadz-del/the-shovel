@@ -153,6 +153,14 @@ CASES: Dict[str, Case] = {
     # 350 12 mm, 400 6 mm, 500 3 mm). LOD is a count: no unit case.
     "bim_clash_tolerance": Case(
         {"lod": 300}, {"lod": 300, "clash_tolerance_mm": 25.0}, None, None),
+    # 3 cases x 200,000 base hours / 240,000 hours worked = 2.5. The base is
+    # required (no default): dropped, it is asked for by its label. Unit case:
+    # 14,400,000 min / 60 = 240,000 h -> the same 2.5.
+    "case_rate_per_hours_worked": Case(
+        {"cases": 3, "hours_worked": 240_000, "base_hours": 200_000},
+        {"rate": 2.5, "cases": 3, "hours_worked": 240_000.0}, "base_hours",
+        ({"cases": 3, "hours_worked": "14400000 min", "base_hours": 200_000},
+         {"rate": 2.5, "hours_worked": 240_000.0})),
     # V = [100, 100], C = [80, 80], advance 10 %, retention 5 %, lag 15 d
     # -> ceil(15/30) = 1 month. Contract = 200; advance = 20; retention = 10.
     # Certified = [100-10-5, 100-10-5+10] = [85, 95]; cash in = [0, 85];

@@ -217,6 +217,33 @@ def test_the_catalogue_entry_of_a_registered_calculator_carries_it(name, exclude
     assert (row.get(catalogue.LOWER_BOUND_EXCLUDED) is True) is excluded
     if excluded:
         assert row["range"] == [0, 100000]
-    others = [i for e in catalogue.entries() if e["id"] != "formula:cpm_network" for i in e.get("inputs") or []]
-    assert others and not any(catalogue.LOWER_BOUND_EXCLUDED in i for i in others)
+
+# Every input of every catalogue entry carries the flag exactly when its own
+# declaration says the range begins above its lower bound: read from the
+# registry, not from a list of which calculators happen to declare it today.
+
+def _declared_params(entry_id):
+    from app.agents.core import tool_registry
+    kind, _, name = entry_id.partition(":")
+    if kind == "formula":
+        return fr.parameters(fr.get(name))
+    if kind == "tool":
+        tool_registry.load()
+        return tool_registry._TOOLS[name].params or {}
+    return {}
+
+
+def test_every_catalogue_input_carries_the_flag_exactly_when_its_declaration_does():
+    flagged, plain = [], []
+    for e in catalogue.entries():
+        params = _declared_params(e["id"])
+        for i in e.get("inputs") or []:
+            p = params.get(i["name"])
+            want = p is not None and getattr(p, "lo", None) is not None and bool(getattr(p, "above_lo", False))
+            assert (i.get(catalogue.LOWER_BOUND_EXCLUDED) is True) is want, (e["id"], i["name"])
+            assert (catalogue.LOWER_BOUND_EXCLUDED in i) is want, (e["id"], i["name"])
+            (flagged if want else plain).append((e["id"], i["name"]))
+    # both sides are exercised: a constant answer cannot pass
+    assert ("formula:cpm_network", "near_critical_band_days") in flagged
+    assert ("formula:cpm_network", "activities") in plain and len(plain) > len(flagged)
 
