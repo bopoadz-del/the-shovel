@@ -98,6 +98,7 @@
  ],
  "allowed_actions": [
   "construction_calc:fall_arrest_force",
+  "construction_calc:case_rate_per_hours_worked",
   "construction_calc:scaffold_load_capacity",
   "construction_calc:guardrail_top_rail_height",
   "construction_calc:crane_lift_capacity",
@@ -145,6 +146,13 @@
     "id": "fall_arrest_force",
     "description": "Fall-arrest impact force on anchorage",
     "implemented_by": "app.lib.construction_formulas.fall_arrest_force",
+    "domain": "safety",
+    "tier": "operational"
+   },
+   {
+    "id": "case_rate_per_hours_worked",
+    "description": "Incident rate: cases per base hours worked (the base is given)",
+    "implemented_by": "app.lib.construction_formulas.case_rate_per_hours_worked",
     "domain": "safety",
     "tier": "operational"
    },

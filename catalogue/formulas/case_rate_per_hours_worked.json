@@ -1,0 +1,95 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "formula:case_rate_per_hours_worked",
+  "kind": "formula",
+  "facts": {
+    "name": "Incident rate per base hours worked",
+    "described_as": "Cases per base hours worked: the number of cases times the base, divided by the hours worked. The base (the hours the rate is stated per) is given by the user or the document; there is no default.",
+    "inputs": [
+      {
+        "name": "cases",
+        "label": "number of cases",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          10000000.0
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "hours_worked",
+        "label": "hours worked",
+        "type": "number",
+        "unit": "man-hour",
+        "range": [
+          0,
+          100000000000.0
+        ],
+        "required": true,
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
+        "name": "base_hours",
+        "label": "base hours",
+        "type": "number",
+        "unit": "man-hour",
+        "range": [
+          0,
+          1000000000.0
+        ],
+        "required": true,
+        "basis": "",
+        "lower_bound_excluded": true
+      }
+    ],
+    "outputs": [
+      {
+        "name": "rate",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "cases",
+        "unit": "count",
+        "main": false
+      },
+      {
+        "name": "hours_worked",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "base_hours",
+        "unit": "man-hour",
+        "main": false
+      }
+    ],
+    "call": {
+      "tool": "construction_calc",
+      "arguments": {
+        "calculation": "case_rate_per_hours_worked"
+      },
+      "inputs_as": "params"
+    },
+    "cites": {
+      "standard": null,
+      "credit": "Incident rate per base hours worked"
+    },
+    "source": {
+      "registry": "formula",
+      "owner": "safety",
+      "file": "app/agents/hats/safety/formulas/construction_formulas_safety.py"
+    },
+    "required_groups": [],
+    "feeds": [],
+    "fed_by": []
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}

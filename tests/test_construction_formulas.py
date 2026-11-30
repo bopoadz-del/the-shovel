@@ -224,6 +224,7 @@ _SMOKE_INPUTS = {
     # Additive discipline library — safety.
     "scaffold_load_capacity": dict(platform_area_m2=10, duty="medium"),
     "fall_arrest_force": dict(worker_mass_kg=100, free_fall_m=1.8, deceleration_distance_m=1.0),
+    "case_rate_per_hours_worked": dict(cases=3, hours_worked=450_000, base_hours=200_000),
     "crane_lift_capacity": dict(chart_capacity_t=50, deductions_t=3, load_t=38),
     # Additive discipline library — reference tables (cited lookups, not physics).
     "carbon_footprint_concrete": dict(volume_m3=100, grade="c30"),

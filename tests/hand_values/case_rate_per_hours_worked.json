@@ -1,0 +1,26 @@
+[
+  {
+    "formula": "case_rate_per_hours_worked",
+    "inputs": {
+      "cases": 6,
+      "hours_worked": 480000,
+      "base_hours": 200000
+    },
+    "expect": {
+      "rate": 2.5
+    },
+    "working": "Rate = cases x base / hours worked = 6 x 200,000 / 480,000 = 1,200,000 / 480,000 = 2.5 cases per 200,000 hours worked."
+  },
+  {
+    "formula": "case_rate_per_hours_worked",
+    "inputs": {
+      "cases": 9,
+      "hours_worked": 2400000,
+      "base_hours": 1000000
+    },
+    "expect": {
+      "rate": 3.75
+    },
+    "working": "Rate = 9 x 1,000,000 / 2,400,000 = 9,000,000 / 2,400,000 = 3.75 cases per 1,000,000 hours worked."
+  }
+]

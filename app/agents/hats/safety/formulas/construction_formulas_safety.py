@@ -3,6 +3,7 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
+import math
 from typing import Optional
 
 from app.lib.formula_registry import Param, formula
@@ -100,6 +101,69 @@ def fall_arrest_force(
         ),
     }
 
+def _figure_words(value: float) -> str:
+    """A figure as it was used: thousands separators, and no ".0" on a whole one."""
+    text = f"{value:,}"
+    return text[:-2] if text.endswith(".0") else text
+
+
+def _rounded_rate(rate: float) -> float:
+    """Three decimals, but never fewer than four significant figures, so a
+    small rate is not shown as 0."""
+    if rate == 0:
+        return 0.0
+    return round(rate, max(3, 3 - math.floor(math.log10(rate))))
+
+
+@formula(
+    owner='safety',
+    display_name='Incident rate per base hours worked',
+    description=(
+        'Cases per base hours worked: the number of cases times the base, '
+        'divided by the hours worked. The base (the hours the rate is stated '
+        'per) is given by the user or the document; there is no default.'
+    ),
+    inputs={
+        'cases': Param('count', 0, 1e7, label='number of cases'),
+        'hours_worked': Param('man-hour', 0, 1e11, label='hours worked', above_lo=True),
+        'base_hours': Param('man-hour', 0, 1e9, label='base hours', above_lo=True),
+    },
+    outputs={'rate': '-', 'cases': 'count', 'hours_worked': 'man-hour', 'base_hours': 'man-hour'},
+)
+def case_rate_per_hours_worked(
+    cases: float,
+    hours_worked: float,
+    base_hours: float,
+) -> dict:
+    """Incident rate = cases x base hours / hours worked.
+
+    The base is a required input: the rate means nothing without the hours
+    it is stated per, and the bases in use differ, so none is assumed. Hours
+    worked and the base must be more than 0 (declared above, so a missing or
+    zero figure is refused in words before this runs); a count of cases that
+    is not a whole number is refused here.
+    """
+    n = float(cases)
+    if n != int(n):
+        return {
+            "error": (
+                f"The number of cases must be a whole number, not {cases}."
+            ),
+        }
+    hours = float(hours_worked)
+    base = float(base_hours)
+    rate = _rounded_rate(n * base / hours)
+    return {
+        "rate": rate,
+        "cases": int(n),
+        "hours_worked": hours,
+        "base_hours": base,
+        "note": (
+            f"Rate = {int(n)} x {_figure_words(base)} / {_figure_words(hours)} "
+            f"= {_figure_words(rate)} cases per {_figure_words(base)} hours worked."
+        ),
+    }
+
 _DEFAULT_MAX_UTILIZATION = 0.85
 
 
@@ -182,6 +246,7 @@ def crane_lift_capacity(
 ADDITIONAL_CALCULATORS = {
     "scaffold_load_capacity": scaffold_load_capacity,
     "fall_arrest_force": fall_arrest_force,
+    "case_rate_per_hours_worked": case_rate_per_hours_worked,
     "crane_lift_capacity": crane_lift_capacity,
 }
 
