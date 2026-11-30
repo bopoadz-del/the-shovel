@@ -510,32 +510,35 @@ def _reference_point(text: str, i: int, j: int) -> bool:
         w -= 1
     if not 1 <= i - w <= 4:
         return False
-    before = text[:w].rstrip()
-    return not (before and before[-1].isdigit())
+    while w > 0 and text[w - 1].isspace():
+        w -= 1
+    return not (w and text[w - 1].isdigit())
 
 
-def _sentence_ends(text: str, holds: set[str], open_end: bool):
+def _sentence_ends(text: str, holds: set[str], open_end: bool, scan: list | None = None, n: int | None = None):
     """Where each sentence of one line ends, by the rule :func:`_sentences`
     states: an index just past its stop (and any closing mark right after
     it). A mark in ``holds`` holds a sentence together until it closes.
     ``open_end``: more text may still arrive after ``text`` (a reply being
     streamed), so a stop is an end only once the next character after its
     spaces is here -- a page reference's ``p. `` may yet be followed by its
-    number -- and a stop at the very end is not an end yet."""
-    stack: list[str] = []
-    i = 0
-    n = len(text)
+    number -- and a stop at the very end is not an end yet. The line is
+    ``text[:n]`` (all of ``text`` when ``n`` is None). ``scan``: where an
+    earlier scan of the same line, shorter then, stopped and the marks it
+    held open; the scan resumes there and leaves its own stopping point in
+    it, so text already read is not read again."""
+    # The open marks as a chain of pairs (mark, the marks under it), so the
+    # marks before a character are kept in one step, however deep.
+    i, stack = scan if scan else (0, None)
+    n = len(text) if n is None else n
     while i < n:
-        ch = text[i]
+        ch, before = text[i], stack
         if ch == '"' and '"' in holds:
-            if stack and stack[-1] == '"':
-                stack.pop()
-            else:
-                stack.append('"')
+            stack = stack[1] if stack and stack[0] == '"' else ('"', stack)
         elif ch in _OPEN_MARKS and ch in holds:
-            stack.append(ch)
-        elif ch in _CLOSE_MARKS and _CLOSE_MARKS[ch] in holds and stack and stack[-1] == _CLOSE_MARKS[ch]:
-            stack.pop()
+            stack = (ch, stack)
+        elif ch in _CLOSE_MARKS and _CLOSE_MARKS[ch] in holds and stack and stack[0] == _CLOSE_MARKS[ch]:
+            stack = stack[1]
         # A stop ends the sentence; so does a closing mark right after one
         # (``"... stop." Then``).
         if ch in ".!?" or (i and text[i - 1] in ".!?" and (ch == '"' or ch in _CLOSE_MARKS)):
@@ -547,12 +550,18 @@ def _sentence_ends(text: str, holds: set[str], open_end: bool):
                 k = j
                 while k < n and text[k].isspace():
                     k += 1
-                ended = j < n and ended and k < n
+                if k == n:
+                    # Undecided until the next character is here; only stops
+                    # and spaces follow it, so the scan stops at this stop.
+                    stack = before
+                    break
             if not stack and ended and not _reference_point(text, i, j):
                 yield j
             i = j
             continue
         i += 1
+    if scan is not None:
+        scan[:] = [i, stack]
 
 
 def _sentences(text: str) -> list[str]:
@@ -574,7 +583,7 @@ def _sentences(text: str) -> list[str]:
     return out
 
 
-def stream_cut(text: str) -> int | None:
+def stream_cut(text: str, scan: list | None = None) -> int | None:
     """Where a reply still being streamed may be cut into a piece that is
     checked alone: just past the first finished sentence of its first line
     (and the spaces after it), by the same rule :func:`_sentences` reads a
@@ -583,14 +592,20 @@ def stream_cut(text: str) -> int | None:
     follow, a bracket or quotation opened and not yet closed holds the cut
     (its pair may still arrive), and a stop waits for the character after
     it: ``No. `` is not cut before the number after it shows it names a
-    place."""
-    line_end = text.find("\n")
-    line = text if line_end < 0 else text[:line_end]
-    for j in _sentence_ends(line, set(_OPEN_MARKS) | {'"'}, open_end=True):
-        while text[j] in " \t":
-            j += 1
-        return j
-    return None if line_end < 0 else line_end + 1
+    place. ``scan``: a list the caller keeps for one growing reply; each
+    call then reads only the text added since the last (and the stops still
+    waiting at its end). A cut empties it, as the caller goes on from
+    ``text[cut:]``."""
+    start = scan[0] if scan else 0
+    line_end = text.find("\n", start)
+    cut = None if line_end < 0 else line_end + 1
+    for cut in _sentence_ends(text, set(_OPEN_MARKS) | {'"'}, True, scan, len(text) if cut is None else line_end):
+        while text[cut] in " \t":
+            cut += 1
+        break
+    if cut is not None and scan is not None:
+        scan.clear()
+    return cut
 
 
 _FIGURE_RE = re.compile(r"\d")

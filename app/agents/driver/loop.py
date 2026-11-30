@@ -496,7 +496,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # is still writing. One sentence is held back, so a short preamble
         # ("Let me look that up.") is dropped when the reply turns out to be
         # tool calls.
-        buffer, held, result = "", None, None
+        buffer, held, result, scan = "", None, None, []
         opening.clear()
         written[:], streamed[0] = [0, 0], 0
         hold_reply = bool(refused)
@@ -509,7 +509,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             while not hold_reply:
                 # Cut where the answer contract ends a sentence, or at a line
                 # break (answer_contract.stream_cut): an open bracket or quote holds it.
-                cut = answer_contract.stream_cut(buffer)
+                cut = answer_contract.stream_cut(buffer, scan)
                 if cut is None:
                     break
                 sentence, buffer = buffer[:cut], buffer[cut:]
@@ -734,7 +734,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         ceiling = True  # the round (or seconds) ceiling ended the tool rounds
         msgs.append({"role": "system", "content": _FINISH})
         finished = False
-        buffer = ""
+        buffer, scan = "", []
         opening.clear()
         written[:], streamed[0] = [0, 0], 0
         finish = computed_answer.NORMAL_FINISH
@@ -746,7 +746,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             buffer += value
             streamed[0] += len(value)
             while True:
-                cut = answer_contract.stream_cut(buffer)
+                cut = answer_contract.stream_cut(buffer, scan)
                 if cut is None:
                     break
                 sentence, buffer = buffer[:cut], buffer[cut:]
