@@ -15,13 +15,11 @@ from __future__ import annotations
 
 import pytest
 
-from app.agents.hats.design.formulas import (
-    construction_formulas_columns as columns,
-    construction_formulas_loads as loads,
-    construction_formulas_masonry as masonry,
-    construction_formulas_structural_rc as structural_rc,
-    construction_formulas_structural_steel as structural_steel,
-)
+from app.agents.hats.design.formulas import construction_formulas_columns as columns
+from app.agents.hats.design.formulas import construction_formulas_loads as loads
+from app.agents.hats.design.formulas import construction_formulas_masonry as masonry
+from app.agents.hats.design.formulas import construction_formulas_structural_rc as structural_rc
+from app.agents.hats.design.formulas import construction_formulas_structural_steel as structural_steel
 from app.lib import construction_formulas as cf
 
 _READERS = (columns, loads, masonry, structural_rc, structural_steel)
@@ -137,7 +135,7 @@ def test_a_us_body_is_read_as_a_word_not_a_substring(text):
     assert [r._norm_code(text) for r in _READERS] == [want] * len(_READERS)
 
 
-# One kernel of each reader, run through the public path.
+# Each kernel that reads a design code, run through the public path.
 _KERNELS = [
     ("column_axial_capacity", {"gross_area_mm2": 160000, "steel_area_mm2": 3200, "fc_mpa": 30, "fy_mpa": 420},
      "axial_capacity_kn"),
@@ -147,6 +145,13 @@ _KERNELS = [
     ("rc_beam_moment_capacity", {"steel_area_mm2": 1500, "fy_mpa": 420, "width_mm": 300, "eff_depth_mm": 450,
                                  "fc_mpa": 30}, "moment_capacity_kn_m"),
     ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600}, "capacity_kn"),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20"}, "capacity_kn"),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200}, "capacity_kn"),
+    ("seismic_base_shear", {"seismic_weight_kn": 10000}, "base_shear_kn"),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 50}, "reduced_live_load_kn_m2"),
+    ("rc_beam_shear_capacity", {"width_mm": 300, "eff_depth_mm": 450, "fc_mpa": 30}, "shear_capacity_kn"),
+    ("slab_thickness_min", {"span_mm": 4800}, "min_thickness_mm"),
+    ("rebar_lap_length", {"bar_diameter_mm": 16, "fy_mpa": 420, "fc_mpa": 30}, "lap_length_mm"),
 ]
 
 
