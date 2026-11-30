@@ -105,8 +105,10 @@ def _one_hat(monkeypatch, playbook):
     return hat
 
 
-def test_a_hat_without_a_playbook_gives_no_skill_entry(monkeypatch):
-    _one_hat(monkeypatch, None)
+@pytest.mark.parametrize("procedures", ["no playbook", None, []])
+def test_a_hat_without_a_playbook_gives_no_skill_entry(monkeypatch, procedures):
+    real = _hats_with_procedures()[0].playbook
+    _one_hat(monkeypatch, None if procedures == "no playbook" else real.model_copy(update={"procedures": procedures}))
     assert catalogue._skill_entries() == []
 
 
