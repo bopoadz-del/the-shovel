@@ -73,6 +73,9 @@ from app.agents.hats.planning.formulas.construction_formulas import (  # noqa: F
     plumbing_flow_programme,
     supervision_ratio,
 )
+from app.agents.hats.commercial.formulas.construction_formulas_commercial import (  # noqa: F401 -- moved
+    cost_plus_additions,
+)
 from app.agents.hats.procurement.formulas.construction_formulas import (  # noqa: F401 -- moved
     bid_weighted_totals,
     crane_planning,

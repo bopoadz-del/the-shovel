@@ -208,3 +208,109 @@ def test_a_negative_dimension_is_refused_never_computed(fn, kwargs):
 @pytest.mark.parametrize("reply", [None, ["volume_m3", 945.0]])
 def test_concrete_chat_line_is_empty_for_a_reply_that_is_not_a_result(reply):
     assert format_concrete_volume_line(reply) == ""
+
+
+# Every printed equation multiplies out: recompute the left side from the
+# figures it prints and format the result at the precision the right side
+# printed. A rounded in-between figure used as a factor fails this (a line
+# that multiplies 6.667 bars/m prints the product of 6.6666...).
+_UNIT_WORD = re.compile(r"\b(?!pi\b)[A-Za-z][A-Za-z0-9]*(?:\(s\))?(?:/[A-Za-z][A-Za-z0-9]*)*:?")
+_RESULT = re.compile(r"\s*(-?\d+(?:\.(\d+))?)")
+
+
+def _equations(result: dict) -> list[tuple[str, str]]:
+    """(left side, printed result) for each segment that states ``... = figure``."""
+    if "note" in result:
+        segments = str(result["note"]).split(";")
+    else:
+        segments = [str(line) for line in result.get("basis", ())]
+    out = []
+    for seg in segments:
+        parts = seg.split("=")
+        if len(parts) < 2:
+            continue
+        m = _RESULT.match(parts[-1])
+        if not m:
+            continue
+        out.append((parts[-2], m.group(1)))
+    return out
+
+
+def _recompute(left: str) -> float:
+    expr = re.sub(r"\bx\b", "*", left)
+    expr = _UNIT_WORD.sub(" ", expr).replace("^", "**")
+    assert re.fullmatch(r"[\d\s.()*/+\-pi]+", expr), (left, expr)
+    return eval(expr, {"__builtins__": {}}, {"pi": math.pi})  # noqa: S307 - digits and operators only
+
+
+def _assert_working_multiplies_out(result: dict, at_least: int) -> None:
+    eqs = _equations(result)
+    assert len(eqs) >= at_least, eqs
+    for left, printed in eqs:
+        places = len(printed.split(".")[1]) if "." in printed else 0
+        got = f"{_recompute(left):.{places}f}"
+        assert got == printed, (left, printed, got)
+
+
+@pytest.mark.parametrize("kwargs", [
+    dict(area_m2=100, spacing_mm=150, bar_diameter_mm=12, both_ways=True),
+    dict(area_m2=37.5, spacing_mm=200, bar_diameter_mm=16, both_ways=False),
+    dict(area_m2=4825.5, spacing_mm=175, bar_diameter_mm=10, both_ways=True,
+         density_kg_m3=7850.125),
+])
+def test_rebar_by_area_working_multiplies_out(kwargs):
+    _assert_working_multiplies_out(rebar_by_area(**kwargs), at_least=4)
+
+
+@pytest.mark.parametrize("seed", _SEEDS)
+def test_rebar_by_area_working_multiplies_out_seeded(seed):
+    rng = random.Random(seed)
+    for _ in range(12):
+        r = rebar_by_area(
+            area_m2=round(rng.uniform(5, 500), 1),
+            spacing_mm=float(rng.choice((100, 125, 150, 175, 200, 250, 300))),
+            bar_diameter_mm=float(rng.choice((8, 10, 12, 16, 20, 25))),
+            both_ways=rng.random() < 0.5,
+        )
+        _assert_working_multiplies_out(r, at_least=4)
+
+
+@pytest.mark.parametrize("seed", _SEEDS)
+def test_finishes_working_multiplies_out(seed):
+    rng = random.Random(seed)
+    for _ in range(12):
+        r = interior_finishes_takeoff(
+            floor_area_m2=round(rng.uniform(20, 400), 1),
+            perimeter_m=round(rng.uniform(15, 120), 3),
+            room_count=rng.randrange(1, 8),
+            floor_to_ceiling_m=round(rng.uniform(2.4, 4.2), 3),
+            door_width_m=round(rng.uniform(0.7, 1.2), 3),
+            door_height_m=round(rng.uniform(2.0, 2.4), 3),
+            doors_per_room=rng.randrange(0, 3),
+            shared_wall_fraction=round(rng.uniform(0.3, 0.7), 3),
+            window_deduction_m2=round(rng.uniform(0, 10), 3),
+        )
+        _assert_working_multiplies_out(r, at_least=4)
+
+
+@pytest.mark.parametrize("window", [400.0, 2500.0])
+def test_finishes_floored_working_still_multiplies_out(window):
+    """Past the floor each line still prints its own difference, then the floor."""
+    r = interior_finishes_takeoff(
+        floor_area_m2=80.0, perimeter_m=36.4, room_count=3,
+        floor_to_ceiling_m=2.85, door_width_m=0.85, door_height_m=2.1,
+        doors_per_room=1, shared_wall_fraction=0.45, window_deduction_m2=window,
+    )
+    assert r["wall_paint_m2"] == 0 and r["blockwork_m2"] == 0
+    assert sum("below zero" in line for line in r["basis"]) >= 2, r["basis"]
+    _assert_working_multiplies_out(r, at_least=4)
+
+
+@pytest.mark.parametrize("height", [0.0, -2.7])
+def test_finishes_without_a_height_is_refused_with_no_working(height):
+    r = interior_finishes_takeoff(
+        floor_area_m2=80.0, perimeter_m=36.4, room_count=3,
+        floor_to_ceiling_m=height,
+    )
+    assert r.get("status") == "error" and "floor_to_ceiling_m" in r["error"], r
+    assert "basis" not in r and "wall_paint_m2" not in r, r

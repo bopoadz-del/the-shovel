@@ -23,6 +23,7 @@
         "formula:calculate_evm",
         "formula:calculate_interim_payment",
         "formula:calculate_payment",
+        "formula:cost_plus_additions",
         "formula:interim_payment_to_date",
         "formula:leed_points_estimate",
         "formula:roi_calculator"

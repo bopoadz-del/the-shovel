@@ -1,0 +1,14 @@
+[
+  {
+    "formula": "cost_plus_additions",
+    "inputs": {"cost": 1000000, "rates_percent": [10, 5], "basis": "compounding"},
+    "expect": {"price": 1155000, "markup_amount": 155000, "price_other_basis": 1150000},
+    "working": "Compounding: 10% of 1,000,000 = 100,000, total 1,100,000; 5% of 1,100,000 = 55,000, total 1,155,000. On cost the additions are 100,000 + 50,000, so the price would be 1,150,000."
+  },
+  {
+    "formula": "cost_plus_additions",
+    "inputs": {"cost": 80000, "rates_percent": [8, 4, 3], "basis": "on_cost"},
+    "expect": {"price": 92000, "markup_amount": 12000, "price_other_basis": 92551.68},
+    "working": "On cost: 8% + 4% + 3% of 80,000 = 6,400 + 3,200 + 2,400 = 12,000, price 92,000. Compounding: 86,400; 4% of 86,400 = 3,456 -> 89,856; 3% of 89,856 = 2,695.68 -> 92,551.68."
+  }
+]

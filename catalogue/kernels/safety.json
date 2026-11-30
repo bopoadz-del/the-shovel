@@ -27,7 +27,11 @@
         "formula:wind_load_on_formwork"
       ],
       "tools": [],
-      "skills": []
+      "skills": [
+        "skill:safety.s4",
+        "skill:safety.s5",
+        "skill:safety.s6"
+      ]
     }
   },
   "hints": {
