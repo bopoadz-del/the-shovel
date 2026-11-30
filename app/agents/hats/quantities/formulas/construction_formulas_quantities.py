@@ -182,10 +182,15 @@ def rebar_by_area(
         "total_mass_kg": round(total_mass, 2),
         "both_ways": both_ways,
         "standard": "geometry / bar-mass relation",
-        "note": (f"1000/{spacing_mm} = {bars_per_m:.3f} bars/m x {area_m2} m2 x "
-                 f"{ways} way(s) = {total_length:.2f} m; unit mass = "
-                 f"(pi/4)*({d}/1000)^2*{density_kg_m3:g} = {unit_mass:.4f} kg/m; "
-                 f"{total_length:.2f} m x {unit_mass:.4f} kg/m = {total_mass:.2f} kg."),
+        # Each equation is written from the given figures, so it multiplies
+        # out to the figure it prints; the rounded bars per metre is shown
+        # beside the working, never used as a factor in it.
+        "note": (f"bars per metre 1000/{spacing_mm} = {bars_per_m:.3f} (rounded); "
+                 f"length = {area_m2} m2 x 1000/{spacing_mm} x {ways} way(s) = "
+                 f"{total_length:.2f} m; unit mass = "
+                 f"(pi/4)*({d}/1000)^2*{density_kg_m3:.15g} = {unit_mass:.4f} kg/m; "
+                 f"mass = {area_m2} m2 x 1000/{spacing_mm} x {ways} way(s) x "
+                 f"(pi/4)*({d}/1000)^2*{density_kg_m3:.15g} = {total_mass:.2f} kg."),
     }
 
 def _floored(difference: float, reported: float) -> str:
@@ -276,18 +281,23 @@ def interior_finishes_takeoff(
         "basis": [
             f"floor area {fa} m2; perimeter {pm} m; rooms {rooms}",
             f"floor-to-ceiling {h} m (project input, not a default)",
-            f"doors: {doors_per_room}/room x {rooms} rooms, "
+            f"doors: {doors_per_room} per room x {rooms} rooms x "
             f"{door_width_m} x {door_height_m} m = {door_area_total:.2f} m2 deducted",
             f"window deduction {window_deduction_m2} m2 (project input)",
             f"shared wall fraction {shared_wall_fraction} (modelling parameter)",
             "wall paint = perimeter x height - doors - windows; "
             "blockwork = wall face x shared fraction; "
             "skirting = perimeter - door widths",
-            f"wall paint = {pm} x {h} - {door_area_total:.2f} - "
-            f"{window_deduction_m2} = {_floored(paint_difference, net_wall_paint)} m2",
-            f"blockwork = {net_wall_paint:.2f} x {shared_wall_fraction} = "
-            f"{blockwork:.2f} m2",
-            f"skirting = {pm} - {door_width_total:.2f} = "
+            # Written from the given figures, not from rounded totals above,
+            # so each line multiplies out to the figure it prints.
+            f"wall paint = {pm} x {h} - {doors_per_room} x {rooms} x "
+            f"{door_width_m} x {door_height_m} - {window_deduction_m2} = "
+            f"{_floored(paint_difference, net_wall_paint)} m2",
+            f"blockwork = ({pm} x {h} - {doors_per_room} x {rooms} x "
+            f"{door_width_m} x {door_height_m} - {window_deduction_m2}) x "
+            f"{shared_wall_fraction} = "
+            f"{_floored(paint_difference * float(shared_wall_fraction), blockwork)} m2",
+            f"skirting = {pm} - {doors_per_room} x {rooms} x {door_width_m} = "
             f"{_floored(skirting_difference, skirting)} m",
         ],
     }
