@@ -152,6 +152,12 @@
       {
         "id": "document_type:project_documents",
         "role": "fed_by",
+        "input": "work_value_to_date",
+        "how": "On progress, the value of work done is each item's bill value times its percent complete: the bill value from the bill, the percent complete from the progress report or tracker."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
         "input": "retention_percent",
         "how": "The retention percentage is read from the contract data."
       },

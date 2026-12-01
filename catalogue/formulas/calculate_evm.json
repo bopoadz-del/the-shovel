@@ -178,7 +178,7 @@
         "id": "document_type:project_documents",
         "role": "fed_by",
         "input": "pv",
-        "how": "The planned value to date is read from the baseline programme's cost loading or the cost report."
+        "how": "The planned value to date is read from the baseline programme's cost loading or the cost report, or is the item's bill value times its planned percent complete from the programme or tracker."
       },
       {
         "id": "document_type:project_documents",
@@ -197,6 +197,12 @@
         "role": "fed_by",
         "input": "ev",
         "how": "Percent complete from the progress quantities, times the budget, gives the earned value."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "ev",
+        "how": "The earned value of an item is its bill value times its actual percent complete: the bill value from the bill, the percent complete from the progress report or tracker."
       }
     ]
   }

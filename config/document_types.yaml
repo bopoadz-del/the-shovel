@@ -34,7 +34,7 @@ document_types:
 
   - name: schedule
     description: Project programme / schedule (P6, MS Project)
-    holds: ["activity start and finish dates", "milestones and the planned completion date", "durations, float and the critical path"]
+    holds: ["activity start and finish dates", "milestones and the planned completion date", "durations, float and the critical path", "a milestone date twice: in a milestones table and again as an activity in the activity list"]
     match:
       filename: ["schedule", "programme", "program", "p6", "primavera", "baseline", "برنامج زمني", "البرنامج الزمني", "جدول زمني", "الجدول الزمني"]
       extensions: [".xer", ".mpp"]
@@ -52,7 +52,7 @@ document_types:
 
   - name: contract
     description: Contract / agreement documents
-    holds: ["the contract sum and the rates and terms of payment", "commencement, time for completion and key dates", "the delay damages rate and its limit", "retention, advance payment and securities"]
+    holds: ["the contract sum and the rates and terms of payment", "commencement, time for completion and key dates", "the delay damages rate and its limit", "retention, advance payment and securities", "the project's own amounts, percentages and periods in days, in the contract data pages"]
     match:
       filename: ["contract", "agreement", "fidic", "nec", "عقد", "عقود", "اتفاقية"]
       extensions: []
@@ -114,7 +114,7 @@ document_types:
 
   - name: report
     description: Progress / inspection / site reports
-    holds: ["progress quantities and percent complete to date", "manpower and plant on site", "weather and events of the period"]
+    holds: ["progress quantities and percent complete to date", "manpower and plant on site", "weather and events of the period", "a tracker's rows by item or location, with quantities and plan dates, often across several sheets"]
     match:
       filename: ["report", "daily", "weekly", "تقرير", "تقارير", "يومي", "أسبوعي"]
       extensions: []
