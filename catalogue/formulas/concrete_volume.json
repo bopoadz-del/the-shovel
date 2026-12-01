@@ -213,18 +213,6 @@
         "id": "formula:backfill_volume",
         "difference": "backfill_volume is the void left around a structure after it is built; concrete_volume is the structure's own concrete."
       }
-    ],
-    "example": {
-      "inputs": {
-        "length_m": 5,
-        "width_m": 3,
-        "thickness_m": 0.6,
-        "waste_factor": 0.05
-      },
-      "outputs": {
-        "net_volume_m3": 9.0,
-        "volume_with_waste_m3": 9.45
-      }
-    }
+    ]
   }
 }

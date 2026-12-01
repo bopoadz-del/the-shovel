@@ -247,8 +247,24 @@
     ]
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Links quantity, productivity, manpower, man-hours and duration: works out every output whose paired inputs are given and refuses when no pair is given; it never supplies a rate itself.",
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:crew_sizing",
+        "difference": "crew_sizing works in whole crews at a rate per crew-day and rounds the crew count up; productivity_manpower_duration has no crew and does not round."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "quantity": 2400,
+        "productivity": 1.5,
+        "daily_production": 150
+      },
+      "outputs": {
+        "manhours_required": 1600.0,
+        "duration": 16.0
+      }
+    }
   }
 }

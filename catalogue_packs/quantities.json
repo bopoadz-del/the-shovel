@@ -16,7 +16,7 @@
     },
     {
       "id": "formula:cost_buildup_concrete",
-      "fingerprint": "sha256:a3c2ae463e1d098d",
+      "fingerprint": "sha256:2ee52b254d1a752b",
       "approved": false,
       "purpose": "Selling price per cubic metre of concrete and the value of a given volume, built from material prices and contents, per-m3 plant, labour, erection, power and indirect lines, waste, indirect share and markup.",
       "not_to_be_confused_with": [
@@ -68,7 +68,7 @@
     },
     {
       "id": "formula:cut_fill_balance",
-      "fingerprint": "sha256:5ade9c2a8179d874",
+      "fingerprint": "sha256:e579d9212257a9b7",
       "approved": false,
       "purpose": "Bank-volume balance of cut against fill (positive is surplus to export, negative is deficit to import) and the loose volume to haul after bulking.",
       "not_to_be_confused_with": [
@@ -193,7 +193,7 @@
   "chains": [
     {
       "id": "slab_concrete_to_price",
-      "fingerprint": "sha256:9a2c912f9e82acee",
+      "fingerprint": "sha256:aded84be5f388965",
       "approved": false,
       "purpose": "Price the concrete of a rectangular slab: measure the volume with its waste, then build up the price of that volume.",
       "steps": [

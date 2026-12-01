@@ -83,28 +83,8 @@
     "fed_by": []
   },
   "hints": {
-    "approved": true,
-    "purpose": "Selling price from a cost and the percentage additions a tender states (overheads, profit, risk), on the basis the tender states: on_cost, each rate a share of the cost so the additions sum, or compounding, each rate a share of the running total in the order given. Each addition is worked to the cent and the price is the cost plus those additions.",
-    "not_to_be_confused_with": [
-      {
-        "id": "formula:roi_calculator",
-        "difference": "roi_calculator gives the return of one gain against one cost; cost_plus_additions builds a selling price from a cost and stated percentage additions."
-      }
-    ],
-    "example": {
-      "inputs": {
-        "cost": 1000,
-        "rates_percent": [
-          10,
-          5
-        ],
-        "basis": "on_cost"
-      },
-      "outputs": {
-        "price": 1150.0,
-        "markup_amount": 150.0,
-        "price_other_basis": 1155.0
-      }
-    }
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
   }
 }

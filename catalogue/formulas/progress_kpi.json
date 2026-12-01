@@ -86,8 +86,26 @@
     "fed_by": []
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Planned and actual progress to date as percent of the planned total and their variance, with a progress-based SPI (actual over planned to date); without a planned total it gives the SPI only.",
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:progress_quantity",
+        "difference": "progress_quantity also gives the quantity remaining but no SPI; progress_kpi gives the progress SPI."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "planned_cum": 420,
+        "actual_cum": 378,
+        "planned_total": 1200
+      },
+      "outputs": {
+        "planned_pct": 35.0,
+        "actual_pct": 31.5,
+        "variance_pct": -3.5,
+        "spi_progress": 0.9
+      }
+    }
   }
 }

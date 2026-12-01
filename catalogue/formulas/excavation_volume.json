@@ -109,18 +109,6 @@
         "id": "formula:concrete_volume",
         "difference": "concrete_volume is the concrete placed in an element, with a waste allowance, not soil removed."
       }
-    ],
-    "example": {
-      "inputs": {
-        "length_m": 6,
-        "width_m": 4,
-        "depth_m": 1.5,
-        "bulking_factor": 0.25
-      },
-      "outputs": {
-        "bank_volume_m3": 36.0,
-        "loose_volume_m3": 45.0
-      }
-    }
+    ]
   }
 }

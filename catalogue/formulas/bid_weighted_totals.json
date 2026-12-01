@@ -63,50 +63,8 @@
     "fed_by": []
   },
   "hints": {
-    "approved": true,
-    "purpose": "Weighted total of each bidder's scores: weight times score, summed, divided by the sum of the weights. Pass the bidders that passed the gates, each with a name and a score under each weighted criterion's name, and the weights the user or the tender gives.",
-    "not_to_be_confused_with": [
-      {
-        "id": "formula:evaluate_tender",
-        "difference": "evaluate_tender uses its own weights when none are passed, counts a missing score as 0, scores a price criterion from amounts and names a recommended tenderer; bid_weighted_totals takes the weights as given, refuses a missing score and recommends no one."
-      }
-    ],
-    "example": {
-      "inputs": {
-        "bidders": [
-          {
-            "name": "A",
-            "technical": 80,
-            "commercial": 70
-          },
-          {
-            "name": "B",
-            "technical": 60,
-            "commercial": 90
-          }
-        ],
-        "weights": {
-          "technical": 0.6,
-          "commercial": 0.4
-        }
-      },
-      "outputs": {
-        "totals": [
-          {
-            "name": "A",
-            "weighted_total": 76.0,
-            "working": "(0.6 x 80 + 0.4 x 70) / 1 = 76",
-            "rank": 1
-          },
-          {
-            "name": "B",
-            "weighted_total": 72.0,
-            "working": "(0.6 x 60 + 0.4 x 90) / 1 = 72",
-            "rank": 2
-          }
-        ],
-        "weight_sum": 1.0
-      }
-    }
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
   }
 }
