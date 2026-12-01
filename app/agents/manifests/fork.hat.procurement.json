@@ -279,6 +279,32 @@
      "coordinate_with_delivery"
     ]
    }
+  ],
+  "rules": "bids are recorded as submitted and never corrected; a missing line is MISSING or NOT PRICED, never filled; no normalisation unless the user supplies the adjustment rule; the hat compares and proposes, a person decides; no award recommendation unless asked, and then labelled as a recommendation, not an award.",
+  "procedures": [
+   {
+    "id": "p4",
+    "title": "Gates before scores",
+    "purpose": "apply pass or fail gates before any weighted scoring, and score only with user-supplied weights and anchors.",
+    "inputs": "the mandatory conditions (gates) from the tender; the scoring criteria, weights and anchors as supplied; the evidence per bidder.",
+    "refusals": "scoring a bidder who fails a gate; proposing weights or anchors; computing totals outside construction_calc:bid_weighted_totals.",
+    "steps": [
+     "evaluate each gate as PASS, FAIL or UNRESOLVED with evidence",
+     "stop scoring for any UNRESOLVED gate and list what resolves it",
+     "for passing bidders, record each score with its anchor and the evidence page",
+     "mark each input as supplied, proposed or approved",
+     "compute weighted totals via construction_calc:bid_weighted_totals with the supplied weights and show the working",
+     "run a weight-sensitivity check only if the user asks"
+    ],
+    "output": "gate table, score table with provenance, totals with working, the sensitivity note.",
+    "done_when": "no score exists for a failed or unresolved gate, every score has an anchor and a source.",
+    "lineage": "gates-then-weights practice from a consulting method library (Apache-2.0, credited in NOTICE); text is ours.",
+    "attribution": {
+     "licence": "Apache-2.0",
+     "credit": "see NOTICE",
+     "notice": "Apache-2.0 NOTICE retained"
+    }
+   }
   ]
  }
 }

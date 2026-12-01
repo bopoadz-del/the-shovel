@@ -54,7 +54,15 @@
       "not_to_be_confused_with": []
     }
   ],
-  "skills": [],
+  "skills": [
+    {
+      "id": "skill:procurement.p4",
+      "fingerprint": "sha256:7eb8e43c4e2a3fd8",
+      "approved": false,
+      "purpose": "Gates before scores: each gate PASS, FAIL or UNRESOLVED with evidence, scoring stopped for an unresolved gate, scores only for passing bidders with their anchor and evidence page, each input marked supplied, proposed or approved, and the weighted totals computed by formula:bid_weighted_totals with the weights supplied and the working shown; it proposes no weight or anchor and scores no bidder who fails a gate.",
+      "not_to_be_confused_with": []
+    }
+  ],
   "chains": [
     {
       "id": "net_chart_capacity_to_cranes_needed",
