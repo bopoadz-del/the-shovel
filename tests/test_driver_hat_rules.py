@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.agents import catalog
+from app.agents import catalog, procedures
 from app.agents.driver import context as ctx
 
 _HATS = sorted(catalog.list_hats(), key=lambda h: h.discipline.value)
@@ -61,12 +61,31 @@ def test_another_hats_rules_are_not_shown():
     assert all(f"### {p.id}. {p.title}" not in part for p in b.playbook.procedures)
 
 
-def test_hat_with_no_playbook_gets_its_guidance_only():
-    hat = _BARE[0]
-    part = _hat_part(hat.discipline.value)
-    assert hat.system_prompt_guidance.strip() in part
+def _stripped(hat):
+    bare = hat.model_copy(deep=True)
+    bare.playbook.procedures, bare.playbook.flows, bare.playbook.rules = [], None, None
+    return bare
+
+
+@pytest.mark.parametrize("hat", [_BARE[0], _stripped(_WITH_PROCS[0])], ids=["bare", "stripped"])
+def test_hat_with_no_playbook_gets_its_guidance_only(hat, monkeypatch):
+    d = hat.discipline.value
+    monkeypatch.setattr(ctx, "_hat", lambda discipline: hat if discipline == d else None)
+    part = _hat_part(d)
     assert "## Procedures" not in part and "## Flows" not in part
-    assert part.strip() == f"You are wearing the {hat.discipline.value} hat.\n{hat.system_prompt_guidance.strip()}"
+    assert part.strip() == f"You are wearing the {d} hat.\n{hat.system_prompt_guidance.strip()}"
+    assert ctx.hat_guidance(d) == hat.system_prompt_guidance
+
+
+@pytest.mark.parametrize("hat", _WITH_FLOWS[:2], ids=lambda h: h.discipline.value)
+def test_render_flows_states_each_flow_as_the_manifest_does(hat):
+    text = procedures.render_flows(hat)
+    assert text.startswith("\n\n## Flows\n\n")
+    for flow in hat.playbook.flows:
+        block = "\n".join([f"### {flow.id}. {flow.description}",
+                           *[f"{i + 1}. {s}" for i, s in enumerate(flow.steps)]])
+        assert block in text
+    assert procedures.render_flows(_stripped(hat)) == "" and procedures.render_flows(None) == ""
 
 
 @pytest.mark.parametrize("hat", _WITH_PROCS[:2], ids=lambda h: h.discipline.value)
@@ -78,8 +97,9 @@ def test_switch_off_drops_procedures_as_on_the_old_path(hat, monkeypatch):
     assert (hat.system_prompt_guidance or "").strip() in part
 
 
-def test_no_hat_and_unknown_hat_carry_no_rules():
-    assert ctx.hat_rules("no-such-discipline") == ""
-    for hat in (None, "no-such-discipline"):
-        content = ctx.system_message(None, None, hat)["content"]
-        assert "You are wearing" not in content and "## Procedures" not in content
+@pytest.mark.parametrize("hat", [None, "no-such-discipline"])
+def test_no_hat_and_unknown_hat_carry_no_rules(hat):
+    if hat:
+        assert ctx.hat_rules(hat) == "" and ctx.hat_guidance(hat) is None
+    content = ctx.system_message(None, None, hat)["content"]
+    assert "You are wearing" not in content and "## Procedures" not in content
