@@ -40,6 +40,13 @@
         "id": "knowledge:boq_units_of_measurement",
         "difference": "boq_units_of_measurement gives the correct unit of measurement for a BOQ item; cesmm4_classification_guide explains the classification codes and categories."
       }
+    ],
+    "links": [
+      {
+        "id": "tool:bill_rows_aggregate",
+        "role": "feeds",
+        "how": "CESMM4 class and item codes are how bill rows of one kind of work are found and grouped."
+      }
     ]
   }
 }

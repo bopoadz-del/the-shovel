@@ -52,6 +52,13 @@
         "id": "knowledge:thermal.core_temp_limit",
         "difference": "core_temp_limit is the limit itself (core at or below 70 degC); monitoring_protocol is the thermocouple procedure that enforces it."
       }
+    ],
+    "links": [
+      {
+        "id": "knowledge:thermal.core_temp_limit",
+        "role": "feeds",
+        "how": "The monitoring protocol is how the core temperature limit is enforced on a pour."
+      }
     ]
   }
 }

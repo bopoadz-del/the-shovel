@@ -106,6 +106,26 @@
         "variance_pct": -3.5,
         "spi_progress": 0.9
       }
-    }
+    },
+    "links": [
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "planned_cum",
+        "how": "The planned cumulative quantity to date is read from the baseline programme."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "actual_cum",
+        "how": "The actual cumulative quantity to date is read from the progress report or tracker."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "planned_total",
+        "how": "The total planned quantity is read from the programme or the bill."
+      }
+    ]
   }
 }

@@ -81,6 +81,13 @@
         "id": "knowledge:equipment.cycle_production",
         "difference": "cycle_production gives the output of one machine per hour from its cycle time; machines_required divides the required hourly rate by it and rounds up."
       }
+    ],
+    "links": [
+      {
+        "id": "formula:crew_sizing",
+        "role": "feeds",
+        "how": "The machines needed set the number of plant-led crews."
+      }
     ]
   }
 }

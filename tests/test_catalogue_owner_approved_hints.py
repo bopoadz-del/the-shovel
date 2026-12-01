@@ -34,6 +34,8 @@ from app.lib import formula_registry
 #: The fifteen stage 1 knowledge items after those are PENDING the same way
 #: (their purpose from the knowledge entry's own statement or document lede).
 #: The four stage 1 retrieval tools after those are PENDING the same way.
+#: The links (``hints.links``) added to the eleven formulas and fifteen knowledge
+#: items are PENDING the same way: their pins were recomputed with the links in.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
@@ -42,32 +44,32 @@ APPROVED_HINT_SHA256 = {
     "formula:concrete_volume": "9b78eea37c1842d7b8f7e53bbe023204a3fae6556968f64d08cb319b39c5d5bf",
     "formula:excavation_volume": "a7b1313e280bb860090a334096e27fed547524635069b6f9293d1daa2ac3def7",
     "formula:backfill_volume": "8fbf52d91cb8644a9f25232ca98f99d419957e7da6d23c7f71a111a6cdc5774f",
-    "formula:delay_damages_daily": "32b083898293ce39d3952cf5f6dc8c03aed7f6c22c8240311d8e3cc026092cf6",
-    "formula:unit_cost_total": "ffc7e4039eaca7b52dcabe2a0232ce78849a76bd48d07a20b504e766d3fe50b5",
-    "formula:calculate_evm": "b76b307e8669b1a10f3a240590962b35ef2ee5bd443a40ac8dd3a69e04fd27d2",
-    "formula:progress_kpi": "4b7bbe53f8ccab23cd97f52436cbbfa2a87a76d8f5d0ddcc126c25b20a3cf833",
-    "formula:interim_payment_to_date": "2da01f737b9fa818c62cc1e3e1365e38dbf58577fa3bd3ef51defd04b05c04b9",
-    "formula:calculate_payment": "f3d75636ab00f0b378c30b2e628d44b6fbf73878e51ac29a8451b13525946ec3",
-    "formula:calculate_interim_payment": "9d96ea1a9002a45feca8670b783360521c15f60bfc9e82dbb011d650f21d3a36",
-    "formula:progress_quantity": "90004b5729eaff97788252de0165b04b77d8aa0a501202bde852027aeb15bf24",
-    "formula:productivity_manpower_duration": "1bb5772845eb21f207db550689ae3c51182cc06483bc12e192890713512b2bef",
-    "formula:crew_sizing": "868dbf8d901af289ea4c6bf063bc1c9cd95f5afaeeedfc725ea75030a013ad67",
-    "formula:arithmetic_step": "7105c8c2d097b30edce319d46062014a9f44f0e47744d6000eb6c55a37358f2f",
-    "knowledge:equipment.required_daily_rate": "3362fcbcc407f5010d510ce529db45647dea586aa96028cd6c634c972aae9271",
-    "knowledge:equipment.required_hourly_rate": "a4da88eace141db8fa98e825e071588fd440f942dd61df12b3a1fcd5ea9906b5",
-    "knowledge:equipment.shift_quantity": "43a2326a800c8386a135cb5653fee69a698ca56d9c7f126329ad9c7c0706517f",
-    "knowledge:equipment.machines_required": "fc6be9a59b7982be27eaeca6742a84b810d242585f4984f99e49f28585e2dc23",
-    "knowledge:equipment.cycle_production": "5f07d13cc2459f7235e4beefb51e0d46b3b121309baa2bbb3be7c06ac5b5b462",
-    "knowledge:equipment.truck_cycle_time": "7bc5ab0c5d7b878bfda7bab1f4b776f03e48bb3aa20df22dcc76319c1f16a5c6",
-    "knowledge:earthworks.equipment_by_haul": "8c05c10e9f4d9e6026546fd5b9da7852ed7e40a3850f2fb965e72faa4057f7f8",
-    "knowledge:earthworks.production_rates": "d56404b23d1b7bccae2aac56401c99b39ec3a016d0ef96feb80edadc57815937",
-    "knowledge:thermal.core_temp_limit": "05cfb49fea588c4327166e05571e2145d3241807de815818c1c7ba8f8961dc46",
-    "knowledge:thermal.monitoring_protocol": "d0024ad102158f6cedb45952ed3601c7c87247bf04ba0ac719964a573694b7fd",
-    "knowledge:fidic_2017_administration": "e772b8107fe04c98e88c9e1557faa198afb0b92c501a8af998ce010849f2f4e4",
-    "knowledge:fidic_contracts_red_white": "a949145c881d9bc25996cf1c454d066bcec8cc3c395256492a38a0b07e09a104",
-    "knowledge:procurement.interim_payment_flow": "16a4acaabc981b1831d7c8549f443f716ad1f465c9104a9a155dbdb5664b1412",
-    "knowledge:boq_units_of_measurement": "b8ecb4a92d063ebc64c675c4322ef3de0362692eb847553be4323c72bab5d9cd",
-    "knowledge:cesmm4_classification_guide": "1ea8f7f6db39d3c60253a7663d45e3168926df3c54df56020abf1ea16c396029",
+    "formula:delay_damages_daily": "e1fb3f6f377c48073ef260f59ad748830d6fa1c4052365616150188661162d23",
+    "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",
+    "formula:calculate_evm": "d76aba9b1ba9d602df0f0085e629b13804b79dc2cd89c333939549829e85aeb6",
+    "formula:progress_kpi": "a9595dc92161f2d1c33156ce0bb8987c900c0f447bb308c182f47983b999e4fc",
+    "formula:interim_payment_to_date": "3923ff6e6c3cd90e8ab87706b8a2e3deb1364bfe1813d5aec0052bc97b17bf20",
+    "formula:calculate_payment": "9dec56385bfaac643ec5f83788d8e83df14a9d7541f747f0f4cdfa41426684ce",
+    "formula:calculate_interim_payment": "c1dc5bf63aa4cb6eb3563d2571ba8b2079be3cc0676823ebdab77af6f66d4b79",
+    "formula:progress_quantity": "39a48a927c0a8dffb7ab694d8c4fded6a995ca505294cd9da7c694c6490ac6e1",
+    "formula:productivity_manpower_duration": "61071fa8e523396c66165cbe0c37a6a0c950b2a8344ec1ff183c7aa66de0f527",
+    "formula:crew_sizing": "0fd4bb0a132e9cf172f1d06b04629be0be54de4b81978552d0d46b9cff11c413",
+    "formula:arithmetic_step": "fdf7e0578eb99b6ce0b88579b6350f1cab822206fa7a49e6c16f676b27d688a4",
+    "knowledge:equipment.required_daily_rate": "451ead8d6b23a0c8301badbd8c7957c77a057199c339e450907b56d3a6b24045",
+    "knowledge:equipment.required_hourly_rate": "cc93996ddd3353b8ab1a69758ce424b9cfb39454a23fa29b260c878a28aaef13",
+    "knowledge:equipment.shift_quantity": "e85a624b5940bf65ffabce686282676a8f794ec8f7890b09870169d163b9dc34",
+    "knowledge:equipment.machines_required": "7f49067bbbad956d3ef2ce4981b9c40df25fd939b2003301d9e4899f32ac5132",
+    "knowledge:equipment.cycle_production": "26fccc3f356c699f67d1f94194f2b1450b9b4c57f97fb175b3c9f7090aeb535d",
+    "knowledge:equipment.truck_cycle_time": "da6d502b15273898a9f3d0e7d056eb1dd3bb85165602a11e1144bac6993e1b16",
+    "knowledge:earthworks.equipment_by_haul": "872dc84eab62ad6757d36b41459f3b0a7300021046f07ef1f0746f58826788a7",
+    "knowledge:earthworks.production_rates": "a0a08b378a2c945aabfdfcfce98e1a12174b4cf804cc07ac976bd0316d2b3c09",
+    "knowledge:thermal.core_temp_limit": "a5698176764ec2cafa0e6181cbe43c71b43ce753d71e3657bca4d9faf57ead32",
+    "knowledge:thermal.monitoring_protocol": "f70941312e8f4f874812d7346f4eef9d8c13bd8f6780c9f4f8b9de5e646b98f0",
+    "knowledge:fidic_2017_administration": "a59e6bb3aeea3b36f62af52bb58b183d8ef155b5cc79a78e59df7b673ab4d381",
+    "knowledge:fidic_contracts_red_white": "120840fa47b38829f271f78cefeea4b4e83ffb67b427bfd73c6007cc380c20c0",
+    "knowledge:procurement.interim_payment_flow": "ef7f02cf1f663d1dc321b27761a6ac2045844e816a63a16051a43d2fd01bff05",
+    "knowledge:boq_units_of_measurement": "519265d3179c15b3f1411e95d323b9730538a5411e42fbf717db88a77833534a",
+    "knowledge:cesmm4_classification_guide": "c47a988881c65b0a7df6b5ceaaa0cbf80072e952d8ee263050b6913d5c51da69",
     "tool:search_project_documents": "7c12bfaf7be45cfda60729f385f0c64400ba18ebb8a738d5c1d4ed6fde7b4e35",
     "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
     "tool:bill_rows_read": "baffc224eee986f97c2751c403b11f7b3a5f65c99e5130886d43cc707b8f2fe2",
@@ -212,7 +214,8 @@ def test_an_unapproved_purpose_reaches_nothing(shipped, entries):
 def test_an_approved_file_whose_facts_changed_is_not_applied(shipped, entries, entry_id):
     files = copy.deepcopy(shipped)
     files[entry_id]["facts"]["name"] += " (changed in code)"
-    bare = copy.deepcopy(entries[entry_id])
+    # What enrich is given: the entry as the registries declare it.
+    bare = {e["id"]: e for e in catalogue.registry_entries()}[entry_id]
     bare["when_to_use"], bare["when_not"] = "", ""
     bare["gaps"] = sorted(set(bare["gaps"]) | {"when_to_use", "when_not"})
     (out,) = cf.enrich([bare], files)

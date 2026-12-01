@@ -235,8 +235,11 @@ def problems(doc: Any) -> List[str]:
     empty when it is valid. The schema first (an unknown or missing field, a
     wrong type); then what the schema cannot say: a retrieval tool's question
     kinds are each spoken to exactly once, every output an output meaning
-    names is one of the file's own outputs and its words are not blank, and
-    a file's neighbours name neither the file itself nor one id twice."""
+    names is one of the file's own outputs and its words are not blank, a
+    file's neighbours name neither the file itself nor one id twice, and its
+    links name neither the file itself nor one link twice, and an input a
+    link names is one of the file's own inputs and is only named on a
+    ``fed_by`` link (what feeds that input)."""
     found = [f"{'/'.join(str(p) for p in error.absolute_path) or 'file'}: {error.message[:200]}"
              for error in sorted(_validator().iter_errors(doc),
                                  key=lambda e: [str(p) for p in e.absolute_path])]
@@ -258,6 +261,19 @@ def problems(doc: Any) -> List[str]:
         found.append("hints/not_to_be_confused_with: names the file itself")
     if len(set(neighbours)) != len(neighbours):
         found.append("hints/not_to_be_confused_with: names an id twice")
+    inputs = {i["name"] for i in doc["facts"].get("inputs") or [] if isinstance(i, dict)}
+    seen = set()
+    for link in hints.get("links") or []:
+        key = (link["id"], link["role"], link.get("input"))
+        if link["id"] == doc["id"]:
+            found.append("hints/links: names the file itself")
+        if key in seen:
+            found.append(f"hints/links: names {link['id']!r} as {link['role']} twice")
+        seen.add(key)
+        if "input" in link and link["role"] != "fed_by":
+            found.append(f"hints/links: {link['id']!r} names an input on a {link['role']} link")
+        elif "input" in link and link["input"] not in inputs:
+            found.append(f"hints/links: names {link['input']!r}, which is not one of this file's inputs")
     return found
 
 
@@ -517,11 +533,16 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
     every ``for`` is. An approved output meaning is put on the entry's
     output of that name as ``meaning``, beside its unit. An approved worked
     example becomes the entry's ``examples`` where the registry declares
-    none (``example_shown``). Every other field, and every entry without such a
-    file, is returned as it came: which tool runs is not touched."""
+    none (``example_shown``). An approved link is put on the entry's
+    ``feeds`` / ``fed_by`` beside the code's own links, with its words on the
+    entry's ``links``; a link to an id that is not an entry is not applied.
+    Last, every link of every entry is made two-way (``_both_ways``). Every
+    other field, and every entry without such a file, is returned as it
+    came: which tool runs is not touched."""
     from app.agents.driver import catalogue
 
     out = []
+    written: List[Tuple[Dict[str, Any], List[Dict[str, Any]]]] = []
     for entry in entries:
         entry = copy.deepcopy(entry)
         out.append(entry)
@@ -546,7 +567,39 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
         entry["examples"] = entry.get("examples") or example_shown(doc)
         entry["gaps"] = [g for g in entry["gaps"]
                          if g not in ("for", "when_to_use", "when_not", "examples") or not entry[g]]
+        written.append((entry, doc["hints"].get("links") or []))
+    known = {e["id"] for e in out}
+    for entry, links in written:
+        for link in links:
+            if link["id"] not in known:
+                _LOG.warning("catalogue link of %s to %s is not applied: no such entry", entry["id"], link["id"])
+                continue
+            if link["id"] not in entry[link["role"]]:
+                entry[link["role"]].append(link["id"])
+            entry.setdefault("links", []).append(dict(link))
+    _both_ways(out)
     return out
+
+
+#: The reverse of each link role.
+_REVERSE = {"feeds": "fed_by", "fed_by": "feeds"}
+
+
+def _both_ways(entries: List[Dict[str, Any]]) -> None:
+    """Every link is read from both ends: when A says it feeds B, B is fed
+    by A, and the other way round, for every entry that is in the list. The
+    lists stay sorted."""
+    by_id = {e["id"]: e for e in entries}
+    for e in entries:
+        for role, reverse in _REVERSE.items():
+            for other in list(e.get(role) or []):
+                target = by_id.get(other)
+                if target is not None and e["id"] not in target.setdefault(reverse, []):
+                    target[reverse].append(e["id"])
+    for e in entries:
+        for role in _REVERSE:
+            if e.get(role):
+                e[role].sort()
 
 
 def enriched(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

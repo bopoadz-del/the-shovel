@@ -51,6 +51,13 @@
         "id": "formula:interim_payment_to_date",
         "difference": "interim_payment_to_date computes the amount due on a certificate; interim_payment_flow is the certification procedure and approvals, with no figures."
       }
+    ],
+    "links": [
+      {
+        "id": "formula:calculate_payment",
+        "role": "feeds",
+        "how": "The certificate check in the payment cycle is the arithmetic of claimed against certified."
+      }
     ]
   }
 }

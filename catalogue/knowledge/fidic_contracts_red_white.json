@@ -34,6 +34,13 @@
         "id": "knowledge:fidic_2017_administration",
         "difference": "fidic_2017_administration covers notices, deadlines, claims and the DAAB in practice; fidic_contracts_red_white is the forms' purpose, roles and clause structure."
       }
+    ],
+    "links": [
+      {
+        "id": "formula:delay_damages_daily",
+        "role": "feeds",
+        "how": "The Red Book's delay damages clause is the basis of the daily damages."
+      }
     ]
   }
 }

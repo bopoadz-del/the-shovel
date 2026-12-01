@@ -90,6 +90,13 @@
         "id": "knowledge:equipment.shift_quantity",
         "difference": "shift_quantity splits a daily output by shift hours; required_hourly_rate is the output per working hour, the same on every shift."
       }
+    ],
+    "links": [
+      {
+        "id": "knowledge:equipment.machines_required",
+        "role": "feeds",
+        "how": "The required hourly output, over one machine's output per hour, gives the machines needed."
+      }
     ]
   }
 }

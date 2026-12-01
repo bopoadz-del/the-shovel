@@ -101,7 +101,9 @@ def test_every_entry_has_the_one_format(kind):
     assert of_kind
     for e in of_kind:
         # A skill entry also carries its method (steps, done-when, the hat's rules); no other kind does.
-        assert set(e) - {"needs"} == FIELDS | (SKILL_METHOD if kind == "skill" else set()), e["id"]
+        # ``links`` is there only with an approved file's written links, never empty.
+        assert set(e) - {"needs", "links"} == FIELDS | (SKILL_METHOD if kind == "skill" else set()), e["id"]
+        assert "links" not in e or e["links"], e["id"]
         assert e["id"].startswith(kind + ":")
         assert set(e["stamps"]) == {"verified", "tested", "approved"}
         # Nothing here stamps verified or approved: those are a tester's and the owner's.
@@ -1217,7 +1219,10 @@ def test_an_index_line_cuts_a_long_name_to_80_characters(name):
 
 @pytest.mark.parametrize("found, rest", [(13, 1), (20, 8)])
 def test_a_lookup_of_more_than_twelve_found_ids_returns_twelve(found, rest):
-    ids = [e["id"] for e in catalogue.entries()][:found]
+    # The smallest entries, in the catalogue's order, so twelve fit the size cap.
+    every = catalogue.entries()
+    small = set(sorted((len(json.dumps(e, default=str)), e["id"]) for e in every)[:found])
+    ids = [e["id"] for e in every if (len(json.dumps(e, default=str)), e["id"]) in small]
     out = catalogue.lookup(ids)
     assert len(out["entries"]) == 12
     assert out["not_returned"] == ids[12:] and len(out["not_returned"]) == rest

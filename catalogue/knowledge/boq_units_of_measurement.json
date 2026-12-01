@@ -34,6 +34,13 @@
         "id": "knowledge:cesmm4_classification_guide",
         "difference": "cesmm4_classification_guide explains how CESMM4 classifies items into categories; boq_units_of_measurement gives the correct unit for an item's work type."
       }
+    ],
+    "links": [
+      {
+        "id": "formula:progress_quantity",
+        "role": "feeds",
+        "how": "Progress quantities are counted in the bill item's own unit of measurement."
+      }
     ]
   }
 }

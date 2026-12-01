@@ -291,7 +291,8 @@
     ],
     "output": "the dates table, the critical path, the delay impact lines, the working.",
     "done_when": "free float is computed, no assumption was introduced.",
-    "lineage": "standard CPM; text is ours."
+    "lineage": "standard CPM; text is ours.",
+    "runs_on": ["formula:cpm_network", "formula:critical_path_float", "formula:delay_damages_daily", "document_type:project_documents"]
    },
    {
     "id": "l3",
@@ -308,6 +309,7 @@
     "output": "a one-page narrative with citations.",
     "done_when": "every movement figure cites the comparison, every cause cites a record.",
     "lineage": "as L1; text is ours.",
+    "runs_on": ["formula:progress_kpi", "formula:progress_quantity", "formula:calculate_evm", "document_type:project_documents"],
     "attribution": {
      "licence": "CC BY 4.0",
      "credit": "Constructelligence",

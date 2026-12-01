@@ -264,6 +264,7 @@ def _skill_entries() -> List[Dict[str, Any]]:
                 # A procedure's refusals are what it must not do: its when-not.
                 when_not=proc.refusals.strip(),
                 code={"hat": hat.discipline.value, "procedure": proc.id},
+                fed_by=sorted(set(proc.runs_on)),
                 source={"registry": "skill", "file": f"app/agents/manifests/{hat.id}.json",
                         "lineage": proc.lineage},
                 # The method itself, under the manifest's own field names and

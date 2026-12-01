@@ -52,6 +52,13 @@
         "id": "knowledge:thermal.monitoring_protocol",
         "difference": "monitoring_protocol is how the temperatures are measured on a pour; core_temp_limit is the 70 degC limit they are checked against."
       }
+    ],
+    "links": [
+      {
+        "id": "formula:concrete_thermal_cracking_check",
+        "role": "feeds",
+        "how": "The core temperature limit is the limit a mass pour's thermal check is held to."
+      }
     ]
   }
 }

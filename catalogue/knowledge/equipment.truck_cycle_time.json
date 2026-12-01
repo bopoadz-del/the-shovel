@@ -108,6 +108,13 @@
         "id": "knowledge:equipment.cycle_production",
         "difference": "cycle_production takes the cycle time as given and returns output per machine per hour; truck_cycle_time builds the cycle time itself."
       }
+    ],
+    "links": [
+      {
+        "id": "knowledge:equipment.cycle_production",
+        "role": "feeds",
+        "how": "The truck cycle time is the cycle time in the production per machine."
+      }
     ]
   }
 }

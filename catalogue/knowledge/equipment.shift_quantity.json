@@ -90,6 +90,13 @@
         "id": "knowledge:equipment.required_daily_rate",
         "difference": "required_daily_rate is the whole day's output from total quantity and working days; shift_quantity is one shift's share of it."
       }
+    ],
+    "links": [
+      {
+        "id": "formula:productivity_manpower_duration",
+        "role": "feeds",
+        "how": "A shift's quantity over its hours is the hourly production that sizes the shift's manpower."
+      }
     ]
   }
 }

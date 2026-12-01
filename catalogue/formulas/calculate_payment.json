@@ -155,6 +155,38 @@
         "net_payment_due": 95000.0,
         "disputed_amount": 20000
       }
-    }
+    },
+    "links": [
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "claimed_amount",
+        "how": "The amount claimed is read from the contractor's payment application."
+      },
+      {
+        "id": "formula:interim_payment_to_date",
+        "role": "fed_by",
+        "input": "certified_amount",
+        "how": "The amount certified is the gross value to date less retention, worked out by the cumulative certificate."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "retention_rate",
+        "how": "The retention rate is read from the contract data (as a fraction)."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "contract_value",
+        "how": "The contract value is the contract sum read from the contract."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "cumulative_previous_certified",
+        "how": "The cumulative amount certified before is read from the last payment certificate."
+      }
+    ]
   }
 }

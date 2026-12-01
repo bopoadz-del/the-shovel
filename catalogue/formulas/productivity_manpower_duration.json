@@ -265,6 +265,44 @@
         "manhours_required": 1600.0,
         "duration": 16.0
       }
-    }
+    },
+    "links": [
+      {
+        "id": "formula:progress_quantity",
+        "role": "fed_by",
+        "input": "remaining_qty",
+        "how": "The remaining quantity is the total less the quantity done to date."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "quantity_executed",
+        "how": "The quantity executed and the man-hours spent are read from the daily site reports."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "manpower",
+        "how": "The manpower on the activity is read from the daily site report."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "remaining_days",
+        "how": "The remaining days are read from the programme: the planned finish of the activity less the data date."
+      },
+      {
+        "id": "knowledge:earthworks.production_rates",
+        "role": "fed_by",
+        "input": "productivity_rate",
+        "how": "An indicative production rate for the plant, where the records give none."
+      },
+      {
+        "id": "knowledge:equipment.required_daily_rate",
+        "role": "fed_by",
+        "input": "daily_production",
+        "how": "The required daily production is the quantity over the working days."
+      }
+    ]
   }
 }

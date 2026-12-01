@@ -390,7 +390,8 @@ def test_procedure_behind_is_the_manifests_procedure_whole_or_none(entry, behind
         assert found is None
     else:
         proc = _procedure("quantities", behind)
-        assert found == proc.model_dump(mode="json")
+        # Whole but runs_on, which the catalogue shows as the entry's own fed_by.
+        assert found == proc.model_dump(mode="json", exclude={"runs_on"}) and "runs_on" not in found
         assert found["id"] == behind and found["steps"] and found["refusals"]
 
 

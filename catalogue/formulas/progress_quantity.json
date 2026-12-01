@@ -116,6 +116,36 @@
         "remaining_qty": 391.0,
         "progress_variance_percent": -6.0
       }
-    }
+    },
+    "links": [
+      {
+        "id": "tool:bill_rows_aggregate",
+        "role": "fed_by",
+        "input": "total_qty",
+        "how": "The total quantity of an item summed over bill rows comes from the bill row tool."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "planned_qty",
+        "how": "The planned quantity to date is read from the baseline programme."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "actual_qty",
+        "how": "The actual quantity done to date is read from the progress tracker or report."
+      },
+      {
+        "id": "formula:productivity_manpower_duration",
+        "role": "feeds",
+        "how": "The remaining quantity is the quantity left to do at the required production."
+      },
+      {
+        "id": "formula:calculate_evm",
+        "role": "feeds",
+        "how": "Percent complete, times the budget, is the earned value."
+      }
+    ]
   }
 }

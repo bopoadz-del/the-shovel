@@ -52,6 +52,18 @@
         "id": "knowledge:equipment.cycle_production",
         "difference": "cycle_production computes one machine's hourly output from its own cycle time and capacity; production_rates are indicative published figures."
       }
+    ],
+    "links": [
+      {
+        "id": "formula:crew_sizing",
+        "role": "feeds",
+        "how": "An indicative output per crew-day where the project's records give none."
+      },
+      {
+        "id": "formula:productivity_manpower_duration",
+        "role": "feeds",
+        "how": "An indicative production rate where the project's records give none."
+      }
     ]
   }
 }

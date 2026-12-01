@@ -141,6 +141,43 @@
         "net_to_date": 77125.0,
         "amount_due": 27125.0
       }
-    }
+    },
+    "links": [
+      {
+        "id": "formula:unit_cost_total",
+        "role": "fed_by",
+        "input": "work_value_to_date",
+        "how": "The value of work done to date is the quantity done times its bill rate, summed over the items."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "retention_percent",
+        "how": "The retention percentage is read from the contract data."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "retention_limit",
+        "how": "The retention limit is read from the contract data."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "previously_certified",
+        "how": "The amount previously certified is read from the last payment certificate."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "materials_on_site",
+        "how": "Materials on site are read from the contractor's statement or the progress report."
+      },
+      {
+        "id": "knowledge:procurement.interim_payment_flow",
+        "role": "fed_by",
+        "how": "The steps of the interim payment cycle this calculation sits in are read there."
+      }
+    ]
   }
 }

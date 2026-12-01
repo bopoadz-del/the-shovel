@@ -160,6 +160,37 @@
         "man_hours": 2571.4,
         "duration_for_crews": 10.29
       }
-    }
+    },
+    "links": [
+      {
+        "id": "tool:bill_rows_aggregate",
+        "role": "fed_by",
+        "input": "quantity",
+        "how": "The quantity of the work summed over bill rows comes from the bill row tool."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "duration_days",
+        "how": "The duration available is read from the programme."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "hours_per_day",
+        "how": "The working hours per day are read from the contract or the method statement."
+      },
+      {
+        "id": "knowledge:earthworks.production_rates",
+        "role": "fed_by",
+        "input": "rate_per_crew_day",
+        "how": "An indicative output per crew-day for the plant, where the records give none."
+      },
+      {
+        "id": "knowledge:equipment.machines_required",
+        "role": "fed_by",
+        "how": "For a plant-led crew, the number of machines needed sets the number of crews."
+      }
+    ]
   }
 }

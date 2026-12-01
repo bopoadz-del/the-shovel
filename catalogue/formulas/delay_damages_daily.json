@@ -144,6 +144,37 @@
         "daily_amount": 1500.0,
         "total_amount": 30000.0
       }
-    }
+    },
+    "links": [
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "contract_amount",
+        "how": "The contract sum is read from the contract (contract data or form of agreement)."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "rate_percent",
+        "how": "The delay damages rate, as a percent of the contract sum, is read from the contract data."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "amount_per_day",
+        "how": "A flat delay damages amount per day, where the contract states one, is read from the contract data."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "days",
+        "how": "The days of delay come from the programme: the planned completion date against the forecast or actual one."
+      },
+      {
+        "id": "knowledge:fidic_2017_administration",
+        "role": "fed_by",
+        "how": "The contract clause that sets delay damages and their limit (FIDIC Sub-Clause 8.8) is read there."
+      }
+    ]
   }
 }

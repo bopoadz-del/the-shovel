@@ -81,6 +81,18 @@
         "id": "knowledge:equipment.required_hourly_rate",
         "difference": "required_hourly_rate divides the same total quantity by working days times working hours per day; required_daily_rate divides by working days only."
       }
+    ],
+    "links": [
+      {
+        "id": "knowledge:equipment.shift_quantity",
+        "role": "feeds",
+        "how": "The required daily output is split into each shift's quantity."
+      },
+      {
+        "id": "formula:productivity_manpower_duration",
+        "role": "feeds",
+        "how": "The required daily output is the daily production that formula takes."
+      }
     ]
   }
 }

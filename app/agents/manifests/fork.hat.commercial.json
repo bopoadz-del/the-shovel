@@ -179,7 +179,8 @@
         ],
         "output": "the certificate table with the working, the reconciliation, the flags.",
         "done_when": "every figure traces to a line and a cited rate.",
-        "lineage": "standard certificate arithmetic as in public MIT sets; text is ours."
+        "lineage": "standard certificate arithmetic as in public MIT sets; text is ours.",
+        "runs_on": ["formula:interim_payment_to_date", "formula:calculate_interim_payment", "formula:calculate_payment", "formula:unit_cost_total", "formula:arithmetic_step", "knowledge:procurement.interim_payment_flow", "tool:bill_rows_aggregate", "document_type:project_documents"]
       },
       {
         "id": "q4",

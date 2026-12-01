@@ -44,6 +44,18 @@
         "id": "knowledge:fidic_contracts_red_white",
         "difference": "fidic_contracts_red_white is the clause structure and party roles of the Red and White Books; fidic_2017_administration is the practice of notices, time-bars, claims and determinations."
       }
+    ],
+    "links": [
+      {
+        "id": "formula:delay_damages_daily",
+        "role": "feeds",
+        "how": "Sub-Clause 8.8 sets delay damages per day and their limit."
+      },
+      {
+        "id": "formula:interim_payment_to_date",
+        "role": "feeds",
+        "how": "Clause 14 sets the interim payment, retention and its release."
+      }
     ]
   }
 }

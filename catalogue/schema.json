@@ -164,6 +164,21 @@
               "how": { "type": "string", "minLength": 10, "maxLength": 400 }
             }
           }
+        },
+        "links": {
+          "description": "Where this entry's figures come from and what its result goes to, by catalogue id. Role fed_by: a figure it takes comes from that entry (a project document kind, another formula's output, a knowledge item's method or value, a tool's result); `input` names which of this file's inputs, when the link is about one. Role feeds: that entry uses this one's result or method. Applied beside the code's own links once the hint is approved; the entry named gets the reverse link.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "role", "how"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^(formula|kernel|knowledge|tool|skill|document_type):[A-Za-z0-9][A-Za-z0-9_.-]*$" },
+              "role": { "enum": ["fed_by", "feeds"] },
+              "input": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "how": { "type": "string", "minLength": 10, "maxLength": 300 }
+            }
+          }
         }
       }
     }

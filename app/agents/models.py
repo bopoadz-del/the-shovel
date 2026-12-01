@@ -162,6 +162,10 @@ class PlaybookProcedure(BaseModel):
     done_when: str
     lineage: str
     attribution: Optional[PlaybookAttribution] = None
+    #: The catalogue entries the procedure runs on, by id: the formulas it
+    #: computes with, the knowledge it reads, the document kinds its figures
+    #: come from. Data; the catalogue shows them as the skill's ``fed_by``.
+    runs_on: List[str] = Field(default_factory=list)
 
 
 class Playbook(BaseModel):

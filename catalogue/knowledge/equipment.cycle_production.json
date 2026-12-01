@@ -81,6 +81,13 @@
         "id": "knowledge:equipment.truck_cycle_time",
         "difference": "truck_cycle_time works out the minutes of one haul cycle from fixed time, distances and speeds; cycle_production turns a cycle time into output per hour."
       }
+    ],
+    "links": [
+      {
+        "id": "knowledge:equipment.machines_required",
+        "role": "feeds",
+        "how": "One machine's production per hour is the divisor of the machines required."
+      }
     ]
   }
 }

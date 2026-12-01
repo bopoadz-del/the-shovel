@@ -166,6 +166,38 @@
         "ETC": 396111.11,
         "VAC": -31111.11
       }
-    }
+    },
+    "links": [
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "bac",
+        "how": "The budget at completion is the contract sum or the cost budget stated in the contract or the cost report."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "pv",
+        "how": "The planned value to date is read from the baseline programme's cost loading or the cost report."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "ac",
+        "how": "The actual cost to date is read from the cost or progress report."
+      },
+      {
+        "id": "formula:unit_cost_total",
+        "role": "fed_by",
+        "input": "ev",
+        "how": "The earned value is the quantity done times its rate."
+      },
+      {
+        "id": "formula:progress_quantity",
+        "role": "fed_by",
+        "input": "ev",
+        "how": "Percent complete from the progress quantities, times the budget, gives the earned value."
+      }
+    ]
   }
 }

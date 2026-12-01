@@ -52,6 +52,13 @@
         "id": "knowledge:earthworks.production_rates",
         "difference": "production_rates gives indicative outputs and specifications of each machine; equipment_by_haul chooses which kind of machine by haul distance."
       }
+    ],
+    "links": [
+      {
+        "id": "knowledge:equipment.truck_cycle_time",
+        "role": "feeds",
+        "how": "The haul distance that chooses the plant is also the haul in the truck cycle time."
+      }
     ]
   }
 }

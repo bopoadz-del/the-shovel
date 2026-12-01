@@ -108,6 +108,20 @@
       "outputs": {
         "result": 12.0
       }
-    }
+    },
+    "links": [
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "a",
+        "how": "Each operand is a figure read from a project document, or the result of an earlier step."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "b",
+        "how": "Each operand is a figure read from a project document, or the result of an earlier step."
+      }
+    ]
   }
 }
