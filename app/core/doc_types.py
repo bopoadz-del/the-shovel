@@ -79,6 +79,12 @@ def _load_custom() -> List[Dict[str, Any]]:
         return []
 
 
+def identity() -> tuple:
+    """What identifies the current table: the built-in file's and the
+    custom file's ``_table_key``. A change to either is a new identity."""
+    return (_table_key(_builtin_file()), _table_key(_custom_file()))
+
+
 def list_types() -> List[Dict[str, Any]]:
     """All document types — custom entries override built-ins by name."""
     by_name: Dict[str, Dict[str, Any]] = {}
@@ -99,6 +105,7 @@ def add_type(definition: Dict[str, Any]) -> Dict[str, Any]:
         "description": definition.get("description", ""),
         "match": definition.get("match", {}) or {},
         "expected_fields": definition.get("expected_fields", []) or [],
+        "holds": definition.get("holds", []) or [],
     }
     with _lock:
         custom = [t for t in _load_custom() if t.get("name") != name]

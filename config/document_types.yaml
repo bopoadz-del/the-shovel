@@ -4,6 +4,10 @@
 # POST /v1/document-types are stored separately (DATA_DIR/custom_document_types.json)
 # and override these by name — no code change or redeploy needed.
 #
+# holds: what a document of the kind carries (the catalogue's document-kind
+# entry shows it to the model, so it knows which kind to search for a date,
+# a rate, a quantity or a bill row). General words, true for any project.
+#
 # match scoring: extension +3, filename keyword +2, content keyword +1.
 # Every kind carries English and Arabic words; Arabic spelling variants
 # (hamza on alef, ta marbuta, alef maqsura, short vowels) are folded on
@@ -21,6 +25,7 @@ arabic_prefixes: ["ال", "و", "ف", "ب", "ل", "ك", "لل", "وال", "با�
 document_types:
   - name: drawing
     description: Architectural / engineering drawings
+    holds: ["dimensions, levels and details of the works", "drawing number, revision and scale"]
     match:
       filename: ["drawing", "dwg", "sheet", "sht", "detail", "مخطط", "مخططات", "رسومات"]
       extensions: [".dwg", ".dxf"]
@@ -29,6 +34,7 @@ document_types:
 
   - name: schedule
     description: Project programme / schedule (P6, MS Project)
+    holds: ["activity start and finish dates", "milestones and the planned completion date", "durations, float and the critical path"]
     match:
       filename: ["schedule", "programme", "program", "p6", "primavera", "baseline", "برنامج زمني", "البرنامج الزمني", "جدول زمني", "الجدول الزمني"]
       extensions: [".xer", ".mpp"]
@@ -37,6 +43,7 @@ document_types:
 
   - name: boq
     description: Bill of quantities / cost breakdown
+    holds: ["bill items: description, unit, quantity, rate and amount", "section and bill totals"]
     match:
       filename: ["boq", "bill of quant", "bill of quantities", "bills of quantities", "bill", "pricing", "cost plan", "جدول الكميات", "جداول الكميات"]
       extensions: []
@@ -45,6 +52,7 @@ document_types:
 
   - name: contract
     description: Contract / agreement documents
+    holds: ["the contract sum and the rates and terms of payment", "commencement, time for completion and key dates", "the delay damages rate and its limit", "retention, advance payment and securities"]
     match:
       filename: ["contract", "agreement", "fidic", "nec", "عقد", "عقود", "اتفاقية"]
       extensions: []
@@ -72,6 +80,7 @@ document_types:
       filename: ["mar", "material approval", "material submittal", "tsf", "اعتماد مواد", "اعتماد المواد"]
   - name: method_statement
     description: Method statements / RAMS (how a package of work is carried out)
+    holds: ["the sequence, plant and crew for a package of work"]
     match:
       filename: ["method statement", "rams", "طريقة العمل", "طريقة التنفيذ"]
       extensions: []
@@ -80,6 +89,7 @@ document_types:
 
   - name: specification
     description: Technical specifications
+    holds: ["materials, workmanship and testing requirements"]
     match:
       filename: ["spec", "specification", "مواصفات", "المواصفات"]
       extensions: []
@@ -104,6 +114,7 @@ document_types:
 
   - name: report
     description: Progress / inspection / site reports
+    holds: ["progress quantities and percent complete to date", "manpower and plant on site", "weather and events of the period"]
     match:
       filename: ["report", "daily", "weekly", "تقرير", "تقارير", "يومي", "أسبوعي"]
       extensions: []
@@ -112,6 +123,7 @@ document_types:
 
   - name: minutes
     description: Minutes of meeting
+    holds: ["decisions, actions and dates agreed at a meeting"]
     match:
       filename: ["minutes", "mom", "meeting", "محضر اجتماع", "محضر", "اجتماع"]
       extensions: []
@@ -120,6 +132,7 @@ document_types:
 
   - name: correspondence
     description: Letters, memos, transmittals
+    holds: ["notices, instructions and claims, with their dates"]
     match:
       filename: ["letter", "correspondence", "memo", "transmittal", "خطاب", "مراسلة", "مذكرة"]
       extensions: [".msg", ".eml"]

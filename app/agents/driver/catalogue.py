@@ -21,8 +21,9 @@ input of the same name and unit), ``code`` (how the entry is called),
 registry's own certification, the other two are never set here) and
 ``gaps``.
 
-``document_type`` and ``kernel`` are kinds of the format with no registry on
-this build: they hold no entries until one exists.
+``kernel`` is a kind of the format with no registry on this build: it holds
+no entries until one exists. ``document_type`` holds one entry, read from the
+document-type table: what each kind of project document holds.
 """
 from __future__ import annotations
 
@@ -316,8 +317,42 @@ def _knowledge_entries() -> List[Dict[str, Any]]:
     return out
 
 
+def _document_kind_entries() -> List[Dict[str, Any]]:
+    """ONE entry for the project document index: every kind the index types
+    a document as (``app.core.doc_types``: ``config/document_types.yaml``
+    plus the runtime custom types), each with its own description and what
+    the table says a document of that kind ``holds``, so the model knows in
+    which kind of document a date, a rate, a quantity or a bill row is to be
+    searched for. Read from the table, never from a project's documents;
+    the document list (``list_project_documents``) gives each document's
+    kind. No kind in the table: no entry."""
+    from app.core import doc_types
+
+    kinds = []
+    for t in sorted(doc_types.list_types(), key=lambda t: str(t.get("name") or "")):
+        name = str(t.get("name") or "").strip()
+        if not name:
+            continue
+        kinds.append({"kind": name, "is": str(t.get("description") or "").strip(),
+                      "holds": [str(h).strip() for h in (t.get("holds") or []) if str(h).strip()],
+                      "fields": [str(f) for f in (t.get("expected_fields") or [])]})
+    if not kinds:
+        return []
+    entry = _entry("document_type", "project_documents", name="Project document kinds",
+                   code={"tool": "list_project_documents"},
+                   source={"registry": "document_type", "file": "config/document_types.yaml"})
+    entry["kinds"] = kinds
+    entry["for"] = _one_line("Which kind of project document holds what: "
+                             + ", ".join(k["kind"] for k in kinds if k["holds"]))
+    entry["when_to_use"] = " ".join(
+        f"A {k['kind']} document ({k['is'] or k['kind']}) holds {'; '.join(k['holds'])}."
+        for k in kinds if k["holds"])
+    entry["gaps"] = _gaps(entry)
+    return [entry]
+
+
 _BUILDERS = (_formula_entries, _tool_entries, _workflow_entries, _skill_entries, _knowledge_entries,
-             kb_entries)
+             kb_entries, _document_kind_entries)
 
 #: One state of what the builders read -> (the registries' own entries, the
 #: same entries with the approved files' hints), each in the fixed order.
@@ -344,6 +379,7 @@ def _state_key() -> Any:
     from app.agents.driver import routes
     from app.blocks import _knowledge
     from app.agents.driver import catalogue_files
+    from app.core import doc_types
     from app.lib import formula_registry
 
     tool_registry.load()
@@ -357,7 +393,9 @@ def _state_key() -> Any:
             _knowledge.kb_identity(),
             # The catalogue files' hints are read into the entries; a file
             # added, removed or rewritten is a new state.
-            catalogue_files.identity())
+            catalogue_files.identity(),
+            # The document-type table (built-in file and custom types).
+            doc_types.identity())
 
 
 def order(entry: Dict[str, Any]) -> Tuple[int, str]:
