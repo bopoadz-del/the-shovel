@@ -92,7 +92,7 @@
   "skills": [
     {
       "id": "skill:safety.s4",
-      "fingerprint": "sha256:f6531b16b9f196b7",
+      "fingerprint": "sha256:e97c056cd0dc6ffb",
       "approved": false,
       "purpose": "Incident record: a factual first record of an incident or near miss, reportable classes flagged first with the safety plan's citation or UNKNOWN, then the chronology with times, conditions as recorded, immediate actions, evidence preserved and open questions for the investigation; a frequency rate only from supplied hours, counts and base hours through formula:case_rate_per_hours_worked with the formula shown; it assigns no cause or fault.",
       "not_to_be_confused_with": [
@@ -104,14 +104,14 @@
     },
     {
       "id": "skill:safety.s5",
-      "fingerprint": "sha256:c5e86117433662c9",
+      "fingerprint": "sha256:693f4cd7dd6a5a06",
       "approved": false,
       "purpose": "Job safety analysis from a task description: the task broken into steps, the hazards of each step, controls ordered eliminate, substitute, engineer, administer, protect, a stop-work trigger for each high-risk step, and permits and competencies with a citation or UNKNOWN; it invents no exposure limit or distance.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:safety.s6",
-      "fingerprint": "sha256:61290efd736f312f",
+      "fingerprint": "sha256:cea897736590b46d",
       "approved": false,
       "purpose": "Toolbox talk from a near miss: what happened in three sentences, why it matters for the crew's next task, the one control everyone applies from today, the question to ask the crew and the sign-in block; no individual is named or implied and no statistic is invented.",
       "not_to_be_confused_with": [

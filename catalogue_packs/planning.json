@@ -218,14 +218,14 @@
   "skills": [
     {
       "id": "skill:planning.l1",
-      "fingerprint": "sha256:04301d8882f36009",
+      "fingerprint": "sha256:d3f563a10666e678",
       "approved": false,
       "purpose": "Lookahead constraint sweep: for each activity of the next weeks and each tracked constraint, cleared with evidence, open with an owner and date, or UNKNOWN; it never moves a date.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:planning.l2",
-      "fingerprint": "sha256:900c46576cb56931",
+      "fingerprint": "sha256:d826bc88e7747f1d",
       "approved": false,
       "purpose": "Critical path and delay impact: early and late dates, total and free float, the critical path and the days of a stated delay absorbed by float, from the activities and logic supplied; it assumes no durations or logic.",
       "not_to_be_confused_with": [
@@ -237,21 +237,21 @@
     },
     {
       "id": "skill:planning.l3",
-      "fingerprint": "sha256:378667fc7540ea10",
+      "fingerprint": "sha256:019d1230a49bdd23",
       "approved": false,
       "purpose": "Schedule narrative for the owner: what moved and by how much from the programme comparison, and why with a record for each cause; no cause without a record.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:planning.l4",
-      "fingerprint": "sha256:a1dcce6939964957",
+      "fingerprint": "sha256:e837dba4407216b3",
       "approved": false,
       "purpose": "Meeting minutes to actions: recorded decisions, actions with owner and date or UNKNOWN and their source line, and previous actions carried forward; it invents no owner or date.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:planning.l5",
-      "fingerprint": "sha256:e25375f6c7871c41",
+      "fingerprint": "sha256:f1ff937db45d9855",
       "approved": false,
       "purpose": "Binding-constraint analysis: where work waits most from the records, the one constraint that bounds the work front and the response class (exploit, elevate, subordinate); it estimates no rates.",
       "not_to_be_confused_with": [
