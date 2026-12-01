@@ -197,13 +197,16 @@ def test_a_procedures_runs_on_is_the_skills_fed_by(monkeypatch, runs_on):
 
 # -- the shipped data -----------------------------------------------------------
 
-def test_every_shipped_link_and_runs_on_names_an_entry():
+@pytest.mark.parametrize("source", ["files", "playbooks"])
+def test_every_shipped_link_and_runs_on_names_an_entry(source):
     from app.agents import catalog
 
     known = {e["id"] for e in catalogue.registry_entries()}
-    named = [(d["id"], link["id"]) for d in cf.load().values() for link in d["hints"].get("links") or []]
-    named += [(f"skill:{h.discipline.value}.{p.id}", i) for h in catalog.list_hats() if h.playbook
-              for p in h.playbook.procedures or [] for i in p.runs_on]
+    if source == "files":
+        named = [(d["id"], link["id"]) for d in cf.load().values() for link in d["hints"].get("links") or []]
+    else:
+        named = [(f"skill:{h.discipline.value}.{p.id}", i) for h in catalog.list_hats() if h.playbook
+                 for p in h.playbook.procedures or [] for i in p.runs_on]
     assert len(named) >= 2
     assert [pair for pair in named if pair[1] not in known] == []
 
@@ -245,10 +248,11 @@ def _looked_up(monkeypatch, ids):
     return {e["id"]: e for e in json.loads(seen[1][-1]["content"])["entries"]}
 
 
-def test_a_looked_up_entry_hands_the_model_its_written_links(monkeypatch):
+@pytest.mark.parametrize("pick", [(0, 1), (-1, -2)])
+def test_a_looked_up_entry_hands_the_model_its_written_links(monkeypatch, pick):
     linked = sorted(d["id"] for d in cf.load().values() if d["hints"]["approved"] and d["hints"].get("links"))
-    assert len(linked) >= 2
-    ids = [linked[0], linked[-1]]
+    assert len(linked) >= 4
+    ids = [linked[i] for i in pick]
     got = _looked_up(monkeypatch, ids)
     for i in ids:
         written = cf.load()[i]["hints"]["links"]
