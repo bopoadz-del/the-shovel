@@ -141,6 +141,7 @@
               "output": { "type": "string" },
               "done_when": { "type": "string" },
               "lineage": { "type": "string" },
+              "formulas": { "type": "array", "items": { "type": "string" } },
               "attribution": {
                 "type": "object",
                 "properties": {

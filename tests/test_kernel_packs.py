@@ -390,7 +390,10 @@ def test_procedure_behind_is_the_manifests_procedure_whole_or_none(entry, behind
         assert found is None
     else:
         proc = _procedure("quantities", behind)
-        assert found == proc.model_dump(mode="json")
+        # These procedures state no formula, so they read as before the
+        # field existed: every other field, whole.
+        assert not proc.formulas
+        assert found == proc.model_dump(mode="json", exclude={"formulas"})
         assert found["id"] == behind and found["steps"] and found["refusals"]
 
 

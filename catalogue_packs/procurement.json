@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:bid_weighted_totals",
-      "fingerprint": "sha256:003ac39e12557486",
+      "fingerprint": "sha256:883576958fffd4c4",
       "approved": false,
       "purpose": "Weighted total of each bidder's scores: weight times score, summed, divided by the sum of the weights. Pass the bidders that passed the gates, each with a name and a score under each weighted criterion's name, and the weights the user or the tender gives. Weights 0.6 and 0.4 with A at 80 and 70 total (0.6 x 80 + 0.4 x 70) / 1 = 76, and B at 60 and 90 totals 72; weights 30 and 70 give the same totals as 0.3 and 0.7. Without weights it asks for them. If B has no technical score it computes no totals and says B has no score for technical; it is not counted as 0. Equal totals share a rank: weights 1 and 1 give A and B 75 each, both rank 1. It returns totals and their working, and recommends no bidder.",
       "not_to_be_confused_with": [
@@ -54,7 +54,15 @@
       "not_to_be_confused_with": []
     }
   ],
-  "skills": [],
+  "skills": [
+    {
+      "id": "skill:procurement.p4",
+      "fingerprint": "sha256:98e5de7f3d2a42ea",
+      "approved": false,
+      "purpose": "Gates before scores: each gate PASS, FAIL or UNRESOLVED with evidence, scoring stopped for an unresolved gate, scores only for passing bidders with their anchor and evidence page, each input marked supplied, proposed or approved, and the weighted totals computed by formula:bid_weighted_totals with the weights supplied and the working shown; it proposes no weight or anchor and scores no bidder who fails a gate.",
+      "not_to_be_confused_with": []
+    }
+  ],
   "chains": [
     {
       "id": "net_chart_capacity_to_cranes_needed",

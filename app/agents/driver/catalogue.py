@@ -15,7 +15,8 @@ basis; ``lower_bound_excluded: true`` only on an input whose range begins
 above its lower bound), ``outputs`` (name, unit, main),
 ``when_to_use``, ``when_not``, ``standard``, ``examples`` (invented figures
 only), ``feeds`` / ``fed_by`` (formulas: an output that is another formula's
-input of the same name and unit), ``code`` (how the entry is called),
+input of the same name and unit; a skill feeds the formulas its procedure
+states it governs), ``code`` (how the entry is called),
 ``source`` (the registry and the file the entry was generated from),
 ``stamps`` (``verified`` / ``tested`` / ``approved``; ``tested`` is the
 registry's own certification, the other two are never set here) and
@@ -269,11 +270,27 @@ def _skill_entries() -> List[Dict[str, Any]]:
                 # in its order: the steps, when it is done, and the hat's
                 # binding rules over every procedure it holds.
                 steps=list(proc.steps), done_when=proc.done_when.strip(),
-                rules=(hat.playbook.rules or "").strip())
+                rules=(hat.playbook.rules or "").strip(),
+                # The calculators the manifest states this procedure governs;
+                # ``_link_skills`` keeps the registered ones.
+                feeds=[f"formula:{n}" for n in proc.formulas])
             entry["for"] = _one_line(f"{proc.title}: {proc.purpose}")
             entry["gaps"] = _gaps(entry, ("inputs:structured",))
             out.append(entry)
     return out
+
+
+def _link_skills(entries: List[Dict[str, Any]]) -> None:
+    """A skill feeds each formula its procedure states it governs, and that
+    formula is fed by the skill. A name the formula registry does not hold
+    links nothing (``kernel_packs.problems`` reports it)."""
+    by_id = {e["id"]: e for e in entries}
+    for e in entries:
+        if e["kind"] != "skill":
+            continue
+        e["feeds"] = sorted({t for t in e["feeds"] if by_id.get(t, {}).get("kind") == "formula"})
+        for target in e["feeds"]:
+            by_id[target]["fed_by"] = sorted(set(by_id[target]["fed_by"]) | {e["id"]})
 
 
 def knowledge_dir() -> str:
@@ -376,6 +393,7 @@ def _built() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         from app.agents.driver import catalogue_files
 
         registry = sorted((e for build in _BUILDERS for e in build()), key=order)
+        _link_skills(registry)
         # An approved file's hint fills a when_to_use / when_not the registry
         # leaves empty and gives the entry its approved purpose as ``for``
         # (``catalogue_files.enrich``); nothing else changes.

@@ -101,7 +101,9 @@ def procedure_behind(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             continue
         for proc in hat.playbook.procedures or []:
             if proc.id == code["procedure"]:
-                return proc.model_dump(mode="json")
+                # A procedure that states no formula reads as it did before
+                # the field existed, so its stamped lines stay current.
+                return proc.model_dump(mode="json", exclude=None if proc.formulas else {"formulas"})
     raise KernelPackError(f"{entry['id']}: the hats hold no procedure {code['procedure']!r} "
                           f"of {code.get('hat')!r}")
 
@@ -279,7 +281,8 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
     what``; empty when it is valid. The schema first; then: the kernel is a
     kernel or the base pack (``owned_ids``); its formulas and skills each have exactly one line and no
     other formula or skill has one; every id named (a line, a neighbour, a
-    chain step) is a catalogue entry of the part's kind; a chain's links
+    chain step) is a catalogue entry of the part's kind, and so is every
+    formula a skill's procedure states it governs; a chain's links
     agree in unit (see ``_chain_problems``). Whether a chain's example
     figures are what the formulas give is ``example_problems``."""
     found = schema_problems(pack)
@@ -299,6 +302,10 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
             entry = entries.get(i)
             if entry is None or entry["kind"] != kind_of[part]:
                 found.append(f"{part}/{i}: not a catalogue {kind_of[part]}")
+            elif entry["kind"] == "skill":
+                for name in (procedure_behind(entry) or {}).get("formulas") or []:
+                    if entries.get(f"formula:{name}", {}).get("kind") != "formula":
+                        found.append(f"{part}/{i}: governs {name!r}, which is not a registered formula")
         if part in owned:
             missing = [i for i in owned[part] if i not in ids]
             extra = [i for i in ids if i not in owned[part]]
