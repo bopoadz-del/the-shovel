@@ -293,7 +293,7 @@
     "done_when": "free float is computed, no assumption was introduced.",
     "lineage": "standard CPM; text is ours.",
     "runs_on": ["formula:cpm_network", "formula:critical_path_float", "formula:delay_damages_daily", "document_type:project_documents"],
-    "example": "Invented figures. The programme gives activities with durations in working days and their links (in its activity list and its milestone table: read both). cpm_network gives the dates and the critical path; for one activity early finish day 40, late finish day 46: critical_path_float gives 6 days of float. A 10-day delay to it uses the 6 days and moves completion 4 days. The Contract Data gives the delay damages rate and contract amount; delay_damages_daily takes those and 4 days."
+    "example": "Invented figures. The programme gives activities with durations in working days and their links (in its activity list and its milestone table: read both). cpm_network gives the dates and the critical path; for one activity early finish day 40, late finish day 46: critical_path_float gives 6 days of float. A 10-day delay to it uses the 6 days and moves completion 4 days. The Contract Data gives the delay damages rate and contract amount; delay_damages_daily takes those and 4 days. Where the question gives no completion or milestone date, the date is taken from the programme (its milestone table or activity list) and the answer says it came from there; it is not left as an unknown."
    },
    {
     "id": "l3",

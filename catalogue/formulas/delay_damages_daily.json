@@ -153,7 +153,7 @@
         "daily_amount": 1500.0,
         "total_amount": 30000.0
       },
-      "chain": "Invented figures. The contract data states delay damages of 0.1 percent of a contract amount of 1500000 per day. The programme's planned completion is 10 March and the forecast completion is 30 March: the difference is 20 days, counted in days (not months or weeks), and that count is days. This formula gives 1500 a day and 30000 in all, which is then checked against any limit the contract data states."
+      "chain": "Invented figures. The contract data states delay damages of 0.1 percent of a contract amount of 1500000 per day. The programme's planned completion is 10 March and the forecast completion is 30 March: the difference is 20 days, counted in days (not months or weeks), and that count is days. This formula gives 1500 a day and 30000 in all, which is then checked against any limit the contract data states. Where the documents give the rate or the contract amount in two places that differ, work the total on each and cite both. Where the contract states one rate for the whole of the works and another per milestone, the rate is the one for what is late: the whole works, or that milestone."
     },
     "links": [
       {

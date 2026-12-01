@@ -43,7 +43,7 @@
     }
   },
   "hints": {
-    "approved": false,
+    "approved": true,
     "purpose": "Lists the documents this project holds, newest first: the total count, then up to limit entries (default 100, at most 200), each with file name, type and size. It reads no document's text and returns no document id; two entries can carry the same file name. Use it to see which documents of a kind the project holds before saying a figure is not in the documents.",
     "not_to_be_confused_with": [
       {

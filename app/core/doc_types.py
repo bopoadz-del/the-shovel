@@ -85,6 +85,16 @@ def identity() -> tuple:
     return (_table_key(_builtin_file()), _table_key(_custom_file()))
 
 
+def reading() -> List[str]:
+    """The built-in table's ``reading`` lines: how a figure read from the
+    documents is used, whatever its kind. Blank lines are dropped; no list:
+    none."""
+    lines = _builtin_table().get("reading") or []
+    if not isinstance(lines, list):
+        return []
+    return [str(line).strip() for line in lines if str(line).strip()]
+
+
 def list_types() -> List[Dict[str, Any]]:
     """All document types — custom entries override built-ins by name."""
     by_name: Dict[str, Dict[str, Any]] = {}

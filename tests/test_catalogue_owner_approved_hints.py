@@ -34,6 +34,7 @@ from app.lib import formula_registry
 #: The fifteen stage 1 knowledge items after those are PENDING the same way
 #: (their purpose from the knowledge entry's own statement or document lede).
 #: The four stage 1 retrieval tools after those are PENDING the same way.
+#: The document reader and the document list after them are PENDING the same way.
 #: The links (``hints.links``) added to the eleven formulas and fifteen knowledge
 #: items are PENDING the same way: their pins were recomputed with the links in.
 #: The worked examples (``hints.example``) added to the fifteen knowledge items are
@@ -46,7 +47,7 @@ APPROVED_HINT_SHA256 = {
     "formula:concrete_volume": "9b78eea37c1842d7b8f7e53bbe023204a3fae6556968f64d08cb319b39c5d5bf",
     "formula:excavation_volume": "a7b1313e280bb860090a334096e27fed547524635069b6f9293d1daa2ac3def7",
     "formula:backfill_volume": "8fbf52d91cb8644a9f25232ca98f99d419957e7da6d23c7f71a111a6cdc5774f",
-    "formula:delay_damages_daily": "01f2d9abd1e669cbd3e1d86f92075da35c930979da783ba6f868b62cebf5dd4a",
+    "formula:delay_damages_daily": "c235556ce1f90f1c2cf7ccc78c4ba89cbbac317580436df17106106a9abf0c14",
     "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",
     "formula:calculate_evm": "2b16a2d1340bf9029fb2badf6a8db413922bac35dae3a4cb0c7aee01562148e6",
     "formula:progress_kpi": "a9595dc92161f2d1c33156ce0bb8987c900c0f447bb308c182f47983b999e4fc",
@@ -76,6 +77,8 @@ APPROVED_HINT_SHA256 = {
     "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
     "tool:bill_rows_read": "baffc224eee986f97c2751c403b11f7b3a5f65c99e5130886d43cc707b8f2fe2",
     "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
+    "tool:fetch_document": "66d1727050f9db74396bf1d92c3a6ea062337a267bd60b3a7ddc316a7d7211e3",
+    "tool:list_project_documents": "315b8e9513f4b55401a9345805719272283472aacd64ac3f0f99baa75f61c89f",
 }
 APPROVED = sorted(APPROVED_HINT_SHA256)
 

@@ -107,3 +107,53 @@ def test_add_type_refuses_a_blank_name(data_dir, name):
 def test_add_type_keeps_holds_and_defaults_them_empty(data_dir, definition, holds):
     assert doc_types.add_type(definition)["holds"] == holds
     assert next(t for t in doc_types.list_types() if t["name"] == definition["name"])["holds"] == holds
+
+
+def _table_with_reading(tmp_path, monkeypatch, reading):
+    """A private copy of the built-in table with its ``reading`` set (key
+    left out when ``reading`` is None)."""
+    import yaml
+    with open(doc_types._builtin_file(), encoding="utf-8") as f:
+        table = yaml.safe_load(f)
+    table.pop("reading", None)
+    if reading is not None:
+        table["reading"] = reading
+    path = tmp_path / "document_types.yaml"
+    path.write_text(yaml.safe_dump(table, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setattr(doc_types, "_builtin_file", lambda: str(path))
+
+
+@pytest.mark.parametrize("reading", [
+    ["Two differing figures: work both."],
+    ["A rate stated twice: say which.", "An amount with tax: say the basis."],
+])
+def test_the_tables_reading_lines_follow_the_kinds_in_the_use_text(data_dir, monkeypatch, reading):
+    _table_with_reading(data_dir, monkeypatch, reading)
+    use = _entry()["when_to_use"]
+    assert use.endswith(" ".join(reading))
+    holds_at = use.index(" holds ")
+    assert all(use.index(line) > holds_at for line in reading)
+
+
+@pytest.mark.parametrize("reading", [None, [], ["  ", ""], "not a list"])
+def test_no_reading_lines_add_nothing(data_dir, monkeypatch, reading):
+    _table_with_reading(data_dir, monkeypatch, reading)
+    use = _entry()["when_to_use"]
+    assert doc_types.reading() == []
+    assert use == use.strip() and use.endswith(".")
+    assert "not a list" not in use
+
+
+@pytest.mark.parametrize("reading,kept", [
+    ([" one line ", ""], ["one line"]),
+    (["first", "  ", "second"], ["first", "second"]),
+])
+def test_reading_keeps_each_non_blank_line_trimmed(data_dir, monkeypatch, reading, kept):
+    _table_with_reading(data_dir, monkeypatch, reading)
+    assert doc_types.reading() == kept
+
+
+def test_the_shipped_table_has_reading_lines_and_the_entry_shows_them(data_dir):
+    lines = doc_types.reading()
+    assert len(lines) >= 2
+    assert all(line in _entry()["when_to_use"] for line in lines)

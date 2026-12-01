@@ -328,8 +328,9 @@ def _document_kind_entries() -> List[Dict[str, Any]]:
     plus the runtime custom types), each with its own description and what
     the table says a document of that kind ``holds``, so the model knows in
     which kind of document a date, a rate, a quantity or a bill row is to be
-    searched for. Read from the table, never from a project's documents;
-    the document list (``list_project_documents``) gives each document's
+    searched for. After the kinds come the table's ``reading`` lines: how
+    a figure read from the documents is used, whatever its kind. Read from
+    the table, never from a project's documents; the document list (``list_project_documents``) gives each document's
     kind. No kind in the table: no entry."""
     from app.core import doc_types
 
@@ -352,6 +353,7 @@ def _document_kind_entries() -> List[Dict[str, Any]]:
     entry["when_to_use"] = " ".join(
         f"A {k['kind']} document ({k['is'] or k['kind']}) holds {'; '.join(k['holds'])}."
         for k in kinds if k["holds"])
+    entry["when_to_use"] = " ".join([entry["when_to_use"]] + doc_types.reading()).strip()
     entry["gaps"] = _gaps(entry)
     return [entry]
 
