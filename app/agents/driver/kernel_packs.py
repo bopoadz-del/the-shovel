@@ -10,8 +10,9 @@ A pack is hand-written data in four parts, each line carrying ``approved``:
 * ``knowledge``: knowledge entries to read alongside the kernel's formulas,
   one line each;
 * ``skills``: one line per procedure the kernel's manifest declares;
-* ``chains``: worked chains, each two or more formula steps, which output
-  feeds which input, and one worked example's figures.
+* ``chains``: worked chains, each two or more steps, which output feeds
+  which input, and one worked example's figures. A step is a formula and its
+  inputs, or a skill and what it gives (never linked to: code cannot run it).
 
 Code checks a pack, it never writes a line's words (``problems``):
 every formula and skill the kernel owns has its line and nothing else does;
@@ -147,7 +148,7 @@ def _line_ids(part: str, line: Dict[str, Any]) -> List[str]:
     for any other line its own id and each neighbour it names (the
     neighbour's ``difference`` states a fact about that neighbour)."""
     if part == "chains":
-        named = [step["formula"] for step in line["steps"]]
+        named = [step.get("formula") or step["skill"] for step in line["steps"]]
     else:
         named = [line["id"]] + [n["id"] for n in line.get("not_to_be_confused_with") or []]
     seen: List[str] = []
@@ -204,9 +205,11 @@ def _chain_problems(chain: Dict[str, Any], entries: Dict[str, Dict[str, Any]]) -
     out: List[str] = []
     cards: List[Optional[Dict[str, Any]]] = []
     for n, step in enumerate(chain["steps"]):
-        entry = entries.get(step["formula"])
-        if entry is None or entry["kind"] != "formula":
-            out.append(f"{where}/steps/{n}: {step['formula']!r} is not a catalogue formula")
+        kind = "skill" if "skill" in step else "formula"
+        entry = entries.get(step[kind])
+        if entry is None or entry["kind"] != kind:
+            out.append(f"{where}/steps/{n}: {step[kind]!r} is not a catalogue {kind}")
+        if entry is None or entry["kind"] != kind or kind == "skill":
             cards.append(None)
             continue
         card = code_facts(entry)
@@ -221,6 +224,9 @@ def _chain_problems(chain: Dict[str, Any], entries: Dict[str, Dict[str, Any]]) -
             src, output = value["from"]["step"], value["from"]["output"]
             if not 0 <= src < n:
                 out.append(f"{where}/steps/{n}/{name}: fed from step {src}, which is not an earlier step")
+                continue
+            if "skill" in chain["steps"][src]:
+                out.append(f"{where}/steps/{n}/{name}: fed from step {src}, a skill, which gives no figure")
                 continue
             if cards[src] is None:
                 continue
@@ -238,6 +244,8 @@ def _chain_problems(chain: Dict[str, Any], entries: Dict[str, Dict[str, Any]]) -
         n = figure["step"]
         if not 0 <= n < len(cards):
             out.append(f"{where}/example: names step {n}, which the chain does not have")
+        elif "skill" in chain["steps"][n]:
+            out.append(f"{where}/example: names step {n}, a skill, which gives no figure")
         elif cards[n] is not None and _unit_of(cards[n], "outputs", figure["output"]) is None:
             out.append(f"{where}/example: step {n} gives no output {figure['output']!r}")
     return out
@@ -347,9 +355,9 @@ def approved_lines(pack: Dict[str, Any],
 
 def run_chain(chain: Dict[str, Any],
               entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
-    """Run a chain's steps in order with the calculator every formula call
-    goes through, by the calculation each formula's catalogue entry names,
-    each linked input taking the earlier step's output. Returns each step's
+    """Run a chain's formula steps in order (a skill step gives ``{}``) with
+    the calculator every formula call goes through, by the calculation each
+    formula's catalogue entry names, each linked input taking the earlier step's output. Returns each step's
     result (the calculator's ``result``). A step that is not a formula, or
     that the calculator refuses, raises ``KernelPackError`` naming it."""
     from app.lib.construction_formulas import run_calculation
@@ -357,6 +365,9 @@ def run_chain(chain: Dict[str, Any],
     entries = entries if entries is not None else _entries()
     results: List[Dict[str, Any]] = []
     for n, step in enumerate(chain["steps"]):
+        if "skill" in step:
+            results.append({})
+            continue
         entry = entries.get(step["formula"])
         if entry is None or entry["kind"] != "formula":
             raise KernelPackError(f"chains/{chain['id']}/steps/{n}: {step['formula']!r} is not a catalogue formula")
@@ -498,3 +509,26 @@ def stamp(pack: Dict[str, Any], entries: Optional[Dict[str, Dict[str, Any]]] = N
             line["approved"] = False
             changed.append(f"{part}/{line['id']}")
     return changed
+
+
+def shown_chains(hat: str) -> List[Dict[str, Any]]:
+    """The approved chains of the kernel ``select_hat`` takes for ``hat`` (its
+    entry's ``code``) still as approved: no problem, not stale, example right."""
+    entries, packs = _entries(), load()
+    kernels = [e["id"] for e in entries.values() if e["kind"] == "kernel" and (e.get("code") or {}).get("hat") == hat]
+    return [chain for k in kernels for chain in (packs.get(k) or {}).get("chains") or []
+            if chain["approved"] and not _chain_problems(chain, entries)
+            and chain["fingerprint"] == line_fingerprint(entries, "chains", chain)
+            and not example_problems(chain, entries)]
+
+
+def render_chain(chain: Dict[str, Any]) -> str:
+    """One chain as the model reads it, from its data alone, steps in order."""
+    out = [f"{chain['id']}: {chain['purpose']}"]
+    for n, step in enumerate(chain["steps"], 1):
+        args = ", ".join(f"{k} = " + (f"step {v['from']['step'] + 1} {v['from']['output']}"
+                                      if isinstance(v, dict) else json.dumps(v, ensure_ascii=False))
+                         for k, v in (step.get("inputs") or {}).items())
+        out.append(f"{n}. {step['skill']}: {step['gives']}" if "skill" in step else f"{n}. {step['formula']}({args})")
+    out.append("Example: " + "; ".join(f"step {f['step'] + 1} {f['output']} = {f['value']}" for f in chain["example"]))
+    return "\n".join(out)

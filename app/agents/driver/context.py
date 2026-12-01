@@ -42,6 +42,19 @@ def hat_guidance(discipline: str) -> Optional[str]:
     return None
 
 
+def worked_chains(hat: str) -> str:
+    """The hat's approved worked chains (``kernel_packs.shown_chains``) from
+    the pack data; empty when none. Unreadable packs are logged, never fatal."""
+    from app.agents.driver import kernel_packs
+
+    try:
+        chains = kernel_packs.shown_chains(hat)
+    except kernel_packs.KernelPackError:
+        logging.getLogger(__name__).warning("kernel packs unreadable; no worked chain shown", exc_info=True)
+        return ""
+    return f"Worked chains of the {hat} hat\n" + "\n\n".join(map(kernel_packs.render_chain, chains)) if chains else ""
+
+
 def project_profile(project_id: Optional[str], user_id: Optional[str]) -> str:
     if not project_id:
         return "No project is open; answer from general knowledge."
@@ -107,6 +120,8 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
     guidance = hat_guidance(hat) if hat else None
     if guidance:
         parts.append(f"You are wearing the {hat} hat.\n{guidance}")
+    if hat and (chains := worked_chains(hat)):
+        parts.append(chains)
     parts.append(project_profile(project_id, user_id))
     # Per project and per write, so it goes after the profile, last.
     index = notes_index(project_id)
