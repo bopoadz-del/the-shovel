@@ -64,9 +64,39 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": [],
-    "question_kinds": []
+    "approved": true,
+    "purpose": "Reads a priced bill's rows as its derived copy holds them. Without a section it lists the bill's sections (number, pages, items, heading); with a section it gives every row of that section with its id, reference, page, description, unit, quantity, rate, amount and kind, a page at a time. It reads every row, it does not rank them.",
+    "not_to_be_confused_with": [
+      {
+        "id": "tool:bill_rows_aggregate",
+        "difference": "That one counts and totals the rows named by id; this one lists the rows and their ids."
+      },
+      {
+        "id": "tool:search_project_documents",
+        "difference": "A search returns a few ranked passages; this tool lists every row of the section asked for."
+      }
+    ],
+    "question_kinds": [
+      {
+        "kind": "single_passage",
+        "role": "supports",
+        "how": "Gives one bill item's reference, unit, quantity, rate and amount as the row holds them, once its section is known."
+      },
+      {
+        "kind": "totals_across_bill_rows",
+        "role": "leads",
+        "how": "List the sections, read the section the question means, then pass the ids of the rows it means to bill_rows_aggregate for the count and total."
+      },
+      {
+        "kind": "specification_and_bill",
+        "role": "supports",
+        "how": "Gives the bill rows of the items a specification clause governs; the clause itself comes from a search."
+      },
+      {
+        "kind": "specification_and_drawing",
+        "role": "not_for",
+        "how": "It reads only bill rows; neither a specification clause nor a drawing is a bill row."
+      }
+    ]
   }
 }

@@ -24,6 +24,7 @@ import pytest
 
 from app.agents.driver import catalogue
 from app.agents.driver import catalogue_files as cf
+from app.agents.core import tool_registry
 from app.lib import formula_registry
 
 #: id -> sha256 of the file's hint without ``approved`` (json, sorted keys).
@@ -32,6 +33,7 @@ from app.lib import formula_registry
 #: that added them (their pack words and a worked example); the PR body lists them.
 #: The fifteen stage 1 knowledge items after those are PENDING the same way
 #: (their purpose from the knowledge entry's own statement or document lede).
+#: The four stage 1 retrieval tools after those are PENDING the same way.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
@@ -66,6 +68,10 @@ APPROVED_HINT_SHA256 = {
     "knowledge:procurement.interim_payment_flow": "16a4acaabc981b1831d7c8549f443f716ad1f465c9104a9a155dbdb5664b1412",
     "knowledge:boq_units_of_measurement": "b8ecb4a92d063ebc64c675c4322ef3de0362692eb847553be4323c72bab5d9cd",
     "knowledge:cesmm4_classification_guide": "1ea8f7f6db39d3c60253a7663d45e3168926df3c54df56020abf1ea16c396029",
+    "tool:search_project_documents": "7c12bfaf7be45cfda60729f385f0c64400ba18ebb8a738d5c1d4ed6fde7b4e35",
+    "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
+    "tool:bill_rows_read": "baffc224eee986f97c2751c403b11f7b3a5f65c99e5130886d43cc707b8f2fe2",
+    "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
 }
 APPROVED = sorted(APPROVED_HINT_SHA256)
 
@@ -116,18 +122,34 @@ def test_the_hint_text_is_the_text_the_owner_read(shipped, entry_id):
 @pytest.mark.parametrize("entry_id, field", [
     ("formula:excavation_volume", "purpose"),
     ("formula:interim_payment_to_date", "difference"),
+    ("tool:bill_rows_read", "how"),
+    ("tool:search_general_knowledge", "how"),
 ])
 def test_one_changed_character_breaks_the_pin(shipped, entry_id, field):
     doc = copy.deepcopy(shipped[entry_id])
     if field == "purpose":
         doc["hints"]["purpose"] = doc["hints"]["purpose"][:-1] + "!"
-    else:
+    elif field == "difference":
         doc["hints"]["not_to_be_confused_with"][0]["difference"] += " "
+    else:
+        doc["hints"]["question_kinds"][-1]["how"] += " "
     assert _hint_sha256(doc) != APPROVED_HINT_SHA256[entry_id]
     # The approval flag alone is outside the pin.
     doc = copy.deepcopy(shipped[entry_id])
     doc["hints"]["approved"] = not doc["hints"]["approved"]
     assert _hint_sha256(doc) == APPROVED_HINT_SHA256[entry_id]
+
+
+def _declared(entry_id):
+    """The entry's own registry declaration (when_to_use, when_not,
+    examples): a formula's in the formula registry, a tool's in the tool
+    registry; a knowledge entry declares none."""
+    kind, name = entry_id.split(":", 1)
+    spec = (formula_registry.get(name) if kind == "formula"
+            else tool_registry.get(name) if kind == "tool" else None)
+    if spec is None:
+        return "", "", []
+    return spec.when_to_use, spec.when_not, [dict(e) for e in spec.examples]
 
 
 @pytest.mark.parametrize("entry_id", APPROVED)
@@ -137,10 +159,7 @@ def test_each_approved_hint_reaches_its_entry(shipped, entries, entry_id):
     assert use and use.startswith(shipped[entry_id]["hints"]["purpose"].strip())
     # A registry's own declaration is never replaced (``enrich``): the file's
     # text fills only what the registry leaves empty.
-    # A knowledge entry has no registry declaration of these fields.
-    spec = formula_registry.get(entry_id.split(":", 1)[1]) if entry_id.startswith("formula:") else None
-    declared_use, declared_not = (spec.when_to_use, spec.when_not) if spec else ("", "")
-    declared_examples = [dict(e) for e in spec.examples] if spec else []
+    declared_use, declared_not, declared_examples = _declared(entry_id)
     assert entry["when_to_use"] == (declared_use or use)
     # Each neighbour the owner read is named in when_not with its difference.
     if not declared_not:
@@ -159,14 +178,19 @@ def test_each_approved_hint_reaches_its_entry(shipped, entries, entry_id):
     ["formula:calculate_interim_payment", "formula:interim_payment_to_date"],
     ["knowledge:equipment.cycle_production", "knowledge:equipment.machines_required"],
     ["formula:interim_payment_to_date", "knowledge:procurement.interim_payment_flow"],
+    ["tool:bill_rows_read", "tool:bill_rows_aggregate"],
+    ["tool:search_project_documents", "tool:search_general_knowledge"],
 ])
 def test_a_lookup_hands_the_model_the_approved_hints(shipped, ids):
     found = {e["id"]: e for e in catalogue.lookup(ids)["entries"]}
     assert sorted(found) == sorted(ids)
     for entry_id in ids:
         use, avoid = cf.hint_text(shipped[entry_id])
-        assert found[entry_id]["when_to_use"] == use
-        assert found[entry_id]["when_not"] == avoid
+        declared_use, declared_not, _ = _declared(entry_id)
+        assert found[entry_id]["when_to_use"] == (declared_use or use)
+        assert found[entry_id]["when_not"] == (declared_not or avoid)
+        # The approved purpose is the line the index shows.
+        assert found[entry_id]["for"] == catalogue._one_line(shipped[entry_id]["hints"]["purpose"])
 
 
 def _unapproved_with_a_purpose(shipped, count):
