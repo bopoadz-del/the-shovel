@@ -29,11 +29,13 @@ def test_digest_and_fingerprint_are_the_old_sha256_cut(items):
     assert len(row_ids.fingerprint(items)) == 6
 
 
-def test_fingerprint_moves_with_any_cell_and_not_with_key_order():
-    a = [["x", "1"], ["y", "2"]]
-    b = [["x", "1"], ["y", "3"]]
+@pytest.mark.parametrize("a, b, same_a, same_b", [
+    ([["x", "1"], ["y", "2"]], [["x", "1"], ["y", "3"]], {"p": 1, "q": 2}, {"q": 2, "p": 1}),
+    ([["Item", None], ["", "0.45"]], [["Item", ""], ["", "0.45"]], {"z": [1], "y": "a"}, {"y": "a", "z": [1]}),
+])
+def test_fingerprint_moves_with_any_cell_and_not_with_key_order(a, b, same_a, same_b):
     assert row_ids.fingerprint(a) != row_ids.fingerprint(b)
-    assert row_ids.digest({"p": 1, "q": 2}) == row_ids.digest({"q": 2, "p": 1})
+    assert row_ids.digest(same_a) == row_ids.digest(same_b)
 
 
 @pytest.mark.parametrize("n, page, want_page, want_count, want_len", [
@@ -76,25 +78,31 @@ def test_row_id_shape(rid, ok):
     assert bool(row_ids.ROW_ID_RE.fullmatch(rid)) is ok
 
 
-def test_bill_words_are_unchanged_by_the_move():
-    assert agg.REREAD == ("this bill was read again since that id was given; read the section "
-                          "again with bill_rows_read")
-    assert agg.UNKNOWN_ID == "no row has this id in this bill; read the section with bill_rows_read for its ids"
-    assert agg.NOT_AN_ID == "not a row id; ids look like abc123-12.3 and come from bill_rows_read"
-    assert agg.NO_IDS == ("name the rows by id: read the bill's sections with bill_rows_read, then its "
-                          "section's rows, and pass the ids of the rows the question means")
-    assert agg._next_page(1, 3, 2) == "call bill_rows_read again with section=2, page=2 for the next page"
-    assert agg._next_page(1, 3, None) == "call bill_rows_read again with page=2 for the next page"
-    assert agg.READ_PAGE_LINES == row_ids.READ_PAGE_LINES == 100
+@pytest.mark.parametrize("got, want", [
+    (lambda: agg.REREAD,
+     "this bill was read again since that id was given; read the section again with bill_rows_read"),
+    (lambda: agg.UNKNOWN_ID,
+     "no row has this id in this bill; read the section with bill_rows_read for its ids"),
+    (lambda: agg.NOT_AN_ID, "not a row id; ids look like abc123-12.3 and come from bill_rows_read"),
+    (lambda: agg.NO_IDS, "name the rows by id: read the bill's sections with bill_rows_read, then its "
+                         "section's rows, and pass the ids of the rows the question means"),
+    (lambda: agg._next_page(1, 3, 2), "call bill_rows_read again with section=2, page=2 for the next page"),
+    (lambda: agg._next_page(1, 3, None), "call bill_rows_read again with page=2 for the next page"),
+    (lambda: agg._next_page(3, 3, 2), ""),
+    (lambda: agg.READ_PAGE_LINES, 100),
+])
+def test_bill_words_are_unchanged_by_the_move(got, want):
+    assert got() == want
 
 
-def test_refusals_carry_each_tools_own_words():
+@pytest.mark.parametrize("words", [("workbook", "sheet", "table_rows_read"), ("register", "tab", "log_read")])
+def test_refusals_carry_each_tools_own_words(words):
+    document, part, tool = words
     bill = row_ids.refusals("bill", "section", "bill_rows_read")
-    table = row_ids.refusals("workbook", "sheet", "table_rows_read")
-    assert set(bill) == set(table) == {"reread", "unknown", "not_an_id", "no_ids"}
+    other = row_ids.refusals(document, part, tool)
+    assert set(bill) == set(other) == {"reread", "unknown", "not_an_id", "no_ids"}
     for key in bill:
-        assert bill[key] != table[key]
-        assert "table_rows_read" in table[key] and "bill" not in table[key]
-    assert table["unknown"] == ("no row has this id in this workbook; read the sheet with "
-                                "table_rows_read for its ids")
-    assert table["no_ids"].startswith("name the rows by id: read the workbook's sheets with table_rows_read")
+        assert bill[key] != other[key]
+        assert tool in other[key] and "bill" not in other[key]
+    assert other["unknown"] == f"no row has this id in this {document}; read the {part} with {tool} for its ids"
+    assert other["no_ids"].startswith(f"name the rows by id: read the {document}'s {part}s with {tool}")
