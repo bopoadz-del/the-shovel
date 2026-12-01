@@ -83,8 +83,13 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Shift quantity = daily output x shift hours / working hours per day (the course splits a 20 h day as 11 h day shift and 9 h night shift). The hourly rate is then the same on every shift: shift quantity / shift hours = daily output / working hours per day. Site-practice knowledge from course material; not a code or standard requirement.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:equipment.required_daily_rate",
+        "difference": "required_daily_rate is the whole day's output from total quantity and working days; shift_quantity is one shift's share of it."
+      }
+    ]
   }
 }

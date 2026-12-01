@@ -101,8 +101,13 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Truck cycle time (min) = fixed time + 60 x haul distance / loaded speed + 60 x return distance / empty speed. The fixed time is loading + manoeuvre at the tip + weighing (the course's borrow-pit example: 6 + 3 + 3 = 12 min) and is an input, not assumed. Distances in km, speeds in km/hr; 60 converts hours to minutes.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:equipment.cycle_production",
+        "difference": "cycle_production takes the cycle time as given and returns output per machine per hour; truck_cycle_time builds the cycle time itself."
+      }
+    ]
   }
 }

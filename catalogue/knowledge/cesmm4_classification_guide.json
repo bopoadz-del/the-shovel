@@ -33,8 +33,13 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "CESMM4 is the Civil Engineering Standard Method of Measurement, 4th edition, the convention for classifying construction quantities in Bills of Quantities. It groups items by category so that quantities can be measured and priced consistently; a CESMM4 reference is a classification, not a line item.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:boq_units_of_measurement",
+        "difference": "boq_units_of_measurement gives the correct unit of measurement for a BOQ item; cesmm4_classification_guide explains the classification codes and categories."
+      }
+    ]
   }
 }

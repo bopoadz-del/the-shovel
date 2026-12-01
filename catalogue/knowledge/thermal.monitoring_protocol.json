@@ -45,8 +45,13 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Thermocouple monitoring protocol for mass-concrete pours, used to enforce thermal.core_temp_limit and thermal.gradient_limit.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:thermal.core_temp_limit",
+        "difference": "core_temp_limit is the limit itself (core at or below 70 degC); monitoring_protocol is the thermocouple procedure that enforces it."
+      }
+    ]
   }
 }

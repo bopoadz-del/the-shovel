@@ -74,8 +74,13 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Required daily output = total quantity / working days. Split by shift with equipment.shift_quantity; hourly target with equipment.required_hourly_rate. Site-practice knowledge from course material; not a code or standard requirement.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:equipment.required_hourly_rate",
+        "difference": "required_hourly_rate divides the same total quantity by working days times working hours per day; required_daily_rate divides by working days only."
+      }
+    ]
   }
 }

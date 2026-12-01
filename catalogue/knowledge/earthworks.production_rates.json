@@ -45,8 +45,13 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Indicative production rates and specifications. Dozers: D8K 130-200 m3/hr, D9H 160-230 m3/hr. Scraper: Cat 631D rated 23.7 m3 (42.5 T empty / 76.5 T loaded), worked in push-pull teams behind a D9 pusher. Holland loader: cycle time 30-35 s, suitable for dune sand only. Motor graders: G12 (13.5 T, 135 HP, 3.66 m blade), G14 (18.5 T, 180 HP, 4.27 m blade).",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:equipment.cycle_production",
+        "difference": "cycle_production computes one machine's hourly output from its own cycle time and capacity; production_rates are indicative published figures."
+      }
+    ]
   }
 }

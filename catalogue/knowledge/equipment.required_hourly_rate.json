@@ -83,8 +83,13 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Required hourly output = total quantity / (working days x working hours per day). Equal to each shift's quantity divided by its hours (see equipment.shift_quantity). Feeds equipment.machines_required. Site-practice knowledge from course material; not a code or standard requirement.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:equipment.shift_quantity",
+        "difference": "shift_quantity splits a daily output by shift hours; required_hourly_rate is the output per working hour, the same on every shift."
+      }
+    ]
   }
 }

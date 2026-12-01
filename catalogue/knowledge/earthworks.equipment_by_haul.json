@@ -45,8 +45,13 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Select earthmoving equipment by haul distance: haul <= 200 m, straight dozing (push with dozers); haul <= 500 m, wheeled (motor) scrapers; medium-to-long hauls beyond that, load and haul with trucks. Combine with material type (see earthworks.method_correction_lesson) before finalizing the spread.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:earthworks.production_rates",
+        "difference": "production_rates gives indicative outputs and specifications of each machine; equipment_by_haul chooses which kind of machine by haul distance."
+      }
+    ]
   }
 }

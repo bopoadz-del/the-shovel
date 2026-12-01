@@ -37,8 +37,13 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Captures the practical administration layer of the FIDIC 2017 Second Edition suite: document hierarchy, notice/response deadlines, the claims and determination procedure, and the DAAB. Not a reproduction of copyrighted FIDIC text.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:fidic_contracts_red_white",
+        "difference": "fidic_contracts_red_white is the clause structure and party roles of the Red and White Books; fidic_2017_administration is the practice of notices, time-bars, claims and determinations."
+      }
+    ]
   }
 }

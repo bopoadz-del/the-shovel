@@ -27,8 +27,13 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Summarises purpose, party roles, clause structure and key mechanisms of the two FIDIC forms most relevant to the operator: the Red Book (Construction) and the White Book (Consultant). Not a reproduction of the copyrighted contract text.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:fidic_2017_administration",
+        "difference": "fidic_2017_administration covers notices, deadlines, claims and the DAAB in practice; fidic_contracts_red_white is the forms' purpose, roles and clause structure."
+      }
+    ]
   }
 }
