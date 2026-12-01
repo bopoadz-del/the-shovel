@@ -789,11 +789,15 @@ def test_the_schema_refuses_a_malformed_example(shipped, bad):
     assert cf.problems(doc)
 
 
-@pytest.mark.parametrize("kind", ["rag"])
-def test_the_schema_refuses_an_example_on_a_file_that_is_not_a_formula(shipped, kind):
+@pytest.mark.parametrize("kind,example", [
+    ("rag", {"inputs": {"a": 1}, "outputs": {"b": 2}}),
+    ("kernel", {"inputs": {"x": 3.5}, "outputs": {"y": 7}}),
+    ("rag", {"chain": "Invented: a figure from a bill feeds the next formula, and its result feeds another."}),
+])
+def test_the_schema_refuses_an_example_on_a_file_that_is_not_a_formula_or_knowledge(shipped, kind, example):
     doc = json.loads(json.dumps(next(d for d in shipped.values() if d["kind"] == kind)))
     assert cf.problems(doc) == []
-    doc["hints"]["example"] = {"inputs": {"a": 1}, "outputs": {"b": 2}}
+    doc["hints"]["example"] = example
     assert cf.problems(doc)
 
 
