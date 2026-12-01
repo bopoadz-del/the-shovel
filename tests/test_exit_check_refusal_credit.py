@@ -286,6 +286,20 @@ def test_arguments_of_any_shape_never_raise(arguments, kept):
     env = {"status": "error", "calculation": CALC, "error": "The weights add to 135, not 100."}
     msgs = _messages("Rank the bidders.", "construction_calc", {}, {"ok": False, "result": env})
     msgs[1]["tool_calls"][0]["function"]["arguments"] = arguments
-    out, _trail, report = loop.exit_check("The weights add to 135%.", msgs)
-    assert ("135%" in out) is kept
-    assert report["figures_removed"] == ([] if kept else ["135%"])
+    # A raise inside the check lets the answer through unchecked, so a figure
+    # in no source must still be removed: the check ran.
+    out, _trail, report = loop.exit_check("The weights add to 135%. Bidder A has 999%.", msgs)
+    assert ("135%" in out) is kept and "999%" not in out
+    assert report["figures_removed"] == (["999%"] if kept else ["135%", "999%"])
+
+
+@pytest.mark.parametrize("arguments, kept", [('{"w": true}', True), ('{"w": 1}', False),
+                                             ('{"w": false}', True), ('{"w": 0.0}', True)])
+def test_a_bool_argument_is_no_given_figure(arguments, kept):
+    """A true or false among the arguments is no figure the call was given:
+    the refusal's 1 is still the calculator's; a 1 given as a number is not."""
+    env = {"status": "error", "calculation": CALC, "error": "The weights add to 1, not 100."}
+    msgs = _messages("Rank the bidders.", "construction_calc", {}, {"ok": False, "result": env})
+    msgs[1]["tool_calls"][0]["function"]["arguments"] = arguments
+    out, _trail, report = loop.exit_check("The weights add to 1%. Bidder A has 777%.", msgs)
+    assert ("1%" in out) is kept and "777%" not in out
