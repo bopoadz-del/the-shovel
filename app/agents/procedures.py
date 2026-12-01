@@ -55,3 +55,17 @@ def render_procedures(manifest: Optional[AgentManifest]) -> str:
         parts.append(f"Binding rules: {manifest.playbook.rules}")
     parts.extend(_procedure_block(p) for p in procedures)
     return "\n\n".join(parts)
+
+
+def render_flows(manifest: Optional[AgentManifest]) -> str:
+    """Return the hat's own ``playbook.flows`` as the manifest states them
+    (id, description, steps in order), or '' when the hat has none."""
+    flows = (manifest.playbook.flows or []) if manifest is not None else []
+    if not flows:
+        return ""
+    parts = ["\n\n## Flows"]
+    for flow in flows:
+        lines = [f"### {flow.id}. {flow.description}"]
+        lines.extend(f"{i + 1}. {step}" for i, step in enumerate(flow.steps))
+        parts.append("\n".join(lines))
+    return "\n\n".join(parts)

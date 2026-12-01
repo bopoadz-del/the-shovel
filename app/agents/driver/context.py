@@ -33,13 +33,26 @@ def hats() -> List[Dict[str, str]]:
             for h in sorted(catalog.list_hats(), key=lambda h: h.discipline.value)]
 
 
-def hat_guidance(discipline: str) -> Optional[str]:
+def _hat(discipline: str):
     from app.agents import catalog
 
-    for h in catalog.list_hats():
-        if h.discipline.value == discipline:
-            return h.system_prompt_guidance
-    return None
+    return next((h for h in catalog.list_hats() if h.discipline.value == discipline), None)
+
+
+def hat_guidance(discipline: str) -> Optional[str]:
+    h = _hat(discipline)
+    return h.system_prompt_guidance if h else None
+
+
+def hat_rules(discipline: str) -> str:
+    """The hat's guidance, binding rules, procedures and flows, rendered by
+    the functions the hatted agents' prompts use (app.agents.procedures)."""
+    from app.agents.procedures import render_flows, render_procedures
+
+    h = _hat(discipline)
+    if h is None:
+        return ""
+    return ((h.system_prompt_guidance or "") + render_procedures(h) + render_flows(h)).strip()
 
 
 def project_profile(project_id: Optional[str], user_id: Optional[str]) -> str:
@@ -104,9 +117,9 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
         # can take from a finished answer. Static, so it stays in the lead.
         answer_export_capability_note().strip(),
     ]
-    guidance = hat_guidance(hat) if hat else None
-    if guidance:
-        parts.append(f"You are wearing the {hat} hat.\n{guidance}")
+    rules = hat_rules(hat) if hat else ""
+    if rules:
+        parts.append(f"You are wearing the {hat} hat.\n{rules}")
     parts.append(project_profile(project_id, user_id))
     # Per project and per write, so it goes after the profile, last.
     index = notes_index(project_id)
