@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:cash_flow",
-      "fingerprint": "sha256:ca05eaa2309ebe54",
+      "fingerprint": "sha256:8fd70d96ff4fdcf7",
       "approved": false,
       "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over 30, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does); it does not give the month-by-month net cash.",
       "not_to_be_confused_with": [

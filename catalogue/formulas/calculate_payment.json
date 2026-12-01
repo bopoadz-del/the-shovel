@@ -164,10 +164,10 @@
         "how": "The amount claimed is read from the contractor's payment application."
       },
       {
-        "id": "formula:interim_payment_to_date",
+        "id": "document_type:project_documents",
         "role": "fed_by",
         "input": "certified_amount",
-        "how": "The amount certified is the gross value to date less retention, worked out by the cumulative certificate."
+        "how": "This period's certified amount before retention: the period figure on the payment certificate, or this period's work value, each item's bill value times its percent complete in the period, both from project documents. Not a to-date total and not net of retention: this formula takes retention off."
       },
       {
         "id": "document_type:project_documents",

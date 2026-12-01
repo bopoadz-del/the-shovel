@@ -51,7 +51,7 @@ APPROVED_HINT_SHA256 = {
     "formula:calculate_evm": "2b16a2d1340bf9029fb2badf6a8db413922bac35dae3a4cb0c7aee01562148e6",
     "formula:progress_kpi": "a9595dc92161f2d1c33156ce0bb8987c900c0f447bb308c182f47983b999e4fc",
     "formula:interim_payment_to_date": "59a31eff00686d307f7a4cb424cadb39a9168cd591060be52af3dcfae013b1f1",
-    "formula:calculate_payment": "9dec56385bfaac643ec5f83788d8e83df14a9d7541f747f0f4cdfa41426684ce",
+    "formula:calculate_payment": "0821e6a5527cbd615641f99f1828a88b08cbc58ff6630f1b7a8fc6b83383ef03",
     "formula:calculate_interim_payment": "54b004fccb1ec10d8b79b9ac6b5eab5af9928ceb09ca79b266876ea24d8f5e6c",
     "formula:progress_quantity": "39a48a927c0a8dffb7ab694d8c4fded6a995ca505294cd9da7c694c6490ac6e1",
     "formula:productivity_manpower_duration": "61071fa8e523396c66165cbe0c37a6a0c950b2a8344ec1ff183c7aa66de0f527",
