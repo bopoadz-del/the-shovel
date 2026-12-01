@@ -60,7 +60,9 @@
     },
     "required_groups": [],
     "feeds": [],
-    "fed_by": []
+    "fed_by": [
+      "skill:procurement.p4"
+    ]
   },
   "hints": {
     "approved": false,

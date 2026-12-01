@@ -299,6 +299,7 @@
     "output": "gate table, score table with provenance, totals with working, the sensitivity note.",
     "done_when": "no score exists for a failed or unresolved gate, every score has an anchor and a source.",
     "lineage": "gates-then-weights practice from a consulting method library (Apache-2.0, credited in NOTICE); text is ours.",
+    "formulas": ["bid_weighted_totals"],
     "attribution": {
      "licence": "Apache-2.0",
      "credit": "see NOTICE",

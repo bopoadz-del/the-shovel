@@ -162,6 +162,10 @@ class PlaybookProcedure(BaseModel):
     done_when: str
     lineage: str
     attribution: Optional[PlaybookAttribution] = None
+    #: The registered calculators (formula registry names) whose use this
+    #: procedure governs, as the manifest states them; the catalogue links
+    #: the skill and each formula through ``feeds`` / ``fed_by``.
+    formulas: List[str] = Field(default_factory=list)
 
 
 class Playbook(BaseModel):
