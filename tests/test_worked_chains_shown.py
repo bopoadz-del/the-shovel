@@ -168,6 +168,9 @@ def test_shown_chains_holds_the_approved_chain_of_the_hat_alone(monkeypatch, tmp
     _use(monkeypatch, tmp_path, packs)
     assert [c["id"] for c in kp.shown_chains(hat)] == [chosen["id"]]
     assert kp.shown_chains("no_such_hat") == []
-    mine["chains"][1 - index]["approved"] = True
+    second = _approve(entries, mine["chains"][1 - index])
+    _use(monkeypatch, tmp_path, packs)
+    assert [c["id"] for c in kp.shown_chains(hat)] == [c["id"] for c in mine["chains"]]
+    second["purpose"] += " Edited after approval."
     _use(monkeypatch, tmp_path, packs)
     assert [c["id"] for c in kp.shown_chains(hat)] == [chosen["id"]]
