@@ -158,3 +158,16 @@ def test_unreadable_packs_show_no_chain_and_the_turn_goes_on(monkeypatch, tmp_pa
         text = _shown(hat)
     assert HEADING not in text and f"You are wearing the {hat} hat." in text
     assert "no worked chain shown" in caplog.text
+
+
+@pytest.mark.parametrize("hat, index", [("procurement", 1), ("commercial", 0)])
+def test_shown_chains_holds_the_approved_chain_of_the_hat_alone(monkeypatch, tmp_path, shipped, entries, hat, index):
+    packs = [copy.deepcopy(shipped[f"kernel:{h}"]) for h in ("procurement", "commercial")]
+    mine = next(p for p in packs if p["kernel"] == f"kernel:{hat}")
+    chosen = _approve(entries, mine["chains"][index])
+    _use(monkeypatch, tmp_path, packs)
+    assert [c["id"] for c in kp.shown_chains(hat)] == [chosen["id"]]
+    assert kp.shown_chains("no_such_hat") == []
+    mine["chains"][1 - index]["approved"] = True
+    _use(monkeypatch, tmp_path, packs)
+    assert [c["id"] for c in kp.shown_chains(hat)] == [chosen["id"]]
