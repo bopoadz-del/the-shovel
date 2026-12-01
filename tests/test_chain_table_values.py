@@ -58,16 +58,13 @@ def _use(monkeypatch, tmp_path, packs):
     monkeypatch.setattr(kp, "load", lambda root=None: real(str(tmp_path)))
 
 
-def test_the_shipped_gates_chain_is_valid_and_not_approved(pack, entries):
-    chain = next(c for c in pack["chains"] if c["steps"][0].get("skill") == SKILL)
-    assert [s.get("skill") or s.get("formula") for s in chain["steps"]] == [SKILL, FORMULA]
-    assert chain["approved"] is False
-    assert kp.problems(pack, entries) == [] and kp.example_problems(chain, entries) == []
-    assert chain["fingerprint"] == kp.line_fingerprint(entries, "chains", chain)
-
-
 @pytest.mark.parametrize("weights, totals", CASES)
 def test_a_table_input_goes_to_the_calculator_as_written(pack, entries, weights, totals):
+    shipped = next(c for c in pack["chains"] if c["steps"][0].get("skill") == SKILL)
+    assert [s.get("skill") or s.get("formula") for s in shipped["steps"]] == [SKILL, FORMULA]
+    assert shipped["approved"] is False and kp.problems(pack, entries) == []
+    assert shipped["fingerprint"] == kp.line_fingerprint(entries, "chains", shipped)
+    assert kp.example_problems(shipped, entries) == []
     chain = _gates_chain(pack, weights, totals)
     assert kp.schema_problems(_with(pack, chain)) == []
     assert kp._chain_problems(chain, entries) == []
@@ -130,3 +127,12 @@ def test_the_approved_gates_chain_is_shown_with_its_tables_under_its_own_hat_alo
     assert lines[2] == (f"2. {FORMULA}(bidders = {json.dumps(BIDDERS)}, "
                         f"weights = {json.dumps(weights)})")
     assert lines[3] == f"Example: step 2 totals = {json.dumps(chain['example'][0]['value'])}"
+
+
+@pytest.mark.parametrize("named", ["formula:no_such_formula", SKILL])
+def test_run_chain_refuses_a_formula_step_that_names_no_catalogue_formula(pack, entries, named):
+    chain = _gates_chain(pack, *CASES[0])
+    chain["steps"][1]["formula"] = named
+    with pytest.raises(kp.KernelPackError, match="is not a catalogue formula"):
+        kp.run_chain(chain, entries)
+    assert "is not a catalogue formula" in kp.example_problems(chain, entries)[0]
