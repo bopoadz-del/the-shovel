@@ -133,7 +133,16 @@
   "hints": {
     "approved": true,
     "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8.",
-    "not_to_be_confused_with": [],
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:interim_payment_to_date",
+        "difference": "That one gives the amount due on an interim payment certificate and takes no delay damages; this one gives the damages only. Taking the damages off an amount due is a separate step."
+      },
+      {
+        "id": "formula:arithmetic_step",
+        "difference": "That one does one step on two values, such as taking the damages total off an amount due; this one gives the damages. This one applies no limit: its total is the daily amount times the days, so compare it with the limit of delay damages the contract states before using it."
+      }
+    ],
     "example": {
       "inputs": {
         "contract_amount": 1500000,

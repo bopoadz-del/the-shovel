@@ -44,7 +44,7 @@ APPROVED_HINT_SHA256 = {
     "formula:concrete_volume": "9b78eea37c1842d7b8f7e53bbe023204a3fae6556968f64d08cb319b39c5d5bf",
     "formula:excavation_volume": "a7b1313e280bb860090a334096e27fed547524635069b6f9293d1daa2ac3def7",
     "formula:backfill_volume": "8fbf52d91cb8644a9f25232ca98f99d419957e7da6d23c7f71a111a6cdc5774f",
-    "formula:delay_damages_daily": "e1fb3f6f377c48073ef260f59ad748830d6fa1c4052365616150188661162d23",
+    "formula:delay_damages_daily": "2c55d927548196ead7a788c668b64d5db590b277bee0017824b93f987ac584ba",
     "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",
     "formula:calculate_evm": "d76aba9b1ba9d602df0f0085e629b13804b79dc2cd89c333939549829e85aeb6",
     "formula:progress_kpi": "a9595dc92161f2d1c33156ce0bb8987c900c0f447bb308c182f47983b999e4fc",

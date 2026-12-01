@@ -232,7 +232,12 @@ def test_facts_refuses_a_figure_json_cannot_hold(capabilities, bound):
 
 @pytest.mark.parametrize("kind,index", [("formula", 0), ("knowledge", 3)])
 def test_drift_names_a_missing_file(copy_dir, shipped, kind, index):
-    doc = _a_file(shipped, kind, index)
+    # A file another file names as a neighbour cannot go missing quietly:
+    # ``load`` refuses the set (its own test). Drift is shown on a file no
+    # neighbour names.
+    named = {n["id"] for d in shipped.values() for n in d["hints"]["not_to_be_confused_with"]}
+    ids = sorted(i for i, d in shipped.items() if d["kind"] == kind and i not in named)
+    doc = shipped[ids[index]]
     rel = cf.path_of(kind, doc["id"])
     os.remove(os.path.join(copy_dir, rel))
     assert cf.drift(copy_dir) == [f"missing file: {rel} for {doc['id']}"]
