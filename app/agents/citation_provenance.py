@@ -834,11 +834,39 @@ def _statement_credits(tool: str | None, payload: dict,
     return out
 
 
-def _refusal_credits(payload: dict, source: str) -> list[tuple[set[float], dict[str, Any]]]:
+def _call_given_figures(inputs: str) -> list[float]:
+    """Every figure a call was GIVEN: each leaf of its arguments (the JSON
+    text the call carried), a number as it is (unsigned, as an answer's
+    figures are read) and a text leaf read with ``_nums``. Arguments that
+    are not JSON, or nest too deep to parse, are read as text."""
+    try:
+        stack: list[Any] = [json.loads(inputs or "null")]
+    except (TypeError, ValueError, RecursionError):
+        stack = [str(inputs or "")]
+    out: list[float] = []
+    while stack:
+        leaf = stack.pop()
+        if isinstance(leaf, (dict, list)):
+            stack.extend(leaf.values() if isinstance(leaf, dict) else leaf)
+        elif isinstance(leaf, str):
+            out.extend(_nums(leaf))
+        elif isinstance(leaf, (int, float)) and not isinstance(leaf, bool):
+            out.append(abs(float(leaf)))
+    return [n for n in out if math.isfinite(n)]
+
+
+def _refusal_credits(payload: dict, source: str,
+                     inputs: str = "") -> list[tuple[set[float], dict[str, Any]]]:
     """The figures a registered calculator's refusal writes in its reason (the
     envelope's ``error`` sentence, the envelope itself or one level down),
     read as an answer's figures are read. They are what the calculator said,
-    never a result: matched directly only, never worked on pairwise."""
+    never a result: matched directly only, never worked on pairwise.
+    A refusal repeats what the call was given; a figure is credited to a
+    tool for what it worked out or states of its own, never for a value it
+    was merely GIVEN, so every figure that matches one of the call's own
+    ``inputs`` (``_call_given_figures``) is left out, and stays with whoever gave
+    it. A worked-out figure that happens to equal a given one is therefore
+    not credited by this path (the safe side)."""
     from app.lib import formula_registry
 
     for env in (payload, payload.get("result")):
@@ -846,7 +874,9 @@ def _refusal_credits(payload: dict, source: str) -> list[tuple[set[float], dict[
             continue
         reason, name = env.get("error"), str(env.get("calculation") or "")
         if isinstance(reason, str) and formula_registry.get(name) is not None:
-            nums = {n for n in _nums(reason) if math.isfinite(n)}  # 309+ digits read as inf
+            given = _call_given_figures(inputs)
+            nums = {n for n in _nums(reason)  # 309+ digits read as inf
+                    if math.isfinite(n) and not _match(n, given)}
             return [(nums, {"source": source, "formula": name, "inputs": {}})] if nums else []
     return []
 
@@ -1860,7 +1890,7 @@ def figure_provenance(
                 # What the tool declares its result states (``statement=``):
                 # only a figure stated with the source rows behind it.
                 stated_entries.extend(_statement_credits(rec.tool, payload, pt.SOURCE_CALCULATOR))
-                stated_entries.extend(_refusal_credits(payload, pt.SOURCE_CALCULATOR))
+                stated_entries.extend(_refusal_credits(payload, pt.SOURCE_CALCULATOR, rec.inputs))
         # A working sheet handed back by a tool run carries the results code
         # wrote on it (a step run by the formula registry). The step is code's
         # arithmetic, but on numbers the model put on the sheet, so a result

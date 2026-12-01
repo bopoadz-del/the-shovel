@@ -173,3 +173,119 @@ def test_a_run_of_digits_too_long_for_a_number_credits_nothing(digits):
            "error": f"The weights add to {digits}, and to 110."}
     out, _trail, report = loop.exit_check("They add to 110%. Bidder A has 999%.", _refused_by(env))
     assert "110%" in out and "999%" not in out and report["figures_removed"] == ["999%"]
+
+
+# A refusal repeats what the call was GIVEN. A figure the call was given is
+# never the calculator's: it stays with whoever gave it (the user, a passage)
+# or, when nobody did, it is removed as on main. Real refusals, through the
+# agent's own tool call; every bidder and figure here is invented.
+
+def _run(bidders: list[dict], weights: dict, ask: str) -> list[dict]:
+    from app.agents.runtime import Agent
+
+    args = {"calculation": CALC, "params": {"bidders": bidders, "weights": weights}}
+    agent = Agent(name="test-agent", description="t", system_prompt="t", allowed_blocks=[])
+    call = {"function": {"name": "construction_calc", "arguments": json.dumps(args)}}
+    result = asyncio.run(agent._run_tool_call(call, project_id="p"))
+    return _messages(ask, "construction_calc", args, result)
+
+
+def _calculator_figures(trail: list[dict]) -> set[str]:
+    return {e["figure"] for e in trail if e.get("source") == "calculator"}
+
+
+@pytest.mark.parametrize("price", ["AED 4,750,000", "AED 3,215,500"])
+def test_an_amount_the_model_put_in_the_call_is_removed(price):
+    bidders = [dict(BIDDERS[0], price=f"{price} lump sum"), BIDDERS[1]]
+    msgs = _run(bidders, _weights(50, 30, 20), "Rank the two bidders.")
+    assert price in _refusal(msgs)["error"]
+    out, trail, report = loop.exit_check(f"Bidder A's tender price is {price}.", msgs)
+    assert price not in out and report["figures_removed"] == [price]
+    assert _calculator_figures(trail) == set()
+
+
+@pytest.mark.parametrize("weights, total", [((55, 35, 25), "115"), ((45, 40, 30), "115"),
+                                            ((50, 40, 30), "120")])
+def test_weights_the_model_invented_are_removed_and_their_sum_kept(weights, total):
+    msgs = _run(BIDDERS, _weights(*weights), "Rank the two bidders.")
+    assert f"add to {total}," in _refusal(msgs)["error"]
+    given = [f"{w}%" for w in weights]
+    out, trail, report = loop.exit_check(
+        f"Using {given[0]}, {given[1]} and {given[2]} for technical, price and programme.", msgs)
+    assert all(g not in out for g in given)
+    assert sorted(report["figures_removed"]) == sorted(given)
+    assert _calculator_figures(trail) == set()
+    kept, trail, report = loop.exit_check(f"The weights add to {total}%, not 100%.", msgs)
+    assert f"{total}%" in kept and report["figures_removed"] == []
+    assert f"{total}%" in _calculator_figures(trail)
+
+
+@pytest.mark.parametrize("price", [-15, -20])
+def test_a_negative_weight_the_model_passed_is_not_credited_unsigned(price):
+    msgs = _run(BIDDERS, _weights(60, price, 40), "Rank the two bidders.")
+    assert f"({price})" in _refusal(msgs)["error"]
+    figure = f"{abs(price)}%"
+    out, trail, report = loop.exit_check(f"Bidder B is {figure} cheaper.", msgs)
+    assert figure not in out and report["figures_removed"] == [figure]
+    assert _calculator_figures(trail) == set()
+
+
+@pytest.mark.parametrize("weights, total", [((60, 30, 20), "110"), ((70, 30, 20), "120")])
+def test_the_users_own_weights_stay_the_users(weights, total):
+    w = _weights(*weights)
+    ask = "Rank the two bidders. Weights " + ", ".join(f"{k} {v}%" for k, v in w.items()) + "."
+    msgs = _run(BIDDERS, w, ask)
+    given = [f"{v}%" for v in weights]
+    answer = f"You gave {given[0]}, {given[1]} and {given[2]}; they add to {total}%."
+    out, trail, report = loop.exit_check(answer, msgs)
+    assert out == answer and report["figures_removed"] == []
+    by_figure = {e["figure"]: e["source"] for e in trail}
+    assert {by_figure[g] for g in given} == {"user_input"}
+    assert by_figure[f"{total}%"] == "calculator"
+
+
+@pytest.mark.parametrize("score, weights", [(110, (60, 30, 20)), (120, (70, 30, 20))])
+def test_a_worked_figure_equal_to_a_given_one_is_not_credited(score, weights):
+    """The safe side: a total that happens to equal a figure the call was
+    given (a bidder's score) is not credited by the refusal."""
+    bidders = [dict(BIDDERS[0], technical=score), BIDDERS[1]]
+    msgs = _run(bidders, _weights(*weights), "Rank the two bidders.")
+    assert f"add to {score}," in _refusal(msgs)["error"]
+    out, _trail, report = loop.exit_check(f"The weights add to {score}%.", msgs)
+    assert f"{score}%" not in out and report["figures_removed"] == [f"{score}%"]
+
+
+@pytest.mark.parametrize("figure", ["135", "140"])
+def test_a_refusal_envelope_at_the_top_level_is_credited(figure):
+    env = {"status": "error", "calculation": CALC, "error": f"The weights add to {figure}, not 100."}
+    msgs = _messages("Rank the bidders.", "construction_calc", {"calculation": CALC}, env)
+    out, trail, report = loop.exit_check(f"The weights add to {figure}%.", msgs)
+    assert f"{figure}%" in out and report["figures_removed"] == []
+    assert _calculator_figures(trail) == {f"{figure}%"}
+
+
+@pytest.mark.parametrize("figure", ["135", "140"])
+def test_a_refusal_two_levels_down_is_not_credited(figure):
+    env = {"status": "error", "calculation": CALC, "error": f"The weights add to {figure}, not 100."}
+    msgs = _messages("Rank the bidders.", "construction_calc", {"calculation": CALC},
+                     {"ok": False, "result": {"result": env}})
+    out, _trail, report = loop.exit_check(f"The weights add to {figure}%.", msgs)
+    assert f"{figure}%" not in out and report["figures_removed"] == [f"{figure}%"]
+
+
+@pytest.mark.parametrize("arguments, kept", [
+    ("", True), ("{}", True), ("[135, 2]", False), ("null", True), ("not json, 135", False),
+    ("not json, 7", True), ("[" * 100_000 + "]" * 100_000, True), ('{"w": 1e400}', True),
+    ('{"w": true}', True), ('{"w": [{"x": "-135.0"}]}', False)],
+    ids=["empty", "empty-dict", "list", "null", "text-same", "text-other", "too-deep",
+         "inf", "bool", "nested-text"])
+def test_arguments_of_any_shape_never_raise(arguments, kept):
+    """Arguments that are empty, not a dict, not JSON, nested past the parser's
+    depth, or hold no finite figure never raise; a figure among them, in any
+    leaf, is left out of the credit and nothing else is."""
+    env = {"status": "error", "calculation": CALC, "error": "The weights add to 135, not 100."}
+    msgs = _messages("Rank the bidders.", "construction_calc", {}, {"ok": False, "result": env})
+    msgs[1]["tool_calls"][0]["function"]["arguments"] = arguments
+    out, _trail, report = loop.exit_check("The weights add to 135%.", msgs)
+    assert ("135%" in out) is kept
+    assert report["figures_removed"] == ([] if kept else ["135%"])
