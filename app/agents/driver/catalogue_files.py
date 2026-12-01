@@ -478,10 +478,10 @@ def example_problems(doc: Dict[str, Any]) -> List[str]:
     """Where a formula file's worked example is not what the formula gives:
     the example's inputs are run through the calculator every formula call
     goes through, by the calculation the file's own call names, and each
-    written output is compared with the computed one to the packs'
-    significant digits (``kernel_packs._agrees``). A run the calculator
-    refuses is one problem. No example: no problem."""
-    from app.agents.driver import kernel_packs
+    written output is compared with the computed one: a number to the
+    packs' significant digits (``kernel_packs._agrees``), any other value
+    (a table, a text) for equality. A run the calculator refuses is one
+    problem. No example: no problem."""
     from app.lib.construction_formulas import run_calculation
 
     example = doc["hints"].get("example")
@@ -495,7 +495,14 @@ def example_problems(doc: Dict[str, Any]) -> List[str]:
         return [f"{where}: {calculation} did not run: {envelope.get('error') or envelope.get('status')}"]
     return [f"{where}: {name} is written {value!r}, the formula gives {result.get(name)!r}"
             for name, value in example["outputs"].items()
-            if not kernel_packs._agrees(value, result.get(name))]
+            if not _example_agrees(value, result.get(name))]
+
+
+def _example_agrees(written: Any, computed: Any) -> bool:
+    if isinstance(written, (int, float)) and not isinstance(written, bool):
+        from app.agents.driver import kernel_packs
+        return kernel_packs._agrees(written, computed)
+    return written == computed
 
 
 def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:

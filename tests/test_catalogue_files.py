@@ -745,7 +745,21 @@ def test_enrich_carries_an_approved_example_only_and_never_replaces_a_declared_o
     assert cf.enrich(declared, files)[0]["examples"] == declared[0]["examples"]
 
 
-@pytest.mark.parametrize("bad", [{"inputs": {"a": 1}, "outputs": {"b": "two"}},
+@pytest.mark.parametrize("first,second", [(80, 70), (55, 95)])
+def test_a_table_output_must_equal_what_the_formula_gives(shipped, first, second):
+    entry_id = "formula:bid_weighted_totals"
+    inputs = {"bidders": [{"name": "A", "t": first}, {"name": "B", "t": second}], "weights": {"t": 1}}
+    from app.lib.construction_formulas import run_calculation
+    totals = run_calculation("bid_weighted_totals", json.loads(json.dumps(inputs)))["result"]["totals"]
+    assert [t["weighted_total"] for t in totals] == [first, second]
+    assert cf.example_problems(_with_example(shipped, entry_id, inputs, {"totals": totals})) == []
+    changed = json.loads(json.dumps(totals))
+    changed[0]["rank"] += 1
+    found = cf.example_problems(_with_example(shipped, entry_id, inputs, {"totals": changed}))
+    assert len(found) == 1 and "totals" in found[0]
+
+
+@pytest.mark.parametrize("bad", [{"inputs": {"a": 1}, "outputs": {"b": None}},
                                  {"inputs": {}, "outputs": {"b": 2}},
                                  {"inputs": {"a": 1}}])
 def test_the_schema_refuses_a_malformed_example(shipped, bad):

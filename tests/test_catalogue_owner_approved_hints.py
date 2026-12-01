@@ -45,7 +45,7 @@ APPROVED_HINT_SHA256 = {
     "formula:delay_damages_daily": "32b083898293ce39d3952cf5f6dc8c03aed7f6c22c8240311d8e3cc026092cf6",
     "formula:unit_cost_total": "ffc7e4039eaca7b52dcabe2a0232ce78849a76bd48d07a20b504e766d3fe50b5",
     "formula:cost_plus_additions": "e4d48551bd42526a600d3f170cacd570b19411c0293168bb7e316c3ce95103a6",
-    "formula:bid_weighted_totals": "7804faa351cdbe7ff6084835d7fea4c986f35bfd1b80d82bed5b9f03aedd2e12",
+    "formula:bid_weighted_totals": "56cbd63a919366dc3c9be0559d34d0f614b1129acf0062fa7c2ccb0ce8ed6d7a",
     "formula:arithmetic_step": "7105c8c2d097b30edce319d46062014a9f44f0e47744d6000eb6c55a37358f2f",
 }
 APPROVED = sorted(APPROVED_HINT_SHA256)

@@ -91,6 +91,20 @@
         }
       },
       "outputs": {
+        "totals": [
+          {
+            "name": "A",
+            "weighted_total": 76.0,
+            "working": "(0.6 x 80 + 0.4 x 70) / 1 = 76",
+            "rank": 1
+          },
+          {
+            "name": "B",
+            "weighted_total": 72.0,
+            "working": "(0.6 x 60 + 0.4 x 90) / 1 = 72",
+            "rank": 2
+          }
+        ],
         "weight_sum": 1.0
       }
     }

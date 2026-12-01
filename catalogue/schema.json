@@ -131,7 +131,7 @@
           }
         },
         "example": {
-          "description": "Formulas only: one worked example with invented figures, the inputs as the formula takes them and the outputs it gives on them, by output name. It is run as a check (tests/test_catalogue_files.py) and shown on the entry once the hint is approved.",
+          "description": "Formulas only: one worked example with invented figures, the inputs as the formula takes them and the outputs it gives on them, by output name (a number is compared to the packs' significant digits, any other value must be equal). It is run as a check (tests/test_catalogue_files.py) and shown on the entry once the hint is approved.",
           "type": "object",
           "additionalProperties": false,
           "required": ["inputs", "outputs"],
@@ -141,7 +141,7 @@
               "type": "object",
               "minProperties": 1,
               "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
-              "additionalProperties": { "type": "number" }
+              "additionalProperties": { "not": { "type": "null" } }
             }
           }
         },
