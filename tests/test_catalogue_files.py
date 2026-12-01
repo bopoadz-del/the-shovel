@@ -768,18 +768,21 @@ def test_the_schema_refuses_a_malformed_example(shipped, bad):
     assert cf.problems(doc)
 
 
-def test_the_schema_refuses_an_example_on_a_file_that_is_not_a_formula(shipped):
-    others = [d for d in shipped.values() if d["kind"] != "formula"]
-    assert others
-    for doc in others[:2]:
-        doc = json.loads(json.dumps(doc))
-        assert cf.problems(doc) == []
-        doc["hints"]["example"] = {"inputs": {"a": 1}, "outputs": {"b": 2}}
-        assert cf.problems(doc)
+@pytest.mark.parametrize("kind", ["knowledge", "rag"])
+def test_the_schema_refuses_an_example_on_a_file_that_is_not_a_formula(shipped, kind):
+    doc = json.loads(json.dumps(next(d for d in shipped.values() if d["kind"] == kind)))
+    assert cf.problems(doc) == []
+    doc["hints"]["example"] = {"inputs": {"a": 1}, "outputs": {"b": 2}}
+    assert cf.problems(doc)
 
 
-def test_every_shipped_example_gives_what_it_says(shipped):
-    with_example = [d for d in shipped.values() if d["hints"].get("example")]
-    assert with_example
-    found = [p for d in with_example for p in cf.example_problems(d)]
-    assert found == []
+_WITH_EXAMPLE = sorted(i for i, d in cf.load().items() if d["hints"].get("example"))
+
+
+def test_some_shipped_files_carry_an_example():
+    assert len(_WITH_EXAMPLE) >= 2
+
+
+@pytest.mark.parametrize("entry_id", _WITH_EXAMPLE)
+def test_every_shipped_example_gives_what_it_says(shipped, entry_id):
+    assert cf.example_problems(shipped[entry_id]) == []
