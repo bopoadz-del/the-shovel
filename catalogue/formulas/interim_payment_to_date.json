@@ -126,6 +126,21 @@
         "id": "formula:calculate_interim_payment",
         "difference": "calculate_interim_payment has no materials on site, no retention limit and no deduction of earlier certificates."
       }
-    ]
+    ],
+    "example": {
+      "inputs": {
+        "work_value_to_date": 78625,
+        "retention_percent": 10,
+        "previously_certified": 50000,
+        "materials_on_site": 6000,
+        "retention_limit": 7500
+      },
+      "outputs": {
+        "gross_to_date": 84625.0,
+        "retention_to_date": 7500.0,
+        "net_to_date": 77125.0,
+        "amount_due": 27125.0
+      }
+    }
   }
 }

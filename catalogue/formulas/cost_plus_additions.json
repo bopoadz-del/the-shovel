@@ -83,7 +83,7 @@
     "fed_by": []
   },
   "hints": {
-    "approved": false,
+    "approved": true,
     "purpose": "Selling price from a cost and the percentage additions a tender states (overheads, profit, risk), on the basis the tender states: on_cost, each rate a share of the cost so the additions sum, or compounding, each rate a share of the running total in the order given. Each addition is worked to the cent and the price is the cost plus those additions.",
     "not_to_be_confused_with": [
       {

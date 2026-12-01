@@ -85,6 +85,16 @@
         "id": "formula:calculate_payment",
         "difference": "calculate_payment separates the claimed from the certified amount and can carry a cumulative certified total."
       }
-    ]
+    ],
+    "example": {
+      "inputs": {
+        "gross_valuation": 200000,
+        "retention_percent": 5
+      },
+      "outputs": {
+        "retention_amount": 10000.0,
+        "net_payment": 190000.0
+      }
+    }
   }
 }

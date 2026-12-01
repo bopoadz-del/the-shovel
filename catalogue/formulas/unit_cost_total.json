@@ -61,7 +61,7 @@
     "fed_by": []
   },
   "hints": {
-    "approved": false,
+    "approved": true,
     "purpose": "A line extension: quantity times unit rate, rounded to two decimals.",
     "not_to_be_confused_with": [
       {

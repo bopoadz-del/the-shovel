@@ -88,6 +88,17 @@
         "id": "formula:excavation_volume",
         "difference": "excavation_volume gives the dug volume from the pit's dimensions; backfill_volume starts from that volume and subtracts the structure."
       }
-    ]
+    ],
+    "example": {
+      "inputs": {
+        "excavation_bank_m3": 36,
+        "structure_volume_m3": 9,
+        "swell_factor": 0.15
+      },
+      "outputs": {
+        "void_volume_m3": 27.0,
+        "loose_backfill_needed_m3": 31.05
+      }
+    }
   }
 }

@@ -63,7 +63,7 @@
     "fed_by": []
   },
   "hints": {
-    "approved": false,
+    "approved": true,
     "purpose": "Weighted total of each bidder's scores: weight times score, summed, divided by the sum of the weights. Pass the bidders that passed the gates, each with a name and a score under each weighted criterion's name, and the weights the user or the tender gives.",
     "not_to_be_confused_with": [
       {

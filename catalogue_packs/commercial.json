@@ -28,7 +28,7 @@
     },
     {
       "id": "formula:calculate_interim_payment",
-      "fingerprint": "sha256:21918e2a52188d82",
+      "fingerprint": "sha256:453c99f939df053a",
       "approved": false,
       "purpose": "Net payment from one gross valuation less a retention percentage; gives the retention amount and the net.",
       "not_to_be_confused_with": [
@@ -44,7 +44,7 @@
     },
     {
       "id": "formula:calculate_payment",
-      "fingerprint": "sha256:4ebd92d5ac9d975e",
+      "fingerprint": "sha256:6e2a5484330d4c00",
       "approved": false,
       "purpose": "Net payment due for one period: this period's certified amount less retention on it, with the disputed part (claimed less certified) and the cumulative certified when earlier certificates are given.",
       "not_to_be_confused_with": [
@@ -60,7 +60,7 @@
     },
     {
       "id": "formula:cost_plus_additions",
-      "fingerprint": "sha256:d3799eae8772bc8a",
+      "fingerprint": "sha256:35f1b18f19074154",
       "approved": false,
       "purpose": "Selling price from a cost and the percentage additions a tender states (overheads, profit, risk), on the basis the tender states: on_cost, each rate a share of the cost so the additions sum, or compounding, each rate a share of the running total in the order given. Each addition is worked to the cent and the price is the cost plus those additions. The rates and the basis are supplied and never assumed; a missing basis is asked for, a basis that is neither is refused, and so are no rates, a rate below 0 or above 1000, and a cost of 0. The answer also gives the price on the other basis and the margin on the selling price. It proposes no rate and no markup.",
       "not_to_be_confused_with": [
@@ -72,7 +72,7 @@
     },
     {
       "id": "formula:interim_payment_to_date",
-      "fingerprint": "sha256:bc0abd2584d8ebb3",
+      "fingerprint": "sha256:4496fe250dbe6118",
       "approved": false,
       "purpose": "Amount due on an interim payment certificate measured to date: work done to date plus materials on site, less retention at the contract rate up to its limit, less what earlier certificates already certified.",
       "not_to_be_confused_with": [
@@ -148,7 +148,7 @@
   "chains": [
     {
       "id": "measured_work_to_certificate",
-      "fingerprint": "sha256:d77607d71a1638d4",
+      "fingerprint": "sha256:787c1ae9ae021ec0",
       "approved": false,
       "purpose": "Amount due on a certificate from a measured item: value the quantity done to date at its unit rate, then add the materials on site, take retention on the work at the contract rate up to its limit, and deduct what earlier certificates certified; when they certified more than is now due the amount due is negative.",
       "steps": [

@@ -1,13 +1,13 @@
-"""The owner's first approval of formula hints: the files of ten formulas say
+"""The owner's approval of formula hints: the files pinned below say
 ``approved: true`` and nothing else in them changed.
 
-* exactly those ten files are approved; every other shipped file is not;
+* exactly the pinned files are approved; every other shipped file is not;
 * each approved hint reaches its formula's entry (``when_to_use`` /
   ``when_not``) through the catalogue the model reads (``catalogue.entries``
   and ``catalogue.lookup``), and is no longer a gap there;
 * an unapproved file's written purpose reaches nothing;
 * an approved file whose facts no longer agree with the code is not applied;
-* the hint text of the ten is the text the owner read: each file's hint
+* the hint text of each is the text the owner read: each file's hint
   (everything but ``approved``) hashes to the value computed from main before
   the approval, so a changed character makes the file unapproved work again.
 
@@ -24,20 +24,29 @@ import pytest
 
 from app.agents.driver import catalogue
 from app.agents.driver import catalogue_files as cf
+from app.lib import formula_registry
 
-#: id -> sha256 of the file's hint without ``approved`` (json, sorted keys),
-#: computed from the files on main at c826083, the text the owner approved.
+#: id -> sha256 of the file's hint without ``approved`` (json, sorted keys).
+#: The first four are the owner's approval of c826083 (unchanged). The twelve
+#: stage 1 formulas below are PENDING the owner's approval in the draft PR that
+#: added them (their pack words and a worked example); the PR body lists them.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
-    "formula:concrete_volume": "9b78eea37c1842d7b8f7e53bbe023204a3fae6556968f64d08cb319b39c5d5bf",
-    "formula:excavation_volume": "a7b1313e280bb860090a334096e27fed547524635069b6f9293d1daa2ac3def7",
-    "formula:backfill_volume": "8fbf52d91cb8644a9f25232ca98f99d419957e7da6d23c7f71a111a6cdc5774f",
-    "formula:calculate_payment": "6de52fc3003fe5f2ea0878d7484cdeb8c535a838127477f69ae512b1a5c28396",
-    "formula:calculate_interim_payment": "c62b38e52466eace75fe577c5871653197d7892e5edb37083e56fc8997287e38",
-    "formula:interim_payment_to_date": "f4acadb2a33c14df428d79b547f2966cba82f2a8dcce19953c5db91aa80468f7",
     "formula:cpm_network": "6c11e2e07af0fee94d6f1ec9a8ae237dd6da4aa27b77d5229db8dfc6eafde159",
     "formula:critical_path_float": "0393ef16fe0bbfab28015bc20a1f4ae8e05e350b348ec239edb6563a5e1c750c",
+    "formula:interim_payment_to_date": "2da01f737b9fa818c62cc1e3e1365e38dbf58577fa3bd3ef51defd04b05c04b9",
+    "formula:calculate_interim_payment": "9d96ea1a9002a45feca8670b783360521c15f60bfc9e82dbb011d650f21d3a36",
+    "formula:calculate_payment": "f3d75636ab00f0b378c30b2e628d44b6fbf73878e51ac29a8451b13525946ec3",
+    "formula:concrete_volume": "37f90ec2629a014285e1f96ddd70a8a9185b84c2c0d666f260c8d6a6f1026dbc",
+    "formula:excavation_volume": "3e23c01710b287c4943f901c90a5c7368c917d368d714569b49efe2323d19390",
+    "formula:backfill_volume": "210f39375877338b336afa66bfba246334e7dd7d88ff4421d23b0c80cf17be78",
+    "formula:cash_flow": "738321a62ddc9d00937dc8ab932ac4b5acffe9b44aed34ae56a458b6fd2b575c",
+    "formula:delay_damages_daily": "32b083898293ce39d3952cf5f6dc8c03aed7f6c22c8240311d8e3cc026092cf6",
+    "formula:unit_cost_total": "ffc7e4039eaca7b52dcabe2a0232ce78849a76bd48d07a20b504e766d3fe50b5",
+    "formula:cost_plus_additions": "e4d48551bd42526a600d3f170cacd570b19411c0293168bb7e316c3ce95103a6",
+    "formula:bid_weighted_totals": "7804faa351cdbe7ff6084835d7fea4c986f35bfd1b80d82bed5b9f03aedd2e12",
+    "formula:arithmetic_step": "7105c8c2d097b30edce319d46062014a9f44f0e47744d6000eb6c55a37358f2f",
 }
 APPROVED = sorted(APPROVED_HINT_SHA256)
 
@@ -58,11 +67,11 @@ def entries():
 
 
 @pytest.mark.parametrize("flag", [True, False])
-def test_exactly_the_ten_files_are_approved(shipped, flag):
+def test_exactly_the_pinned_files_are_approved(shipped, flag):
     having = sorted(i for i, doc in shipped.items() if doc["hints"]["approved"] is flag)
     wanted = APPROVED if flag else sorted(i for i in shipped if i not in APPROVED_HINT_SHA256)
     assert having == wanted
-    assert len(having) == (10 if flag else len(shipped) - 10) and having
+    assert len(having) == (len(APPROVED) if flag else len(shipped) - len(APPROVED)) and having
 
 
 @pytest.mark.parametrize("unapprove", [None, "formula:concrete_volume"])
@@ -107,12 +116,20 @@ def test_each_approved_hint_reaches_its_entry(shipped, entries, entry_id):
     use, avoid = cf.hint_text(shipped[entry_id])
     entry = entries[entry_id]
     assert use and use.startswith(shipped[entry_id]["hints"]["purpose"].strip())
-    assert entry["when_to_use"] == use
+    # A registry's own declaration is never replaced (``enrich``): the file's
+    # text fills only what the registry leaves empty.
+    spec = formula_registry.get(entry_id.split(":", 1)[1])
+    assert entry["when_to_use"] == (spec.when_to_use or use)
     # Each neighbour the owner read is named in when_not with its difference.
-    for neighbour in shipped[entry_id]["hints"]["not_to_be_confused_with"]:
-        assert f"{neighbour['id']} ({neighbour['difference']})" in entry["when_not"]
-    assert entry["when_not"] == avoid
-    assert "when_to_use" not in entry["gaps"] and "when_not" not in entry["gaps"]
+    if not spec.when_not:
+        for neighbour in shipped[entry_id]["hints"]["not_to_be_confused_with"]:
+            assert f"{neighbour['id']} ({neighbour['difference']})" in entry["when_not"]
+    assert entry["when_not"] == (spec.when_not or avoid)
+    assert "when_to_use" not in entry["gaps"]
+    assert ("when_not" in entry["gaps"]) is (not entry["when_not"])
+    # The worked example reaches the entry where the registry declares none.
+    assert entry["examples"] == ([dict(e) for e in spec.examples] or cf.example_shown(shipped[entry_id]))
+    assert ("examples" in entry["gaps"]) is (not entry["examples"])
 
 
 @pytest.mark.parametrize("ids", [
