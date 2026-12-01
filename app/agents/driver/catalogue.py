@@ -264,7 +264,12 @@ def _skill_entries() -> List[Dict[str, Any]]:
                 when_not=proc.refusals.strip(),
                 code={"hat": hat.discipline.value, "procedure": proc.id},
                 source={"registry": "skill", "file": f"app/agents/manifests/{hat.id}.json",
-                        "lineage": proc.lineage})
+                        "lineage": proc.lineage},
+                # The method itself, under the manifest's own field names and
+                # in its order: the steps, when it is done, and the hat's
+                # binding rules over every procedure it holds.
+                steps=list(proc.steps), done_when=proc.done_when.strip(),
+                rules=(hat.playbook.rules or "").strip())
             entry["for"] = _one_line(f"{proc.title}: {proc.purpose}")
             entry["gaps"] = _gaps(entry, ("inputs:structured",))
             out.append(entry)

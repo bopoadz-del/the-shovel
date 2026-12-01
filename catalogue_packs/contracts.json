@@ -67,7 +67,7 @@
   "skills": [
     {
       "id": "skill:contracts.c1",
-      "fingerprint": "sha256:007d224ba750a6b3",
+      "fingerprint": "sha256:6e9088a3ad627480",
       "approved": false,
       "purpose": "Variation or extension-of-time notice in four lanes kept apart (fact chronology, entitlement, time, money): the event classified, dated facts each with its source, the clause as supplied or UNKNOWN, days only when calculated from supplied dates, money only from supplied rates and quantities (otherwise QUANTUM NOT PRICED), the records list and the questions, ending on the hold-point line; it invents no clause number, notice period, time bar, day or amount.",
       "not_to_be_confused_with": [
@@ -79,7 +79,7 @@
     },
     {
       "id": "skill:contracts.c2",
-      "fingerprint": "sha256:a6d62d8d6cf815a7",
+      "fingerprint": "sha256:afdd7f78343efeef",
       "approved": false,
       "purpose": "Contract notice letter under a named clause and its time limit: the evidenced facts with dates, the effect so far marked to be updated, what is reserved and what the recipient is asked to do, neutral and under 400 words, with a separate list of statements in the brief with no evidence supplied and the hold-point line; it asserts no entitlement and invents no date.",
       "not_to_be_confused_with": [
@@ -91,14 +91,14 @@
     },
     {
       "id": "skill:contracts.c3",
-      "fingerprint": "sha256:03bdafd0cd548f81",
+      "fingerprint": "sha256:26670851fec6408c",
       "approved": false,
       "purpose": "Request for information: one question to the designer or engineer, with the documents and revisions cited, the gap or conflict in one paragraph, a proposed interpretation and its basis, the required-by date from the programme supplied or UNKNOWN, a consequence only if supplied, and the RFI id and status logged; never more than one question, never a design solution as if agreed.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:contracts.c4",
-      "fingerprint": "sha256:e1c9de58f3131d85",
+      "fingerprint": "sha256:a4d24d862f5ddba5",
       "approved": false,
       "purpose": "Change-event timeline: every dated event from the documents named, each with its source and marked trigger, response, background or consequence, ordered by date, with gaps longer than a supplied notice period flagged (otherwise flagged period UNKNOWN) and the documents referred to but not supplied listed; no date is invented or inferred.",
       "not_to_be_confused_with": [
@@ -110,7 +110,7 @@
     },
     {
       "id": "skill:contracts.c5",
-      "fingerprint": "sha256:9664466bc27507a7",
+      "fingerprint": "sha256:40ddb65af5f16750",
       "approved": false,
       "purpose": "Evidence ledger: the statements offered split into single items, each typed (fact, document, inference, assumption, hearsay, missing) and rated for strength and relevance with a reason, the three to five gaps most likely to change the conclusion each turned into a check with an owner, and a four-line confidence read-out; it does not conclude when the ledger says do not conclude yet.",
       "not_to_be_confused_with": [
@@ -122,14 +122,14 @@
     },
     {
       "id": "skill:contracts.c6",
-      "fingerprint": "sha256:494521f604dd0ef0",
+      "fingerprint": "sha256:9845130f95ae25d0",
       "approved": false,
       "purpose": "Risk register with controls: each risk written as event, cause and consequence, rated on the project's own likelihood and impact scales or marked UNRATED, a response (prevent, reduce, transfer, accept) with owner and due date, a leading signal and threshold for each priority risk, and stop conditions in a separate list; no numeric score where the project has not defined the scales.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:contracts.c7",
-      "fingerprint": "sha256:0a3fbd27524734fe",
+      "fingerprint": "sha256:3b1fd0acd2b54417",
       "approved": false,
       "purpose": "Contract clause map: the indexed contract searched by category (payment, variations, time, notices, disputes, insurance, warranty and defects, indemnity, liquidated damages, taking over), each hit listed with document, page and the clause's own heading, and every category with no hit marked NOT FOUND; no clause number that is not in the index, no legal conclusion.",
       "not_to_be_confused_with": []

@@ -125,21 +125,21 @@
   "skills": [
     {
       "id": "skill:commercial.q1",
-      "fingerprint": "sha256:52a326309a7e7a92",
+      "fingerprint": "sha256:b98d8bbb7df9ec1e",
       "approved": false,
       "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:commercial.q3",
-      "fingerprint": "sha256:9f150732c29f3f85",
+      "fingerprint": "sha256:2959a7a82e52d960",
       "approved": false,
       "purpose": "Interim payment certificate check: the arithmetic of a payment application against the schedule of values and the previous certificate, with the working, the reconciliation and the flags.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:commercial.q4",
-      "fingerprint": "sha256:8240d14d43545280",
+      "fingerprint": "sha256:c7993b36391dded2",
       "approved": false,
       "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line.",
       "not_to_be_confused_with": []

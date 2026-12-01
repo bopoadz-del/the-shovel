@@ -177,14 +177,14 @@
   "skills": [
     {
       "id": "skill:quantities.q2",
-      "fingerprint": "sha256:db99050b14a08932",
+      "fingerprint": "sha256:596628c49634cac4",
       "approved": false,
       "purpose": "Review a produced take-off for one trade: revisions first, double counts, missed scope, measurement rules, arithmetic, one evidence field per check; it does not re-measure.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:quantities.q5",
-      "fingerprint": "sha256:8aa7b13ceea7b272",
+      "fingerprint": "sha256:f7edc15513b725ee",
       "approved": false,
       "purpose": "Before a bill or bid is relied on, test the three identities of a priced schedule: quantity times rate equals amount, rows sum to subtotals, subtotals sum to the total; it corrects nothing.",
       "not_to_be_confused_with": []

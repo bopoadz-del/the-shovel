@@ -19,6 +19,7 @@ from tests._dev_key import DEV_KEY
 
 FIELDS = {"id", "kind", "name", "for", "inputs", "outputs", "when_to_use", "when_not",
           "standard", "examples", "feeds", "fed_by", "code", "source", "stamps", "gaps"}
+SKILL_METHOD = {"steps", "done_when", "rules"}
 
 
 @pytest.fixture
@@ -99,7 +100,8 @@ def test_every_entry_has_the_one_format(kind):
     of_kind = [e for e in catalogue.entries() if e["kind"] == kind]
     assert of_kind
     for e in of_kind:
-        assert set(e) - {"needs"} == FIELDS, e["id"]
+        # A skill entry also carries its method (steps, done-when, the hat's rules); no other kind does.
+        assert set(e) - {"needs"} == FIELDS | (SKILL_METHOD if kind == "skill" else set()), e["id"]
         assert e["id"].startswith(kind + ":")
         assert set(e["stamps"]) == {"verified", "tested", "approved"}
         # Nothing here stamps verified or approved: those are a tester's and the owner's.
