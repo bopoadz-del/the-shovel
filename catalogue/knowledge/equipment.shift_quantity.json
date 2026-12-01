@@ -97,6 +97,17 @@
         "role": "feeds",
         "how": "A shift's quantity over its hours is the hourly production that sizes the shift's manpower."
       }
-    ]
+    ],
+    "example": {
+      "inputs": {
+        "daily_quantity": 1200,
+        "shift_hours": 8,
+        "hours_per_day": 10
+      },
+      "outputs": {
+        "result": 960
+      },
+      "chain": "Invented figures. equipment.required_daily_rate gives 1200 m3/day from a bill quantity and programme days over a 10 h working day. One 8 h shift places 1200 x 8 / 10 = 960 m3. That shift quantity is what one shift's fleet is sized for (equipment.machines_required)."
+    }
   }
 }

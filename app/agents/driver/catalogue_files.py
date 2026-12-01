@@ -479,38 +479,80 @@ def _shown(value: Any) -> str:
 
 
 def example_shown(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """A formula file's worked example as an entry's ``examples``: the
-    inputs it is given and the outputs they give, written out from the data
-    in the file (invented figures). No example in the file: an empty list."""
+    """A file's worked example as an entry's ``examples``, written out from
+    the data in the file (invented figures): the inputs it is given and the
+    outputs they give, and the chain words, if the file has them. ``run``
+    says whether the figures are run as a check (``example_problems``): an
+    example of words only is a hint, not a check, and is marked so. No
+    example in the file: an empty list."""
     example = doc["hints"].get("example")
     if not example:
         return []
-    given = ", ".join(f"{name} = {_shown(value)}" for name, value in example["inputs"].items())
-    result = ", ".join(f"{name} = {_shown(value)}" for name, value in example["outputs"].items())
-    return [{"invented": True, "given": given, "result": result}]
+    shown: Dict[str, Any] = {"invented": True, "run": "inputs" in example}
+    if "inputs" in example:
+        shown["given"] = ", ".join(f"{name} = {_shown(value)}" for name, value in example["inputs"].items())
+        shown["result"] = ", ".join(f"{name} = {_shown(value)}" for name, value in example["outputs"].items())
+    if example.get("chain"):
+        shown["chain"] = example["chain"].strip()
+    return [shown]
 
 
 def example_problems(doc: Dict[str, Any]) -> List[str]:
-    """Where a formula file's worked example is not what the formula gives:
-    the example's inputs are run through the calculator every formula call
-    goes through, by the calculation the file's own call names, and each
-    written output is compared with the computed one: a number to the
-    packs' significant digits (``kernel_packs._agrees``), any other value
-    (a table, a text) for equality. A run the calculator refuses is one
-    problem. No example: no problem."""
-    from app.lib.construction_formulas import run_calculation
-
+    """Where a file's worked example is not what the item gives: the
+    example's inputs are run, and each written output is compared with the
+    computed one: a number to the packs' significant digits
+    (``kernel_packs._agrees``), any other value (a table, a text) for
+    equality. A formula runs through the calculator every formula call goes
+    through, by the calculation the file's own call names; a knowledge item
+    through the knowledge evaluator, by the entry its call names. A run that
+    is refused is one problem. A knowledge item the evaluator can compute
+    whose example has no figures is a problem (it can be checked, so it is),
+    and one it cannot compute whose example has figures is a problem (they
+    would be shown as if checked). No example: no problem."""
     example = doc["hints"].get("example")
     if not example:
         return []
     where = f"{doc['id']}/hints/example"
-    calculation = doc["facts"]["call"]["arguments"].get("calculation")
+    arguments = doc["facts"]["call"]["arguments"]
+    if doc["kind"] == "knowledge":
+        return _knowledge_example_problems(where, arguments.get("rule_id"), example)
+    from app.lib.construction_formulas import run_calculation
+
+    calculation = arguments.get("calculation")
     envelope = run_calculation(calculation, copy.deepcopy(example["inputs"]))
     result = envelope.get("result")
     if envelope.get("status") != "success" or not isinstance(result, dict):
         return [f"{where}: {calculation} did not run: {envelope.get('error') or envelope.get('status')}"]
-    return [f"{where}: {name} is written {value!r}, the formula gives {result.get(name)!r}"
-            for name, value in example["outputs"].items()
+    return _disagreements(where, example["outputs"], result)
+
+
+def _knowledge_example_problems(where: str, rule_id: Any, example: Dict[str, Any]) -> List[str]:
+    from app.blocks import _knowledge
+
+    # A knowledge document (its call names no entry) is read, never evaluated.
+    if rule_id is None:
+        refusal = "a knowledge document, not an entry of the knowledge base"
+    else:
+        rule = _knowledge.get_rule(rule_id) if isinstance(rule_id, str) else None
+        if rule is None:
+            return [f"{where}: no knowledge entry {rule_id!r} to check the example against"]
+        refusal = _knowledge.evaluation_refusal(rule)
+    if refusal is not None:
+        if "inputs" in example:
+            return [f"{where}: {rule_id} cannot be evaluated ({refusal}): its example is words, without figures"]
+        return []
+    if "inputs" not in example:
+        return [f"{where}: {rule_id} can be evaluated: its example gives inputs and outputs, run as a check"]
+    try:
+        result = _knowledge.evaluate(rule_id, **copy.deepcopy(example["inputs"]))
+    except (KeyError, ValueError, TypeError) as exc:
+        return [f"{where}: {rule_id} did not run: {exc}"]
+    return _disagreements(where, example["outputs"], result)
+
+
+def _disagreements(where: str, written: Dict[str, Any], result: Dict[str, Any]) -> List[str]:
+    return [f"{where}: {name} is written {value!r}, the item gives {result.get(name)!r}"
+            for name, value in written.items()
             if not _example_agrees(value, result.get(name))]
 
 
@@ -532,8 +574,8 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
     ``for`` -- the text its index line shows -- cut to one line the way
     every ``for`` is. An approved output meaning is put on the entry's
     output of that name as ``meaning``, beside its unit. An approved worked
-    example becomes the entry's ``examples`` where the registry declares
-    none (``example_shown``). An approved link is put on the entry's
+    example (a formula's or a knowledge item's) becomes the entry's
+    ``examples`` where the registry declares none (``example_shown``). An approved link is put on the entry's
     ``feeds`` / ``fed_by`` beside the code's own links, with its words on the
     entry's ``links``; a link to an id that is not an entry is not applied.
     Last, every link of every entry is made two-way (``_both_ways``). Every

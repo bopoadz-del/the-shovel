@@ -59,6 +59,9 @@
         "role": "feeds",
         "how": "The monitoring protocol is how the core temperature limit is enforced on a pour."
       }
-    ]
+    ],
+    "example": {
+      "chain": "Invented figures. Use for a concrete pour that is monitored for heat. A method statement gives sensor positions in a 2.5 m pour; this item gives what is read and how often. A log shows core 61 degC and surface 40 degC at hour 36: the difference 21 degC (formula:arithmetic_step) goes to thermal.core_temp_limit and formula:concrete_thermal_cracking_check."
+    }
   }
 }

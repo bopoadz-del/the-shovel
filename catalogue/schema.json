@@ -26,8 +26,12 @@
       "then": { "properties": { "id": { "pattern": "^knowledge:" } } }
     },
     {
-      "if": { "properties": { "kind": { "const": "formula" } } },
+      "if": { "properties": { "kind": { "enum": ["formula", "knowledge"] } } },
       "else": { "properties": { "hints": { "not": { "required": ["example"] } } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "formula" } } },
+      "then": { "properties": { "hints": { "properties": { "example": { "required": ["inputs"] } } } } }
     },
     {
       "if": { "properties": { "kind": { "const": "rag" } } },
@@ -131,11 +135,13 @@
           }
         },
         "example": {
-          "description": "Formulas only: one worked example with invented figures, the inputs as the formula takes them and the outputs it gives on them, by output name (a number is compared to the packs' significant digits, any other value must be equal). It is run as a check (tests/test_catalogue_files.py) and shown on the entry once the hint is approved.",
+          "description": "Formulas and knowledge only: one worked example with invented figures. `inputs` and `outputs` are the inputs as the item takes them and the outputs it gives on them, by output name (a number is compared to the packs' significant digits, any other value must be equal); they are run as a check (tests/test_catalogue_files.py): a formula through its calculator, a knowledge item through the knowledge evaluator. A formula's example always has them; a knowledge item that can be evaluated must have them; one that cannot must not. `chain` is words: the chain the item sits in, from a figure in a kind of project document through this item to the formula its result feeds. Words are shown to the model marked invented and not run: a hint, not a check. Shown on the entry once the hint is approved.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["inputs", "outputs"],
+          "dependencies": { "inputs": ["outputs"], "outputs": ["inputs"] },
+          "anyOf": [{ "required": ["inputs"] }, { "required": ["chain"] }],
           "properties": {
+            "chain": { "type": "string", "minLength": 20, "maxLength": 700 },
             "inputs": { "type": "object", "minProperties": 1 },
             "outputs": {
               "type": "object",

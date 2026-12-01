@@ -41,6 +41,9 @@
         "role": "feeds",
         "how": "The Red Book's delay damages clause is the basis of the daily damages."
       }
-    ]
+    ],
+    "example": {
+      "chain": "Invented figures. This item tells which form and which clause governs; the project's own contract gives the periods and amounts. The Contract Data states a retention of 5 percent and a time for payment in days: those figures, not a standard-form default, go to formula:interim_payment_to_date (retention_percent 5) or formula:delay_damages_daily, and the answer cites the contract page."
+    }
   }
 }

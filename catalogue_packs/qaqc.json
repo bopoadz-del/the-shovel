@@ -148,7 +148,7 @@
     },
     {
       "id": "knowledge:thermal.core_temp_limit",
-      "fingerprint": "sha256:7baae1dbb4d65813",
+      "fingerprint": "sha256:655704cf7e25ab83",
       "approved": false,
       "purpose": "Mass-concrete peak core temperature at or below 70 degC, against delayed ettringite formation and thermal cracking (a site-experience reference). The core limit concrete_thermal_cracking_check applies.",
       "not_to_be_confused_with": []
@@ -162,7 +162,7 @@
     },
     {
       "id": "knowledge:thermal.monitoring_protocol",
-      "fingerprint": "sha256:35f54db4042dc8f3",
+      "fingerprint": "sha256:1c197fa9f562a634",
       "approved": false,
       "purpose": "Thermocouple monitoring of a mass-concrete pour: 300 mm spacing in three directions, hourly readings for at least 7 days, to enforce the core and difference limits. The readings are what concrete_thermal_cracking_check and concrete_maturity_strength take.",
       "not_to_be_confused_with": []

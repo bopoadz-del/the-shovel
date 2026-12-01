@@ -59,6 +59,9 @@
         "role": "feeds",
         "how": "The core temperature limit is the limit a mass pour's thermal check is held to."
       }
-    ]
+    ],
+    "example": {
+      "chain": "Invented figures. Use for a concrete pour, a mass pour or a thick raft. A pour record logs a core of 66 degC and a surface of 44 degC. This item gives the core limit stated in it; 66 is below it. The core-to-surface difference 66 - 44 = 22 degC (formula:arithmetic_step) is the figure formula:concrete_thermal_cracking_check judges against its own limit."
+    }
   }
 }

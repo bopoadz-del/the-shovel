@@ -292,7 +292,8 @@
     "output": "the dates table, the critical path, the delay impact lines, the working.",
     "done_when": "free float is computed, no assumption was introduced.",
     "lineage": "standard CPM; text is ours.",
-    "runs_on": ["formula:cpm_network", "formula:critical_path_float", "formula:delay_damages_daily", "document_type:project_documents"]
+    "runs_on": ["formula:cpm_network", "formula:critical_path_float", "formula:delay_damages_daily", "document_type:project_documents"],
+    "example": "Invented figures. The programme gives activities with durations in working days and their links (in its activity list and its milestone table: read both). cpm_network gives the dates and the critical path; for one activity early finish day 40, late finish day 46: critical_path_float gives 6 days of float. A 10-day delay to it uses the 6 days and moves completion 4 days. The Contract Data gives the delay damages rate and contract amount; delay_damages_daily takes those and 4 days."
    },
    {
     "id": "l3",
@@ -310,6 +311,7 @@
     "done_when": "every movement figure cites the comparison, every cause cites a record.",
     "lineage": "as L1; text is ours.",
     "runs_on": ["formula:progress_kpi", "formula:progress_quantity", "formula:calculate_evm", "document_type:project_documents"],
+    "example": "Invented figures. The tracker workbook gives, row by row across its sheets, a total of 1200 m, planned to date 600 m, actual to date 480 m for the segment asked (not the whole project). progress_quantity gives 50 percent planned and 40 percent actual; progress_kpi gives the variance -10 points. The bill value of that work, 3000000, times 40 percent = 1200000 earned (ev) and times 50 percent = 1500000 planned (pv): calculate_evm gives the schedule index 0.8 to date. Where a recent period is asked, use that period's planned and actual, not the figures since the start.",
     "attribution": {
      "licence": "CC BY 4.0",
      "credit": "Constructelligence",

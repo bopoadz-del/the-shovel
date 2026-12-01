@@ -748,7 +748,7 @@ def test_an_example_the_formula_refuses_is_a_problem(shipped):
 ])
 def test_example_shown_writes_the_files_inputs_and_outputs(shipped, inputs, outputs, given, result):
     doc = _with_example(shipped, "formula:unit_cost_total", inputs, outputs)
-    assert cf.example_shown(doc) == [{"invented": True, "given": given, "result": result}]
+    assert cf.example_shown(doc) == [{"invented": True, "run": True, "given": given, "result": result}]
 
 
 @pytest.mark.parametrize("entry_id", ["formula:unit_cost_total", "formula:excavation_volume"])
@@ -760,7 +760,7 @@ def test_enrich_carries_an_approved_example_only_and_never_replaces_a_declared_o
     assert cf.enrich(plain, files)[0]["examples"] == [] and cf.enrich(plain, files)[0]["gaps"] == ["examples"]
     files[entry_id]["hints"]["approved"] = True
     out = cf.enrich(plain, files)[0]
-    assert out["examples"] == [{"invented": True, "given": "a = 1", "result": "b = 2"}]
+    assert out["examples"] == [{"invented": True, "run": True, "given": "a = 1", "result": "b = 2"}]
     assert "examples" not in out["gaps"]
     declared = [dict(plain[0], examples=[{"invented": True, "given": "x", "result": "y"}])]
     assert cf.enrich(declared, files)[0]["examples"] == declared[0]["examples"]
@@ -789,12 +789,98 @@ def test_the_schema_refuses_a_malformed_example(shipped, bad):
     assert cf.problems(doc)
 
 
-@pytest.mark.parametrize("kind", ["knowledge", "rag"])
+@pytest.mark.parametrize("kind", ["rag"])
 def test_the_schema_refuses_an_example_on_a_file_that_is_not_a_formula(shipped, kind):
     doc = json.loads(json.dumps(next(d for d in shipped.values() if d["kind"] == kind)))
     assert cf.problems(doc) == []
     doc["hints"]["example"] = {"inputs": {"a": 1}, "outputs": {"b": 2}}
     assert cf.problems(doc)
+
+
+# -- a knowledge item's worked example: run where it can be evaluated, words where not ------
+
+_CHAIN = ("Invented: a programme states 12000 m3 over 20 working days; this item turns it into a rate, "
+          "and that rate feeds the next formula.")
+
+
+def _with_knowledge_example(shipped, entry_id, example):
+    doc = json.loads(json.dumps(shipped[entry_id]))
+    doc["hints"]["example"] = example
+    return doc
+
+
+@pytest.mark.parametrize("entry_id,inputs,name,value", [
+    ("knowledge:equipment.cycle_production", {"cycle_time": 2.5, "unit_capacity": 4}, "result", 96),
+    ("knowledge:equipment.required_daily_rate", {"total_quantity": 9000, "working_days": 30}, "result", 300),
+])
+def test_an_evaluable_knowledge_example_is_run_and_a_wrong_figure_is_named(shipped, entry_id, inputs, name, value):
+    right = _with_knowledge_example(shipped, entry_id, {"inputs": inputs, "outputs": {name: value}, "chain": _CHAIN})
+    assert cf.problems(right) == [] and cf.example_problems(right) == []
+    wrong = _with_knowledge_example(shipped, entry_id, {"inputs": inputs, "outputs": {name: value + 1}})
+    found = cf.example_problems(wrong)
+    assert len(found) == 1 and name in found[0] and repr(value + 1) in found[0]
+
+
+@pytest.mark.parametrize("entry_id", ["knowledge:equipment.cycle_production",
+                                      "knowledge:equipment.machines_required"])
+def test_an_evaluable_knowledge_item_with_words_only_is_a_problem(shipped, entry_id):
+    doc = _with_knowledge_example(shipped, entry_id, {"chain": _CHAIN})
+    assert cf.problems(doc) == []
+    found = cf.example_problems(doc)
+    assert len(found) == 1 and "can be evaluated" in found[0]
+
+
+@pytest.mark.parametrize("entry_id", ["knowledge:thermal.core_temp_limit", "knowledge:fidic_2017_administration",
+                                      "knowledge:procurement.interim_payment_flow"])
+def test_a_knowledge_item_that_cannot_be_evaluated_takes_words_and_refuses_figures(shipped, entry_id):
+    words = _with_knowledge_example(shipped, entry_id, {"chain": _CHAIN})
+    assert cf.problems(words) == [] and cf.example_problems(words) == []
+    assert cf.example_shown(words) == [{"invented": True, "run": False, "chain": _CHAIN}]
+    figures = _with_knowledge_example(shipped, entry_id, {"inputs": {"a": 1}, "outputs": {"result": 2}})
+    found = cf.example_problems(figures)
+    assert len(found) == 1 and "cannot be evaluated" in found[0]
+
+
+@pytest.mark.parametrize("inputs", [{"cycle_time": 2.5}, {"unit_capacity": 4}])
+def test_a_knowledge_example_the_evaluator_refuses_is_a_problem(shipped, inputs):
+    doc = _with_knowledge_example(shipped, "knowledge:equipment.cycle_production",
+                                  {"inputs": inputs, "outputs": {"result": 1}})
+    found = cf.example_problems(doc)
+    assert len(found) == 1 and "did not run" in found[0]
+
+
+@pytest.mark.parametrize("rule_id", ["no.such.entry", 7])
+def test_a_knowledge_example_whose_entry_does_not_exist_is_a_problem(shipped, rule_id):
+    doc = _with_knowledge_example(shipped, "knowledge:equipment.cycle_production",
+                                  {"inputs": {"cycle_time": 2, "unit_capacity": 1}, "outputs": {"result": 30}})
+    doc["facts"]["call"]["arguments"]["rule_id"] = rule_id
+    found = cf.example_problems(doc)
+    assert len(found) == 1 and "no knowledge entry" in found[0]
+
+
+@pytest.mark.parametrize("entry_id,example,refused", [
+    ("formula:unit_cost_total", {"chain": _CHAIN}, True),
+    ("formula:unit_cost_total", {"inputs": {"quantity": 2, "unit_rate": 3}, "outputs": {"total_cost": 6},
+                                 "chain": _CHAIN}, False),
+    ("knowledge:thermal.core_temp_limit", {"chain": _CHAIN}, False),
+    ("knowledge:thermal.core_temp_limit", {"chain": "too short"}, True),
+    ("knowledge:thermal.core_temp_limit", {}, True),
+    ("knowledge:equipment.cycle_production", {"outputs": {"result": 1}, "chain": _CHAIN}, True),
+])
+def test_the_schema_takes_chain_words_on_knowledge_and_figures_always_on_a_formula(shipped, entry_id, example,
+                                                                                   refused):
+    doc = _with_knowledge_example(shipped, entry_id, example)
+    assert bool(cf.problems(doc)) is refused
+
+
+@pytest.mark.parametrize("example,shown", [
+    ({"inputs": {"a": 1}, "outputs": {"b": 2}, "chain": _CHAIN},
+     {"invented": True, "run": True, "given": "a = 1", "result": "b = 2", "chain": _CHAIN}),
+    ({"chain": "  " + _CHAIN + " "}, {"invented": True, "run": False, "chain": _CHAIN}),
+])
+def test_example_shown_marks_words_as_not_run(shipped, example, shown):
+    doc = _with_knowledge_example(shipped, "knowledge:equipment.cycle_production", example)
+    assert cf.example_shown(doc) == [shown]
 
 
 _WITH_EXAMPLE = sorted(i for i, d in cf.load().items() if d["hints"].get("example"))

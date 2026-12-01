@@ -88,6 +88,16 @@
         "role": "feeds",
         "how": "One machine's production per hour is the divisor of the machines required."
       }
-    ]
+    ],
+    "example": {
+      "inputs": {
+        "cycle_time": 2.5,
+        "unit_capacity": 4
+      },
+      "outputs": {
+        "result": 96
+      },
+      "chain": "Invented figures. A plant record gives a loader cycle of 150 seconds and a 4 m3 bucket. This item takes the cycle in MINUTES: 150 s / 60 = 2.5 min (do not read 150 as minutes). 60 / 2.5 x 4 m3 = 96 m3/h for one machine. That 96 m3/h is production_per_machine in equipment.machines_required."
+    }
   }
 }

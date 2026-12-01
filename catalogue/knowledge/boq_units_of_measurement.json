@@ -41,6 +41,9 @@
         "role": "feeds",
         "how": "Progress quantities are counted in the bill item's own unit of measurement."
       }
-    ]
+    ],
+    "example": {
+      "chain": "Invented figures. A bill row reads: Excavation, m3, 2500, rate 18. This item says what m3 measures (net volume as dug, no bulking). So 2500 m3 x 18 = 45000 (formula:unit_cost_total); a loose or bulked volume from formula:excavation_volume is not set against this bill quantity."
+    }
   }
 }

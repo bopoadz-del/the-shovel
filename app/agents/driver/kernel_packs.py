@@ -87,8 +87,9 @@ NOT_FACTS = ("stamps", "gaps")
 
 def procedure_behind(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The procedure an entry stands for, whole, as its hat's manifest holds
-    it (steps, refusals and every other field but ``runs_on``, which the
-    catalogue shows as the entry's own ``fed_by``); None for an entry whose
+    it (steps, refusals and every other field but ``runs_on`` and
+    ``example``, which the catalogue shows as the entry's own ``fed_by`` and
+    ``examples``); None for an entry whose
     code names no procedure. A named procedure the hats do not have raises
     ``KernelPackError``."""
     code = entry.get("code") or {}
@@ -101,7 +102,7 @@ def procedure_behind(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             continue
         for proc in hat.playbook.procedures or []:
             if proc.id == code["procedure"]:
-                return proc.model_dump(mode="json", exclude={"runs_on"})
+                return proc.model_dump(mode="json", exclude={"runs_on", "example"})
     raise KernelPackError(f"{entry['id']}: the hats hold no procedure {code['procedure']!r} "
                           f"of {code.get('hat')!r}")
 

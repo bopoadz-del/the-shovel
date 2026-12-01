@@ -56,6 +56,9 @@
         "role": "feeds",
         "how": "Clause 14 sets the interim payment, retention and its release."
       }
-    ]
+    ],
+    "example": {
+      "chain": "Invented figures. This item gives the MECHANISM; the project's Contract Data gives the NUMBERS. The Contract Data states delay damages of 0.05 percent of a contract amount of 10000000 per day; the programme shows completion 12 days late. formula:delay_damages_daily takes rate_percent 0.05, contract_amount 10000000 and days 12: 5000 a day, 60000 in all, then checked against any cap the Contract Data states."
+    }
   }
 }

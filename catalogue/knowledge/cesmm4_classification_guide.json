@@ -47,6 +47,9 @@
         "role": "feeds",
         "how": "CESMM4 class and item codes are how bill rows of one kind of work are found and grouped."
       }
-    ]
+    ],
+    "example": {
+      "chain": "Invented figures. A bill gives rows E 4 2 4 (excavation, 450 m3) and E 4 2 5 (900 m3). This item reads the codes: both are general excavation of one class, different depths. Add only rows of the class the question asks: 450 + 900 = 1350 m3 (formula:arithmetic_step), then x a rate in formula:unit_cost_total. Label the sum by the rows added, not as another class."
+    }
   }
 }

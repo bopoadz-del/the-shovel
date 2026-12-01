@@ -166,6 +166,11 @@ class PlaybookProcedure(BaseModel):
     #: computes with, the knowledge it reads, the document kinds its figures
     #: come from. Data; the catalogue shows them as the skill's ``fed_by``.
     runs_on: List[str] = Field(default_factory=list)
+    #: One worked example in words with invented figures: the chain the
+    #: procedure runs, from a figure in a kind of project document through the
+    #: knowledge and formulas it names. Shown on the skill entry marked
+    #: invented and not run: a hint, never a number source or a check.
+    example: str = ""
 
 
 class Playbook(BaseModel):

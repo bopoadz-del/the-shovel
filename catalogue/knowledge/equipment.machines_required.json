@@ -88,6 +88,16 @@
         "role": "feeds",
         "how": "The machines needed set the number of plant-led crews."
       }
-    ]
+    ],
+    "example": {
+      "inputs": {
+        "required_rate": 120,
+        "production_per_machine": 96
+      },
+      "outputs": {
+        "result": 2
+      },
+      "chain": "Invented figures. equipment.required_hourly_rate gives 120 m3/h from a bill quantity and programme days; equipment.cycle_production gives 96 m3/h per loader from its cycle time. 120 / 96 = 1.25, rounded UP to 2 machines (a part machine is a whole machine on site)."
+    }
   }
 }

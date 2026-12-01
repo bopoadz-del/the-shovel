@@ -115,6 +115,19 @@
         "role": "feeds",
         "how": "The truck cycle time is the cycle time in the production per machine."
       }
-    ]
+    ],
+    "example": {
+      "inputs": {
+        "fixed_time": 6,
+        "haul_distance": 3,
+        "loaded_speed": 30,
+        "return_distance": 3,
+        "empty_speed": 45
+      },
+      "outputs": {
+        "result": 16
+      },
+      "chain": "Invented figures. A site layout drawing gives a 3 km haul; the plant data gives 30 km/h loaded, 45 km/h empty and 6 min fixed time (load, turn, dump). 6 + 60 x 3/30 + 60 x 3/45 = 6 + 6 + 4 = 16 min per trip. That 16 min is cycle_time in equipment.cycle_production: with a 12 m3 body, 60/16 x 12 = 45 m3/h per truck."
+    }
   }
 }

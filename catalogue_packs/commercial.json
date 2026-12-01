@@ -16,7 +16,7 @@
     },
     {
       "id": "formula:calculate_evm",
-      "fingerprint": "sha256:c55c7f982161fe34",
+      "fingerprint": "sha256:906bf04f21398556",
       "approved": false,
       "purpose": "Earned value measures from planned value, earned value and actual cost: cost and schedule variance, CPI and SPI; with a budget at completion also the estimate at completion (budget over CPI), the estimate to complete and the variance at completion.",
       "not_to_be_confused_with": [
@@ -28,7 +28,7 @@
     },
     {
       "id": "formula:calculate_interim_payment",
-      "fingerprint": "sha256:be1961fd126bdcba",
+      "fingerprint": "sha256:8a5acef258f0543c",
       "approved": false,
       "purpose": "Net payment from one gross valuation less a retention percentage; gives the retention amount and the net.",
       "not_to_be_confused_with": [
@@ -44,7 +44,7 @@
     },
     {
       "id": "formula:calculate_payment",
-      "fingerprint": "sha256:c76e3f2437c4f076",
+      "fingerprint": "sha256:d2e287016ca94c19",
       "approved": false,
       "purpose": "Net payment due for one period: this period's certified amount less retention on it, with the disputed part (claimed less certified) and the cumulative certified when earlier certificates are given.",
       "not_to_be_confused_with": [
@@ -72,7 +72,7 @@
     },
     {
       "id": "formula:interim_payment_to_date",
-      "fingerprint": "sha256:6ce23d331a16f49a",
+      "fingerprint": "sha256:4a61dd9c47f0930d",
       "approved": false,
       "purpose": "Amount due on an interim payment certificate measured to date: work done to date plus materials on site, less retention at the contract rate up to its limit, less what earlier certificates already certified.",
       "not_to_be_confused_with": [
@@ -116,7 +116,7 @@
     },
     {
       "id": "knowledge:procurement.interim_payment_flow",
-      "fingerprint": "sha256:91f96edfd6ab73c0",
+      "fingerprint": "sha256:8adf4743c82dde4e",
       "approved": false,
       "purpose": "The steps an interim payment passes through, from the registered payment request to the cost consultant's recommendation, the payment-certificate checklist and the payment advice; no payment advice is issued before the checklist has passed.",
       "not_to_be_confused_with": []
@@ -132,7 +132,7 @@
     },
     {
       "id": "skill:commercial.q3",
-      "fingerprint": "sha256:97cc2ea62ad3d085",
+      "fingerprint": "sha256:8e5f47e8da86b620",
       "approved": false,
       "purpose": "Interim payment certificate check: the arithmetic of a payment application against the schedule of values and the previous certificate, with the working, the reconciliation and the flags.",
       "not_to_be_confused_with": []
@@ -148,7 +148,7 @@
   "chains": [
     {
       "id": "measured_work_to_certificate",
-      "fingerprint": "sha256:f8192672740fd625",
+      "fingerprint": "sha256:bbe1994cec88ede9",
       "approved": false,
       "purpose": "Amount due on a certificate from a measured item: value the quantity done to date at its unit rate, then add the materials on site, take retention on the work at the contract rate up to its limit, and deduct what earlier certificates certified; when they certified more than is now due the amount due is negative.",
       "steps": [

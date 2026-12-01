@@ -64,6 +64,9 @@
         "role": "feeds",
         "how": "An indicative production rate where the project's records give none."
       }
-    ]
+    ],
+    "example": {
+      "chain": "Invented figures. A bill row gives 8000 m3 of bulk excavation. This item gives an indicative output for the plant named; take the figure the item states for that plant, say it is indicative, and prefer a rate the project records give. That rate per hour is the productivity or daily production in formula:productivity_manpower_duration (or rate_per_crew_day in formula:crew_sizing), which gives the duration in days."
+    }
   }
 }

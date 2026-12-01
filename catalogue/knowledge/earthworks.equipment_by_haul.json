@@ -59,6 +59,9 @@
         "role": "feeds",
         "how": "The haul distance that chooses the plant is also the haul in the truck cycle time."
       }
-    ]
+    ],
+    "example": {
+      "chain": "Invented figures. A site layout drawing gives a haul of 3 km from cut to fill. This item: a haul that long is a truck haul, not dozing or scraping. So the cycle is a truck cycle: equipment.truck_cycle_time takes the 3 km and the plant speeds, and its minutes go into equipment.cycle_production as cycle_time."
+    }
   }
 }

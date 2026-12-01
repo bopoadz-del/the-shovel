@@ -195,6 +195,18 @@ def test_a_procedures_runs_on_is_the_skills_fed_by(monkeypatch, runs_on):
     assert second["fed_by"] == []
 
 
+@pytest.mark.parametrize("words", ["Invented: a bill row of 400 m3 at 50 per m3 is 20000.",
+                                   "Invented: 10 days of float on a 3-day delay leave 7 days."])
+def test_a_procedures_example_is_shown_on_its_skill_as_invented_and_not_run(monkeypatch, words):
+    from app.agents import catalog
+
+    hat = _hat_with([{"id": "p1", "example": "  " + words + " "}, {"id": "p2", "example": "   "}])
+    monkeypatch.setattr(catalog, "list_hats", lambda: [hat])
+    first, second = catalogue._skill_entries()
+    assert first["examples"] == [{"invented": True, "run": False, "chain": words}]
+    assert second["examples"] == []
+
+
 # -- the shipped data -----------------------------------------------------------
 
 @pytest.mark.parametrize("source", ["files", "playbooks"])

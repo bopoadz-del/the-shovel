@@ -93,6 +93,16 @@
         "role": "feeds",
         "how": "The required daily output is the daily production that formula takes."
       }
-    ]
+    ],
+    "example": {
+      "inputs": {
+        "total_quantity": 30000,
+        "working_days": 25
+      },
+      "outputs": {
+        "result": 1200
+      },
+      "chain": "Invented figures. A bill row gives 30000 m3 of fill; the programme gives the activity 25 working days (a number of days, not months). 30000 / 25 = 1200 m3/day. That 1200 m3/day is daily_quantity in equipment.shift_quantity, or is set against one machine's daily output to size the fleet."
+    }
   }
 }
