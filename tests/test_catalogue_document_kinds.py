@@ -59,9 +59,11 @@ def test_a_custom_kind_replaces_the_built_in_of_the_same_name(data_dir, holds):
     assert _kind(_entry(), builtin["name"])["holds"] == holds
 
 
-def test_the_built_in_table_holds_reach_the_entry(data_dir):
+@pytest.mark.parametrize("build", ["direct", "catalogue"])
+def test_the_built_in_table_holds_reach_the_entry(data_dir, build):
     table = {t["name"]: t for t in doc_types.list_types()}
-    entry = _entry()
+    entry = catalogue._document_kind_entries()[0] if build == "direct" else _entry()
+    assert entry["id"] == ENTRY
     assert [k["kind"] for k in entry["kinds"]] == sorted(table)
     with_holds = [n for n, t in table.items() if t.get("holds")]
     assert len(with_holds) >= 2
@@ -71,21 +73,37 @@ def test_the_built_in_table_holds_reach_the_entry(data_dir):
     assert entry["code"] == {"tool": "list_project_documents"}
 
 
-def test_a_change_to_the_table_is_a_new_catalogue_state(data_dir):
-    assert _kind(_entry(), "late_kind_x") is None
-    doc_types.add_type({"name": "late_kind_x", "description": "d", "holds": ["late figure"]})
-    assert _kind(_entry(), "late_kind_x")["holds"] == ["late figure"]
-    doc_types.remove_type("late_kind_x")
-    assert _kind(_entry(), "late_kind_x") is None
+@pytest.mark.parametrize("name,holds", [("late_kind_x", ["late figure"]),
+                                        ("late_kind_y", ["a", "b"])])
+def test_a_change_to_the_table_is_a_new_catalogue_state(data_dir, name, holds):
+    before = doc_types.identity()
+    assert _kind(_entry(), name) is None
+    doc_types.add_type({"name": name, "description": "d", "holds": holds})
+    assert doc_types.identity() != before
+    assert _kind(_entry(), name)["holds"] == holds
+    doc_types.remove_type(name)
+    assert _kind(_entry(), name) is None
 
 
-@pytest.mark.parametrize("rows", [[], [{"name": "", "description": "nameless"}]])
+@pytest.mark.parametrize("rows", [[], [{"name": "", "description": "nameless"}],
+                                  [{"name": "  ", "holds": ["x"]}]])
 def test_no_named_kind_is_no_entry(data_dir, monkeypatch, rows):
     monkeypatch.setattr(doc_types, "list_types", lambda: list(rows))
+    assert catalogue._document_kind_entries() == []
     catalogue._CACHE.clear()
     assert _entry() is None
 
 
-def test_add_type_keeps_holds_and_defaults_them_empty(data_dir):
-    assert doc_types.add_type({"name": "k1_x", "holds": ["a"]})["holds"] == ["a"]
-    assert doc_types.add_type({"name": "k2_x"})["holds"] == []
+@pytest.mark.parametrize("name", ["", "   "])
+def test_add_type_refuses_a_blank_name(data_dir, name):
+    with pytest.raises(ValueError):
+        doc_types.add_type({"name": name, "holds": ["a"]})
+    assert doc_types.identity()[1] is None
+
+
+@pytest.mark.parametrize("definition,holds", [({"name": "k1_x", "holds": ["a"]}, ["a"]),
+                                              ({"name": "k2_x"}, []),
+                                              ({"name": "k3_x", "holds": None}, [])])
+def test_add_type_keeps_holds_and_defaults_them_empty(data_dir, definition, holds):
+    assert doc_types.add_type(definition)["holds"] == holds
+    assert next(t for t in doc_types.list_types() if t["name"] == definition["name"])["holds"] == holds
