@@ -153,6 +153,57 @@
           "value": 90000.0
         }
       ]
+    },
+    {
+      "id": "gates_then_weighted_totals",
+      "fingerprint": "sha256:7f0b0abd4957428d",
+      "approved": false,
+      "purpose": "Gates before scores: open the skill and follow its steps before any total is computed. Each gate is PASS, FAIL or UNRESOLVED with its evidence; scoring stops for an unresolved gate; only the bidders that passed every gate are scored, each score with its anchor and evidence page; then the weighted totals are computed by the calculator with the weights supplied, and the working is shown. In the example a third bidder failed a gate, so it has no score and is not in the bidders passed to step 2.",
+      "steps": [
+        {
+          "skill": "skill:procurement.p4",
+          "gives": "the gate table (PASS, FAIL or UNRESOLVED per gate, with evidence) and, for the bidders that passed every gate and no other, a score under each criterion with its anchor and evidence page, each input marked supplied, proposed or approved; the weights as supplied, none proposed"
+        },
+        {
+          "formula": "formula:bid_weighted_totals",
+          "inputs": {
+            "bidders": [
+              {
+                "name": "A",
+                "technical": 80,
+                "commercial": 70
+              },
+              {
+                "name": "B",
+                "technical": 60,
+                "commercial": 90
+              }
+            ],
+            "weights": {
+              "technical": 0.6,
+              "commercial": 0.4
+            }
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 1,
+          "output": "totals",
+          "value": [
+            {
+              "name": "A",
+              "weighted_total": 76,
+              "rank": 1
+            },
+            {
+              "name": "B",
+              "weighted_total": 72,
+              "rank": 2
+            }
+          ]
+        }
+      ]
     }
   ]
 }

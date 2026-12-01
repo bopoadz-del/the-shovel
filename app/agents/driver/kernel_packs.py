@@ -198,6 +198,12 @@ def _unit_of(facts: Dict[str, Any], side: str, name: str) -> Optional[str]:
     return None
 
 
+def _link(value: Any) -> Optional[Dict[str, Any]]:
+    """Where a chain input is fed from (a link's ``from``); None for a
+    literal, a table included (the schema refuses a table keyed ``from``)."""
+    return value.get("from") if isinstance(value, dict) else None
+
+
 def _chain_problems(chain: Dict[str, Any], entries: Dict[str, Dict[str, Any]]) -> List[str]:
     """A chain's links against the formulas' call cards: each step a
     formula; each input one the formula takes; each link from an earlier
@@ -221,9 +227,10 @@ def _chain_problems(chain: Dict[str, Any], entries: Dict[str, Dict[str, Any]]) -
             if unit_in is None:
                 out.append(f"{where}/steps/{n}: {step['formula']} takes no input {name!r}")
                 continue
-            if not isinstance(value, dict):
+            link = _link(value)
+            if link is None:
                 continue
-            src, output = value["from"]["step"], value["from"]["output"]
+            src, output = link["step"], link["output"]
             if not 0 <= src < n:
                 out.append(f"{where}/steps/{n}/{name}: fed from step {src}, which is not an earlier step")
                 continue
@@ -380,8 +387,8 @@ def run_chain(chain: Dict[str, Any],
             raise KernelPackError(f"chains/{chain['id']}/steps/{n}: {step['formula']!r} is not a catalogue formula")
         params = {}
         for name, value in step["inputs"].items():
-            if isinstance(value, dict):
-                src = value["from"]
+            src = _link(value)
+            if src is not None:
                 if not 0 <= src["step"] < n or src["output"] not in results[src["step"]]:
                     raise KernelPackError(f"chains/{chain['id']}/steps/{n}/{name}: "
                                           f"step {src['step']} gave no {src['output']!r}")
@@ -395,7 +402,18 @@ def run_chain(chain: Dict[str, Any],
     return results
 
 
-def _agrees(written: float, computed: Any) -> bool:
+def _agrees(written: Any, computed: Any) -> bool:
+    """A written example value against what the formulas gave: a number to
+    ``SIGNIFICANT_DIGITS``; a list item by item, of the same length; an
+    object by each key it writes; any other value equal."""
+    if isinstance(written, list):
+        return (isinstance(computed, list) and len(written) == len(computed)
+                and all(_agrees(w, c) for w, c in zip(written, computed)))
+    if isinstance(written, dict):
+        return isinstance(computed, dict) and all(k in computed and _agrees(v, computed[k])
+                                                  for k, v in written.items())
+    if isinstance(written, (str, bool)):
+        return written == computed
     if not isinstance(computed, (int, float)) or isinstance(computed, bool):
         return False
     if not math.isfinite(written):
@@ -534,8 +552,8 @@ def render_chain(chain: Dict[str, Any]) -> str:
     out = [f"{chain['id']}: {chain['purpose']}"]
     for n, step in enumerate(chain["steps"], 1):
         args = ", ".join(f"{k} = " + (f"step {v['from']['step'] + 1} {v['from']['output']}"
-                                      if isinstance(v, dict) else json.dumps(v, ensure_ascii=False))
+                                      if _link(v) else json.dumps(v, ensure_ascii=False))
                          for k, v in (step.get("inputs") or {}).items())
         out.append(f"{n}. {step['skill']}: {step['gives']}" if "skill" in step else f"{n}. {step['formula']}({args})")
-    out.append("Example: " + "; ".join(f"step {f['step'] + 1} {f['output']} = {f['value']}" for f in chain["example"]))
+    out.append("Example: " + "; ".join(f"step {f['step'] + 1} {f['output']} = {json.dumps(f['value'], ensure_ascii=False)}" for f in chain["example"]))
     return "\n".join(out)

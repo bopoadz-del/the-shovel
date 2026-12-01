@@ -23,9 +23,11 @@
         "not_to_be_confused_with": {"type": "array", "items": {"$ref": "#/definitions/neighbour"}}
       }
     },
+    "table": {"oneOf": [{"type": "array"}, {"type": "object", "not": {"required": ["from"]}}]},
     "value": {
       "oneOf": [
         {"type": "number"}, {"type": "string"}, {"type": "boolean"},
+        {"$ref": "#/definitions/table"},
         {"type": "object", "additionalProperties": false, "required": ["from"],
          "properties": {"from": {"type": "object", "additionalProperties": false,
                                  "required": ["step", "output"],
@@ -58,7 +60,7 @@
           "items": {"type": "object", "additionalProperties": false, "required": ["step", "output", "value"],
                     "properties": {"step": {"type": "integer", "minimum": 0},
                                    "output": {"$ref": "#/definitions/text"},
-                                   "value": {"type": "number"}}}
+                                   "value": {"oneOf": [{"type": "number"}, {"$ref": "#/definitions/table"}]}}}
         }
       }
     }
