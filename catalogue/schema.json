@@ -26,6 +26,10 @@
       "then": { "properties": { "id": { "pattern": "^knowledge:" } } }
     },
     {
+      "if": { "properties": { "kind": { "const": "formula" } } },
+      "else": { "properties": { "hints": { "not": { "required": ["example"] } } } }
+    },
+    {
       "if": { "properties": { "kind": { "const": "rag" } } },
       "then": {
         "properties": {
@@ -123,6 +127,21 @@
             "properties": {
               "id": { "type": "string", "pattern": "^(formula|kernel|knowledge|tool):[A-Za-z0-9][A-Za-z0-9_.-]*$" },
               "difference": { "type": "string", "minLength": 10, "maxLength": 300 }
+            }
+          }
+        },
+        "example": {
+          "description": "Formulas only: one worked example with invented figures, the inputs as the formula takes them and the outputs it gives on them, by output name. It is run as a check (tests/test_catalogue_files.py) and shown on the entry once the hint is approved.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["inputs", "outputs"],
+          "properties": {
+            "inputs": { "type": "object", "minProperties": 1 },
+            "outputs": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "additionalProperties": { "type": "number" }
             }
           }
         },

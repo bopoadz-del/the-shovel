@@ -128,7 +128,24 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over 30, rounded up).",
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:calculate_payment",
+        "difference": "calculate_payment works out one period's certificate; cash_flow runs the whole monthly series and gives the funding peak."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "monthly_value": "400000, 600000, 500000",
+        "monthly_cost": "380000, 560000, 470000"
+      },
+      "outputs": {
+        "contract_value": 1500000.0,
+        "advance_payment": 150000.0,
+        "retention_total": 75000.0,
+        "peak_funding_requirement": 450000.0
+      }
+    }
   }
 }

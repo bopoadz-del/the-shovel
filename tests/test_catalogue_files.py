@@ -674,3 +674,98 @@ def test_entries_stay_whole_when_the_files_cannot_load(shipped, capabilities, co
         f.write(fault)
     assert [e["id"] for e in catalogue.entries()] == before
     assert _entry_of(entry_id)["when_to_use"] == ""
+
+
+# -- a formula file's worked example: shown once approved, checked by running it ------------
+
+def _with_example(shipped, entry_id, inputs, outputs, approved=True):
+    doc = json.loads(json.dumps(shipped[entry_id]))
+    doc["hints"].update(approved=approved, purpose=doc["hints"]["purpose"] or "A purpose.")
+    doc["hints"]["example"] = {"inputs": inputs, "outputs": outputs}
+    return doc
+
+
+@pytest.mark.parametrize("quantity,rate", [(12, 3.5), (400, 0.25)])
+def test_an_example_that_agrees_has_no_problem_and_a_wrong_figure_is_named(shipped, quantity, rate):
+    entry_id = "formula:unit_cost_total"
+    right = _with_example(shipped, entry_id, {"quantity": quantity, "unit_rate": rate},
+                          {"total_cost": quantity * rate})
+    assert cf.example_problems(right) == []
+    wrong = _with_example(shipped, entry_id, {"quantity": quantity, "unit_rate": rate},
+                          {"total_cost": quantity * rate + 1})
+    found = cf.example_problems(wrong)
+    assert len(found) == 1 and "total_cost" in found[0] and repr(quantity * rate + 1) in found[0]
+
+
+@pytest.mark.parametrize("length,width,depth", [(2, 3, 1), (5, 4, 0.5)])
+def test_an_example_is_checked_output_by_output(shipped, length, width, depth):
+    entry_id = "formula:excavation_volume"
+    bank = length * width * depth
+    doc = _with_example(shipped, entry_id, {"length_m": length, "width_m": width, "depth_m": depth,
+                                            "bulking_factor": 0.2},
+                        {"bank_volume_m3": bank, "loose_volume_m3": bank * 1.2 + 5})
+    found = cf.example_problems(doc)
+    assert len(found) == 1 and "loose_volume_m3" in found[0] and "bank_volume_m3" not in found[0]
+
+
+def test_a_file_without_an_example_has_no_example_problem_and_shows_none(shipped):
+    doc = json.loads(json.dumps(shipped["formula:unit_cost_total"]))
+    doc["hints"].pop("example", None)
+    assert cf.example_problems(doc) == [] and cf.example_shown(doc) == []
+
+
+def test_an_example_the_formula_refuses_is_a_problem(shipped):
+    doc = _with_example(shipped, "formula:unit_cost_total", {"quantity": "not a figure", "unit_rate": 2},
+                        {"total_cost": 2})
+    found = cf.example_problems(doc)
+    assert len(found) == 1 and "did not run" in found[0]
+
+
+@pytest.mark.parametrize("inputs,outputs,given,result", [
+    ({"quantity": 3, "unit_rate": 2.5}, {"total_cost": 7.5}, "quantity = 3, unit_rate = 2.5", "total_cost = 7.5"),
+    ({"quantity": 10, "unit_rate": [1, 2]}, {"total_cost": 4}, "quantity = 10, unit_rate = [1, 2]", "total_cost = 4"),
+])
+def test_example_shown_writes_the_files_inputs_and_outputs(shipped, inputs, outputs, given, result):
+    doc = _with_example(shipped, "formula:unit_cost_total", inputs, outputs)
+    assert cf.example_shown(doc) == [{"invented": True, "given": given, "result": result}]
+
+
+@pytest.mark.parametrize("entry_id", ["formula:unit_cost_total", "formula:excavation_volume"])
+def test_enrich_carries_an_approved_example_only_and_never_replaces_a_declared_one(shipped, capabilities,
+                                                                                   entry_id):
+    entries = {e["id"]: e for _k, e in capabilities}
+    plain = [dict(entries[entry_id], examples=[], gaps=["examples"])]
+    files = {entry_id: _with_example(shipped, entry_id, {"a": 1}, {"b": 2}, approved=False)}
+    assert cf.enrich(plain, files)[0]["examples"] == [] and cf.enrich(plain, files)[0]["gaps"] == ["examples"]
+    files[entry_id]["hints"]["approved"] = True
+    out = cf.enrich(plain, files)[0]
+    assert out["examples"] == [{"invented": True, "given": "a = 1", "result": "b = 2"}]
+    assert "examples" not in out["gaps"]
+    declared = [dict(plain[0], examples=[{"invented": True, "given": "x", "result": "y"}])]
+    assert cf.enrich(declared, files)[0]["examples"] == declared[0]["examples"]
+
+
+@pytest.mark.parametrize("bad", [{"inputs": {"a": 1}, "outputs": {"b": "two"}},
+                                 {"inputs": {}, "outputs": {"b": 2}},
+                                 {"inputs": {"a": 1}}])
+def test_the_schema_refuses_a_malformed_example(shipped, bad):
+    doc = json.loads(json.dumps(shipped["formula:unit_cost_total"]))
+    doc["hints"]["example"] = bad
+    assert cf.problems(doc)
+
+
+def test_the_schema_refuses_an_example_on_a_file_that_is_not_a_formula(shipped):
+    others = [d for d in shipped.values() if d["kind"] != "formula"]
+    assert others
+    for doc in others[:2]:
+        doc = json.loads(json.dumps(doc))
+        assert cf.problems(doc) == []
+        doc["hints"]["example"] = {"inputs": {"a": 1}, "outputs": {"b": 2}}
+        assert cf.problems(doc)
+
+
+def test_every_shipped_example_gives_what_it_says(shipped):
+    with_example = [d for d in shipped.values() if d["hints"].get("example")]
+    assert with_example
+    found = [p for d in with_example for p in cf.example_problems(d)]
+    assert found == []

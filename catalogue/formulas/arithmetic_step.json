@@ -92,7 +92,22 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "One step of add, subtract, multiply or divide on two values with their units; in a sum or difference the second value is put into the first one's unit when the unit table holds both as one kind by a scale alone; another kind, two named currencies, any other operator and a division by zero are refused, never guessed.",
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:pe_unit_convert",
+        "difference": "pe_unit_convert changes one value from one unit to another and gives it; arithmetic_step combines two values and gives only the combined one."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "operator": "multiply",
+        "a": 3,
+        "b": 4
+      },
+      "outputs": {
+        "result": 12.0
+      }
+    }
   }
 }

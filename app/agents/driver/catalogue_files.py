@@ -458,6 +458,46 @@ def hint_text(doc: Dict[str, Any]) -> Tuple[str, str]:
     return use.strip(), avoid
 
 
+def _shown(value: Any) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def example_shown(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """A formula file's worked example as an entry's ``examples``: the
+    inputs it is given and the outputs they give, written out from the data
+    in the file (invented figures). No example in the file: an empty list."""
+    example = doc["hints"].get("example")
+    if not example:
+        return []
+    given = ", ".join(f"{name} = {_shown(value)}" for name, value in example["inputs"].items())
+    result = ", ".join(f"{name} = {_shown(value)}" for name, value in example["outputs"].items())
+    return [{"invented": True, "given": given, "result": result}]
+
+
+def example_problems(doc: Dict[str, Any]) -> List[str]:
+    """Where a formula file's worked example is not what the formula gives:
+    the example's inputs are run through the calculator every formula call
+    goes through, by the calculation the file's own call names, and each
+    written output is compared with the computed one to the packs'
+    significant digits (``kernel_packs._agrees``). A run the calculator
+    refuses is one problem. No example: no problem."""
+    from app.agents.driver import kernel_packs
+    from app.lib.construction_formulas import run_calculation
+
+    example = doc["hints"].get("example")
+    if not example:
+        return []
+    where = f"{doc['id']}/hints/example"
+    calculation = doc["facts"]["call"]["arguments"].get("calculation")
+    envelope = run_calculation(calculation, copy.deepcopy(example["inputs"]))
+    result = envelope.get("result")
+    if envelope.get("status") != "success" or not isinstance(result, dict):
+        return [f"{where}: {calculation} did not run: {envelope.get('error') or envelope.get('status')}"]
+    return [f"{where}: {name} is written {value!r}, the formula gives {result.get(name)!r}"
+            for name, value in example["outputs"].items()
+            if not kernel_packs._agrees(value, result.get(name))]
+
+
 def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The entries with their files' hints, as copies, in the same order.
 
@@ -468,7 +508,9 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
     entry's ``gaps``. A non-blank approved purpose is also the entry's
     ``for`` -- the text its index line shows -- cut to one line the way
     every ``for`` is. An approved output meaning is put on the entry's
-    output of that name as ``meaning``, beside its unit. Every other field, and every entry without such a
+    output of that name as ``meaning``, beside its unit. An approved worked
+    example becomes the entry's ``examples`` where the registry declares
+    none (``example_shown``). Every other field, and every entry without such a
     file, is returned as it came: which tool runs is not touched."""
     from app.agents.driver import catalogue
 
@@ -494,8 +536,9 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
             words = meaning.get(output.get("name"), "").strip()
             if words:
                 output["meaning"] = words
+        entry["examples"] = entry.get("examples") or example_shown(doc)
         entry["gaps"] = [g for g in entry["gaps"]
-                         if g not in ("for", "when_to_use", "when_not") or not entry[g]]
+                         if g not in ("for", "when_to_use", "when_not", "examples") or not entry[g]]
     return out
 
 

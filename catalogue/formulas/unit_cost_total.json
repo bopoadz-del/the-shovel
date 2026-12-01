@@ -62,7 +62,21 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "A line extension: quantity times unit rate, rounded to two decimals.",
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:cost_per_area",
+        "difference": "cost_per_area divides a total cost by an area; unit_cost_total multiplies a quantity by a rate."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "quantity": 1850,
+        "unit_rate": 42.5
+      },
+      "outputs": {
+        "total_cost": 78625.0
+      }
+    }
   }
 }
