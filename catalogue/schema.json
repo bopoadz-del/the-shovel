@@ -151,6 +151,10 @@
             }
           }
         },
+        "when_not": {
+          "type": "string", "minLength": 10, "maxLength": 400,
+          "description": "When this entry is not the answer, in plain words, beyond the neighbours it is not to be confused with: for example that a project's own document states the figure and this entry gives only the method. General and true for any project. Shown in the entry's when_not, after the neighbours, once the hint is approved."
+        },
         "output_meaning": {
           "description": "What each output figure is, by output name: hand-written words beside the figure on the call card. Every name is one of the file's facts.outputs.",
           "type": "object",

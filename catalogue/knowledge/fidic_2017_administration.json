@@ -45,6 +45,7 @@
         "difference": "fidic_contracts_red_white is the clause structure and party roles of the Red and White Books; fidic_2017_administration is the practice of notices, time-bars, claims and determinations."
       }
     ],
+    "when_not": "Not the source of a project's numbers: the periods, percentages, amounts and dates that apply are the ones the project's own contract states (its Contract Data and Particular Conditions). This entry gives the mechanism; read each figure from the project's contract and say where it came from.",
     "links": [
       {
         "id": "formula:delay_damages_daily",

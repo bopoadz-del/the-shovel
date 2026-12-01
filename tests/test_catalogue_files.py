@@ -789,6 +789,34 @@ def test_the_schema_refuses_a_malformed_example(shipped, bad):
     assert cf.problems(doc)
 
 
+@pytest.mark.parametrize("entry_id,words", [
+    ("formula:excavation_volume", "Not for a figure the project's own drawing states; read that figure."),
+    ("knowledge:equipment.cycle_production", "The project's own plant returns govern; this gives only the method."),
+])
+def test_a_files_own_when_not_words_follow_its_neighbours_in_when_not(shipped, entry_id, words):
+    doc = json.loads(json.dumps(shipped[entry_id]))
+    doc["hints"].pop("when_not", None)
+    before = cf.hint_text(doc)
+    doc["hints"]["when_not"] = words
+    assert cf.problems(doc) == []
+    use, avoid = cf.hint_text(doc)
+    assert use == before[0] and avoid.endswith(words) and avoid.startswith(before[1])
+    if before[1]:
+        assert avoid == before[1] + " " + words
+    # No words of its own: when_not is the neighbours alone.
+    doc["hints"]["when_not"] = "   " + words + "   "
+    assert cf.hint_text(doc)[1] == avoid
+    del doc["hints"]["when_not"]
+    assert cf.hint_text(doc) == before
+
+
+@pytest.mark.parametrize("bad", ["", "too short", "x" * 401, 12])
+def test_the_schema_refuses_a_when_not_that_is_blank_long_or_not_words(shipped, bad):
+    doc = json.loads(json.dumps(shipped["knowledge:equipment.cycle_production"]))
+    doc["hints"]["when_not"] = bad
+    assert cf.problems(doc)
+
+
 @pytest.mark.parametrize("kind,example", [
     ("rag", {"inputs": {"a": 1}, "outputs": {"b": 2}}),
     ("kernel", {"inputs": {"x": 3.5}, "outputs": {"y": 7}}),

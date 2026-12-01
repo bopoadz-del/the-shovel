@@ -35,6 +35,7 @@
         "difference": "fidic_2017_administration covers notices, deadlines, claims and the DAAB in practice; fidic_contracts_red_white is the forms' purpose, roles and clause structure."
       }
     ],
+    "when_not": "Not the source of a project's numbers: the periods, percentages, amounts and dates that apply are the ones the project's own contract states (its Contract Data and Particular Conditions). This entry gives the mechanism; read each figure from the project's contract and say where it came from.",
     "links": [
       {
         "id": "formula:delay_damages_daily",

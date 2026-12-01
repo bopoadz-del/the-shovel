@@ -463,13 +463,14 @@ def call_for(doc: Dict[str, Any], values: Any) -> Dict[str, Any]:
 def hint_text(doc: Dict[str, Any]) -> Tuple[str, str]:
     """A file's hints as the two texts of a catalogue entry: when to use it
     (the purpose, then what a retrieval tool does for the question kinds it
-    serves) and when not (its neighbours, each with the difference, then the
-    question kinds it is not for)."""
+    serves) and when not (its neighbours, each with the difference, then its
+    own when-not words, then the question kinds it is not for)."""
     hints = doc["hints"]
     kinds = hints.get("question_kinds") or []
     use = " ".join([hints["purpose"].strip()] + [q["how"] for q in kinds if q["role"] != "not_for"])
     apart = "; ".join(f"{n['id']} ({n['difference']})" for n in hints["not_to_be_confused_with"])
-    avoid = " ".join(([f"Not to be confused with {apart}."] if apart else [])
+    own = (hints.get("when_not") or "").strip()
+    avoid = " ".join(([f"Not to be confused with {apart}."] if apart else []) + ([own] if own else [])
                      + [q["how"] for q in kinds if q["role"] == "not_for"])
     return use.strip(), avoid
 

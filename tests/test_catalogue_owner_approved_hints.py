@@ -46,7 +46,7 @@ APPROVED_HINT_SHA256 = {
     "formula:concrete_volume": "9b78eea37c1842d7b8f7e53bbe023204a3fae6556968f64d08cb319b39c5d5bf",
     "formula:excavation_volume": "a7b1313e280bb860090a334096e27fed547524635069b6f9293d1daa2ac3def7",
     "formula:backfill_volume": "8fbf52d91cb8644a9f25232ca98f99d419957e7da6d23c7f71a111a6cdc5774f",
-    "formula:delay_damages_daily": "2c55d927548196ead7a788c668b64d5db590b277bee0017824b93f987ac584ba",
+    "formula:delay_damages_daily": "01f2d9abd1e669cbd3e1d86f92075da35c930979da783ba6f868b62cebf5dd4a",
     "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",
     "formula:calculate_evm": "2b16a2d1340bf9029fb2badf6a8db413922bac35dae3a4cb0c7aee01562148e6",
     "formula:progress_kpi": "a9595dc92161f2d1c33156ce0bb8987c900c0f447bb308c182f47983b999e4fc",
@@ -67,8 +67,8 @@ APPROVED_HINT_SHA256 = {
     "knowledge:earthworks.production_rates": "9ed797006e44274c8ebc5fb0d97f6e7155b256f7146f491eee31fe2788334736",
     "knowledge:thermal.core_temp_limit": "ccdee2bdedfc0c7b98f9940e32d8e8fa95b72a47f6702b7cf1265dd7b4096d1c",
     "knowledge:thermal.monitoring_protocol": "398720e18695a2f13a330a59ebb82ad7c12406f26ed5b449aedf0edf862e0524",
-    "knowledge:fidic_2017_administration": "67de31cd72165da9c2f5b30fa80545b9cd138c74919cb86fe5a90a502632a86e",
-    "knowledge:fidic_contracts_red_white": "4eede2a9d8842e02ebd5c584326b292bbd5822521b133f7065be5cc38b02d8fe",
+    "knowledge:fidic_2017_administration": "d4b0cbf860c3297ffa3823911b54f4616deaa7b9c3e1ee75cd089f6542a3a341",
+    "knowledge:fidic_contracts_red_white": "7f916aaede55f43396925afb60c26d371510908f2ae7e5515d12c260095fbc26",
     "knowledge:procurement.interim_payment_flow": "e7434dbf13b59ba128f111d2518d8b6a5b3c7293e85cd24c6d3fdec85f7440d5",
     "knowledge:boq_units_of_measurement": "704e49c7194e3f2355ec12596ed4d560d4d9e35e6b0905a0b5d47f4162abfa41",
     "knowledge:cesmm4_classification_guide": "9f5a28ea038d22031f2f9990a24387f5a7f18e20914635bef1dd528928dcc0d5",
@@ -170,6 +170,9 @@ def test_each_approved_hint_reaches_its_entry(shipped, entries, entry_id):
         for neighbour in shipped[entry_id]["hints"]["not_to_be_confused_with"]:
             assert f"{neighbour['id']} ({neighbour['difference']})" in entry["when_not"]
     assert entry["when_not"] == (declared_not or avoid)
+    # The file's own when-not words the owner read are in it too.
+    if not declared_not and shipped[entry_id]["hints"].get("when_not"):
+        assert shipped[entry_id]["hints"]["when_not"].strip() in entry["when_not"]
     assert "when_to_use" not in entry["gaps"]
     assert ("when_not" in entry["gaps"]) is (not entry["when_not"])
     # The worked example reaches the entry where the registry declares none.
