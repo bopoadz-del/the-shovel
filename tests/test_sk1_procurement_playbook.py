@@ -111,12 +111,24 @@ def test_each_procurement_block_renders_the_playbook_text_whole(key):
     assert out.count("\n### ") == len(_EXPECTED)
 
 
-def test_rules_render_once_before_the_procedure():
-    out = render_procedures(_procurement())
-    assert out.count(_RULES) == 1
-    heading = _EXPECTED["p4"].split("\n", 1)[0]
-    assert out.index(_RULES) < out.index(heading)
+@pytest.mark.parametrize("surface", ["prompt", "lookup"])
+def test_the_binding_rules_reach_the_model_once_with_the_procedure(surface):
+    """The hat's rules ride the rendered prompt once, before P4, and the
+    looked-up P4 entry (catalogue_lookup) carries them word for word."""
     assert [p.id for p in _procurement().playbook.procedures] == sorted(_EXPECTED)
+    rules = _RULES.split(": ", 1)[1]
+    if surface == "prompt":
+        out = render_procedures(_procurement())
+        assert out.count(_RULES) == 1
+        heading = _EXPECTED["p4"].split("\n", 1)[0]
+        assert out.index(_RULES) < out.index(heading)
+    else:
+        from app.agents.driver import catalogue
+
+        got = catalogue.lookup([f"skill:{_procurement().discipline.value}.p4"])
+        (entry,) = got["entries"]
+        assert entry["rules"] == rules
+        assert entry["steps"] == list(_procurement().playbook.procedures[0].steps)
 
 
 @pytest.mark.parametrize("off, on", [("0", "1"), ("false", "true"), ("False", "yes")])
@@ -134,17 +146,28 @@ def test_no_procurement_step_sends_the_model_to_the_free_form_executor():
             assert "executor" not in text.lower(), f"{proc.id}: {text!r}"
 
 
-@pytest.mark.parametrize("proc_id, names", [
-    ("p4", ["bid_weighted_totals", "bid_weighted_totals"]),
+@pytest.mark.parametrize("renamed, names, reachable", [
+    # P4 as shipped: it names bid_weighted_totals twice (refusals, step 5).
+    (None, ["bid_weighted_totals", "bid_weighted_totals"], True),
+    # The same procedure naming a calculator that is not registered: the
+    # check below must say it is not reachable.
+    ("weighted_totals_not_registered", ["weighted_totals_not_registered"] * 2, False),
 ])
-def test_p4_names_its_calculator_and_it_is_registered_and_allowed(proc_id, names):
+def test_p4_names_its_calculator_and_it_is_registered_and_allowed(renamed, names, reachable):
     hat = _procurement()
-    (proc,) = [p for p in hat.playbook.procedures if p.id == proc_id]
+    (proc,) = [p for p in hat.playbook.procedures if p.id == "p4"]
+    if renamed:
+        swap = lambda t: t.replace("bid_weighted_totals", renamed)  # noqa: E731
+        proc = proc.model_copy(update={"refusals": swap(proc.refusals),
+                                       "steps": [swap(t) for t in proc.steps]})
     assert _named_calculators_in(proc) == names
-    for name in names:
-        assert formula_registry.get(name) is not None, f"{name} is not a registered formula"
-        assert f"construction_calc:{name}" in hat.allowed_actions
-        assert name in {f.id for f in hat.playbook.formulas}
+    allowed = {f.id for f in hat.playbook.formulas}
+    assert all(
+        formula_registry.get(n) is not None
+        and f"construction_calc:{n}" in hat.allowed_actions
+        and n in allowed
+        for n in names
+    ) is reachable
 
 
 def _named_calculators_in(proc) -> list[str]:
