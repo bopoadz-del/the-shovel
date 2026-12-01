@@ -697,6 +697,22 @@ def test_an_example_that_agrees_has_no_problem_and_a_wrong_figure_is_named(shipp
     assert len(found) == 1 and "total_cost" in found[0] and repr(quantity * rate + 1) in found[0]
 
 
+@pytest.mark.parametrize("quantity,rate", [(1234, 5.6789), (987, 3.21)])
+def test_a_figure_written_to_the_packs_significant_digits_agrees_and_one_digit_off_does_not(
+        shipped, quantity, rate):
+    from app.agents.driver import kernel_packs
+    from app.lib.construction_formulas import run_calculation
+    entry_id = "formula:unit_cost_total"
+    inputs = {"quantity": quantity, "unit_rate": rate}
+    exact = run_calculation("unit_cost_total", dict(inputs))["result"]["total_cost"]
+    written = float(f"{exact:.{kernel_packs.SIGNIFICANT_DIGITS}g}")
+    assert written != exact
+    assert cf.example_problems(_with_example(shipped, entry_id, inputs, {"total_cost": written})) == []
+    step = 10 ** (len(str(int(written))) - kernel_packs.SIGNIFICANT_DIGITS)
+    found = cf.example_problems(_with_example(shipped, entry_id, inputs, {"total_cost": written + step}))
+    assert len(found) == 1 and "total_cost" in found[0]
+
+
 @pytest.mark.parametrize("length,width,depth", [(2, 3, 1), (5, 4, 0.5)])
 def test_an_example_is_checked_output_by_output(shipped, length, width, depth):
     entry_id = "formula:excavation_volume"
