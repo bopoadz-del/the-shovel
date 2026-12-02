@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Calendar date step",
-    "described_as": "The calendar days between two dates, or the date a whole number of days, weeks, months or years before or after a date. The count is the elapsed difference. A month or a year keeps the same day of the month, or the last day of the month when that day does not exist.",
+    "described_as": "The calendar days between two dates, or the date a whole number of days, weeks, months or years before or after a date. The count is the elapsed difference. A month or a year keeps the same day of the month, or the last day of a shorter month.",
     "inputs": [
       {
         "name": "start_date",

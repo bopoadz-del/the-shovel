@@ -96,6 +96,12 @@ CASES: Dict[str, Case] = {
     "arithmetic_step": Case(
         {"operator": "divide", "a": 2059200, "b": 3000, "a_unit": "currency", "b_unit": "m2"},
         {"result": 686.4, "result_unit": "currency/m2"}, "b", None),
+    # Elapsed days, end minus start: 2041-03-10 to 2041-04-09 is 30. The
+    # start date is required. The period count is a count, so there is no
+    # unit case.
+    "calendar_date_step": Case(
+        {"start_date": "2041-03-10", "end_date": "2041-04-09"},
+        {"elapsed_days": 30}, "start_date", None),
     # Totals to date: gross = 1,000,000 work + 50,000 materials = 1,050,000;
     # retention 5% of the work = 50,000; net = 1,000,000; due = net less the
     # 600,000 already certified = 400,000. Money and percent carry no

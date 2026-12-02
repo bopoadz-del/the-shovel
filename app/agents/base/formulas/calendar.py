@@ -1,8 +1,8 @@
 """The calendar days between two dates, or a date shifted by a whole period.
 
 Elapsed difference: the start day is not counted and the end day is. A month
-or a year keeps the same day of the month, or the last day of the month when
-that day does not exist. No working-day calendar and no time zone.
+or a year keeps the same day of the month, or the last day of a shorter
+month. No working-day calendar and no time zone.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ _PERIODS = ("day", "week", "month", "year")
 _RULE = (
     "elapsed difference: the start day is not counted and the end day is; "
     "a month or a year keeps the same day of the month, or the last day of "
-    "the month when that day does not exist"
+    "a shorter month"
 )
 
 
@@ -89,7 +89,7 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
         "The calendar days between two dates, or the date a whole number of "
         "days, weeks, months or years before or after a date. The count is the "
         "elapsed difference. A month or a year keeps the same day of the month, "
-        "or the last day of the month when that day does not exist."
+        "or the last day of a shorter month."
     ),
     inputs={
         "start_date": Param("-", label="start date"),

@@ -13,7 +13,7 @@ from app.lib.construction_formulas import run_calculation
 _RULE = (
     "elapsed difference: the start day is not counted and the end day is; "
     "a month or a year keeps the same day of the month, or the last day of "
-    "the month when that day does not exist"
+    "a shorter month"
 )
 
 
