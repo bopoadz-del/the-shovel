@@ -66,9 +66,9 @@ def enabled() -> bool:
 
 def max_steps() -> int:
     try:
-        return max(1, int(os.getenv("DRIVER_MAX_STEPS") or "6"))
+        return max(1, int(os.getenv("DRIVER_MAX_STEPS") or "12"))
     except ValueError:
-        return 6
+        return 12
 
 
 def model() -> str:
