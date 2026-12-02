@@ -137,3 +137,28 @@ def test_a_date_step_refuses_instead_of_guessing(params, reason):
     assert out.get("status") != "success", out
     assert out.get("raised") is not True, out
     assert found == reason, out
+
+
+@pytest.mark.parametrize("start,end,unit", [
+    ("2041-03-10", "2041-03-11", "day"),
+    ("2044-02-01", "2044-03-01", "week"),
+])
+def test_an_end_date_with_a_period_and_no_amount_is_refused(start, end, unit):
+    out = _run({"start_date": start, "end_date": end, "period_unit": unit})
+    said = "period_unit only applies with amount"
+    found = said if said in str(out.get("error") or "") else ""
+    assert out.get("needs_input") is True, out
+    assert out.get("status") != "success", out
+    assert out.get("result") is None, out
+    assert out.get("raised") is not True, out
+    assert found == said, out
+
+
+@pytest.mark.parametrize("start,end,days", [
+    ("2041-03-10", "2041-04-09", 30),
+    ("2044-02-01", "2044-03-01", 29),
+])
+def test_an_end_date_alone_still_counts_the_days(start, end, days):
+    out = _run({"start_date": start, "end_date": end})
+    assert out["status"] == "success", out
+    assert out["result"]["elapsed_days"] == days
