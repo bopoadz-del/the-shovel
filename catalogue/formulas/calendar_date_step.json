@@ -1,0 +1,91 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "formula:calendar_date_step",
+  "kind": "formula",
+  "facts": {
+    "name": "Calendar date step",
+    "described_as": "The calendar days between two dates, or the date a whole number of days, weeks, months or years before or after a date. The count is the elapsed difference. A month or a year keeps the same day of the month, or the last day of the month when that day does not exist.",
+    "inputs": [
+      {
+        "name": "start_date",
+        "label": "start date",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "end_date",
+        "label": "end date",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "amount",
+        "label": "period count",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          -3652058,
+          3652058
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "period_unit",
+        "label": "period unit",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
+      }
+    ],
+    "outputs": [
+      {
+        "name": "elapsed_days",
+        "unit": "d",
+        "main": false
+      },
+      {
+        "name": "result_date",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "rule",
+        "unit": "",
+        "main": false
+      }
+    ],
+    "call": {
+      "tool": "construction_calc",
+      "arguments": {
+        "calculation": "calendar_date_step"
+      },
+      "inputs_as": "params"
+    },
+    "cites": {
+      "standard": "Gregorian calendar",
+      "credit": "Calendar date step"
+    },
+    "source": {
+      "registry": "formula",
+      "owner": "base",
+      "file": "app/agents/base/formulas/calendar.py"
+    },
+    "required_groups": [],
+    "feeds": [],
+    "fed_by": []
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}

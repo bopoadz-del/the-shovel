@@ -41,6 +41,7 @@ _AUDIT_A_TO_F = [
     "calculate_evm",
     "calculate_interim_payment",
     "calculate_payment",
+    "calendar_date_step",
     "carbon_footprint_concrete",
     "case_rate_per_hours_worked",
     "cash_flow",
