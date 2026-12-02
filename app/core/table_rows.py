@@ -29,7 +29,12 @@ NOT_A_TABLE = "document_is_not_a_workbook"
 NO_READABLE_BYTES = "document_has_no_readable_bytes"
 UNREADABLE = "workbook_is_not_readable"
 NO_SUCH_SHEET = "no_such_sheet"
-REASON_CODES = (NO_DOCUMENT, NOT_A_TABLE, NO_READABLE_BYTES, UNREADABLE, NO_SUCH_SHEET)
+NOT_A_COLUMN = "not_a_column_letter"
+NO_ROW_NAMED = "no_id_names_a_row"
+REASON_CODES = (NO_DOCUMENT, NOT_A_TABLE, NO_READABLE_BYTES, UNREADABLE, NO_SUCH_SHEET,
+                NOT_A_COLUMN)
+NOT_THIS_COPY = ("this id is not from this workbook as it is stored now (another document, "
+                 f"or read before the workbook changed); read the sheet again with {READ_TOOL}")
 
 
 def is_number(cell: str) -> bool:
@@ -103,28 +108,102 @@ def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = No
             "next": row_ids.next_page(READ_TOOL, page, count, "sheet", sheet)}
 
 
-def read_project_table(project_id: str, document_id: str, sheet: int | None = None,
-                       page: int = 1) -> dict[str, Any]:
-    """:func:`read_table` over one visible document of the project, read
-    from its stored bytes; each reason it cannot be read is stated."""
+def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], Any]:
+    """``(head, sheets)`` of one visible workbook of the project, read from
+    its stored bytes; ``sheets`` is ``None`` and ``head`` states the reason
+    when it cannot be read."""
     from app.core import bill_aggregate, doc_index, projects
 
     doc = next((d for d in projects.list_documents(project_id)
                 if d.get("id") == document_id and d.get("retrieval_visible") is not False), None)
     if doc is None:
-        return {"status": "error", "reason": NO_DOCUMENT}
+        return {"status": "error", "reason": NO_DOCUMENT}, None
     head = {"document_id": document_id, "filename": doc.get("original_name")}
     ext = os.path.splitext(str(doc.get("original_name") or ""))[1].lower()
     if ext not in doc_index._SPREADSHEET_EXTS:
-        return {**head, "status": "error", "reason": NOT_A_TABLE}
+        return {**head, "status": "error", "reason": NOT_A_TABLE}, None
     path = projects.materialize_document_path(doc)
     if not path:
-        return {**head, "status": "error", "reason": NO_READABLE_BYTES}
+        return {**head, "status": "error", "reason": NO_READABLE_BYTES}, None
     import xlrd
 
     try:
-        sheets = doc_index._spreadsheet_sheets(path, ext)
+        return head, doc_index._spreadsheet_sheets(path, ext)
     except (*bill_aggregate._unreadable_sheet_errors(), xlrd.XLRDError) as exc:
         _LOG.warning("workbook %s is not readable: %s", document_id, type(exc).__name__)
-        return {**head, "status": "error", "reason": UNREADABLE}
-    return {**head, **read_table(sheets, sheet, page)}
+        return {**head, "status": "error", "reason": UNREADABLE}, None
+
+
+def read_project_table(project_id: str, document_id: str, sheet: int | None = None,
+                       page: int = 1) -> dict[str, Any]:
+    """:func:`read_table` over one visible document of the project, read
+    from its stored bytes; each reason it cannot be read is stated."""
+    head, sheets = _project_sheets(project_id, document_id)
+    return head if sheets is None else {**head, **read_table(sheets, sheet, page)}
+
+
+def column_index(letter: Any) -> int | None:
+    """Column ``letter`` as the read prints it (A, B, .. AA) from 0;
+    ``None`` for anything that is not a column letter."""
+    text = str(letter or "").strip()
+    if not text.isascii() or not text.isalpha() or not text.isupper():
+        return None
+    index = 0
+    for ch in text:
+        index = index * 26 + ord(ch) - 64
+    return index - 1
+
+
+def aggregate_table(sheets: list[tuple[str, list[list[str]]]], ids: list[str], column: Any,
+                    times_column: Any = None) -> dict[str, Any]:
+    """Count the data rows named by id and sum ``column`` over them, or
+    ``column`` x ``times_column`` row by row. A named row whose cell is not
+    a number is listed as not summed, never taken as zero. An id that is no
+    data row of this copy is refused with its reason. Per sheet touched: its
+    data rows and how many of them were not named."""
+    col = column_index(column)
+    times = None if times_column in (None, "") else column_index(times_column)
+    if col is None or (times_column not in (None, "") and times is None):
+        return {"status": "error", "reason": NOT_A_COLUMN, "error": "columns are letters "
+                "as the read printed them, such as A or AB"}
+    words = row_ids.refusals("workbook", "sheet", READ_TOOL)
+    if not ids:
+        return {"status": "error", "reason": "no_ids", "error": words["no_ids"]}
+    fp = row_ids.fingerprint([rows for _name, rows in sheets])
+    data = {}
+    for number, (_name, rows) in enumerate(sheets, 1):
+        kept = numbered_rows(rows)
+        data[number] = dict(kept[header_count(kept) or 0:])
+    named: dict[str, list[str]] = {}
+    refused = []
+    for rid in ids:
+        m = row_ids.ROW_ID_RE.fullmatch(rid)
+        reason = ("not_an_id" if not m else "not_this_copy" if m.group(1) != fp
+                  else "unknown" if int(m.group(3)) not in data.get(int(m.group(2)), {}) else "")
+        if reason:
+            refused.append({"id": rid, "reason": reason, "error": words.get(reason, NOT_THIS_COPY)})
+        else:
+            named[rid] = data[int(m.group(2))][int(m.group(3))]
+    summed, not_summed = [], []
+    for rid, cells in named.items():
+        pair = [cells[c] if c < len(cells) else "" for c in (col, times) if c is not None]
+        if all(map(is_number, pair)):
+            summed.append({"id": rid, "value": math.prod(float(v) for v in pair), "cells": pair})
+        else:
+            not_summed.append({"id": rid, "cells": pair})
+    touched = sorted({int(row_ids.ROW_ID_RE.fullmatch(r).group(2)) for r in named})
+    return {"status": "ok" if named else "error", **({} if named else {"reason": NO_ROW_NAMED}),
+            "column": column_letter(col),
+            "times_column": None if times is None else column_letter(times),
+            "count": len(named), "sum": sum(r["value"] for r in summed), "rows": summed,
+            "not_summed": not_summed, "refused": refused,
+            "sheets": [{"sheet": s, "data_rows": len(data[s]),
+                        "not_named": sum(1 for r in data[s] if f"{fp}-{s}.{r}" not in named)}
+                       for s in touched]}
+
+
+def aggregate_project_table(project_id: str, document_id: str, ids: list[str], column: Any,
+                            times_column: Any = None) -> dict[str, Any]:
+    """:func:`aggregate_table` over one visible workbook of the project."""
+    head, sheets = _project_sheets(project_id, document_id)
+    return head if sheets is None else {**head, **aggregate_table(sheets, ids, column, times_column)}
