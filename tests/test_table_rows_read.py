@@ -76,43 +76,48 @@ def test_index_lists_sheets_with_header_boundary(project, doc, expect):
     assert [s["sheet"] for s in out["sheets"]] == [1, 2]
 
 
-def test_tracker_sheet_rows_verbatim_with_letters(project):
-    out = table_rows.read_project_table(project, "d-track", sheet=1)
-    assert out["header_rows"] == ["row 1 | A: Works tracker", "row 2 | A: Activity | B: Qty | C: Done | D: Note"]
-    assert out["header_found"] is True
-    rows = [line.split(" | ", 1) for line in out["rows"]]
-    assert [r[1] for r in rows] == ["A: Footings | B: 120 | C: 0.45",
-                                    "A: Columns | B: 80 | D: held",
-                                    "A: Slab | B: TBC | C: 1 | D: poured"]
-    ids = [r[0] for r in rows]
-    assert [i.split("-")[1] for i in ids] == ["1.3", "1.4", "1.5"]
-    assert all(row_ids.ROW_ID_RE.fullmatch(i) for i in ids)
+@pytest.mark.parametrize("doc,sheet,header,rows,places", [
+    ("d-track", 1, ["row 1 | A: Works tracker", "row 2 | A: Activity | B: Qty | C: Done | D: Note"],
+     ["A: Footings | B: 120 | C: 0.45", "A: Columns | B: 80 | D: held", "A: Slab | B: TBC | C: 1 | D: poured"],
+     ["1.3", "1.4", "1.5"]),
+    ("d-log", 1, ["row 1 | A: Site diary", "row 2 | A: Date | B: Gang | C: Men"],
+     ["A: Mon | B: A | C: 6", "A: Tue | B: B | C: 7", "A: Wed | B: A | C: 5"], ["1.3", "1.4", "1.5"]),
+    ("d-track", 2, ["row 1 | A: Item | B: Hours"], ["A: Crane | B: 12.5", "A: Pump | B: 3"], ["2.2", "2.3"]),
+    ("d-log", 2, [], ["A: only words", "A: more words"], ["2.1", "2.2"]),
+])
+def test_sheet_rows_verbatim_with_letters(project, doc, sheet, header, rows, places):
+    out = table_rows.read_project_table(project, doc, sheet=sheet)
+    assert out["header_rows"] == header
+    assert out["header_found"] is bool(header)
+    split = [line.split(" | ", 1) for line in out["rows"]]
+    assert [r[1] for r in split] == rows
+    assert [r[0].split("-")[1] for r in split] == places
+    assert all(row_ids.ROW_ID_RE.fullmatch(r[0]) for r in split)
     assert out["pages"] == 1 and out["next"] == ""
 
 
-def test_log_sheet_and_sheet_without_boundary(project):
-    log = table_rows.read_project_table(project, "d-log", sheet=1)
-    assert [line.split(" | ", 1)[1] for line in log["rows"]] == [
-        "A: Mon | B: A | C: 6", "A: Tue | B: B | C: 7", "A: Wed | B: A | C: 5"]
-    notes = table_rows.read_project_table(project, "d-log", sheet=2)
-    assert notes["header_found"] is False and notes["header_rows"] == []
-    assert [line.split(" | ", 1)[1] for line in notes["rows"]] == ["A: only words", "A: more words"]
+def _cells(book):
+    return [(n, [["" if c is None else str(c) for c in r] for r in rows]) for n, rows in book]
 
 
-def test_ids_change_when_any_cell_changes(project, tmp_path):
-    first = table_rows.read_project_table(project, "d-track", sheet=2)["rows"][0].split(" | ")[0]
-    again = table_rows.read_project_table(project, "d-track", sheet=2)["rows"][0].split(" | ")[0]
-    other = table_rows.read_project_table(project, "d-log", sheet=1)["rows"][0].split(" | ")[0]
-    assert first == again
-    assert first.split("-")[0] != other.split("-")[0]
+@pytest.mark.parametrize("book,sheet,changed_sheet,row,col,new", [
+    (TRACKER, 2, 2, 2, 1, 4),
+    (LOG, 1, 1, 4, 2, 8),
+    (TRACKER, 2, 1, 2, 1, 99),
+    (LOG, 1, 2, 0, 0, "x"),
+])
+def test_ids_change_when_any_cell_changes(book, sheet, changed_sheet, row, col, new):
+    changed = [(n, [list(r) for r in rows]) for n, rows in book]
+    changed[changed_sheet - 1][1][row][col] = new
+    first = table_rows.read_table(_cells(book), sheet)["rows"][0].split("-")[0]
+    assert first == table_rows.read_table(_cells(book), sheet)["rows"][0].split("-")[0]
+    assert table_rows.read_table(_cells(changed), sheet)["rows"][0].split("-")[0] != first
 
-    def cells(book):
-        return [(n, [["" if c is None else str(c) for c in r] for r in rows]) for n, rows in book]
 
-    changed = [TRACKER[0], ("Plant", [["Item", "Hours"], ["Crane", 12.5], ["Pump", 4]])]
-    before = table_rows.read_table(cells(TRACKER), 2)["rows"][0].split("-")[0]
-    assert before == table_rows.read_table(cells(TRACKER), 2)["rows"][0].split("-")[0]
-    assert table_rows.read_table(cells(changed), 2)["rows"][0].split("-")[0] != before
+def test_two_documents_give_two_fingerprints(project):
+    fps = {table_rows.read_project_table(project, d, sheet=1)["rows"][0].split("-")[0]
+           for d in ("d-track", "d-log")}
+    assert len(fps) == 2
 
 
 @pytest.mark.parametrize("doc,kwargs,reason", [
@@ -170,13 +175,17 @@ def test_paging_and_next(n, pages):
         assert last["header_rows"] == first["header_rows"] == ["row 1 | A: Item | B: Qty"]
 
 
-def test_csv_reads_as_one_sheet(monkeypatch, tmp_path):
-    path = tmp_path / "c.csv"
-    path.write_text("Gang,Men\nA,6\nB,7\n", encoding="utf-8")
-    docs = [{"id": "c1", "original_name": "crew.CSV", "path": str(path)}]
+@pytest.mark.parametrize("name,text,count,heads,rows", [
+    ("crew.CSV", "Gang,Men\nA,6\nB,7\n", 3, 1, ["A: A | B: 6", "A: B | B: 7"]),
+    ("m.csv", "Week\nNo,Qty\n1,4.5\n", 3, 2, ["A: 1 | B: 4.5"]),
+])
+def test_csv_reads_as_one_sheet(monkeypatch, tmp_path, name, text, count, heads, rows):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    docs = [{"id": "c1", "original_name": name, "path": str(path)}]
     monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
     monkeypatch.setattr(projects, "materialize_document_path", lambda d: d["path"])
     index = table_rows.read_project_table("p", "c1")
-    assert [(s["rows"], s["header_rows"]) for s in index["sheets"]] == [(3, 1)]
+    assert [(s["rows"], s["header_rows"]) for s in index["sheets"]] == [(count, heads)]
     out = table_rows.read_project_table("p", "c1", sheet=1)
-    assert [line.split(" | ", 1)[1] for line in out["rows"]] == ["A: A | B: 6", "A: B | B: 7"]
+    assert [line.split(" | ", 1)[1] for line in out["rows"]] == rows
