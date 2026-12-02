@@ -115,7 +115,7 @@
     "fed_by": []
   },
   "hints": {
-    "approved": true,
+    "approved": false,
     "purpose": "Amount due on an interim payment certificate measured to date: work done to date plus materials on site, less retention at the contract rate up to its limit, less what earlier certificates already paid.",
     "not_to_be_confused_with": [
       {
@@ -129,18 +129,18 @@
     ],
     "example": {
       "inputs": {
-        "work_value_to_date": 78625,
+        "work_value_to_date": 1110000,
         "retention_percent": 10,
-        "previously_certified": 50000,
-        "materials_on_site": 6000,
-        "retention_limit": 7500
+        "previously_certified": 200000,
+        "materials_on_site": 0
       },
       "outputs": {
-        "gross_to_date": 84625.0,
-        "retention_to_date": 7500.0,
-        "net_to_date": 77125.0,
-        "amount_due": 27125.0
-      }
+        "gross_to_date": 1110000.0,
+        "retention_to_date": 111000.0,
+        "net_to_date": 999000.0,
+        "amount_due": 799000.0
+      },
+      "chain": "Invented: a part of a bill is 3700000 out of 11300000 and is reported 30 percent complete, so the work value of that part is 1110000. The value a progress percent is applied to is the value of the same scope the percent was reported for. A part's value is the total of that part's own rows, named by id, and never the total of the whole bill unless the percent is reported for the whole bill. When no measured quantity is printed, the work value to date of a scope is that scope's value times its reported percent complete, and the answer says that is how it was valued."
     },
     "links": [
       {
@@ -189,6 +189,12 @@
         "role": "fed_by",
         "input": "work_value_to_date",
         "how": "The value of work done over the rows of a progress workbook (each row's value times its percent complete) comes from the table row aggregate with two columns."
+      },
+      {
+        "id": "formula:arithmetic_step",
+        "role": "fed_by",
+        "input": "work_value_to_date",
+        "how": "The value a progress percent is applied to is the value of the same scope the percent was reported for. When no measured quantity is printed, the work value to date of a scope is that scope's value times its reported percent complete, and the answer says that is how it was valued."
       }
     ]
   }

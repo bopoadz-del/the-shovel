@@ -74,7 +74,7 @@
     "fed_by": []
   },
   "hints": {
-    "approved": true,
+    "approved": false,
     "purpose": "Net payment from one gross valuation less a retention percentage; gives the retention amount and the net.",
     "not_to_be_confused_with": [
       {
@@ -88,13 +88,14 @@
     ],
     "example": {
       "inputs": {
-        "gross_valuation": 200000,
-        "retention_percent": 5
+        "gross_valuation": 1110000,
+        "retention_percent": 10
       },
       "outputs": {
-        "retention_amount": 10000.0,
-        "net_payment": 190000.0
-      }
+        "retention_amount": 111000.0,
+        "net_payment": 999000.0
+      },
+      "chain": "Invented: a part of a bill is 3700000 out of 11300000 and is reported 30 percent complete, so the work value of that part is 1110000. The value a progress percent is applied to is the value of the same scope the percent was reported for. A part's value is the total of that part's own rows, named by id, and never the total of the whole bill unless the percent is reported for the whole bill. When no measured quantity is printed, the work value to date of a scope is that scope's value times its reported percent complete, and the answer says that is how it was valued."
     },
     "links": [
       {
@@ -125,6 +126,12 @@
         "role": "fed_by",
         "input": "gross_valuation",
         "how": "The gross valuation over the rows of a progress workbook (each row's value times its percent complete) comes from the table row aggregate with two columns."
+      },
+      {
+        "id": "formula:arithmetic_step",
+        "role": "fed_by",
+        "input": "gross_valuation",
+        "how": "The value a progress percent is applied to is the value of the same scope the percent was reported for. When no measured quantity is printed, the work value to date of a scope is that scope's value times its reported percent complete, and the answer says that is how it was valued."
       }
     ]
   }
