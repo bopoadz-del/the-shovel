@@ -20,6 +20,7 @@ import shutil
 
 import pytest
 
+from app.agents.driver import catalogue
 from app.agents.driver import catalogue_files as cf
 from app.agents.driver import sheet as sheet_mod
 
@@ -914,6 +915,45 @@ def test_example_shown_marks_words_as_not_run(shipped, example, shown):
     doc = _with_knowledge_example(shipped, "knowledge:equipment.cycle_production", example)
     assert cf.example_shown(doc) == [shown]
 
+
+# -- a playbook procedure's worked example -------------------------------------
+
+def _hat_with(procs):
+    from app.agents import catalog
+
+    hat = next(h for h in catalog.list_hats() if h.playbook and h.playbook.procedures)
+    hat = hat.model_copy(deep=True)
+    hat.playbook.procedures = [hat.playbook.procedures[0].model_copy(update=p) for p in procs]
+    return hat
+
+
+@pytest.mark.parametrize("words", ["Invented: a bill row of 400 m3 at 50 per m3 is 20000.",
+                                   "Invented: 10 days of float on a 3-day delay leave 7 days."])
+def test_a_procedures_example_is_shown_on_its_skill_as_invented_and_not_run(monkeypatch, words):
+    from app.agents import catalog
+
+    hat = _hat_with([{"id": "p1", "example": "  " + words + " "}, {"id": "p2", "example": "   "}])
+    monkeypatch.setattr(catalog, "list_hats", lambda: [hat])
+    first, second = catalogue._skill_entries()
+    assert first["examples"] == [{"invented": True, "run": False, "chain": words}]
+    assert second["examples"] == []
+
+
+@pytest.mark.parametrize("words", ["Invented: a bill row of 400 m3 at 50 per m3 is 20000.",
+                                   "Invented: 10 days of float on a 3-day delay leave 7 days."])
+def test_the_procedure_behind_a_skill_leaves_its_example_to_the_entry(monkeypatch, words):
+    from app.agents import catalog
+    from app.agents.driver import kernel_packs
+
+    hat = _hat_with([{"id": "p1", "example": words, "title": "First"}, {"id": "p2", "title": "Second"}])
+    monkeypatch.setattr(catalog, "list_hats", lambda: [hat])
+    for entry, title in zip(catalogue._skill_entries(), ("First", "Second")):
+        behind = kernel_packs.procedure_behind(entry)
+        assert "example" not in behind and behind["title"] == title
+    assert catalogue._skill_entries()[0]["examples"][0]["chain"] == words
+
+
+# -- the shipped data ----------------------------------------------------------
 
 _WITH_EXAMPLE = sorted(i for i, d in cf.load().items() if d["hints"].get("example"))
 

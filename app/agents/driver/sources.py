@@ -19,7 +19,7 @@ from app.agents.core.tool_registry import is_notes
 #: Retrieval and navigation tools: their results are passages, not figures.
 RETRIEVAL_TOOLS = frozenset({"search_project_documents", "search_general_knowledge",
                              "fetch_document", "list_project_documents", "bill_section_map",
-                             "bill_rows_read"})
+                             "bill_rows_read", "table_rows_read"})
 #: Tools whose credit is written elsewhere (the attribution gate credits
 #: construction_calc) or that produce no figures.
 _NO_CREDIT_LINE = frozenset({"select_hat", "construction_calc", "remember_fact", "delegate_to_agent"})
