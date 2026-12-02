@@ -1,0 +1,75 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "tool:table_rows_read",
+  "kind": "rag",
+  "facts": {
+    "name": "Table rows read",
+    "described_as": "Read a workbook (.xlsx, .xls, .csv) of the project row by row. Without sheet: its sheets, one line each (number, name, rows, columns, header rows). With sheet: that sheet's header rows once, then every row with its id and its cells by column letter, as stored. Paged. Pass the ids to table_rows_aggregate to count or total them.",
+    "inputs": [
+      {
+        "name": "document_id",
+        "label": "document id",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": "",
+        "described_as": "The workbook's document id."
+      },
+      {
+        "name": "sheet",
+        "label": "sheet number",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "A sheet number from the index."
+      },
+      {
+        "name": "page",
+        "label": "page of the listing",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "The page of the listing, from 1."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "unit": "",
+        "kind": "search"
+      }
+    ],
+    "call": {
+      "tool": "table_rows_read",
+      "arguments": {}
+    },
+    "cites": {
+      "result": "search",
+      "passages_are_sources": true,
+      "reason_codes": [
+        "no_such_document_in_project",
+        "document_is_not_a_workbook",
+        "document_has_no_readable_bytes",
+        "workbook_is_not_readable",
+        "no_such_sheet",
+        "not_a_column_letter"
+      ]
+    },
+    "source": {
+      "registry": "tool",
+      "owner": "base",
+      "file": "app/agents/base/table_rows.py"
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": [],
+    "question_kinds": []
+  }
+}
