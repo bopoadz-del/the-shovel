@@ -28,7 +28,7 @@
     },
     {
       "id": "formula:calendar_date_step",
-      "fingerprint": "sha256:253ebdfb1f6331ef",
+      "fingerprint": "sha256:9b1547d6ad031bea",
       "approved": false,
       "purpose": "The calendar days from one date to another, or the date a whole number of days, weeks, months or years before or after a date. The count is the elapsed difference: the start day is not counted and the end day is. A month or a year keeps the same day of the month, or the last day of a shorter month. A date that is not a calendar date, a part of a period, an unknown period, or both an end date and a period, is refused.",
       "not_to_be_confused_with": [
