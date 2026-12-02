@@ -49,6 +49,9 @@ from app.lib import formula_registry
 #: The scope sentences on calculate_evm, progress_kpi, interim_payment_to_date
 #: and calculate_interim_payment are PENDING OWNER. Those four are unapproved
 #: and are not pinned: a new hash would approve text the owner has not approved.
+#: The document reader's partial-read rule (a truncated window or partial_read
+#: means NOT YET READ; never a claim of absence from a partial read) is
+#: PENDING the same way: its pin was recomputed with the new words in.
 #: After the merge of both pending sets, interim_payment_to_date and
 #: knowledge:procurement.interim_payment_flow are unapproved too, so the lookup
 #: params below name other approved entries of the same kinds.
@@ -82,7 +85,7 @@ APPROVED_HINT_SHA256 = {
     "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
     "tool:bill_rows_read": "baffc224eee986f97c2751c403b11f7b3a5f65c99e5130886d43cc707b8f2fe2",
     "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
-    "tool:fetch_document": "4956b431cf81adcd2102b245fdb8aaa3c3ae5a343f9296f69bd62c65bdf537ef",
+    "tool:fetch_document": "07c607a86ea773b422d5ea4f82015f0be6c38b62a9c3daac736c8a5a73c6e642",
     "tool:list_project_documents": "315b8e9513f4b55401a9345805719272283472aacd64ac3f0f99baa75f61c89f",
     "tool:table_rows_read": "791b2a7e3f8aed49c1089ba6d45cf1ce4737e67dd9dc15f8135f4c0537574b1a",
 }
