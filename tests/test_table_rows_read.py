@@ -189,3 +189,15 @@ def test_csv_reads_as_one_sheet(monkeypatch, tmp_path, name, text, count, heads,
     assert [(s["rows"], s["header_rows"]) for s in index["sheets"]] == [(count, heads)]
     out = table_rows.read_project_table("p", "c1", sheet=1)
     assert [line.split(" | ", 1)[1] for line in out["rows"]] == rows
+
+
+@pytest.mark.parametrize("rows,width", [
+    ([["a", "b", "c"], ["x", "1"]], 3),
+    ([["a"], ["x", "1", "", "z"]], 4),
+    ([["a", "", ""], ["", ""], ["b"]], 1),
+    ([], 0),
+])
+def test_sheet_index_columns_is_widest_filled_cell(rows, width):
+    (entry,) = table_rows.sheet_index([("S", rows)])
+    assert entry["columns"] == width
+    assert entry["rows"] == sum(1 for r in rows if any(r))
