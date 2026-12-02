@@ -147,7 +147,8 @@ def test_an_unapproved_purpose_reaches_nothing(shipped, entries):
 def test_an_approved_file_whose_facts_changed_is_not_applied(shipped, entries, entry_id):
     files = copy.deepcopy(shipped)
     files[entry_id]["facts"]["name"] += " (changed in code)"
-    bare = copy.deepcopy(entries[entry_id])
+    # What enrich is given: the entry as the registries declare it.
+    bare = copy.deepcopy({e["id"]: e for e in catalogue.registry_entries()}[entry_id])
     bare["when_to_use"], bare["when_not"] = "", ""
     bare["gaps"] = sorted(set(bare["gaps"]) | {"when_to_use", "when_not"})
     (out,) = cf.enrich([bare], files)

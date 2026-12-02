@@ -207,14 +207,18 @@ def test_a_procedures_runs_on_is_the_skills_fed_by(monkeypatch, runs_on):
 
 # -- the shipped data -----------------------------------------------------------
 
-def test_every_shipped_runs_on_names_an_entry():
+@pytest.mark.parametrize("half", [0, 1])
+def test_every_shipped_runs_on_names_an_entry(half):
+    # The procedures that run on anything, in two halves (even and odd
+    # places): together every one.
     from app.agents import catalog
 
     known = {e["id"] for e in catalogue.registry_entries()}
-    named = [(f"skill:{h.discipline.value}.{p.id}", i) for h in catalog.list_hats() if h.playbook
-             for p in h.playbook.procedures or [] for i in p.runs_on]
-    assert len(named) >= 2
-    assert [pair for pair in named if pair[1] not in known] == []
+    procs = [(f"skill:{h.discipline.value}.{p.id}", p.runs_on) for h in catalog.list_hats() if h.playbook
+             for p in h.playbook.procedures or [] if p.runs_on]
+    assert len(procs) >= 2
+    named = [(skill, i) for skill, runs_on in procs[half::2] for i in runs_on]
+    assert named and [pair for pair in named if pair[1] not in known] == []
 
 
 def test_every_linked_entry_still_fits_one_lookup():
