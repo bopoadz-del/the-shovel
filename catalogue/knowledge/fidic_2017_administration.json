@@ -37,7 +37,7 @@
     }
   },
   "hints": {
-    "approved": true,
+    "approved": false,
     "purpose": "Captures the practical administration layer of the FIDIC 2017 Second Edition suite: document hierarchy, notice/response deadlines, the claims and determination procedure, and the DAAB. Not a reproduction of copyrighted FIDIC text.",
     "not_to_be_confused_with": [
       {
@@ -45,7 +45,7 @@
         "difference": "fidic_contracts_red_white is the clause structure and party roles of the Red and White Books; fidic_2017_administration is the practice of notices, time-bars, claims and determinations."
       }
     ],
-    "when_not": "Not the source of a project's numbers: the periods, percentages, amounts and dates that apply are the ones the project's own contract states (its Contract Data and Particular Conditions). This entry gives the mechanism; read each figure from the project's contract and say where it came from.",
+    "when_not": "A figure the contract states (Contract Data, particular conditions, or the governing clause) is used first and cited by clause. A general or default figure is used only when the contract states none, and the answer says it is a default. A damages rate or a milestone is matched to the scope named (whole works or a named section). If more than one is given, both are shown with the one that governs.",
     "links": [
       {
         "id": "formula:delay_damages_daily",
@@ -59,7 +59,7 @@
       }
     ],
     "example": {
-      "chain": "Invented figures. This item gives the MECHANISM; the project's Contract Data gives the NUMBERS. The Contract Data states delay damages of 0.05 percent of a contract amount of 10000000 per day; the programme shows completion 12 days late. formula:delay_damages_daily takes rate_percent 0.05, contract_amount 10000000 and days 12: 5000 a day, 60000 in all, then checked against any cap the Contract Data states."
+      "chain": "Invented figures. Contract Data states delay damages of 0.05 percent of a contract amount of 10000000 per day for the whole of the works, and the programme is 12 days late. formula:delay_damages_daily takes rate_percent 0.05, contract_amount 10000000 and days 12, giving 5000 a day and 60000 in all, cited by clause. A sectional rate, if the documents also state one, is shown with the whole-works rate as the one that governs. When a knowledge entry gives the figure the project documents lack, the answer uses it and cites it as knowledge, and does not say it is not in the documents."
     }
   }
 }

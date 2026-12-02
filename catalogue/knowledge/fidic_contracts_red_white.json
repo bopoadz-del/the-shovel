@@ -27,7 +27,7 @@
     }
   },
   "hints": {
-    "approved": true,
+    "approved": false,
     "purpose": "Summarises purpose, party roles, clause structure and key mechanisms of the two FIDIC forms most relevant to the operator: the Red Book (Construction) and the White Book (Consultant). Not a reproduction of the copyrighted contract text.",
     "not_to_be_confused_with": [
       {
@@ -35,7 +35,7 @@
         "difference": "fidic_2017_administration covers notices, deadlines, claims and the DAAB in practice; fidic_contracts_red_white is the forms' purpose, roles and clause structure."
       }
     ],
-    "when_not": "Not the source of a project's numbers: the periods, percentages, amounts and dates that apply are the ones the project's own contract states (its Contract Data and Particular Conditions). This entry gives the mechanism; read each figure from the project's contract and say where it came from.",
+    "when_not": "A figure the contract states (Contract Data, particular conditions, or the governing clause) is used first and cited by clause. A general or default figure is used only when the contract states none, and the answer says it is a default. A damages rate or a milestone is matched to the scope named (whole works or a named section). If more than one is given, both are shown with the one that governs.",
     "links": [
       {
         "id": "formula:delay_damages_daily",
@@ -44,7 +44,7 @@
       }
     ],
     "example": {
-      "chain": "Invented figures. This item tells which form and which clause governs; the project's own contract gives the periods and amounts. The Contract Data states a retention of 5 percent and a time for payment in days: those figures, not a standard-form default, go to formula:interim_payment_to_date (retention_percent 5) or formula:delay_damages_daily, and the answer cites the contract page."
+      "chain": "Invented figures. Contract Data states a retention of 5 percent. That figure, not a form default, is cited by clause and goes to formula:interim_payment_to_date as retention_percent 5. A whole-works damages rate and a sectional rate, where both are stated, are both shown with the one for the scope named. When a knowledge entry gives the figure the project documents lack, the answer uses it and cites it as knowledge, and does not say it is not in the documents."
     }
   }
 }

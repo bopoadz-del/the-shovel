@@ -42,6 +42,10 @@ from app.lib import formula_registry
 #: The workbook row reader after them is PENDING the same way; the links to the
 #: workbook row aggregate added to four progress and payment formulas, and the
 #: document reader's workbook line, are PENDING the same way (pins recomputed).
+#: The contract-figure rule (delay damages, the two FIDIC contract notes, and
+#: the interim payment flow) is PENDING OWNER: those four files now say
+#: approved false. Their old pins are removed, not recomputed, because the new
+#: words have not been approved.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
@@ -50,7 +54,6 @@ APPROVED_HINT_SHA256 = {
     "formula:concrete_volume": "9b78eea37c1842d7b8f7e53bbe023204a3fae6556968f64d08cb319b39c5d5bf",
     "formula:excavation_volume": "a7b1313e280bb860090a334096e27fed547524635069b6f9293d1daa2ac3def7",
     "formula:backfill_volume": "8fbf52d91cb8644a9f25232ca98f99d419957e7da6d23c7f71a111a6cdc5774f",
-    "formula:delay_damages_daily": "c235556ce1f90f1c2cf7ccc78c4ba89cbbac317580436df17106106a9abf0c14",
     "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",
     "formula:calculate_evm": "2b16a2d1340bf9029fb2badf6a8db413922bac35dae3a4cb0c7aee01562148e6",
     "formula:progress_kpi": "4fc1e444597c564c8102eae4105c315028e2210651ccf96fcab14013f09badbb",
@@ -71,9 +74,6 @@ APPROVED_HINT_SHA256 = {
     "knowledge:earthworks.production_rates": "9ed797006e44274c8ebc5fb0d97f6e7155b256f7146f491eee31fe2788334736",
     "knowledge:thermal.core_temp_limit": "ccdee2bdedfc0c7b98f9940e32d8e8fa95b72a47f6702b7cf1265dd7b4096d1c",
     "knowledge:thermal.monitoring_protocol": "398720e18695a2f13a330a59ebb82ad7c12406f26ed5b449aedf0edf862e0524",
-    "knowledge:fidic_2017_administration": "d4b0cbf860c3297ffa3823911b54f4616deaa7b9c3e1ee75cd089f6542a3a341",
-    "knowledge:fidic_contracts_red_white": "7f916aaede55f43396925afb60c26d371510908f2ae7e5515d12c260095fbc26",
-    "knowledge:procurement.interim_payment_flow": "e7434dbf13b59ba128f111d2518d8b6a5b3c7293e85cd24c6d3fdec85f7440d5",
     "knowledge:boq_units_of_measurement": "704e49c7194e3f2355ec12596ed4d560d4d9e35e6b0905a0b5d47f4162abfa41",
     "knowledge:cesmm4_classification_guide": "9f5a28ea038d22031f2f9990a24387f5a7f18e20914635bef1dd528928dcc0d5",
     "tool:search_project_documents": "7c12bfaf7be45cfda60729f385f0c64400ba18ebb8a738d5c1d4ed6fde7b4e35",
@@ -191,7 +191,7 @@ def test_each_approved_hint_reaches_its_entry(shipped, entries, entry_id):
     ["formula:excavation_volume", "formula:backfill_volume"],
     ["formula:calculate_interim_payment", "formula:interim_payment_to_date"],
     ["knowledge:equipment.cycle_production", "knowledge:equipment.machines_required"],
-    ["formula:interim_payment_to_date", "knowledge:procurement.interim_payment_flow"],
+    ["formula:interim_payment_to_date", "knowledge:boq_units_of_measurement"],
     ["tool:bill_rows_read", "tool:bill_rows_aggregate"],
     ["tool:search_project_documents", "tool:search_general_knowledge"],
 ])

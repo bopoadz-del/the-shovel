@@ -131,7 +131,7 @@
     "fed_by": []
   },
   "hints": {
-    "approved": true,
+    "approved": false,
     "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8.",
     "not_to_be_confused_with": [
       {
@@ -143,6 +143,7 @@
         "difference": "That one does one step on two values, such as taking the damages total off an amount due; this one gives the damages. This one applies no limit: its total is the daily amount times the days, so compare it with the limit of delay damages the contract states before using it."
       }
     ],
+    "when_not": "A figure the contract states (Contract Data, particular conditions, or the governing clause) is used first and cited by clause. A general or default figure is used only when the contract states none, and the answer says it is a default. A damages rate or a milestone is matched to the scope named (whole works or a named section). If more than one is given, both are shown with the one that governs.",
     "example": {
       "inputs": {
         "contract_amount": 1500000,
@@ -153,7 +154,7 @@
         "daily_amount": 1500.0,
         "total_amount": 30000.0
       },
-      "chain": "Invented figures. The contract data states delay damages of 0.1 percent of a contract amount of 1500000 per day. The programme's planned completion is 10 March and the forecast completion is 30 March: the difference is 20 days, counted in days (not months or weeks), and that count is days. This formula gives 1500 a day and 30000 in all, which is then checked against any limit the contract data states. Where the documents give the rate or the contract amount in two places that differ, work the total on each and cite both. Where the contract states one rate for the whole of the works and another per milestone, the rate is the one for what is late: the whole works, or that milestone."
+      "chain": "Invented figures. Contract Data states delay damages of 0.1 percent of a contract amount of 1500000 per day for the whole of the works. That figure is used first and cited by clause, and a general default is not used. The works are 20 days late, so the whole-works rate governs; a sectional rate stated as well is shown beside it. This formula gives 1500 a day and 30000 in all. When a knowledge entry gives the figure the project documents lack, the answer uses it and cites it as knowledge, and does not say it is not in the documents."
     },
     "links": [
       {
