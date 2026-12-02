@@ -180,3 +180,35 @@ def test_project_read_then_aggregate_from_stored_bytes(project, doc, sheet, colu
 def test_project_aggregate_states_why_not_read(project, doc, reason):
     out = table_rows.aggregate_project_table(project, doc, ["abc123-1.3"], "B")
     assert out["status"] == "error" and out["reason"] == reason and "sum" not in out
+
+
+def _one_sheet(rows):
+    return [("S", [["Item", "Qty", "Pct"], *rows])]
+
+
+@pytest.mark.parametrize("rows,column,times,summed,skipped", [
+    ([["a", "1e300", "1e300"], ["b", "2", "3"]], "B", "C", [1], [0]),
+    ([["a", "-1e200", "1e200"], ["b", "4", "0.5"], ["c", "inf", "1"]], "B", "C", [1], [0, 2]),
+])
+def test_product_past_float_range_is_not_summed(rows, column, times, summed, skipped):
+    sheets = _one_sheet(rows)
+    ids = _ids(sheets, 1)
+    out = table_rows.aggregate_table(sheets, ids, column, times)
+    assert [r["id"] for r in out["rows"]] == [ids[i] for i in summed]
+    assert [r["id"] for r in out["not_summed"]] == [ids[i] for i in skipped]
+
+
+@pytest.mark.parametrize("rows", [
+    [["a", "1e308", ""], ["b", "1e308", ""]],
+    [["a", "-1.7e308", ""], ["b", "-1e308", ""], ["c", "5", ""]],
+])
+def test_total_past_float_range_is_refused(rows):
+    sheets = _one_sheet(rows)
+    out = table_rows.aggregate_table(sheets, _ids(sheets, 1), "B")
+    assert out == {"status": "error", "reason": table_rows.SUM_OUT_OF_RANGE, "count": len(rows)}
+
+
+@pytest.mark.parametrize("cells,total", [(["0.1"] * 10, 1.0), (["0.7", "0.1", "0.2"], 1.0)])
+def test_total_is_exactly_rounded(cells, total):
+    sheets = _one_sheet([[f"r{i}", c, ""] for i, c in enumerate(cells)])
+    assert table_rows.aggregate_table(sheets, _ids(sheets, 1), "B")["sum"] == total

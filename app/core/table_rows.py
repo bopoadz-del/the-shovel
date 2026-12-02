@@ -31,6 +31,7 @@ UNREADABLE = "workbook_is_not_readable"
 NO_SUCH_SHEET = "no_such_sheet"
 NOT_A_COLUMN = "not_a_column_letter"
 NO_ROW_NAMED = "no_id_names_a_row"
+SUM_OUT_OF_RANGE = "sum_is_not_a_finite_number"
 REASON_CODES = (NO_DOCUMENT, NOT_A_TABLE, NO_READABLE_BYTES, UNREADABLE, NO_SUCH_SHEET,
                 NOT_A_COLUMN)
 NOT_THIS_COPY = ("this id is not from this workbook as it is stored now (another document, "
@@ -158,9 +159,10 @@ def aggregate_table(sheets: list[tuple[str, list[list[str]]]], ids: list[str], c
                     times_column: Any = None) -> dict[str, Any]:
     """Count the data rows named by id and sum ``column`` over them, or
     ``column`` x ``times_column`` row by row. A named row whose cell is not
-    a number is listed as not summed, never taken as zero. An id that is no
-    data row of this copy is refused with its reason. Per sheet touched: its
-    data rows and how many of them were not named."""
+    a number, or whose product is not a finite one, is listed as not
+    summed, never taken as zero; a total past the float range is refused.
+    An id that is no data row of this copy is refused with its reason. Per
+    sheet touched: its data rows and how many of them were not named."""
     col = column_index(column)
     times = column_index(times_column)
     if col is None or (times_column not in (None, "") and times is None):
@@ -187,15 +189,22 @@ def aggregate_table(sheets: list[tuple[str, list[list[str]]]], ids: list[str], c
     summed, not_summed = [], []
     for rid, cells in named.items():
         pair = [cells[c] if c < len(cells) else "" for c in (col, times) if c is not None]
-        if all(map(is_number, pair)):
-            summed.append({"id": rid, "value": math.prod(float(v) for v in pair), "cells": pair})
+        value = math.prod(float(v) for v in pair) if all(map(is_number, pair)) else math.nan
+        if math.isfinite(value):
+            summed.append({"id": rid, "value": value, "cells": pair})
         else:
             not_summed.append({"id": rid, "cells": pair})
+    try:
+        total = math.fsum(r["value"] for r in summed)
+    except OverflowError:
+        total = math.inf
+    if not math.isfinite(total):
+        return {"status": "error", "reason": SUM_OUT_OF_RANGE, "count": len(named)}
     touched = sorted({int(row_ids.ROW_ID_RE.fullmatch(r).group(2)) for r in named})
     return {"status": "ok" if named else "error", **({} if named else {"reason": NO_ROW_NAMED}),
             "column": column_letter(col),
             "times_column": None if times is None else column_letter(times),
-            "count": len(named), "sum": sum(r["value"] for r in summed), "rows": summed,
+            "count": len(named), "sum": total, "rows": summed,
             "not_summed": not_summed, "refused": refused,
             "sheets": [{"sheet": s, "data_rows": len(data[s]),
                         "not_named": sum(1 for r in data[s] if f"{fp}-{s}.{r}" not in named)}
