@@ -78,7 +78,7 @@
     }
   },
   "hints": {
-    "approved": false,
+    "approved": true,
     "purpose": "Counts and totals the bill rows named by id (ids from bill_rows_read). It checks every id, refuses an unknown one or one from a copy derived again since, and returns per bill the count, the sum (one sum per unit when units differ), each row named with reference and page, and for each section a named row lies in the items it holds that were not named. Bills are never added together.",
     "not_to_be_confused_with": [
       {

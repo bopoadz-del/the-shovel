@@ -27,8 +27,23 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Unit-of-measurement reference to determine the correct unit for a BOQ line item from its work type (CESMM4 for civil/infra, POMI for buildings). When an extracted unit contradicts the item's work type, trust this reference and flag the extracted unit as suspect.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:cesmm4_classification_guide",
+        "difference": "cesmm4_classification_guide explains how CESMM4 classifies items into categories; boq_units_of_measurement gives the correct unit for an item's work type."
+      }
+    ],
+    "links": [
+      {
+        "id": "formula:progress_quantity",
+        "role": "feeds",
+        "how": "Progress quantities are counted in the bill item's own unit of measurement."
+      }
+    ],
+    "example": {
+      "chain": "Invented figures. A bill row reads: Excavation, m3, 2500, rate 18. This item says what m3 measures (net volume as dug, no bulking). So 2500 m3 x 18 = 45000 (formula:unit_cost_total); a loose or bulked volume from formula:excavation_volume is not set against this bill quantity."
+    }
   }
 }

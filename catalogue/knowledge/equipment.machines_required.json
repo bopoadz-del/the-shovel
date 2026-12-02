@@ -74,8 +74,30 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Machines required = required hourly rate / production per machine per hour, rounded UP (a fraction of a machine is a machine); the loader also reports the unrounded quotient. Required rate = total quantity / working days / working hours per day; production per machine from equipment.cycle_production (trucks, scrapers, loaders, water tankers) or a production norm (graders in m2/hr, rollers).",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:equipment.cycle_production",
+        "difference": "cycle_production gives the output of one machine per hour from its cycle time; machines_required divides the required hourly rate by it and rounds up."
+      }
+    ],
+    "links": [
+      {
+        "id": "formula:crew_sizing",
+        "role": "feeds",
+        "how": "The machines needed set the number of plant-led crews."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "required_rate": 120,
+        "production_per_machine": 96
+      },
+      "outputs": {
+        "result": 2
+      },
+      "chain": "Invented figures. equipment.required_hourly_rate gives 120 m3/h from a bill quantity and programme days; equipment.cycle_production gives 96 m3/h per loader from its cycle time. 120 / 96 = 1.25, rounded UP to 2 machines (a part machine is a whole machine on site)."
+    }
   }
 }

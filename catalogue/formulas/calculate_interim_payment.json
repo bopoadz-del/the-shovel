@@ -85,6 +85,41 @@
         "id": "formula:calculate_payment",
         "difference": "calculate_payment separates the claimed from the certified amount and can carry a cumulative certified total."
       }
+    ],
+    "example": {
+      "inputs": {
+        "gross_valuation": 200000,
+        "retention_percent": 5
+      },
+      "outputs": {
+        "retention_amount": 10000.0,
+        "net_payment": 190000.0
+      }
+    },
+    "links": [
+      {
+        "id": "formula:unit_cost_total",
+        "role": "fed_by",
+        "input": "gross_valuation",
+        "how": "The gross valuation is the quantity done times its bill rate, summed over the items."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "gross_valuation",
+        "how": "On progress, the value of work done is each item's bill value times its percent complete: the bill value from the bill, the percent complete from the progress report or tracker."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "retention_percent",
+        "how": "The retention percentage is read from the contract data."
+      },
+      {
+        "id": "knowledge:procurement.interim_payment_flow",
+        "role": "fed_by",
+        "how": "The steps of the interim payment cycle this calculation sits in are read there."
+      }
     ]
   }
 }

@@ -951,3 +951,17 @@ def test_the_procedure_behind_a_skill_leaves_its_example_to_the_entry(monkeypatc
         behind = kernel_packs.procedure_behind(entry)
         assert "example" not in behind and behind["title"] == title
     assert catalogue._skill_entries()[0]["examples"][0]["chain"] == words
+
+
+# -- the shipped data ----------------------------------------------------------
+
+_WITH_EXAMPLE = sorted(i for i, d in cf.load().items() if d["hints"].get("example"))
+
+
+def test_some_shipped_files_carry_an_example():
+    assert len(_WITH_EXAMPLE) >= 2
+
+
+@pytest.mark.parametrize("entry_id", _WITH_EXAMPLE)
+def test_every_shipped_example_gives_what_it_says(shipped, entry_id):
+    assert cf.example_problems(shipped[entry_id]) == []

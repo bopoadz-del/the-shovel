@@ -83,8 +83,31 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Shift quantity = daily output x shift hours / working hours per day (the course splits a 20 h day as 11 h day shift and 9 h night shift). The hourly rate is then the same on every shift: shift quantity / shift hours = daily output / working hours per day. Site-practice knowledge from course material; not a code or standard requirement.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:equipment.required_daily_rate",
+        "difference": "required_daily_rate is the whole day's output from total quantity and working days; shift_quantity is one shift's share of it."
+      }
+    ],
+    "links": [
+      {
+        "id": "formula:productivity_manpower_duration",
+        "role": "feeds",
+        "how": "A shift's quantity over its hours is the hourly production that sizes the shift's manpower."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "daily_quantity": 1200,
+        "shift_hours": 8,
+        "hours_per_day": 10
+      },
+      "outputs": {
+        "result": 960
+      },
+      "chain": "Invented figures. equipment.required_daily_rate gives 1200 m3/day from a bill quantity and programme days over a 10 h working day. One 8 h shift places 1200 x 8 / 10 = 960 m3. That shift quantity is what one shift's fleet is sized for (equipment.machines_required)."
+    }
   }
 }

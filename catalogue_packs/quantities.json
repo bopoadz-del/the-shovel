@@ -154,7 +154,7 @@
   "knowledge": [
     {
       "id": "knowledge:boq_units_of_measurement",
-      "fingerprint": "sha256:cfe8da3e3c0b5fee",
+      "fingerprint": "sha256:66a66e90276d74da",
       "approved": false,
       "purpose": "The unit each kind of bill item is measured in under the civil and building measurement methods, to read before a quantity is extended against a rate.",
       "not_to_be_confused_with": []

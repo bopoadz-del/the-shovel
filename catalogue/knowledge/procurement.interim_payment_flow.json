@@ -44,8 +44,23 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Governs the progress / interim payment cycle from a registered contractor payment request through cost-consultant recommendation and a mandatory payment-certificate checklist review to the issuance of a Payment Advice. A Payment Advice cannot be issued unless the payment-certificate checklist has passed.",
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:interim_payment_to_date",
+        "difference": "interim_payment_to_date computes the amount due on a certificate; interim_payment_flow is the certification procedure and approvals, with no figures."
+      }
+    ],
+    "links": [
+      {
+        "id": "formula:calculate_payment",
+        "role": "feeds",
+        "how": "The certificate check in the payment cycle is the arithmetic of claimed against certified."
+      }
+    ],
+    "example": {
+      "chain": "Invented figures. The bill gives an item of 2000000; the progress report gives it 40 percent complete, so the work value is 2000000 x 0.40 = 800000 (formula:unit_cost_total or arithmetic_step). This item gives the order: valuation, retention, previous certificates, amount due. The contract data gives 10 percent retention; 800000 goes into formula:interim_payment_to_date as work_value_to_date with retention_percent 10 and the previous certificates, and its amount_due is the payment."
+    }
   }
 }

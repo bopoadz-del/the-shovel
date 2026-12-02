@@ -137,8 +137,60 @@
     ]
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Crews needed to put a quantity in place within a stated duration at a rate per crew-day, rounded up to whole crews, with crew-days, man-hours (crew-days times persons per crew times hours per day) and the duration the fielded crews give.",
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:productivity_manpower_duration",
+        "difference": "productivity_manpower_duration works out whichever of productivity, manpower, man-hours or duration its paired inputs allow, with no crew and no rounding up; crew_sizing counts whole crews at a rate per crew-day."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "quantity": 1800,
+        "duration_days": 12,
+        "rate_per_crew_day": 35,
+        "crew_size": 5,
+        "hours_per_day": 10
+      },
+      "outputs": {
+        "crews_required": 4.286,
+        "crews_required_rounded_up": 5,
+        "crew_days": 51.43,
+        "man_hours": 2571.4,
+        "duration_for_crews": 10.29
+      }
+    },
+    "links": [
+      {
+        "id": "tool:bill_rows_aggregate",
+        "role": "fed_by",
+        "input": "quantity",
+        "how": "The quantity of the work summed over bill rows comes from the bill row tool."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "duration_days",
+        "how": "The duration available is read from the programme."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "hours_per_day",
+        "how": "The working hours per day are read from the contract or the method statement."
+      },
+      {
+        "id": "knowledge:earthworks.production_rates",
+        "role": "fed_by",
+        "input": "rate_per_crew_day",
+        "how": "An indicative output per crew-day for the plant, where the records give none."
+      },
+      {
+        "id": "knowledge:equipment.machines_required",
+        "role": "fed_by",
+        "how": "For a plant-led crew, the number of machines needed sets the number of crews."
+      }
+    ]
   }
 }

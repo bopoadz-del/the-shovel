@@ -37,8 +37,29 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Captures the practical administration layer of the FIDIC 2017 Second Edition suite: document hierarchy, notice/response deadlines, the claims and determination procedure, and the DAAB. Not a reproduction of copyrighted FIDIC text.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:fidic_contracts_red_white",
+        "difference": "fidic_contracts_red_white is the clause structure and party roles of the Red and White Books; fidic_2017_administration is the practice of notices, time-bars, claims and determinations."
+      }
+    ],
+    "when_not": "Not the source of a project's numbers: the periods, percentages, amounts and dates that apply are the ones the project's own contract states (its Contract Data and Particular Conditions). This entry gives the mechanism; read each figure from the project's contract and say where it came from.",
+    "links": [
+      {
+        "id": "formula:delay_damages_daily",
+        "role": "feeds",
+        "how": "Sub-Clause 8.8 sets delay damages per day and their limit."
+      },
+      {
+        "id": "formula:interim_payment_to_date",
+        "role": "feeds",
+        "how": "Clause 14 sets the interim payment, retention and its release."
+      }
+    ],
+    "example": {
+      "chain": "Invented figures. This item gives the MECHANISM; the project's Contract Data gives the NUMBERS. The Contract Data states delay damages of 0.05 percent of a contract amount of 10000000 per day; the programme shows completion 12 days late. formula:delay_damages_daily takes rate_percent 0.05, contract_amount 10000000 and days 12: 5000 a day, 60000 in all, then checked against any cap the Contract Data states."
+    }
   }
 }

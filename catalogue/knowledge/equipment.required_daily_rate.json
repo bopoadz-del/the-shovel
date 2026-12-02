@@ -74,8 +74,35 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Required daily output = total quantity / working days. Split by shift with equipment.shift_quantity; hourly target with equipment.required_hourly_rate. Site-practice knowledge from course material; not a code or standard requirement.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:equipment.required_hourly_rate",
+        "difference": "required_hourly_rate divides the same total quantity by working days times working hours per day; required_daily_rate divides by working days only."
+      }
+    ],
+    "links": [
+      {
+        "id": "knowledge:equipment.shift_quantity",
+        "role": "feeds",
+        "how": "The required daily output is split into each shift's quantity."
+      },
+      {
+        "id": "formula:productivity_manpower_duration",
+        "role": "feeds",
+        "how": "The required daily output is the daily production that formula takes."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "total_quantity": 30000,
+        "working_days": 25
+      },
+      "outputs": {
+        "result": 1200
+      },
+      "chain": "Invented figures. A bill row gives 30000 m3 of fill; the programme gives the activity 25 working days (a number of days, not months). 30000 / 25 = 1200 m3/day. That 1200 m3/day is daily_quantity in equipment.shift_quantity, or is set against one machine's daily output to size the fleet."
+    }
   }
 }

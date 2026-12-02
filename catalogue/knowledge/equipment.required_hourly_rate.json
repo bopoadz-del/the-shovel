@@ -83,8 +83,31 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Required hourly output = total quantity / (working days x working hours per day). Equal to each shift's quantity divided by its hours (see equipment.shift_quantity). Feeds equipment.machines_required. Site-practice knowledge from course material; not a code or standard requirement.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:equipment.shift_quantity",
+        "difference": "shift_quantity splits a daily output by shift hours; required_hourly_rate is the output per working hour, the same on every shift."
+      }
+    ],
+    "links": [
+      {
+        "id": "knowledge:equipment.machines_required",
+        "role": "feeds",
+        "how": "The required hourly output, over one machine's output per hour, gives the machines needed."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "total_quantity": 30000,
+        "working_days": 25,
+        "hours_per_day": 10
+      },
+      "outputs": {
+        "result": 120
+      },
+      "chain": "Invented figures. A bill row gives 30000 m3; the programme gives 25 working days and the contract working hours give 10 h a day. 30000 / (25 x 10) = 120 m3/h. That 120 m3/h is required_rate in equipment.machines_required."
+    }
   }
 }

@@ -73,7 +73,7 @@
     },
     {
       "id": "formula:concrete_thermal_cracking_check",
-      "fingerprint": "sha256:2744cc5ae3eadeef",
+      "fingerprint": "sha256:7243df0244dd9a42",
       "approved": false,
       "purpose": "Mass-concrete check of two readings: the core temperature against a 70 degC limit and the core-to-surface difference against a 20 degC limit, with a thermal cracking risk flagged when either is above its limit: a core of exactly 70 degC is not flagged and 70.01 degC is; readings of 60 and 40 degC are not flagged, and 45.7 and 25.7 degC, shown as a difference of 20.0 degC, are flagged, because the difference is compared before it is rounded. The limits are fixed in the code and are not inputs: core_limit_c passed in is refused as an unknown argument.",
       "not_to_be_confused_with": []
@@ -148,7 +148,7 @@
     },
     {
       "id": "knowledge:thermal.core_temp_limit",
-      "fingerprint": "sha256:d8afd7eccf37f4b3",
+      "fingerprint": "sha256:655704cf7e25ab83",
       "approved": false,
       "purpose": "Mass-concrete peak core temperature at or below 70 degC, against delayed ettringite formation and thermal cracking (a site-experience reference). The core limit concrete_thermal_cracking_check applies.",
       "not_to_be_confused_with": []
@@ -162,7 +162,7 @@
     },
     {
       "id": "knowledge:thermal.monitoring_protocol",
-      "fingerprint": "sha256:03d1c8899dea9ed7",
+      "fingerprint": "sha256:1c197fa9f562a634",
       "approved": false,
       "purpose": "Thermocouple monitoring of a mass-concrete pour: 300 mm spacing in three directions, hourly readings for at least 7 days, to enforce the core and difference limits. The readings are what concrete_thermal_cracking_check and concrete_maturity_strength take.",
       "not_to_be_confused_with": []

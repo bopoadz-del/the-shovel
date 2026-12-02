@@ -36,10 +36,14 @@ def _call(name, args, project_id="p"):
 
 @pytest.mark.parametrize("name", ["search_project_documents", "search_general_knowledge", "fetch_document",
                                   "list_project_documents", "bill_section_map", "bill_rows_aggregate"])
-def test_each_retrieval_hint_is_written_and_left_unapproved(name):
+def test_each_retrieval_hint_is_written_and_approved_only_where_pinned(name):
+    # Which files are approved is the owner's pin table
+    # (tests/test_catalogue_owner_approved_hints.py); this file restates none.
+    from tests.test_catalogue_owner_approved_hints import APPROVED_HINT_SHA256
+
     hints = _hints(name)
     assert hints["purpose"].strip()
-    assert hints["approved"] is False
+    assert hints["approved"] is (f"tool:{name}" in APPROVED_HINT_SHA256)
 
 
 # -- bill_rows_aggregate -----------------------------------------------------

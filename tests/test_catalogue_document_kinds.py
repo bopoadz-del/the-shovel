@@ -66,6 +66,7 @@ def test_the_built_in_table_holds_reach_the_entry(data_dir, build):
     assert entry["id"] == ENTRY
     assert [k["kind"] for k in entry["kinds"]] == sorted(table)
     with_holds = [n for n, t in table.items() if t.get("holds")]
+    assert len(with_holds) >= 2
     for name in with_holds:
         assert _kind(entry, name)["holds"] == table[name]["holds"]
         assert f"A {name} document" in entry["when_to_use"]
@@ -153,3 +154,8 @@ def test_reading_keeps_each_non_blank_line_trimmed(data_dir, monkeypatch, readin
     _table_with_reading(data_dir, monkeypatch, reading)
     assert doc_types.reading() == kept
 
+
+def test_the_shipped_table_has_reading_lines_and_the_entry_shows_them(data_dir):
+    lines = doc_types.reading()
+    assert len(lines) >= 2
+    assert all(line in _entry()["when_to_use"] for line in lines)

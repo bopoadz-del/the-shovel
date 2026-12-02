@@ -27,8 +27,24 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Summarises purpose, party roles, clause structure and key mechanisms of the two FIDIC forms most relevant to the operator: the Red Book (Construction) and the White Book (Consultant). Not a reproduction of the copyrighted contract text.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:fidic_2017_administration",
+        "difference": "fidic_2017_administration covers notices, deadlines, claims and the DAAB in practice; fidic_contracts_red_white is the forms' purpose, roles and clause structure."
+      }
+    ],
+    "when_not": "Not the source of a project's numbers: the periods, percentages, amounts and dates that apply are the ones the project's own contract states (its Contract Data and Particular Conditions). This entry gives the mechanism; read each figure from the project's contract and say where it came from.",
+    "links": [
+      {
+        "id": "formula:delay_damages_daily",
+        "role": "feeds",
+        "how": "The Red Book's delay damages clause is the basis of the daily damages."
+      }
+    ],
+    "example": {
+      "chain": "Invented figures. This item tells which form and which clause governs; the project's own contract gives the periods and amounts. The Contract Data states a retention of 5 percent and a time for payment in days: those figures, not a standard-form default, go to formula:interim_payment_to_date (retention_percent 5) or formula:delay_damages_daily, and the answer cites the contract page."
+    }
   }
 }

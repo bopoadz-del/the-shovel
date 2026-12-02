@@ -74,8 +74,30 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Production per machine per hour = (60 / cycle time in minutes) x capacity per cycle; 60 / cycle time is the number of trips (cycles) per hour. The result is in the capacity's unit per hour (m3/hr for a bucket or body in m3, t/hr for a water tanker load in t). Apply any job efficiency to the cycle time or the result explicitly; none is assumed here.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:equipment.truck_cycle_time",
+        "difference": "truck_cycle_time works out the minutes of one haul cycle from fixed time, distances and speeds; cycle_production turns a cycle time into output per hour."
+      }
+    ],
+    "links": [
+      {
+        "id": "knowledge:equipment.machines_required",
+        "role": "feeds",
+        "how": "One machine's production per hour is the divisor of the machines required."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "cycle_time": 2.5,
+        "unit_capacity": 4
+      },
+      "outputs": {
+        "result": 96
+      },
+      "chain": "Invented figures. A plant record gives a loader cycle of 150 seconds and a 4 m3 bucket. This item takes the cycle in MINUTES: 150 s / 60 = 2.5 min (do not read 150 as minutes). 60 / 2.5 x 4 m3 = 96 m3/h for one machine. That 96 m3/h is production_per_machine in equipment.machines_required."
+    }
   }
 }

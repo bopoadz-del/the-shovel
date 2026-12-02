@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:cash_flow",
-      "fingerprint": "sha256:ed17926edc1c1498",
+      "fingerprint": "sha256:8fd70d96ff4fdcf7",
       "approved": false,
       "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over 30, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does); it does not give the month-by-month net cash.",
       "not_to_be_confused_with": [
@@ -28,7 +28,7 @@
     },
     {
       "id": "formula:crew_sizing",
-      "fingerprint": "sha256:880363dd7cb20f1b",
+      "fingerprint": "sha256:f36586865ac7b608",
       "approved": false,
       "purpose": "Crews needed to put a quantity in place within a stated duration at a rate per crew-day, rounded up to whole crews, with crew-days, man-hours (crew-days times persons per crew times hours per day) and the duration the fielded crews give.",
       "not_to_be_confused_with": [
@@ -52,7 +52,7 @@
     },
     {
       "id": "formula:crew_days_from_rate_row",
-      "fingerprint": "sha256:e285604b3cfed6c0",
+      "fingerprint": "sha256:59b5b8bf96a3c0d3",
       "approved": false,
       "purpose": "Crew-days for a quantity of one finishing-trade work item at the planner template row's rate (quantity over rate per crew-day); the quantity's unit is converted into the row's unit when it is the same kind and refused, naming both, when it is not. The template is unverified, never a project figure.",
       "not_to_be_confused_with": [
@@ -80,7 +80,7 @@
     },
     {
       "id": "formula:floor_cycle_progress",
-      "fingerprint": "sha256:9f162ff62a773b6c",
+      "fingerprint": "sha256:262915afe401aca4",
       "approved": false,
       "purpose": "Weighted progress across floor or zone elements: completed over total units per element, and the sum of each element's progress times its weight over the sum of the weights.",
       "not_to_be_confused_with": [
@@ -92,7 +92,7 @@
     },
     {
       "id": "formula:manhours_scurve",
-      "fingerprint": "sha256:e4c63e539b993e73",
+      "fingerprint": "sha256:7c761524b0e70c99",
       "approved": false,
       "purpose": "Planned and actual man-hours to date as percentages of the planned total, and a productivity index: the planned percentage divided by the actual percentage.",
       "not_to_be_confused_with": [
@@ -152,7 +152,7 @@
     },
     {
       "id": "formula:productivity_manpower_duration",
-      "fingerprint": "sha256:526368fc1e62fa32",
+      "fingerprint": "sha256:547c6fd078ecb694",
       "approved": false,
       "purpose": "Links quantity, productivity, manpower, man-hours and duration: works out every output whose paired inputs are given and refuses when no pair is given; it never supplies a rate itself.",
       "not_to_be_confused_with": [
@@ -164,7 +164,7 @@
     },
     {
       "id": "formula:progress_kpi",
-      "fingerprint": "sha256:8fdc5f359a96ff78",
+      "fingerprint": "sha256:266c5e2efad7dcc7",
       "approved": false,
       "purpose": "Planned and actual progress to date as percent of the planned total and their variance, with a progress-based SPI (actual over planned to date); without a planned total it gives the SPI only.",
       "not_to_be_confused_with": [
@@ -176,7 +176,7 @@
     },
     {
       "id": "formula:progress_quantity",
-      "fingerprint": "sha256:546a8c0f1c67b2d6",
+      "fingerprint": "sha256:37b086825661193e",
       "approved": false,
       "purpose": "Planned and actual percent complete of one quantity, the quantity remaining and the progress variance in percent.",
       "not_to_be_confused_with": [
@@ -188,7 +188,7 @@
     },
     {
       "id": "formula:supervision_ratio",
-      "fingerprint": "sha256:ce07e632d3ffe51d",
+      "fingerprint": "sha256:528c07d6a57ad142",
       "approved": false,
       "purpose": "Supervisors per discipline and in total, HSE officers and document controllers for given quantities of concrete, steel, piping, cable and area, at the quantity per supervisor the caller gives.",
       "not_to_be_confused_with": [
@@ -265,7 +265,7 @@
   "chains": [
     {
       "id": "benchmark_rate_to_crews",
-      "fingerprint": "sha256:8387d1ad80739a51",
+      "fingerprint": "sha256:d6a21abfb508b55a",
       "approved": false,
       "purpose": "Crews for a finishing quantity: take the template's rate per crew-day for the work item, then size the crews for the quantity and the stated duration.",
       "steps": [
@@ -326,7 +326,7 @@
     },
     {
       "id": "crew_plan_to_productivity",
-      "fingerprint": "sha256:01a1d948c1d1c613",
+      "fingerprint": "sha256:236676017bda8b75",
       "approved": false,
       "purpose": "The productivity per man-hour a crew plan implies: size the crews, then divide the quantity by the plan's man-hours.",
       "steps": [

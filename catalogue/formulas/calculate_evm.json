@@ -142,8 +142,68 @@
     "fed_by": []
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Earned value measures from planned value, earned value and actual cost: cost and schedule variance, CPI and SPI; with a budget at completion also the estimate at completion (budget over CPI), the estimate to complete and the variance at completion.",
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:progress_kpi",
+        "difference": "progress_kpi takes planned and actual cumulative progress quantities and gives a progress-based SPI, and with the planned total also the planned, actual and variance percent complete; calculate_evm takes money values (planned value, earned value, actual cost) and also gives the cost measures."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "pv": 120000,
+        "ev": 108000,
+        "ac": 115000,
+        "bac": 480000
+      },
+      "outputs": {
+        "CPI": 0.939,
+        "SPI": 0.9,
+        "CV": -7000.0,
+        "SV": -12000.0,
+        "EAC": 511111.11,
+        "ETC": 396111.11,
+        "VAC": -31111.11
+      }
+    },
+    "links": [
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "bac",
+        "how": "The budget at completion is the contract sum or the cost budget stated in the contract or the cost report."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "pv",
+        "how": "The planned value to date is read from the baseline programme's cost loading or the cost report, or is the item's bill value times its planned percent complete from the programme or tracker."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "ac",
+        "how": "The actual cost to date is read from the cost or progress report."
+      },
+      {
+        "id": "formula:unit_cost_total",
+        "role": "fed_by",
+        "input": "ev",
+        "how": "The earned value is the quantity done times its rate."
+      },
+      {
+        "id": "formula:progress_quantity",
+        "role": "fed_by",
+        "input": "ev",
+        "how": "Percent complete from the progress quantities, times the budget, gives the earned value."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "ev",
+        "how": "The earned value of an item is its bill value times its actual percent complete: the bill value from the bill, the percent complete from the progress report or tracker."
+      }
+    ]
   }
 }

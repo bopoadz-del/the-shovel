@@ -131,8 +131,60 @@
     "fed_by": []
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8.",
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:interim_payment_to_date",
+        "difference": "That one gives the amount due on an interim payment certificate and takes no delay damages; this one gives the damages only. Taking the damages off an amount due is a separate step."
+      },
+      {
+        "id": "formula:arithmetic_step",
+        "difference": "That one does one step on two values, such as taking the damages total off an amount due; this one gives the damages. This one applies no limit: its total is the daily amount times the days, so compare it with the limit of delay damages the contract states before using it."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "contract_amount": 1500000,
+        "rate_percent": 0.1,
+        "days": 20
+      },
+      "outputs": {
+        "daily_amount": 1500.0,
+        "total_amount": 30000.0
+      },
+      "chain": "Invented figures. The contract data states delay damages of 0.1 percent of a contract amount of 1500000 per day. The programme's planned completion is 10 March and the forecast completion is 30 March: the difference is 20 days, counted in days (not months or weeks), and that count is days. This formula gives 1500 a day and 30000 in all, which is then checked against any limit the contract data states. Where the documents give the rate or the contract amount in two places that differ, work the total on each and cite both. Where the contract states one rate for the whole of the works and another per milestone, the rate is the one for what is late: the whole works, or that milestone."
+    },
+    "links": [
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "contract_amount",
+        "how": "The contract sum is read from the contract (contract data or form of agreement)."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "rate_percent",
+        "how": "The delay damages rate, as a percent of the contract sum, is read from the contract data."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "amount_per_day",
+        "how": "A flat delay damages amount per day, where the contract states one, is read from the contract data."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "days",
+        "how": "The days of delay come from the programme: the planned completion date against the forecast or actual one."
+      },
+      {
+        "id": "knowledge:fidic_2017_administration",
+        "role": "fed_by",
+        "how": "The contract clause that sets delay damages and their limit (FIDIC Sub-Clause 8.8) is read there."
+      }
+    ]
   }
 }

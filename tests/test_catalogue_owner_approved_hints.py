@@ -1,13 +1,13 @@
-"""The owner's first approval of formula hints: the files of ten formulas say
+"""The owner's approval of formula hints: the files pinned below say
 ``approved: true`` and nothing else in them changed.
 
-* exactly those ten files are approved; every other shipped file is not;
+* exactly the pinned files are approved; every other shipped file is not;
 * each approved hint reaches its formula's entry (``when_to_use`` /
   ``when_not``) through the catalogue the model reads (``catalogue.entries``
   and ``catalogue.lookup``), and is no longer a gap there;
 * an unapproved file's written purpose reaches nothing;
 * an approved file whose facts no longer agree with the code is not applied;
-* the hint text of the ten is the text the owner read: each file's hint
+* the hint text of each is the text the owner read: each file's hint
   (everything but ``approved``) hashes to the value computed from main before
   the approval, so a changed character makes the file unapproved work again.
 
@@ -24,20 +24,61 @@ import pytest
 
 from app.agents.driver import catalogue
 from app.agents.driver import catalogue_files as cf
+from app.agents.core import tool_registry
+from app.lib import formula_registry
 
-#: id -> sha256 of the file's hint without ``approved`` (json, sorted keys),
-#: computed from the files on main at c826083, the text the owner approved.
+#: id -> sha256 of the file's hint without ``approved`` (json, sorted keys).
+#: The first seven are the owner's approval of c826083 (unchanged). The eleven
+#: stage 1 formulas after them are PENDING the owner's approval in the draft PR
+#: that added them (their pack words and a worked example); the PR body lists them.
+#: The fifteen stage 1 knowledge items after those are PENDING the same way
+#: (their purpose from the knowledge entry's own statement or document lede).
+#: The four stage 1 retrieval tools after those are PENDING the same way.
+#: The document reader and the document list after them are PENDING the same way.
+#: The links (``hints.links``) added to the eleven formulas and fifteen knowledge
+#: items are PENDING the same way: their pins were recomputed with the links in.
+#: The worked examples (``hints.example``) added to the fifteen knowledge items are
+#: PENDING the same way: their pins were recomputed with the examples in.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
+    "formula:cpm_network": "6c11e2e07af0fee94d6f1ec9a8ae237dd6da4aa27b77d5229db8dfc6eafde159",
+    "formula:critical_path_float": "0393ef16fe0bbfab28015bc20a1f4ae8e05e350b348ec239edb6563a5e1c750c",
     "formula:concrete_volume": "9b78eea37c1842d7b8f7e53bbe023204a3fae6556968f64d08cb319b39c5d5bf",
     "formula:excavation_volume": "a7b1313e280bb860090a334096e27fed547524635069b6f9293d1daa2ac3def7",
     "formula:backfill_volume": "8fbf52d91cb8644a9f25232ca98f99d419957e7da6d23c7f71a111a6cdc5774f",
-    "formula:calculate_payment": "6de52fc3003fe5f2ea0878d7484cdeb8c535a838127477f69ae512b1a5c28396",
-    "formula:calculate_interim_payment": "c62b38e52466eace75fe577c5871653197d7892e5edb37083e56fc8997287e38",
-    "formula:interim_payment_to_date": "f4acadb2a33c14df428d79b547f2966cba82f2a8dcce19953c5db91aa80468f7",
-    "formula:cpm_network": "6c11e2e07af0fee94d6f1ec9a8ae237dd6da4aa27b77d5229db8dfc6eafde159",
-    "formula:critical_path_float": "0393ef16fe0bbfab28015bc20a1f4ae8e05e350b348ec239edb6563a5e1c750c",
+    "formula:delay_damages_daily": "c235556ce1f90f1c2cf7ccc78c4ba89cbbac317580436df17106106a9abf0c14",
+    "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",
+    "formula:calculate_evm": "2b16a2d1340bf9029fb2badf6a8db413922bac35dae3a4cb0c7aee01562148e6",
+    "formula:progress_kpi": "a9595dc92161f2d1c33156ce0bb8987c900c0f447bb308c182f47983b999e4fc",
+    "formula:interim_payment_to_date": "59a31eff00686d307f7a4cb424cadb39a9168cd591060be52af3dcfae013b1f1",
+    "formula:calculate_payment": "0821e6a5527cbd615641f99f1828a88b08cbc58ff6630f1b7a8fc6b83383ef03",
+    "formula:calculate_interim_payment": "54b004fccb1ec10d8b79b9ac6b5eab5af9928ceb09ca79b266876ea24d8f5e6c",
+    "formula:progress_quantity": "39a48a927c0a8dffb7ab694d8c4fded6a995ca505294cd9da7c694c6490ac6e1",
+    "formula:productivity_manpower_duration": "61071fa8e523396c66165cbe0c37a6a0c950b2a8344ec1ff183c7aa66de0f527",
+    "formula:crew_sizing": "0fd4bb0a132e9cf172f1d06b04629be0be54de4b81978552d0d46b9cff11c413",
+    "formula:arithmetic_step": "fdf7e0578eb99b6ce0b88579b6350f1cab822206fa7a49e6c16f676b27d688a4",
+    "knowledge:equipment.required_daily_rate": "3fa70c6b1efd4f03d08e33d8a44cad77dfd21fee036123a2dcae8a8fd14182da",
+    "knowledge:equipment.required_hourly_rate": "66022bac1e51a547d9a616ed04ece27b352414b273069ad51db30fb33f3efc19",
+    "knowledge:equipment.shift_quantity": "4607a7dc974a5d71c1b039c68eefe2d53cb5c160c2d21619fb1efd09b1457134",
+    "knowledge:equipment.machines_required": "28e234615be4f87dee3e52d35ac08951d8f58e47726d701d785f0e4b6724ae20",
+    "knowledge:equipment.cycle_production": "f1364b8ce268cb7eb537b5f3bf0086124ac93f0baabf005dce3ae0144d2cd009",
+    "knowledge:equipment.truck_cycle_time": "e6fcda625aff8a017ff8b548400d90d6c2406cad14c8b18fae80d851921cf6cd",
+    "knowledge:earthworks.equipment_by_haul": "51370f62ebb6e6853a1a7c382816a5f0dababf2f69aced75ec90ce9896a0860c",
+    "knowledge:earthworks.production_rates": "9ed797006e44274c8ebc5fb0d97f6e7155b256f7146f491eee31fe2788334736",
+    "knowledge:thermal.core_temp_limit": "ccdee2bdedfc0c7b98f9940e32d8e8fa95b72a47f6702b7cf1265dd7b4096d1c",
+    "knowledge:thermal.monitoring_protocol": "398720e18695a2f13a330a59ebb82ad7c12406f26ed5b449aedf0edf862e0524",
+    "knowledge:fidic_2017_administration": "d4b0cbf860c3297ffa3823911b54f4616deaa7b9c3e1ee75cd089f6542a3a341",
+    "knowledge:fidic_contracts_red_white": "7f916aaede55f43396925afb60c26d371510908f2ae7e5515d12c260095fbc26",
+    "knowledge:procurement.interim_payment_flow": "e7434dbf13b59ba128f111d2518d8b6a5b3c7293e85cd24c6d3fdec85f7440d5",
+    "knowledge:boq_units_of_measurement": "704e49c7194e3f2355ec12596ed4d560d4d9e35e6b0905a0b5d47f4162abfa41",
+    "knowledge:cesmm4_classification_guide": "9f5a28ea038d22031f2f9990a24387f5a7f18e20914635bef1dd528928dcc0d5",
+    "tool:search_project_documents": "7c12bfaf7be45cfda60729f385f0c64400ba18ebb8a738d5c1d4ed6fde7b4e35",
+    "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
+    "tool:bill_rows_read": "baffc224eee986f97c2751c403b11f7b3a5f65c99e5130886d43cc707b8f2fe2",
+    "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
+    "tool:fetch_document": "66d1727050f9db74396bf1d92c3a6ea062337a267bd60b3a7ddc316a7d7211e3",
+    "tool:list_project_documents": "315b8e9513f4b55401a9345805719272283472aacd64ac3f0f99baa75f61c89f",
 }
 APPROVED = sorted(APPROVED_HINT_SHA256)
 
@@ -58,11 +99,11 @@ def entries():
 
 
 @pytest.mark.parametrize("flag", [True, False])
-def test_exactly_the_ten_files_are_approved(shipped, flag):
+def test_exactly_the_pinned_files_are_approved(shipped, flag):
     having = sorted(i for i, doc in shipped.items() if doc["hints"]["approved"] is flag)
     wanted = APPROVED if flag else sorted(i for i in shipped if i not in APPROVED_HINT_SHA256)
     assert having == wanted
-    assert len(having) == (10 if flag else len(shipped) - 10) and having
+    assert len(having) == (len(APPROVED) if flag else len(shipped) - len(APPROVED)) and having
 
 
 @pytest.mark.parametrize("unapprove", [None, "formula:concrete_volume"])
@@ -88,13 +129,17 @@ def test_the_hint_text_is_the_text_the_owner_read(shipped, entry_id):
 @pytest.mark.parametrize("entry_id, field", [
     ("formula:excavation_volume", "purpose"),
     ("formula:interim_payment_to_date", "difference"),
+    ("tool:bill_rows_read", "how"),
+    ("tool:search_general_knowledge", "how"),
 ])
 def test_one_changed_character_breaks_the_pin(shipped, entry_id, field):
     doc = copy.deepcopy(shipped[entry_id])
     if field == "purpose":
         doc["hints"]["purpose"] = doc["hints"]["purpose"][:-1] + "!"
-    else:
+    elif field == "difference":
         doc["hints"]["not_to_be_confused_with"][0]["difference"] += " "
+    else:
+        doc["hints"]["question_kinds"][-1]["how"] += " "
     assert _hint_sha256(doc) != APPROVED_HINT_SHA256[entry_id]
     # The approval flag alone is outside the pin.
     doc = copy.deepcopy(shipped[entry_id])
@@ -102,30 +147,60 @@ def test_one_changed_character_breaks_the_pin(shipped, entry_id, field):
     assert _hint_sha256(doc) == APPROVED_HINT_SHA256[entry_id]
 
 
+def _declared(entry_id):
+    """The entry's own registry declaration (when_to_use, when_not,
+    examples): a formula's in the formula registry, a tool's in the tool
+    registry; a knowledge entry declares none."""
+    kind, name = entry_id.split(":", 1)
+    spec = (formula_registry.get(name) if kind == "formula"
+            else tool_registry.get(name) if kind == "tool" else None)
+    if spec is None:
+        return "", "", []
+    return spec.when_to_use, spec.when_not, [dict(e) for e in spec.examples]
+
+
 @pytest.mark.parametrize("entry_id", APPROVED)
 def test_each_approved_hint_reaches_its_entry(shipped, entries, entry_id):
     use, avoid = cf.hint_text(shipped[entry_id])
     entry = entries[entry_id]
     assert use and use.startswith(shipped[entry_id]["hints"]["purpose"].strip())
-    assert entry["when_to_use"] == use
+    # A registry's own declaration is never replaced (``enrich``): the file's
+    # text fills only what the registry leaves empty.
+    declared_use, declared_not, declared_examples = _declared(entry_id)
+    assert entry["when_to_use"] == (declared_use or use)
     # Each neighbour the owner read is named in when_not with its difference.
-    for neighbour in shipped[entry_id]["hints"]["not_to_be_confused_with"]:
-        assert f"{neighbour['id']} ({neighbour['difference']})" in entry["when_not"]
-    assert entry["when_not"] == avoid
-    assert "when_to_use" not in entry["gaps"] and "when_not" not in entry["gaps"]
+    if not declared_not:
+        for neighbour in shipped[entry_id]["hints"]["not_to_be_confused_with"]:
+            assert f"{neighbour['id']} ({neighbour['difference']})" in entry["when_not"]
+    assert entry["when_not"] == (declared_not or avoid)
+    # The file's own when-not words the owner read are in it too.
+    if not declared_not and shipped[entry_id]["hints"].get("when_not"):
+        assert shipped[entry_id]["hints"]["when_not"].strip() in entry["when_not"]
+    assert "when_to_use" not in entry["gaps"]
+    assert ("when_not" in entry["gaps"]) is (not entry["when_not"])
+    # The worked example reaches the entry where the registry declares none.
+    assert entry["examples"] == (declared_examples or cf.example_shown(shipped[entry_id]))
+    assert ("examples" in entry["gaps"]) is (not entry["examples"])
 
 
 @pytest.mark.parametrize("ids", [
     ["formula:excavation_volume", "formula:backfill_volume"],
     ["formula:calculate_interim_payment", "formula:interim_payment_to_date"],
+    ["knowledge:equipment.cycle_production", "knowledge:equipment.machines_required"],
+    ["formula:interim_payment_to_date", "knowledge:procurement.interim_payment_flow"],
+    ["tool:bill_rows_read", "tool:bill_rows_aggregate"],
+    ["tool:search_project_documents", "tool:search_general_knowledge"],
 ])
 def test_a_lookup_hands_the_model_the_approved_hints(shipped, ids):
     found = {e["id"]: e for e in catalogue.lookup(ids)["entries"]}
     assert sorted(found) == sorted(ids)
     for entry_id in ids:
         use, avoid = cf.hint_text(shipped[entry_id])
-        assert found[entry_id]["when_to_use"] == use
-        assert found[entry_id]["when_not"] == avoid
+        declared_use, declared_not, _ = _declared(entry_id)
+        assert found[entry_id]["when_to_use"] == (declared_use or use)
+        assert found[entry_id]["when_not"] == (declared_not or avoid)
+        # The approved purpose is the line the index shows.
+        assert found[entry_id]["for"] == catalogue._one_line(shipped[entry_id]["hints"]["purpose"])
 
 
 def _unapproved_with_a_purpose(shipped, count):

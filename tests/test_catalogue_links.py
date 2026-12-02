@@ -5,15 +5,16 @@ file's links against the file itself, ``catalogue_files.enrich`` applies an
 approved file's links beside the code's own and ``_both_ways`` makes every
 link readable from both ends; ``catalogue._skill_entries`` shows a
 procedure's ``runs_on`` as the skill's ``fed_by``. Every test builds its own
-entries or files; the last ones read the shipped playbooks."""
+entries or files; the last ones read the shipped data."""
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 
 import pytest
 
-from app.agents.driver import catalogue
+from app.agents.driver import catalogue, llm, loop
 from app.agents.driver import catalogue_files as cf
 
 
@@ -207,23 +208,68 @@ def test_a_procedures_runs_on_is_the_skills_fed_by(monkeypatch, runs_on):
 
 # -- the shipped data -----------------------------------------------------------
 
-@pytest.mark.parametrize("half", [0, 1])
-def test_every_shipped_runs_on_names_an_entry(half):
-    # The procedures that run on anything, in two halves (even and odd
-    # places): together every one.
+@pytest.mark.parametrize("source", ["files", "playbooks"])
+def test_every_shipped_link_and_runs_on_names_an_entry(source):
     from app.agents import catalog
 
     known = {e["id"] for e in catalogue.registry_entries()}
-    procs = [(f"skill:{h.discipline.value}.{p.id}", p.runs_on) for h in catalog.list_hats() if h.playbook
-             for p in h.playbook.procedures or [] if p.runs_on]
-    assert len(procs) >= 2
-    named = [(skill, i) for skill, runs_on in procs[half::2] for i in runs_on]
-    assert named and [pair for pair in named if pair[1] not in known] == []
+    if source == "files":
+        named = [(d["id"], link["id"]) for d in cf.load().values() for link in d["hints"].get("links") or []]
+    else:
+        named = [(f"skill:{h.discipline.value}.{p.id}", i) for h in catalog.list_hats() if h.playbook
+                 for p in h.playbook.procedures or [] for i in p.runs_on]
+    assert len(named) >= 2
+    assert [pair for pair in named if pair[1] not in known] == []
 
 
 def test_every_linked_entry_still_fits_one_lookup():
     sizes = [len(json.dumps(e, default=str)) for e in catalogue.entries() if e["feeds"] or e["fed_by"]]
     assert len(sizes) >= 2 and max(sizes) <= catalogue.LOOKUP_CHARS
+
+
+# -- the public path: a lookup through the driver loop ---------------------------
+
+def _agent():
+    from app.agents.runtime import Agent
+
+    return Agent(name="links-probe", description="probe", system_prompt="", allowed_blocks=[])
+
+
+def _looked_up(monkeypatch, ids):
+    async def fake_stream(agent, messages, offered, model="", timeout=120.0):
+        reply = await llm.call(agent, messages, offered, model=model)
+        if reply.get("status") == "success" and reply["message"].get("content"):
+            yield "content", reply["message"]["content"]
+        yield "done", reply
+
+    seen = []
+    replies = [{"content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {
+        "name": catalogue.LOOKUP, "arguments": json.dumps({"ids": ids})}}]}, {"content": "Read it."}]
+
+    async def fake_call(agent, messages, offered, model="", timeout=120.0):
+        seen.append([dict(m) for m in messages])
+        return {"status": "success", "message": replies.pop(0)}
+
+    monkeypatch.setattr(llm, "stream", fake_stream)
+    monkeypatch.setattr(llm, "call", fake_call)
+
+    async def go():
+        return [e async for e in loop.stream(_agent(), user_message="Where does this figure come from?")]
+    asyncio.run(go())
+    return {e["id"]: e for e in json.loads(seen[1][-1]["content"])["entries"]}
+
+
+@pytest.mark.parametrize("pick", [(0, 1), (-1, -2)])
+def test_a_looked_up_entry_hands_the_model_its_written_links(monkeypatch, pick):
+    linked = sorted(d["id"] for d in cf.load().values() if d["hints"]["approved"] and d["hints"].get("links"))
+    assert len(linked) >= 4
+    ids = [linked[i] for i in pick]
+    got = _looked_up(monkeypatch, ids)
+    for i in ids:
+        written = cf.load()[i]["hints"]["links"]
+        assert got[i]["links"] == written
+        for link in written:
+            assert link["id"] in got[i][link["role"]]
 
 
 # -- what a pack line about a skill is written against ---------------------------

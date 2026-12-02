@@ -45,8 +45,23 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Thermocouple monitoring protocol for mass-concrete pours, used to enforce thermal.core_temp_limit and thermal.gradient_limit.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:thermal.core_temp_limit",
+        "difference": "core_temp_limit is the limit itself (core at or below 70 degC); monitoring_protocol is the thermocouple procedure that enforces it."
+      }
+    ],
+    "links": [
+      {
+        "id": "knowledge:thermal.core_temp_limit",
+        "role": "feeds",
+        "how": "The monitoring protocol is how the core temperature limit is enforced on a pour."
+      }
+    ],
+    "example": {
+      "chain": "Invented figures. Use for a concrete pour that is monitored for heat. A method statement gives sensor positions in a 2.5 m pour; this item gives what is read and how often. A log shows core 61 degC and surface 40 degC at hour 36: the difference 21 degC (formula:arithmetic_step) goes to thermal.core_temp_limit and formula:concrete_thermal_cracking_check."
+    }
   }
 }

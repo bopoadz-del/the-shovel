@@ -61,8 +61,57 @@
     "fed_by": []
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "A line extension: quantity times unit rate, rounded to two decimals.",
+    "not_to_be_confused_with": [
+      {
+        "id": "formula:cost_per_area",
+        "difference": "cost_per_area divides a total cost by an area; unit_cost_total multiplies a quantity by a rate."
+      }
+    ],
+    "example": {
+      "inputs": {
+        "quantity": 1850,
+        "unit_rate": 42.5
+      },
+      "outputs": {
+        "total_cost": 78625.0
+      }
+    },
+    "links": [
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "quantity",
+        "how": "The quantity of a bill item is read from the priced bill."
+      },
+      {
+        "id": "tool:bill_rows_aggregate",
+        "role": "fed_by",
+        "input": "quantity",
+        "how": "A quantity summed over many bill rows comes from the bill row tool, not from adding searched passages."
+      },
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "unit_rate",
+        "how": "The unit rate of a bill item is read from the priced bill or the contract rates."
+      },
+      {
+        "id": "knowledge:boq_units_of_measurement",
+        "role": "fed_by",
+        "how": "The quantity and the rate must be in the bill's own unit of measurement for the item."
+      },
+      {
+        "id": "formula:interim_payment_to_date",
+        "role": "feeds",
+        "how": "Quantity done times its rate, summed, is the value of work done to date that a payment certificate starts from."
+      },
+      {
+        "id": "formula:calculate_evm",
+        "role": "feeds",
+        "how": "Quantity done times its rate is the earned value of that work."
+      }
+    ]
   }
 }

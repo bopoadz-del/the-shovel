@@ -45,8 +45,23 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "approved": true,
+    "purpose": "Peak internal (core) temperature of a mass-concrete pour must be kept at or below 70 degC to limit the risk of delayed ettringite formation (DEF) and thermal cracking. Use with thermal.gradient_limit (core-surface differential) and thermal.monitoring_protocol.",
+    "not_to_be_confused_with": [
+      {
+        "id": "knowledge:thermal.monitoring_protocol",
+        "difference": "monitoring_protocol is how the temperatures are measured on a pour; core_temp_limit is the 70 degC limit they are checked against."
+      }
+    ],
+    "links": [
+      {
+        "id": "formula:concrete_thermal_cracking_check",
+        "role": "feeds",
+        "how": "The core temperature limit is the limit a mass pour's thermal check is held to."
+      }
+    ],
+    "example": {
+      "chain": "Invented figures. Use for a concrete pour, a mass pour or a thick raft. A pour record logs a core of 66 degC and a surface of 44 degC. This item gives the core limit stated in it; 66 is below it. The core-to-surface difference 66 - 44 = 22 degC (formula:arithmetic_step) is the figure formula:concrete_thermal_cracking_check judges against its own limit."
+    }
   }
 }
