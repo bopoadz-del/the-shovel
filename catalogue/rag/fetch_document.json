@@ -66,7 +66,7 @@
       {
         "kind": "single_passage",
         "role": "supports",
-        "how": "Use it when the question names the document; for a passage in an unnamed document search first. It returns the whole document, every sheet of a workbook included, so read a table or workbook whole when a figure may sit in several rows, sheets or places. A long result comes in windows marked truncated with next_char_offset: call again with char_offset before saying a figure is not there."
+        "how": "Use it when the question names the document; for a passage in an unnamed document search first. It returns the whole document, every sheet of a workbook included; a count or total over a workbook's rows comes from the table row tools. A long result comes in windows marked truncated with next_char_offset: call again with char_offset before saying a figure is not there."
       },
       {
         "kind": "totals_across_bill_rows",

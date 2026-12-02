@@ -39,6 +39,9 @@ from app.lib import formula_registry
 #: items are PENDING the same way: their pins were recomputed with the links in.
 #: The worked examples (``hints.example``) added to the fifteen knowledge items are
 #: PENDING the same way: their pins were recomputed with the examples in.
+#: The workbook row reader after them is PENDING the same way; the links to the
+#: workbook row aggregate added to four progress and payment formulas, and the
+#: document reader's workbook line, are PENDING the same way (pins recomputed).
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
@@ -50,11 +53,11 @@ APPROVED_HINT_SHA256 = {
     "formula:delay_damages_daily": "c235556ce1f90f1c2cf7ccc78c4ba89cbbac317580436df17106106a9abf0c14",
     "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",
     "formula:calculate_evm": "2b16a2d1340bf9029fb2badf6a8db413922bac35dae3a4cb0c7aee01562148e6",
-    "formula:progress_kpi": "a9595dc92161f2d1c33156ce0bb8987c900c0f447bb308c182f47983b999e4fc",
-    "formula:interim_payment_to_date": "59a31eff00686d307f7a4cb424cadb39a9168cd591060be52af3dcfae013b1f1",
+    "formula:progress_kpi": "4fc1e444597c564c8102eae4105c315028e2210651ccf96fcab14013f09badbb",
+    "formula:interim_payment_to_date": "ed2c9410b6ba096449720c84bd1e3d7b40e208200e48085150dcfb396b4ba9ea",
     "formula:calculate_payment": "0821e6a5527cbd615641f99f1828a88b08cbc58ff6630f1b7a8fc6b83383ef03",
-    "formula:calculate_interim_payment": "54b004fccb1ec10d8b79b9ac6b5eab5af9928ceb09ca79b266876ea24d8f5e6c",
-    "formula:progress_quantity": "39a48a927c0a8dffb7ab694d8c4fded6a995ca505294cd9da7c694c6490ac6e1",
+    "formula:calculate_interim_payment": "7a3b15b414eccfd892b42faa9f01b1ae36b8b4b6227a20c755d6bf169f1608d4",
+    "formula:progress_quantity": "e2fdbe7c0323e614775496be10522a9ccbc49a2339e7c02255aee147f26a9bb1",
     "formula:productivity_manpower_duration": "61071fa8e523396c66165cbe0c37a6a0c950b2a8344ec1ff183c7aa66de0f527",
     "formula:crew_sizing": "0fd4bb0a132e9cf172f1d06b04629be0be54de4b81978552d0d46b9cff11c413",
     "formula:arithmetic_step": "fdf7e0578eb99b6ce0b88579b6350f1cab822206fa7a49e6c16f676b27d688a4",
@@ -77,8 +80,9 @@ APPROVED_HINT_SHA256 = {
     "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
     "tool:bill_rows_read": "baffc224eee986f97c2751c403b11f7b3a5f65c99e5130886d43cc707b8f2fe2",
     "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
-    "tool:fetch_document": "66d1727050f9db74396bf1d92c3a6ea062337a267bd60b3a7ddc316a7d7211e3",
+    "tool:fetch_document": "4956b431cf81adcd2102b245fdb8aaa3c3ae5a343f9296f69bd62c65bdf537ef",
     "tool:list_project_documents": "315b8e9513f4b55401a9345805719272283472aacd64ac3f0f99baa75f61c89f",
+    "tool:table_rows_read": "791b2a7e3f8aed49c1089ba6d45cf1ce4737e67dd9dc15f8135f4c0537574b1a",
 }
 APPROVED = sorted(APPROVED_HINT_SHA256)
 

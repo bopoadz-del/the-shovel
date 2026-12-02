@@ -145,6 +145,12 @@
         "id": "formula:calculate_evm",
         "role": "feeds",
         "how": "Percent complete, times the budget, is the earned value."
+      },
+      {
+        "id": "tool:table_rows_aggregate",
+        "role": "fed_by",
+        "input": "actual_qty",
+        "how": "The actual quantity done to date, summed over the rows of a progress tracker or quantity sheet, comes from the table row tools, not from adding cells by eye."
       }
     ]
   }

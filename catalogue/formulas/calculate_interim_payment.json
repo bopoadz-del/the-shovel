@@ -119,6 +119,12 @@
         "id": "knowledge:procurement.interim_payment_flow",
         "role": "fed_by",
         "how": "The steps of the interim payment cycle this calculation sits in are read there."
+      },
+      {
+        "id": "tool:table_rows_aggregate",
+        "role": "fed_by",
+        "input": "gross_valuation",
+        "how": "The gross valuation over the rows of a progress workbook (each row's value times its percent complete) comes from the table row aggregate with two columns."
       }
     ]
   }
