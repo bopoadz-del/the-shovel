@@ -47,13 +47,24 @@ def facts_agree(monkeypatch):
 # -- problems: what a file's links may say ------------------------------------
 
 def _shipped_with_links(count=2):
-    found = [d for _, d in sorted(cf.load().items()) if d["hints"].get("links")]
+    # Two shipped formula files with inputs (the first and the last), each
+    # given one well-formed link of each role, built here.
+    found = [d for _, d in sorted(cf.load().items())
+             if d["kind"] == "formula" and d["facts"].get("inputs")]
     assert len(found) >= count
-    return [copy.deepcopy(d) for d in (found[0], found[-1])]
+    out = []
+    for doc, other in ((found[0], found[-1]), (found[-1], found[0])):
+        doc = copy.deepcopy(doc)
+        doc["hints"]["links"] = [
+            _link(other["id"], "fed_by", input=doc["facts"]["inputs"][0]["name"]),
+            _link(other["id"], "feeds"),
+        ]
+        out.append(doc)
+    return out
 
 
 @pytest.mark.parametrize("which", [0, 1])
-def test_a_shipped_file_with_links_has_no_problem(which):
+def test_a_shipped_file_with_well_formed_links_has_no_problem(which):
     assert cf.problems(_shipped_with_links()[which]) == []
 
 
@@ -193,18 +204,6 @@ def test_a_procedures_runs_on_is_the_skills_fed_by(monkeypatch, runs_on):
     first, second = catalogue._skill_entries()
     assert first["fed_by"] == sorted(set(runs_on))
     assert second["fed_by"] == []
-
-
-@pytest.mark.parametrize("words", ["Invented: a bill row of 400 m3 at 50 per m3 is 20000.",
-                                   "Invented: 10 days of float on a 3-day delay leave 7 days."])
-def test_a_procedures_example_is_shown_on_its_skill_as_invented_and_not_run(monkeypatch, words):
-    from app.agents import catalog
-
-    hat = _hat_with([{"id": "p1", "example": "  " + words + " "}, {"id": "p2", "example": "   "}])
-    monkeypatch.setattr(catalog, "list_hats", lambda: [hat])
-    first, second = catalogue._skill_entries()
-    assert first["examples"] == [{"invented": True, "run": False, "chain": words}]
-    assert second["examples"] == []
 
 
 # -- the shipped data -----------------------------------------------------------

@@ -54,7 +54,7 @@ def test_a_kind_without_holds_is_listed_but_says_nothing_it_holds(data_dir, name
 
 @pytest.mark.parametrize("holds", [["only this figure"], ["one figure", "another figure"]])
 def test_a_custom_kind_replaces_the_built_in_of_the_same_name(data_dir, holds):
-    builtin = next(t for t in doc_types.list_types() if t.get("holds"))
+    builtin = sorted(doc_types.list_types(), key=lambda t: t["name"])[0]
     doc_types.add_type({"name": builtin["name"], "description": "replaced", "holds": holds})
     assert _kind(_entry(), builtin["name"])["holds"] == holds
 
@@ -111,11 +111,13 @@ def test_add_type_keeps_holds_and_defaults_them_empty(data_dir, definition, hold
 
 def _table_with_reading(tmp_path, monkeypatch, reading):
     """A private copy of the built-in table with its ``reading`` set (key
-    left out when ``reading`` is None)."""
+    left out when ``reading`` is None) and its first kind given one thing it
+    holds, so the entry has a use text for the lines to follow."""
     import yaml
     with open(doc_types._builtin_file(), encoding="utf-8") as f:
         table = yaml.safe_load(f)
     table.pop("reading", None)
+    table["document_types"][0]["holds"] = ["a figure of that kind"]
     if reading is not None:
         table["reading"] = reading
     path = tmp_path / "document_types.yaml"
