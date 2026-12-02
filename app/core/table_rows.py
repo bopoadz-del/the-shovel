@@ -1,0 +1,218 @@
+"""Any stored workbook read row by row, so the model can name the rows a
+question means and code can total exactly those.
+
+The source is the document's own stored bytes, read by the index's sheet
+reader (cells as the sheet states them). Nothing here is keyed on a file,
+sheet or column name: a sheet is named by its number, a column by its own
+letter, a row by an id from :mod:`app.core.row_ids`.
+
+Header rows are found by structure only: they are the rows above the first
+row holding a number. A sheet whose first row holds one, or with no number
+at all, has no header boundary and every row is printed as data.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import os
+from typing import Any
+
+from app.core import row_ids
+
+_LOG = logging.getLogger(__name__)
+
+READ_TOOL = "table_rows_read"
+
+NO_DOCUMENT = "no_such_document_in_project"
+NOT_A_TABLE = "document_is_not_a_workbook"
+NO_READABLE_BYTES = "document_has_no_readable_bytes"
+UNREADABLE = "workbook_is_not_readable"
+NO_SUCH_SHEET = "no_such_sheet"
+NOT_A_COLUMN = "not_a_column_letter"
+NO_ROW_NAMED = "no_id_names_a_row"
+SUM_OUT_OF_RANGE = "sum_is_not_a_finite_number"
+REASON_CODES = (NO_DOCUMENT, NOT_A_TABLE, NO_READABLE_BYTES, UNREADABLE, NO_SUCH_SHEET,
+                NOT_A_COLUMN)
+NOT_THIS_COPY = ("this id is not from this workbook as it is stored now (another document, "
+                 f"or read before the workbook changed); read the sheet again with {READ_TOOL}")
+
+
+def is_number(cell: str) -> bool:
+    """A cell is a number when its whole text parses as a finite one."""
+    try:
+        value = float(cell)
+    except (TypeError, ValueError):
+        value = math.nan
+    return math.isfinite(value)
+
+
+def column_letter(index: int) -> str:
+    """The sheet's own letter for column ``index`` (from 0): A, B, .. Z, AA."""
+    letters = ""
+    index += 1
+    while index:
+        index, rest = divmod(index - 1, 26)
+        letters = chr(65 + rest) + letters
+    return letters
+
+
+def numbered_rows(rows: list[list[str]]) -> list[tuple[int, list[str]]]:
+    """``(sheet row number from 1, cells)`` of every row with a cell filled."""
+    return [(n, row) for n, row in enumerate(rows, 1) if any(c for c in row)]
+
+
+def header_count(rows: list[tuple[int, list[str]]]) -> int | None:
+    """How many of ``rows`` come before the first row holding a number;
+    ``None`` when that is the first row or no row holds one (no boundary)."""
+    first = next((i for i, (_n, cells) in enumerate(rows) if any(map(is_number, cells))), 0)
+    return first or None
+
+
+def _line(label: str, cells: list[str]) -> str:
+    filled = [f"{column_letter(c)}: {cell}" for c, cell in enumerate(cells) if cell]
+    return " | ".join([label, *filled])
+
+
+def sheet_index(sheets: list[tuple[str, list[list[str]]]]) -> list[dict[str, Any]]:
+    """One entry per sheet: number, the sheet's own name, rows, columns and
+    header rows (``None`` when no boundary was found)."""
+    out = []
+    for number, (name, rows) in enumerate(sheets, 1):
+        kept = numbered_rows(rows)
+        width = max((max((c + 1 for c, v in enumerate(r) if v), default=0) for _n, r in kept),
+                    default=0)
+        out.append({"sheet": number, "name": name, "rows": len(kept), "columns": width,
+                    "header_rows": header_count(kept)})
+    return out
+
+
+def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = None,
+               page: int = 1) -> dict[str, Any]:
+    """Without ``sheet``: the sheet index. With it: that sheet's header rows
+    once, then a page of its rows as ``id | A: cell | ...`` (blank cells
+    left out), with what to call for the next page."""
+    if sheet is None:
+        return {"status": "ok", "sheets": sheet_index(sheets),
+                "next": f"call {READ_TOOL} with sheet=<number> to read a sheet's rows"}
+    if not isinstance(sheet, int) or isinstance(sheet, bool) or not 1 <= sheet <= len(sheets):
+        return {"status": "error", "reason": NO_SUCH_SHEET, "sheet_count": len(sheets)}
+    fp = row_ids.fingerprint([rows for _name, rows in sheets])
+    name, rows = sheets[sheet - 1]
+    kept = numbered_rows(rows)
+    heads = header_count(kept) or 0
+    data = [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in kept[heads:]]
+    lines, page, count = row_ids.page_of(data, page)
+    return {"status": "ok", "sheet": sheet, "name": name,
+            "header_rows": [_line(f"row {n}", cells) for n, cells in kept[:heads]],
+            "header_found": heads > 0, "rows": lines, "page": page, "pages": count,
+            "next": row_ids.next_page(READ_TOOL, page, count, "sheet", sheet)}
+
+
+def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], Any]:
+    """``(head, sheets)`` of one visible workbook of the project, read from
+    its stored bytes; ``sheets`` is ``None`` and ``head`` states the reason
+    when it cannot be read."""
+    from app.core import bill_aggregate, doc_index, projects
+
+    doc = next((d for d in projects.list_documents(project_id)
+                if d.get("id") == document_id and d.get("retrieval_visible") is not False), None)
+    if doc is None:
+        return {"status": "error", "reason": NO_DOCUMENT}, None
+    head = {"document_id": document_id, "filename": doc.get("original_name")}
+    ext = os.path.splitext(str(doc.get("original_name") or ""))[1].lower()
+    if ext not in doc_index._SPREADSHEET_EXTS:
+        return {**head, "status": "error", "reason": NOT_A_TABLE}, None
+    path = projects.materialize_document_path(doc)
+    if not path:
+        return {**head, "status": "error", "reason": NO_READABLE_BYTES}, None
+    import xlrd
+
+    try:
+        return head, doc_index._spreadsheet_sheets(path, ext)
+    except (*bill_aggregate._unreadable_sheet_errors(), xlrd.XLRDError) as exc:
+        _LOG.warning("workbook %s is not readable: %s", document_id, type(exc).__name__)
+        return {**head, "status": "error", "reason": UNREADABLE}, None
+
+
+def read_project_table(project_id: str, document_id: str, sheet: int | None = None,
+                       page: int = 1) -> dict[str, Any]:
+    """:func:`read_table` over one visible document of the project, read
+    from its stored bytes; each reason it cannot be read is stated."""
+    head, sheets = _project_sheets(project_id, document_id)
+    return head if sheets is None else {**head, **read_table(sheets, sheet, page)}
+
+
+def column_index(letter: Any) -> int | None:
+    """Column ``letter`` as the read prints it (A, B, .. AA) from 0;
+    ``None`` for anything that is not a column letter."""
+    text = str(letter or "").strip()
+    if not text.isascii() or not text.isalpha() or not text.isupper():
+        return None
+    index = 0
+    for ch in text:
+        index = index * 26 + ord(ch) - 64
+    return index - 1
+
+
+def aggregate_table(sheets: list[tuple[str, list[list[str]]]], ids: list[str], column: Any,
+                    times_column: Any = None) -> dict[str, Any]:
+    """Count the data rows named by id and sum ``column`` over them, or
+    ``column`` x ``times_column`` row by row. A named row whose cell is not
+    a number, or whose product is not a finite one, is listed as not
+    summed, never taken as zero; a total past the float range is refused.
+    An id that is no data row of this copy is refused with its reason. Per
+    sheet touched: its data rows and how many of them were not named."""
+    col = column_index(column)
+    times = column_index(times_column)
+    if col is None or (times_column not in (None, "") and times is None):
+        return {"status": "error", "reason": NOT_A_COLUMN, "error": "columns are letters "
+                "as the read printed them, such as A or AB"}
+    words = row_ids.refusals("workbook", "sheet", READ_TOOL)
+    if not ids:
+        return {"status": "error", "reason": "no_ids", "error": words["no_ids"]}
+    fp = row_ids.fingerprint([rows for _name, rows in sheets])
+    data = {}
+    for number, (_name, rows) in enumerate(sheets, 1):
+        kept = numbered_rows(rows)
+        data[number] = dict(kept[header_count(kept) or 0:])
+    named: dict[str, list[str]] = {}
+    refused = []
+    for rid in ids:
+        m = row_ids.ROW_ID_RE.fullmatch(rid)
+        reason = ("not_an_id" if not m else "not_this_copy" if m.group(1) != fp
+                  else "unknown" if int(m.group(3)) not in data.get(int(m.group(2)), {}) else "")
+        if reason:
+            refused.append({"id": rid, "reason": reason, "error": words.get(reason, NOT_THIS_COPY)})
+        else:
+            named[rid] = data[int(m.group(2))][int(m.group(3))]
+    summed, not_summed = [], []
+    for rid, cells in named.items():
+        pair = [cells[c] if c < len(cells) else "" for c in (col, times) if c is not None]
+        value = math.prod(float(v) for v in pair) if all(map(is_number, pair)) else math.nan
+        if math.isfinite(value):
+            summed.append({"id": rid, "value": value, "cells": pair})
+        else:
+            not_summed.append({"id": rid, "cells": pair})
+    try:
+        total = math.fsum(r["value"] for r in summed)
+    except OverflowError:
+        total = math.inf
+    if not math.isfinite(total):
+        return {"status": "error", "reason": SUM_OUT_OF_RANGE, "count": len(named)}
+    touched = sorted({int(row_ids.ROW_ID_RE.fullmatch(r).group(2)) for r in named})
+    return {"status": "ok" if named else "error", **({} if named else {"reason": NO_ROW_NAMED}),
+            "column": column_letter(col),
+            "times_column": None if times is None else column_letter(times),
+            "count": len(named), "sum": total, "rows": summed,
+            "not_summed": not_summed, "refused": refused,
+            "sheets": [{"sheet": s, "data_rows": len(data[s]),
+                        "not_named": sum(1 for r in data[s] if f"{fp}-{s}.{r}" not in named)}
+                       for s in touched]}
+
+
+def aggregate_project_table(project_id: str, document_id: str, ids: list[str], column: Any,
+                            times_column: Any = None) -> dict[str, Any]:
+    """:func:`aggregate_table` over one visible workbook of the project."""
+    head, sheets = _project_sheets(project_id, document_id)
+    return head if sheets is None else {**head, **aggregate_table(sheets, ids, column, times_column)}
