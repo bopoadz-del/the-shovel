@@ -336,6 +336,25 @@ async def test_fetch_says_when_only_part_of_a_scan_was_read(fetchable, monkeypat
     assert out["result"]["partial_read"] == note
 
 
+@pytest.mark.parametrize("path", ["lookup", "entries"])
+def test_the_partial_read_rule_reaches_the_entry_the_model_reads(path):
+    """The document reader's approved hint states the partial-read rule, and
+    the catalogue the model reads (both its public paths) carries it: a read
+    that stopped early is NOT YET READ and never a claim of absence."""
+    from app.agents.driver import catalogue
+    if path == "lookup":
+        out = catalogue.lookup(["tool:fetch_document"])
+        assert out["ok"] is True
+        entry = out["entries"][0]
+    else:
+        entry = {e["id"]: e for e in catalogue.entries()}["tool:fetch_document"]
+    use = entry["when_to_use"]
+    assert entry["gaps"].count("when_to_use") == 0
+    for token in ("NOT YET READ", "never a claim of absence",
+                  "next_char_offset", "partial_read", "page on or say what was not read"):
+        assert token in use, token
+
+
 # -- search_project_documents -------------------------------------------------
 
 @pytest.mark.asyncio
