@@ -42,6 +42,9 @@ from app.lib import formula_registry
 #: The workbook row reader after them is PENDING the same way; the links to the
 #: workbook row aggregate added to four progress and payment formulas, and the
 #: document reader's workbook line, are PENDING the same way (pins recomputed).
+#: The scope sentences on calculate_evm, progress_kpi, interim_payment_to_date
+#: and calculate_interim_payment are PENDING OWNER. Those four are unapproved
+#: and are not pinned: a new hash would approve text the owner has not approved.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
@@ -52,11 +55,7 @@ APPROVED_HINT_SHA256 = {
     "formula:backfill_volume": "8fbf52d91cb8644a9f25232ca98f99d419957e7da6d23c7f71a111a6cdc5774f",
     "formula:delay_damages_daily": "c235556ce1f90f1c2cf7ccc78c4ba89cbbac317580436df17106106a9abf0c14",
     "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",
-    "formula:calculate_evm": "2b16a2d1340bf9029fb2badf6a8db413922bac35dae3a4cb0c7aee01562148e6",
-    "formula:progress_kpi": "4fc1e444597c564c8102eae4105c315028e2210651ccf96fcab14013f09badbb",
-    "formula:interim_payment_to_date": "ed2c9410b6ba096449720c84bd1e3d7b40e208200e48085150dcfb396b4ba9ea",
     "formula:calculate_payment": "0821e6a5527cbd615641f99f1828a88b08cbc58ff6630f1b7a8fc6b83383ef03",
-    "formula:calculate_interim_payment": "7a3b15b414eccfd892b42faa9f01b1ae36b8b4b6227a20c755d6bf169f1608d4",
     "formula:progress_quantity": "e2fdbe7c0323e614775496be10522a9ccbc49a2339e7c02255aee147f26a9bb1",
     "formula:productivity_manpower_duration": "61071fa8e523396c66165cbe0c37a6a0c950b2a8344ec1ff183c7aa66de0f527",
     "formula:crew_sizing": "0fd4bb0a132e9cf172f1d06b04629be0be54de4b81978552d0d46b9cff11c413",
@@ -132,7 +131,7 @@ def test_the_hint_text_is_the_text_the_owner_read(shipped, entry_id):
 
 @pytest.mark.parametrize("entry_id, field", [
     ("formula:excavation_volume", "purpose"),
-    ("formula:interim_payment_to_date", "difference"),
+    ("formula:calculate_payment", "difference"),
     ("tool:bill_rows_read", "how"),
     ("tool:search_general_knowledge", "how"),
 ])
@@ -189,9 +188,9 @@ def test_each_approved_hint_reaches_its_entry(shipped, entries, entry_id):
 
 @pytest.mark.parametrize("ids", [
     ["formula:excavation_volume", "formula:backfill_volume"],
-    ["formula:calculate_interim_payment", "formula:interim_payment_to_date"],
+    ["formula:calculate_payment", "formula:unit_cost_total"],
     ["knowledge:equipment.cycle_production", "knowledge:equipment.machines_required"],
-    ["formula:interim_payment_to_date", "knowledge:procurement.interim_payment_flow"],
+    ["formula:progress_quantity", "knowledge:procurement.interim_payment_flow"],
     ["tool:bill_rows_read", "tool:bill_rows_aggregate"],
     ["tool:search_project_documents", "tool:search_general_knowledge"],
 ])

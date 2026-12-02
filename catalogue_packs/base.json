@@ -56,7 +56,7 @@
     },
     {
       "id": "formula:cost_per_area",
-      "fingerprint": "sha256:248ad5df8b0a4d35",
+      "fingerprint": "sha256:092cf3fb2ff06fb5",
       "approved": false,
       "purpose": "A total cost divided by its area, per the caller's area unit (m2 when not given); a zero or negative area is refused.",
       "not_to_be_confused_with": [
@@ -136,7 +136,7 @@
     },
     {
       "id": "formula:unit_cost_total",
-      "fingerprint": "sha256:b0a7ee35aa017a2e",
+      "fingerprint": "sha256:5d35e27168a86fc8",
       "approved": false,
       "purpose": "A line extension: quantity times unit rate, rounded to two decimals.",
       "not_to_be_confused_with": [
@@ -223,7 +223,7 @@
     },
     {
       "id": "package_cost_per_area",
-      "fingerprint": "sha256:4ab6db2de1e622a2",
+      "fingerprint": "sha256:4b22e9348bf538bd",
       "approved": false,
       "purpose": "Extend a measured quantity at its unit rate, then give that total per square metre of the area it serves.",
       "steps": [

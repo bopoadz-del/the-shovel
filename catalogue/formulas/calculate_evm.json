@@ -142,7 +142,7 @@
     "fed_by": []
   },
   "hints": {
-    "approved": true,
+    "approved": false,
     "purpose": "Earned value measures from planned value, earned value and actual cost: cost and schedule variance, CPI and SPI; with a budget at completion also the estimate at completion (budget over CPI), the estimate to complete and the variance at completion.",
     "not_to_be_confused_with": [
       {
@@ -152,20 +152,21 @@
     ],
     "example": {
       "inputs": {
-        "pv": 120000,
-        "ev": 108000,
-        "ac": 115000,
-        "bac": 480000
+        "pv": 1480000,
+        "ev": 1110000,
+        "ac": 1200000,
+        "bac": 3700000
       },
       "outputs": {
-        "CPI": 0.939,
-        "SPI": 0.9,
-        "CV": -7000.0,
-        "SV": -12000.0,
-        "EAC": 511111.11,
-        "ETC": 396111.11,
-        "VAC": -31111.11
-      }
+        "CPI": 0.925,
+        "SPI": 0.75,
+        "CV": -90000.0,
+        "SV": -370000.0,
+        "EAC": 4000000.0,
+        "ETC": 2800000.0,
+        "VAC": -300000.0
+      },
+      "chain": "Invented: a part of a bill is 3700000 out of 11300000 and is reported 30 percent complete, so the work value of that part is 1110000. The value a progress percent is applied to is the value of the same scope the percent was reported for. A part's value is the total of that part's own rows, named by id, and never the total of the whole bill unless the percent is reported for the whole bill. When no measured quantity is printed, the work value to date of a scope is that scope's value times its reported percent complete, and the answer says that is how it was valued."
     },
     "links": [
       {
@@ -203,6 +204,48 @@
         "role": "fed_by",
         "input": "ev",
         "how": "The earned value of an item is its bill value times its actual percent complete: the bill value from the bill, the percent complete from the progress report or tracker."
+      },
+      {
+        "id": "tool:bill_rows_aggregate",
+        "role": "fed_by",
+        "input": "bac",
+        "how": "The value a progress percent is applied to is the value of the same scope the percent was reported for. A part's value is the total of that part's own rows, named by id, and never the total of the whole bill unless the percent is reported for the whole bill."
+      },
+      {
+        "id": "tool:table_rows_aggregate",
+        "role": "fed_by",
+        "input": "pv",
+        "how": "The planned value of a scope is the total of that scope's own rows, named by id."
+      },
+      {
+        "id": "tool:table_rows_aggregate",
+        "role": "fed_by",
+        "input": "bcws",
+        "how": "The planned value under its other name is the total of that scope's own rows, named by id."
+      },
+      {
+        "id": "formula:arithmetic_step",
+        "role": "fed_by",
+        "input": "ev",
+        "how": "When no measured quantity is printed, the work value to date of a scope is that scope's value times its reported percent complete, and the answer says that is how it was valued."
+      },
+      {
+        "id": "formula:arithmetic_step",
+        "role": "fed_by",
+        "input": "bcwp",
+        "how": "The earned value under its other name is the scope's value times its percent complete when no quantity is measured."
+      },
+      {
+        "id": "tool:table_rows_aggregate",
+        "role": "fed_by",
+        "input": "ac",
+        "how": "The actual cost of a scope is the total of that scope's own cost rows, named by id."
+      },
+      {
+        "id": "tool:table_rows_aggregate",
+        "role": "fed_by",
+        "input": "acwp",
+        "how": "The actual cost under its other name is the total of that scope's own cost rows, named by id."
       }
     ]
   }
