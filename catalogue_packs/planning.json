@@ -80,7 +80,7 @@
     },
     {
       "id": "formula:floor_cycle_progress",
-      "fingerprint": "sha256:262915afe401aca4",
+      "fingerprint": "sha256:b114ccbfa79fa379",
       "approved": false,
       "purpose": "Weighted progress across floor or zone elements: completed over total units per element, and the sum of each element's progress times its weight over the sum of the weights.",
       "not_to_be_confused_with": [
@@ -92,7 +92,7 @@
     },
     {
       "id": "formula:manhours_scurve",
-      "fingerprint": "sha256:7c761524b0e70c99",
+      "fingerprint": "sha256:440af8c3a90392ea",
       "approved": false,
       "purpose": "Planned and actual man-hours to date as percentages of the planned total, and a productivity index: the planned percentage divided by the actual percentage.",
       "not_to_be_confused_with": [
@@ -164,7 +164,7 @@
     },
     {
       "id": "formula:progress_kpi",
-      "fingerprint": "sha256:266c5e2efad7dcc7",
+      "fingerprint": "sha256:d51067c7bfc27368",
       "approved": false,
       "purpose": "Planned and actual progress to date as percent of the planned total and their variance, with a progress-based SPI (actual over planned to date); without a planned total it gives the SPI only.",
       "not_to_be_confused_with": [
@@ -176,7 +176,7 @@
     },
     {
       "id": "formula:progress_quantity",
-      "fingerprint": "sha256:37b086825661193e",
+      "fingerprint": "sha256:5ccbbd0ffdb0e610",
       "approved": false,
       "purpose": "Planned and actual percent complete of one quantity, the quantity remaining and the progress variance in percent.",
       "not_to_be_confused_with": [

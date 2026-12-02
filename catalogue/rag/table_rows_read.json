@@ -67,9 +67,52 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": [],
-    "question_kinds": []
+    "approved": true,
+    "purpose": "Reads any workbook of the project (.xlsx, .xls, .csv) row by row from its stored bytes. Without a sheet it lists the sheets (number, name, rows, columns, header rows); with a sheet it gives the header rows once, then every row with its id and its cells by column letter, a page at a time. It reads every row, it does not rank them. Pass the ids of the rows a question means to table_rows_aggregate.",
+    "not_to_be_confused_with": [
+      {
+        "id": "tool:bill_rows_read",
+        "difference": "That one reads a priced bill by its sections and items; use it, not this one, for a priced bill."
+      },
+      {
+        "id": "tool:fetch_document",
+        "difference": "That one returns a document's text to read; this one gives each workbook row an id so code can count and total the rows named."
+      }
+    ],
+    "question_kinds": [
+      {
+        "kind": "single_passage",
+        "role": "supports",
+        "how": "Gives the cells of one row of a workbook (a tracker, a log, a register) by column letter once its sheet is known."
+      },
+      {
+        "kind": "totals_across_bill_rows",
+        "role": "not_for",
+        "how": "A priced bill has its own tools: bill_rows_read and bill_rows_aggregate. This tool is for the rows of any other table, such as a progress tracker or a quantity sheet."
+      },
+      {
+        "kind": "specification_and_bill",
+        "role": "not_for",
+        "how": "Neither a specification clause nor a priced bill row is read here; search for the clause and use the bill row tools for the bill."
+      },
+      {
+        "kind": "specification_and_drawing",
+        "role": "not_for",
+        "how": "It reads only workbook rows; neither a specification clause nor a drawing is a workbook row."
+      }
+    ],
+    "links": [
+      {
+        "id": "document_type:project_documents",
+        "role": "fed_by",
+        "input": "document_id",
+        "how": "The workbook is a project document: its id comes from a search result or the document list."
+      },
+      {
+        "id": "tool:table_rows_aggregate",
+        "role": "feeds",
+        "how": "The ids of the rows a question means go to the aggregate, which counts them and totals a column, or two columns multiplied row by row."
+      }
+    ]
   }
 }

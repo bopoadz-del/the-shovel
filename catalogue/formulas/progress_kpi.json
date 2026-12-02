@@ -125,6 +125,12 @@
         "role": "fed_by",
         "input": "planned_total",
         "how": "The total planned quantity is read from the programme or the bill."
+      },
+      {
+        "id": "tool:table_rows_aggregate",
+        "role": "fed_by",
+        "input": "actual_cum",
+        "how": "An actual cumulative quantity summed over the rows of a progress tracker comes from the table row tools, not from adding cells by eye."
       }
     ]
   }
