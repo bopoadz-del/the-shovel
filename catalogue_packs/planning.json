@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:cash_flow",
-      "fingerprint": "sha256:ff6ec2d61f18a870",
+      "fingerprint": "sha256:ed17926edc1c1498",
       "approved": false,
       "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over 30, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does); it does not give the month-by-month net cash.",
       "not_to_be_confused_with": [
@@ -16,7 +16,7 @@
     },
     {
       "id": "formula:cpm_network",
-      "fingerprint": "sha256:79b34d9c11a1fd1d",
+      "fingerprint": "sha256:cd47195b74deb664",
       "approved": false,
       "purpose": "Forward and backward pass over a whole activity network with its links and lags: early and late dates, total and free float of every activity, the project duration and the critical path.",
       "not_to_be_confused_with": [
@@ -40,7 +40,7 @@
     },
     {
       "id": "formula:critical_path_float",
-      "fingerprint": "sha256:f67df22089814410",
+      "fingerprint": "sha256:b10962838a28cceb",
       "approved": false,
       "purpose": "Total float of one activity from its early and late start and finish, and whether it is critical (zero or negative float). Free float is not computed here.",
       "not_to_be_confused_with": [
@@ -80,7 +80,7 @@
     },
     {
       "id": "formula:floor_cycle_progress",
-      "fingerprint": "sha256:aa5bff8a135c0dfb",
+      "fingerprint": "sha256:9f162ff62a773b6c",
       "approved": false,
       "purpose": "Weighted progress across floor or zone elements: completed over total units per element, and the sum of each element's progress times its weight over the sum of the weights.",
       "not_to_be_confused_with": [
@@ -92,7 +92,7 @@
     },
     {
       "id": "formula:manhours_scurve",
-      "fingerprint": "sha256:e034737fdf30d997",
+      "fingerprint": "sha256:e4c63e539b993e73",
       "approved": false,
       "purpose": "Planned and actual man-hours to date as percentages of the planned total, and a productivity index: the planned percentage divided by the actual percentage.",
       "not_to_be_confused_with": [
@@ -164,7 +164,7 @@
     },
     {
       "id": "formula:progress_kpi",
-      "fingerprint": "sha256:ee65ec38711b22da",
+      "fingerprint": "sha256:8fdc5f359a96ff78",
       "approved": false,
       "purpose": "Planned and actual progress to date as percent of the planned total and their variance, with a progress-based SPI (actual over planned to date); without a planned total it gives the SPI only.",
       "not_to_be_confused_with": [
@@ -176,7 +176,7 @@
     },
     {
       "id": "formula:progress_quantity",
-      "fingerprint": "sha256:1b690195b0fc02c5",
+      "fingerprint": "sha256:546a8c0f1c67b2d6",
       "approved": false,
       "purpose": "Planned and actual percent complete of one quantity, the quantity remaining and the progress variance in percent.",
       "not_to_be_confused_with": [
@@ -225,7 +225,7 @@
     },
     {
       "id": "skill:planning.l2",
-      "fingerprint": "sha256:bb7f18fc85500061",
+      "fingerprint": "sha256:477d52057fedebae",
       "approved": false,
       "purpose": "Critical path and delay impact: early and late dates, total and free float, the critical path and the days of a stated delay absorbed by float, from the activities and logic supplied; it assumes no durations or logic.",
       "not_to_be_confused_with": [
@@ -237,7 +237,7 @@
     },
     {
       "id": "skill:planning.l3",
-      "fingerprint": "sha256:f7d5440575e948a1",
+      "fingerprint": "sha256:6dcc46e27d81ee7d",
       "approved": false,
       "purpose": "Schedule narrative for the owner: what moved and by how much from the programme comparison, and why with a record for each cause; no cause without a record.",
       "not_to_be_confused_with": []
@@ -251,7 +251,7 @@
     },
     {
       "id": "skill:planning.l5",
-      "fingerprint": "sha256:d694b5173145797d",
+      "fingerprint": "sha256:c7efcef1062f11b4",
       "approved": false,
       "purpose": "Binding-constraint analysis: where work waits most from the records, the one constraint that bounds the work front and the response class (exploit, elevate, subordinate); it estimates no rates.",
       "not_to_be_confused_with": [

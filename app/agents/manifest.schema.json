@@ -141,6 +141,7 @@
               "output": { "type": "string" },
               "done_when": { "type": "string" },
               "lineage": { "type": "string" },
+              "runs_on": { "type": "array", "items": { "type": "string", "pattern": "^(formula|kernel|knowledge|tool|document_type):[A-Za-z0-9][A-Za-z0-9_.-]*$" } },
               "attribution": {
                 "type": "object",
                 "properties": {
