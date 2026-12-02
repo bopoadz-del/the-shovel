@@ -19,6 +19,7 @@ import inspect
 import logging
 import math
 import re
+from datetime import date
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 _LOG = logging.getLogger(__name__)
@@ -200,9 +201,36 @@ def _accepted_range(row: Dict[str, Any]) -> str:
     return shown
 
 
+def _iso_calendar_date(value: Any):
+    """The ISO calendar date ``value`` writes, or None.
+
+    Read only with ``date.fromisoformat``. A value that does not parse is
+    not a date, and nothing is calculated from it."""
+    found = None
+    if isinstance(value, str):
+        try:
+            found = date.fromisoformat(value.strip())
+        except ValueError:
+            found = None
+    return found
+
+
+def _refused_number_is_a_date(rejected: Iterable) -> bool:
+    """True when a value refused as not a number is an ISO calendar date."""
+    for row in rejected or ():
+        if row.get("reason") == "not_a_number" and _iso_calendar_date(row.get("value")) is not None:
+            return True
+    return False
+
+
 def input_question(calculation: str, rejected: List[Dict[str, Any]],
                    missing: Iterable[str] = ()) -> str:
     """Ask the user again for inputs the calculator would not run, by their labels."""
+    # A date refused as not a number names the date step. The refusal stays
+    # a refusal: the date step is not called and nothing is calculated.
+    date_line = ""
+    if _refused_number_is_a_date(rejected):
+        date_line = "The date step is formula:calendar_date_step."
     display = formula_display_name(calculation) or "calculation"
     sentences: List[str] = []
     labels: List[str] = []
@@ -254,7 +282,10 @@ def input_question(calculation: str, rejected: List[Dict[str, Any]],
         sentences.append(f"What {asked[0]} should I use?")
     elif asked:
         sentences.append(f"What values should I use for the {_joined(asked)}?")
-    return " ".join(sentences)
+    text = " ".join(sentences)
+    if date_line:
+        text = f"{text}\n{date_line}"
+    return text
 
 
 def _rounded(number: float) -> float:

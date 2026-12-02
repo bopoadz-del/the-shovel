@@ -825,7 +825,14 @@ def scale_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
 EXPONENT = r"(?:[eE][-+]?\d+|(?![eE][-+]?\d))"
 
 #: A signed figure as people write it: "-0.2", "1,250", ".5", "3e-4".
-SIGNED_NUMBER = r"[-+]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)" + EXPONENT
+#: A comma groups thousands, three digits to a group ("1,250", "12,500").
+#: A comma that is not a group of three digits is not part of a number.
+#: The grouped form needs at least one comma group and the whole integer
+#: ends on a digit boundary, so no branch can match a strict prefix of a
+#: longer digit run ("2041" is never read as "204" where nothing anchors
+#: the end of the match).
+_THOUSANDS = r"\d{1,3}(?:,\d{3})+"
+SIGNED_NUMBER = r"[-+]?(?:(?:" + _THOUSANDS + r"|\d+)(?!\d)(?:\.\d*)?|\.\d+)" + EXPONENT
 
 #: The sign of a figure inside a sentence. A hyphen after a digit or a word
 #: is a range or a compound ("10-12", "B-12"), not a minus; after a space,
