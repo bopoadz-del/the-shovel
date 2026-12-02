@@ -152,6 +152,12 @@ def test_an_end_date_with_a_period_and_no_amount_is_refused(start, end, unit):
     assert out.get("result") is None, out
     assert out.get("raised") is not True, out
     assert found == said, out
+    # The period unit was supplied; the refusal asks for the missing amount,
+    # never for an input the caller already gave.
+    assert out.get("missing") == ["amount"], out
+    question = str(out.get("question") or "")
+    assert "period count" in question, out
+    assert "What period unit should I use" not in question, out
 
 
 @pytest.mark.parametrize("start,end,days", [

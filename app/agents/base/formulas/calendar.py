@@ -111,7 +111,8 @@ def calendar_date_step(
     and a period, or neither, is refused — never guessed."""
     end_given, amount_given = _present(end_date), _present(amount)
     if end_given and _present(period_unit) and not amount_given:
-        return _refusal("period_unit only applies with amount", "period_unit")
+        # The period unit was given; what the refusal asks for is the amount.
+        return _refusal("period_unit only applies with amount", "amount")
     if end_given and amount_given:
         return _refusal("both_given", "end_date", "amount")
     if not end_given and not amount_given:
