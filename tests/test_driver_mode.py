@@ -653,13 +653,14 @@ def test_streamed_pieces_keep_their_line_breaks(monkeypatch):
     assert "".join(e["content"] for e in events if e["type"] == "token") == answer
 
 
-def test_max_steps_default_and_env_override(monkeypatch):
+@pytest.mark.parametrize("value,expected", [
+    (None, 12), ("3", 3), ("18", 18), ("not-a-number", 12)])
+def test_max_steps_default_and_env_override(monkeypatch, value, expected):
     """With DRIVER_MAX_STEPS unset the driver allows 12 tool rounds; a set
-    value still wins (two values, so no constant can pass)."""
-    monkeypatch.delenv("DRIVER_MAX_STEPS", raising=False)
-    assert driver.max_steps() == 12
-    for value in ("3", "18"):
+    numeric value still wins; a non-numeric value falls back to the same
+    default."""
+    if value is None:
+        monkeypatch.delenv("DRIVER_MAX_STEPS", raising=False)
+    else:
         monkeypatch.setenv("DRIVER_MAX_STEPS", value)
-        assert driver.max_steps() == int(value)
-    monkeypatch.setenv("DRIVER_MAX_STEPS", "not-a-number")
-    assert driver.max_steps() == 12
+    assert driver.max_steps() == expected
