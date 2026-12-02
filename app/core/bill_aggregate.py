@@ -30,7 +30,6 @@ Nothing here names a bill, a section, a row or a question.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import re
@@ -39,6 +38,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.core import bill_table_geometry as g
+from app.core import row_ids
 
 _LOG = logging.getLogger(__name__)
 
@@ -487,30 +487,21 @@ def placed_bills(row: SheetRow, ranges: dict[str, tuple[int, int]] | None = None
 # every id exists, sums the rows named, and states what each section touched
 # holds that was NOT named (:func:`aggregate_ids`), so a short selection shows.
 
-#: Lines in one page of a read: an index page or a page of a section's rows.
-#: A compact line measures under ~100 characters, so a page stays well inside
-#: the driver's tool-result cap; nothing is dumped whole.
-READ_PAGE_LINES = 100
-
-#: A row id: ``<bill fingerprint>-<section>.<row>``. The fingerprint is taken
-#: over every row of the derived copy, so an id given before the bill was
-#: derived again does not name a row of the new copy: it is refused, never
-#: matched to whatever row now sits at that place. Section and row are
-#: written as the read prints them: ASCII digits, without leading zeros,
-#: so ``1.01``, ``01.1`` and an id with any other script's digits are not
-#: ids. A repeat is found on the row an id resolves to (:func:`aggregate_ids`),
-#: not on its text.
-_ROW_ID_RE = re.compile(r"([0-9a-f]{6})-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
-
-REREAD = "this bill was read again since that id was given; read the section again with bill_rows_read"
-UNKNOWN_ID = "no row has this id in this bill; read the section with bill_rows_read for its ids"
-NOT_AN_ID = "not a row id; ids look like abc123-12.3 and come from bill_rows_read"
+#: Lines in one page of a read, row ids and the refusal wording are shared
+#: with every row-by-row table tool (:mod:`app.core.row_ids`). A repeat is
+#: found on the row an id resolves to (:func:`aggregate_ids`), not on its text.
+READ_PAGE_LINES = row_ids.READ_PAGE_LINES
+_ROW_ID_RE = row_ids.ROW_ID_RE
+_READ_TOOL = "bill_rows_read"
+_REFUSALS = row_ids.refusals("bill", "section", _READ_TOOL)
+REREAD = _REFUSALS["reread"]
+UNKNOWN_ID = _REFUSALS["unknown"]
+NOT_AN_ID = _REFUSALS["not_an_id"]
+NO_IDS = _REFUSALS["no_ids"]
 OTHER_BILL = ("this id is of another bill than the document_id given; pass that bill's "
               "document_id, or leave document_id out")
 SAME_BILL = ("this bill is in more than one document of the project; pass the document_id "
              "of the one you read")
-NO_IDS = ("name the rows by id: read the bill's sections with bill_rows_read, then its "
-          "section's rows, and pass the ids of the rows the question means")
 
 
 @dataclass
@@ -542,8 +533,8 @@ def bill_fingerprint(items: Sequence[SheetRow]) -> str:
     """Six hex digits over every row of the copy (section, path, cells and
     pages): two reads of the same copy give the same fingerprint, a copy
     derived again with any cell changed gives another."""
-    return _digest([[r.sheet, list(r.path), r.ref, r.description, r.unit, r.quantity,
-                     r.rate, r.amount, r.pages] for r in items])[:6]
+    return row_ids.fingerprint([[r.sheet, list(r.path), r.ref, r.description, r.unit,
+                                 r.quantity, r.rate, r.amount, r.pages] for r in items])
 
 
 def _pages_text(pages: Sequence[int]) -> str:
@@ -553,20 +544,11 @@ def _pages_text(pages: Sequence[int]) -> str:
     return f"p.{low}" if low == high else f"p.{low}-{high}"
 
 
-def _page_of(lines: list[Any], page: int) -> tuple[list[Any], int, int]:
-    """Page ``page`` (from 1) of ``lines``, the page actually given and the
-    page count. A page past the end gives the last page; below 1 the first."""
-    count = max(1, -(-len(lines) // READ_PAGE_LINES))
-    page = min(max(1, page), count)
-    start = (page - 1) * READ_PAGE_LINES
-    return lines[start:start + READ_PAGE_LINES], page, count
+_page_of = row_ids.page_of
 
 
 def _next_page(page: int, count: int, section: int | None) -> str:
-    if page >= count:
-        return ""
-    where = f"section={section}, " if section is not None else ""
-    return f"call bill_rows_read again with {where}page={page + 1} for the next page"
+    return row_ids.next_page(_READ_TOOL, page, count, "section", section)
 
 
 def read_index(
@@ -1009,12 +991,7 @@ def _fingerprint_holders(project_id: str) -> dict[str, list[dict[str, Any]]]:
     return out
 
 
-def _digest(items: Any) -> str:
-    """A short, stable fingerprint of ``items``: equal inputs give equal
-    digests, so two calls can be compared from the log without the log
-    holding any of the words or rows themselves."""
-    blob = json.dumps(items, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
+_digest = row_ids.digest
 
 
 def selection_log_line(
