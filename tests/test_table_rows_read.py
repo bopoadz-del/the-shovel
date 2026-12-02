@@ -114,8 +114,9 @@ def test_ids_change_when_any_cell_changes(book, sheet, changed_sheet, row, col, 
     assert table_rows.read_table(_cells(changed), sheet)["rows"][0].split("-")[0] != first
 
 
-def test_two_documents_give_two_fingerprints(project):
-    fps = {table_rows.read_project_table(project, d, sheet=1)["rows"][0].split("-")[0]
+@pytest.mark.parametrize("sheet", [1, 2])
+def test_two_documents_give_two_fingerprints(project, sheet):
+    fps = {table_rows.read_project_table(project, d, sheet=sheet)["rows"][0].split("-")[0]
            for d in ("d-track", "d-log")}
     assert len(fps) == 2
 
