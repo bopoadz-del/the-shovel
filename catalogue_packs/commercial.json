@@ -132,7 +132,7 @@
     },
     {
       "id": "skill:commercial.q3",
-      "fingerprint": "sha256:2959a7a82e52d960",
+      "fingerprint": "sha256:45cb8cfc09dcb30e",
       "approved": false,
       "purpose": "Interim payment certificate check: the arithmetic of a payment application against the schedule of values and the previous certificate, with the working, the reconciliation and the flags.",
       "not_to_be_confused_with": []

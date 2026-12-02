@@ -20,6 +20,7 @@ import shutil
 
 import pytest
 
+from app.agents.driver import catalogue
 from app.agents.driver import catalogue_files as cf
 from app.agents.driver import sheet as sheet_mod
 
@@ -232,7 +233,12 @@ def test_facts_refuses_a_figure_json_cannot_hold(capabilities, bound):
 
 @pytest.mark.parametrize("kind,index", [("formula", 0), ("knowledge", 3)])
 def test_drift_names_a_missing_file(copy_dir, shipped, kind, index):
-    doc = _a_file(shipped, kind, index)
+    # A file another file names as a neighbour cannot go missing quietly:
+    # ``load`` refuses the set (its own test). Drift is shown on a file no
+    # neighbour names.
+    named = {n["id"] for d in shipped.values() for n in d["hints"]["not_to_be_confused_with"]}
+    ids = sorted(i for i, d in shipped.items() if d["kind"] == kind and i not in named)
+    doc = shipped[ids[index]]
     rel = cf.path_of(kind, doc["id"])
     os.remove(os.path.join(copy_dir, rel))
     assert cf.drift(copy_dir) == [f"missing file: {rel} for {doc['id']}"]
@@ -674,3 +680,274 @@ def test_entries_stay_whole_when_the_files_cannot_load(shipped, capabilities, co
         f.write(fault)
     assert [e["id"] for e in catalogue.entries()] == before
     assert _entry_of(entry_id)["when_to_use"] == ""
+
+
+# -- a formula file's worked example: shown once approved, checked by running it ------------
+
+def _with_example(shipped, entry_id, inputs, outputs, approved=True):
+    doc = json.loads(json.dumps(shipped[entry_id]))
+    doc["hints"].update(approved=approved, purpose=doc["hints"]["purpose"] or "A purpose.")
+    doc["hints"]["example"] = {"inputs": inputs, "outputs": outputs}
+    return doc
+
+
+@pytest.mark.parametrize("quantity,rate", [(12, 3.5), (400, 0.25)])
+def test_an_example_that_agrees_has_no_problem_and_a_wrong_figure_is_named(shipped, quantity, rate):
+    entry_id = "formula:unit_cost_total"
+    right = _with_example(shipped, entry_id, {"quantity": quantity, "unit_rate": rate},
+                          {"total_cost": quantity * rate})
+    assert cf.example_problems(right) == []
+    wrong = _with_example(shipped, entry_id, {"quantity": quantity, "unit_rate": rate},
+                          {"total_cost": quantity * rate + 1})
+    found = cf.example_problems(wrong)
+    assert len(found) == 1 and "total_cost" in found[0] and repr(quantity * rate + 1) in found[0]
+
+
+@pytest.mark.parametrize("quantity,rate", [(1234, 5.6789), (987, 3.21)])
+def test_a_figure_written_to_the_packs_significant_digits_agrees_and_one_digit_off_does_not(
+        shipped, quantity, rate):
+    from app.agents.driver import kernel_packs
+    from app.lib.construction_formulas import run_calculation
+    entry_id = "formula:unit_cost_total"
+    inputs = {"quantity": quantity, "unit_rate": rate}
+    exact = run_calculation("unit_cost_total", dict(inputs))["result"]["total_cost"]
+    written = float(f"{exact:.{kernel_packs.SIGNIFICANT_DIGITS}g}")
+    assert written != exact
+    assert cf.example_problems(_with_example(shipped, entry_id, inputs, {"total_cost": written})) == []
+    step = 10 ** (len(str(int(written))) - kernel_packs.SIGNIFICANT_DIGITS)
+    found = cf.example_problems(_with_example(shipped, entry_id, inputs, {"total_cost": written + step}))
+    assert len(found) == 1 and "total_cost" in found[0]
+
+
+@pytest.mark.parametrize("length,width,depth", [(2, 3, 1), (5, 4, 0.5)])
+def test_an_example_is_checked_output_by_output(shipped, length, width, depth):
+    entry_id = "formula:excavation_volume"
+    bank = length * width * depth
+    doc = _with_example(shipped, entry_id, {"length_m": length, "width_m": width, "depth_m": depth,
+                                            "bulking_factor": 0.2},
+                        {"bank_volume_m3": bank, "loose_volume_m3": bank * 1.2 + 5})
+    found = cf.example_problems(doc)
+    assert len(found) == 1 and "loose_volume_m3" in found[0] and "bank_volume_m3" not in found[0]
+
+
+def test_a_file_without_an_example_has_no_example_problem_and_shows_none(shipped):
+    doc = json.loads(json.dumps(shipped["formula:unit_cost_total"]))
+    doc["hints"].pop("example", None)
+    assert cf.example_problems(doc) == [] and cf.example_shown(doc) == []
+
+
+def test_an_example_the_formula_refuses_is_a_problem(shipped):
+    doc = _with_example(shipped, "formula:unit_cost_total", {"quantity": "not a figure", "unit_rate": 2},
+                        {"total_cost": 2})
+    found = cf.example_problems(doc)
+    assert len(found) == 1 and "did not run" in found[0]
+
+
+@pytest.mark.parametrize("inputs,outputs,given,result", [
+    ({"quantity": 3, "unit_rate": 2.5}, {"total_cost": 7.5}, "quantity = 3, unit_rate = 2.5", "total_cost = 7.5"),
+    ({"quantity": 10, "unit_rate": [1, 2]}, {"total_cost": 4}, "quantity = 10, unit_rate = [1, 2]", "total_cost = 4"),
+])
+def test_example_shown_writes_the_files_inputs_and_outputs(shipped, inputs, outputs, given, result):
+    doc = _with_example(shipped, "formula:unit_cost_total", inputs, outputs)
+    assert cf.example_shown(doc) == [{"invented": True, "run": True, "given": given, "result": result}]
+
+
+@pytest.mark.parametrize("entry_id", ["formula:unit_cost_total", "formula:excavation_volume"])
+def test_enrich_carries_an_approved_example_only_and_never_replaces_a_declared_one(shipped, capabilities,
+                                                                                   entry_id):
+    entries = {e["id"]: e for _k, e in capabilities}
+    plain = [dict(entries[entry_id], examples=[], gaps=["examples"])]
+    files = {entry_id: _with_example(shipped, entry_id, {"a": 1}, {"b": 2}, approved=False)}
+    assert cf.enrich(plain, files)[0]["examples"] == [] and cf.enrich(plain, files)[0]["gaps"] == ["examples"]
+    files[entry_id]["hints"]["approved"] = True
+    out = cf.enrich(plain, files)[0]
+    assert out["examples"] == [{"invented": True, "run": True, "given": "a = 1", "result": "b = 2"}]
+    assert "examples" not in out["gaps"]
+    declared = [dict(plain[0], examples=[{"invented": True, "given": "x", "result": "y"}])]
+    assert cf.enrich(declared, files)[0]["examples"] == declared[0]["examples"]
+
+
+@pytest.mark.parametrize("first,second", [(80, 70), (55, 95)])
+def test_a_table_output_must_equal_what_the_formula_gives(shipped, first, second):
+    entry_id = "formula:bid_weighted_totals"
+    inputs = {"bidders": [{"name": "A", "t": first}, {"name": "B", "t": second}], "weights": {"t": 1}}
+    from app.lib.construction_formulas import run_calculation
+    totals = run_calculation("bid_weighted_totals", json.loads(json.dumps(inputs)))["result"]["totals"]
+    assert [t["weighted_total"] for t in totals] == [first, second]
+    assert cf.example_problems(_with_example(shipped, entry_id, inputs, {"totals": totals})) == []
+    changed = json.loads(json.dumps(totals))
+    changed[0]["rank"] += 1
+    found = cf.example_problems(_with_example(shipped, entry_id, inputs, {"totals": changed}))
+    assert len(found) == 1 and "totals" in found[0]
+
+
+@pytest.mark.parametrize("bad", [{"inputs": {"a": 1}, "outputs": {"b": None}},
+                                 {"inputs": {}, "outputs": {"b": 2}},
+                                 {"inputs": {"a": 1}}])
+def test_the_schema_refuses_a_malformed_example(shipped, bad):
+    doc = json.loads(json.dumps(shipped["formula:unit_cost_total"]))
+    doc["hints"]["example"] = bad
+    assert cf.problems(doc)
+
+
+@pytest.mark.parametrize("entry_id,words", [
+    ("formula:excavation_volume", "Not for a figure the project's own drawing states; read that figure."),
+    ("knowledge:equipment.cycle_production", "The project's own plant returns govern; this gives only the method."),
+])
+def test_a_files_own_when_not_words_follow_its_neighbours_in_when_not(shipped, entry_id, words):
+    doc = json.loads(json.dumps(shipped[entry_id]))
+    doc["hints"].pop("when_not", None)
+    before = cf.hint_text(doc)
+    doc["hints"]["when_not"] = words
+    assert cf.problems(doc) == []
+    use, avoid = cf.hint_text(doc)
+    assert use == before[0] and avoid.endswith(words) and avoid.startswith(before[1])
+    if before[1]:
+        assert avoid == before[1] + " " + words
+    # No words of its own: when_not is the neighbours alone.
+    doc["hints"]["when_not"] = "   " + words + "   "
+    assert cf.hint_text(doc)[1] == avoid
+    del doc["hints"]["when_not"]
+    assert cf.hint_text(doc) == before
+
+
+@pytest.mark.parametrize("bad", ["", "too short", "x" * 401, 12])
+def test_the_schema_refuses_a_when_not_that_is_blank_long_or_not_words(shipped, bad):
+    doc = json.loads(json.dumps(shipped["knowledge:equipment.cycle_production"]))
+    doc["hints"]["when_not"] = bad
+    assert cf.problems(doc)
+
+
+@pytest.mark.parametrize("kind,example", [
+    ("rag", {"inputs": {"a": 1}, "outputs": {"b": 2}}),
+    ("kernel", {"inputs": {"x": 3.5}, "outputs": {"y": 7}}),
+    ("rag", {"chain": "Invented: a figure from a bill feeds the next formula, and its result feeds another."}),
+])
+def test_the_schema_refuses_an_example_on_a_file_that_is_not_a_formula_or_knowledge(shipped, kind, example):
+    doc = json.loads(json.dumps(next(d for d in shipped.values() if d["kind"] == kind)))
+    assert cf.problems(doc) == []
+    doc["hints"]["example"] = example
+    assert cf.problems(doc)
+
+
+# -- a knowledge item's worked example: run where it can be evaluated, words where not ------
+
+_CHAIN = ("Invented: a programme states 12000 m3 over 20 working days; this item turns it into a rate, "
+          "and that rate feeds the next formula.")
+
+
+def _with_knowledge_example(shipped, entry_id, example):
+    doc = json.loads(json.dumps(shipped[entry_id]))
+    doc["hints"]["example"] = example
+    return doc
+
+
+@pytest.mark.parametrize("entry_id,inputs,name,value", [
+    ("knowledge:equipment.cycle_production", {"cycle_time": 2.5, "unit_capacity": 4}, "result", 96),
+    ("knowledge:equipment.required_daily_rate", {"total_quantity": 9000, "working_days": 30}, "result", 300),
+])
+def test_an_evaluable_knowledge_example_is_run_and_a_wrong_figure_is_named(shipped, entry_id, inputs, name, value):
+    right = _with_knowledge_example(shipped, entry_id, {"inputs": inputs, "outputs": {name: value}, "chain": _CHAIN})
+    assert cf.problems(right) == [] and cf.example_problems(right) == []
+    wrong = _with_knowledge_example(shipped, entry_id, {"inputs": inputs, "outputs": {name: value + 1}})
+    found = cf.example_problems(wrong)
+    assert len(found) == 1 and name in found[0] and repr(value + 1) in found[0]
+
+
+@pytest.mark.parametrize("entry_id", ["knowledge:equipment.cycle_production",
+                                      "knowledge:equipment.machines_required"])
+def test_an_evaluable_knowledge_item_with_words_only_is_a_problem(shipped, entry_id):
+    doc = _with_knowledge_example(shipped, entry_id, {"chain": _CHAIN})
+    assert cf.problems(doc) == []
+    found = cf.example_problems(doc)
+    assert len(found) == 1 and "can be evaluated" in found[0]
+
+
+@pytest.mark.parametrize("entry_id", ["knowledge:thermal.core_temp_limit", "knowledge:fidic_2017_administration",
+                                      "knowledge:procurement.interim_payment_flow"])
+def test_a_knowledge_item_that_cannot_be_evaluated_takes_words_and_refuses_figures(shipped, entry_id):
+    words = _with_knowledge_example(shipped, entry_id, {"chain": _CHAIN})
+    assert cf.problems(words) == [] and cf.example_problems(words) == []
+    assert cf.example_shown(words) == [{"invented": True, "run": False, "chain": _CHAIN}]
+    figures = _with_knowledge_example(shipped, entry_id, {"inputs": {"a": 1}, "outputs": {"result": 2}})
+    found = cf.example_problems(figures)
+    assert len(found) == 1 and "cannot be evaluated" in found[0]
+
+
+@pytest.mark.parametrize("inputs", [{"cycle_time": 2.5}, {"unit_capacity": 4}])
+def test_a_knowledge_example_the_evaluator_refuses_is_a_problem(shipped, inputs):
+    doc = _with_knowledge_example(shipped, "knowledge:equipment.cycle_production",
+                                  {"inputs": inputs, "outputs": {"result": 1}})
+    found = cf.example_problems(doc)
+    assert len(found) == 1 and "did not run" in found[0]
+
+
+@pytest.mark.parametrize("rule_id", ["no.such.entry", 7])
+def test_a_knowledge_example_whose_entry_does_not_exist_is_a_problem(shipped, rule_id):
+    doc = _with_knowledge_example(shipped, "knowledge:equipment.cycle_production",
+                                  {"inputs": {"cycle_time": 2, "unit_capacity": 1}, "outputs": {"result": 30}})
+    doc["facts"]["call"]["arguments"]["rule_id"] = rule_id
+    found = cf.example_problems(doc)
+    assert len(found) == 1 and "no knowledge entry" in found[0]
+
+
+@pytest.mark.parametrize("entry_id,example,refused", [
+    ("formula:unit_cost_total", {"chain": _CHAIN}, True),
+    ("formula:unit_cost_total", {"inputs": {"quantity": 2, "unit_rate": 3}, "outputs": {"total_cost": 6},
+                                 "chain": _CHAIN}, False),
+    ("knowledge:thermal.core_temp_limit", {"chain": _CHAIN}, False),
+    ("knowledge:thermal.core_temp_limit", {"chain": "too short"}, True),
+    ("knowledge:thermal.core_temp_limit", {}, True),
+    ("knowledge:equipment.cycle_production", {"outputs": {"result": 1}, "chain": _CHAIN}, True),
+])
+def test_the_schema_takes_chain_words_on_knowledge_and_figures_always_on_a_formula(shipped, entry_id, example,
+                                                                                   refused):
+    doc = _with_knowledge_example(shipped, entry_id, example)
+    assert bool(cf.problems(doc)) is refused
+
+
+@pytest.mark.parametrize("example,shown", [
+    ({"inputs": {"a": 1}, "outputs": {"b": 2}, "chain": _CHAIN},
+     {"invented": True, "run": True, "given": "a = 1", "result": "b = 2", "chain": _CHAIN}),
+    ({"chain": "  " + _CHAIN + " "}, {"invented": True, "run": False, "chain": _CHAIN}),
+])
+def test_example_shown_marks_words_as_not_run(shipped, example, shown):
+    doc = _with_knowledge_example(shipped, "knowledge:equipment.cycle_production", example)
+    assert cf.example_shown(doc) == [shown]
+
+
+# -- a playbook procedure's worked example -------------------------------------
+
+def _hat_with(procs):
+    from app.agents import catalog
+
+    hat = next(h for h in catalog.list_hats() if h.playbook and h.playbook.procedures)
+    hat = hat.model_copy(deep=True)
+    hat.playbook.procedures = [hat.playbook.procedures[0].model_copy(update=p) for p in procs]
+    return hat
+
+
+@pytest.mark.parametrize("words", ["Invented: a bill row of 400 m3 at 50 per m3 is 20000.",
+                                   "Invented: 10 days of float on a 3-day delay leave 7 days."])
+def test_a_procedures_example_is_shown_on_its_skill_as_invented_and_not_run(monkeypatch, words):
+    from app.agents import catalog
+
+    hat = _hat_with([{"id": "p1", "example": "  " + words + " "}, {"id": "p2", "example": "   "}])
+    monkeypatch.setattr(catalog, "list_hats", lambda: [hat])
+    first, second = catalogue._skill_entries()
+    assert first["examples"] == [{"invented": True, "run": False, "chain": words}]
+    assert second["examples"] == []
+
+
+@pytest.mark.parametrize("words", ["Invented: a bill row of 400 m3 at 50 per m3 is 20000.",
+                                   "Invented: 10 days of float on a 3-day delay leave 7 days."])
+def test_the_procedure_behind_a_skill_leaves_its_example_to_the_entry(monkeypatch, words):
+    from app.agents import catalog
+    from app.agents.driver import kernel_packs
+
+    hat = _hat_with([{"id": "p1", "example": words, "title": "First"}, {"id": "p2", "title": "Second"}])
+    monkeypatch.setattr(catalog, "list_hats", lambda: [hat])
+    for entry, title in zip(catalogue._skill_entries(), ("First", "Second")):
+        behind = kernel_packs.procedure_behind(entry)
+        assert "example" not in behind and behind["title"] == title
+    assert catalogue._skill_entries()[0]["examples"][0]["chain"] == words

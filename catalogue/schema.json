@@ -26,6 +26,14 @@
       "then": { "properties": { "id": { "pattern": "^knowledge:" } } }
     },
     {
+      "if": { "properties": { "kind": { "enum": ["formula", "knowledge"] } } },
+      "else": { "properties": { "hints": { "not": { "required": ["example"] } } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "formula" } } },
+      "then": { "properties": { "hints": { "properties": { "example": { "required": ["inputs"] } } } } }
+    },
+    {
       "if": { "properties": { "kind": { "const": "rag" } } },
       "then": {
         "properties": {
@@ -125,6 +133,27 @@
               "difference": { "type": "string", "minLength": 10, "maxLength": 300 }
             }
           }
+        },
+        "example": {
+          "description": "Formulas and knowledge only: one worked example with invented figures. `inputs` and `outputs` are the inputs as the item takes them and the outputs it gives on them, by output name (a number is compared to the packs' significant digits, any other value must be equal); they are run as a check (tests/test_catalogue_files.py): a formula through its calculator, a knowledge item through the knowledge evaluator. A formula's example always has them; a knowledge item that can be evaluated must have them; one that cannot must not. `chain` is words: the chain the item sits in, from a figure in a kind of project document through this item to the formula its result feeds. Words are shown to the model marked invented and not run: a hint, not a check. Shown on the entry once the hint is approved.",
+          "type": "object",
+          "additionalProperties": false,
+          "dependencies": { "inputs": ["outputs"], "outputs": ["inputs"] },
+          "anyOf": [{ "required": ["inputs"] }, { "required": ["chain"] }],
+          "properties": {
+            "chain": { "type": "string", "minLength": 20, "maxLength": 700 },
+            "inputs": { "type": "object", "minProperties": 1 },
+            "outputs": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "additionalProperties": { "not": { "type": "null" } }
+            }
+          }
+        },
+        "when_not": {
+          "type": "string", "minLength": 10, "maxLength": 400,
+          "description": "When this entry is not the answer, in plain words, beyond the neighbours it is not to be confused with: for example that a project's own document states the figure and this entry gives only the method. General and true for any project. Shown in the entry's when_not, after the neighbours, once the hint is approved."
         },
         "output_meaning": {
           "description": "What each output figure is, by output name: hand-written words beside the figure on the call card. Every name is one of the file's facts.outputs.",
