@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:delay_damages_daily",
-      "fingerprint": "sha256:4e7cd7f7c4d58d50",
+      "fingerprint": "sha256:52d5237442a3ce55",
       "approved": false,
       "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8. A flat amount of 100 governs over a rate: 100 per day with a rate of 5 gives 100.00 per day, and the rate is not used in the figure, but a rate given beside it is still checked, so 100 per day with a rate of 150 is refused. The rate path needs a contract amount: a rate of 0.1 with a contract amount of 0 is refused, and with 1000000 gives 1000.00 per day, the same with a flat amount of 0 given beside it. A rate of 100 is taken and 100.01 is refused. No cap and no time bar is applied; the currency is a label only.",
       "not_to_be_confused_with": []
@@ -51,7 +51,7 @@
   "knowledge": [
     {
       "id": "knowledge:fidic_2017_administration",
-      "fingerprint": "sha256:05381558c1c68933",
+      "fingerprint": "sha256:1742a25dc812d6fa",
       "approved": false,
       "purpose": "FIDIC 2017 contract administration in practice: document precedence, the Engineer's determinations, programme and time (EOT grounds, the 28-day notice), taking-over and defects, measurement and payment, securities, suspension and termination, the Clause 20 claims time-bars (notice 28 days from awareness, fully detailed claim 84 days) and the DAAB. It states that delay damages are at a pre-agreed rate capped in the Contract Data, the cap delay_damages_daily does not apply. To read beside the contract itself, which governs.",
       "not_to_be_confused_with": []
@@ -138,7 +138,7 @@
   "chains": [
     {
       "id": "monthly_values_to_delay_damages",
-      "fingerprint": "sha256:201e10f912b98e97",
+      "fingerprint": "sha256:d5a0406e2b5bdbf8",
       "approved": false,
       "purpose": "Delay damages at the contract's rate where the contract amount is the sum of the monthly work values forecast: the contractor cash flow gives that contract value, which is the contract amount of the daily delay damages, totalled over the days of delay. No cap is applied.",
       "steps": [
@@ -183,7 +183,7 @@
     },
     {
       "id": "delay_range_to_damages_exposure",
-      "fingerprint": "sha256:a875cfbda48558cf",
+      "fingerprint": "sha256:829601626dd97c60",
       "approved": false,
       "purpose": "Delay-damages exposure as a cost risk: the total at an optimistic, a most likely and a pessimistic number of days of delay, each by the same flat daily amount, then those three totals as one item's three-point range in a seeded cost Monte Carlo, giving the P50, P80 and P90 exposure. No cap is applied.",
       "steps": [
