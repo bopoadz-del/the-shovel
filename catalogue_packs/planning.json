@@ -92,7 +92,7 @@
     },
     {
       "id": "formula:manhours_scurve",
-      "fingerprint": "sha256:440af8c3a90392ea",
+      "fingerprint": "sha256:e4c63e539b993e73",
       "approved": false,
       "purpose": "Planned and actual man-hours to date as percentages of the planned total, and a productivity index: the planned percentage divided by the actual percentage.",
       "not_to_be_confused_with": [
@@ -164,7 +164,7 @@
     },
     {
       "id": "formula:progress_kpi",
-      "fingerprint": "sha256:d51067c7bfc27368",
+      "fingerprint": "sha256:1a1596bab4675e5a",
       "approved": false,
       "purpose": "Planned and actual progress to date as percent of the planned total and their variance, with a progress-based SPI (actual over planned to date); without a planned total it gives the SPI only.",
       "not_to_be_confused_with": [
@@ -176,7 +176,7 @@
     },
     {
       "id": "formula:progress_quantity",
-      "fingerprint": "sha256:5ccbbd0ffdb0e610",
+      "fingerprint": "sha256:35f723278163a853",
       "approved": false,
       "purpose": "Planned and actual percent complete of one quantity, the quantity remaining and the progress variance in percent.",
       "not_to_be_confused_with": [

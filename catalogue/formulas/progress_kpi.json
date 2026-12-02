@@ -86,7 +86,7 @@
     "fed_by": []
   },
   "hints": {
-    "approved": true,
+    "approved": false,
     "purpose": "Planned and actual progress to date as percent of the planned total and their variance, with a progress-based SPI (actual over planned to date); without a planned total it gives the SPI only.",
     "not_to_be_confused_with": [
       {
@@ -96,16 +96,17 @@
     ],
     "example": {
       "inputs": {
-        "planned_cum": 420,
-        "actual_cum": 378,
-        "planned_total": 1200
+        "planned_cum": 1480000,
+        "actual_cum": 1110000,
+        "planned_total": 3700000
       },
       "outputs": {
-        "planned_pct": 35.0,
-        "actual_pct": 31.5,
-        "variance_pct": -3.5,
-        "spi_progress": 0.9
-      }
+        "planned_pct": 40.0,
+        "actual_pct": 30.0,
+        "variance_pct": -10.0,
+        "spi_progress": 0.75
+      },
+      "chain": "Invented: a part of a bill is 3700000 out of 11300000 and is reported 30 percent complete, so the work value of that part is 1110000. The value a progress percent is applied to is the value of the same scope the percent was reported for. A part's value is the total of that part's own rows, named by id, and never the total of the whole bill unless the percent is reported for the whole bill. When no measured quantity is printed, the work value to date of a scope is that scope's value times its reported percent complete, and the answer says that is how it was valued."
     },
     "links": [
       {
@@ -131,6 +132,18 @@
         "role": "fed_by",
         "input": "actual_cum",
         "how": "An actual cumulative quantity summed over the rows of a progress tracker comes from the table row tools, not from adding cells by eye."
+      },
+      {
+        "id": "tool:table_rows_aggregate",
+        "role": "fed_by",
+        "input": "planned_cum",
+        "how": "The planned cumulative of a scope is the total of that scope's own rows, named by id."
+      },
+      {
+        "id": "tool:table_rows_aggregate",
+        "role": "fed_by",
+        "input": "planned_total",
+        "how": "The value a progress percent is applied to is the value of the same scope the percent was reported for. A part's value is the total of that part's own rows, named by id, and never the total of the whole bill unless the percent is reported for the whole bill."
       }
     ]
   }
