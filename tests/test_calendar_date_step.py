@@ -168,3 +168,30 @@ def test_an_end_date_alone_still_counts_the_days(start, end, days):
     out = _run({"start_date": start, "end_date": end})
     assert out["status"] == "success", out
     assert out["result"]["elapsed_days"] == days
+
+
+@pytest.mark.parametrize("start,amount,unit,expect_date,end,days", [
+    ("2041-03-10", 30, "day", "2041-04-09", "2041-04-09", 30),
+    ("2044-12-20", 2, "week", "2045-01-03", "2045-01-03", 14),
+])
+def test_the_declared_when_to_use_covers_period_counting_and_its_example_runs(
+        start, amount, unit, expect_date, end, days):
+    from app.lib.formula_registry import get
+
+    spec = get("calendar_date_step")
+    assert spec is not None
+    use = spec.when_to_use
+    # The hint says any date derived by adding or counting a period goes
+    # through the formula, never through prose arithmetic.
+    assert "adding or counting a period" in use
+    assert "never by prose arithmetic" in use
+    # The worked example the hint shows is the one that is run first below.
+    for token in ("2041-03-10", "2041-04-09", "amount=30", "period_unit=day",
+                  "result_date 2041-04-09", "elapsed_days 30"):
+        assert token in use, token
+    stepped = _run({"start_date": start, "amount": amount, "period_unit": unit})
+    assert stepped["status"] == "success", stepped
+    assert stepped["result"]["result_date"] == expect_date
+    counted = _run({"start_date": start, "end_date": end})
+    assert counted["status"] == "success", counted
+    assert counted["result"]["elapsed_days"] == days

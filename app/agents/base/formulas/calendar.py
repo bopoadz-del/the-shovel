@@ -99,6 +99,16 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
     },
     outputs={"elapsed_days": "d", "result_date": "-", "rule": "-"},
     standard="Gregorian calendar",
+    when_to_use=(
+        "Any date derived by adding or counting a period — a completion date "
+        "plus a contractual period, the days between two dates — is computed "
+        "here, never by prose arithmetic. Worked example on invented dates: a "
+        "substantial-completion date of 2041-03-10 plus 30 days of extension "
+        "is start_date=2041-03-10, amount=30, period_unit=day, giving "
+        "result_date 2041-04-09; the days from a progress date of "
+        "2041-03-10 to a milestone date of 2041-04-09 are start_date and "
+        "end_date, giving elapsed_days 30."
+    ),
 )
 def calendar_date_step(
     start_date: str,
