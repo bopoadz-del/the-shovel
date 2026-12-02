@@ -162,7 +162,7 @@ def aggregate_table(sheets: list[tuple[str, list[list[str]]]], ids: list[str], c
     data row of this copy is refused with its reason. Per sheet touched: its
     data rows and how many of them were not named."""
     col = column_index(column)
-    times = None if times_column in (None, "") else column_index(times_column)
+    times = column_index(times_column)
     if col is None or (times_column not in (None, "") and times is None):
         return {"status": "error", "reason": NOT_A_COLUMN, "error": "columns are letters "
                 "as the read printed them, such as A or AB"}
