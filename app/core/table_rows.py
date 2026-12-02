@@ -35,9 +35,10 @@ REASON_CODES = (NO_DOCUMENT, NOT_A_TABLE, NO_READABLE_BYTES, UNREADABLE, NO_SUCH
 def is_number(cell: str) -> bool:
     """A cell is a number when its whole text parses as a finite one."""
     try:
-        return math.isfinite(float(cell))
+        value = float(cell)
     except (TypeError, ValueError):
-        return False
+        value = math.nan
+    return math.isfinite(value)
 
 
 def column_letter(index: int) -> str:
