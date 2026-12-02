@@ -447,15 +447,105 @@ def call_for(doc: Dict[str, Any], values: Any) -> Dict[str, Any]:
 def hint_text(doc: Dict[str, Any]) -> Tuple[str, str]:
     """A file's hints as the two texts of a catalogue entry: when to use it
     (the purpose, then what a retrieval tool does for the question kinds it
-    serves) and when not (its neighbours, each with the difference, then the
-    question kinds it is not for)."""
+    serves) and when not (its neighbours, each with the difference, then its
+    own when-not words, then the question kinds it is not for)."""
     hints = doc["hints"]
     kinds = hints.get("question_kinds") or []
     use = " ".join([hints["purpose"].strip()] + [q["how"] for q in kinds if q["role"] != "not_for"])
     apart = "; ".join(f"{n['id']} ({n['difference']})" for n in hints["not_to_be_confused_with"])
-    avoid = " ".join(([f"Not to be confused with {apart}."] if apart else [])
+    own = (hints.get("when_not") or "").strip()
+    avoid = " ".join(([f"Not to be confused with {apart}."] if apart else []) + ([own] if own else [])
                      + [q["how"] for q in kinds if q["role"] == "not_for"])
     return use.strip(), avoid
+
+
+def _shown(value: Any) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def example_shown(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """A file's worked example as an entry's ``examples``, written out from
+    the data in the file (invented figures): the inputs it is given and the
+    outputs they give, and the chain words, if the file has them. ``run``
+    says whether the figures are run as a check (``example_problems``): an
+    example of words only is a hint, not a check, and is marked so. No
+    example in the file: an empty list."""
+    example = doc["hints"].get("example")
+    if not example:
+        return []
+    shown: Dict[str, Any] = {"invented": True, "run": "inputs" in example}
+    if "inputs" in example:
+        shown["given"] = ", ".join(f"{name} = {_shown(value)}" for name, value in example["inputs"].items())
+        shown["result"] = ", ".join(f"{name} = {_shown(value)}" for name, value in example["outputs"].items())
+    if example.get("chain"):
+        shown["chain"] = example["chain"].strip()
+    return [shown]
+
+
+def example_problems(doc: Dict[str, Any]) -> List[str]:
+    """Where a file's worked example is not what the item gives: the
+    example's inputs are run, and each written output is compared with the
+    computed one: a number to the packs' significant digits
+    (``kernel_packs._agrees``), any other value (a table, a text) for
+    equality. A formula runs through the calculator every formula call goes
+    through, by the calculation the file's own call names; a knowledge item
+    through the knowledge evaluator, by the entry its call names. A run that
+    is refused is one problem. A knowledge item the evaluator can compute
+    whose example has no figures is a problem (it can be checked, so it is),
+    and one it cannot compute whose example has figures is a problem (they
+    would be shown as if checked). No example: no problem."""
+    example = doc["hints"].get("example")
+    if not example:
+        return []
+    where = f"{doc['id']}/hints/example"
+    arguments = doc["facts"]["call"]["arguments"]
+    if doc["kind"] == "knowledge":
+        return _knowledge_example_problems(where, arguments.get("rule_id"), example)
+    from app.lib.construction_formulas import run_calculation
+
+    calculation = arguments.get("calculation")
+    envelope = run_calculation(calculation, copy.deepcopy(example["inputs"]))
+    result = envelope.get("result")
+    if envelope.get("status") != "success" or not isinstance(result, dict):
+        return [f"{where}: {calculation} did not run: {envelope.get('error') or envelope.get('status')}"]
+    return _disagreements(where, example["outputs"], result)
+
+
+def _knowledge_example_problems(where: str, rule_id: Any, example: Dict[str, Any]) -> List[str]:
+    from app.blocks import _knowledge
+
+    # A knowledge document (its call names no entry) is read, never evaluated.
+    if rule_id is None:
+        refusal = "a knowledge document, not an entry of the knowledge base"
+    else:
+        rule = _knowledge.get_rule(rule_id) if isinstance(rule_id, str) else None
+        if rule is None:
+            return [f"{where}: no knowledge entry {rule_id!r} to check the example against"]
+        refusal = _knowledge.evaluation_refusal(rule)
+    if refusal is not None:
+        if "inputs" in example:
+            return [f"{where}: {rule_id} cannot be evaluated ({refusal}): its example is words, without figures"]
+        return []
+    if "inputs" not in example:
+        return [f"{where}: {rule_id} can be evaluated: its example gives inputs and outputs, run as a check"]
+    try:
+        result = _knowledge.evaluate(rule_id, **copy.deepcopy(example["inputs"]))
+    except (KeyError, ValueError, TypeError) as exc:
+        return [f"{where}: {rule_id} did not run: {exc}"]
+    return _disagreements(where, example["outputs"], result)
+
+
+def _disagreements(where: str, written: Dict[str, Any], result: Dict[str, Any]) -> List[str]:
+    return [f"{where}: {name} is written {value!r}, the item gives {result.get(name)!r}"
+            for name, value in written.items()
+            if not _example_agrees(value, result.get(name))]
+
+
+def _example_agrees(written: Any, computed: Any) -> bool:
+    if isinstance(written, (int, float)) and not isinstance(written, bool):
+        from app.agents.driver import kernel_packs
+        return kernel_packs._agrees(written, computed)
+    return written == computed
 
 
 def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -468,8 +558,11 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
     entry's ``gaps``. A non-blank approved purpose is also the entry's
     ``for`` -- the text its index line shows -- cut to one line the way
     every ``for`` is. An approved output meaning is put on the entry's
-    output of that name as ``meaning``, beside its unit. Every other field, and every entry without such a
-    file, is returned as it came: which tool runs is not touched."""
+    output of that name as ``meaning``, beside its unit. An approved worked
+    example (a formula's or a knowledge item's) becomes the entry's
+    ``examples`` where the registry declares none (``example_shown``). Every
+    other field, and every entry without such a file, is returned as it
+    came: which tool runs is not touched."""
     from app.agents.driver import catalogue
 
     out = []
@@ -494,8 +587,9 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
             words = meaning.get(output.get("name"), "").strip()
             if words:
                 output["meaning"] = words
+        entry["examples"] = entry.get("examples") or example_shown(doc)
         entry["gaps"] = [g for g in entry["gaps"]
-                         if g not in ("for", "when_to_use", "when_not") or not entry[g]]
+                         if g not in ("for", "when_to_use", "when_not", "examples") or not entry[g]]
     return out
 
 

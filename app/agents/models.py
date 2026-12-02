@@ -162,6 +162,11 @@ class PlaybookProcedure(BaseModel):
     done_when: str
     lineage: str
     attribution: Optional[PlaybookAttribution] = None
+    #: One worked example in words with invented figures: the chain the
+    #: procedure runs, from a figure in a kind of project document through the
+    #: knowledge and formulas it names. Shown on the skill entry marked
+    #: invented and not run: a hint, never a number source or a check.
+    example: str = ""
 
 
 class Playbook(BaseModel):

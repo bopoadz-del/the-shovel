@@ -270,6 +270,10 @@ def _skill_entries() -> List[Dict[str, Any]]:
                 # binding rules over every procedure it holds.
                 steps=list(proc.steps), done_when=proc.done_when.strip(),
                 rules=(hat.playbook.rules or "").strip())
+            # The procedure's worked example is words: shown as invented and
+            # not run (no calculator checks a chain of words).
+            if proc.example.strip():
+                entry["examples"] = [{"invented": True, "run": False, "chain": proc.example.strip()}]
             entry["for"] = _one_line(f"{proc.title}: {proc.purpose}")
             entry["gaps"] = _gaps(entry, ("inputs:structured",))
             out.append(entry)
