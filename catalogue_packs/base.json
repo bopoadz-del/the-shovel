@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:arithmetic_step",
-      "fingerprint": "sha256:5470d881ef39a451",
+      "fingerprint": "sha256:e3e97aaadbacce4d",
       "approved": false,
       "purpose": "One step of add, subtract, multiply or divide on two values with their units; in a sum or difference the second value is put into the first one's unit when the unit table holds both as one kind by a scale alone; another kind, two named currencies, any other operator and a division by zero are refused, never guessed.",
       "not_to_be_confused_with": [
@@ -44,7 +44,7 @@
     },
     {
       "id": "formula:cost_per_area",
-      "fingerprint": "sha256:bcebdba2b60c1981",
+      "fingerprint": "sha256:fac36ebcc79acb6e",
       "approved": false,
       "purpose": "A total cost divided by its area, per the caller's area unit (m2 when not given); a zero or negative area is refused.",
       "not_to_be_confused_with": [
@@ -84,7 +84,7 @@
     },
     {
       "id": "formula:pe_unit_convert",
-      "fingerprint": "sha256:3ed833c5a27a4473",
+      "fingerprint": "sha256:7eefa18037cab430",
       "approved": false,
       "purpose": "Converts one value between units of the same dimension (length, area, volume, force, pressure, mass, time, angle, temperature, ratios of these) and labour effort into working time; a conversion across dimensions is refused, and labour effort without the crew size and hours per day is asked for.",
       "not_to_be_confused_with": [
@@ -112,7 +112,7 @@
     },
     {
       "id": "formula:tolerance_check",
-      "fingerprint": "sha256:fd81311231dae1d0",
+      "fingerprint": "sha256:e8bd69088e905758",
       "approved": false,
       "purpose": "Whether a measured value lies within a specified value plus or minus its tolerances, with the deviation, the two limits and the margin left (negative when outside); the minus tolerance is the plus one when not given.",
       "not_to_be_confused_with": [
@@ -124,7 +124,7 @@
     },
     {
       "id": "formula:unit_cost_total",
-      "fingerprint": "sha256:b556eb4f76406241",
+      "fingerprint": "sha256:e772b1a494978032",
       "approved": false,
       "purpose": "A line extension: quantity times unit rate, rounded to two decimals.",
       "not_to_be_confused_with": [
@@ -211,7 +211,7 @@
     },
     {
       "id": "package_cost_per_area",
-      "fingerprint": "sha256:970948dee1ebaf44",
+      "fingerprint": "sha256:821b3d20f06eb292",
       "approved": false,
       "purpose": "Extend a measured quantity at its unit rate, then give that total per square metre of the area it serves.",
       "steps": [

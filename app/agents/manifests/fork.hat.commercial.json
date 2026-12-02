@@ -180,6 +180,7 @@
         "output": "the certificate table with the working, the reconciliation, the flags.",
         "done_when": "every figure traces to a line and a cited rate.",
         "lineage": "standard certificate arithmetic as in public MIT sets; text is ours.",
+        "runs_on": ["formula:interim_payment_to_date", "formula:calculate_interim_payment", "formula:calculate_payment", "formula:unit_cost_total", "formula:arithmetic_step", "knowledge:procurement.interim_payment_flow", "tool:bill_rows_aggregate", "document_type:project_documents"],
         "example": "Invented figures. The bill gives item A at 2000000 and item B at 500000; the progress report gives A 40 percent and B 100 percent complete. Work value = 2000000 x 0.40 + 500000 = 1300000 (unit_cost_total / arithmetic_step); only the items the question names. The Contract Data gives retention 10 percent; the last certificate gives 600000 certified before. interim_payment_to_date takes work_value_to_date 1300000, retention_percent 10, previously_certified 600000: gross 1300000, retention 130000, net 1170000, amount due 570000."
       },
       {
