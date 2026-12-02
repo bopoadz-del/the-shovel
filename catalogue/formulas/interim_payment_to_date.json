@@ -140,7 +140,7 @@
         "net_to_date": 999000.0,
         "amount_due": 799000.0
       },
-      "chain": "Invented: a part of a bill is 3700000 out of 11300000 and is reported 30 percent complete, so the work value of that part is 1110000. The value a progress percent is applied to is the value of the same scope the percent was reported for. A part's value is the total of that part's own rows, named by id, and never the total of the whole bill unless the percent is reported for the whole bill. When no measured quantity is printed, the work value to date of a scope is that scope's value times its reported percent complete, and the answer says that is how it was valued."
+      "chain": "Invented, end to end: the bill gives a part's value as 3700000 and the progress report gives that same part as 30 percent complete. The two found figures are multiplied, not left standing side by side: 3700000 x 0.30 = 1110000, and that 1110000 is fed forward as this formula's value-of-work input. The percent is applied to the value of the same scope it was reported for: a part's value is the total of that part's own rows, named by id, and never the total of the whole bill unless the percent is reported for the whole bill. When no measured quantity is printed, the work value of a scope is its value times its reported percent complete, and the answer says that is how it was valued."
     },
     "links": [
       {
