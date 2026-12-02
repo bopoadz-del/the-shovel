@@ -36,6 +36,7 @@ def test_a_date_refused_as_not_a_number_names_the_date_step(a, b):
 @pytest.mark.parametrize("a,b", [
     ("abc", 4),
     ("12,5", 3),
+    ("1,25,000", 3),
 ])
 def test_a_non_date_stays_not_a_number_without_the_date_step(a, b):
     out = _run(a, b, operator="add")

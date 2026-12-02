@@ -728,6 +728,23 @@ def test_written_quantities_reads_each_number_with_the_unit_written_on_it(litera
     assert ws.written_numbers(literal) == [number for number, _unit in expected]
 
 
+# A lead figure followed by prose is matched with no end anchor, so the
+# number pattern itself must refuse a strict prefix of a longer digit run.
+@pytest.mark.parametrize("literal,expected", [
+    ("2041 (approx)", [(2041.0, "")]),
+    ("8,400 (approx)", [(8400.0, "")]),
+    ("1,250", [(1250.0, "")]),
+    ("9,750", [(9750.0, "")]),
+    # the grouped branch must never yield a strict prefix of a longer digit
+    # run: "1,250" is not read out of "1,2500"; with no valid grouping the
+    # plain lead digit run is read instead
+    ("1,2500 (approx)", [(1.0, "")]),
+])
+def test_written_quantities_never_reads_a_prefix_of_a_longer_digit_run(literal, expected):
+    assert ws.written_quantities(literal) == expected
+    assert ws.written_numbers(literal) == [number for number, _unit in expected]
+
+
 @pytest.mark.parametrize("unit_a,literal,expected", [
     ("m", "3 m", [(12.0, "m"), (3.0, "m"), (2.0, "")]),
     ("mm", {"value": 3, "unit": "cm"}, [(12.0, "mm"), (3.0, "cm"), (2.0, "")]),
