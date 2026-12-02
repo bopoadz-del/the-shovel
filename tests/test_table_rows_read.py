@@ -129,6 +129,9 @@ def test_two_documents_give_two_fingerprints(project, sheet):
     ("d-bad", {}, table_rows.UNREADABLE),
     ("d-track", {"sheet": 3}, table_rows.NO_SUCH_SHEET),
     ("d-log", {"sheet": 0}, table_rows.NO_SUCH_SHEET),
+    ("d-log", {"sheet": "1"}, table_rows.NO_SUCH_SHEET),
+    ("d-track", {"sheet": 1.0}, table_rows.NO_SUCH_SHEET),
+    ("d-track", {"sheet": True}, table_rows.NO_SUCH_SHEET),
 ])
 def test_each_reason_it_cannot_read(project, doc, kwargs, reason):
     out = table_rows.read_project_table(project, doc, **kwargs)

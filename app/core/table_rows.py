@@ -89,7 +89,7 @@ def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = No
     if sheet is None:
         return {"status": "ok", "sheets": sheet_index(sheets),
                 "next": f"call {READ_TOOL} with sheet=<number> to read a sheet's rows"}
-    if not 1 <= sheet <= len(sheets):
+    if not isinstance(sheet, int) or isinstance(sheet, bool) or not 1 <= sheet <= len(sheets):
         return {"status": "error", "reason": NO_SUCH_SHEET, "sheet_count": len(sheets)}
     fp = row_ids.fingerprint([rows for _name, rows in sheets])
     name, rows = sheets[sheet - 1]
