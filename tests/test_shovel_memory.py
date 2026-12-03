@@ -185,18 +185,25 @@ def test_stale_verified_state_is_excluded(content, changed_fp):
     assert stale["stale_excluded"] == 1
 
 
-@pytest.mark.parametrize("max_records_expected", [shovel_memory.DEFAULT_MAX_RECORDS])
-def test_default_max_records_applies_without_env_override(max_records_expected, monkeypatch):
+@pytest.mark.parametrize(
+    "type_,word",
+    [
+        ("preference", "preference"),
+        ("user_correction", "correction"),
+    ],
+)
+def test_default_max_records_applies_without_env_override(type_, word, monkeypatch):
     """The shipped default cap (no SHOVEL_MEMORY_MAX_RECORDS) is what the PR claims."""
     monkeypatch.delenv("SHOVEL_MEMORY_MAX_RECORDS", raising=False)
     monkeypatch.delenv("SHOVEL_MEMORY_MAX_BYTES", raising=False)
-    assert max_records_expected == 20
-    for i in range(max_records_expected + 5):
-        _save("proj-1", "user-a", "preference", f"default cap preference letter {chr(97 + i % 26)} number {i}")
-    result = shovel_memory.relevant_records("proj-1", "user-a", "preference")
-    assert result["shown"] == max_records_expected
-    assert result["total"] == max_records_expected + 5
-    assert len(result["records"]) == max_records_expected
+    assert shovel_memory.DEFAULT_MAX_RECORDS == 20
+    for i in range(25):
+        suffix = chr(97 + (i // 26)) + chr(97 + i % 26)
+        _save("proj-1", "user-a", type_, f"default cap {word} entry {suffix}")
+    result = shovel_memory.relevant_records("proj-1", "user-a", word)
+    assert result["shown"] == 20
+    assert result["total"] == 25
+    assert len(result["records"]) == 20
 
 
 def test_context_block_includes_total_line_and_warning():
