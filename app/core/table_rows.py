@@ -32,8 +32,9 @@ NO_SUCH_SHEET = "no_such_sheet"
 NOT_A_COLUMN = "not_a_column_letter"
 NO_ROW_NAMED = "no_id_names_a_row"
 SUM_OUT_OF_RANGE = "sum_is_not_a_finite_number"
+EMPTY_MATCH = "nothing_to_match"
 REASON_CODES = (NO_DOCUMENT, NOT_A_TABLE, NO_READABLE_BYTES, UNREADABLE, NO_SUCH_SHEET,
-                NOT_A_COLUMN)
+                NOT_A_COLUMN, EMPTY_MATCH)
 NOT_THIS_COPY = ("this id is not from this workbook as it is stored now (another document, "
                  f"or read before the workbook changed); read the sheet again with {READ_TOOL}")
 
@@ -109,6 +110,48 @@ def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = No
             "next": row_ids.next_page(READ_TOOL, page, count, "sheet", sheet)}
 
 
+def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
+                match: Any, column: Any = None) -> dict[str, Any]:
+    """The data rows of ``sheet`` whose cells hold ``match`` (case-insensitive
+    contains), or only column ``column``'s cell when a letter is given: their
+    lines as the read prints them, the header rows once, the total number of
+    matches and the cap on how many are shown, so a partial answer is never
+    mistaken for the whole. No match is an ok result with a total of zero,
+    never an error."""
+    if not isinstance(sheet, int) or isinstance(sheet, bool) or not 1 <= sheet <= len(sheets):
+        return {"status": "error", "reason": NO_SUCH_SHEET, "sheet_count": len(sheets)}
+    needle = str(match if match is not None else "").strip().lower()
+    if not needle:
+        return {"status": "error", "reason": EMPTY_MATCH,
+                "error": "name the text or value the rows must hold"}
+    col = column_index(column)
+    if column not in (None, "") and col is None:
+        return {"status": "error", "reason": NOT_A_COLUMN, "error": "columns are letters "
+                "as the read printed them, such as A or AB"}
+    fp = row_ids.fingerprint([rows for _name, rows in sheets])
+    name, rows = sheets[sheet - 1]
+    kept = numbered_rows(rows)
+    heads = header_count(kept) or 0
+    def holds(cells: list[str]) -> bool:
+        if col is not None:
+            return col < len(cells) and needle in cells[col].lower()
+        return any(needle in cell.lower() for cell in cells)
+
+    hits = [(n, cells) for n, cells in kept[heads:] if holds(cells)]
+    total = len(hits)
+    cap = row_ids.READ_PAGE_LINES
+    return {"status": "ok", "sheet": sheet, "name": name, "match": needle,
+            "column": None if col is None else column_letter(col),
+            "header_rows": [_line(f"row {n}", cells) for n, cells in kept[:heads]],
+            "header_found": heads > 0,
+            "rows": [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in hits[:cap]],
+            "matches_total": total, "cap": cap, "truncated": total > cap,
+            "message": (f"0 rows match {needle!r}" if not total else
+                        f"{total} rows match {needle!r}"
+                        + (f"; the first {cap} are shown, narrow the match or page the "
+                           f"sheet with {READ_TOOL} for the rest" if total > cap else ""))}
+
+
 def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], Any]:
     """``(head, sheets)`` of one visible workbook of the project, read from
     its stored bytes; ``sheets`` is ``None`` and ``head`` states the reason
@@ -141,6 +184,13 @@ def read_project_table(project_id: str, document_id: str, sheet: int | None = No
     from its stored bytes; each reason it cannot be read is stated."""
     head, sheets = _project_sheets(project_id, document_id)
     return head if sheets is None else {**head, **read_table(sheets, sheet, page)}
+
+
+def locate_project_table(project_id: str, document_id: str, sheet: int,
+                         match: Any, column: Any = None) -> dict[str, Any]:
+    """:func:`locate_rows` over one visible workbook of the project."""
+    head, sheets = _project_sheets(project_id, document_id)
+    return head if sheets is None else {**head, **locate_rows(sheets, sheet, match, column)}
 
 
 def column_index(letter: Any) -> int | None:

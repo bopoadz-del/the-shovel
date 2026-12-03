@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Table rows read",
-    "described_as": "Read a workbook (.xlsx, .xls, .csv) of the project row by row. Without sheet: its sheets, one line each (number, name, rows, columns, header rows). With sheet: that sheet's header rows once, then every row with its id and its cells by column letter, as stored. Paged. Pass the ids to table_rows_aggregate to count or total them.",
+    "described_as": "Read a workbook (.xlsx, .xls, .csv) of the project row by row. Without sheet: its sheets, one line each (number, name, rows, columns, header rows). With sheet: that sheet's header rows once, then every row with its id and its cells by column letter, as stored. Paged. With sheet and match: only the rows whose cells hold that text (case-insensitive; any column, or only match_column's), with the total number of matches and the cap on how many are shown, so a partial answer is never mistaken for the whole; no match is a stated zero, not an error. Pass the ids to table_rows_aggregate to count or total them.",
     "inputs": [
       {
         "name": "document_id",
@@ -35,6 +35,26 @@
         "required": false,
         "basis": "",
         "described_as": "The page of the listing, from 1."
+      },
+      {
+        "name": "match",
+        "label": "text the rows must hold",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Optional, with sheet: a text or value the rows must hold; returns the matching rows instead of a page."
+      },
+      {
+        "name": "match_column",
+        "label": "column letter to match in",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Optional, with match: a column letter as printed, to match only that column's cells."
       }
     ],
     "outputs": [
@@ -57,7 +77,8 @@
         "document_has_no_readable_bytes",
         "workbook_is_not_readable",
         "no_such_sheet",
-        "not_a_column_letter"
+        "not_a_column_letter",
+        "nothing_to_match"
       ]
     },
     "source": {

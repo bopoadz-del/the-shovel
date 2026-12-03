@@ -18,11 +18,19 @@ READ_SCHEMA = {"type": "function", "function": {"name": READ, "description": (
     "Read a workbook (.xlsx, .xls, .csv) of the project row by row. Without sheet: its "
     "sheets, one line each (number, name, rows, columns, header rows). With sheet: that "
     "sheet's header rows once, then every row with its id and its cells by column letter, "
-    "as stored. Paged. Pass the ids to table_rows_aggregate to count or total them."),
+    "as stored. Paged. With sheet and match: only the rows whose cells hold that text "
+    "(case-insensitive; any column, or only match_column's), with the total number of "
+    "matches and the cap on how many are shown, so a partial answer is never mistaken "
+    "for the whole; no match is a stated zero, not an error. Pass the ids to "
+    "table_rows_aggregate to count or total them."),
     "parameters": {"type": "object", "properties": {
         "document_id": _DOC,
         "sheet": {"type": "integer", "description": "A sheet number from the index."},
-        "page": {"type": "integer", "description": "The page of the listing, from 1."}},
+        "page": {"type": "integer", "description": "The page of the listing, from 1."},
+        "match": {"type": "string", "description": "Optional, with sheet: a text or value "
+                  "the rows must hold; returns the matching rows instead of a page."},
+        "match_column": {"type": "string", "description": "Optional, with match: a column "
+                         "letter as printed, to match only that column's cells."}},
         "required": ["document_id"]}}}
 
 AGGREGATE_SCHEMA = {"type": "function", "function": {"name": AGGREGATE, "description": (
@@ -78,8 +86,11 @@ _PARAMS = {"document_id": Param(label="document id", kind="text", required=True)
       reason_codes=table_rows.REASON_CODES, params={
     **_PARAMS, "sheet": Param(label="sheet number", kind="text", required=False),
     "page": Param(label="page of the listing", kind="text", required=False),
+    "match": Param(label="text the rows must hold", kind="text", required=False),
+    "match_column": Param(label="column letter to match in", kind="text", required=False),
 }, when_to_use="To see a workbook's sheets, and a sheet's rows with their ids, before "
-               "counting or totalling rows.",
+               "counting or totalling rows. To reach the rows that hold a given text or "
+               "value on a large sheet, pass it as match instead of paging.",
    when_not="To count or total rows: name their ids to the table row count and total.")
 async def handle_table_rows_read(call: ToolCall) -> dict:
     """A workbook's sheets, or one sheet's rows with ids, paged."""
@@ -90,9 +101,18 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
     if not call.project_id or (raw not in (None, "") and sheet is None):
         return _result(READ, {"status": "error", "error": "no project in scope"
                               if not call.project_id else f"sheet must be a number, not {raw!r}"})
-    result = await off_loop(table_rows.read_project_table, call.project_id,
-                            str(call.args.get("document_id") or "").strip(), sheet,
-                            whole(call.args.get("page")) or 1)
+    match = call.args.get("match")
+    if match is not None and sheet is None:
+        return _result(READ, {"status": "error", "reason": table_rows.NO_SUCH_SHEET,
+                              "error": "match needs a sheet number from the index"})
+    if match is not None:
+        result = await off_loop(table_rows.locate_project_table, call.project_id,
+                                str(call.args.get("document_id") or "").strip(), sheet,
+                                match, call.args.get("match_column"))
+    else:
+        result = await off_loop(table_rows.read_project_table, call.project_id,
+                                str(call.args.get("document_id") or "").strip(), sheet,
+                                whole(call.args.get("page")) or 1)
     if result.get("status") == "ok":
         # The read as a passage in the shape every search tool returns, so a
         # figure quoted from a row is backed like a searched one.
