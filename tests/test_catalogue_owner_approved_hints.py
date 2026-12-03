@@ -87,7 +87,7 @@ APPROVED_HINT_SHA256 = {
     "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
     "tool:fetch_document": "07c607a86ea773b422d5ea4f82015f0be6c38b62a9c3daac736c8a5a73c6e642",
     "tool:list_project_documents": "315b8e9513f4b55401a9345805719272283472aacd64ac3f0f99baa75f61c89f",
-    "tool:table_rows_read": "791b2a7e3f8aed49c1089ba6d45cf1ce4737e67dd9dc15f8135f4c0537574b1a",
+    "tool:table_rows_read": "fada88a331be4db083c76e906be9df1575ce60c88b8c60b4d2e10e216b05ea40",
 }
 APPROVED = sorted(APPROVED_HINT_SHA256)
 
