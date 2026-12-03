@@ -572,3 +572,79 @@ async def test_state_record_goes_stale_through_real_path(content, doc_name, emai
     refreshed_block = injected_block()
     assert refreshed_block is not None
     assert content in refreshed_block
+
+
+@pytest.mark.parametrize("bad_id", [None, ""])
+def test_current_fingerprint_needs_project_id(bad_id):
+    """current_fingerprint: no project id -> None, never a store read."""
+    assert shovel_memory.current_fingerprint(bad_id) is None
+
+
+@pytest.mark.parametrize("project_id", ["proj-absent-one", "proj-absent-two"])
+def test_current_fingerprint_none_for_unknown_project(project_id):
+    """current_fingerprint: a project with no row has no identity."""
+    from app.core import projects
+
+    projects._ensure_db()
+    assert shovel_memory.current_fingerprint(project_id) is None
+
+
+@pytest.mark.parametrize(
+    "email,name",
+    [
+        ("fp-owner-one@example.invalid", "fingerprint stable project one"),
+        ("fp-owner-two@example.invalid", "fingerprint stable project two"),
+    ],
+)
+def test_current_fingerprint_stable_once_derived(email, name):
+    """current_fingerprint: once the identity set is derived, later reads
+    return the same stored value without re-deriving."""
+    from app.core import projects, users
+
+    users.init_db()
+    uid = users.create_user(email, "memory-test-pw")["id"]
+    pid = projects.create_project(name, user_id=uid)["id"]
+    first = shovel_memory.current_fingerprint(pid)
+    assert first is not None
+    assert shovel_memory.current_fingerprint(pid) == first
+
+
+@pytest.mark.parametrize(
+    "raw_identity",
+    ['"a plain string, not a set"', "{not json at all"],
+)
+def test_current_fingerprint_unusable_stored_set_is_rederived(raw_identity):
+    """current_fingerprint: a stored identity that is not a JSON object with a
+    derived set is treated as absent and re-derived, never returned raw."""
+    from sqlalchemy import update
+
+    from app.core import projects, users
+    from app.core.models import Project
+
+    users.init_db()
+    uid = users.create_user("fp-raw@example.invalid", "memory-test-pw")["id"]
+    pid = projects.create_project("fingerprint raw stored project", user_id=uid)["id"]
+    projects._ensure_db()
+    with projects.SessionLocal() as session:
+        session.execute(update(Project).where(Project.id == pid).values(identity=raw_identity))
+        session.commit()
+    value = shovel_memory.current_fingerprint(pid)
+    assert value != raw_identity
+    assert value is not None
+    assert '"derived"' in value
+
+
+@pytest.mark.parametrize("store_error", ["store down one", "store down two"])
+def test_current_fingerprint_store_failure_is_memory_error(store_error, monkeypatch):
+    """current_fingerprint: a store failure raises MemoryError naming the cause,
+    never silently returns None."""
+    from app.core import projects
+
+    projects._ensure_db()
+
+    def _boom():
+        raise RuntimeError(store_error)
+
+    monkeypatch.setattr(projects, "SessionLocal", _boom)
+    with pytest.raises(shovel_memory.MemoryError, match="store down"):
+        shovel_memory.current_fingerprint("proj-1")
