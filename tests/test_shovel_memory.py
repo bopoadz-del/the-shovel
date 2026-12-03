@@ -575,8 +575,16 @@ async def test_state_record_goes_stale_through_real_path(content, doc_name, emai
 
 
 @pytest.mark.parametrize("bad_id", [None, ""])
-def test_current_fingerprint_needs_project_id(bad_id):
-    """current_fingerprint: no project id -> None, never a store read."""
+def test_current_fingerprint_needs_project_id(bad_id, monkeypatch):
+    """current_fingerprint: no project id -> None, and the store is never read."""
+    from app.core import projects
+
+    projects._ensure_db()
+
+    def _boom():
+        raise AssertionError("store must not be read without a project id")
+
+    monkeypatch.setattr(projects, "SessionLocal", _boom)
     assert shovel_memory.current_fingerprint(bad_id) is None
 
 
