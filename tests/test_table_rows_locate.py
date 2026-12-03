@@ -173,3 +173,4 @@ def test_handler_without_match_still_pages(project, doc, sheet, pages, rows):
 def test_handler_match_without_a_sheet_is_refused(project, args):
     out = asyncio.run(tool.handle_table_rows_read(_call(project, document_id="d-track", **args)))
     assert out["ok"] is False and out["result"]["reason"] == table_rows.NO_SUCH_SHEET
+    assert "match needs a sheet number" in out["result"]["error"]
