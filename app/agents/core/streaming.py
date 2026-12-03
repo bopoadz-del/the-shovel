@@ -209,7 +209,7 @@ async def _chat_stream_impl(
     # (often fabricated) table when it should be calling the tool.
     effective_history = _scrub_history(effective_history)
 
-    messages = (await _off_loop(self._build_messages, user_message, effective_history, project_id=project_id))
+    messages = (await _off_loop(self._build_messages, user_message, effective_history, project_id=project_id, user_id=user_id))
     # Attachment grounding (S4). The chat router resolves the composer's
     # `[attached: X]` marker to concrete documents and passes them here.
     # A system note pins the reference so "the attached file" is never a

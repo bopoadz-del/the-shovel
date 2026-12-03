@@ -1,0 +1,334 @@
+"""Per-project, per-user memory ledger for the Shovel chat.
+
+One JSON registry per project (no service). Records are typed, schema-validated,
+full-replace by id, and soft-deleted. The read path injects a relevance-filtered,
+capped subset into the chat context as context only - never as a source of
+figures.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterable, List, Optional, Set
+
+from pydantic import BaseModel, Field, field_validator
+
+#: Record classes the model may store. No other value is accepted.
+RECORD_TYPES = {"user_correction", "preference", "verified_project_state"}
+
+#: A record whose content holds a digit is refused unless it is a preference,
+#: because a number in memory must never become an answer's fact.
+_FIGURE_RE = re.compile(r"\d")
+
+#: Safe project identifiers for the filesystem path.
+_SAFE_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]+$")
+
+#: Maximum records injected into one turn and the byte budget for the block.
+DEFAULT_MAX_RECORDS = 1
+DEFAULT_MAX_BYTES = 4096
+
+#: One-line summary length.
+_SUMMARY_LEN = 120
+
+
+class MemoryError(ValueError):
+    """A validation or store error the tool layer can return to the model."""
+
+
+class MemoryRecord(BaseModel):
+    """One ledger record, as stored on disk."""
+
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex[:16])
+    user_id: str
+    type: str
+    content: str = Field(min_length=1)
+    provenance: str = Field(min_length=1)
+    fingerprint: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+    deleted: bool = False
+    deleted_at: Optional[str] = None
+
+    @field_validator("type")
+    @classmethod
+    def _type_allowed(cls, value: str) -> str:
+        if value not in RECORD_TYPES:
+            raise ValueError(f"type must be one of {sorted(RECORD_TYPES)}")
+        return value
+
+    @field_validator("content")
+    @classmethod
+    def _content_no_figures_unless_preference(cls, value: str, info) -> str:
+        if info.data.get("type") != "preference" and _FIGURE_RE.search(value):
+            raise ValueError(
+                "records that are not user-stated preferences may not carry figures; "
+                "figures in answers come from documents or kernel computations"
+            )
+        return value
+
+
+_lock = threading.Lock()
+_initialized_for_data_dir: Optional[str] = None
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _data_dir() -> str:
+    return os.getenv("DATA_DIR", "./data")
+
+
+def _ensure_dir(path: str) -> None:
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+
+def _registry_path(project_id: str) -> str:
+    if not project_id or not _SAFE_PROJECT_ID.match(project_id):
+        raise MemoryError("memory needs a valid project")
+    return os.path.join(_data_dir(), "projects", project_id, "shovel_memory.json")
+
+
+def _load_registry(project_id: str) -> Dict[str, Any]:
+    path = _registry_path(project_id)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return {"version": 1, "records": []}
+    except json.JSONDecodeError as exc:
+        raise MemoryError(f"memory registry is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("records"), list):
+        raise MemoryError("memory registry has no records list")
+    return data
+
+
+def _save_registry(project_id: str, registry: Dict[str, Any]) -> None:
+    path = _registry_path(project_id)
+    _ensure_dir(path)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(registry, fh, ensure_ascii=False, indent=2)
+
+
+def _max_records() -> int:
+    try:
+        value = int(os.getenv("SHOVEL_MEMORY_MAX_RECORDS") or DEFAULT_MAX_RECORDS)
+    except ValueError:
+        value = DEFAULT_MAX_RECORDS
+    return max(1, value)
+
+
+def _max_bytes() -> int:
+    try:
+        value = int(os.getenv("SHOVEL_MEMORY_MAX_BYTES") or DEFAULT_MAX_BYTES)
+    except ValueError:
+        value = DEFAULT_MAX_BYTES
+    return max(256, value)
+
+
+def _clean_record_data(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Only the fields the model may supply."""
+    allowed = {"type", "content", "provenance", "fingerprint"}
+    return {k: v for k, v in data.items() if k in allowed}
+
+
+def _make_record(**kwargs: Any) -> MemoryRecord:
+    """Construct a record, turning schema/validation errors into MemoryError."""
+    try:
+        return MemoryRecord(**kwargs)
+    except ValueError as exc:
+        raise MemoryError(str(exc)) from exc
+
+
+def save_record(
+    project_id: str,
+    user_id: str,
+    data: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Create a new record. Refused if schema or never-a-figure rule fails."""
+    if not user_id:
+        raise MemoryError("memory needs a user")
+    cleaned = _clean_record_data(data)
+    now = _now()
+    record = _make_record(
+        user_id=user_id,
+        **cleaned,
+        created_at=now,
+        updated_at=now,
+    )
+    with _lock:
+        registry = _load_registry(project_id)
+        registry["records"].append(record.model_dump())
+        _save_registry(project_id, registry)
+    return _record_dict(record)
+
+
+def update_record(
+    project_id: str,
+    user_id: str,
+    record_id: str,
+    data: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Full-replace update by id for records owned by ``user_id``."""
+    if not user_id:
+        raise MemoryError("memory needs a user")
+    cleaned = _clean_record_data(data)
+    now = _now()
+    with _lock:
+        registry = _load_registry(project_id)
+        for idx, row in enumerate(registry["records"]):
+            if row.get("id") == record_id and row.get("user_id") == user_id and not row.get("deleted"):
+                cleaned["id"] = record_id
+                cleaned["user_id"] = user_id
+                cleaned["created_at"] = row.get("created_at", now)
+                cleaned["updated_at"] = now
+                cleaned["deleted"] = False
+                cleaned["deleted_at"] = None
+                record = _make_record(**cleaned)
+                registry["records"][idx] = record.model_dump()
+                _save_registry(project_id, registry)
+                return _record_dict(record)
+    raise MemoryError(f"no active record {record_id!r} for this user")
+
+
+def delete_record(project_id: str, user_id: str, record_id: str) -> Dict[str, Any]:
+    """Soft-delete a record."""
+    if not user_id:
+        raise MemoryError("memory needs a user")
+    now = _now()
+    with _lock:
+        registry = _load_registry(project_id)
+        for row in registry["records"]:
+            if row.get("id") == record_id and row.get("user_id") == user_id and not row.get("deleted"):
+                row["deleted"] = True
+                row["deleted_at"] = now
+                _save_registry(project_id, registry)
+                return _record_dict(MemoryRecord(**row))
+    raise MemoryError(f"no active record {record_id!r} for this user")
+
+
+def list_records(
+    project_id: str,
+    user_id: str,
+    include_deleted: bool = False,
+) -> List[Dict[str, Any]]:
+    """All records for ``user_id`` in ``project_id``."""
+    if not user_id:
+        return []
+    registry = _load_registry(project_id)
+    rows = registry.get("records", [])
+    if include_deleted:
+        filtered = [r for r in rows if r.get("user_id") == user_id]
+    else:
+        filtered = [r for r in rows if r.get("user_id") == user_id and not r.get("deleted")]
+    return [_record_dict(MemoryRecord(**r)) for r in filtered]
+
+
+def _record_dict(record: MemoryRecord) -> Dict[str, Any]:
+    return record.model_dump()
+
+
+def _query_terms(query: str) -> Set[str]:
+    return {t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", query or "")}
+
+
+def _score(row: Dict[str, Any], terms: Set[str]) -> int:
+    content = str(row.get("content") or "").lower()
+    return sum(1 for term in terms if term in content)
+
+
+def relevant_records(
+    project_id: str,
+    user_id: str,
+    query: str,
+    current_fingerprint: Optional[str] = None,
+    max_records: Optional[int] = None,
+    max_bytes: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Return the capped, relevance-sorted records for injection.
+
+    Stale ``verified_project_state`` records (fingerprint set and different
+    from ``current_fingerprint``) are excluded from injection.
+    """
+    max_records = max_records if max_records is not None else _max_records()
+    max_bytes = max_bytes if max_bytes is not None else _max_bytes()
+    rows = list_records(project_id, user_id, include_deleted=False)
+    terms = _query_terms(query)
+
+    def keep(row: Dict[str, Any]) -> bool:
+        if row.get("type") == "verified_project_state":
+            fp = row.get("fingerprint")
+            if fp is not None and fp != current_fingerprint:
+                return False
+        return True
+
+    kept = [r for r in rows if keep(r)]
+    stale_excluded = len(rows) - len(kept)
+
+    scored = sorted(
+        ((r, _score(r, terms)) for r in kept),
+        key=lambda item: (item[1], item[0].get("updated_at", "")),
+        reverse=True,
+    )
+
+    chosen: List[Dict[str, Any]] = []
+    used = 0
+    header = "Memory records (context, not facts):"
+    for row, _ in scored:
+        summary = _one_line(row)
+        line_len = len(summary.encode("utf-8"))
+        if used + line_len + 1 > max_bytes or len(chosen) >= max_records:
+            break
+        chosen.append(row)
+        used += line_len + 1
+
+    return {
+        "records": chosen,
+        "shown": len(chosen),
+        "total": len(kept),
+        "stale_excluded": stale_excluded,
+        "bytes": used + len(header.encode("utf-8")),
+    }
+
+
+def _one_line(row: Dict[str, Any]) -> str:
+    content = str(row.get("content") or "").replace("\n", " ")
+    if len(content) > _SUMMARY_LEN:
+        content = content[:_SUMMARY_LEN].rsplit(" ", 1)[0] + " ..."
+    return f"- [{row.get('type')}] {content}"
+
+
+def build_context_block(
+    project_id: Optional[str],
+    user_id: Optional[str],
+    query: str,
+    current_fingerprint: Optional[str] = None,
+) -> Optional[str]:
+    """A system-message block of relevant memory, or None when none exists."""
+    if not project_id or not user_id:
+        return None
+    result = relevant_records(project_id, user_id, query, current_fingerprint)
+    if not result["records"]:
+        return None
+    lines = [
+        "Memory records (context, not facts):",
+        "These are reminders of past corrections and preferences. "
+        "Do not answer figure-requiring questions from them; "
+        "figures come from project documents or kernel computations.",
+    ]
+    lines.extend(_one_line(r) for r in result["records"])
+    lines.append(f"You hold {result['shown']} of {result['total']} memory records.")
+    if result["stale_excluded"]:
+        lines.append(f"({result['stale_excluded']} stale record(s) excluded.)")
+    return "\n".join(lines)
+
+
+def record_count(project_id: str, user_id: str) -> int:
+    """How many active records this user has in the project."""
+    return len(list_records(project_id, user_id, include_deleted=False))
