@@ -170,6 +170,9 @@
         "inputs": "schedule of values; previous certificate totals; this period's completed work and stored materials per line; the retention rate from the contract; approved variations.",
         "refusals": "a retention rate not found in the contract or supplied; carrying a stored-materials line without the supporting evidence the contract requires.",
         "steps": [
+          "Select the valuation evidence: when the documents contain measured quantities, value those quantities at their applicable rates; when progress records express actual progress as percent complete against a bill scope, value that work as the percent complete multiplied by that scope's bill value. Do not replace one documented basis with the other.",
+          "Feed the resulting work value through every applicable certificate step, including retention and advance repayment; show each deduction and the net amount due.",
+          "A question that posits a scenario (for example, a certificate received on a stated date or work done to a stated date) is computed under that scenario: treat its stated facts as assumptions, label the answer as the scenario, and never refuse because the posited scenario itself is 'not in the documents'.",
           "per line, completed to date = previous + this period + stored",
           "balance to finish = scheduled value minus completed to date",
           "retention = completed to date times the cited rate (separate rates for work and stored materials if the contract says so)",
@@ -181,7 +184,7 @@
         "done_when": "every figure traces to a line and a cited rate.",
         "lineage": "standard certificate arithmetic as in public MIT sets; text is ours.",
         "runs_on": ["formula:interim_payment_to_date", "formula:calculate_interim_payment", "formula:calculate_payment", "formula:unit_cost_total", "formula:arithmetic_step", "knowledge:procurement.interim_payment_flow", "tool:bill_rows_aggregate", "document_type:project_documents"],
-        "example": "Invented figures. The bill gives item A at 2000000 and item B at 500000; the progress report gives A 40 percent and B 100 percent complete. Work value = 2000000 x 0.40 + 500000 = 1300000 (unit_cost_total / arithmetic_step); only the items the question names. The Contract Data gives retention 10 percent; the last certificate gives 600000 certified before. interim_payment_to_date takes work_value_to_date 1300000, retention_percent 10, previously_certified 600000: gross 1300000, retention 130000, net 1170000, amount due 570000."
+        "example": "Invented scenario, not a document fact: posit work done to 15 May 2030 on one bill scope valued at 80000, with 35 percent complete, retention 5 percent, advance repayment 1000, and no earlier certificate. arithmetic_step multiplies 80000 x 0.35 = 28000 for the scope's work value. calculate_interim_payment applies retention: 28000 x 0.05 = 1400, net 26600. arithmetic_step deducts the stated advance repayment: 26600 - 1000 = 25600 amount due. Label the answer 'Scenario: work done to 15 May 2030'; do not refuse because that posited date or certificate scenario is not itself recorded."
       },
       {
         "id": "q4",
