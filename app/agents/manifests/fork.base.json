@@ -33,7 +33,7 @@
   "search_project_documents",
   "construction_calc"
  ],
- "available_tools": ["bill_rows_aggregate", "bill_rows_read", "bill_section_map", "construction_advisor", "construction_calc", "delegate_to_agent", "fetch_document", "list_memory", "list_project_documents", "read_memory", "remember_fact", "search_general_knowledge", "search_project_documents", "table_rows_aggregate", "table_rows_read", "write_memory"],
+ "available_tools": ["bill_rows_aggregate", "bill_rows_read", "bill_section_map", "construction_advisor", "construction_calc", "delegate_to_agent", "delete_chat_memory", "fetch_document", "list_chat_memory", "list_memory", "list_project_documents", "read_memory", "remember_fact", "save_chat_memory", "search_general_knowledge", "search_project_documents", "table_rows_aggregate", "table_rows_read", "update_chat_memory", "write_memory"],
  "memory": {
   "save_on_turn_end": [
    "user_intent",

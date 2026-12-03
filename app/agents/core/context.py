@@ -380,6 +380,7 @@ def _build_messages(
     user_message: str,
     history: list[dict[str, str]],
     project_id: str | None = None,
+    user_id: str | None = None,
 ) -> list[dict[str, Any]]:
     from app.agents.runtime import (  # noqa: F401 -- read at call time
         MAX_HISTORY_TURNS, _CM_INJECT_AGENTS, _cm_prompt_fragment_for_turn,
@@ -409,6 +410,20 @@ def _build_messages(
         for f in facts:
             lines.append(f"- {f['key']}: {f['value']}")
         msgs.append({"role": "system", "content": "\n".join(lines)})
+
+    # Shovel project/user memory ledger: relevance-filtered, capped, stale
+    # excluded. Injected as context only; the block itself warns the model
+    # that memory is not a source of figures.
+    try:
+        from app.core import shovel_memory as _shovel_memory
+        memory_block = _shovel_memory.build_context_block(
+            project_id, user_id, user_message,
+            current_fingerprint=_shovel_memory.current_fingerprint(project_id),
+        )
+    except Exception:
+        memory_block = None
+    if memory_block:
+        msgs.append({"role": "system", "content": memory_block})
 
     # CM cross-domain inject (compact metadata; preserves RAG grounding).
     if self.name in _CM_INJECT_AGENTS:

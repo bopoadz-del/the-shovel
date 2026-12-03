@@ -253,7 +253,7 @@ async def _chat_impl(
     # (often fabricated) table when it should be calling the tool.
     effective_history = _scrub_history(effective_history)
 
-    messages = (await _off_loop(self._build_messages, user_message, effective_history, project_id=project_id))
+    messages = (await _off_loop(self._build_messages, user_message, effective_history, project_id=project_id, user_id=user_id))
     # Pre-iter-0 RAG injection. Runs for any project-scoped turn so that
     # routing to heavy-reasoning (or another agent) does not strip project
     # grounding. Adds a system message AFTER the prompt + project context
