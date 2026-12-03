@@ -67,3 +67,63 @@ def test_prompt_carries_own_procedures_not_the_other_hats(own, other, tmp_path):
             assert step in body
     for proc in theirs.playbook.procedures:
         assert f"### {proc.id}. {proc.title}" not in body
+
+
+def _commercial_q3(path):
+    from app.agents.driver import catalogue
+
+    if path == "lookup":
+        return catalogue.lookup(["skill:commercial.q3"])["entries"][0]
+    return next(e for e in catalogue.entries() if e["id"] == "skill:commercial.q3")
+
+
+@pytest.mark.parametrize("path", ["lookup", "entries"])
+def test_commercial_payment_playbook_states_the_valuation_and_scenario_rules(path):
+    entry = _commercial_q3(path)
+    steps = " ".join(entry["steps"])
+    for words in (
+        "documents contain measured quantities",
+        "value those quantities at their applicable rates",
+        "progress records express actual progress as percent complete against a bill scope",
+        "percent complete multiplied by that scope's bill value",
+        "including retention and advance repayment",
+        "question that posits a scenario",
+        "computed under that scenario",
+        "label the answer as the scenario",
+        "never refuse because the posited scenario itself is 'not in the documents'",
+    ):
+        assert words in steps
+    [example] = entry["examples"]
+    assert example["invented"] is True and example["run"] is False
+    assert "Invented scenario, not a document fact" in example["chain"]
+    assert "Label the answer 'Scenario: work done to 15 May 2030'" in example["chain"]
+
+
+def test_commercial_payment_playbook_example_reconciles_through_calculators():
+    example = _commercial_q3("lookup")["examples"][0]["chain"]
+    given = re.search(
+        r"valued at (\d+), with (\d+) percent complete, retention (\d+) percent, advance repayment (\d+)",
+        example,
+    )
+    assert given, example
+    bill_value, complete, retention, advance = (int(value) for value in given.groups())
+    stated = re.search(r"= (\d+) for the scope's work value.*= (\d+), net (\d+).* = (\d+) amount due", example)
+    assert stated, example
+    work_written, retention_written, net_written, due_written = (int(value) for value in stated.groups())
+
+    from app.lib.construction_formulas import run_calculation
+
+    work = run_calculation("arithmetic_step", {
+        "operator": "multiply", "a": bill_value, "b": complete / 100,
+    })
+    assert work["status"] == "success" and work["result"]["result"] == work_written
+    certificate = run_calculation("calculate_interim_payment", {
+        "gross_valuation": work["result"]["result"], "retention_percent": retention,
+    })
+    assert certificate["status"] == "success"
+    assert certificate["result"]["retention_amount"] == retention_written
+    assert certificate["result"]["net_payment"] == net_written
+    due = run_calculation("arithmetic_step", {
+        "operator": "subtract", "a": certificate["result"]["net_payment"], "b": advance,
+    })
+    assert due["status"] == "success" and due["result"]["result"] == due_written
