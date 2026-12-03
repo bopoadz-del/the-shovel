@@ -89,7 +89,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Reads any workbook of the project (.xlsx, .xls, .csv) row by row from its stored bytes. Without a sheet it lists the sheets (number, name, rows, columns, header rows); with a sheet it gives the header rows once, then every row with its id and its cells by column letter, a page at a time. It reads every row, it does not rank them. Pass the ids of the rows a question means to table_rows_aggregate.",
+    "purpose": "Read workbook rows by page, or pass match to locate rows by content on a large sheet WITHOUT paging; row ids feed table_rows_aggregate for counts and totals.",
     "not_to_be_confused_with": [
       {
         "id": "tool:bill_rows_read",

@@ -321,6 +321,23 @@ def test_a_registered_formula_reaches_the_index_without_a_restart(registered, na
         f"formula:{name} | formula | Synthetic {name} | Synthetic {name}."]
 
 
+@pytest.mark.parametrize("entry_id,concepts", [
+    ("tool:table_rows_read", ("match", "locate rows by content", "without paging")),
+    ("skill:commercial.q3", ("payment applications", "interim certificates", "retention", "advance")),
+])
+def test_the_index_exposes_the_operation_or_governance_in_its_purpose(entry_id, concepts):
+    """The short index, not only a later lookup, carries what the entry does."""
+    entry = next(e for e in catalogue.entries() if e["id"] == entry_id)
+    line = next(line for line in catalogue.index_lines() if line.startswith(entry_id + " | "))
+    looked_up = catalogue.lookup([entry_id])["entries"][0]
+    assert line == catalogue.index_line(entry)
+    assert not entry["for"].endswith("…"), entry["for"]
+    for concept in concepts:
+        assert concept in line.lower()
+        assert concept in entry["for"].lower()
+        assert concept in looked_up["for"].lower()
+
+
 # -- source file: the body, not the wrapper -----------------------------------------
 
 def _source_of(name):

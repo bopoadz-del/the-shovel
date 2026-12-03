@@ -166,7 +166,7 @@
       {
         "id": "q3",
         "title": "Interim payment certificate check",
-        "purpose": "verify the arithmetic of a payment application against the schedule of values and the previous certificate.",
+        "purpose": "Payment applications and interim certificates: retention, advance repayment, and reconciliation.",
         "inputs": "schedule of values; previous certificate totals; this period's completed work and stored materials per line; the retention rate from the contract; approved variations.",
         "refusals": "a retention rate not found in the contract or supplied; carrying a stored-materials line without the supporting evidence the contract requires.",
         "steps": [
