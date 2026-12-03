@@ -99,8 +99,9 @@ def test_commercial_payment_playbook_states_the_valuation_and_scenario_rules(pat
     assert "Label the answer 'Scenario: work done to 15 May 2030'" in example["chain"]
 
 
-def test_commercial_payment_playbook_example_reconciles_through_calculators():
-    example = _commercial_q3("lookup")["examples"][0]["chain"]
+@pytest.mark.parametrize("path", ["lookup", "entries"])
+def test_commercial_payment_playbook_example_reconciles_through_calculators(path):
+    example = _commercial_q3(path)["examples"][0]["chain"]
     given = re.search(
         r"valued at (\d+), with (\d+) percent complete, retention (\d+) percent, advance repayment (\d+)",
         example,
