@@ -25,10 +25,10 @@ RECORD_TYPES = {"user_correction", "preference", "verified_project_state"}
 _FIGURE_RE = re.compile(r"\d")
 
 #: Safe project identifiers for the filesystem path.
-_SAFE_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]+$")
+_SAFE_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 
 #: Maximum records injected into one turn and the byte budget for the block.
-DEFAULT_MAX_RECORDS = 1
+DEFAULT_MAX_RECORDS = 20
 DEFAULT_MAX_BYTES = 4096
 
 #: One-line summary length.
@@ -133,9 +133,50 @@ def _max_bytes() -> int:
 
 
 def _clean_record_data(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Only the fields the model may supply."""
-    allowed = {"type", "content", "provenance", "fingerprint"}
+    """Only the fields the model may supply. The fingerprint is never one of
+    them: it is computed server-side from the project's stored identity."""
+    allowed = {"type", "content", "provenance"}
     return {k: v for k, v in data.items() if k in allowed}
+
+
+def current_fingerprint(project_id: Optional[str]) -> Optional[str]:
+    """The project-state fingerprint injection compares against.
+
+    The project's stored identity set (``projects.identity``), re-derived
+    first when it is marked stale - the same read pattern the platform's own
+    redactor uses, so save-side and inject-side always compare the same
+    value. ``None`` when the project has no identity yet; the model never
+    supplies it.
+    """
+    if not project_id:
+        return None
+    from sqlalchemy import select
+
+    from app.core import project_identity
+    from app.core import projects as _projects_store
+    from app.core.models import Project
+
+    def _read() -> Optional[str]:
+        with _projects_store.SessionLocal() as session:
+            return session.execute(
+                select(Project.identity).where(Project.id == project_id)
+            ).scalar_one_or_none()
+
+    try:
+        _projects_store._ensure_db()
+        raw = _read()
+        try:
+            stored = json.loads(raw) if raw else {}
+        except (TypeError, ValueError):
+            stored = {}
+        if not isinstance(stored, dict):
+            stored = {}
+        if raw is not None and (stored.get("stale") or "derived" not in stored):
+            project_identity.refresh(project_id)
+            raw = _read()
+        return raw
+    except Exception as exc:
+        raise MemoryError(f"memory cannot read the project identity: {exc}") from exc
 
 
 def _make_record(**kwargs: Any) -> MemoryRecord:
@@ -155,6 +196,8 @@ def save_record(
     if not user_id:
         raise MemoryError("memory needs a user")
     cleaned = _clean_record_data(data)
+    if cleaned.get("type") == "verified_project_state":
+        cleaned["fingerprint"] = current_fingerprint(project_id)
     now = _now()
     record = _make_record(
         user_id=user_id,
@@ -179,6 +222,8 @@ def update_record(
     if not user_id:
         raise MemoryError("memory needs a user")
     cleaned = _clean_record_data(data)
+    if cleaned.get("type") == "verified_project_state":
+        cleaned["fingerprint"] = current_fingerprint(project_id)
     now = _now()
     with _lock:
         registry = _load_registry(project_id)
@@ -219,8 +264,6 @@ def list_records(
     include_deleted: bool = False,
 ) -> List[Dict[str, Any]]:
     """All records for ``user_id`` in ``project_id``."""
-    if not user_id:
-        return []
     registry = _load_registry(project_id)
     rows = registry.get("records", [])
     if include_deleted:
@@ -253,8 +296,9 @@ def relevant_records(
 ) -> Dict[str, Any]:
     """Return the capped, relevance-sorted records for injection.
 
-    Stale ``verified_project_state`` records (fingerprint set and different
-    from ``current_fingerprint``) are excluded from injection.
+    Stale ``verified_project_state`` records (server-side fingerprint set at
+    save time different from ``current_fingerprint``) are excluded from
+    injection. Records of other types carry no fingerprint and are unaffected.
     """
     max_records = max_records if max_records is not None else _max_records()
     max_bytes = max_bytes if max_bytes is not None else _max_bytes()
@@ -263,9 +307,7 @@ def relevant_records(
 
     def keep(row: Dict[str, Any]) -> bool:
         if row.get("type") == "verified_project_state":
-            fp = row.get("fingerprint")
-            if fp is not None and fp != current_fingerprint:
-                return False
+            return row.get("fingerprint") == current_fingerprint
         return True
 
     kept = [r for r in rows if keep(r)]

@@ -51,7 +51,6 @@ def _error_result(call: ToolCall, error: str) -> Dict[str, Any]:
       driver=False, driver_instead="write_memory", params={
           "type": Param(label="record type", kind="text", required=True),
           "content": Param(label="what to remember", kind="text", required=True),
-          "fingerprint": Param(label="project fingerprint", kind="text", required=False),
       })
 async def handle_save_chat_memory(call: ToolCall) -> Dict[str, Any]:
     """Create a new project/user memory record."""
@@ -65,9 +64,6 @@ async def handle_save_chat_memory(call: ToolCall) -> Dict[str, Any]:
         "content": args.get("content"),
         "provenance": _turn_id(call),
     }
-    fingerprint = args.get("fingerprint")
-    if fingerprint is not None:
-        data["fingerprint"] = fingerprint
     try:
         record = await off_loop(shovel_memory.save_record, call.project_id or "", user_id, data)
     except shovel_memory.MemoryError as exc:
@@ -84,7 +80,6 @@ async def handle_save_chat_memory(call: ToolCall) -> Dict[str, Any]:
           "id": Param(label="record id", kind="text", required=True),
           "type": Param(label="record type", kind="text", required=True),
           "content": Param(label="what to remember", kind="text", required=True),
-          "fingerprint": Param(label="project fingerprint", kind="text", required=False),
       })
 async def handle_update_chat_memory(call: ToolCall) -> Dict[str, Any]:
     """Replace a whole project/user memory record by id."""
@@ -99,9 +94,6 @@ async def handle_update_chat_memory(call: ToolCall) -> Dict[str, Any]:
         "content": args.get("content"),
         "provenance": _turn_id(call),
     }
-    fingerprint = args.get("fingerprint")
-    if fingerprint is not None:
-        data["fingerprint"] = fingerprint
     try:
         record = await off_loop(
             shovel_memory.update_record, call.project_id or "", user_id, record_id, data

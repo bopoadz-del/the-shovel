@@ -415,12 +415,10 @@ def _build_messages(
     # excluded. Injected as context only; the block itself warns the model
     # that memory is not a source of figures.
     try:
-        from app.core import projects as _projects_store
         from app.core import shovel_memory as _shovel_memory
-        project = _projects_store.get_project(project_id, user_id) if project_id else None
-        fingerprint = project.get("identity") if project else None
         memory_block = _shovel_memory.build_context_block(
-            project_id, user_id, user_message, current_fingerprint=fingerprint
+            project_id, user_id, user_message,
+            current_fingerprint=_shovel_memory.current_fingerprint(project_id),
         )
     except Exception:
         memory_block = None
