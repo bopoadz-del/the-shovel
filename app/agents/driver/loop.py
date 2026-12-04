@@ -680,8 +680,14 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             elif unsupported:
                 # Plan-time rejection, fail-closed: the registry holds no
                 # formula by this name, so nothing runs and nothing is
-                # improvised; the model is told to say so and ask.
-                result_of_call = {"ok": False, "unsupported": True, "error": unsupported}
+                # improvised; the model is told to say so and ask. The
+                # refusal is shaped like the calculator's own error envelope
+                # (the reason nested under "result"), so every reader of a
+                # failed run -- the trace verdict, the exit's failure
+                # rendering, the localized stand-in -- treats it exactly as
+                # a refusal the calculator itself returned.
+                result_of_call = {"ok": False, "result": {
+                    "status": "error", "unsupported": True, "error": unsupported}}
             elif name == tools.SELECT_HAT:
                 chosen = str(args.get("hat") or "")
                 if chosen in disciplines:

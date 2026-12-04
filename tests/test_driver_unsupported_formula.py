@@ -113,8 +113,12 @@ def test_an_unknown_calculation_is_refused_before_anything_runs(monkeypatch, unk
                 if "UNSUPPORTED" in str(m.get("content"))]
     assert len(refusals) == 2
     for refusal, unknown in zip(refusals, (unknown_a, unknown_b)):
-        assert refusal["ok"] is False and refusal["unsupported"] is True
-        assert unknown in refusal["error"]
+        # Shaped like the calculator's own error envelope: the reason is
+        # nested under "result", so every reader of a failed run treats the
+        # plan-time refusal as a refusal the calculator returned.
+        assert refusal["ok"] is False
+        assert refusal["result"]["status"] == "error" and refusal["result"]["unsupported"] is True
+        assert unknown in refusal["result"]["error"]
     # The registered calculation ran and computed.
     assert any("6" in str(m.get("content")) for m in tool_msgs if "UNSUPPORTED" not in str(m.get("content")))
 
@@ -197,8 +201,8 @@ def test_a_factory_proposed_capability_block_never_becomes_a_capability(
     tool_msgs = [m for m in seen[1]["messages"] if m.get("role") == "tool"]
     refusals = [json.loads(m["content"]) for m in tool_msgs if "UNSUPPORTED" in str(m.get("content"))]
     assert len(refusals) == 1
-    assert refusals[0]["ok"] is False and refusals[0]["unsupported"] is True
-    assert proposed in refusals[0]["error"]
+    assert refusals[0]["ok"] is False and refusals[0]["result"]["unsupported"] is True
+    assert proposed in refusals[0]["result"]["error"]
 
     # No registry, calculator, or catalogue entry was created by the turn.
     assert fr.get(proposed) is None
