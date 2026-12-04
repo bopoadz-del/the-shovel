@@ -375,6 +375,85 @@
           "value": 0.4444
         }
       ]
+    },
+    {
+      "id": "programme_to_crew_productivity",
+      "fingerprint": "sha256:e8aeb2fa89b89a67",
+      "approved": false,
+      "purpose": "The crew plan a programme window implies: run the installation programme for the stated floors to get its window in working days, size the crews to deliver the stated quantity inside that window at the given crew-day rate, then read the productivity per man-hour that crew plan implies.",
+      "steps": [
+        {
+          "formula": "formula:plumbing_flow_programme",
+          "inputs": {
+            "floor_area_m2": 850,
+            "num_floors": 4
+          }
+        },
+        {
+          "formula": "formula:crew_sizing",
+          "inputs": {
+            "quantity": 34000,
+            "duration_days": {
+              "from": {
+                "step": 0,
+                "output": "total_days"
+              }
+            },
+            "rate_per_crew_day": 55,
+            "hours_per_day": 8,
+            "crew_size": 6
+          }
+        },
+        {
+          "formula": "formula:productivity_manpower_duration",
+          "inputs": {
+            "quantity_executed": 34000,
+            "man_hours": {
+              "from": {
+                "step": 1,
+                "output": "man_hours"
+              }
+            }
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "total_days",
+          "value": 291
+        },
+        {
+          "step": 1,
+          "output": "crews_required",
+          "value": 2.124
+        },
+        {
+          "step": 1,
+          "output": "crews_required_rounded_up",
+          "value": 3
+        },
+        {
+          "step": 1,
+          "output": "crew_days",
+          "value": 618.18
+        },
+        {
+          "step": 1,
+          "output": "man_hours",
+          "value": 29672.7
+        },
+        {
+          "step": 1,
+          "output": "duration_for_crews",
+          "value": 206.06
+        },
+        {
+          "step": 2,
+          "output": "productivity",
+          "value": 1.145834
+        }
+      ]
     }
   ]
 }
