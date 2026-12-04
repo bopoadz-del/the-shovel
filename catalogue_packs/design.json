@@ -436,6 +436,59 @@
           "value": 20.475
         }
       ]
+    },
+    {
+      "id": "support_reaction_to_foundation_bearing",
+      "fingerprint": "sha256:448de1599ff9a959",
+      "approved": false,
+      "purpose": "From the load a beam hands its support to the ground under that support: the largest shear of a simply supported beam, uniform load plus a central point load, is the reaction the support carries and so the column load on the pad footing below; the bearing-pressure check divides that load by the footing area, nets off the soil over the founding depth, and compares with the soil's allowable pressure. A support reaction is not a bearing capacity.",
+      "steps": [
+        {
+          "formula": "formula:beam_shear_simple",
+          "inputs": {
+            "udl_w_kn_m": 25,
+            "span_m": 8,
+            "central_point_load_kn": 40
+          }
+        },
+        {
+          "formula": "formula:foundation_bearing_pressure",
+          "inputs": {
+            "foundation_width_m": 2,
+            "foundation_length_m": 2,
+            "column_load_kn": {
+              "from": {
+                "step": 0,
+                "output": "max_shear_kn"
+              }
+            },
+            "soil_bearing_capacity_kn_m2": 200,
+            "foundation_depth_m": 1.0
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "max_shear_kn",
+          "value": 120.0
+        },
+        {
+          "step": 1,
+          "output": "bearing_pressure_kn_m2",
+          "value": 30.0
+        },
+        {
+          "step": 1,
+          "output": "net_pressure_kn_m2",
+          "value": 12.0
+        },
+        {
+          "step": 1,
+          "output": "fos_against_bearing",
+          "value": 16.67
+        }
+      ]
     }
   ]
 }
