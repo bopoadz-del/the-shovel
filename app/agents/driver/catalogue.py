@@ -44,6 +44,17 @@ DECLARED = ("when_to_use", "when_not", "examples")
 
 LOOKUP = "catalogue_lookup"
 
+#: Sent once per turn when the model's reply declines for lack of data and
+#: the catalogue has not been consulted: one more step, with the catalogue
+#: check as the model's own job. It names no entry and no kind of question
+#: -- the model judges what the catalogue holds.
+CONSULT_NUDGE = (
+    "Before declining for lack of data: check the catalogue for a formula, "
+    "kernel or knowledge entry that computes or answers this; open it with "
+    "catalogue_lookup, then answer, or explain precisely which input is "
+    "missing and why no entry supplies it."
+)
+
 #: At most this many entries per lookup: the tool is never the whole
 #: catalogue.
 MAX_LOOKUP = 12

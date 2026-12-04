@@ -506,9 +506,15 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     refused: Dict[str, Dict[str, Any]] = {}
     filled_from_ask: set = set()  # workflows whose inputs were read from the ask once
     reminded = False  # the model was told once to call a refused workflow again
+    # Consult-before-refusal: once per turn, a declining reply with the
+    # catalogue unconsulted earns one nudge and one more step (never a loop:
+    # a second decline after the nudge is the final answer).
+    catalogue_consulted = False  # catalogue_lookup ran this turn
+    catalogue_nudged = False  # the consult nudge already went out this turn
     step = 0
     ceiling = False  # the sheet turn ran out of rounds or seconds
-    for step in range(driver.sheet_max_rounds() if sheet_mode else driver.max_steps()):
+    rounds = driver.sheet_max_rounds() if sheet_mode else driver.max_steps()
+    for step in range(rounds):
         if sheet_mode and time.monotonic() - t0 > driver.sheet_max_seconds():
             ceiling = True
             break
@@ -574,6 +580,22 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     yield event
             answer_done = True
             break
+        if (not calls and not catalogue_nudged and not catalogue_consulted
+                and step + 1 < rounds
+                and any((t.get("function") or {}).get("name") == catalogue.LOOKUP for t in offered)):
+            # The model's reply is about to end the turn. A reply that
+            # declines for lack of data, with the catalogue never consulted,
+            # earns ONE nudge and one more step: the model itself checks
+            # whether the catalogue computes or answers this. The decision
+            # counts turn state only (a lookup ran, the nudge went out, a
+            # step remains); the pure text test decides "declines".
+            from app.agents.missing_input import declines_for_lack
+
+            if declines_for_lack(str(message.get("content") or "")):
+                catalogue_nudged = True
+                _LOG.info("consult-before-refusal: declining reply with catalogue unconsulted; nudging")
+                msgs.append({"role": "system", "content": catalogue.CONSULT_NUDGE})
+                continue
         if not calls:
             # A reply with no words (empty, or markdown alone) is not shown;
             # the turn is then answered from its tool results below.
@@ -630,6 +652,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             elif name == catalogue.LOOKUP:
                 # The full entries for the ids the model names from the index.
                 result_of_call = await off_loop(catalogue.lookup, args.get("ids"))
+                catalogue_consulted = True
             elif name == routes.RUN_WORKFLOW:
                 used.append(f"{name}:{args.get('workflow')}")
                 result_of_call = await routes.run(args, user_message, project_id, user_id, conversation_id)
