@@ -329,9 +329,9 @@
     },
     {
       "id": "slab_concrete_to_certificate_due",
-      "fingerprint": "sha256:930080c1a5f3b4ec",
-      "approved": false,
-      "purpose": "From a measured slab to what one certificate is due: measure the net volume (a certificate pays the measured quantity; waste is the contractor's cost, not the employer's), build up the price of that measured volume, then take retention on the work at the contract rate up to its limit, add the materials on site, deduct what earlier certificates certified, and finally deduct the advance repayment recovered with this certificate.",
+      "fingerprint": "sha256:148dd68676c750cf",
+      "approved": true,
+      "purpose": "From a measured slab to what one certificate is due: measure the net volume (a certificate pays the measured quantity; waste is the contractor's cost, not the employer's), build up the price of that measured volume, then take retention on the work at the contract rate up to its limit, add the materials on site, deduct what earlier certificates certified, and finally deduct the advance repayment recovered with this certificate. Where the bill of quantities states a rate for the item, that rate values the measured quantity and no rate is built up; the build-up step is how a rate is derived only when the documents state none.",
       "steps": [
         {
           "formula": "formula:concrete_volume",
