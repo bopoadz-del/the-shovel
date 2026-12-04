@@ -436,6 +436,59 @@
           "value": 20.475
         }
       ]
+    },
+    {
+      "id": "support_reaction_to_pad_bearing",
+      "fingerprint": "sha256:7bd4f3f0eb5d9617",
+      "approved": false,
+      "purpose": "Bearing check of the pad under one support of a simply supported beam: the support reaction (uniform load plus a central point load, largest at the support) is the load the pad spreads over its plan area, with the soil overburden taken off before the factor against the allowable pressure. The pad's own weight is not added, and the allowable figure already holds the soil's own factor.",
+      "steps": [
+        {
+          "formula": "formula:beam_shear_simple",
+          "inputs": {
+            "udl_w_kn_m": 12,
+            "span_m": 7,
+            "central_point_load_kn": 25
+          }
+        },
+        {
+          "formula": "formula:foundation_bearing_pressure",
+          "inputs": {
+            "foundation_width_m": 2,
+            "foundation_length_m": 2,
+            "column_load_kn": {
+              "from": {
+                "step": 0,
+                "output": "max_shear_kn"
+              }
+            },
+            "soil_bearing_capacity_kn_m2": 200,
+            "foundation_depth_m": 0.5
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "max_shear_kn",
+          "value": 54.5
+        },
+        {
+          "step": 1,
+          "output": "bearing_pressure_kn_m2",
+          "value": 13.62
+        },
+        {
+          "step": 1,
+          "output": "net_pressure_kn_m2",
+          "value": 4.62
+        },
+        {
+          "step": 1,
+          "output": "fos_against_bearing",
+          "value": 43.24
+        }
+      ]
     }
   ]
 }
