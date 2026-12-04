@@ -151,6 +151,9 @@ class ToolSpec:
     #: For a tool not offered on the driver path: the tool that does its
     #: work there, named in the refusal the model reads if it calls it.
     driver_instead: str = ""
+    #: The language this tool's error/refusal wording is canonical in
+    #: (a computed_answer.LABELS key). Empty: the question's language.
+    error_language: str = ""
 
 
 _TOOLS: Dict[str, ToolSpec] = {}
@@ -163,7 +166,8 @@ def tool(name: str, *, owner: str, display_name: str,
          reason_codes: Tuple[str, ...] = (),
          when_to_use: str = "", when_not: str = "",
          examples: Tuple[Dict[str, Any], ...] = (),
-         driver: bool = True, driver_instead: str = "") -> Callable[[Handler], Handler]:
+         driver: bool = True, driver_instead: str = "",
+         error_language: str = "") -> Callable[[Handler], Handler]:
     from app.lib.formula_registry import declared_examples
 
     if owner not in OWNERS:
@@ -177,6 +181,12 @@ def tool(name: str, *, owner: str, display_name: str,
     if driver and driver_instead:
         raise ValueError(f"tool {name!r}: only a tool not offered on the driver path names one instead")
     codes = _reason_codes("tool", name, reason_codes)
+    if error_language:
+        from app.agents.core import computed_answer
+
+        if error_language not in computed_answer.LABELS:
+            raise ValueError(f"tool {name!r}: error_language {error_language!r} is not a "
+                             f"computed_answer.LABELS language")
     shown = declared_examples("tool", name, examples)
 
     def register(fn: Handler) -> Handler:
@@ -187,7 +197,8 @@ def tool(name: str, *, owner: str, display_name: str,
                                 dict(params) if params is not None else None,
                                 kind, statement, codes,
                                 (when_to_use or "").strip(), (when_not or "").strip(), shown,
-                                bool(driver), (driver_instead or "").strip())
+                                bool(driver), (driver_instead or "").strip(),
+                                (error_language or "").strip())
         return fn
     return register
 

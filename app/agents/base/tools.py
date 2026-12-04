@@ -501,7 +501,10 @@ def _output_name(key: str, unit: str) -> str:
 
 
 @tool("construction_calc", owner="base", display_name='Platform calculator',
-      kind="computed", statement=calculation_statement, params={
+      kind="computed", statement=calculation_statement,
+      # Owner ruling (4 Dec): the calculation tool's error/refusal wording
+      # is English canonical, whatever the question's language.
+      error_language="en", params={
     "calculation": Param(label="which calculation", kind="text", required=True),
     "params": Param(label="calculator inputs", kind="object", required=False),
     "input": Param(label="nested calculator inputs", kind="object", required=False),
