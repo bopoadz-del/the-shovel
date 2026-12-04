@@ -109,6 +109,31 @@ def test_no_records_means_no_block(monkeypatch, question):
     assert _MARKER not in text
 
 
+@pytest.mark.parametrize("preference", [
+    "the client prefers metric units in all reports",
+    "the reviewer wants sections ordered by discipline",
+])
+def test_context_messages_appends_the_block_only_when_records_exist(monkeypatch, preference):
+    """Directly through ``context.messages``: with a matching record the
+    memory block is an extra system message after the lead; with none the
+    message list is exactly lead + user turn."""
+    from app.agents.driver import context
+
+    monkeypatch.setattr(shovel_memory, "current_fingerprint", lambda project_id: None)
+    monkeypatch.setattr(shovel_memory, "list_records",
+                        lambda project_id, user_id, include_deleted=False: [
+                            _row(user_id, "preference", preference)])
+    with_rows = context.messages("q?", None, "p1", "u1", None)
+    assert with_rows[1]["role"] == "system"
+    assert preference in with_rows[1]["content"]
+    assert with_rows[-1] == {"role": "user", "content": "q?"}
+
+    monkeypatch.setattr(shovel_memory, "list_records",
+                        lambda project_id, user_id, include_deleted=False: [])
+    without_rows = context.messages("q?", None, "p1", "u1", None)
+    assert [m["role"] for m in without_rows] == ["system", "user"]
+
+
 def test_the_block_still_allows_a_normal_answer(monkeypatch):
     """The wiring is context only: the turn still completes with its answer."""
     rows = [_row("u1", "preference", "the client prefers metric units in all reports")]
