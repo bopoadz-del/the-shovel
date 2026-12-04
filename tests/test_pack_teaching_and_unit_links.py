@@ -177,10 +177,11 @@ def test_an_undeclared_companion_is_no_statement_of_the_unit(entries, figure):
     assert any("/steps/1/quantity:" in p and "does not agree" in p for p in found), found
 
 
-def test_identity_reads_every_pack_file(tmp_path):
+@pytest.mark.parametrize("names", [("one.json", "two.json"), ("alpha.json", "beta.json", "gamma.json")])
+def test_identity_reads_every_pack_file(tmp_path, names):
     shipped = kp.identity()
     assert any(name == kp.SCHEMA_FILE for name, _, _ in shipped)
-    for name in ("one.json", "two.json"):
+    for name in names:
         (tmp_path / name).write_text("{}", encoding="utf-8")
-    assert [name for name, _, _ in kp.identity(str(tmp_path))] == ["one.json", "two.json"]
+    assert [name for name, _, _ in kp.identity(str(tmp_path))] == sorted(names)
     assert kp.identity(str(tmp_path / "nowhere")) == ()
