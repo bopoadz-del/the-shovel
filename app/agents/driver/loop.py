@@ -8,6 +8,7 @@ import logging
 import math
 import re
 import time
+import uuid
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
 from app.agents import answer_contract, driver
@@ -336,6 +337,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     the tool result -- short of the round / seconds ceiling; one trace record
     is written per turn."""
     t0 = time.monotonic()
+    turn_id = uuid.uuid4().hex
     # 6b: anchor llm_first_token to the generation-turn start (the model-call
     # wait), not to turn_timing's `last` stage marker, which intervening
     # retrieval / pre-dispatch / hat stages reset to ~the first token (the live
@@ -643,6 +645,21 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             not_offered = tool_registry.driver_refusal(name)
             unsupported = (tools.unsupported_calculation(args.get("calculation"))
                            if name == "construction_calc" else None)
+            if name == "construction_calc" and isinstance(args.get("calculation"), str) \
+                    and args["calculation"].strip():
+                # Plan-time formula gate telemetry (planner slot): one event
+                # per evaluated name, allow or refuse. Sinks never raise.
+                from app.core import jsonl_events
+                jsonl_events.emit_gate_event(
+                    gate_id="plan_time_formula", role="planner",
+                    decision="refuse" if unsupported else "allow",
+                    reason_code="unknown_formula" if unsupported else "registered",
+                    model_version=driver.model() or None, turn_id=turn_id)
+                if unsupported:
+                    jsonl_events.record_unsupported_formula(
+                        question=user_message, project_id=project_id, user_id=user_id,
+                        missing_id=args["calculation"].strip(),
+                        model_version=driver.model() or None)
             if unreadable:
                 result_of_call: Dict[str, Any] = {"ok": False, "error": unreadable}
             elif unsupported:

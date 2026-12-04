@@ -83,7 +83,10 @@ def test_a_stale_verified_state_record_does_not_appear(monkeypatch, content):
     requests = _run(monkeypatch, rows, fingerprint="current-fp")
     text = _system_text(requests[0])
     assert content not in text
-    assert _MARKER not in text  # nothing else kept: no block at all
+    # Stale-on-read: nothing is injected, but the stale record is counted
+    # in the block's total line.
+    assert _MARKER in text
+    assert "You hold 0 of 1 memory records; 1 stale excluded." in text
 
 
 @pytest.mark.parametrize("content", ["slab depth is 300 mm", "the tower crane is a Potain"])

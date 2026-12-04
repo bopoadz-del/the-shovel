@@ -219,3 +219,115 @@ def test_a_factory_proposed_capability_block_never_becomes_a_capability(
     final_text = "".join(e.get("content", "") for e in reversed(tail) if e.get("type") == "token")
     assert "PROPOSED_CAPABILITY" not in final_text
     assert proposed not in final_text
+
+
+# --- JSONL sinks: operator queue + plan-time gate telemetry (08:08Z order) ---
+
+import os
+
+from app.core import jsonl_events, shovel_memory
+
+GATE_FIELDS = {"schema", "gate_id", "role", "decision", "reason_code",
+               "model_version", "brief_sha", "turn_id", "created_at"}
+QUEUE_FIELDS = {"schema", "kind", "question_hash", "project_id", "user_id",
+                "missing_id", "model_version", "brief_sha", "created_at"}
+
+
+def _read_jsonl(path):
+    if not os.path.exists(path):
+        return []
+    with open(path, "r", encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh if line.strip()]
+
+
+def _drive_turn(monkeypatch, tmp_path, calls, project_id="proj-syn", user_id="user-syn"):
+    from tests.test_driver_mode import _agent, _no_retrieval, _scripted
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(shovel_memory, "current_fingerprint", lambda pid: None)
+    _no_retrieval(monkeypatch)
+    seen = []
+    replies = [
+        {"content": "", "tool_calls": calls},
+        {"content": "Done with what is registered."},
+    ]
+    monkeypatch.setattr(llm, "call", _scripted(replies, seen))
+
+    async def fake_stream(agent, messages, offered, model="", timeout=120.0):
+        reply = await llm.call(agent, messages, offered, model=model)
+        if reply.get("status") == "success":
+            text = reply["message"].get("content") or ""
+            for i in range(0, len(text), 7):
+                yield "content", text[i:i + 7]
+        yield "done", reply
+
+    monkeypatch.setattr(llm, "stream", fake_stream)
+    agent = _agent()
+
+    async def go():
+        return [e async for e in loop.stream(agent, "areas please",
+                                             project_id=project_id, user_id=user_id)]
+
+    return asyncio.run(go()), seen
+
+
+@pytest.mark.parametrize("unknown,registered", [
+    (UNKNOWN_ONE, NAME),
+    (UNKNOWN_THREE, NAME),
+])
+def test_unsupported_writes_one_queue_record_and_gate_events(monkeypatch, tmp_path,
+                                                             unknown, registered):
+    from tests.test_driver_mode import _call
+
+    events, seen = _drive_turn(monkeypatch, tmp_path, [
+        _call("construction_calc", {"calculation": unknown, "params": {}}, "q1"),
+        _call("construction_calc", {"calculation": registered,
+                                    "params": {"widget_width_m": "2 m",
+                                               "widget_depth_m": "3 m"}}, "q2"),
+    ])
+    # The turn answered (telemetry on the path did not break it).
+    assert any(e.get("type") == "token" for e in events)
+
+    queue = _read_jsonl(jsonl_events.operator_queue_path())
+    assert len(queue) == 1  # the registered calculation wrote none
+    (record,) = queue
+    assert QUEUE_FIELDS <= set(record)
+    assert record["schema"] == "operator_queue/unsupported_formula/v1"
+    assert record["kind"] == "unsupported_formula"
+    assert record["missing_id"] == unknown
+    assert record["project_id"] == "proj-syn" and record["user_id"] == "user-syn"
+    assert record["question_hash"] == jsonl_events.question_hash("areas please")
+    assert "areas please" not in json.dumps(record)  # hash only, never the text
+
+    gate = _read_jsonl(jsonl_events.gate_events_path())
+    assert len(gate) == 2
+    for event in gate:
+        assert GATE_FIELDS <= set(event)
+        assert event["schema"] == "gate_event/v1"
+        assert event["gate_id"] == "plan_time_formula" and event["role"] == "planner"
+        assert event["turn_id"] and event["created_at"]
+    by_decision = {e["decision"]: e for e in gate}
+    assert by_decision["refuse"]["reason_code"] == "unknown_formula"
+    assert by_decision["allow"]["reason_code"] == "registered"
+    assert by_decision["refuse"]["turn_id"] == by_decision["allow"]["turn_id"]
+
+
+@pytest.mark.parametrize("unknown,call_id", [
+    (UNKNOWN_TWO, "f1"),
+    (UNKNOWN_FOUR, "f2"),
+])
+def test_telemetry_failure_never_blocks_the_answer(monkeypatch, tmp_path, unknown, call_id):
+    from tests.test_driver_mode import _call
+
+    def boom(path, record):
+        raise OSError("syn disk full")
+
+    monkeypatch.setattr(jsonl_events, "_append_jsonl", boom)
+    events, seen = _drive_turn(monkeypatch, tmp_path, [
+        _call("construction_calc", {"calculation": unknown, "params": {}}, call_id),
+    ])
+    assert any(e.get("type") == "token" for e in events)
+    tool_msgs = [m for m in seen[1]["messages"] if m.get("role") == "tool"]
+    assert any("UNSUPPORTED" in str(m.get("content")) for m in tool_msgs)
+    assert _read_jsonl(jsonl_events.operator_queue_path()) == []
+    assert _read_jsonl(jsonl_events.gate_events_path()) == []

@@ -554,7 +554,12 @@ async def test_state_record_goes_stale_through_real_path(content, doc_name, emai
     stored = shovel_memory.list_records(pid, uid)[0]
     assert changed_fp is not None
     assert changed_fp != stored["fingerprint"]
-    assert injected_block() is None
+    stale_block = injected_block()
+    # Stale-on-read (08:08Z order): the stale record is excluded from
+    # injection but still counted in the total line.
+    assert stale_block is not None
+    assert content not in stale_block
+    assert "You hold 0 of 1 memory records; 1 stale excluded." in stale_block
 
     updated = await shovel_memory_tools.handle_update_chat_memory(
         ToolCall(
@@ -656,3 +661,54 @@ def test_current_fingerprint_store_failure_is_memory_error(store_error, monkeypa
     monkeypatch.setattr(projects, "SessionLocal", _boom)
     with pytest.raises(shovel_memory.MemoryError, match="store down"):
         shovel_memory.current_fingerprint("proj-1")
+
+
+@pytest.mark.parametrize(
+    "saved_sha,current_sha",
+    [
+        ("brief-sha-a", "brief-sha-b"),
+        ("brief-sha-c", None),
+    ],
+)
+def test_a_brief_hash_mismatch_is_stale_and_counted(saved_sha, current_sha):
+    """A record that references a brief is stale once the current brief hash
+    differs (or there is no current brief); it is excluded and counted."""
+    rec = shovel_memory.save_record(
+        "proj-1", "user-a",
+        {"type": "preference", "content": "brief-linked preference", "provenance": "turn-1"},
+        brief_sha=saved_sha,
+    )
+    assert rec["brief_sha"] == saved_sha
+    fresh = _save("proj-1", "user-a", "preference", "unlinked preference")
+    result = shovel_memory.relevant_records("proj-1", "user-a", "preference",
+                                            current_brief_sha=current_sha)
+    assert [r["id"] for r in result["records"]] == [fresh["id"]]
+    assert result["stale_excluded"] == 1
+    assert result["total"] == 2
+    kept = shovel_memory.relevant_records("proj-1", "user-a", "preference",
+                                          current_brief_sha=saved_sha)
+    assert {r["id"] for r in kept["records"]} == {rec["id"], fresh["id"]}
+    assert kept["stale_excluded"] == 0
+
+
+@pytest.mark.parametrize("changed_fp", ["identity-x", "identity-y"])
+def test_the_total_line_counts_stale_fingerprint_records(changed_fp):
+    """Stale fingerprint records are excluded from injection but counted in
+    the total line: 'you hold X of Y; Z stale excluded'."""
+    stale_rec = _save("proj-1", "user-a", "verified_project_state", "current milestone is X")
+    fresh = _save("proj-1", "user-a", "preference", "answer in British English")
+    block = shovel_memory.build_context_block(
+        "proj-1", "user-a", "milestone answer", current_fingerprint=changed_fp)
+    assert block is not None
+    assert "You hold 1 of 2 memory records; 1 stale excluded." in block
+    assert fresh["content"] in block
+    assert stale_rec["content"] not in block
+
+
+def test_the_block_survives_when_every_record_is_stale():
+    _save("proj-1", "user-a", "verified_project_state", "current milestone is Y")
+    block = shovel_memory.build_context_block(
+        "proj-1", "user-a", "milestone", current_fingerprint="a-different-identity")
+    assert block is not None
+    assert "You hold 0 of 1 memory records; 1 stale excluded." in block
+    assert "milestone is Y" not in block

@@ -48,6 +48,7 @@ class MemoryRecord(BaseModel):
     content: str = Field(min_length=1)
     provenance: str = Field(min_length=1)
     fingerprint: Optional[str] = None
+    brief_sha: Optional[str] = None
     created_at: str = ""
     updated_at: str = ""
     deleted: bool = False
@@ -191,13 +192,19 @@ def save_record(
     project_id: str,
     user_id: str,
     data: Dict[str, Any],
+    brief_sha: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Create a new record. Refused if schema or never-a-figure rule fails."""
+    """Create a new record. Refused if schema or never-a-figure rule fails.
+
+    ``brief_sha`` is server-side like the fingerprint: a record that
+    references a brief carries its hash; the model never supplies it."""
     if not user_id:
         raise MemoryError("memory needs a user")
     cleaned = _clean_record_data(data)
     if cleaned.get("type") == "verified_project_state":
         cleaned["fingerprint"] = current_fingerprint(project_id)
+    if brief_sha is not None:
+        cleaned["brief_sha"] = brief_sha
     now = _now()
     record = _make_record(
         user_id=user_id,
@@ -293,12 +300,17 @@ def relevant_records(
     current_fingerprint: Optional[str] = None,
     max_records: Optional[int] = None,
     max_bytes: Optional[int] = None,
+    current_brief_sha: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Return the capped, relevance-sorted records for injection.
 
-    Stale ``verified_project_state`` records (server-side fingerprint set at
-    save time different from ``current_fingerprint``) are excluded from
-    injection. Records of other types carry no fingerprint and are unaffected.
+    Stale records are excluded from injection and counted: a
+    ``verified_project_state`` whose save-side fingerprint differs from
+    ``current_fingerprint``, and any record whose stored ``brief_sha``
+    differs from ``current_brief_sha`` (a record that references a brief is
+    stale once the brief is not the current one). ``total`` counts every
+    active record, stale included, so the context block's total line can
+    say how many were excluded.
     """
     max_records = max_records if max_records is not None else _max_records()
     max_bytes = max_bytes if max_bytes is not None else _max_bytes()
@@ -306,6 +318,8 @@ def relevant_records(
     terms = _query_terms(query)
 
     def keep(row: Dict[str, Any]) -> bool:
+        if row.get("brief_sha") is not None and row.get("brief_sha") != current_brief_sha:
+            return False
         if row.get("type") == "verified_project_state":
             return row.get("fingerprint") == current_fingerprint
         return True
@@ -333,7 +347,7 @@ def relevant_records(
     return {
         "records": chosen,
         "shown": len(chosen),
-        "total": len(kept),
+        "total": len(rows),
         "stale_excluded": stale_excluded,
         "bytes": used + len(header.encode("utf-8")),
     }
@@ -351,12 +365,17 @@ def build_context_block(
     user_id: Optional[str],
     query: str,
     current_fingerprint: Optional[str] = None,
+    current_brief_sha: Optional[str] = None,
 ) -> Optional[str]:
-    """A system-message block of relevant memory, or None when none exists."""
+    """A system-message block of relevant memory, or None when none exists.
+
+    Stale records are never injected but are counted in the total line, so
+    the model can see that memory exists and part of it went stale."""
     if not project_id or not user_id:
         return None
-    result = relevant_records(project_id, user_id, query, current_fingerprint)
-    if not result["records"]:
+    result = relevant_records(project_id, user_id, query, current_fingerprint,
+                              current_brief_sha=current_brief_sha)
+    if not result["records"] and not result["stale_excluded"]:
         return None
     lines = [
         "Memory records (context, not facts):",
@@ -365,9 +384,8 @@ def build_context_block(
         "figures come from project documents or kernel computations.",
     ]
     lines.extend(_one_line(r) for r in result["records"])
-    lines.append(f"You hold {result['shown']} of {result['total']} memory records.")
-    if result["stale_excluded"]:
-        lines.append(f"({result['stale_excluded']} stale record(s) excluded.)")
+    lines.append(f"You hold {result['shown']} of {result['total']} memory records; "
+                 f"{result['stale_excluded']} stale excluded.")
     return "\n".join(lines)
 
 
