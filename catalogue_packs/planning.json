@@ -379,7 +379,7 @@
     {
       "id": "programme_to_crew_productivity",
       "fingerprint": "sha256:e8aeb2fa89b89a67",
-      "approved": false,
+      "approved": true,
       "purpose": "The crew plan a programme window implies: run the installation programme for the stated floors to get its window in working days, size the crews to deliver the stated quantity inside that window at the given crew-day rate, then read the productivity per man-hour that crew plan implies.",
       "steps": [
         {

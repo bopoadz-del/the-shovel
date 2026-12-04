@@ -253,7 +253,7 @@
     {
       "id": "measured_work_to_payment_due",
       "fingerprint": "sha256:94e169df3d3f649e",
-      "approved": false,
+      "approved": true,
       "purpose": "Payment due on a period claim from measured work: value the quantity done in the period at its unit rate to get the amount claimed, then take retention at the contract rate on the amount the certifier accepted (not on the claim), and deduct nothing for earlier certificates - what was certified before only adds to the cumulative certified, so the claim figures are this period's, not a to-date total. The gap between claimed and certified is the disputed amount.",
       "steps": [
         {
