@@ -249,6 +249,63 @@
           "value": 6.6
         }
       ]
+    },
+    {
+      "id": "measured_work_to_payment_due",
+      "fingerprint": "sha256:94e169df3d3f649e",
+      "approved": false,
+      "purpose": "Payment due on a period claim from measured work: value the quantity done in the period at its unit rate to get the amount claimed, then take retention at the contract rate on the amount the certifier accepted (not on the claim), and deduct nothing for earlier certificates - what was certified before only adds to the cumulative certified, so the claim figures are this period's, not a to-date total. The gap between claimed and certified is the disputed amount.",
+      "steps": [
+        {
+          "formula": "formula:unit_cost_total",
+          "inputs": {
+            "quantity": 1240,
+            "unit_rate": 38.5
+          }
+        },
+        {
+          "formula": "formula:calculate_payment",
+          "inputs": {
+            "claimed_amount": {
+              "from": {
+                "step": 0,
+                "output": "total_cost"
+              }
+            },
+            "certified_amount": 45200.0,
+            "retention_rate": 0.1,
+            "cumulative_previous_certified": 96500.0,
+            "contract_value": 260000.0
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "total_cost",
+          "value": 47740.0
+        },
+        {
+          "step": 1,
+          "output": "retention_held",
+          "value": 4520.0
+        },
+        {
+          "step": 1,
+          "output": "net_payment_due",
+          "value": 40680.0
+        },
+        {
+          "step": 1,
+          "output": "disputed_amount",
+          "value": 2540.0
+        },
+        {
+          "step": 1,
+          "output": "cumulative_certified",
+          "value": 141700.0
+        }
+      ]
     }
   ]
 }
