@@ -534,6 +534,13 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         _drop_opening()
         written[:], streamed[0] = [0, 0], 0
         hold_reply = bool(refused)
+        from app.agents.missing_input import declines_for_lack
+        # A leading run of decline-like sentences is held, not streamed: if
+        # the reply ends while still declining, the consult-nudge decision
+        # below runs before any of it is shown. The first sentence that does
+        # not decline flushes the run through the normal release path and
+        # streaming continues as usual (never a whole-reply buffer).
+        pending: Optional[List[str]] = []
         async for kind, value in llm.stream(agent, msgs, offered, model=driver.model()):
             if kind == "done":
                 result = value
@@ -547,6 +554,19 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 if cut is None:
                     break
                 sentence, buffer = buffer[:cut], buffer[cut:]
+                if pending is not None:
+                    if declines_for_lack(sentence):
+                        pending.append(sentence)
+                        continue
+                    # The run was an opening, not the answer: show it through
+                    # the normal one-sentence-held path, then stream on.
+                    for earlier in pending:
+                        if held is not None:
+                            event = await off_loop(_release, held)
+                            if event:
+                                yield event
+                        held = earlier
+                    pending = None
                 if held is not None:
                     event = await off_loop(_release, held)
                     if event:
@@ -589,17 +609,21 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # whether the catalogue computes or answers this. The decision
             # counts turn state only (a lookup ran, the nudge went out, a
             # step remains); the pure text test decides "declines".
-            from app.agents.missing_input import declines_for_lack
-
             if declines_for_lack(str(message.get("content") or "")):
                 catalogue_nudged = True
                 _LOG.info("consult-before-refusal: declining reply with catalogue unconsulted; nudging")
+                # The next step sees the decline it is answering. The held
+                # pending opening is dropped with the step, never shown.
+                msgs.append({"role": "assistant", "content": str(message.get("content") or "")})
                 msgs.append({"role": "system", "content": catalogue.CONSULT_NUDGE})
                 continue
         if not calls:
             # A reply with no words (empty, or markdown alone) is not shown;
-            # the turn is then answered from its tool results below.
-            for piece in ((held, buffer) if has_words((held or "") + buffer) else ()):
+            # the turn is then answered from its tool results below. A held
+            # decline the nudge did not claim is shown once, here.
+            pieces = list(pending or ())
+            pieces += [held, buffer] if has_words((held or "") + buffer) else []
+            for piece in pieces:
                 if piece:
                     event = await off_loop(_release, piece)
                     if event:
