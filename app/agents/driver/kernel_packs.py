@@ -17,8 +17,12 @@ Code checks a pack, it never writes a line's words (``problems``):
 every formula and skill the kernel owns has its line and nothing else does;
 every id a pack names is a catalogue entry of the kind its place takes
 (``KIND_OF``); a chain's linked output and input carry the same declared
-unit; and the example's figures are what the formulas give when the chain
-is run (``run_chain``). Each line also carries a fingerprint of what it was
+unit, unless the receiving formula declares a companion unit input for that
+input (``a`` / ``a_unit``) and the chain hands that companion the very unit
+the linked output carries (``_states_source_unit``), in which case the
+calculator is told the linked value's unit and converts; and the example's
+figures are what the formulas give when the chain is run (``run_chain``).
+Each line also carries a fingerprint of what it was
 approved as (``line_fingerprint``): its own words and the code facts of
 every id it names (its own, its neighbours', its chain's formulas). A line
 whose words or named facts have changed since is ``stale`` and counts as
@@ -72,10 +76,16 @@ def packs_dir() -> str:
 # -- what the code says ------------------------------------------------------------
 
 def _entries() -> Dict[str, Dict[str, Any]]:
-    """Every catalogue entry and every kernel entry, by id."""
+    """Every catalogue entry and every kernel entry, by id. The catalogue
+    entries are the hint-enriched ones WITHOUT the pack lines
+    (``catalogue.hinted_entries``): a line's fingerprint is written against
+    what the registries and the approved catalogue-file hints say, never
+    against what an approved pack line itself put on an entry -- else an
+    approved line would change the facts it is stamped by and unapprove
+    itself."""
     from app.agents.driver import catalogue, catalogue_files
 
-    out = {e["id"]: e for e in catalogue.entries()}
+    out = {e["id"]: e for e in catalogue.hinted_entries()}
     out.update({e["id"]: e for e in catalogue_files.kernel_entries()})
     return out
 
@@ -197,6 +207,21 @@ def _unit_of(facts: Dict[str, Any], side: str, name: str) -> Optional[str]:
     return None
 
 
+def _states_source_unit(card: Dict[str, Any], inputs: Dict[str, Any], name: str,
+                        unit_out: str) -> bool:
+    """True when the receiving formula declares a companion unit input for
+    ``name`` (``<name>_unit``) and the step hands that companion the very
+    unit the linked output carries, so the calculator is told what unit the
+    linked value is in. A formula with no such companion, a companion the
+    step does not give, gives as a link, or gives another unit, is no
+    statement of the source unit."""
+    companion = f"{name}_unit"
+    if _unit_of(card, "inputs", companion) is None:
+        return False
+    value = inputs.get(companion)
+    return isinstance(value, str) and value.strip().lower() == unit_out.strip().lower()
+
+
 def _chain_problems(chain: Dict[str, Any], entries: Dict[str, Dict[str, Any]]) -> List[str]:
     """A chain's links against the formulas' call cards: each step a
     formula; each input one the formula takes; each link from an earlier
@@ -233,7 +258,8 @@ def _chain_problems(chain: Dict[str, Any], entries: Dict[str, Dict[str, Any]]) -
             elif not unit_out or not unit_in:
                 out.append(f"{where}/steps/{n}/{name}: the unit is not declared on both sides "
                            f"({output} {unit_out!r} -> {name} {unit_in!r}), so it cannot be checked")
-            elif unit_out != unit_in:
+            elif unit_out != unit_in and not _states_source_unit(
+                    card, step["inputs"], name, unit_out):
                 out.append(f"{where}/steps/{n}/{name}: unit {unit_out!r} of {output} does not "
                            f"agree with unit {unit_in!r} of {name}")
     for figure in chain["example"]:
@@ -444,6 +470,22 @@ def load(root: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
     if faults:
         raise KernelPackError("\n".join(faults))
     return out
+
+
+def identity(root: Optional[str] = None) -> Tuple[Tuple[str, int, int], ...]:
+    """What a ``load`` would read now: each pack file's name, mtime and
+    size; empty when there is no packs directory. A pack added, removed or
+    rewritten is a new identity, so the catalogue's build state
+    (``catalogue._state_key``) never serves entries built from an older
+    pack."""
+    root = root or packs_dir()
+    if not os.path.isdir(root):
+        return ()
+    state = []
+    for name in sorted(os.listdir(root)):
+        st = os.stat(os.path.join(root, name))
+        state.append((name, st.st_mtime_ns, st.st_size))
+    return tuple(state)
 
 
 def faults(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[str]:
