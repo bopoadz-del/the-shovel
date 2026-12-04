@@ -329,9 +329,9 @@
     },
     {
       "id": "slab_concrete_to_certificate_due",
-      "fingerprint": "sha256:7cd5905524c8fe91",
+      "fingerprint": "sha256:4e2bbcb4de319f8e",
       "approved": false,
-      "purpose": "From a measured slab to what one certificate is due: measure the volume with its waste, build up the price of that volume, then take retention on the work at the contract rate up to its limit, add the materials on site, and deduct what earlier certificates certified.",
+      "purpose": "From a measured slab to what one certificate is due: measure the volume with its waste, build up the price of that volume, then take retention on the work at the contract rate up to its limit, add the materials on site, deduct what earlier certificates certified, and finally deduct the advance repayment recovered with this certificate.",
       "steps": [
         {
           "formula": "formula:concrete_volume",
@@ -383,6 +383,21 @@
             "materials_on_site": 4000,
             "retention_limit": 6000
           }
+        },
+        {
+          "formula": "formula:arithmetic_step",
+          "inputs": {
+            "operator": "subtract",
+            "a": {
+              "from": {
+                "step": 2,
+                "output": "amount_due"
+              }
+            },
+            "a_unit": "currency",
+            "b": 2000,
+            "b_unit": "currency"
+          }
         }
       ],
       "example": [
@@ -425,6 +440,11 @@
           "step": 2,
           "output": "amount_due",
           "value": 9462.4
+        },
+        {
+          "step": 3,
+          "output": "result",
+          "value": 7462.4
         }
       ]
     }
