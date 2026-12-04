@@ -440,7 +440,7 @@
     {
       "id": "support_reaction_to_pad_bearing",
       "fingerprint": "sha256:7bd4f3f0eb5d9617",
-      "approved": false,
+      "approved": true,
       "purpose": "Bearing check of the pad under one support of a simply supported beam: the support reaction (uniform load plus a central point load, largest at the support) is the load the pad spreads over its plan area, with the soil overburden taken off before the factor against the allowable pressure. The pad's own weight is not added, and the allowable figure already holds the soil's own factor.",
       "steps": [
         {
