@@ -295,8 +295,8 @@ def test_a_paragraph_break_after_a_shown_line_reaches_the_user(monkeypatch, repl
 
 
 @pytest.mark.parametrize("shared,stages", [
-    (True, ["model", "readable", "answer_exit", "citation_gate"]),
-    (False, ["model", "readable", "citation_gate"]),
+    (True, ["model", "assertion_gate", "readable", "answer_exit", "citation_gate"]),
+    (False, ["model", "assertion_gate", "readable", "citation_gate"]),
 ])
 def test_exit_check_names_each_stage_the_text_passed(shared, stages):
     msgs = [{"role": "user", "content": "What is the plank area?"}]
