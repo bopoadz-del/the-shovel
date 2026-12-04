@@ -118,6 +118,22 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
 def messages(user_message: str, history: Optional[list], project_id: Optional[str],
              user_id: Optional[str], hat: Optional[str]) -> List[Dict[str, Any]]:
     out = [system_message(project_id, user_id, hat)]
+    # Shovel project/user memory ledger, same source as core/context.py:
+    # relevance-filtered, capped, stale-excluded. After the static
+    # lead/profile boundary so it never shortens the shared prefix; context
+    # only -- the block itself tells the model memory is not a source of
+    # figures. The fingerprint comes from the project record, never the model.
+    try:
+        from app.core import shovel_memory
+        memory_block = shovel_memory.build_context_block(
+            project_id, user_id, user_message,
+            current_fingerprint=shovel_memory.current_fingerprint(project_id),
+        )
+    except Exception:  # noqa: BLE001 -- memory never blocks the turn
+        logging.getLogger(__name__).warning("memory block unavailable for this turn", exc_info=True)
+        memory_block = None
+    if memory_block:
+        out.append({"role": "system", "content": memory_block})
     for turn in history or []:
         if isinstance(turn, dict) and turn.get("role") in ("user", "assistant") and turn.get("content"):
             out.append({"role": turn["role"], "content": str(turn["content"])})
