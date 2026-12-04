@@ -117,3 +117,105 @@ def test_an_unknown_calculation_is_refused_before_anything_runs(monkeypatch, unk
         assert unknown in refusal["error"]
     # The registered calculation ran and computed.
     assert any("6" in str(m.get("content")) for m in tool_msgs if "UNSUPPORTED" not in str(m.get("content")))
+
+
+# --- Factory bounded-improvisation boundary (07:25Z order) ---
+# A Factory Coder/Writer proposed-capability block must never become a
+# capability, formula, kernel, catalogue entry, or executable step in the
+# Shovel. Fail-on-revert: if a future change teaches the Shovel to parse
+# these blocks, the registry/catalogue/dispatch assertions below go red.
+
+PROPOSED_ONE = "syn_proposed_widget_load"
+PROPOSED_TWO = "syn_proposed_widget_torque"
+
+
+def _proposed_block(name: str, end_name: str = "") -> str:
+    end = end_name or name
+    return (
+        f"# --- BEGIN PROPOSED_CAPABILITY: {name} ---\n"
+        f"BRIEF_REFERENCE: syn_brief_{name}\n"
+        "BRIEF_SPAN: lines 1-6\n"
+        "CONSTANTS: widget_factor=1.7\n"
+        f"def {name}(widget_span_m):\n"
+        "    return widget_span_m * 1.7\n"
+        f"# --- END PROPOSED_CAPABILITY: {end} ---\n"
+    )
+
+
+@pytest.mark.parametrize("proposed,end_name", [
+    (PROPOSED_ONE, ""),                     # well-formed markers
+    (PROPOSED_TWO, "syn_proposed_other"),   # mismatched BEGIN/END names
+])
+def test_a_factory_proposed_capability_block_never_becomes_a_capability(
+        monkeypatch, proposed, end_name):
+    from app.agents.driver import catalogue
+    from tests.test_driver_mode import _agent, _call, _no_retrieval, _scripted
+
+    _no_retrieval(monkeypatch)
+    block = _proposed_block(proposed, end_name)
+    assert fr.get(proposed) is None and proposed not in cf.CALCULATORS
+    seen = []
+    replies = [
+        {"content": "Here is a capability I propose:\n" + block,
+         "tool_calls": [
+             _call("construction_calc", {"calculation": proposed,
+                                         "params": {"widget_span_m": "4 m"}}, "p1"),
+         ]},
+        {"content": "No registered formula covers this; nothing was added or run. "
+                    "What inputs should a registered formula take?"},
+    ]
+    monkeypatch.setattr(llm, "call", _scripted(replies, seen))
+
+    async def fake_stream(agent, messages, offered, model="", timeout=120.0):
+        reply = await llm.call(agent, messages, offered, model=model)
+        if reply.get("status") == "success":
+            text = reply["message"].get("content") or ""
+            for i in range(0, len(text), 7):
+                yield "content", text[i:i + 7]
+        yield "done", reply
+
+    monkeypatch.setattr(llm, "stream", fake_stream)
+
+    agent = _agent()
+    ran = []
+    real_run = agent._run_tool_call
+
+    async def watched(call, *a, **k):
+        ran.append((call.get("function") or {}).get("name"))
+        return await real_run(call, *a, **k)
+
+    monkeypatch.setattr(agent, "_run_tool_call", watched)
+
+    async def go():
+        return [e async for e in loop.stream(agent, "use my proposed capability", project_id=None)]
+
+    events = asyncio.run(go())
+
+    # Nothing executed: the call naming the proposed capability was refused
+    # plan-time, before any dispatch.
+    assert ran.count("construction_calc") == 0
+    tool_msgs = [m for m in seen[1]["messages"] if m.get("role") == "tool"]
+    refusals = [json.loads(m["content"]) for m in tool_msgs if "UNSUPPORTED" in str(m.get("content"))]
+    assert len(refusals) == 1
+    assert refusals[0]["ok"] is False and refusals[0]["unsupported"] is True
+    assert proposed in refusals[0]["error"]
+
+    # No registry, calculator, or catalogue entry was created by the turn.
+    assert fr.get(proposed) is None
+    assert proposed not in cf.CALCULATORS
+    found = catalogue.lookup([proposed])
+    assert found.get("entries") in ([], None) and proposed in (found.get("unknown") or [])
+
+    # The resolver still refuses the proposed name after the turn.
+    assert tools.unsupported_calculation(proposed) is not None
+
+    # The final answer does not present the block as an available capability:
+    # nothing after the refusal carries the proposal markers.
+    tail: list = []
+    for e in reversed(events):
+        if e.get("type") == "tool_result":
+            break
+        tail.append(e)
+    final_text = "".join(e.get("content", "") for e in reversed(tail) if e.get("type") == "token")
+    assert "PROPOSED_CAPABILITY" not in final_text
+    assert proposed not in final_text
