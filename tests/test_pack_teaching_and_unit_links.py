@@ -23,8 +23,8 @@ def _line(entries, part, entry_id, purpose, neighbours=(), approved=True):
     return line
 
 
-def _pack(*lines):
-    return {"kernel": "kernel:invented", "formulas": list(lines),
+def _pack(*lines, kernel="kernel:invented"):
+    return {"kernel": kernel, "formulas": list(lines),
             "knowledge": [], "skills": [], "chains": []}
 
 
@@ -72,6 +72,32 @@ def test_an_unapproved_or_stale_line_has_no_effect(entries, break_it):
         out = {e["id"]: e for e in catalogue_files.apply_pack_lines(
             list(entries.values()), {"kernel:invented": _pack(line)})}
         assert out[target["id"]] == target, break_it
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_an_earlier_packs_line_never_unapproves_a_later_packs_neighbour_line(entries, swap):
+    """Pack A's approved line fills formula X; pack B's approved line for
+    formula Y names X as a neighbour. Both application orders must give the
+    same taught result: each pack's staleness is judged against the hinted
+    basis, never against what an earlier pack wrote."""
+    pair = _teachable(entries, 2)
+    x, y = (pair[1], pair[0]) if swap else pair
+    pack_a = _pack(_line(entries, "formulas", x["id"],
+                         "Invented purpose for the formula the other line names."),
+                   kernel="kernel:first")
+    pack_b = _pack(_line(entries, "formulas", y["id"],
+                         "Invented purpose for the formula that names a neighbour.",
+                         [{"id": x["id"], "difference": "an invented difference"}]),
+                   kernel="kernel:second")
+    results = []
+    for packs in ({"kernel:first": pack_a, "kernel:second": pack_b},
+                  {"kernel:second": pack_b, "kernel:first": pack_a}):
+        out = {e["id"]: e for e in catalogue_files.apply_pack_lines(list(entries.values()), packs)}
+        assert out[x["id"]]["when_to_use"] == "Invented purpose for the formula the other line names."
+        assert out[y["id"]]["when_to_use"] == "Invented purpose for the formula that names a neighbour."
+        assert out[y["id"]]["when_not"] == f"Not to be confused with {x['id']} (an invented difference)."
+        results.append(out)
+    assert results[0] == results[1]
 
 
 @pytest.mark.parametrize("index", [0, 1])

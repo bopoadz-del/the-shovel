@@ -683,14 +683,15 @@ def apply_pack_lines(entries: List[Dict[str, Any]],
     from app.agents.driver import catalogue, kernel_packs
 
     out = [copy.deepcopy(entry) for entry in entries]
-    basis = {e["id"]: e for e in out}
+    basis = {e["id"]: e for e in entries}
+    target = {e["id"]: e for e in out}
     for pack in packs.values():
         gone = set(kernel_packs.stale(pack, basis))
         for part in kernel_packs.LINE_PARTS:
             for line in pack.get(part) or []:
                 if not line["approved"] or f"{part}/{line['id']}" in gone:
                     continue
-                entry = basis.get(line["id"])
+                entry = target.get(line["id"])
                 if entry is None:
                     continue
                 entry["when_to_use"] = entry["when_to_use"] or line["purpose"].strip()
