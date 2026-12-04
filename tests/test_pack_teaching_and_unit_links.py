@@ -74,17 +74,19 @@ def test_an_unapproved_or_stale_line_has_no_effect(entries, break_it):
         assert out[target["id"]] == target, break_it
 
 
-def test_a_registry_declaration_is_never_replaced(entries):
+@pytest.mark.parametrize("index", [0, 1])
+def test_a_registry_declaration_is_never_replaced(entries, index):
     declared = [e for e in entries.values() if e["kind"] == "formula" and e["when_to_use"]]
     assert len(declared) >= 2
-    for target in declared[:2]:
-        pack = _pack(_line(entries, "formulas", target["id"], "Invented purpose that must not win."))
-        out = {e["id"]: e for e in catalogue_files.apply_pack_lines(
-            list(entries.values()), {"kernel:invented": pack})}
-        assert out[target["id"]]["when_to_use"] == target["when_to_use"]
+    target = declared[index]
+    pack = _pack(_line(entries, "formulas", target["id"], "Invented purpose that must not win."))
+    out = {e["id"]: e for e in catalogue_files.apply_pack_lines(
+        list(entries.values()), {"kernel:invented": pack})}
+    assert out[target["id"]]["when_to_use"] == target["when_to_use"]
 
 
-def test_the_public_path_serves_the_lines_and_only_they_do(entries, monkeypatch):
+@pytest.mark.parametrize("index", [0, 1])
+def test_the_public_path_serves_the_lines_and_only_they_do(entries, monkeypatch, index):
     targets = _teachable(entries, 2)
     pack = _pack(*[_line(entries, "formulas", t["id"], f"Invented public-path purpose {n}.")
                    for n, t in enumerate(targets)])
@@ -93,9 +95,9 @@ def test_the_public_path_serves_the_lines_and_only_they_do(entries, monkeypatch)
     try:
         taught = {e["id"]: e for e in catalogue.entries()}
         hinted = {e["id"]: e for e in catalogue.hinted_entries()}
-        for n, t in enumerate(targets):
-            assert taught[t["id"]]["when_to_use"] == f"Invented public-path purpose {n}."
-            assert hinted[t["id"]]["when_to_use"] == t["when_to_use"]
+        t = targets[index]
+        assert taught[t["id"]]["when_to_use"] == f"Invented public-path purpose {index}."
+        assert hinted[t["id"]]["when_to_use"] == t["when_to_use"]
     finally:
         catalogue._CACHE.clear()
 
