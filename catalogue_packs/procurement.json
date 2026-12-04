@@ -145,6 +145,65 @@
           "value": 90000.0
         }
       ]
+    },
+    {
+      "id": "crane_count_to_hire_budget",
+      "fingerprint": "sha256:6ce5a47acc7eafd4",
+      "approved": false,
+      "purpose": "Project crane hire budget from the month's lifting demand: the crane count the tonnage needs, priced over the hire period with the operator and rigging crew rates and the mobilisation lines. The dry hire rate found in the count step flows into the budget step as a link; the count and the crane capacity are passed as the numbers the count step returned, because those outputs carry no declared unit for the link check to read. The budget step's grand total is larger than the count step's monthly total times the months: it adds the crew rates and mobilisation and demobilisation.",
+      "steps": [
+        {
+          "formula": "formula:crane_planning",
+          "inputs": {
+            "total_lift_demand_tons": 15000,
+            "crane_capacity_tons": 3,
+            "dry_hire_rate_per_month": 45000
+          }
+        },
+        {
+          "formula": "formula:crane_cost_estimate",
+          "inputs": {
+            "num_cranes": 6,
+            "crane_capacity_tons": 3,
+            "duration_months": 4,
+            "dry_hire_rate_per_month": {
+              "from": {
+                "step": 0,
+                "output": "monthly_rate"
+              }
+            },
+            "operator_rate_per_month": 12000,
+            "riggers_rate_per_month": 8000
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "daily_tonnage_per_crane",
+          "value": 111.2
+        },
+        {
+          "step": 0,
+          "output": "cranes_required",
+          "value": 6
+        },
+        {
+          "step": 0,
+          "output": "total_monthly_cost",
+          "value": 270000.0
+        },
+        {
+          "step": 1,
+          "output": "per_crane_monthly",
+          "value": 65000.0
+        },
+        {
+          "step": 1,
+          "output": "grand_total",
+          "value": 1796250.0
+        }
+      ]
     }
   ]
 }
