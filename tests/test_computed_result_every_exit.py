@@ -127,8 +127,6 @@ def test_the_bill_count_and_sum_tool_answers_an_empty_synthesis(monkeypatch, nam
 
 ARABIC_FAILURES = [
     # (tool call, English the tool wrote that must not appear, Arabic that must)
-    (call("construction_calc", {"calculation": "zz_no_such_calculation", "params": {}}, "a1"),
-     "Unknown calculation", computed_answer.LABELS["ar"]["tool_error"]),
     (call("bill_rows_aggregate", {"terms": "kerb"}, "a2"),
      "no_derived_bill_sheet", computed_answer.REASONS["ar"]["no_derived_bill_sheet"]),
 ]
@@ -149,6 +147,43 @@ def test_an_arabic_question_gets_no_raw_english_error(monkeypatch, tool_call, en
     assert english not in text, text
     assert arabic in text, text
     assert computed_answer.LABELS["ar"]["not_returned"] in text
+
+
+# ── the calculation tool's error path is English canonical (owner ruling, 4 Dec) ──
+
+CALC_FAILURES = [
+    # (tool call, the plain tool-error sentence must be the answer)
+    # plan-time refusal: the formula registry holds no formula by this name
+    (call("construction_calc", {"calculation": "zz_no_such_calculation", "params": {}}, "c1"),
+     True),
+    # runtime refusal: a registered calculation rejects its own input (the
+    # calculator's out-of-range ask, itself English, is the answer)
+    (call("construction_calc",
+          {"calculation": "excavation_volume",
+           "params": {"length_m": -3, "width_m": 4, "depth_m": 2}}, "c2"),
+     False),
+]
+
+
+@pytest.mark.parametrize("tool_call,plain_sentence", CALC_FAILURES)
+def test_a_calculation_tool_error_is_english_canonical(monkeypatch, tool_call, plain_sentence):
+    install_driver_stream(monkeypatch)
+    events, _ = drive(monkeypatch, "كم عدد بنود الحفر وما مجموع الكميات؟", [
+        {"content": "", "tool_calls": [tool_call]},
+        {"content": ""},
+    ], project_id="p-invented")
+    text = answer_text(events)
+    assert FALLBACK not in text and "unable to generate" not in text.lower(), text
+    # The tool's own error text never reaches the user...
+    assert "Unknown calculation" not in text, text
+    assert "length_m" not in text, text
+    # ...and no Arabic wording does: the error path is English canonical.
+    assert not computed_answer._SCRIPT_LETTERS["ar"].search(text), text
+    if plain_sentence:
+        assert computed_answer.LABELS["en"]["tool_error"] in text, text
+    else:
+        assert computed_answer.LABELS["en"]["tool_error"] not in text, text
+        assert "What length should I use?" in text, text
 
 
 _EN, _AR = computed_answer.LABELS["en"], computed_answer.LABELS["ar"]
@@ -214,7 +249,14 @@ def test_no_tool_free_text_reaches_the_answer(kind, error, gone, question, langu
          "content": json.dumps({"status": "error", "error": error})},
     ]
     out = runtime._recover_answer_from_tool_messages("", msgs)
-    lab = computed_answer.LABELS[language]
+    # The expected wording is the tool's own declaration: a tool whose
+    # registry spec declares an error language answers a failure in it,
+    # whatever the question's language.
+    from app.agents.core import tool_registry
+
+    tool_registry.load()
+    spec = tool_registry.result_spec("construction_calc")
+    lab = computed_answer.LABELS[getattr(spec, "error_language", "") or language]
     assert out.strip() and "unable to generate" not in out.lower()
     assert f"{lab['not_returned']}: {lab['tool_error']}" in out, out
     for piece in gone:

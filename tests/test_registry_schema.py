@@ -83,3 +83,46 @@ def test_a_tool_declares_its_parameters_with_kind_and_required():
         assert gaps == ["tool:syn_tool_probe.note:required"]
     finally:
         tr._TOOLS.pop("syn_tool_probe", None)
+
+
+@pytest.mark.parametrize("bad_owner", ["not-an-owner", ""])
+def test_a_tool_rejects_an_unknown_owner(bad_owner):
+    from app.agents.core import tool_registry as tr
+
+    async def handle(call):
+        return {}
+    try:
+        with pytest.raises(ValueError, match="owner"):
+            tr.tool("syn_tool_probe", owner=bad_owner, display_name="Synthetic tool")(handle)
+        assert "syn_tool_probe" not in tr._TOOLS
+    finally:
+        tr._TOOLS.pop("syn_tool_probe", None)
+
+
+@pytest.mark.parametrize("bad_language", ["zz", "EN"])
+def test_a_tool_rejects_an_error_language_no_labels_exist_for(bad_language):
+    from app.agents.core import tool_registry as tr
+
+    async def handle(call):
+        return {}
+    try:
+        with pytest.raises(ValueError, match="error_language"):
+            tr.tool("syn_tool_probe", owner="base", display_name="Synthetic tool",
+                    error_language=bad_language)(handle)
+        assert "syn_tool_probe" not in tr._TOOLS
+    finally:
+        tr._TOOLS.pop("syn_tool_probe", None)
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_a_tool_may_declare_the_language_its_errors_are_canonical_in(language):
+    from app.agents.core import tool_registry as tr
+
+    async def handle(call):
+        return {}
+    try:
+        tr.tool("syn_tool_probe", owner="base", display_name="Synthetic tool",
+                error_language=language)(handle)
+        assert tr._TOOLS["syn_tool_probe"].error_language == language
+    finally:
+        tr._TOOLS.pop("syn_tool_probe", None)

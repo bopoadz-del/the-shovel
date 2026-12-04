@@ -9,11 +9,13 @@ import pytest
 from app.agents.core.computed_answer import (
     LABELS,
     REASONS,
+    Call,
     _asked_line,
     _figure_text,
     _statement_lines,
     _what,
     _word,
+    answer_turn,
     failure_text,
     has_words,
     heading_for,
@@ -147,6 +149,44 @@ def test_a_call_with_no_statement_says_what_was_asked_and_why(error, language, q
     assert lines[-1] == last
     assert "7" in lines[1]
     assert "missing depth" not in out
+
+
+@pytest.mark.parametrize("error_language, language, last", [
+    # A tool that declares its error language reads its failure in it...
+    ("en", "ar", f"- {EN['not_returned']}: {EN['tool_error']}"),
+    ("en", "en", f"- {EN['not_returned']}: {EN['tool_error']}"),
+    # ...and a tool that declares none keeps the question's language.
+    ("", "ar", f"- {AR['not_returned']}: {AR['tool_error']}"),
+    ("", "en", f"- {EN['not_returned']}: {EN['tool_error']}"),
+])
+def test_a_declared_error_language_reads_the_failure_in_it(error_language, language, last):
+    out = render_call("Invented calculator", [], asked={}, error="missing depth",
+                      language=language, error_language=error_language)
+    assert out.splitlines()[-1] == last
+
+
+@pytest.mark.parametrize("count", [4, 17])
+def test_a_declared_error_language_leaves_a_result_in_the_questions_language(count):
+    st = Statement(figure=float(count), count=count, basis="count", what="rows")
+    out = render_call("Invented tool", [st], asked={}, error="", language="ar",
+                      error_language="en")
+    assert AR["count"] in out, out
+    assert f"**{count}**" in out, out
+
+
+@pytest.mark.parametrize("count", [4, 17])
+def test_an_unanswered_part_reads_in_the_tools_declared_error_language(count):
+    ok = Call(tool="zz_invented_bill", heading="Bill tool",
+              statements=(Statement(figure=float(count), count=count, basis="count",
+                                    what="rows"),))
+    bad = Call(tool="zz_invented_calc", heading="Calc tool", error="missing depth",
+               error_language="en")
+    out = answer_turn([ok, bad], "ar")
+    assert EN["tool_error"] in out, out
+    assert AR["tool_error"] not in out, out
+    # The turn-level wrapper is not one tool's error wording: it stays in
+    # the question's language.
+    assert AR["unanswered"].split("{")[0].strip() in out, out
 
 
 @pytest.mark.parametrize("declared, language, last", [

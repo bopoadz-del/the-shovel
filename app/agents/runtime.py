@@ -6927,12 +6927,19 @@ def _computed_call(msg: dict[str, Any], spec: Any,
                 statements = list(spec.statement(payload) or [])
         except (TypeError, ValueError, KeyError, AttributeError):
             _LOG.warning("computed tool %s: its result states no figure", spec.name, exc_info=True)
+    # A tool that declares its error wording canonical in one language
+    # (its spec's error_language) answers a failure whole in that language:
+    # heading included. A call that returned a figure keeps the question's.
+    error_language = str(getattr(spec, "error_language", "") or "")
+    answered = any(getattr(st, "figure", None) is not None for st in statements)
+    head_language = error_language if (error_language and not answered) else language
     return computed_answer.Call(
         tool=str(spec.name),
-        heading=computed_answer.heading_for(spec.display_name or spec.name, language),
+        heading=computed_answer.heading_for(spec.display_name or spec.name, head_language),
         statements=tuple(statements),
         asked=computed_answer.tool_call_args(messages, str(msg.get("tool_call_id") or "")),
-        error=error, declared=tuple(getattr(spec, "reason_codes", ()) or ()))
+        error=error, declared=tuple(getattr(spec, "reason_codes", ()) or ()),
+        error_language=error_language)
 
 
 def _turn_computed_calls(messages: list[dict[str, Any]] | None) -> tuple[list[Any], str, str]:

@@ -379,13 +379,17 @@ def _asked_line(asked: Dict[str, Any], lab: Dict[str, str], question: str = "") 
 
 def render_call(heading: str, statements: Sequence[Any], *, asked: Dict[str, Any],
                 error: str, language: str, declared: Sequence[str] = (),
-                question: str = "") -> str:
+                question: str = "", error_language: str = "") -> str:
     """One computed call as text. With no statement the call still answers:
     what was asked, and why there is no figure (a known or declared reason
     code, else the plain sentence that the tool reported an error).
     ``declared``: the reason codes the tool's registry entry declares.
     ``question``: the user's question; only argument values it holds are
-    echoed on the asked line."""
+    echoed on the asked line. ``error_language``: the language the tool
+    declares its error wording canonical in; a call that returned no figure
+    is a failure response and reads whole in that language."""
+    if error_language and not any(st.figure is not None for st in statements):
+        language = error_language
     lab = labels_for(language)
     lines: List[str] = [f"{heading}:"]
     lines.extend(_body_lines(statements, lab, language, declared))
@@ -426,6 +430,16 @@ def join_calls(rendered: Iterable[str], language: str) -> str:
     if len(parts) > 1:
         parts.append(labels_for(language)["several"].format(n=len(parts)))
     return "\n\n".join(parts)
+
+
+def failure_labels(call: "Call", language: str) -> Dict[str, str]:
+    """The labels a call's failure wording reads in: the tool's declared
+    canonical error language when it declares one, else the question's.
+    Only a call that returned no figure is a failure response; a result
+    with figures keeps the question's language."""
+    if call.error_language and not call.answered:
+        return labels_for(call.error_language)
+    return labels_for(language)
 
 
 def _opening_line(heading: str, asked_line: str, body: Sequence[str]) -> Tuple[str, List[str]]:
@@ -470,6 +484,9 @@ class Call:
     asked: Dict[str, Any] = field(default_factory=dict)
     error: str = ""
     declared: Tuple[str, ...] = ()
+    #: The language the tool declares its error/refusal wording canonical
+    #: in (its registry spec's ``error_language``); empty: the question's.
+    error_language: str = ""
 
     @property
     def answered(self) -> bool:
@@ -557,7 +574,8 @@ def answer_turn(calls: Sequence[Call], language: str, question: str = "") -> str
     if not shown:
         return "\n\n".join(render_call(c.heading, c.statements, asked=c.asked, error=c.error,
                                         language=language, declared=c.declared,
-                                        question=question) for c in missing)
+                                        question=question, error_language=c.error_language)
+                           for c in missing)
     per_tool: Dict[str, int] = {}
     for c, _ in shown:
         per_tool[c.tool] = per_tool.get(c.tool, 0) + 1
@@ -583,10 +601,12 @@ def answer_turn(calls: Sequence[Call], language: str, question: str = "") -> str
     if missing:
         parts = []
         for c in missing:
-            asked_line = _asked_line(c.asked, lab, question)
-            reason = reason_text(c.error, lab, language, c.declared) if c.error else lab["no_figure"]
+            flab = failure_labels(c, language)
+            asked_line = _asked_line(c.asked, flab, question)
+            reason = (reason_text(c.error, flab, c.error_language or language, c.declared)
+                      if c.error else flab["no_figure"])
             what = f"{c.heading} ({asked_line})" if asked_line else c.heading
-            parts.append(f"{what}, {lab['not_returned']}: {reason}")
+            parts.append(f"{what}, {flab['not_returned']}: {reason}")
         blocks.append(lab["unanswered"].format(parts=lab["list_sep"].join(parts)))
     return "\n\n".join(blocks)
 
