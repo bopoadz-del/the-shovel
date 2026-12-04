@@ -1391,6 +1391,9 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          // Owner decision 5 Dec: every signed-in UI user answers on the
+          // catalogue (driver) path; DRIVER_MODE=request honours this header.
+          'X-Fork-Driver': 'on',
           ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
         },
         body: JSON.stringify({
