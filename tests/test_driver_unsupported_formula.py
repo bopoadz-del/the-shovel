@@ -17,6 +17,8 @@ from app.lib import formula_registry as fr
 NAME = "syn_widget_area"
 UNKNOWN_ONE = "syn_no_such_formula"
 UNKNOWN_TWO = "syn_also_missing"
+UNKNOWN_THREE = "syn_third_absent"
+UNKNOWN_FOUR = "syn_fourth_absent"
 
 
 @pytest.fixture(autouse=True)
@@ -60,15 +62,19 @@ def test_the_standing_rules_permit_no_improvised_formula():
     assert "improvised formula —" not in rules  # the old labelled-fallback licence is gone
 
 
-def test_an_unknown_calculation_is_refused_before_anything_runs(monkeypatch):
+@pytest.mark.parametrize("unknown_a,unknown_b", [
+    (UNKNOWN_ONE, UNKNOWN_TWO),
+    (UNKNOWN_THREE, UNKNOWN_FOUR),
+])
+def test_an_unknown_calculation_is_refused_before_anything_runs(monkeypatch, unknown_a, unknown_b):
     from tests.test_driver_mode import _agent, _call, _no_retrieval, _scripted
 
     _no_retrieval(monkeypatch)
     seen = []
     replies = [
         {"content": "", "tool_calls": [
-            _call("construction_calc", {"calculation": UNKNOWN_ONE, "params": {}}, "c1"),
-            _call("construction_calc", {"calculation": UNKNOWN_TWO, "params": {}}, "c2"),
+            _call("construction_calc", {"calculation": unknown_a, "params": {}}, "c1"),
+            _call("construction_calc", {"calculation": unknown_b, "params": {}}, "c2"),
             _call("construction_calc", {"calculation": NAME,
                                         "params": {"widget_width_m": "2 m", "widget_depth_m": "3 m"}}, "c3"),
         ]},
@@ -106,7 +112,7 @@ def test_an_unknown_calculation_is_refused_before_anything_runs(monkeypatch):
     refusals = [json.loads(m["content"]) for m in tool_msgs
                 if "UNSUPPORTED" in str(m.get("content"))]
     assert len(refusals) == 2
-    for refusal, unknown in zip(refusals, (UNKNOWN_ONE, UNKNOWN_TWO)):
+    for refusal, unknown in zip(refusals, (unknown_a, unknown_b)):
         assert refusal["ok"] is False and refusal["unsupported"] is True
         assert unknown in refusal["error"]
     # The registered calculation ran and computed.
