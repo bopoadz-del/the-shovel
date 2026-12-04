@@ -88,15 +88,18 @@ def test_a_run_that_did_not_succeed_is_not_evidence(status):
     assert name not in out
 
 
-def test_evidence_for_another_name_does_not_cover_this_one():
-    first, second = _two_names()
+@pytest.mark.parametrize("first_idx", [0, 1])
+def test_evidence_for_another_name_does_not_cover_this_one(first_idx):
+    names = _two_names()
+    first, second = names[first_idx], names[1 - first_idx]
     out, removed = assertion_gate.enforce(f"I used {first}.", [_calc_evidence(second)])
     assert removed == [first]
     assert first not in out
 
 
-def test_a_name_inside_a_longer_word_is_not_an_assertion():
-    name = _two_names()[0]
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_name_inside_a_longer_word_is_not_an_assertion(which):
+    name = _two_names()[which]
     answer = f"The field {name}_extra and prefix_{name} are untouched."
     out, removed = assertion_gate.enforce(answer, [])
     assert removed == []
@@ -104,23 +107,29 @@ def test_a_name_inside_a_longer_word_is_not_an_assertion():
     assert _events() == []
 
 
-def test_no_registered_name_leaves_the_answer_untouched():
-    answer = "The slab is 150 mm thick and the cover is 40 mm."
+@pytest.mark.parametrize("answer", [
+    "The slab is 150 mm thick and the cover is 40 mm.",
+    "Two lifts are planned; the crane arrives on Tuesday.",
+])
+def test_no_registered_name_leaves_the_answer_untouched(answer):
     out, removed = assertion_gate.enforce(answer, [])
     assert out == answer
     assert removed == []
     assert _events() == []
 
 
-def test_backticked_name_is_still_an_assertion():
-    name = _two_names()[1]
+@pytest.mark.parametrize("which", [0, 1])
+def test_backticked_name_is_still_an_assertion(which):
+    name = _two_names()[which]
     out, removed = assertion_gate.enforce(f"Computed with `{name}`.", [])
     assert removed == [name]
     assert name not in out
 
 
-def test_only_the_offending_sentence_is_removed():
-    first, second = _two_names()
+@pytest.mark.parametrize("evidenced_idx", [0, 1])
+def test_only_the_offending_sentence_is_removed(evidenced_idx):
+    names = _two_names()
+    second, first = names[evidenced_idx], names[1 - evidenced_idx]
     answer = f"{second} gave the volume. I also used {first} here. The end."
     out, removed = assertion_gate.enforce(answer, [_calc_evidence(second)])
     assert removed == [first]
@@ -131,8 +140,9 @@ def test_only_the_offending_sentence_is_removed():
     assert decisions == {"allow", "refuse"}
 
 
-def test_telemetry_failure_never_blocks_the_answer(monkeypatch):
-    name = _two_names()[0]
+@pytest.mark.parametrize("which", [0, 1])
+def test_telemetry_failure_never_blocks_the_answer(monkeypatch, which):
+    name = _two_names()[which]
 
     def _boom(*a, **k):
         raise OSError("disk full")
@@ -143,8 +153,9 @@ def test_telemetry_failure_never_blocks_the_answer(monkeypatch):
     assert name not in out
 
 
-def test_exit_check_reports_removed_assertions_and_gates_model_text_only():
-    name = _two_names()[0]
+@pytest.mark.parametrize("which", [0, 1])
+def test_exit_check_reports_removed_assertions_and_gates_model_text_only(which):
+    name = _two_names()[which]
     msgs = [{"role": "user", "content": "how much?"}]
     out, _trail, report = loop.exit_check(f"The volume follows. I used {name}.", msgs)
     assert name not in out
