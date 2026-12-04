@@ -67,27 +67,27 @@ def enforce(answer: str, msgs: Iterable[Dict[str, Any]], *,
     formula/kernel removed, and the removed names. Emits one gate event per
     asserted name (allow/refuse); telemetry never blocks the answer."""
     names = [n for n in _assertable_names() if _name_rx(n).search(answer or "")]
-    if not names:
-        return answer, []
-    backed = evidenced_names(msgs)
-    removed = [n for n in names if n not in backed]
-    from app.core import jsonl_events
+    removed: List[str] = []
+    if names:
+        backed = evidenced_names(msgs)
+        removed = [n for n in names if n not in backed]
+        from app.core import jsonl_events
 
-    for n in names:
-        jsonl_events.emit_gate_event(
-            gate_id=GATE_ID, role="answerer",
-            decision="allow" if n in backed else "refuse",
-            reason_code="same_turn_evidence" if n in backed else "no_same_turn_evidence",
-            model_version=model_version, turn_id=turn_id)
-    if not removed:
-        return answer, []
-    rxs = [_name_rx(n) for n in removed]
-    parts = re.split(r"((?<=[.!?])\s+|\n+)", answer)
-    kept: List[str] = []
-    for i, part in enumerate(parts):
-        if i % 2 == 0 and any(rx.search(part) for rx in rxs):
-            continue  # the sentence and its following separator both go
-        kept.append(part)
-    out = "".join(kept)
-    out = re.sub(r"\n{3,}", "\n\n", out).strip("\n")
-    return out, removed
+        for n in names:
+            jsonl_events.emit_gate_event(
+                gate_id=GATE_ID, role="answerer",
+                decision="allow" if n in backed else "refuse",
+                reason_code="same_turn_evidence" if n in backed else "no_same_turn_evidence",
+                model_version=model_version, turn_id=turn_id)
+        if removed:
+            rxs = [_name_rx(n) for n in removed]
+            parts = re.split(r"((?<=[.!?])\s+|\n+)", answer)
+            kept: List[str] = []
+            for i, part in enumerate(parts):
+                if i % 2 == 0 and any(rx.search(part) for rx in rxs):
+                    continue  # the sentence and its following separator both go
+                kept.append(part)
+            out = "".join(kept)
+            out = re.sub(r"\n{3,}", "\n\n", out).strip("\n")
+            return out, removed
+    return answer, []

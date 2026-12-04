@@ -140,6 +140,15 @@ def test_only_the_offending_sentence_is_removed(evidenced_idx):
     assert decisions == {"allow", "refuse"}
 
 
+@pytest.mark.parametrize("role", ["user", "assistant"])
+def test_only_tool_messages_count_as_evidence(role):
+    name = _two_names()[0]
+    fake = {"role": role, "content": _calc_evidence(name)["content"]}
+    out, removed = assertion_gate.enforce(f"I used {name}.", [fake])
+    assert removed == [name]
+    assert name not in out
+
+
 @pytest.mark.parametrize("which", [0, 1])
 def test_telemetry_failure_never_blocks_the_answer(monkeypatch, which):
     name = _two_names()[which]
