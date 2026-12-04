@@ -21,6 +21,12 @@ Each file has two parts and they have two writers:
 on anything it does not know: an unknown field, a file in the wrong place, a
 neighbour that has no file.
 
+The kernel packs (``catalogue_packs/``) are the second source of teaching
+text: an approved, non-stale pack line feeds the same entry fields through
+``apply_pack_lines``, applied by ``taught`` after the file hints. A line
+that is not approved, or whose fingerprint no longer matches its words and
+the code facts it names, has no effect at all.
+
 A discipline kernel is a hat manifest (``app/agents/manifests``): what
 ``select_hat`` puts on. A retrieval tool is a registered tool whose result
 the registry declares as passages (kind ``search``) or that the platform
@@ -656,3 +662,47 @@ def enriched(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         _LOG.error("catalogue files not used (the entries keep the registries' own text): %s", exc)
         return entries
     return enrich(entries, files)
+
+
+def apply_pack_lines(entries: List[Dict[str, Any]],
+                     packs: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The entries with the packs' teaching lines, as copies, in the same
+    order.
+
+    A formula / knowledge / skill line of a pack reaches an entry only when
+    the line says ``approved`` and is not stale -- its fingerprint is still
+    that of its words and the code facts it names, computed against the
+    entries as given here (the hint-enriched ones, the same basis a pack is
+    stamped against). An approved line fills the entry's ``when_to_use`` /
+    ``when_not`` where they are still empty (a registry's or an approved
+    file hint's own declaration is never replaced) and its purpose becomes
+    the entry's ``for``, cut to one line the way every ``for`` is. A line
+    that is not approved, or stale, has no effect at all; a chain is not a
+    catalogue entry and feeds none. Nothing here reads a question or picks
+    a tool."""
+    from app.agents.driver import catalogue, kernel_packs
+
+    out = [copy.deepcopy(entry) for entry in entries]
+    basis = {e["id"]: e for e in entries}
+    target = {e["id"]: e for e in out}
+    for pack in packs.values():
+        gone = set(kernel_packs.stale(pack, basis))
+        for part in kernel_packs.LINE_PARTS:
+            for line in pack.get(part) or []:
+                if not line["approved"] or f"{part}/{line['id']}" in gone:
+                    continue
+                entry = target.get(line["id"])
+                if entry is None:
+                    continue
+                entry["when_to_use"] = entry["when_to_use"] or line["purpose"].strip()
+                apart = "; ".join(f"{n['id']} ({n['difference']})"
+                                  for n in line.get("not_to_be_confused_with") or [])
+                if apart:
+                    entry["when_not"] = entry["when_not"] or f"Not to be confused with {apart}."
+                purpose = catalogue._one_line(line["purpose"])
+                if purpose:
+                    entry["for"] = purpose
+                entry["gaps"] = [g for g in entry["gaps"]
+                                 if g not in ("for", "when_to_use", "when_not") or not entry[g]]
+    return out
+

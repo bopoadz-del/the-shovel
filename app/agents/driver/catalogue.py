@@ -374,7 +374,7 @@ _BUILDERS = (_formula_entries, _tool_entries, _workflow_entries, _skill_entries,
 
 #: One state of what the builders read -> (the registries' own entries, the
 #: same entries with the approved files' hints), each in the fixed order.
-_CACHE: Dict[Any, Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]] = {}
+_CACHE: Dict[Any, Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]] = {}
 
 
 def _knowledge_state() -> Tuple[Tuple[str, int, int], ...]:
@@ -396,7 +396,7 @@ def _state_key() -> Any:
     from app.agents.core import tool_registry
     from app.agents.driver import routes
     from app.blocks import _knowledge
-    from app.agents.driver import catalogue_files
+    from app.agents.driver import catalogue_files, kernel_packs
     from app.core import doc_types
     from app.lib import formula_registry
 
@@ -412,6 +412,9 @@ def _state_key() -> Any:
             # The catalogue files' hints are read into the entries; a file
             # added, removed or rewritten is a new state.
             catalogue_files.identity(),
+            # The kernel packs' approved lines are read into the entries the
+            # same way; a pack added, removed or rewritten is a new state.
+            kernel_packs.identity(),
             # The document-type table (built-in file and custom types).
             doc_types.identity())
 
@@ -421,11 +424,13 @@ def order(entry: Dict[str, Any]) -> Tuple[int, str]:
     return KINDS.index(entry["kind"]), entry["id"]
 
 
-def _built() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Both lists for the current state, built once per state of what the
-    builders read (``_state_key``: a registered, replaced or removed
-    formula, tool, workflow, card, skill or knowledge file is never
-    stale)."""
+def _built() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """The three lists for the current state, built once per state of what
+    the builders read (``_state_key``: a registered, replaced or removed
+    formula, tool, workflow, card, skill, knowledge file, catalogue file or
+    kernel pack is never stale): the registries' own entries, the entries
+    with the catalogue files' approved hints, and those with the packs'
+    approved lines on top."""
     key = _state_key()
     if key not in _CACHE:
         _CACHE.clear()
@@ -435,22 +440,52 @@ def _built() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         # An approved file's hint fills a when_to_use / when_not the registry
         # leaves empty and gives the entry its approved purpose as ``for``
         # (``catalogue_files.enrich``); nothing else changes.
-        _CACHE[key] = (registry, sorted(catalogue_files.enriched(registry), key=order))
+        hinted = sorted(catalogue_files.enriched(registry), key=order)
+        # An approved, non-stale pack line feeds the same fields through the
+        # same build (``catalogue_files.apply_pack_lines``); a line that is
+        # not approved or is stale changes nothing.
+        taught = sorted(catalogue_files.apply_pack_lines(
+            hinted, _packs_or_empty()), key=order)
+        _CACHE[key] = (registry, hinted, taught)
     return _CACHE[key]
 
 
+def _packs_or_empty() -> Dict[str, Any]:
+    """Every shipped kernel pack, or none when they cannot be loaded (the
+    fault is logged; the entries then keep the registries' and files'
+    text)."""
+    from app.agents.driver import kernel_packs
+
+    try:
+        return kernel_packs.load()
+    except kernel_packs.KernelPackError as exc:
+        import logging
+
+        logging.getLogger(__name__).error(
+            "kernel packs not used (the entries keep the registries' and files' text): %s", exc)
+        return {}
+
+
 def registry_entries() -> List[Dict[str, Any]]:
-    """Every entry as the registries alone declare it, no file's hint read
-    in, in the fixed order: what a catalogue file's facts are checked
-    against. Each caller gets its own copy."""
+    """Every entry as the registries alone declare it, no file's hint and no
+    pack line read in, in the fixed order: what a catalogue file's facts are
+    checked against. Each caller gets its own copy."""
     return copy.deepcopy(_built()[0])
 
 
-def entries() -> List[Dict[str, Any]]:
-    """Every entry, with the approved files' hints, in the fixed order: what
-    the model reads (the index and ``lookup``). Each caller gets its own
-    copy."""
+def hinted_entries() -> List[Dict[str, Any]]:
+    """Every entry with the approved files' hints but no pack line, in the
+    fixed order: the basis a kernel pack is stamped against and checked
+    against (``kernel_packs._entries``), so an approved line never changes
+    the facts it is stamped by. Each caller gets its own copy."""
     return copy.deepcopy(_built()[1])
+
+
+def entries() -> List[Dict[str, Any]]:
+    """Every entry, with the approved files' hints and the approved,
+    non-stale pack lines, in the fixed order: what the model reads (the
+    index and ``lookup``). Each caller gets its own copy."""
+    return copy.deepcopy(_built()[2])
 
 
 def index_line(entry: Dict[str, Any]) -> str:
