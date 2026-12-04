@@ -326,6 +326,107 @@
           "value": 6492.0
         }
       ]
+    },
+    {
+      "id": "slab_concrete_to_certificate_due",
+      "fingerprint": "sha256:7cd5905524c8fe91",
+      "approved": false,
+      "purpose": "From a measured slab to what one certificate is due: measure the volume with its waste, build up the price of that volume, then take retention on the work at the contract rate up to its limit, add the materials on site, and deduct what earlier certificates certified.",
+      "steps": [
+        {
+          "formula": "formula:concrete_volume",
+          "inputs": {
+            "length_m": 20,
+            "width_m": 8,
+            "thickness_m": 0.3,
+            "waste_factor": 0.05
+          }
+        },
+        {
+          "formula": "formula:cost_buildup_concrete",
+          "inputs": {
+            "quantity_m3": {
+              "from": {
+                "step": 0,
+                "output": "volume_with_waste_m3"
+              }
+            },
+            "cement_kg_m3": 380,
+            "cement_price_per_t": 310,
+            "aggregate_price_per_t": 42,
+            "water_price_per_m3": 6,
+            "microsilica_kg_m3": 10,
+            "microsilica_price_per_kg": 2.2,
+            "plasticizer_lit_m3": 4,
+            "plasticizer_price_per_lit": 3.5,
+            "plant_cost_per_m3": 22,
+            "labour_cost_per_m3": 38,
+            "erection_per_m3": 12,
+            "power_per_m3": 5,
+            "indirect_per_m3": 9,
+            "waste_pct": 0.03,
+            "indirect_pct": 0.18,
+            "markup_pct": 0.15
+          }
+        },
+        {
+          "formula": "formula:interim_payment_to_date",
+          "inputs": {
+            "work_value_to_date": {
+              "from": {
+                "step": 1,
+                "output": "total_project_value"
+              }
+            },
+            "retention_percent": 10,
+            "previously_certified": 15000,
+            "materials_on_site": 4000,
+            "retention_limit": 6000
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "net_volume_m3",
+          "value": 48.0
+        },
+        {
+          "step": 0,
+          "output": "volume_with_waste_m3",
+          "value": 50.4
+        },
+        {
+          "step": 1,
+          "output": "selling_price_per_m3",
+          "value": 451.12
+        },
+        {
+          "step": 1,
+          "output": "total_project_value",
+          "value": 22736.0
+        },
+        {
+          "step": 2,
+          "output": "gross_to_date",
+          "value": 26736.0
+        },
+        {
+          "step": 2,
+          "output": "retention_to_date",
+          "value": 2273.6
+        },
+        {
+          "step": 2,
+          "output": "net_to_date",
+          "value": 24462.4
+        },
+        {
+          "step": 2,
+          "output": "amount_due",
+          "value": 9462.4
+        }
+      ]
     }
   ]
 }
