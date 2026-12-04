@@ -208,6 +208,24 @@ def _build_calculator_schema(hat: Optional[str]) -> Dict[str, Any]:
     }
 
 
+def unsupported_calculation(calculation: Any) -> Optional[str]:
+    """The plan-time refusal for a calculation the formula registry does not
+    hold, else None. Fail-closed: no execution path permits an improvised
+    formula, so a name the registry does not hold is UNSUPPORTED and nothing
+    runs. A missing or blank name is None here -- the calculator's own
+    missing-input ask answers that, not this refusal."""
+    from app.lib import formula_registry
+
+    if not isinstance(calculation, str) or not calculation.strip():
+        return None
+    name = calculation.strip()
+    if formula_registry.get(name) is not None:
+        return None
+    return (f"UNSUPPORTED: no registered formula named {name!r}. No execution path permits an "
+            "improvised formula: say that no registered formula covers this and ask what is missing, "
+            "or check the catalogue index for a formula that does.")
+
+
 #: The working-sheet tools a catalogue-path turn adds (DESIGN V2).
 SHEET_UPDATE = "sheet_update"
 RUN_STEP = "run_step"

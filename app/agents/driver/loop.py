@@ -641,8 +641,15 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             yield turn_progress.tool_call({"type": "tool_call", "tool": name, "name": name,
                                             "args_preview": json.dumps(args)[:200]})
             not_offered = tool_registry.driver_refusal(name)
+            unsupported = (tools.unsupported_calculation(args.get("calculation"))
+                           if name == "construction_calc" else None)
             if unreadable:
                 result_of_call: Dict[str, Any] = {"ok": False, "error": unreadable}
+            elif unsupported:
+                # Plan-time rejection, fail-closed: the registry holds no
+                # formula by this name, so nothing runs and nothing is
+                # improvised; the model is told to say so and ask.
+                result_of_call = {"ok": False, "unsupported": True, "error": unsupported}
             elif name == tools.SELECT_HAT:
                 chosen = str(args.get("hat") or "")
                 if chosen in disciplines:
