@@ -165,3 +165,22 @@ def test_a_formula_without_a_companion_unit_input_is_still_refused(entries, figu
     chain = _volume_into(figure, dest)
     found = kp._chain_problems(chain, entries)
     assert any(f"/steps/1/{dest}:" in p and "does not agree" in p for p in found), found
+
+
+@pytest.mark.parametrize("figure", [3, 5])
+def test_an_undeclared_companion_is_no_statement_of_the_unit(entries, figure):
+    # the receiving formula declares no ``quantity_unit``; a step that hands
+    # such a name anyway has NOT stated the linked value's unit
+    chain = _volume_into(figure, "quantity")
+    chain["steps"][1]["inputs"]["quantity_unit"] = "m3"
+    found = kp._chain_problems(chain, entries)
+    assert any("/steps/1/quantity:" in p and "does not agree" in p for p in found), found
+
+
+def test_identity_reads_every_pack_file(tmp_path):
+    shipped = kp.identity()
+    assert any(name == kp.SCHEMA_FILE for name, _, _ in shipped)
+    for name in ("one.json", "two.json"):
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+    assert [name for name, _, _ in kp.identity(str(tmp_path))] == ["one.json", "two.json"]
+    assert kp.identity(str(tmp_path / "nowhere")) == ()
