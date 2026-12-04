@@ -375,6 +375,68 @@
           "value": 0.4444
         }
       ]
+    },
+    {
+      "id": "programme_stage_to_crews",
+      "fingerprint": "sha256:83b90e3939d69d40",
+      "approved": false,
+      "purpose": "Crews to deliver a quantity inside the duration a fit-out programme stage gives: run the flow programme for the floor area and floors, then size crews for the quantity against that programme duration, so the crew count answers 'how many crews to keep to the programme', not a duration picked by hand.",
+      "steps": [
+        {
+          "formula": "formula:plumbing_flow_programme",
+          "inputs": {
+            "floor_area_m2": 850,
+            "num_floors": 6
+          }
+        },
+        {
+          "formula": "formula:crew_sizing",
+          "inputs": {
+            "quantity": 26000,
+            "duration_days": {
+              "from": {
+                "step": 0,
+                "output": "total_days"
+              }
+            },
+            "rate_per_crew_day": 55,
+            "hours_per_day": 9,
+            "crew_size": 5
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "total_days",
+          "value": 417
+        },
+        {
+          "step": 1,
+          "output": "crews_required",
+          "value": 1.134
+        },
+        {
+          "step": 1,
+          "output": "crews_required_rounded_up",
+          "value": 2
+        },
+        {
+          "step": 1,
+          "output": "crew_days",
+          "value": 472.73
+        },
+        {
+          "step": 1,
+          "output": "man_hours",
+          "value": 21272.7
+        },
+        {
+          "step": 1,
+          "output": "duration_for_crews",
+          "value": 236.36
+        }
+      ]
     }
   ]
 }
