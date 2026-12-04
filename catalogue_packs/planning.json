@@ -375,6 +375,74 @@
           "value": 0.4444
         }
       ]
+    },
+    {
+      "id": "rate_row_to_crew_plan",
+      "fingerprint": "sha256:b9716e4b8a4ba42e",
+      "approved": false,
+      "purpose": "Crews from the template's own rate row: the row's crew-days for the quantity, then crews sized for the same quantity and the stated duration at that row's rate; the two crew-day readings of the one rate row must agree.",
+      "steps": [
+        {
+          "formula": "formula:crew_days_from_rate_row",
+          "inputs": {
+            "work_item": "blockwork walls",
+            "quantity": 960,
+            "quantity_unit": "m2"
+          }
+        },
+        {
+          "formula": "formula:crew_sizing",
+          "inputs": {
+            "quantity": 960,
+            "duration_days": 30,
+            "rate_per_crew_day": {
+              "from": {
+                "step": 0,
+                "output": "rate_per_crew_day"
+              }
+            },
+            "hours_per_day": 8,
+            "crew_size": 2
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "duration_crew_days",
+          "value": 80.0
+        },
+        {
+          "step": 0,
+          "output": "rate_per_crew_day",
+          "value": 12.0
+        },
+        {
+          "step": 1,
+          "output": "crews_required",
+          "value": 2.667
+        },
+        {
+          "step": 1,
+          "output": "crews_required_rounded_up",
+          "value": 3
+        },
+        {
+          "step": 1,
+          "output": "crew_days",
+          "value": 80.0
+        },
+        {
+          "step": 1,
+          "output": "man_hours",
+          "value": 1280.0
+        },
+        {
+          "step": 1,
+          "output": "duration_for_crews",
+          "value": 26.67
+        }
+      ]
     }
   ]
 }
