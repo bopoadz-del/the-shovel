@@ -59,7 +59,8 @@ _FINISH = ("No more tool calls are available for this question. Answer the user 
 
 
 def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
-               platform: bool = False) -> tuple:
+               platform: bool = False, turn_id: Optional[str] = None,
+               model_version: Optional[str] = None) -> tuple:
     """The one check before a driver answer leaves: an attribution no
     evidence record backs is removed (citation_provenance.gate), and every
     figure is credited to the user's words, a tool run or a retrieved
@@ -72,6 +73,18 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
     # The text's length after each stage, for the turn's trace: a stage
     # that cuts an answer to a stub is named by the numbers (lengths only).
     stages: List[tuple] = [("model", len(answer.strip()))]
+    assertions_removed: List[str] = []
+    if not platform:
+        # The platform's own words (a calculator's question, a rendered
+        # result) ARE the turn's evidence; only the model's text is gated.
+        # A formula/kernel the model asserts must be backed by this turn's
+        # own calculator run or catalogue lookup, checked before the
+        # identifiers are rendered readable (after, the name is gone).
+        from app.agents.driver import assertion_gate
+
+        answer, assertions_removed = assertion_gate.enforce(
+            answer, msgs, turn_id=turn_id, model_version=model_version)
+        stages.append(("assertion_gate", len(answer.strip())))
     # No registry identifier leaves: each becomes the name a user reads.
     answer, identifiers = render.readable(answer)
     stages.append(("readable", len(answer.strip())))
@@ -107,6 +120,7 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
             out = out.replace(stored, title)
     report = {
         "identifiers_replaced": identifiers,
+        "assertions_removed": assertions_removed,
         "figures_removed": [e["figure"] for e in every if not e.get("source")],
         "stages": stages,
         "passages_read": sum(1 for r in cp.build_evidence(None, msgs, tool_passages=True).records
@@ -470,7 +484,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             if opening or not has_words("".join(sent)):
                 written[0] += len(piece.strip())  # removed whole: counted as cut
             return None
-        checked, trail, report = exit_check(piece, _trail(), shared=model_text, platform=not model_text)
+        checked, trail, report = exit_check(piece, _trail(), shared=model_text, platform=not model_text,
+                                            turn_id=turn_id, model_version=driver.model() or None)
         # The checks tidy whitespace; the piece's own ending (a line break
         # between list items or paragraphs) belongs to the answer's layout.
         ending = piece[len(piece.rstrip()):]
