@@ -16,8 +16,8 @@
     },
     {
       "id": "formula:calculate_evm",
-      "fingerprint": "sha256:cc916a547d64a997",
-      "approved": false,
+      "fingerprint": "sha256:3e307d4929be5c30",
+      "approved": true,
       "purpose": "Earned value measures from planned value, earned value and actual cost: cost and schedule variance, CPI and SPI; with a budget at completion also the estimate at completion (budget over CPI), the estimate to complete and the variance at completion.",
       "not_to_be_confused_with": [
         {
@@ -28,8 +28,8 @@
     },
     {
       "id": "formula:calculate_interim_payment",
-      "fingerprint": "sha256:c95e281702e2d984",
-      "approved": false,
+      "fingerprint": "sha256:350eae365562286a",
+      "approved": true,
       "purpose": "Net payment from one gross valuation less a retention percentage; gives the retention amount and the net.",
       "not_to_be_confused_with": [
         {
@@ -44,8 +44,8 @@
     },
     {
       "id": "formula:calculate_payment",
-      "fingerprint": "sha256:c747ecd79538dee3",
-      "approved": false,
+      "fingerprint": "sha256:1bb470160c479849",
+      "approved": true,
       "purpose": "Net payment due for one period: this period's certified amount less retention on it, with the disputed part (claimed less certified) and the cumulative certified when earlier certificates are given.",
       "not_to_be_confused_with": [
         {
@@ -72,8 +72,8 @@
     },
     {
       "id": "formula:interim_payment_to_date",
-      "fingerprint": "sha256:1c57de33bbcf26c4",
-      "approved": false,
+      "fingerprint": "sha256:e7f0d8a36c56c6f6",
+      "approved": true,
       "purpose": "Amount due on an interim payment certificate measured to date: work done to date plus materials on site, less retention at the contract rate up to its limit, less what earlier certificates already certified.",
       "not_to_be_confused_with": [
         {
@@ -116,8 +116,8 @@
     },
     {
       "id": "knowledge:procurement.interim_payment_flow",
-      "fingerprint": "sha256:32e38663c7e2d405",
-      "approved": false,
+      "fingerprint": "sha256:e242d4b2929d7573",
+      "approved": true,
       "purpose": "The steps an interim payment passes through, from the registered payment request to the cost consultant's recommendation, the payment-certificate checklist and the payment advice; no payment advice is issued before the checklist has passed.",
       "not_to_be_confused_with": []
     }
@@ -133,7 +133,7 @@
     {
       "id": "skill:commercial.q3",
       "fingerprint": "sha256:e4a31e8f898ced62",
-      "approved": false,
+      "approved": true,
       "purpose": "Payment applications and interim certificates: retention, advance repayment, and reconciliation.",
       "not_to_be_confused_with": []
     },
@@ -148,8 +148,8 @@
   "chains": [
     {
       "id": "measured_work_to_certificate",
-      "fingerprint": "sha256:0aed479dde812d60",
-      "approved": false,
+      "fingerprint": "sha256:73e79528f0566724",
+      "approved": true,
       "purpose": "Amount due on a certificate from a measured item: value the quantity done to date at its unit rate, then add the materials on site, take retention on the work at the contract rate up to its limit, and deduct what earlier certificates certified; when they certified more than is now due the amount due is negative.",
       "steps": [
         {
@@ -252,7 +252,7 @@
     },
     {
       "id": "measured_work_to_payment_due",
-      "fingerprint": "sha256:94e169df3d3f649e",
+      "fingerprint": "sha256:17a636cd24fe7222",
       "approved": true,
       "purpose": "Payment due on a period claim from measured work: value the quantity done in the period at its unit rate to get the amount claimed, then take retention at the contract rate on the amount the certifier accepted (not on the claim), and deduct nothing for earlier certificates - what was certified before only adds to the cumulative certified, so the claim figures are this period's, not a to-date total. The gap between claimed and certified is the disputed amount.",
       "steps": [

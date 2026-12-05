@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:cash_flow",
-      "fingerprint": "sha256:ba2b08f4bbe1cedf",
+      "fingerprint": "sha256:8fd70d96ff4fdcf7",
       "approved": false,
       "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over 30, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does); it does not give the month-by-month net cash.",
       "not_to_be_confused_with": [
@@ -29,7 +29,7 @@
     {
       "id": "formula:crew_sizing",
       "fingerprint": "sha256:f36586865ac7b608",
-      "approved": false,
+      "approved": true,
       "purpose": "Crews needed to put a quantity in place within a stated duration at a rate per crew-day, rounded up to whole crews, with crew-days, man-hours (crew-days times persons per crew times hours per day) and the duration the fielded crews give.",
       "not_to_be_confused_with": [
         {
@@ -92,7 +92,7 @@
     },
     {
       "id": "formula:manhours_scurve",
-      "fingerprint": "sha256:e4c63e539b993e73",
+      "fingerprint": "sha256:7a973c9c79bf5e5f",
       "approved": false,
       "purpose": "Planned and actual man-hours to date as percentages of the planned total, and a productivity index: the planned percentage divided by the actual percentage.",
       "not_to_be_confused_with": [
@@ -153,7 +153,7 @@
     {
       "id": "formula:productivity_manpower_duration",
       "fingerprint": "sha256:547c6fd078ecb694",
-      "approved": false,
+      "approved": true,
       "purpose": "Links quantity, productivity, manpower, man-hours and duration: works out every output whose paired inputs are given and refuses when no pair is given; it never supplies a rate itself.",
       "not_to_be_confused_with": [
         {
@@ -164,8 +164,8 @@
     },
     {
       "id": "formula:progress_kpi",
-      "fingerprint": "sha256:1a1596bab4675e5a",
-      "approved": false,
+      "fingerprint": "sha256:94ae2f15ffda34a2",
+      "approved": true,
       "purpose": "Planned and actual progress to date as percent of the planned total and their variance, with a progress-based SPI (actual over planned to date); without a planned total it gives the SPI only.",
       "not_to_be_confused_with": [
         {
@@ -176,8 +176,8 @@
     },
     {
       "id": "formula:progress_quantity",
-      "fingerprint": "sha256:35f723278163a853",
-      "approved": false,
+      "fingerprint": "sha256:4cb05b066ba539a9",
+      "approved": true,
       "purpose": "Planned and actual percent complete of one quantity, the quantity remaining and the progress variance in percent.",
       "not_to_be_confused_with": [
         {
@@ -226,7 +226,7 @@
     {
       "id": "skill:planning.l2",
       "fingerprint": "sha256:3ced32d1139c6ebe",
-      "approved": false,
+      "approved": true,
       "purpose": "Critical path and delay impact: early and late dates, total and free float, the critical path and the days of a stated delay absorbed by float, from the activities and logic supplied; it assumes no durations or logic.",
       "not_to_be_confused_with": [
         {
@@ -238,7 +238,7 @@
     {
       "id": "skill:planning.l3",
       "fingerprint": "sha256:6dcc46e27d81ee7d",
-      "approved": false,
+      "approved": true,
       "purpose": "Schedule narrative for the owner: what moved and by how much from the programme comparison, and why with a record for each cause; no cause without a record.",
       "not_to_be_confused_with": []
     },
@@ -327,7 +327,7 @@
     {
       "id": "crew_plan_to_productivity",
       "fingerprint": "sha256:236676017bda8b75",
-      "approved": false,
+      "approved": true,
       "purpose": "The productivity per man-hour a crew plan implies: size the crews, then divide the quantity by the plan's man-hours.",
       "steps": [
         {
