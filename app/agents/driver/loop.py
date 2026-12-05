@@ -415,6 +415,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # step-ceiling stop, or the incomplete line after a withheld reply.
     stood_in = False
     withheld_out = False  # that line was the incomplete line (a reply withheld or wordless)
+    cut_off = False  # the provider said the reply did not finish: the cut-short line was added
 
     def _trail() -> List[Dict[str, Any]]:
         whole = iter(evidence)  # same order as the tool messages in msgs
@@ -648,6 +649,17 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             event = _settle(finish)
             if event:
                 yield event
+            if computed_answer.cut_short(finish) and not withheld.get("reason"):
+                # The provider's own reason says the reply did not finish (a
+                # length limit, a filter). What streamed stays; one plain line
+                # says it was cut short, and the end event is not complete --
+                # a cut-off reply never leaves as the final answer. A short
+                # one was withheld above and the incomplete line stands in.
+                lab = computed_answer.labels_for(computed_answer.question_language(user_message))
+                event = await off_loop(_release, lab["cut_short"] + "\n", model_text=False)
+                if event:
+                    yield event
+                cut_off = True
             answer_done = model_answered = True
             break
         msgs.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": calls})
@@ -890,6 +902,15 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             if event:
                 stood_in = True
                 yield event
+        elif computed_answer.cut_short(finish) and not withheld.get("reason"):
+            # The closing reply itself was cut off: same rule as the normal
+            # answer path -- what streamed stays, one plain line says it was
+            # cut short, and the end event is not complete.
+            lab = computed_answer.labels_for(computed_answer.question_language(user_message))
+            event = await off_loop(_release, lab["cut_short"] + "\n", model_text=False)
+            if event:
+                yield event
+            cut_off = True
     if model_answered and failed and not succeeded:
         # The failure itself, in the tool's own words, when the answer does
         # not already say it: the user learns what could not be done and why.
@@ -1000,9 +1021,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # What the end event, the trace record and the log say about the ending
     # agrees with the words the user got: a turn whose only words are the
     # platform's line that the reply is not there did not complete.
-    complete = turn_complete("".join(sent), stood_in)
+    complete = turn_complete("".join(sent), stood_in) and not cut_off
     if sheet_mode:
-        ended = "ceiling" if ceiling else "withheld" if withheld_out else (
+        ended = "ceiling" if ceiling else "withheld" if (withheld_out or cut_off) else (
             "answer" if model_answered else "asked_input")
         if work is not None and ended == "answer" and sheet.unasked(work):
             # The model ended the turn with inputs still missing on its sheet.
@@ -1024,9 +1045,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                    user_id=user_id, project_id=project_id)
     _LOG.info("DRIVER_TURN %s", json.dumps({
         "conversation": str(conversation_id or ""),  # an id, never the user's words
-        "steps": trace, "ended": ("withheld" if withheld_out else "answer" if model_answered
+        "steps": trace, "ended": ("withheld" if (withheld_out or cut_off) else "answer" if model_answered
                                   else "question" if answer_done else "step_limit"),
         "complete": complete,
+        "cut_short": cut_off,
         "figures_removed": check["figures_removed"], "identifiers_replaced": check.get("identifiers_replaced", 0),
         # Lengths only: the answer's characters after each stage, what was
         # shown, and why a reply was withheld with its lengths (never text).
