@@ -22,7 +22,7 @@ cuda-pathfinder==1.5.5
     # via cuda-bindings
 cuda-toolkit==13.0.2
     # via torch
-filelock==3.29.3
+filelock==4.3.0
     # via
     #   huggingface-hub
     #   torch

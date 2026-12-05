@@ -1031,3 +1031,165 @@ def test_an_unreadable_bill_beside_a_document_id_does_not_stop_the_other_bill_re
     (ref,) = out["refused"]
     assert ref["reason"] == agg.OTHER_BILL
     assert [d["document_id"] for d in ref["documents"]] == [read_doc]
+
+
+# ── find by text (bill_rows_read's text argument) ────────────────────────────
+
+@pytest.mark.parametrize("bill, text, refs", [
+    (CAMERAS, "camera", ["B", "C"]),
+    (CHAMBERS, "3.5-4.0m", ["E"]),
+], ids=["cameras", "chambers"])
+def test_find_rows_returns_the_rows_whose_cells_contain_the_text(tmp_path, bill, text, refs):
+    out = agg.find_rows(_items(tmp_path, bill), text)
+    assert out["status"] == "success"
+    assert out["matches_total"] == len(refs) and out["text"] == text
+    got = [line.split(" | ") for line in out["rows"]]
+    assert [c[1] for c in got] == refs
+    assert out["columns"] == agg.ROW_COLUMNS
+
+
+@pytest.mark.parametrize("bill, text, section, refs", [
+    (CAMERAS, "camera", None, ["B", "C"]),        # whole bill
+    (CAMERAS, "camera", 1, ["B", "C"]),           # the section that holds them
+    (CHAMBERS, "Size", 2, list("ABCDEFG")),       # scoped to the second section
+    (CHAMBERS, "1.8 x 1.8m", 2, ["G"]),           # a row only the second section holds
+    (CHAMBERS, "1.8 x 1.8m", 1, []),              # negative: its match lives in section 2 only
+], ids=["bill-wide", "in-section", "section-2", "only-section-2", "wrong-section"])
+def test_find_rows_scopes_to_one_section_or_the_whole_bill(tmp_path, bill, text, section, refs):
+    out = agg.find_rows(_items(tmp_path, bill), text, section=section)
+    assert out["status"] == "success"
+    assert [line.split(" | ")[1] for line in out["rows"]] == refs
+    assert out["matches_total"] == len(refs)
+
+
+@pytest.mark.parametrize("text, n", [("CAMERA", 2), ("pan tilt", 1), ("6,200", 1), ("Nr", 3)])
+def test_find_rows_is_case_folded_containment_on_every_printed_cell(tmp_path, text, n):
+    """Case is folded; a match in a figure or unit cell counts too (not only
+    the description)."""
+    out = agg.find_rows(_items(tmp_path, CAMERAS), text)
+    assert out["status"] == "success" and out["matches_total"] == n
+
+
+@pytest.mark.parametrize("text", ["escalator", "qq"])
+def test_find_rows_with_no_match_is_a_success_stating_zero(tmp_path, text):
+    out = agg.find_rows(_items(tmp_path, CAMERAS), text)
+    assert out["status"] == "success"
+    assert out["matches_total"] == 0 and out["rows"] == []
+
+
+@pytest.mark.parametrize("text", ["", "   ", None])
+def test_find_rows_refuses_empty_text(tmp_path, text):
+    out = agg.find_rows(_items(tmp_path, CAMERAS), text)
+    assert out["status"] == "error" and out["error"]
+
+
+@pytest.mark.parametrize("section", [0, 3])
+def test_find_rows_of_a_section_the_bill_does_not_have_is_an_error(tmp_path, section):
+    out = agg.find_rows(_items(tmp_path, CAMERAS), "camera", section=section)
+    assert out["status"] == "error" and "1 to 1" in out["error"]
+
+
+def test_find_rows_prints_the_same_ids_read_section_prints(tmp_path):
+    items = _items(tmp_path, CAMERAS)
+    section = agg.read_section(items, 1)
+    found = agg.find_rows(items, "camera")
+    section_ids = {line.split(" | ", 1)[0] for line in section["rows"]}
+    assert {line.split(" | ", 1)[0] for line in found["rows"]} <= section_ids
+    # And the found ids aggregate as read_section's ids do.
+    out = agg.aggregate_ids(items, _ids(found))
+    assert out["status"] == "success" and out["count"] == 2
+
+
+def test_find_rows_is_paged_with_the_total_stated(tmp_path, monkeypatch):
+    from app.core import row_ids
+    monkeypatch.setattr(row_ids, "READ_PAGE_LINES", 3)
+    items = _items(tmp_path, CHAMBERS)
+    out = agg.find_rows(items, "Size")
+    assert out["matches_total"] == 14 and len(out["rows"]) == 3 and out["pages"] == 5
+    assert "page=2" in out["next"]
+    last = agg.find_rows(items, "Size", page=99)
+    assert last["page"] == 5 and len(last["rows"]) == 2 and last["next"] == ""
+
+
+@pytest.mark.parametrize("doc, text, n", [("d1", "camera", 2), ("d2", "chambers", 0)])
+def test_read_project_bill_finds_by_text(project, doc, text, n):
+    out = agg.read_project_bill("p", document_id=doc, text=text)
+    assert out["status"] == "success" and out["matches_total"] == n
+    assert out["document_id"] == doc
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("doc, text, n, hit_doc", [("d1", "Dome", 1, "d1"), ("s2", "Size", 14, "d2")])
+async def test_read_tool_finds_rows_by_the_text_the_model_passes(project, doc, text, n, hit_doc):
+    out = await handle_bill_rows_read(_call(tool.READ, {"document_id": doc, "text": text}))
+    assert out["ok"] is True
+    assert out["result"]["matches_total"] == n
+    # The read rides back as a passage like every search tool's, rows readable.
+    (hit,) = out["result"]["results"]
+    assert hit["document_id"] == hit_doc and "description" in hit["text"]
+
+
+@pytest.mark.asyncio
+async def test_read_tool_without_text_still_reads_the_index(project):
+    out = await handle_bill_rows_read(_call(tool.READ, {"document_id": "d1"}))
+    assert out["ok"] is True and "sections" in out["result"]
+
+
+def _stream_call(name, args, cid):
+    return {"id": cid, "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+@pytest.mark.parametrize("doc, text, described", [
+    ("d1", "zoom", "Pan tilt zoom camera"),
+    ("d2", "7.5-8.0m", "Size 1.5 x 1.5m, depth 7.5-8.0m"),
+])
+def test_a_chat_turn_through_the_public_route_finds_rows_by_text(
+        project, monkeypatch, _stream_through_call, doc, text, described):
+    """POST /v1/chat/stream with the provider stubbed: the model's call
+    carries the text, and the rows come back to it as the tool result."""
+    from fastapi.testclient import TestClient
+
+    from app.agents.driver import llm
+    from app.core import projects
+    from app.main import app
+    from tests._dev_key import DEV_KEY
+
+    monkeypatch.setenv("DRIVER_MODE", "request")
+    # The route keeps a project_id only for a project the caller can access.
+    monkeypatch.setattr(projects, "get_project_accessible",
+                        lambda pid, uid=None: {"id": pid, "name": "P"})
+    seen = []
+
+    async def fake_call(agent, messages, offered, model="", timeout=120.0):
+        seen.append([dict(m) for m in messages])
+        if len(seen) == 1:
+            return {"status": "success", "message": {
+                "content": "",
+                "tool_calls": [_stream_call(tool.READ, {"document_id": doc, "text": text}, "c1")]}}
+        return {"status": "success", "message": {"content": "Found them."}}
+
+    monkeypatch.setattr(llm, "call", fake_call)
+    body = {"message": f"Which bill rows mention {text}?", "project_id": "p", "history": []}
+    with TestClient(app) as client:
+        client.post("/v1/chat/stream", json=body,
+                    headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "on"})
+    assert len(seen) == 2
+    result = json.loads(seen[1][-1]["content"])
+    assert result["result"]["matches_total"] == 1
+    assert described in result["result"]["rows"][0]
+
+
+@pytest.fixture
+def _stream_through_call(monkeypatch):
+    from app.agents.driver import llm
+
+    async def fake_stream(agent, messages, offered, model="", timeout=120.0):
+        reply = await llm.call(agent, messages, offered, model=model)
+        if reply.get("status") == "success":
+            text = reply["message"].get("content") or ""
+            if text:
+                yield "content", text
+        yield "done", reply
+
+    monkeypatch.setattr(llm, "stream", fake_stream)

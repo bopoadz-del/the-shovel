@@ -646,13 +646,67 @@ def read_section(
     }
 
 
+def _row_cells(row: SheetRow) -> tuple[str, ...]:
+    """The cells of a row the read prints, as text: what a find matches on."""
+    return (row.ref, row.description, row.unit, row.quantity, row.rate, row.amount)
+
+
+def find_rows(
+    items: Sequence[SheetRow],
+    text: str,
+    ranges: dict[str, tuple[int, int]] | None = None,
+    section: int | None = None,
+    page: int = 1,
+) -> dict[str, Any]:
+    """The rows one of whose own cells contains ``text`` (plain containment,
+    case folded, whitespace as written), over the whole bill or one section:
+    one line per row (:data:`ROW_COLUMNS`), paged, with the same ids
+    :func:`read_section` prints, so the ids go straight to
+    :func:`aggregate_ids`. Nothing but containment decides a match: no word
+    list, no likeness score. No match is a success with ``matches_total: 0``
+    -- that the bill holds no such row is an answer, not an error."""
+    needle = str(text or "").strip().casefold()
+    if not needle:
+        return {"status": "error", "error": "text must be words the bill itself prints"}
+    fp = bill_fingerprint(items)
+    kinds = row_kinds(items, ranges)
+    secs = sections(items)
+    if section is not None and not 1 <= section <= len(secs):
+        return {"status": "error",
+                "error": f"this bill has sections 1 to {len(secs)}; section {section} is not one of them"}
+    matches = [
+        _row_line(f"{fp}-{s}.{n}", items[i], kinds[i])
+        for s, sec in enumerate(secs, start=1)
+        if section is None or s == section
+        for n, i in enumerate(sec.rows, start=1)
+        if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
+    ]
+    shown, page, count = _page_of(matches, page)
+    return {
+        "status": "success",
+        "bill": fp,
+        "text": str(text).strip(),
+        "section": section,
+        "matches_total": len(matches),
+        "page": page,
+        "pages": count,
+        "columns": ROW_COLUMNS,
+        "rows": shown,
+        "next": _next_page(page, count, section),
+    }
+
+
 def read_bill(
     items: Sequence[SheetRow],
     ranges: dict[str, tuple[int, int]] | None = None,
     section: int | None = None,
     page: int = 1,
+    text: str | None = None,
 ) -> dict[str, Any]:
-    """:func:`read_index` without ``section``, :func:`read_section` with it."""
+    """:func:`find_rows` with ``text``, :func:`read_index` without ``section``,
+    :func:`read_section` with it."""
+    if text is not None:
+        return find_rows(items, text, ranges, section, page)
     if section is None:
         return {"status": "success", **read_index(items, ranges, page)}
     return read_section(items, section, ranges, page)
@@ -884,6 +938,7 @@ def read_project_bill(
     document_id: str | None = None,
     section: int | None = None,
     page: int = 1,
+    text: str | None = None,
 ) -> dict[str, Any]:
     """:func:`read_bill` over one derived bill of the project. With no
     ``document_id`` and more than one derived bill, nothing is chosen for the
@@ -900,7 +955,7 @@ def read_project_bill(
     if rows is None:
         return head
     items = join_page_continuations(rows)
-    return {**head, **read_bill(items, ranges, section, page)}
+    return {**head, **read_bill(items, ranges, section, page, text)}
 
 
 def aggregate_project_bills(
