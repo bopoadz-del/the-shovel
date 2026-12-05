@@ -196,6 +196,35 @@ def _given_inputs(args: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _unmatched_input_facts(args: Dict[str, Any], check) -> List[str]:
+    """One fact line per numeric calculator input the turn's record does not
+    carry: the number is in no user message, retrieved passage or earlier
+    tool result this turn. The lines only report what the record holds;
+    nothing is refused, rewritten or decided."""
+    params = args.get("params") if isinstance(args.get("params"), dict) else {}
+    from app.lib import formula_registry
+    spec = render._spec(str(args.get("calculation") or ""))
+    declared = formula_registry.parameters(spec) if spec else {}
+    facts: List[str] = []
+    for key, value in params.items():
+        number: Optional[float] = None
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            number = float(value)
+        elif isinstance(value, str):
+            try:
+                number = float(value.strip())
+            except ValueError:
+                continue
+        if number is None or check(number):
+            continue
+        label = getattr(declared.get(key), "label", "") or str(key).replace("_", " ")
+        facts.append(f"The input {label} = {value} is in no user message, retrieved passage "
+                     "or earlier tool result this turn.")
+    return facts[:10]
+
+
 def _offered_workflows(offered: List[Dict[str, Any]]) -> int:
     """How many workflows the run_workflow tool offered this step (0: none)."""
     for t in offered:
@@ -655,6 +684,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         for call in calls:
             name = (call.get("function") or {}).get("name") or ""
             args, unreadable = _args(call)
+            input_facts: List[str] = []
             yield turn_progress.tool_call({"type": "tool_call", "tool": name, "name": name,
                                             "args_preview": json.dumps(args)[:200]})
             not_offered = tool_registry.driver_refusal(name)
@@ -752,6 +782,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                                             user_message=user_message, history=history)
                 if result_of_call.get("ok", True):
                     ran.append((name, args))  # a failed run is credited with nothing
+                if name == "construction_calc":
+                    # Each numeric input the record does not carry is reported
+                    # to the model as a fact; nothing is refused or rewritten.
+                    input_facts = _unmatched_input_facts(args, _given_check(_trail()))
             ok = bool(result_of_call.get("ok", True))
             # The platform's shared exit check replaces a tool's internal error
             # text copied into the answer, for the errors this turn recorded.
@@ -822,6 +856,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 # kept as a list of records is not added to the answer as a table.
                 if isinstance(envelope, dict) and envelope.get("status") == "success" and not is_notes(name):
                     tabled.extend(render.record_lists(envelope))
+            if input_facts:
+                shown = shown + "\n" + "\n".join(input_facts)
             msgs.append({**tool_msg, "content": shown})
             evidence.append({**tool_msg, "content": full})
             answer_exit.note_tool_message(call, evidence[-1])
