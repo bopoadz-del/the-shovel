@@ -225,7 +225,7 @@
     },
     {
       "id": "skill:planning.l2",
-      "fingerprint": "sha256:477d52057fedebae",
+      "fingerprint": "sha256:3ced32d1139c6ebe",
       "approved": false,
       "purpose": "Critical path and delay impact: early and late dates, total and free float, the critical path and the days of a stated delay absorbed by float, from the activities and logic supplied; it assumes no durations or logic.",
       "not_to_be_confused_with": [
@@ -251,7 +251,7 @@
     },
     {
       "id": "skill:planning.l5",
-      "fingerprint": "sha256:c7efcef1062f11b4",
+      "fingerprint": "sha256:e1e2a1b042c56e45",
       "approved": false,
       "purpose": "Binding-constraint analysis: where work waits most from the records, the one constraint that bounds the work front and the response class (exploit, elevate, subordinate); it estimates no rates.",
       "not_to_be_confused_with": [
