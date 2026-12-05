@@ -4,10 +4,14 @@ the model decides -- supply the input and call again, or ask the user.
 Synthetic calculator, scripted model; every figure is invented here."""
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
-from tests.lane5_core_support import (Param, answer_text, call, drive, install_driver_stream, registered,
-                                      tool_envelope)
+from app.agents.driver import llm, loop
+from app.lib import construction_formulas
+from tests.lane5_core_support import (Param, agent, answer_text, call, install_driver_stream, no_retrieval,
+                                      registered, scripted)
 
 _NAME = "lane5_qxnet_span_load"
 _INPUTS = {"span": Param("m", lo=0, hi=1000, label="span"),
@@ -20,6 +24,18 @@ def _span_load(span: float, load: float) -> dict:
 
 def _calc(params, cid):
     return call("construction_calc", {"calculation": _NAME, "params": params}, cid)
+
+
+def drive(monkeypatch, user, replies):
+    """The driver's own loop.stream, with a scripted model and no retrieval."""
+    no_retrieval(monkeypatch)
+    seen: list = []
+    monkeypatch.setattr(llm, "call", scripted(list(replies), seen))
+
+    async def go():
+        return [event async for event in loop.stream(agent(), user_message=user)]
+
+    return asyncio.run(go()), seen
 
 
 def _relay_question(messages):
@@ -45,6 +61,9 @@ def test_a_later_round_that_supplies_the_input_ends_with_the_figure(monkeypatch,
         ])
     # The model had the rounds after the calculator asked: the turn did not end there.
     assert len(seen) == 3
+    # The ask names the calculator, so the model was told so before it chose.
+    assert any(m.get("role") == "system" and f"calculation \"{_NAME}\"" in m["content"]
+               for m in seen[0]["messages"])
     told = _tool_messages(seen, 1)[-1]
     assert "did not run; needs input" in told and "load" in told
     assert "call it again, or ask the user for it." in told
@@ -63,9 +82,28 @@ def test_when_nothing_supplies_it_the_calculators_question_reaches_the_user(monk
             {"content": "", "tool_calls": [_calc({"span": span}, "c1")]},
             _relay_question,
         ])
-        asked = str(tool_envelope(seen).get("question") or "")
+        asked = construction_formulas.run_calculation(_NAME, {"span": span})["question"]
     assert len(seen) == 2  # the model read the needs-input result
     told = _tool_messages(seen, 1)[-1]
     assert "did not run; needs input" in told and "ask the user for it" in told
     assert asked and f"Its question: {asked}" in told
     assert asked in answer_text(events)  # the calculator's own question reached the user
+
+
+@pytest.mark.parametrize("missing", [["load"], ["span", "load"]])
+def test_a_bind_error_envelope_names_its_calculation(missing):
+    with registered(_NAME, _span_load, "Qxnet span load", _INPUTS, {"value": "kN"}):
+        env = construction_formulas._bind_error_envelope(_NAME, _span_load, list(missing))
+    assert env["calculation"] == _NAME
+    assert env["status"] == "needs_input" and env["needs_input"] is True
+    assert env["missing"] == list(missing) and env["question"]
+    assert "missing required" in env["error"] and all(m in env["error"] for m in missing)
+
+
+@pytest.mark.parametrize("extra", ["", "unexpected keyword"])
+def test_a_bind_error_with_nothing_missing_is_an_error_not_an_ask(extra):
+    with registered(_NAME, _span_load, "Qxnet span load", _INPUTS, {"value": "kN"}):
+        env = construction_formulas._bind_error_envelope(_NAME, _span_load, [], extra)
+    assert env["calculation"] == _NAME
+    assert env["status"] == "error" and "needs_input" not in env
+    assert ("could not bind arguments" in env["error"]) and (extra in env["error"])
