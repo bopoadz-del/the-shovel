@@ -704,7 +704,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             answer_done = model_answered = True
             break
         msgs.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": calls})
-        questions: List[str] = []  # calculators that need an input this round
         for call in calls:
             name = (call.get("function") or {}).get("name") or ""
             args, unreadable = _args(call)
@@ -872,8 +871,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 shown = render.render_calculation(envelope, inputs, on_sheet=work is not None)
                 if envelope.get("status") == "success":
                     computed.append((envelope, inputs))
-                if envelope.get("status") != "success" and str(envelope.get("question") or "").strip():
-                    questions.append(str(envelope["question"]).strip())
             else:
                 shown = _shown_to_model(json.dumps(_without_missing_pages(result_of_call), default=str))
                 # The model's own notes are never rows for the user: a note
@@ -887,19 +884,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             answer_exit.note_tool_message(call, evidence[-1])
         if work is not None:
             trace[-1]["sheet"] = json.loads(sheet.render(work))
-        # Off the sheet, a calculator that rejected or lacks an input ends the
-        # turn with its own question: the model is never given the chance to
-        # compute a figure the calculator refused. On the sheet no code ends a
-        # turn with a tool's question: the needs-input result went back to the
-        # model as the tool result, and the model places it -- computes an
-        # earlier step, reads a document, or records it under missing and asks.
-        if questions and work is None:
-            for question in dict.fromkeys(questions):
-                event = await off_loop(_release, question + "\n", model_text=False)
-                if event:
-                    yield event
-            answer_done = True
-            break
+        # No code ends a turn with a calculator's question, on the sheet or
+        # off it: the needs-input result went back to the model as the tool
+        # result (render.render_calculation) and the round continues. The
+        # model places it -- supplies the input from a given, an earlier step
+        # or a document and calls again, or asks the user for it.
     if not answer_done and refused and work is None:
         # Out of steps with a workflow still refusing: its deliverable comes
         # from the workflow, so the turn asks for what it needs. On the sheet

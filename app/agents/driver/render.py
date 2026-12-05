@@ -137,7 +137,8 @@ def render_calculation(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]
     """A calculator envelope (``run_calculation``'s result) as prose. On the
     working sheet a calculator that did not run is told as the tool result
     only -- the inputs it lacks and its own question -- and the model decides
-    what to do with it; off the sheet the model is told to ask the question."""
+    what to do with it, on the sheet and off it (off it there is no missing
+    list, so the model supplies the input or asks the user for it)."""
     from app.lib import formula_registry
 
     calc = str(envelope.get("calculation") or "")
@@ -152,16 +153,13 @@ def render_calculation(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]
             # A calculator that asks nothing but refused with a reason is
             # told that reason in its own words, never to call it again.
             return f"{head}: did not run. Its reason: {reason}"
-        if on_sheet:
-            told = f"{head}: did not run; needs input" + (f" ({lacking})" if lacking else "") + "."
-            if question:
-                told += f" Its question: {question}"
-            return told + (" Supply each input as a bare number in the calculator's own unit from a given,"
-                           " an earlier step or a document and call it again, or record it under missing"
-                           " and ask the user.")
+        told = f"{head}: did not run; needs input" + (f" ({lacking})" if lacking else "") + "."
         if question:
-            return f"{head}: needs input. Ask the user exactly this: {question}"
-        return f"{head}: did not run. Ask the user for the inputs it needs, by their labels."
+            told += f" Its question: {question}"
+        # The same words on and off the sheet; off it there is no missing list.
+        ask = "record it under missing and ask the user" if on_sheet else "ask the user for it"
+        return told + (" Supply each input as a bare number in the calculator's own unit from a given,"
+                       f" an earlier step or a document and call it again, or {ask}.")
     params = formula_registry.parameters(spec) if spec else {}
     labels = {k: p.label for k, p in params.items() if p.label}
     in_units = {k: p.unit for k, p in params.items()}

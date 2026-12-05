@@ -250,18 +250,25 @@ def test_a_calculators_question_does_not_end_the_turn_while_a_step_is_open(monke
 
 
 @pytest.mark.parametrize("question", ["What is the unit rate?", "What is the crew size?"])
-def test_off_the_sheet_the_calculators_question_still_ends_the_turn(monkeypatch, question):
+def test_off_the_sheet_the_question_goes_back_to_the_model(monkeypatch, question):
+    """Off the sheet as on it: the calculator's question is the tool result
+    of that round, told in the sheet's words, and the model has the next
+    round (code used to end the turn with the question, no model call)."""
     from app.agents.runtime import Agent
 
     _asking_calculator(monkeypatch, Agent, question)
     seen = _scripted(monkeypatch, [
         {"content": "", "tool_calls": [_call("construction_calc", {
             "calculation": "unit_cost_total", "params": {"quantity": 40}}, "c2")]},
-        {"content": "never reached"},
+        {"content": "Please give the rate per item; the quantity is 40."},
     ])
     events = _run(user_message="cost of the items", conversation_id="ws-p4-1")
-    assert len(seen) == 1
-    assert question in _text(events)
+    assert len(seen) == 2
+    told = [m["content"] for m in seen[1]["messages"] if m["role"] == "tool"]
+    assert told and "did not run; needs input (unit_rate)" in told[-1] and question in told[-1]
+    assert "call it again, or ask the user for it." in told[-1]
+    text = _text(events)
+    assert "rate per item" in text and question not in text
 
 
 @pytest.mark.parametrize("question", ["What is the unit rate?", "What is the crew size?"])
