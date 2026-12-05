@@ -12,7 +12,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from app.agents.driver import catalogue
+from app.agents.driver import catalogue, kernel_packs
 from app.core.answer_report_intent import answer_export_capability_note
 
 _RULES = Path(__file__).resolve().parents[3] / "config" / "driver_standing_rules.md"
@@ -84,6 +84,17 @@ def notes_index(project_id: Optional[str]) -> str:
             "with read_memory; write_memory with the same name replaces it.\n" + "\n".join(lines))
 
 
+def pack_chains(kernel_id: str) -> str:
+    """One kernel pack's approved chains as a turn carries them, or "" when
+    the packs cannot be loaded (the fault is logged; the turn then goes
+    without them)."""
+    try:
+        return kernel_packs.chains_block(kernel_id)
+    except kernel_packs.KernelPackError as exc:
+        logging.getLogger(__name__).error("kernel pack chains not sent: %s", exc)
+        return ""
+
+
 def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optional[str]) -> Dict[str, Any]:
     hat_lines = "\n".join(f"- {h['discipline']}: {h['description']}" for h in hats())
     # 6b static-prefix-first (ORDERS_31OCT_1525Z): the STATIC lead -- intro,
@@ -104,9 +115,20 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
         # can take from a finished answer. Static, so it stays in the lead.
         answer_export_capability_note().strip(),
     ]
+    # The base pack's approved chains ride every turn, hat or no hat; the
+    # same on every turn, so they stay in the static lead.
+    base = pack_chains(kernel_packs.base_kernel_id())
+    if base:
+        parts.append(base)
     guidance = hat_guidance(hat) if hat else None
     if guidance:
         parts.append(f"You are wearing the {hat} hat.\n{guidance}")
+    # The chosen hat's pack adds its approved chains once the hat is chosen.
+    worn = kernel_packs.hat_kernel_id(hat)
+    if worn:
+        chains = pack_chains(worn)
+        if chains:
+            parts.append(chains)
     parts.append(project_profile(project_id, user_id))
     # Per project and per write, so it goes after the profile, last.
     index = notes_index(project_id)

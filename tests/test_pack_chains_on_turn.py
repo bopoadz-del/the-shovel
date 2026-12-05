@@ -1,0 +1,138 @@
+"""A turn carries the base pack's approved chains, hat or no hat, and the
+chosen hat's pack adds its own approved chains. Every pack here is built
+by the test from a shipped pack's copy, with the approved flag set by the
+test, so the rule is checked both ways on two different chains."""
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from app.agents.driver import context, kernel_packs as kp
+
+
+@pytest.fixture(scope="module")
+def shipped():
+    return kp.load()
+
+
+@pytest.fixture(scope="module")
+def entries():
+    return kp._entries()
+
+
+def _with_chains(pack, approved_ids):
+    out = copy.deepcopy(pack)
+    for chain in out["chains"]:
+        chain["approved"] = chain["id"] in approved_ids
+    return out
+
+
+def _two_chains(shipped, entries, skip=()):
+    """A pack with two chains whose example figures hold (so only the flag
+    decides)."""
+    for kid, pack in sorted(shipped.items()):
+        if kid in skip:
+            continue
+        good = [c for c in pack.get("chains") or []
+                if not kp.example_problems(c, entries)
+                and f"chains/{c['id']}" not in kp.stale(pack, entries)]
+        if len(good) >= 2:
+            return kid, pack, good[0]["id"], good[1]["id"]
+    pytest.skip("no shipped pack has two sound chains")
+
+
+def test_only_approved_chains_are_sent_each_way(shipped, entries):
+    kid, pack, a, b = _two_chains(shipped, entries)
+    for on, off in ((a, b), (b, a)):
+        block = kp.chains_block(kid, {kid: _with_chains(pack, {on})}, entries)
+        assert f"- {on}:" in block
+        assert f"- {off}:" not in block
+    both = kp.chains_block(kid, {kid: _with_chains(pack, {a, b})}, entries)
+    assert f"- {a}:" in both and f"- {b}:" in both
+
+
+def test_no_approved_chain_sends_nothing(shipped, entries):
+    kid, pack, _, _ = _two_chains(shipped, entries)
+    assert kp.chains_block(kid, {kid: _with_chains(pack, set())}, entries) == ""
+    assert kp.chains_block("kernel:no_such_pack", {kid: pack}, entries) == ""
+    assert kp.chains_block(kid, {kid: {**_with_chains(pack, set()), "chains": []}}, entries) == ""
+
+
+def test_stale_approved_chain_is_not_sent(shipped, entries):
+    kid, pack, a, b = _two_chains(shipped, entries)
+    for target in (a, b):
+        changed = _with_chains(pack, {a, b})
+        for chain in changed["chains"]:
+            if chain["id"] == target:
+                chain["purpose"] = chain["purpose"] + " Reworded without a new stamp."
+        block = kp.chains_block(kid, {kid: changed}, entries)
+        assert f"- {target}:" not in block
+        other = b if target == a else a
+        assert f"- {other}:" in block
+
+
+def test_chain_text_names_steps_links_and_figures(shipped, entries):
+    kid, pack, a, b = _two_chains(shipped, entries)
+    for cid in (a, b):
+        chain = next(c for c in pack["chains"] if c["id"] == cid)
+        text = kp.chain_text(chain)
+        for n, step in enumerate(chain["steps"]):
+            assert f"step {n}: {step['formula']}(" in text
+            for name, value in step["inputs"].items():
+                if isinstance(value, dict):
+                    assert f"{name}=step {value['from']['step']}'s {value['from']['output']}" in text
+        for fig in chain["example"]:
+            assert f"step {fig['step']} {fig['output']} = {fig['value']}" in text
+
+
+@pytest.mark.parametrize("hat,expected", [
+    ("planning", "kernel:planning"),
+    ("design", "kernel:design"),
+    (" design ", "kernel:design"),
+    (None, None),
+    ("", None),
+    ("   ", None),
+    (7, None),
+])
+def test_hat_kernel_id(hat, expected):
+    assert kp.hat_kernel_id(hat) == expected
+
+
+def test_base_hat_adds_nothing_beyond_base():
+    assert kp.hat_kernel_id(kp.base_kernel_id().split(":", 1)[1]) is None
+
+
+def _set_packs(monkeypatch, packs):
+    monkeypatch.setattr(kp, "load", lambda root=None: packs)
+
+
+def test_turn_carries_base_always_and_hat_pack_when_chosen(monkeypatch, shipped, entries):
+    base_id = kp.base_kernel_id()
+    kid, pack, a, b = _two_chains(shipped, entries, skip=(base_id,))
+    hat = kid.split(":", 1)[1]
+    # Base pack approves a (from the chosen pack's chains, re-homed), the hat's pack approves b.
+    base_pack = {**_with_chains(pack, {a}), "kernel": base_id}
+    hat_pack = _with_chains(pack, {b})
+    _set_packs(monkeypatch, {base_id: base_pack, kid: hat_pack})
+    no_hat = context.system_message(None, None, None)["content"]
+    assert f"- {a}:" in no_hat
+    assert f"- {b}:" not in no_hat
+    worn = context.system_message(None, None, hat)["content"]
+    assert f"- {a}:" in worn and f"- {b}:" in worn
+    assert worn.index(f"- {a}:") < worn.index(f"- {b}:")
+    # Another hat does not get this pack's chains.
+    others = [h["discipline"] for h in context.hats() if h["discipline"] != hat]
+    assert others
+    other = context.system_message(None, None, others[0])["content"]
+    assert f"- {a}:" in other and f"- {b}:" not in other
+
+
+def test_unloadable_packs_send_no_chains(monkeypatch):
+    def boom(root=None):
+        raise kp.KernelPackError("broken pack")
+
+    monkeypatch.setattr(kp, "load", boom)
+    for kid in (kp.base_kernel_id(), "kernel:planning"):
+        assert context.pack_chains(kid) == ""
+    assert "Approved worked chains" not in context.system_message(None, None, "planning")["content"]
