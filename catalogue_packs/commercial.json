@@ -116,8 +116,7 @@
     },
     {
       "id": "knowledge:procurement.interim_payment_flow",
-      "fingerprint": "sha256:e242d4b2929d7573",
-      "approved": true,
+      "approved": false,
       "purpose": "The steps an interim payment passes through, from the registered payment request to the cost consultant's recommendation, the payment-certificate checklist and the payment advice; no payment advice is issued before the checklist has passed.",
       "not_to_be_confused_with": []
     }
