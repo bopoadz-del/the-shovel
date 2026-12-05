@@ -5,6 +5,7 @@ Synthetic calculator, scripted model; every figure is invented here."""
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
@@ -107,3 +108,69 @@ def test_a_bind_error_with_nothing_missing_is_an_error_not_an_ask(extra):
     assert env["calculation"] == _NAME
     assert env["status"] == "error" and "needs_input" not in env
     assert ("could not bind arguments" in env["error"]) and (extra in env["error"])
+
+
+# ── the stand-in answer names a needs-input call's question, not a tool error ──
+
+def _payload_msg(body, call_id="c9"):
+    return {"role": "tool", "tool_call_id": call_id, "name": "construction_calc",
+            "content": json.dumps(body)}
+
+
+class _Spec:
+    name = "construction_calc"
+    display_name = "Platform calculator"
+    reason_codes = ()
+    error_language = ""
+
+    @staticmethod
+    def statement(body):
+        return []
+
+
+@pytest.mark.parametrize("ask", ["What span should I use?", "What load in kN should I use?"])
+@pytest.mark.parametrize("flag", [{"needs_input": True}, {"status": "needs_input"}])
+def test_a_needs_input_call_carries_its_question_as_the_reason(ask, flag):
+    from app.agents import runtime
+    from app.agents.core import computed_answer
+
+    body = {"status": "error", "error": "Bad parameters: missing x", "question": ask, **flag}
+    c = runtime._computed_call(_payload_msg(body), _Spec, [], "en")
+    assert c.ask == ask
+    shown = computed_answer.answer_turn([c], "en")
+    assert ask in shown and computed_answer.LABELS["en"]["tool_error"] not in shown
+
+
+@pytest.mark.parametrize("body", [
+    # a plain failure that happens to carry a question key: not a request
+    {"status": "error", "error": "Bad parameters: could not bind", "question": "What span?"},
+    {"status": "error", "error": "Bad parameters: could not bind", "needs_input": False, "question": "What load?"},
+    # needs input, but no question to show
+    {"status": "needs_input", "needs_input": True, "error": "missing x", "question": "  "},
+])
+def test_no_question_or_no_needs_input_keeps_the_plain_sentence(body):
+    from app.agents import runtime
+    from app.agents.core import computed_answer
+
+    c = runtime._computed_call(_payload_msg(body), _Spec, [], "en")
+    assert c.ask == ""
+    assert computed_answer.LABELS["en"]["tool_error"] in computed_answer.answer_turn([c], "en")
+
+
+@pytest.mark.parametrize("ask", ["What span should I use?", "What load should I use?"])
+def test_the_question_is_shown_only_where_the_failure_reads_in_the_default_language(ask):
+    from app.agents.core import computed_answer
+
+    assert computed_answer.asked_for(ask, computed_answer.DEFAULT_LANGUAGE) == ask
+    assert computed_answer.asked_for(ask, "ar") == ""
+    assert computed_answer.asked_for("", computed_answer.DEFAULT_LANGUAGE) == ""
+    other = [l for l in computed_answer.LABELS if l != computed_answer.DEFAULT_LANGUAGE][0]
+    c = computed_answer.Call(tool="t", heading="H", error="x", ask=ask)
+    assert ask not in computed_answer.answer_turn([c], other)
+    assert computed_answer.LABELS[other]["tool_error"] in computed_answer.answer_turn([c], other)
+    # beside a result, the unanswered line names the question too
+    from app.agents.core.tool_registry import Statement
+
+    lead = computed_answer.Call(tool="u", heading="R", statements=(Statement(figure=3.0, what="area", unit="m2"),))
+    both = computed_answer.answer_turn([lead, c], computed_answer.DEFAULT_LANGUAGE)
+    assert ask in both and computed_answer.LABELS["en"]["tool_error"] not in both
