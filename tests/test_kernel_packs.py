@@ -70,7 +70,10 @@ APPROVED_LINES = {
     "kernel:commercial": {
         "formulas": {"formula:calculate_evm", "formula:calculate_interim_payment",
                      "formula:calculate_payment", "formula:interim_payment_to_date"},
-        "knowledge": {"knowledge:procurement.interim_payment_flow"},
+        # The interim payment flow's wording did NOT go in (owner, 5 Dec):
+        # its pack line stays unapproved, re-stamped against the facts the
+        # approved formulas' links give it.
+        "knowledge": set(),
         "skills": {"skill:commercial.q3"},
         "chains": {"measured_work_to_certificate", "measured_work_to_payment_due"},
     },
