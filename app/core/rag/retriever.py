@@ -558,7 +558,11 @@ class _ContractScope:
     The winner is elected from answer-bearing evidence when the question
     asks for a filled Contract Data particular (see
     :func:`elect_answer_bearing_contract`); otherwise the first kept chunk
-    carrying a contract id wins, as before.
+    carrying a contract id wins, as before. When the election finds no
+    answer-bearing contract it elects nothing, and a fence that elects
+    nothing must not decide for the model: a piece stating the asked
+    particular's label stays in the pool and ranking decides, even when
+    its value line is in a layout the filled-row parser does not read.
     """
 
     def __init__(
@@ -880,7 +884,23 @@ class _ContractScope:
                 ):
                     self.winning = ids[0]
                     return True
-                return False
+                # The election walked the whole pool and elected nothing.
+                # Where the election cannot decide, this fence must not
+                # decide for the model: a piece with a claim to the asked
+                # particular under the existing label predicate stays in
+                # the pool and ranking decides — including a piece whose
+                # label matches but whose value line is in a layout the
+                # filled-row parser does not read (label and value on
+                # adjacent lines, no colon). Dropping it here deleted the
+                # asked contract's own particulars piece. A piece with no
+                # claim to the asked particular is still dropped — an
+                # election that declined because the asked particular is
+                # nowhere in the pool must not surface a neighbouring
+                # particular (a different role, an unfilled key) as the
+                # answer.
+                return particulars_row_answers_asked_label(
+                    self.query, chunk_text,
+                )
             self.winning = ids[0]
             return True
         return self.winning in ids
