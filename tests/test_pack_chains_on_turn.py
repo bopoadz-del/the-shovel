@@ -52,8 +52,10 @@ def test_only_approved_chains_are_sent_each_way(shipped, entries):
     assert f"- {a}:" in both and f"- {b}:" in both
 
 
-def test_no_approved_chain_sends_nothing(shipped, entries):
-    kid, pack, _, _ = _two_chains(shipped, entries)
+@pytest.mark.parametrize("skip_base", [False, True])
+def test_no_approved_chain_sends_nothing(shipped, entries, skip_base):
+    skip = (kp.base_kernel_id(),) if skip_base else ()
+    kid, pack, _, _ = _two_chains(shipped, entries, skip=skip)
     assert kp.chains_block(kid, {kid: _with_chains(pack, set())}, entries) == ""
     assert kp.chains_block("kernel:no_such_pack", {kid: pack}, entries) == ""
     assert kp.chains_block(kid, {kid: {**_with_chains(pack, set()), "chains": []}}, entries) == ""
@@ -128,11 +130,12 @@ def test_turn_carries_base_always_and_hat_pack_when_chosen(monkeypatch, shipped,
     assert f"- {a}:" in other and f"- {b}:" not in other
 
 
-def test_unloadable_packs_send_no_chains(monkeypatch):
+@pytest.mark.parametrize("hat,fault", [("planning", "broken pack"), ("design", "unreadable file")])
+def test_unloadable_packs_send_no_chains(monkeypatch, hat, fault):
     def boom(root=None):
-        raise kp.KernelPackError("broken pack")
+        raise kp.KernelPackError(fault)
 
     monkeypatch.setattr(kp, "load", boom)
-    for kid in (kp.base_kernel_id(), "kernel:planning"):
+    for kid in (kp.base_kernel_id(), f"kernel:{hat}"):
         assert context.pack_chains(kid) == ""
-    assert "Approved worked chains" not in context.system_message(None, None, "planning")["content"]
+    assert "Approved worked chains" not in context.system_message(None, None, hat)["content"]
