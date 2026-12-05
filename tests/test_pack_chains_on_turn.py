@@ -139,3 +139,64 @@ def test_unloadable_packs_send_no_chains(monkeypatch, hat, fault):
     for kid in (kp.base_kernel_id(), f"kernel:{hat}"):
         assert context.pack_chains(kid) == ""
     assert "Approved worked chains" not in context.system_message(None, None, hat)["content"]
+
+
+# -- the owed negative: a fingerprint is not an approval ----------------------------
+
+def _fresh(pack, entries):
+    """A copy whose every line carries the fingerprint of its words and code
+    facts now, so nothing in it is stale and only ``approved`` decides."""
+    out = copy.deepcopy(pack)
+    kp.stamp(out, entries)
+    assert kp.stale(out, entries) == []
+    return out
+
+
+def test_unapproved_chain_with_current_fingerprint_is_not_sent(shipped, entries):
+    kid, pack, a, b = _two_chains(shipped, entries)
+    for off, on in ((a, b), (b, a)):
+        fresh = _fresh(pack, entries)
+        for chain in fresh["chains"]:
+            chain["approved"] = chain["id"] == on
+        held = next(c for c in fresh["chains"] if c["id"] == off)
+        assert held["fingerprint"] == kp.line_fingerprint(entries, "chains", held)
+        block = kp.chains_block(kid, {kid: fresh}, entries)
+        assert f"- {off}:" not in block
+        assert f"- {on}:" in block
+        assert f"chains/{off}" not in kp.approved_lines(fresh, entries)
+
+
+def _two_teaching_lines(shipped, entries):
+    """Two pack lines (formula / knowledge / skill) that would change their
+    entry if approved: the entry has no ``when_to_use`` of its own yet."""
+    found = []
+    for kid, pack in sorted(shipped.items()):
+        for part in kp.LINE_PARTS:
+            for line in pack.get(part) or []:
+                entry = entries.get(line["id"])
+                if entry is None or entry.get("when_to_use") or not line["purpose"].strip():
+                    continue
+                found.append((kid, part, line["id"]))
+                if len(found) == 2:
+                    return found
+    pytest.skip("no shipped pack has two teaching lines for an untaught entry")
+
+
+def test_unapproved_teaching_line_with_current_fingerprint_is_not_applied(shipped, entries):
+    from app.agents.driver import catalogue_files
+
+    basis = list(entries.values())
+    for kid, part, lid in _two_teaching_lines(shipped, entries):
+        for approved in (False, True):
+            fresh = _fresh(shipped[kid], entries)
+            for p in kp.LINE_PARTS:
+                for line in fresh.get(p) or []:
+                    line["approved"] = approved and p == part and line["id"] == lid
+            line = next(x for x in fresh[part] if x["id"] == lid)
+            assert line["fingerprint"] == kp.line_fingerprint(entries, part, line)
+            got = {e["id"]: e for e in catalogue_files.apply_pack_lines(basis, {kid: fresh})}[lid]
+            if approved:
+                assert got["when_to_use"] == line["purpose"].strip()
+            else:
+                assert got["when_to_use"] == entries[lid]["when_to_use"]
+                assert got["for"] == entries[lid]["for"]
