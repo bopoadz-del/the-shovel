@@ -29,6 +29,7 @@ reading:
   - "A figure the documents give in two places that differ: work the result on each and cite both places."
   - "A contract amount stated both with and without VAT: a percentage of the contract price is worked on the amount without VAT unless the contract says otherwise, and the answer says which amount it used."
   - "A workbook (a tracker, a log, a quantity sheet) is read by its rows with table_rows_read and counted or totalled with table_rows_aggregate, not totalled by eye; a priced bill has its own bill row tools."
+  - "A contract states its percentages, limits, amounts and periods in its particulars or appendix as well as in its conditions; read both before saying a contract figure is absent."
 
 document_types:
   - name: drawing
