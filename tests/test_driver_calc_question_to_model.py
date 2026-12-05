@@ -174,3 +174,29 @@ def test_the_question_is_shown_only_where_the_failure_reads_in_the_default_langu
     lead = computed_answer.Call(tool="u", heading="R", statements=(Statement(figure=3.0, what="area", unit="m2"),))
     both = computed_answer.answer_turn([lead, c], computed_answer.DEFAULT_LANGUAGE)
     assert ask in both and computed_answer.LABELS["en"]["tool_error"] not in both
+
+
+@pytest.mark.parametrize("ask", ["What span should I use?", "What load should I use?"])
+def test_a_tool_canonical_in_the_default_language_shows_the_question_to_any_question(ask):
+    """A calculator whose errors are canonical in the default language names
+    its question even when the user asked in another language; the answer
+    opens with the call's own heading when no call returned a figure."""
+    from app.agents.core import computed_answer
+
+    other = [l for l in computed_answer.LABELS if l != computed_answer.DEFAULT_LANGUAGE][0]
+    canon = computed_answer.Call(tool="t", heading="H", error="x", ask=ask,
+                                 error_language=computed_answer.DEFAULT_LANGUAGE)
+    shown = computed_answer.answer_turn([canon], other)
+    assert shown.startswith("H:") and ask in shown, shown
+    plain = computed_answer.Call(tool="t", heading="H", error="x", ask=ask)
+    assert ask not in computed_answer.answer_turn([plain], other)
+
+
+@pytest.mark.parametrize("ask", ["What span should I use?", "What load should I use?"])
+def test_the_question_is_read_from_the_whole_result_when_the_content_was_cut(ask):
+    from app.agents import runtime
+
+    body = {"status": "needs_input", "needs_input": True, "error": "missing x", "question": ask}
+    msg = {**_payload_msg({"truncated": True, "preview": "{"}), runtime.FULL_RESULT_KEY: body}
+    assert runtime._computed_call(msg, _Spec, [], "en").ask == ask
+    assert runtime._computed_call(_payload_msg({"truncated": True, "preview": "{"}), _Spec, [], "en").ask == ""
