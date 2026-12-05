@@ -152,9 +152,10 @@ def _fresh(pack, entries):
     return out
 
 
-def test_unapproved_chain_with_current_fingerprint_is_not_sent(shipped, entries):
+@pytest.mark.parametrize("which", [0, 1])
+def test_unapproved_chain_with_current_fingerprint_is_not_sent(shipped, entries, which):
     kid, pack, a, b = _two_chains(shipped, entries)
-    for off, on in ((a, b), (b, a)):
+    for off, on in (((a, b), (b, a))[which],):
         fresh = _fresh(pack, entries)
         for chain in fresh["chains"]:
             chain["approved"] = chain["id"] == on
@@ -182,11 +183,12 @@ def _two_teaching_lines(shipped, entries):
     pytest.skip("no shipped pack has two teaching lines for an untaught entry")
 
 
-def test_unapproved_teaching_line_with_current_fingerprint_is_not_applied(shipped, entries):
+@pytest.mark.parametrize("which", [0, 1])
+def test_unapproved_teaching_line_with_current_fingerprint_is_not_applied(shipped, entries, which):
     from app.agents.driver import catalogue_files
 
     basis = list(entries.values())
-    for kid, part, lid in _two_teaching_lines(shipped, entries):
+    for kid, part, lid in (_two_teaching_lines(shipped, entries)[which],):
         for approved in (False, True):
             fresh = _fresh(shipped[kid], entries)
             for p in kp.LINE_PARTS:
