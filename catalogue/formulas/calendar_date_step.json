@@ -85,7 +85,17 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.",
+    "not_to_be_confused_with": [],
+    "example": {
+      "inputs": {
+        "start_date": "2025-01-10",
+        "end_date": "2025-03-01"
+      },
+      "outputs": {
+        "elapsed_days": 50
+      },
+      "chain": "Invented example, one per form. Two dates: start 2025-01-10 and end 2025-03-01 give 50 days between them. A start date with a count AND its unit: start 2025-01-10 with a period count of 6 and the period unit week gives the end date 2025-02-21. A duration already known in days, say 50 days of extension, is not passed to this calculator at all."
+    }
   }
 }
