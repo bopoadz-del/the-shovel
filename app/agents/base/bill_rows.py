@@ -56,18 +56,25 @@ READ_SCHEMA = {
     "function": {
         "name": READ,
         "description": (
-            "Read a priced bill's rows as the derived copy holds them. Without section: "
-            "the bill's sections, one line each (number, pages, items, the kind of its "
-            "last line -- a collection or repeat line carries the section's figure on -- "
-            "and its heading). With section: that section's heading once, then every row "
-            "with its id, reference, page, description, unit, quantity, rate, amount and "
-            "kind. Paged. Pass the ids to bill_rows_aggregate to count or total them."
+            "Read a priced bill's rows as the derived copy holds them. With text: "
+            "every row one of whose own cells contains the text (plain containment, "
+            "case-insensitive), over the whole bill or one section, with the same "
+            "ids the section read prints; no match is an answer, not an error. "
+            "Without text or section: the bill's sections, one line each (number, "
+            "pages, items, the kind of its last line -- a collection or repeat line "
+            "carries the section's figure on -- and its heading). With section: that "
+            "section's heading once, then every row with its id, reference, page, "
+            "description, unit, quantity, rate, amount and kind. Paged. Pass the ids "
+            "to bill_rows_aggregate to count or total them."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "document_id": {"type": "string",
                                 "description": "The bill document. Optional when the project has one bill."},
+                "text": {"type": "string",
+                         "description": "Words the bill itself prints (a description, a reference), "
+                                        "to find the rows that contain them."},
                 "section": {"type": "integer", "description": "A section number from the index."},
                 "page": {"type": "integer", "description": "The page of the listing, from 1."},
             },
@@ -127,10 +134,11 @@ def read_hits(result: dict) -> list[dict]:
 @tool(READ, owner="base", display_name="Bill rows read", kind="search", schema=READ_SCHEMA,
       reason_codes=BILL_REASON_CODES, params={
     "document_id": Param(label="document id", kind="text", required=False),
+    "text": Param(label="words the bill prints", kind="text", required=False),
     "section": Param(label="section number", kind="text", required=False),
     "page": Param(label="page of the listing", kind="text", required=False),
-}, when_to_use="To see a bill's sections, and a section's rows with their ids, before "
-               "counting or totalling rows.",
+}, when_to_use="To find a bill's rows by words it prints, and to see a bill's sections "
+               "and a section's rows with their ids, before counting or totalling rows.",
    when_not="To count or total rows: name their ids to the bill row count and total.")
 async def handle_bill_rows_read(call: ToolCall) -> dict:
     """A bill's sections, or one section's rows with ids, paged
@@ -144,12 +152,14 @@ async def handle_bill_rows_read(call: ToolCall) -> dict:
     section = whole(raw_section)
     if raw_section not in (None, "") and section is None:
         return _error(READ, f"section must be a section number from the index, not {raw_section!r}")
+    text = str(call.args.get("text") or "").strip() or None
     result = await off_loop(
         bill_aggregate.read_project_bill,
         call.project_id,
         document_id=(str(call.args.get("document_id") or "").strip() or None),
         section=section,
         page=whole(call.args.get("page")) or 1,
+        text=text,
     )
     if result.get("status") == "success":
         result = {**result, "results": read_hits(result)}
