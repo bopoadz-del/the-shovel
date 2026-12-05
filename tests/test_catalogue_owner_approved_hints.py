@@ -42,21 +42,16 @@ from app.lib import formula_registry
 #: The workbook row reader after them is PENDING the same way; the links to the
 #: workbook row aggregate added to four progress and payment formulas, and the
 #: document reader's workbook line, are PENDING the same way (pins recomputed).
-#: The contract-figure rule (delay damages, the two FIDIC contract notes, and
-#: the interim payment flow) is PENDING OWNER: those four files now say
-#: approved false. Their old pins are removed, not recomputed, because the new
-#: words have not been approved.
-#: The scope sentences on calculate_evm, progress_kpi, interim_payment_to_date
-#: and calculate_interim_payment are PENDING OWNER. Those four are unapproved
-#: and are not pinned: a new hash would approve text the owner has not approved.
 #: The document reader's partial-read rule (a truncated window or partial_read
 #: means NOT YET READ; never a claim of absence from a partial read) is
 #: PENDING the same way: its pin was recomputed with the new words in.
-#: After the merge of both pending sets, interim_payment_to_date and
-#: knowledge:procurement.interim_payment_flow are unapproved too, so the lookup
-#: params below name other approved entries of the same kinds.
 #: calendar_date_step was approved by the owner on 5 Dec (as it stands:
 #: elapsed difference, start day not counted); its pin is added below.
+#: The last eight below are the stage 1 set the owner approved on 5 Dec
+#: (owner approved, 5 Dec, stage 1): the five formulas whose scope sentences
+#: and contract-figure rule were pending, and the two FIDIC contract notes
+#: and the interim payment flow whose words carry that rule. Their examples
+#: are invented figures; no project or document is named.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
@@ -91,6 +86,15 @@ APPROVED_HINT_SHA256 = {
     "tool:fetch_document": "07c607a86ea773b422d5ea4f82015f0be6c38b62a9c3daac736c8a5a73c6e642",
     "tool:list_project_documents": "315b8e9513f4b55401a9345805719272283472aacd64ac3f0f99baa75f61c89f",
     "tool:table_rows_read": "fada88a331be4db083c76e906be9df1575ce60c88b8c60b4d2e10e216b05ea40",
+    # owner approved, 5 Dec, stage 1
+    "formula:delay_damages_daily": "e8586a61f08d33df2550b413aa44b518ee37903a924789fcbf8b6a9cea8f2fd5",
+    "formula:calculate_evm": "85c9b4814caf5249f7c543053bb7b15d01c0fc81923f9a8306b27ee306c25b82",
+    "formula:progress_kpi": "35565c736f1fd15d26781d19e123e193806c789439123b67cd316b6d37ff1f5c",
+    "formula:interim_payment_to_date": "a606e4ef30db5f40014d429f273c1542e7a0233448c653f77c9f38d8a6f87507",
+    "formula:calculate_interim_payment": "32a114118cc40c5d91bf336d8c0701f9072f1d4ee75452af9362e75e67b8285d",
+    "knowledge:fidic_2017_administration": "30ec7188ea6a28195a5894a6ac6d10e4bb969d3ea433254296f2e1d112758596",
+    "knowledge:fidic_contracts_red_white": "7fb4bb802f61893d22e7473fc0ef650275cc90b67bae87819c3fbb2e7b56dd50",
+    "knowledge:procurement.interim_payment_flow": "a3442ae1ff69d3d2c8213ff70a523c2399f208f190e98d0066e7a87b7cd59689",
 }
 APPROVED = sorted(APPROVED_HINT_SHA256)
 

@@ -64,6 +64,45 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
     assert any(p.startswith("kernel:quantities: " + expect) for p in found), found
 
 
+#: Pack lines the owner approved (owner approved, 5 Dec, stage 1), per pack
+#: and part. A line not listed here is not approved.
+APPROVED_LINES = {
+    "kernel:commercial": {
+        "formulas": {"formula:calculate_evm", "formula:calculate_interim_payment",
+                     "formula:calculate_payment", "formula:interim_payment_to_date"},
+        "knowledge": {"knowledge:procurement.interim_payment_flow"},
+        "skills": {"skill:commercial.q3"},
+        "chains": {"measured_work_to_certificate", "measured_work_to_payment_due"},
+    },
+    "kernel:planning": {
+        "formulas": {"formula:crew_sizing", "formula:productivity_manpower_duration",
+                     "formula:progress_kpi", "formula:progress_quantity"},
+        "knowledge": set(),
+        "skills": {"skill:planning.l2", "skill:planning.l3"},
+        "chains": {"crew_plan_to_productivity", "programme_to_crew_productivity"},
+    },
+    # Chains approved before stage 1; every line of these two packs not listed
+    # above stays as it was.
+    "kernel:design": {
+        "formulas": set(), "knowledge": set(), "skills": set(),
+        "chains": {"support_reaction_to_pad_bearing"},
+    },
+    "kernel:quantities": {
+        "formulas": set(), "knowledge": set(), "skills": set(),
+        "chains": {"slab_concrete_to_certificate_due"},
+    },
+}
+
+
+@pytest.mark.parametrize("part", ["formulas", "skills", "knowledge", "chains"])
+def test_exactly_the_owner_approved_pack_lines_are_approved(shipped, part):
+    # Every part of every pack: the approved lines are exactly the pinned set
+    # (owner approved, 5 Dec, stage 1, plus the two chains approved earlier).
+    for kernel, pack in shipped.items():
+        approved = {line["id"] for line in pack[part] if line["approved"]}
+        assert approved == APPROVED_LINES.get(kernel, {}).get(part, set()), kernel
+
+
 @pytest.mark.parametrize("part", ["formulas", "skills"])
 def test_shipped_pack_has_every_formula_and_skill_of_its_kernel(shipped, entries, part):
     for kernel, pack in shipped.items():
@@ -73,7 +112,6 @@ def test_shipped_pack_has_every_formula_and_skill_of_its_kernel(shipped, entries
         if kernel in entries and part == "formulas":
             assert owned, f"{kernel} owns no {part}"
         assert sorted(line["id"] for line in pack[part]) == sorted(owned)
-        assert not any(line["approved"] for line in pack[part]), "nothing is approved yet"
 
 
 @pytest.mark.parametrize("part,index", [("formulas", 0), ("formulas", 5), ("skills", 1)])
