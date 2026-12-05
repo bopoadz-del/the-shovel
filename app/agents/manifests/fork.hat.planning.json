@@ -283,6 +283,7 @@
     "inputs": "activities with durations and dependencies as supplied; the delay (activity and days) to test.",
     "refusals": "assuming durations, logic or crash percentages; netting concurrent delays without the contract's rule.",
     "steps": [
+     "where the documents give calendar dates only and no working calendar is stated, compute on calendar days, say so in one line, and show what changes if a working week is stated; never stop to ask for a calendar",
      "forward and backward pass in the executor",
      "total float and free float per activity",
      "the critical path",
