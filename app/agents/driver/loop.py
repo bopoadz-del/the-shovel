@@ -196,6 +196,35 @@ def _given_inputs(args: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _unmatched_input_facts(args: Dict[str, Any], check) -> List[str]:
+    """One fact line per numeric calculator input the turn's record does not
+    carry: the number is in no user message, retrieved passage or earlier
+    tool result this turn. The lines only report what the record holds;
+    nothing is refused, rewritten or decided."""
+    params = args.get("params") if isinstance(args.get("params"), dict) else {}
+    from app.lib import formula_registry
+    spec = render._spec(str(args.get("calculation") or ""))
+    declared = formula_registry.parameters(spec) if spec else {}
+    facts: List[str] = []
+    for key, value in params.items():
+        number: Optional[float] = None
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            number = float(value)
+        elif isinstance(value, str):
+            try:
+                number = float(value.strip())
+            except ValueError:
+                continue
+        if number is None or check(number):
+            continue
+        label = getattr(declared.get(key), "label", "") or str(key).replace("_", " ")
+        facts.append(f"The input {label} = {value} is in no user message, retrieved passage "
+                     "or earlier tool result this turn.")
+    return facts[:10]
+
+
 def _offered_workflows(offered: List[Dict[str, Any]]) -> int:
     """How many workflows the run_workflow tool offered this step (0: none)."""
     for t in offered:
@@ -280,25 +309,40 @@ _SHEET_RULES = (
     "something else.")
 
 
-def _sheet_note(work: Dict[str, Any], round_no: int, elapsed: float) -> str:
-    """The rules and what is left of the turn's budget (one line), then the
-    sheet. The budget is both ceilings the loop enforces, read from the same
-    settings the loop reads: the round of the round ceiling, and the seconds
-    left of the seconds ceiling as of ``elapsed`` (rounded down, so never more
-    than is left). It is stated, never enforced here: the model plans its own
-    rounds; the ceilings stay where they are."""
-    rounds, seconds = driver.sheet_max_rounds(), driver.sheet_max_seconds()
+def _budget_sentence(round_no: int, elapsed: float, rounds: int, seconds: float, tail: str) -> str:
+    """One line stating what is left of the turn's budget: the round of the
+    round ceiling, and, when a seconds ceiling exists, the seconds left as of
+    ``elapsed`` (rounded down, so never more than is left). It is stated,
+    never enforced here: the model plans its own rounds; the ceilings stay
+    where they are."""
     if math.isinf(seconds):
         # A setting that leaves no seconds ceiling: the loop's own check
         # (elapsed > seconds) never ends the turn, so only the rounds do.
-        budget = (f"This is round {round_no} of {rounds} for this turn; no tool round starts after round "
-                  f"{rounds}, so write what you found onto the sheet as you go.")
-        return _SHEET_RULES + " " + budget + "\n" + sheet.render(work)
+        return (f"This is round {round_no} of {rounds} for this turn; no tool round starts after round "
+                f"{rounds}, so {tail}")
     left = max(0, math.floor(seconds - elapsed))
-    budget = (f"This is round {round_no} of {rounds} for this turn, with {left} of {math.floor(seconds)} "
-              f"seconds left; no tool round starts after round {rounds} or once the seconds have run "
-              "out, whichever comes first, so write what you found onto the sheet as you go.")
+    return (f"This is round {round_no} of {rounds} for this turn, with {left} of {math.floor(seconds)} "
+            f"seconds left; no tool round starts after round {rounds} or once the seconds have run "
+            f"out, whichever comes first, so {tail}")
+
+
+def _sheet_note(work: Dict[str, Any], round_no: int, elapsed: float) -> str:
+    """The rules and what is left of the turn's budget (one line), then the
+    sheet. The budget is both ceilings the loop enforces, read from the same
+    settings the loop reads (``driver.sheet_max_rounds`` and
+    ``driver.sheet_max_seconds``)."""
+    budget = _budget_sentence(round_no, elapsed, driver.sheet_max_rounds(),
+                              driver.sheet_max_seconds(),
+                              "write what you found onto the sheet as you go.")
     return _SHEET_RULES + " " + budget + "\n" + sheet.render(work)
+
+
+def _round_note(round_no: int, elapsed: float) -> str:
+    """Off the sheet the model is told the same budget sentence a sheet turn
+    gets, read from the same setting the loop reads (``driver.max_steps()``).
+    No seconds ceiling off the sheet, so none is named."""
+    return _budget_sentence(round_no, elapsed, driver.max_steps(), math.inf,
+                            "plan the rest of the turn inside the rounds left.")
 
 
 def _build_sha() -> str:
@@ -369,6 +413,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         msgs.insert(len(msgs) - 1, {"role": "system", "content": note})
     work: Optional[Dict[str, Any]] = None  # the working sheet (sheet_mode only)
     sheet_msg: Dict[str, Any] = {"role": "system", "content": ""}
+    round_msg: Optional[Dict[str, Any]] = None  # the round budget note (off the sheet)
     question_set = trace_record.UNSET
     if sheet_mode:
         # Carried only for this user, project and stored conversation, through
@@ -391,6 +436,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                       or await off_loop(driver.project_setting, project_id, user_id, "question_set"))
         if chosen_set in trace_record.QUESTION_SETS:
             question_set = chosen_set
+    else:
+        # Off the sheet the model is otherwise never told how many rounds the
+        # turn has: it gets the same budget sentence a sheet turn gets,
+        # handed back every round.
+        round_msg = {"role": "system", "content": _round_note(1, time.monotonic() - t0)}
+        msgs.insert(len(msgs) - 1, round_msg)
     used: List[str] = []
     ran: List[tuple] = []  # (tool, arguments) of every tool run, for the credit lines
     computed: List[tuple] = []  # (envelope, inputs) of every calculation that succeeded
@@ -541,6 +592,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # offered every round -- never withdrawn while a step is open.
             sheet_msg["content"] = _sheet_note(work, step + 1, time.monotonic() - t0)
             offered = offered + tools.sheet_schemas()
+        elif round_msg is not None:
+            round_msg["content"] = _round_note(step + 1, time.monotonic() - t0)
         trace.append({"step": step + 1, "hat": hat, "offered": len(offered),
                       "workflows": _offered_workflows(offered), "calls": []})
         # Streamed: each finished sentence is checked and sent while the model
@@ -655,6 +708,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         for call in calls:
             name = (call.get("function") or {}).get("name") or ""
             args, unreadable = _args(call)
+            input_facts: List[str] = []
             yield turn_progress.tool_call({"type": "tool_call", "tool": name, "name": name,
                                             "args_preview": json.dumps(args)[:200]})
             not_offered = tool_registry.driver_refusal(name)
@@ -752,6 +806,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                                             user_message=user_message, history=history)
                 if result_of_call.get("ok", True):
                     ran.append((name, args))  # a failed run is credited with nothing
+                if name == "construction_calc":
+                    # Each numeric input the record does not carry is reported
+                    # to the model as a fact; nothing is refused or rewritten.
+                    input_facts = _unmatched_input_facts(args, _given_check(_trail()))
             ok = bool(result_of_call.get("ok", True))
             # The platform's shared exit check replaces a tool's internal error
             # text copied into the answer, for the errors this turn recorded.
@@ -822,6 +880,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 # kept as a list of records is not added to the answer as a table.
                 if isinstance(envelope, dict) and envelope.get("status") == "success" and not is_notes(name):
                     tabled.extend(render.record_lists(envelope))
+            if input_facts:
+                shown = shown + "\n" + "\n".join(input_facts)
             msgs.append({**tool_msg, "content": shown})
             evidence.append({**tool_msg, "content": full})
             answer_exit.note_tool_message(call, evidence[-1])
