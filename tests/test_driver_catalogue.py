@@ -735,7 +735,8 @@ def test_index_block_lists_the_index_and_the_lookup(pick):
 
 @pytest.mark.parametrize("note", ["This ask names a platform calculator.", ""])
 def test_stream_adds_the_named_calculator_note_only_when_there_is_one(monkeypatch, _stream_through_call, note):
-    """loop.stream: a note is a system message before the question; no note, no message."""
+    """loop.stream: a note is a system message before the question; no note, no
+    message. Every off-sheet turn also carries the round budget note (PR F)."""
     seen = []
     monkeypatch.setattr(loop, "_named_calculator_note", lambda message: note)
     monkeypatch.setattr(llm, "call", _scripted([{"content": "Done."}], seen))
@@ -744,8 +745,10 @@ def test_stream_adds_the_named_calculator_note_only_when_there_is_one(monkeypatc
         return [e async for e in loop.stream(_agent(), user_message="hi")]
     asyncio.run(go())
     sent = seen[0]["messages"]
-    assert [m["role"] for m in sent] == ["system"] + (["system"] if note else []) + ["user"]
-    assert [m["content"] for m in sent[1:-1]] == ([note] if note else [])
+    assert [m["role"] for m in sent] == ["system"] + (["system"] if note else []) + ["system", "user"]
+    between = [m["content"] for m in sent[1:-1]]
+    assert between[:len(between) - 1] == ([note] if note else [])
+    assert between[-1] == loop._round_note(1, 0.0)
 
 
 # -- the whole lookup result is held to the loop's limit ------------------------------
