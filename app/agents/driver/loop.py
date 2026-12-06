@@ -404,6 +404,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     _turn_timing.mark_llm_dispatch(t0)
     disciplines = [h["discipline"] for h in context.hats()]
     hat: Optional[str] = None
+    # Every hat chosen this turn, in order: a later select_hat adds its
+    # guidance and removes nothing an earlier one added.
+    worn: List[str] = []
     # The profile lookup reads the database: in a thread, never on the event
     # loop (live: 0.4-1.1 s stalls at 5 driver users).
     msgs: List[Dict[str, Any]] = await off_loop(context.messages, user_message, history,
@@ -761,7 +764,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 chosen = str(args.get("hat") or "")
                 if chosen in disciplines:
                     hat = chosen
-                    msgs[0] = await off_loop(context.system_message, project_id, user_id, hat)
+                    worn += [] if chosen in worn else [chosen]
+                    msgs[0] = await off_loop(context.system_message, project_id, user_id, list(worn))
                     result_of_call = {"ok": True, "hat": hat}
                 else:
                     result_of_call = {"ok": False,
