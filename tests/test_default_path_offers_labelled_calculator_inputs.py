@@ -81,7 +81,9 @@ def test_both_paths_offer_the_same_catalogue(monkeypatch, two_formula_registry, 
     _specs, lines = driver_tools.calculator_catalogue(None)
     assert [s.name for s in _specs] == [base.name, other.name]
     assert f"- {base.name}: {base.display_name}. {base.description}" in default_desc
-    assert f"- {other.name}: {other.display_name} ({other.owner})" in default_desc
+    # A calculator outside the offer carries the same line, what it does included:
+    # a hat is focus, never content.
+    assert f"- {other.name}: {other.display_name}. {other.description}" in default_desc
     for line in lines:
         assert line in driver_desc
         assert line in default_desc
