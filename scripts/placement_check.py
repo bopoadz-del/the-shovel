@@ -161,11 +161,8 @@ def turn_input(hat: Optional[str], agent: Any, disciplines: List[str]) -> Dict[s
     system = context.system_message(None, None, hat)["content"]
     blocks = [("standing rules", context.standing_rules()), ("catalogue index", catalogue.index_block()),
               ("export note", context.answer_export_capability_note())]
-    try:
-        for kid in kernel_packs.load():
-            blocks.append((f"chains {kid}", context.pack_chains(kid)))
-    except kernel_packs.KernelPackError:
-        pass
+    blocks += [("teaching, catalogue files", context.file_teaching()),
+               ("teaching, kernel packs", context.pack_teaching())]
     for d in disciplines:
         blocks.append((f"hat guidance {d}", context.hat_guidance(d) or ""))
     offered = tools.offered(agent, None, hat, disciplines)

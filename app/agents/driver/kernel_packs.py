@@ -567,45 +567,48 @@ def chain_text(chain: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def approved_chains(pack: Dict[str, Any],
-                    entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
-    """The pack's chains that ``approved_lines`` lets through (approved,
-    not stale, example figures still what the formulas give), in file
-    order."""
-    let = set(approved_lines(pack, entries))
-    return [c for c in pack.get("chains") or [] if f"chains/{c['id']}" in let]
+def line_text(line: Dict[str, Any]) -> str:
+    """One approved formula / knowledge / skill line as the model reads it:
+    its id and purpose, then each neighbour it must not be confused with
+    and the difference, word for word from the pack."""
+    out = [f"- {line['id']}: {line['purpose']}"]
+    out += [f"  not to be confused with {n['id']}: {n['difference']}"
+            for n in line.get("not_to_be_confused_with") or []]
+    return "\n".join(out)
 
 
-def chains_block(kernel_id: str, packs: Optional[Dict[str, Dict[str, Any]]] = None,
-                 entries: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
-    """The text a turn carries for one kernel's pack: its approved chains,
-    or "" when the pack is absent or lets no chain through. Raises
-    ``KernelPackError`` when the packs cannot be loaded."""
+def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
+                   entries: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
+    """The text every turn carries, hat or no hat: every pack's approved,
+    non-stale lines and approved chains (``approved_lines``), grouped under
+    the pack's kernel id, the base pack first and the rest in id order; a
+    pack that lets nothing through adds nothing. "" when no pack lets
+    anything through. Raises ``KernelPackError`` when the packs cannot be
+    loaded."""
     packs = packs if packs is not None else load()
-    pack = packs.get(kernel_id)
-    if pack is None:
+    entries = entries if entries is not None else _entries()
+    base = base_kernel_id()
+    groups = []
+    for kid in sorted(packs, key=lambda k: (k != base, k)):
+        pack = packs[kid]
+        let = set(approved_lines(pack, entries))
+        body = [line_text(line) for part, line in _lines(pack)
+                if part != "chains" and f"{part}/{line['id']}" in let]
+        body += [chain_text(c) for c in pack.get("chains") or [] if f"chains/{c['id']}" in let]
+        if body:
+            groups.append(f"{kid}\n" + "\n".join(body))
+    if not groups:
         return ""
-    chains = approved_chains(pack, entries)
-    if not chains:
-        return ""
-    return (f"Approved worked chains ({kernel_id}): formula steps run in this order, "
-            "each linked input taking the earlier step's output; the figures are what "
-            "the formulas give for the example inputs, not this project's.\n"
-            + "\n".join(chain_text(c) for c in chains))
+    return ("Approved kernel teaching, every kernel: what each formula, knowledge file and "
+            "skill is for and what it must not be confused with; then worked chains, formula "
+            "steps run in this order, each linked input taking the earlier step's output, the "
+            "figures being what the formulas give for the example inputs, not this project's.\n\n"
+            + "\n\n".join(groups))
 
 
 def base_kernel_id() -> str:
-    """The pack every turn carries, hat or no hat: the owner whose formulas
+    """The pack listed first in ``teaching_block``: the owner whose formulas
     every kernel is offered (``formula_registry.BASE``)."""
     from app.lib import formula_registry
 
     return f"kernel:{formula_registry.BASE}"
-
-
-def hat_kernel_id(hat: Optional[str]) -> Optional[str]:
-    """The pack a chosen hat adds: the kernel of that discipline, or None
-    with no hat (or the base owner's name, already carried)."""
-    if not isinstance(hat, str) or not hat.strip():
-        return None
-    kid = f"kernel:{hat.strip()}"
-    return None if kid == base_kernel_id() else kid
