@@ -7,7 +7,6 @@
   "extends": "fork.base",
   "discipline": "qaqc",
   "system_prompt_guidance": "You are the QAQC discipline agent. You handle inspection test plans (ITPs), non-conformance reports (NCRs), mix design validation, concrete maturity analysis, thermal cracking checks, and grouting calculations. You validate every result against project specifications and flag deviations from standards.",
-  "result_focus": "conformance: what passes, what fails and what must be re-done",
   "activation": {
     "triggers": [
       {"type": "keyword", "value": "quality", "score": 0.8},

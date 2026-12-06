@@ -42,19 +42,6 @@ def hat_guidance(discipline: str) -> Optional[str]:
     return None
 
 
-def hat_focus(discipline: str) -> Optional[str]:
-    """What an answer under this hat is about, as the hat's manifest states
-    it (``result_focus``), told with the reminder that the hat narrows the
-    answer's focus and nothing else: every kernel stays in use."""
-    from app.agents import catalog
-
-    for h in catalog.list_hats():
-        if h.discipline.value == discipline and (h.result_focus or "").strip():
-            return (f"With this hat the answer's focus is {h.result_focus.strip()}. Use every other kernel's "
-                    "formulas, knowledge and worked chains the question needs to get it right.")
-    return None
-
-
 def project_profile(project_id: Optional[str], user_id: Optional[str]) -> str:
     if not project_id:
         return "No project is open; answer from general knowledge."
@@ -135,8 +122,7 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
         parts.append(base)
     guidance = hat_guidance(hat) if hat else None
     if guidance:
-        focus = hat_focus(hat)
-        parts.append(f"You are wearing the {hat} hat.\n{guidance}" + (f"\n{focus}" if focus else ""))
+        parts.append(f"You are wearing the {hat} hat.\n{guidance}")
     # The chosen hat's pack adds its approved chains once the hat is chosen.
     worn = kernel_packs.hat_kernel_id(hat)
     if worn:

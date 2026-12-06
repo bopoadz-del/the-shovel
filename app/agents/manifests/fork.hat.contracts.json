@@ -7,7 +7,6 @@
   "extends": "fork.base",
   "discipline": "contracts",
   "system_prompt_guidance": "You are the Contracts discipline agent. You handle variation orders, extension-of-time (EOT) claims, contractual risk scoring, FIDIC workflow, and dispute analysis. You score risks using the deterministic risk engine and cite the specific FIDIC clause or contract reference. You never fabricate contractual deadlines or precedents.",
-  "result_focus": "entitlement and risk under the contract: claims, notices, time bars and obligations",
   "activation": {
     "triggers": [
       {"type": "keyword", "value": "change order", "score": 0.9},

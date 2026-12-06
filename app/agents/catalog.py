@@ -49,12 +49,6 @@ def _load_all_manifests() -> Dict[str, AgentManifest]:
         if m.is_hat and m.extends and m.extends not in catalog:
             raise ValueError(f"Hat '{mid}' extends unknown base '{m.extends}'")
 
-    # A hat is the focus of the result: every hat file states what an answer
-    # under it is about.
-    for mid, m in catalog.items():
-        if m.is_hat and not (m.result_focus or "").strip():
-            raise ValueError(f"Hat '{mid}' does not state its result_focus")
-
     # Ensure exactly one base exists
     bases = [m for m in catalog.values() if m.is_base]
     if len(bases) != 1:
@@ -153,7 +147,6 @@ def resolve_hat_with_base(hat: AgentManifest) -> AgentManifest:
     merged.extends = hat.extends
     if hat.system_prompt_guidance:
         merged.system_prompt_guidance = hat.system_prompt_guidance
-    merged.result_focus = hat.result_focus
     merged.allowed_actions = merged_actions
     merged.context_sources = merged_sources
     merged.activation.triggers = merged_triggers
