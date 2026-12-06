@@ -104,22 +104,29 @@ def test_a_driver_turn_never_shows_a_registry_identifier(monkeypatch):
     assert end["exit_check"]["identifiers_replaced"] >= 3
 
 
-def test_a_rejected_input_ends_the_turn_with_the_calculators_question(monkeypatch):
-    """Lane 2 CORE: after a calculator rejected an out-of-range input, the
-    driver computed its own figure. The calculator's question is the answer."""
+@pytest.mark.parametrize("width,depth", [(500, 3), (80, 7)])
+def test_a_rejected_input_goes_back_to_the_model_and_its_own_figure_never_reaches_the_user(
+        monkeypatch, width, depth):
+    """Lane 2 CORE, off the sheet: a calculator that rejected an out-of-range
+    input hands its question back to the model (the round continues). A
+    figure the model then works out itself never reaches the user; the
+    calculator's own question does, and it is not called a tool error."""
+    from app.agents.core import computed_answer
     from tests.test_driver_mode import _agent, _no_retrieval
 
     _no_retrieval(monkeypatch)
-    calls = []
+    calls, told = [], []
+    own = width * depth
     replies = [
         {"content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {
             "name": "construction_calc",
-            "arguments": json.dumps({"calculation": NAME, "params": {"widget_width_m": 500, "widget_depth_m": 3}})}}]},
-        {"content": "Working it out myself: the widget area is 1500 m2."},
+            "arguments": json.dumps({"calculation": NAME, "params": {"widget_width_m": width, "widget_depth_m": depth}})}}]},
+        {"content": f"Working it out myself: the widget area is {own} m2."},
     ]
 
     async def fake_stream(agent, messages, offered, model=""):
         calls.append(1)
+        told.extend(m["content"] for m in messages if m.get("role") == "tool")
         reply = replies.pop(0)
         if reply.get("content"):
             yield "content", reply["content"]
@@ -128,12 +135,15 @@ def test_a_rejected_input_ends_the_turn_with_the_calculators_question(monkeypatc
     monkeypatch.setattr(llm, "stream", fake_stream)
 
     async def go():
-        return [e async for e in loop.stream(_agent(), user_message="widget 500 m by 3 m, what area?", project_id="p")]
+        return [e async for e in loop.stream(_agent(), user_message=f"widget {width} m by {depth} m, what area?",
+                                             project_id="p")]
     events = asyncio.run(go())
     text = "".join(e["content"] for e in events if e["type"] == "token")
-    assert len(calls) == 1, "the model must not get a turn after the calculator asked"
-    assert "1500" not in text
-    assert "widget width" in text and "?" in text
+    assert len(calls) == 2, "the model reads the calculator's needs-input result"
+    assert any("did not run; needs input" in t and "ask the user for it" in t for t in told), told
+    assert str(own) not in text, text
+    assert f"({width} m)" in text and "What widget width should I use?" in text, text
+    assert computed_answer.LABELS["en"]["tool_error"] not in text, text
     assert "widget_width_m" not in text
 
 

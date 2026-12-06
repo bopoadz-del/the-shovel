@@ -449,6 +449,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     model_answered = False
     failed: List[tuple] = []  # (tool, its own error) of every run that failed
     succeeded = False  # any tool run this turn came back ok
+    # Calculations whose LAST result asked for an input (name -> its own
+    # question). Read only at the end of the turn, by structure.
+    asking: Dict[str, str] = {}
     # The user's figures, by value (llm_memory.figure_values), and the
     # figures of notes read back this turn that the note's own record marks
     # as told by the user (checked against the user's words when written):
@@ -530,9 +533,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 return None
             sent.append(piece)
             return {"type": "token", "content": piece}
-        if model_text and failed and not succeeded and llm_memory.figure_values(piece) - user_numbers - told_numbers:
-            # Every tool this turn failed: nothing backs a number the user
-            # did not write, bare counts included ("0 items were found").
+        if model_text and (failed or asking) and not succeeded and llm_memory.figure_values(piece) - user_numbers - told_numbers:
+            # No tool this turn returned a result (each failed, or a
+            # calculation's last result still needs an input): nothing backs
+            # a number the user did not write, bare counts included.
             if opening or not has_words("".join(sent)):
                 written[0] += len(piece.strip())  # removed whole: counted as cut
             return None
@@ -716,7 +720,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             answer_done = model_answered = True
             break
         msgs.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": calls})
-        questions: List[str] = []  # calculators that need an input this round
         for call in calls:
             name = (call.get("function") or {}).get("name") or ""
             args, unreadable = _args(call)
@@ -884,8 +887,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 shown = render.render_calculation(envelope, inputs, on_sheet=work is not None)
                 if envelope.get("status") == "success":
                     computed.append((envelope, inputs))
-                if envelope.get("status") != "success" and str(envelope.get("question") or "").strip():
-                    questions.append(str(envelope["question"]).strip())
+                calc = str(envelope["calculation"])
+                asking.pop(calc, None)
+                if envelope.get("status") != "success" and _asks_for_input(result_of_call):
+                    asking[calc] = str(envelope.get("question") or "").strip()
             else:
                 shown = _shown_to_model(json.dumps(_without_missing_pages(result_of_call), default=str))
                 # The model's own notes are never rows for the user: a note
@@ -899,19 +904,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             answer_exit.note_tool_message(call, evidence[-1])
         if work is not None:
             trace[-1]["sheet"] = json.loads(sheet.render(work))
-        # Off the sheet, a calculator that rejected or lacks an input ends the
-        # turn with its own question: the model is never given the chance to
-        # compute a figure the calculator refused. On the sheet no code ends a
-        # turn with a tool's question: the needs-input result went back to the
-        # model as the tool result, and the model places it -- computes an
-        # earlier step, reads a document, or records it under missing and asks.
-        if questions and work is None:
-            for question in dict.fromkeys(questions):
-                event = await off_loop(_release, question + "\n", model_text=False)
-                if event:
-                    yield event
-            answer_done = True
-            break
+        # No code ends a turn with a calculator's question, on the sheet or
+        # off it: the needs-input result went back to the model as the tool
+        # result (render.render_calculation) and the round continues. The
+        # model places it -- supplies the input from a given, an earlier step
+        # or a document and calls again, or asks the user for it.
     if not answer_done and refused and work is None:
         # Out of steps with a workflow still refusing: its deliverable comes
         # from the workflow, so the turn asks for what it needs. On the sheet
@@ -971,6 +968,18 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             if event:
                 yield event
             cut_off = True
+    if model_answered and asking and has_words("".join(sent)):
+        # A calculation whose last result still needs an input at the end of
+        # the turn: its own question reaches the user whole (asked_for), as a
+        # platform block after the model's reply, always. A later accepted
+        # call for that calculation cleared it from `asking`.
+        language = computed_answer.question_language(user_message)
+        for question in dict.fromkeys(asking.values()):
+            line = computed_answer.asked_for(question, language)
+            if line:
+                event = await off_loop(_release, "\n\n" + line + "\n", model_text=False)
+                if event:
+                    yield event
     if model_answered and failed and not succeeded:
         # The failure itself, in the tool's own words, when the answer does
         # not already say it: the user learns what could not be done and why.

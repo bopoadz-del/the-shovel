@@ -2808,6 +2808,9 @@ def _bind_error_envelope(
     # bind failure with nothing to ask for (no missing field) stays "error".
     env: Dict[str, Any] = {
         "status": "needs_input" if missing else "error",
+        # Named like every other envelope, so a reader of the result (the
+        # driver's render) tells it as this calculator's, not as raw keys.
+        "calculation": name,
         "error": msg,
         "signature": _signature_text(name, fn),
         "expected_params": expected,

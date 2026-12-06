@@ -6908,6 +6908,13 @@ def _computed_call(msg: dict[str, Any], spec: Any,
     body = inner if isinstance(inner, dict) else payload
     statements: list[Any] = []
     error = ""
+    # A calculator that lacks an input returns its question for it: the
+    # reason it gave no figure is that request, never "the tool reported
+    # an error".
+    ask = (str(body.get("question") or "").strip()
+           if not cut_unreadable and (body.get("needs_input") is True
+                                      or str(body.get("status") or "").strip().lower() == "needs_input")
+           else "")
     err = _tool_error_payload(body)
     status = str(body.get("status") or "").strip().lower()
     if cut_unreadable:
@@ -6939,7 +6946,7 @@ def _computed_call(msg: dict[str, Any], spec: Any,
         statements=tuple(statements),
         asked=computed_answer.tool_call_args(messages, str(msg.get("tool_call_id") or "")),
         error=error, declared=tuple(getattr(spec, "reason_codes", ()) or ()),
-        error_language=error_language)
+        error_language=error_language, ask=ask)
 
 
 def _turn_computed_calls(messages: list[dict[str, Any]] | None) -> tuple[list[Any], str, str]:

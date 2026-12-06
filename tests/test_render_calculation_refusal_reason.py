@@ -61,7 +61,9 @@ def test_render_calculation_tells_the_formulas_refusal_word_for_word(weights, to
     (True, f"{HEAD}: did not run; needs input (weights). Its question: What weight does each criterion carry?"
            " Supply each input as a bare number in the calculator's own unit from a given, an earlier step or"
            " a document and call it again, or record it under missing and ask the user."),
-    (False, f"{HEAD}: needs input. Ask the user exactly this: What weight does each criterion carry?"),
+    (False, f"{HEAD}: did not run; needs input (weights). Its question: What weight does each criterion carry?"
+            " Supply each input as a bare number in the calculator's own unit from a given, an earlier step or"
+            " a document and call it again, or ask the user for it."),
 ])
 def test_render_calculation_tells_an_envelope_that_asks_as_before_even_with_an_error(on_sheet, told):
     # The error text of an ask envelope (a bind message, or the question
@@ -76,7 +78,9 @@ def test_render_calculation_tells_an_envelope_that_asks_as_before_even_with_an_e
     (True, f"{HEAD}: did not run; needs input. Its question: {{q}} Supply each input as a bare number in the"
            " calculator's own unit from a given, an earlier step or a document and call it again, or record"
            " it under missing and ask the user."),
-    (False, f"{HEAD}: needs input. Ask the user exactly this: {{q}}"),
+    (False, f"{HEAD}: did not run; needs input. Its question: {{q}} Supply each input as a bare number in the"
+            " calculator's own unit from a given, an earlier step or a document and call it again, or ask the"
+            " user for it."),
 ])
 @pytest.mark.parametrize("question", ["You wrote 1e400 for the price; what figure did you mean?",
                                       "Is the 12.5 a percentage or a fraction?"])
@@ -92,7 +96,9 @@ def test_render_calculation_tells_a_question_with_nothing_missing_as_before(on_s
     (True, f"{HEAD}: did not run; needs input (weights, bidders). Supply each input as a bare number in the"
            " calculator's own unit from a given, an earlier step or a document and call it again, or record"
            " it under missing and ask the user."),
-    (False, f"{HEAD}: did not run. Ask the user for the inputs it needs, by their labels."),
+    (False, f"{HEAD}: did not run; needs input (weights, bidders). Supply each input as a bare number in the"
+            " calculator's own unit from a given, an earlier step or a document and call it again, or ask the"
+            " user for it."),
 ])
 @pytest.mark.parametrize("error", ["Bad parameters for this calculator.", None])
 def test_render_calculation_tells_a_missing_input_as_before(on_sheet, told, error):
@@ -106,9 +112,9 @@ def test_render_calculation_without_a_reason_is_told_as_before(on_sheet, error):
     envelope = {"calculation": CALC, "status": "error", "error": error}
     told = render.render_calculation(envelope, {}, on_sheet=on_sheet)
     assert "Its reason" not in told
-    expected = ("did not run; needs input. Supply each input" if on_sheet
-                else "did not run. Ask the user for the inputs it needs")
-    assert expected in told
+    assert "did not run; needs input. Supply each input" in told
+    tail = "record it under missing and ask the user." if on_sheet else "ask the user for it."
+    assert told.endswith(tail)
 
 
 @pytest.mark.parametrize("on_sheet", [True, False])

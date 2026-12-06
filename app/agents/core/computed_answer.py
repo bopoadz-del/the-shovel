@@ -394,7 +394,7 @@ def _asked_line(asked: Dict[str, Any], lab: Dict[str, str], question: str = "") 
 
 def render_call(heading: str, statements: Sequence[Any], *, asked: Dict[str, Any],
                 error: str, language: str, declared: Sequence[str] = (),
-                question: str = "", error_language: str = "") -> str:
+                question: str = "", error_language: str = "", ask: str = "") -> str:
     """One computed call as text. With no statement the call still answers:
     what was asked, and why there is no figure (a known or declared reason
     code, else the plain sentence that the tool reported an error).
@@ -402,7 +402,8 @@ def render_call(heading: str, statements: Sequence[Any], *, asked: Dict[str, Any
     ``question``: the user's question; only argument values it holds are
     echoed on the asked line. ``error_language``: the language the tool
     declares its error wording canonical in; a call that returned no figure
-    is a failure response and reads whole in that language."""
+    is a failure response and reads whole in that language. ``ask``: the
+    question a calculator asked for an input it lacks (``asked_for``)."""
     if error_language and not any(st.figure is not None for st in statements):
         language = error_language
     lab = labels_for(language)
@@ -412,9 +413,20 @@ def render_call(heading: str, statements: Sequence[Any], *, asked: Dict[str, Any
         asked_line = _asked_line(asked, lab, question)
         if asked_line:
             lines.append(f"- {asked_line}")
-        reason = reason_text(error, lab, language, declared) if error else lab["no_figure"]
+        reason = (asked_for(ask, language) or
+                  (reason_text(error, lab, language, declared) if error else lab["no_figure"]))
         lines.append(f"- {lab['not_returned']}: {reason}")
     return "\n".join(lines)
+
+
+def asked_for(ask: str, language: str) -> str:
+    """A calculator's question for an input it lacks, as the reason a call
+    returned no figure: a needs-input result is a request, not a tool error.
+    The calculator words its question in the default language only, so it is
+    shown only where the failure reads in that language; elsewhere the
+    reason falls back to the plain sentence."""
+    text = " ".join(str(ask or "").split())
+    return text if text and language == DEFAULT_LANGUAGE else ""
 
 
 def _body_lines(statements: Sequence[Any], lab: Dict[str, str], language: str,
@@ -502,6 +514,9 @@ class Call:
     #: The language the tool declares its error/refusal wording canonical
     #: in (its registry spec's ``error_language``); empty: the question's.
     error_language: str = ""
+    #: The question a calculator asked for an input it lacks (a needs-input
+    #: result); shown as the reason in place of the plain tool-error sentence.
+    ask: str = ""
 
     @property
     def answered(self) -> bool:
@@ -589,7 +604,8 @@ def answer_turn(calls: Sequence[Call], language: str, question: str = "") -> str
     if not shown:
         return "\n\n".join(render_call(c.heading, c.statements, asked=c.asked, error=c.error,
                                         language=language, declared=c.declared,
-                                        question=question, error_language=c.error_language)
+                                        question=question, error_language=c.error_language,
+                                        ask=c.ask)
                            for c in missing)
     per_tool: Dict[str, int] = {}
     for c, _ in shown:
@@ -618,8 +634,9 @@ def answer_turn(calls: Sequence[Call], language: str, question: str = "") -> str
         for c in missing:
             flab = failure_labels(c, language)
             asked_line = _asked_line(c.asked, flab, question)
-            reason = (reason_text(c.error, flab, c.error_language or language, c.declared)
-                      if c.error else flab["no_figure"])
+            failing = c.error_language or language
+            reason = (asked_for(c.ask, failing) or
+                      (reason_text(c.error, flab, failing, c.declared) if c.error else flab["no_figure"]))
             what = f"{c.heading} ({asked_line})" if asked_line else c.heading
             parts.append(f"{what}, {flab['not_returned']}: {reason}")
         blocks.append(lab["unanswered"].format(parts=lab["list_sep"].join(parts)))
@@ -661,6 +678,6 @@ def failure_text(payload: Optional[Dict[str, Any]]) -> str:
 __all__: Tuple[str, ...] = (
     "LABELS", "REASONS", "RESULT_CUT_UNREADABLE", "has_words", "question_language", "render_call", "heading_for", "join_calls",
     "Call", "selection", "covers", "unanswered", "answer_turn", "cut_short",
-    "tool_call_args", "failure_text", "scrub", "reason_text", "MAX_CODE_CHARS",
+    "tool_call_args", "failure_text", "asked_for", "scrub", "reason_text", "MAX_CODE_CHARS",
     "shown_rows", "ROWS_SHOWN", "ROWS_SHOWN_CHARS",
 )
