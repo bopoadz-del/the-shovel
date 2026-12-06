@@ -287,3 +287,21 @@ def test_a_kernel_that_lets_nothing_through_or_does_not_exist_gives_no_teaching(
         assert all("teaching" not in e for e in held.values())
     finally:
         catalogue._CACHE.clear()
+
+
+@pytest.mark.parametrize("ids", [[], "   ", [" ", ""], 7, {"ids": ["kernel:x"]}])
+def test_a_lookup_naming_no_id_asks_for_ids_and_returns_no_kernel(monkeypatch, shipped, entries, ids):
+    """With kernel teaching switched on, a call that names no id is told to
+    name ids; no kernel entry rides along. Naming one id is not refused."""
+    from app.agents.driver import catalogue
+
+    (k1, p1, l1, c1), _ = _two_packs(shipped, entries)
+    monkeypatch.setattr(kp, "load", lambda *a, **k: {k1: _fresh(p1, entries, {l1, c1})})
+    catalogue._CACHE.clear()
+    try:
+        result = catalogue.lookup(ids)
+        assert result["ok"] is False and "entries" not in result
+        assert result["error"].startswith("Name the entry ids")
+        assert catalogue.lookup(f" {k1} ")["entries"][0]["id"] == k1  # a stray space is not a new id
+    finally:
+        catalogue._CACHE.clear()
