@@ -114,7 +114,7 @@ def test_the_model_picks_the_hat_and_gets_that_hats_tools(monkeypatch):
     after = [n for n in seen[1]["tools"] if n != "select_hat"]
     assert after[:len(own)] == [n for n in after if n in own]
     assert "select_hat" in seen[0]["tools"] and "search_project_documents" in seen[0]["tools"]
-    assert "qaqc hat" in seen[1]["messages"][0]["content"]
+    assert context.point_of_view("qaqc") in seen[1]["messages"][0]["content"]
 
 
 def test_an_unknown_hat_is_refused_and_the_turn_continues(monkeypatch):

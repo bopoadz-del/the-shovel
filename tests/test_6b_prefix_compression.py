@@ -26,7 +26,7 @@ import app.agents.driver.loop as driver_loop  # noqa: F401
     "Please use the Lane5 Widget Sizer.",
     "Run the Lane5 Widget Sizer calculator for me.",
 ])
-def test_stream_injects_the_named_calculator_note_so_it_reaches_the_model(monkeypatch, phrasing):
+def test_stream_builds_no_note_from_a_named_calculator(monkeypatch, phrasing):
     from tests.lane5_core_support import Param, drive, install_driver_stream, registered
 
     def fn(width_m: float):
@@ -39,6 +39,8 @@ def test_stream_injects_the_named_calculator_note_so_it_reaches_the_model(monkey
     assert seen, "the driver made no model call"
     note_reached = any(
         m.get("role") == "system" and "lane5_widget_sizer" in (m.get("content") or "")
-        for call in seen for m in call["messages"]
+        for call in seen for m in call["messages"][1:]
     )
-    assert note_reached, "named-calculator note did not reach the model (stream `if note:` dropped?)"
+    # D8: no note is built from the ask's words; the model is told nothing
+    # about which calculator the wording names (the calculator list says it all).
+    assert not note_reached, "a note built from the user's words reached the model"
