@@ -117,8 +117,7 @@ def test_file_parts_and_unapproved_files_are_not_items(approved):
     assert [i["id"] for i in items] == (["formula:x"] if approved else [])
 
 
-@pytest.mark.parametrize("blank,how", [("  ", LONG_B), ("
-", LONG_A)])
+@pytest.mark.parametrize("blank,how", [("  ", LONG_B), (" \t ", LONG_A)])
 def test_blank_parts_are_dropped(blank, how):
     doc = {"kind": "rag", "hints": {"approved": True, "purpose": blank, "not_to_be_confused_with": [],
                                     "question_kinds": [{"kind": "k1", "role": "leads", "how": how}]}}
@@ -172,3 +171,17 @@ def test_lookup_whole_cut_absent_and_no_entry(monkeypatch, text):
     assert rt.in_lookup(text, "formula:cut") == "cut"
     assert rt.in_lookup(text, "formula:none") == "absent"
     assert rt.in_lookup(text, None) == "n/a"
+
+
+@pytest.mark.parametrize("text", [LONG_A, LONG_B])
+def test_forty_characters_mark_a_cut(text):
+    # the opening is forty characters (less a trailing space), no fewer
+    assert rt.find(text, _turn("x " + text[:40].rstrip() + "…"))[0] == "cut"
+    assert rt.find(text, _turn("x " + text[:39].rstrip()[:-1] + "…"))[0] == "absent"
+
+
+@pytest.mark.parametrize("looked", [["whole", "absent", "whole"], ["cut", "n/a", "whole"]])
+def test_summary_counts_whole_on_lookup(looked):
+    rows = [{"kind": "rag", "every_turn": "absent", "lookup": seen} for seen in looked]
+    assert rt.summary(rows)["rag"]["lookup whole"] == looked.count("whole")
+    assert rt.summary(rows)["rag"]["parts"] == 3
