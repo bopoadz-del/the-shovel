@@ -183,23 +183,26 @@ class Embedder:
             self._dim = EMBEDDING_DIM_MODEL2VEC
             return
 
-        if _has_sentence_transformers():
-            # Try sentence-transformers first for full-featured models.
+        backend = choose_backend(model_name)
+        if backend == "sentence_transformers":
             from sentence_transformers import SentenceTransformer
             logger.info("Loading sentence-transformers model: %s", model_name)
             self._model = SentenceTransformer(model_name)
-            self._backend = "sentence_transformers"
-        elif _has_model2vec():
+        else:
             from model2vec import StaticModel
             logger.info("Loading model2vec model: %s", model_name)
-            self._model = StaticModel.from_pretrained(model_name)
-            self._backend = "model2vec"
-        else:
-            raise RuntimeError(
-                "No semantic embedding backend available. Install "
-                "sentence-transformers (requirements-rag.txt) OR model2vec "
-                "(baseline requirements.txt) -- or pass model_name='fake'."
-            )
+            try:
+                self._model = StaticModel.from_pretrained(model_name)
+            except Exception as exc:  # noqa: BLE001 -- re-raised with its cause named
+                # model2vec is only reached because sentence-transformers did
+                # not import; a model it cannot read must say so, not surface a
+                # bare tensor-file error that hides the missing library.
+                raise RuntimeError(
+                    f"model2vec could not load embedding model {model_name!r} "
+                    f"({type(exc).__name__}: {exc}); sentence-transformers was "
+                    f"not available ({_sentence_transformers_import_error()!r})"
+                ) from exc
+        self._backend = backend
 
         # Probe actual dimension from the model, fail loud if it can't be read.
         probe = self._encode_raw(["dimension probe"])
@@ -357,13 +360,74 @@ def _l2_normalize(arr: np.ndarray) -> np.ndarray:
     return (arr / norms).astype(np.float32)
 
 
-def _has_sentence_transformers() -> bool:
+def _sentence_transformers_import_error() -> Optional[ImportError]:
+    """The ImportError raised by ``import sentence_transformers`` in THIS
+    process (a dependency of it failing counts), or None when it imports."""
     try:
         import sentence_transformers  # noqa: F401
-        return True
+        return None
+    except ImportError as exc:
+        return exc
+
+
+def _has_sentence_transformers() -> bool:
+    err = _sentence_transformers_import_error()
+    if err is not None:
+        logger.warning("sentence-transformers import unavailable", exc_info=err)
+    return err is None
+
+
+# Files only the sentence-transformers save format writes. A model that carries
+# one declares that it must be loaded by that library.
+SENTENCE_TRANSFORMERS_DECLARATIONS = ("modules.json", "config_sentence_transformers.json")
+
+
+def declares_sentence_transformers(model_name: str) -> bool:
+    """True when the model's own files declare the sentence-transformers format:
+    a declaration file in a local model directory, or in the local Hugging Face
+    cache for a hub id. Reads no network; a model not found locally is False."""
+    if os.path.isdir(model_name):
+        return any(
+            os.path.isfile(os.path.join(model_name, f))
+            for f in SENTENCE_TRANSFORMERS_DECLARATIONS
+        )
+    try:
+        from huggingface_hub import try_to_load_from_cache
     except ImportError:
-        logger.warning("sentence-transformers import unavailable", exc_info=True)
+        logger.info("huggingface_hub not importable; no cached declaration read", exc_info=True)
         return False
+    for filename in SENTENCE_TRANSFORMERS_DECLARATIONS:
+        try:
+            hit = try_to_load_from_cache(model_name, filename)
+        except Exception:  # noqa: BLE001 -- not a valid hub id: nothing declared
+            logger.debug("no cached %s for %r", filename, model_name, exc_info=True)
+            continue
+        if isinstance(hit, str):
+            return True
+    return False
+
+
+def choose_backend(model_name: str) -> str:
+    """The library that loads ``model_name``: sentence-transformers when it
+    imports; else model2vec, unless the model declares the sentence-transformers
+    format, which model2vec cannot read -- then raise naming the import failure.
+    """
+    if _has_sentence_transformers():
+        return "sentence_transformers"
+    if declares_sentence_transformers(model_name):
+        raise RuntimeError(
+            f"Embedding model {model_name!r} declares the sentence-transformers "
+            "format, but sentence-transformers did not import in this process "
+            f"({_sentence_transformers_import_error()!r}); model2vec cannot load "
+            "it. Repair the sentence-transformers install."
+        )
+    if _has_model2vec():
+        return "model2vec"
+    raise RuntimeError(
+        "No semantic embedding backend available. Install "
+        "sentence-transformers (requirements-rag.txt) OR model2vec "
+        "(baseline requirements.txt) -- or pass model_name='fake'."
+    )
 
 
 def _has_model2vec() -> bool:
