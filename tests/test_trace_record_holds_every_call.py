@@ -105,9 +105,10 @@ def test_looked_up_ids_once_each_in_order(rounds, expected):
     assert trace_record.looked_up(rounds) == expected
 
 
-def test_offered_ids_are_read_from_the_input_text():
+@pytest.mark.parametrize("a,b", [(0, -1), (1, -2)])
+def test_offered_ids_are_read_from_the_input_text(a, b):
     entries = sorted(catalogue.entries(), key=catalogue.order)
-    first, last = entries[0], entries[-1]
+    first, last = entries[a], entries[b]
     text = "lead\n" + catalogue.index_line(last) + "\n" + catalogue.index_line(first) + "\ntail"
     assert catalogue.offered_ids(text) == [first["id"], last["id"]]  # the index's order
     assert catalogue.offered_ids(catalogue.index_line(last)) == [last["id"]]
@@ -190,3 +191,14 @@ def test_a_result_longer_than_the_limit_is_kept_cut_at_the_limit(monkeypatch, ca
     assert call["result"] == handed[0][:cap]
     assert call["args"] == {"calculation": "text", "params": {"quantity": quantity}}
     assert call["given"] == {"quantity": quantity}
+
+
+@pytest.mark.parametrize("note", ["Invented note one.", "Invented note two.", ""])
+def test_the_named_calculator_note_reaches_the_input_only_when_there_is_one(monkeypatch, note):
+    # stream's own first rule; the record's new fields leave the input alone.
+    monkeypatch.setattr(loop, "_named_calculator_note", lambda message: note)
+    seen = _scripted(monkeypatch, [{"content": "Done."}])
+    _run(user_message="hello", conversation_id="ws-p8-1")
+    systems = [m["content"] for m in seen[0] if m["role"] == "system"]
+    assert systems.count(note) == (1 if note else 0)
+    assert seen[0][-1]["role"] == "user"
