@@ -21,7 +21,8 @@ def _turn(system, blocks, tool_text="", tools=()):
 @pytest.mark.parametrize("at,start,end,want", [
     (0, 0, 100, "first tenth"), (9, 0, 100, "first tenth"), (10, 0, 100, "middle"),
     (89, 0, 100, "middle"), (90, 0, 100, "last tenth"), (99, 0, 100, "last tenth"),
-    (204, 200, 250, "first tenth"), (205, 200, 250, "middle"), (245, 200, 250, "last tenth"), (230, 200, 250, "middle"),
+    (204, 200, 250, "first tenth"), (205, 200, 250, "middle"), (245, 200, 250, "last tenth"),
+    (230, 200, 250, "middle"),
 ])
 def test_position_tenths(at, start, end, want):
     assert pc.position(at, start, end) == want
@@ -35,96 +36,90 @@ def test_position_outside_or_empty_block_is_refused(at, start, end):
 
 # -- shares ---------------------------------------------------------------------------
 
-def test_shares_count_named_unnamed_and_tools():
-    system = "intro\n\nAAAAAAAAAA\n\nBBBBB"
-    rows = {r["block"]: r for r in pc.shares(system, "x" * 7, pc.spans(system, [("a", "AAAAAAAAAA"), ("b", "BBBBB")]))}
-    total = len(system) + 7
-    assert rows["a"]["chars"] == 10 and rows["b"]["chars"] == 5 and rows[pc.TOOLS]["chars"] == 7
-    assert rows[pc.UNNAMED]["chars"] == len(system) - 15
-    assert rows["a"]["share"] == round(10 / total, 4)
+@pytest.mark.parametrize("system,tool_text,blocks,want", [
+    ("intro\n\nAAAAAAAAAA\n\nBBBBB", "x" * 7, [("a", "AAAAAAAAAA"), ("b", "BBBBB")],
+     {"a": 10, "b": 5, pc.UNNAMED: 9, pc.TOOLS: 7}),
+    ("QQQ rest", "", [("q", "QQQ"), ("missing", "ZZZ")], {"q": 3, pc.UNNAMED: 5, pc.TOOLS: 0}),
+])
+def test_shares_count_named_unnamed_and_tools(system, tool_text, blocks, want):
+    rows = {r["block"]: r for r in pc.shares(system, tool_text, pc.spans(system, blocks))}
+    total = len(system) + len(tool_text)
+    assert {k: r["chars"] for k, r in rows.items()} == want  # a block not found has no row
+    assert all(r["share"] == round(want[k] / total, 4) for k, r in rows.items())
     assert sum(r["chars"] for r in rows.values()) == total
 
 
-def test_shares_second_input_and_block_not_found():
-    system = "QQQ rest"
-    rows = {r["block"]: r for r in pc.shares(system, "", pc.spans(system, [("q", "QQQ"), ("missing", "ZZZ")]))}
-    assert "missing" not in rows
-    assert rows["q"]["share"] == round(3 / 8, 4) and rows[pc.UNNAMED]["chars"] == 5
-    assert rows[pc.TOOLS]["chars"] == 0
-
-
-def test_shares_empty_input_is_zero_not_error():
-    assert all(r["share"] == 0.0 for r in pc.shares("", "", []))
+@pytest.mark.parametrize("blocks", [[], [("a", "A")]])
+def test_shares_empty_input_is_zero_not_error(blocks):
+    assert all(r["share"] == 0.0 for r in pc.shares("", "", pc.spans("", blocks)))
 
 
 # -- place ----------------------------------------------------------------------------
 
-def test_place_finds_block_and_tenth_across_line_breaks():
-    block = "head line\n" + "filler words here\n" * 10 + "MID marker\n" + "filler words here\n" * 10 + "the last teaching\nsentence"
-    system = "lead\n\n" + block
-    turn = _turn(system, [("blk", block)])
-    assert pc.place("head line", turn["system"], turn["named"], []) == ("blk", "first tenth")
-    assert pc.place("the last teaching sentence", turn["system"], turn["named"], []) == ("blk", "last tenth")
-    assert pc.place("MID marker", turn["system"], turn["named"], []) == ("blk", "middle")
+_BLOCK = ("head line\n" + "filler words here\n" * 10 + "MID marker\n" + "filler words here\n" * 10
+          + "the last teaching\nsentence")
 
 
-def test_place_in_tool_unnamed_and_absent():
+@pytest.mark.parametrize("lead", ["lead\n\n", "a much longer lead before the block\n\n"])
+@pytest.mark.parametrize("part,want", [("head line", "first tenth"), ("MID marker", "middle"),
+                                       ("the last teaching sentence", "last tenth")])
+def test_place_finds_block_and_tenth_across_line_breaks(lead, part, want):
+    turn = _turn(lead + _BLOCK, [("blk", _BLOCK)])
+    assert pc.place(part, turn["system"], turn["named"], []) == ("blk", want)
+
+
+@pytest.mark.parametrize("part,want", [
+    ("does sums", ("tool calc", "middle")), ("only lead", (pc.UNNAMED, "first tenth")),
+    ("not here at all", ("-", "absent")), ("   ", ("-", "absent"))])
+def test_place_in_tool_unnamed_and_absent(part, want):
     system = "only lead text here"
     tools = [("calc", "a calculator that does sums of many things")]
-    assert pc.place("does sums", system, [], tools) == ("tool calc", "middle")
-    assert pc.place("only lead", system, [], tools) == (pc.UNNAMED, "first tenth")
-    assert pc.place("not here at all", system, [], tools) == ("-", "absent")
-    assert pc.place("   ", system, [], tools) == ("-", "absent")
+    assert pc.place(part, system, [], tools) == want
 
 
 # -- cut lines ------------------------------------------------------------------------
 
-def test_cut_lines_counted_per_block():
-    block = "x | one whole line.\ny | a line cut short…\nz | another cut...  "
-    system = "intro ends here…\n\n" + block
-    counts = pc.cut_lines(system, pc.spans(system, [("index", block)]))
-    assert counts == {"total": 3, pc.UNNAMED: 1, "index": 2}
-
-
-def test_cut_lines_none_when_no_mark():
-    system = "a full sentence.\nanother one\n… mark at the start only"
-    assert pc.cut_lines(system, []) == {"total": 0}
+@pytest.mark.parametrize("system,blocks,want", [
+    ("intro ends here…\n\nx | one whole line.\ny | a line cut short…\nz | another cut...  ",
+     [("index", "x | one whole line.\ny | a line cut short…\nz | another cut...")],
+     {"total": 3, pc.UNNAMED: 1, "index": 2}),
+    ("rules\nr | cut…\n\nhat | whole.", [("rules", "rules\nr | cut…")], {"total": 1, "rules": 1}),
+    ("a full sentence.\nanother one\n… mark at the start only", [], {"total": 0}),
+])
+def test_cut_lines_counted_per_block(system, blocks, want):
+    assert pc.cut_lines(system, pc.spans(system, blocks)) == want
 
 
 # -- lead -----------------------------------------------------------------------------
 
-def test_lead_names_the_block_each_turn_differs_in():
-    blocks = [("rules", "RULES"), ("hat a", "HAT A"), ("hat b", "HAT B"), ("profile", "PROFILE")]
-    turns = {"none": _turn("RULES\n\nPROFILE", blocks, "T"),
-             "a": _turn("RULES\n\nHAT A\n\nPROFILE", blocks, "T"),
-             "b": _turn("RULES\n\nHAT B\n\nPROFILE", blocks, "U")}
-    got = pc.lead(turns)
-    assert got["shared_chars"] == len("RULES\n\n")
-    assert got["first_differs_in"] == {"none": "profile", "a": "hat a", "b": "hat b"}
-    assert got["tools_identical"] is False
+_LB = [("rules", "RULES"), ("hat a", "HAT A"), ("hat b", "HAT B"), ("profile", "PROFILE")]
 
 
-def test_lead_identical_turns_and_a_prefix_turn():
-    same = {"x": _turn("ONE TWO", [("one", "ONE")], "T"), "y": _turn("ONE TWO", [("one", "ONE")], "T")}
-    got = pc.lead(same)
-    assert got["shared_chars"] == 7 and got["tools_identical"] is True
-    assert set(got["first_differs_in"].values()) == {"(no difference)"}
-    short = {"x": _turn("ONE", [("one", "ONE")]), "y": _turn("ONE TWO", [("one", "ONE")])}
-    got = pc.lead(short)
-    assert got["first_differs_in"] == {"x": "(ends inside the lead)", "y": pc.UNNAMED}
+@pytest.mark.parametrize("turns,shared,differs,same_tools", [
+    ({"none": ("RULES\n\nPROFILE", "T"), "a": ("RULES\n\nHAT A\n\nPROFILE", "T"),
+      "b": ("RULES\n\nHAT B\n\nPROFILE", "U")},
+     7, {"none": "profile", "a": "hat a", "b": "hat b"}, False),
+    ({"x": ("RULES TWO", "T"), "y": ("RULES TWO", "T")}, 9,
+     {"x": "(no difference)", "y": "(no difference)"}, True),
+    ({"x": ("RULES", "T"), "y": ("RULES TWO", "T")}, 5,
+     {"x": "(ends inside the lead)", "y": pc.UNNAMED}, True),
+])
+def test_lead_names_the_block_each_turn_differs_in(turns, shared, differs, same_tools):
+    got = pc.lead({k: _turn(s, _LB, t) for k, (s, t) in turns.items()})
+    assert got == {"shared_chars": shared, "first_differs_in": differs, "tools_identical": same_tools}
 
 
 # -- report ---------------------------------------------------------------------------
 
-def test_report_rows_per_part_and_turn():
+@pytest.mark.parametrize("lead,second", [("", "(no difference)"), ("lead\n\n", pc.UNNAMED)])
+def test_report_rows_per_part_and_turn(lead, second):
     blocks = [("rules", "RULES first words then more")]
     turns = {"t1": _turn("RULES first words then more", blocks, "T"),
-             "t2": _turn("lead\n\nRULES first words then more", blocks, "T")}
+             "t2": _turn(lead + "RULES first words then more", blocks, "T")}
     items = [{"id": "k1", "parts": [("purpose", "RULES first"), ("step 1", "absent words")]}]
     rep = pc.report(turns, items)
     assert rep["positions"] == [
         {"item": "k1", "part": "purpose", "t1": "rules / first tenth", "t2": "rules / first tenth"},
         {"item": "k1", "part": "step 1", "t1": "- / absent", "t2": "- / absent"}]
-    assert rep["lead"]["first_differs_in"] == {"t1": "rules", "t2": pc.UNNAMED}
-    text = pc.markdown(rep, "head test")
-    assert "| k1 | purpose | rules / first tenth | rules / first tenth |" in text
+    assert rep["lead"]["first_differs_in"]["t2"] == second
+    assert "| k1 | purpose | rules / first tenth | rules / first tenth |" in pc.markdown(rep, "head test")
