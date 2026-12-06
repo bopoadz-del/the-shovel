@@ -101,9 +101,11 @@ def test_every_entry_has_the_one_format(kind):
     assert of_kind
     for e in of_kind:
         # A skill entry also carries its method (steps, done-when, the hat's rules); no other kind does.
-        # ``links`` is there only with an approved file's written links, never empty.
-        assert set(e) - {"needs", "links"} == FIELDS | (SKILL_METHOD if kind == "skill" else set()), e["id"]
+        # ``links`` is there only with an approved file's written links, and
+        # ``teaching`` only with an approved file's or pack line's words; never empty.
+        assert set(e) - {"needs", "links", "teaching"} == FIELDS | (SKILL_METHOD if kind == "skill" else set()), e["id"]
         assert "links" not in e or e["links"], e["id"]
+        assert "teaching" not in e or (e["teaching"] and all(t.strip() for t in e["teaching"])), e["id"]
         assert e["id"].startswith(kind + ":")
         assert set(e["stamps"]) == {"verified", "tested", "approved"}
         # Nothing here stamps verified or approved: those are a tester's and the owner's.
