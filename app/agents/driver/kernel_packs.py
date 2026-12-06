@@ -542,3 +542,70 @@ def stamp(pack: Dict[str, Any], entries: Optional[Dict[str, Dict[str, Any]]] = N
             line["approved"] = False
             changed.append(f"{part}/{line['id']}")
     return changed
+
+
+# -- what a turn is told ------------------------------------------------------------
+
+def _input_text(value: Any) -> str:
+    if isinstance(value, dict) and isinstance(value.get("from"), dict):
+        src = value["from"]
+        return f"step {src.get('step')}'s {src.get('output')}"
+    return json.dumps(value, default=str)
+
+
+def chain_text(chain: Dict[str, Any]) -> str:
+    """One approved chain as the model reads it: its id and purpose, each
+    step's formula and inputs (a linked input names the step and output it
+    takes), and the figures the formulas give for the example."""
+    lines = [f"- {chain['id']}: {chain['purpose']}"]
+    for n, step in enumerate(chain["steps"]):
+        inputs = ", ".join(f"{k}={_input_text(v)}" for k, v in step["inputs"].items())
+        lines.append(f"  step {n}: {step['formula']}({inputs})")
+    if chain.get("example"):
+        lines.append("  gives: " + "; ".join(
+            f"step {f['step']} {f['output']} = {f['value']}" for f in chain["example"]))
+    return "\n".join(lines)
+
+
+def approved_chains(pack: Dict[str, Any],
+                    entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """The pack's chains that ``approved_lines`` lets through (approved,
+    not stale, example figures still what the formulas give), in file
+    order."""
+    let = set(approved_lines(pack, entries))
+    return [c for c in pack.get("chains") or [] if f"chains/{c['id']}" in let]
+
+
+def chains_block(kernel_id: str, packs: Optional[Dict[str, Dict[str, Any]]] = None,
+                 entries: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
+    """The text a turn carries for one kernel's pack: its approved chains,
+    or "" when the pack is absent or lets no chain through. Raises
+    ``KernelPackError`` when the packs cannot be loaded."""
+    packs = packs if packs is not None else load()
+    pack = packs.get(kernel_id)
+    if pack is None:
+        return ""
+    chains = approved_chains(pack, entries)
+    if not chains:
+        return ""
+    return (f"Approved worked chains ({kernel_id}): formula steps run in this order, "
+            "each linked input taking the earlier step's output; the figures are what "
+            "the formulas give for the example inputs, not this project's.\n"
+            + "\n".join(chain_text(c) for c in chains))
+
+
+def base_kernel_id() -> str:
+    """The pack every turn carries, hat or no hat: the owner whose formulas
+    every kernel is offered (``formula_registry.BASE``)."""
+    from app.lib import formula_registry
+
+    return f"kernel:{formula_registry.BASE}"
+
+
+def hat_kernel_id(hat: Optional[str]) -> Optional[str]:
+    """The pack a chosen hat adds: the kernel of that discipline, or None
+    with no hat (or the base owner's name, already carried)."""
+    if not isinstance(hat, str) or not hat.strip():
+        return None
+    kid = f"kernel:{hat.strip()}"
+    return None if kid == base_kernel_id() else kid
