@@ -1,7 +1,10 @@
-"""An ask that names a platform calculator tells the model so before it
-chooses: what that calculator computes comes from running it. Synthetic
-calculator, scripted model."""
+"""The named-calculator note is retired (D8): an ask that names a platform
+calculator gets no system line built from its words; the model chooses from
+the tool block alone and still runs the calculator. Synthetic calculators,
+scripted model."""
 from __future__ import annotations
+
+import pytest
 
 from tests.lane5_core_support import Param, call, drive, registered
 
@@ -13,20 +16,25 @@ def _gate(blend: float) -> dict:
 _INPUTS = {"blend": Param("ratio", lo=0, hi=1, label="blend")}
 
 
-def test_the_model_is_told_the_ask_names_a_calculator(monkeypatch):
+@pytest.mark.parametrize("name,display,blend", [
+    ("lane5_named_gate", "Qxnet blend gate", 0.4),
+    ("lane5_named_vane", "Zorvel vane ratio", 0.3),
+])
+def test_an_ask_that_names_a_calculator_gets_no_note(monkeypatch, name, display, blend):
     from tests.lane5_core_support import install_driver_stream
 
     install_driver_stream(monkeypatch)
-    with registered("lane5_named_gate", _gate, "Qxnet blend gate", _INPUTS, {"value": "ratio"}):
-        _events, seen = drive(monkeypatch, "What is the qxnet blend gate for a blend of 0.4?", [
+    with registered(name, _gate, display, _INPUTS, {"value": "ratio"}):
+        _events, seen = drive(monkeypatch, f"What is the {display.lower()} for a blend of {blend}?", [
             {"content": "", "tool_calls": [call("construction_calc", {
-                "calculation": "lane5_named_gate", "params": {"blend": 0.4}}, "c1")]},
-            {"content": "The blend gate is 0.8."},
+                "calculation": name, "params": {"blend": blend}}, "c1")]},
+            {"content": f"The result is {blend * 2:g}."},
         ])
     first = seen[0]["messages"]
-    notes = [m["content"] for m in first if m.get("role") == "system" and "Qxnet blend gate" in m["content"]]
-    assert notes and "lane5_named_gate" in notes[0]
+    assert not [m for m in first if m.get("role") == "system"
+                and "names the platform calculator" in m["content"]]
     assert first[-1]["role"] == "user"  # the ask stays the last message
+    assert len(seen) == 2  # the model still ran the calculator, then answered
 
 
 def test_an_ask_that_names_no_calculator_gets_no_note(monkeypatch):
