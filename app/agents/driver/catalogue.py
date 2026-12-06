@@ -497,6 +497,13 @@ def index_lines(items: Optional[List[Dict[str, Any]]] = None) -> List[str]:
     return [index_line(e) for e in sorted(items if items is not None else entries(), key=order)]
 
 
+def offered_ids(text: Any) -> List[str]:
+    """The ids of the entries whose index line ``text`` (the input the model
+    was sent) carries, in the index's order: read from the input, not assumed."""
+    text = text if isinstance(text, str) else ""
+    return [e["id"] for e in sorted(entries(), key=order) if index_line(e) in text]
+
+
 def asked_ids(ids: Any) -> List[str]:
     """The ids a lookup call names, once each, in the order named: a list
     of strings, or one string. Anything else names none."""

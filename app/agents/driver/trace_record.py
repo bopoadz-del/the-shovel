@@ -2,9 +2,13 @@
 
 It serves three uses with one shape: the tester's scoring of the six
 behaviours, the saved example once a path is verified, and a
-provider-neutral training row. Plain JSON; a tool call is stored as
-``{"tool", "args", "result", "ms"}`` -- nothing in it is specific to one
-model provider, and the provider and model are recorded as settings.
+provider-neutral training row. Plain JSON; every tool call holds
+``tool``, ``ok``, ``args`` (as the model sent them: numbers as passed, a
+text value only as "text", at most ten per level, two levels), ``result``
+(the text the model was handed, cut at the tool-result limit) and ``ms``
+(see ``with_calls``). ``index_offered`` is the index ids the model's input
+carried; ``entries_looked_up`` the ids a lookup returned to it. Nothing in
+it is specific to one model provider; the provider and model are settings.
 
 Four fields decide whether a record can ever become a training row, and
 none of them is set by the model that produced the answer:
@@ -45,6 +49,23 @@ def figures_from_tools(provenance: Iterable[Dict[str, Any]]) -> bool:
     no figure is true: it carries no figure that could have been invented."""
     return all(isinstance(entry, dict) and entry.get("source") not in _UNSOURCED
                for entry in provenance)
+
+
+def with_calls(rounds: List[Dict[str, Any]], kept: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """A copy of ``rounds`` with each call's ``kept`` fields (args, result,
+    ms) added, in order: the n-th call of the turn takes the n-th entry. A
+    round with no calls (the finish round) takes none."""
+    out, rest = copy.deepcopy(list(rounds or [])), iter(copy.deepcopy(list(kept or [])))
+    for rnd in out:
+        for call in rnd.get("calls") or []:
+            call.update(next(rest, {}))
+    return out
+
+
+def looked_up(rounds: List[Dict[str, Any]]) -> List[str]:
+    """The entry ids lookups returned to the model, once each, in order."""
+    return list(dict.fromkeys(str(i) for rnd in rounds or [] for call in rnd.get("calls") or []
+                              for i in call.get("ids") or []))
 
 
 def build(*, turn: str, question: str, rounds: List[Dict[str, Any]], final_answer: str,
