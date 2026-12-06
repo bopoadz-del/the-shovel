@@ -78,11 +78,11 @@ def test_a_model_that_asks_the_user_itself_gets_nothing_appended(monkeypatch, ba
     assert text.count("?") == 1
 
 
-@pytest.mark.parametrize("bad,closing,kept,removed", [
-    (4, "You gave 4 and squared it is 16.", None, "16"),
-    (7, "The gate is 49 for the blend.", None, "49"),
+@pytest.mark.parametrize("bad,closing,removed", [
+    (4, "You gave 4 and squared it is 16.", "16"),
+    (7, "The gate is 49 for the blend.", "49"),
 ])
-def test_an_open_ask_keeps_the_question_and_drops_the_hand_figure(monkeypatch, bad, closing, kept, removed):
+def test_an_open_ask_keeps_the_question_and_drops_the_hand_figure(monkeypatch, bad, closing, removed):
     with registered(_NAME, _square, "Turn end gate", _SPEC, {"value": "ratio"}):
         events, seen = drive(monkeypatch, "calculate the turn end gate", [
             {"content": "", "tool_calls": [_first(bad)]},
