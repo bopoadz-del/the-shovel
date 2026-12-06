@@ -59,11 +59,12 @@ def _marker(key):
     return f"- {key.split('/', 1)[1]}:"
 
 
-def test_line_text_is_the_pack_words_in_full(shipped):
+@pytest.mark.parametrize("which", [0, 1])
+def test_line_text_is_the_pack_words_in_full(shipped, which):
     lines = [x for pack in shipped.values() for p in kp.LINE_PARTS for x in pack.get(p) or []
              if x.get("not_to_be_confused_with")][:2]
     assert len(lines) == 2
-    for line in lines:
+    for line in (lines[which],):
         text = kp.line_text(line)
         assert text.startswith(f"- {line['id']}: {line['purpose']}")
         for n in line["not_to_be_confused_with"]:
@@ -84,13 +85,27 @@ def test_only_approved_lines_and_chains_are_sent_each_way(shipped, entries):
     assert block.index(f"\n{k2}\n") < block.index(_marker(l2))
 
 
-def test_nothing_approved_sends_nothing(shipped, entries):
-    (k1, p1, _, _), (k2, p2, l2, _) = _two_packs(shipped, entries)
+@pytest.mark.parametrize("swap", [False, True])
+def test_nothing_approved_sends_nothing(shipped, entries, swap):
+    first, second = _two_packs(shipped, entries)
+    (k1, p1, _, _), (k2, p2, l2, _) = (second, first) if swap else (first, second)
     assert kp.teaching_block({k1: _fresh(p1, entries), k2: _fresh(p2, entries)}, entries) == ""
     assert kp.teaching_block({}, entries) == ""
     # One pack letting nothing through adds no heading.
     block = kp.teaching_block({k1: _fresh(p1, entries), k2: _fresh(p2, entries, {l2})}, entries)
     assert f"\n{k1}\n" not in block and f"\n{k2}\n" in block
+
+
+@pytest.mark.parametrize("ahead", ["kernel:", "kernel:aaa"])
+def test_the_base_pack_comes_first(shipped, entries, ahead):
+    """Base first whatever the other packs are called: one test pack's id
+    sorts before the base pack's id."""
+    base = kp.base_kernel_id()
+    assert ahead < base
+    (_, p1, l1, _), _ = _two_packs(shipped, entries)
+    other = _fresh(p1, entries, {l1})
+    block = kp.teaching_block({ahead: other, base: other}, entries)
+    assert block.index(f"\n{base}\n") < block.index(f"\n{ahead}\n")
 
 
 def test_stale_approved_line_is_not_sent(shipped, entries):
@@ -178,9 +193,10 @@ def _turn(monkeypatch, chosen):
     return seen, end
 
 
-def test_a_second_select_hat_keeps_the_first_hats_guidance(monkeypatch):
+@pytest.mark.parametrize("order", [0, 1])
+def test_a_second_select_hat_keeps_the_first_hats_guidance(monkeypatch, order):
     a, b = _two_hats()
-    for first, second in ((a, b), (b, a)):
+    for first, second in (((a, b), (b, a))[order],):
         seen, end = _turn(monkeypatch, [first, second])
         assert end["hat"] == second
         assert f"the {first} hat." in seen[1] and f"the {second} hat." not in seen[1]
