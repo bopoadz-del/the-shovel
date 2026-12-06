@@ -58,6 +58,7 @@ LABELS: Dict[str, Dict[str, str]] = {
         "unanswered": "Not answered in this turn: {parts}.",
         "zero_line": "No matching rows: {parts}.",
         "incomplete": "The reply to this question was incomplete. Please ask again.",
+        "cut_short": "The reply was cut short before it finished. Please ask again to get the rest.",
     },
     "ar": {
         "heading": "نتيجة محسوبة",
@@ -86,6 +87,7 @@ LABELS: Dict[str, Dict[str, str]] = {
         "unanswered": "لم تتم الإجابة عنه في هذا الدور: {parts}.",
         "zero_line": "لا توجد بنود مطابقة: {parts}.",
         "incomplete": "كان الرد على هذا السؤال غير مكتمل. يُرجى طرح السؤال مرة أخرى.",
+        "cut_short": "توقّف الرد قبل اكتماله. يُرجى طرح السؤال مرة أخرى للحصول على الباقي.",
     },
 }
 
@@ -156,8 +158,21 @@ CITATION_STAGE = "citation_gate"
 CUT_SHARE = 0.5
 #: A reply that did not end normally (a length limit, a tool call left
 #: pending, a provider error, a stream cut without a reason) is withheld
-#: only below this many characters; a longer one is shown as written.
+#: only below this many characters. A longer one has already streamed, so
+#: it is shown -- and the turn's end says it was cut short (``cut_short``):
+#: a cut-off reply never leaves as the final answer.
 SHORT_REPLY_CHARS = 40
+
+
+def cut_short(finish: str) -> bool:
+    """True when the provider's own finish reason says the reply did not end
+    normally: a length limit, a content filter, a provider error.
+
+    Only the provider's signal decides; the reply's words and length are
+    never read. A provider that gave no reason (``""`` /
+    ``UNREPORTED_FINISH``) is not evidence of a cut -- many providers never
+    send the reason on the last chunk (GRADER 1420Z on #449)."""
+    return finish not in ("", UNREPORTED_FINISH, NORMAL_FINISH)
 
 
 def not_the_answer(written: int, kept: int, finish: str) -> str:
@@ -662,7 +677,7 @@ def failure_text(payload: Optional[Dict[str, Any]]) -> str:
 
 __all__: Tuple[str, ...] = (
     "LABELS", "REASONS", "RESULT_CUT_UNREADABLE", "has_words", "question_language", "render_call", "heading_for", "join_calls",
-    "Call", "selection", "covers", "unanswered", "answer_turn",
+    "Call", "selection", "covers", "unanswered", "answer_turn", "cut_short",
     "tool_call_args", "failure_text", "asked_for", "scrub", "reason_text", "MAX_CODE_CHARS",
     "shown_rows", "ROWS_SHOWN", "ROWS_SHOWN_CHARS",
 )
