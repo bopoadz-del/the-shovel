@@ -127,7 +127,7 @@ def test_cancellation_is_not_swallowed():
 
 @pytest.mark.parametrize("tool_name,exc", [("alpha_probe", OSError("disk")), ("beta_probe", TypeError("t"))])
 def test_raised_is_a_failed_result_wraps_any_run_directly(tool_name, exc):
-    """app.agents.core.tools._raised_is_a_failed_result, called directly."""
+    """app.agents.core.tools._raised_is_a_failed_result and the ``guarded`` dispatch it returns, called directly."""
     from app.agents.core.tools import _raised_is_a_failed_result
 
     async def run(_self, _tool_call, *_a, **_k):
