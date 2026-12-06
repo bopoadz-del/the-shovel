@@ -91,8 +91,10 @@ def _entries() -> Dict[str, Dict[str, Any]]:
 
 
 #: The fields of a catalogue entry that are not what its id is or does: the
-#: stamps and the gap list kept ABOUT the entry.
-NOT_FACTS = ("stamps", "gaps")
+#: stamps and the gap list kept ABOUT the entry, and the approved teaching
+#: put on it for lookup (the files' and packs' own words, re-told whole; a
+#: pack line is not stamped against another line's words).
+NOT_FACTS = ("stamps", "gaps", "teaching")
 
 
 def procedure_behind(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
