@@ -142,3 +142,14 @@ def test_a_paragraph_break_in_the_reply_survives_an_open_ask(monkeypatch, bad, f
         ])
     text = answer_text(events)
     assert f"{first}\n\n{second}" in text
+
+
+@pytest.mark.parametrize("first,second", [
+    ("The opening paragraph runs well past the short reply length. It has two sentences.", "Second paragraph."),
+    ("- the first list item is written out at some length here\n- the second item", "Closing line."),
+])
+def test_a_blank_line_after_a_streamed_opening_is_sent_as_layout(monkeypatch, first, second):
+    # The opening is past the short-reply length, so it streams before the
+    # blank line arrives alone: that blank line is layout and goes out as is.
+    events, _seen = drive(monkeypatch, "say hello", [{"content": f"{first}\n\n{second}"}])
+    assert f"{first}\n\n{second}" in answer_text(events)
