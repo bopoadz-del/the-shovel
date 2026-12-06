@@ -93,3 +93,13 @@ def test_unreadable_files_send_no_teaching(monkeypatch, fault):
     monkeypatch.setattr(cf, "load", boom)
     assert context.file_teaching() == ""
     assert "Teaching, item by item" not in context.system_message(None, None, None)["content"]
+
+
+@pytest.mark.parametrize("which", [0, 1])
+@pytest.mark.parametrize("blank", [None, ""])
+def test_a_file_with_no_when_not_gets_no_not_for_line(files, which, blank):
+    doc = copy.deepcopy(_two(files, True)[which])
+    doc["hints"]["when_not"] = blank
+    assert "not for:" not in cf.teaching_text(doc)
+    doc["hints"]["when_not"] = f"a job unlike {doc['id']}"
+    assert f"  not for: a job unlike {doc['id']}" in cf.teaching_text(doc).splitlines()
