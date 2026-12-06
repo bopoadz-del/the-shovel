@@ -7,10 +7,13 @@ turn ends:
 - neither -> the calculator's own question reaches the user, and a figure
   the model worked by hand is not shown (the user's own figures stay);
 - another tool's result backs a figure -> that figure is not removed.
-Synthetic calculators, scripted model."""
+Synthetic calculators, scripted model, driven through ``loop.stream``;
+each piece of the reply passes ``loop._release``."""
 from __future__ import annotations
 
 import pytest
+
+from app.agents.driver import loop  # noqa: F401  (the module under test)
 
 from tests.lane5_core_support import Param, answer_text, call, drive, registered, tool_envelope
 
@@ -125,3 +128,17 @@ def test_a_figure_another_calculation_backs_is_kept(monkeypatch, bad, other):
     text = answer_text(events)
     assert f"The double is {want} m" in text
     assert _questions(seen)
+
+
+@pytest.mark.parametrize("bad,first,second", [
+    (4, "That blend is outside the range.", "Give me another blend."),
+    (7, "The blend was refused.", "Send a new blend."),
+])
+def test_a_paragraph_break_in_the_reply_survives_an_open_ask(monkeypatch, bad, first, second):
+    with registered(_NAME, _square, "Turn end gate", _SPEC, {"value": "ratio"}):
+        events, _seen = drive(monkeypatch, "calculate the turn end gate", [
+            {"content": "", "tool_calls": [_first(bad)]},
+            {"content": f"{first}\n\n{second}"},
+        ])
+    text = answer_text(events)
+    assert f"{first}\n\n{second}" in text
