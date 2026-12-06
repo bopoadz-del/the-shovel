@@ -394,6 +394,7 @@ def declares_sentence_transformers(model_name: str) -> bool:
     try:
         from huggingface_hub import try_to_load_from_cache
     except ImportError:
+        logger.info("huggingface_hub not importable; no cached declaration read", exc_info=True)
         return False
     for filename in SENTENCE_TRANSFORMERS_DECLARATIONS:
         try:

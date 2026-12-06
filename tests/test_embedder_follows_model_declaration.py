@@ -119,7 +119,7 @@ def test_no_library_at_all_is_the_no_backend_error(tmp_path, monkeypatch, files)
         embeddings.choose_backend(d)
 
 
-# ── Embedder: model2vec failure names the missing library ────────────────────
+# ── Embedder.__init__: model2vec failure names the missing library ───────────
 
 def _stub_model2vec(monkeypatch, from_pretrained):
     mod = types.ModuleType("model2vec")
@@ -166,3 +166,42 @@ def test_the_import_probe_reports_the_import_error_it_saw(monkeypatch):
     monkeypatch.setitem(sys.modules, "sentence_transformers", stub)
     assert embeddings._sentence_transformers_import_error() is None
     assert embeddings._has_sentence_transformers() is True
+
+
+@pytest.mark.parametrize("text", ["simulated: torch DLL failed", "simulated: tokenizers too old"])
+def test_a_failed_import_is_logged_with_its_own_traceback(monkeypatch, caplog, text):
+    err = ImportError(text)
+    monkeypatch.setattr(embeddings, "_sentence_transformers_import_error", lambda: err)
+    with caplog.at_level("WARNING", logger=embeddings.logger.name):
+        assert embeddings._has_sentence_transformers() is False
+    hits = [r for r in caplog.records if "sentence-transformers import unavailable" in r.getMessage()]
+    assert hits and hits[-1].exc_info and hits[-1].exc_info[1] is err
+
+
+def test_an_importable_library_logs_no_warning(monkeypatch, caplog):
+    monkeypatch.setattr(embeddings, "_sentence_transformers_import_error", lambda: None)
+    with caplog.at_level("WARNING", logger=embeddings.logger.name):
+        assert embeddings._has_sentence_transformers() is True
+    assert not [r for r in caplog.records if "import unavailable" in r.getMessage()]
+
+
+@pytest.mark.parametrize("texts", [["alpha"], ["beta", "gamma"]])
+def test_the_fake_name_never_reaches_a_library(monkeypatch, texts):
+    """Embedder.__init__ answers "fake" itself; no backend is consulted."""
+    def _no(*_a, **_k):
+        raise AssertionError("a library was consulted for the fake embedder")
+    monkeypatch.setattr(embeddings, "choose_backend", _no)
+    emb = embeddings.Embedder(model_name="fake")
+    assert emb.backend == "fake"
+    assert emb.encode(texts).shape == (len(texts), emb.dim)
+
+
+@pytest.mark.parametrize("shape", [(4,), (1, 2, 3)])
+def test_a_probe_of_the_wrong_shape_is_refused(tmp_path, monkeypatch, st_missing, shape):
+    class _Odd:
+        def encode(self, texts):
+            return np.ones(shape, dtype=np.float32)
+    _stub_model2vec(monkeypatch, lambda name: _Odd())
+    d = _model_dir(tmp_path, "odd", ["model.safetensors"])
+    with pytest.raises(RuntimeError, match="unexpected probe shape"):
+        embeddings.Embedder(model_name=d)
