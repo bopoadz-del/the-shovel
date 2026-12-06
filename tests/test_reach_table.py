@@ -185,3 +185,80 @@ def test_summary_counts_whole_on_lookup(looked):
     rows = [{"kind": "rag", "every_turn": "absent", "lookup": seen} for seen in looked]
     assert rt.summary(rows)["rag"]["lookup whole"] == looked.count("whole")
     assert rt.summary(rows)["rag"]["parts"] == 3
+
+
+# -- a project open and the working sheet's rounds ---------------------------------
+
+def _wire(monkeypatch, profile, notes, memory):
+    """The project's own builders give the three per-project blocks; no
+    tools are offered, so only the system messages are read."""
+    from app.agents.driver import context, tools
+    from app.core import shovel_memory
+
+    monkeypatch.setattr(context, "project_profile",
+                        lambda pid, uid: profile if pid else "No project is open; answer from general knowledge.")
+    monkeypatch.setattr(context, "notes_index", lambda pid: notes if pid else "")
+    monkeypatch.setattr(shovel_memory, "current_fingerprint", lambda pid: None)
+    monkeypatch.setattr(shovel_memory, "build_context_block",
+                        lambda pid, uid, q, current_fingerprint=None: memory if pid else None)
+    monkeypatch.setattr(tools, "offered", lambda *a, **k: [])
+
+
+@pytest.mark.parametrize("block,where", [(0, "project profile"), (1, "notes index"), (2, "memory block")])
+@pytest.mark.parametrize("text", ["Overhead cable route runs along the north fence line.",
+                                  "Basement slab pours wait for the dewatering permit to close."])
+def test_a_project_open_turn_names_the_block_and_a_closed_one_misses_it(monkeypatch, text, block, where):
+    blocks = ["Project profile\nname: profile filler", "Your notes in this project\n- notes filler",
+              "Memory\nmemory filler"]
+    blocks[block] += " " + text
+    _wire(monkeypatch, *blocks)
+    opened = rt.turn_input(None, None, [], project=("p-1", "u-1"))
+    assert rt.find(text, opened) == ("whole", f"system: {where}")
+    assert rt.find(text, rt.turn_input(None, None, [])) == ("absent", "-")
+
+
+@pytest.mark.parametrize("memory", [None, ""])
+def test_no_memory_block_no_memory_section(monkeypatch, memory):
+    _wire(monkeypatch, "Project profile\nname: x", "", memory)
+    opened = rt.turn_input(None, None, [], project=("p-2", "u-2"))
+    assert not [s for s in opened["spans"] if s[2] == "memory block"]
+
+
+@pytest.mark.parametrize("question,round_no", [("How deep is the trench run?", 1),
+                                               ("What is the pour rate per hour?", 7)])
+def test_the_sheet_note_of_a_round_is_read(monkeypatch, question, round_no):
+    _wire(monkeypatch, "", "", None)
+    turn = rt.turn_input(None, None, [], sheet_round=round_no, question=question)
+    assert rt.find(question, turn) == ("whole", f"system: working sheet round {round_no}")
+    assert f"This is round {round_no} of" in turn["system"]
+    assert rt.find(question, rt.turn_input(None, None, [], question=question)) == ("absent", "-")
+
+
+@pytest.mark.parametrize("project,rounds,want", [
+    (None, [], ["no hat", "a", "b"]),
+    (("p", "u"), [2, 5], ["no hat", "a", "b", "project open, no hat", "project open, a",
+                          "project open, b", "sheet round 2", "sheet round 5"]),
+])
+def test_turns_for_names_every_turn(monkeypatch, project, rounds, want):
+    seen = []
+
+    def fake(hat, agent, disciplines, proj=None, sheet_round=None, question=rt.QUESTION):
+        seen.append((hat, proj, sheet_round))
+        return {"hat": hat}
+
+    monkeypatch.setattr(rt, "turn_input", fake)
+    assert list(rt.turns_for(None, ["a", "b"], project, rounds)) == want
+    assert [s for s in seen if s[2]] == [(None, project, r) for r in rounds]
+    assert sum(1 for s in seen if s[1] and not s[2]) == (3 if project else 0)
+
+
+@pytest.mark.parametrize("text,ceiling,want", [("1,last", 12, [1, 12]), ("3, 3,1", 4, [1, 3]),
+                                               ("", 12, []), ("last", 1, [1])])
+def test_parse_rounds(text, ceiling, want):
+    assert rt.parse_rounds(text, ceiling) == want
+
+
+@pytest.mark.parametrize("text,ceiling", [("0", 12), ("13", 12), ("2", 1)])
+def test_a_round_past_the_ceiling_is_refused(text, ceiling):
+    with pytest.raises(ValueError):
+        rt.parse_rounds(text, ceiling)

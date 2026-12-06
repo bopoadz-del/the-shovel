@@ -9,8 +9,11 @@ kind's words, each output meaning, each link's words, its worked example; a
 chain's purpose and each step), and each part is looked for in what the
 driver hands the model, built by the product's own code with no model call:
 
-* ``system``: the system message (``context.system_message``) with no hat
-  and with every hat worn, no project open;
+* ``system``: every system message a turn starts with
+  (``context.messages``) with no hat and with every hat worn, no project
+  open; with ``--project`` the same turns with that project open (its
+  profile, notes index and memory block, read only); and the working
+  sheet's note as the loop hands it back on each ``--sheet-rounds`` round;
 * ``tools``: the tool schemas offered (``tools.offered``), same turns;
 * ``lookup``: what ``catalogue_lookup`` returns when the model names the
   item's id (only for items that are catalogue entries).
@@ -151,11 +154,25 @@ def section_at(spans: List[Tuple[int, int, str]], at: int) -> str:
     return min(inside, key=lambda s: s[1] - s[0])[2] if inside else "system message"
 
 
-def turn_input(hat: Optional[str], agent: Any, disciplines: List[str]) -> Dict[str, Any]:
-    """What one turn with ``hat`` (no project open) hands the model."""
+#: The question a turn is built with. The memory block is chosen for the
+#: question, so a run can name its own (``--question``); the table measures
+#: where approved text sits, never what a question retrieves.
+QUESTION = "What does this project need next?"
+
+
+def turn_input(hat: Optional[str], agent: Any, disciplines: List[str],
+               project: Optional[Tuple[str, Optional[str]]] = None,
+               sheet_round: Optional[int] = None, question: str = QUESTION) -> Dict[str, Any]:
+    """What one turn with ``hat`` hands the model before its first tool call:
+    every system message ``context.messages`` builds (with ``project``, a
+    (project id, user id) pair, open: its profile, its notes index and the
+    memory block), and with ``sheet_round`` the working sheet's note as the
+    loop hands it back on that round (``loop._sheet_note``, a fresh sheet)."""
     from app.agents.driver import catalogue, context, kernel_packs, tools
 
-    system = norm(context.system_message(None, None, hat)["content"])
+    project_id, user_id = project or (None, None)
+    msgs = context.messages(question, None, project_id, user_id, hat)
+    systems = [m["content"] for m in msgs if m.get("role") == "system"]
     blocks = [("standing rules", context.standing_rules()), ("catalogue index", catalogue.index_block())]
     try:
         for kid in kernel_packs.load():
@@ -164,10 +181,50 @@ def turn_input(hat: Optional[str], agent: Any, disciplines: List[str]) -> Dict[s
         pass
     for d in disciplines:
         blocks.append((f"hat guidance {d}", context.hat_guidance(d) or ""))
+    if project_id:
+        blocks.append(("project profile", context.project_profile(project_id, user_id)))
+        blocks.append(("notes index", context.notes_index(project_id)))
+        blocks += [("memory block", extra) for extra in systems[1:]]
+    if sheet_round:
+        from app.agents.driver import loop, sheet
+
+        note = loop._sheet_note(sheet.new_sheet("reach-table", question), sheet_round, 0.0)
+        systems.append(note)
+        blocks.append((f"working sheet round {sheet_round}", note))
+    system = norm(" \n ".join(systems))
     offered = tools.offered(agent, None, hat, disciplines)
     leaves = [(t.get("function") or {}).get("name", "?") for t in offered]
     tool_text = [(name, norm(" \n ".join(_leaves(t)))) for name, t in zip(leaves, offered)]
     return {"system": system, "spans": sections(system, blocks), "tools": tool_text}
+
+
+def parse_rounds(text: str, ceiling: int) -> List[int]:
+    """Rounds named in ``text`` (comma separated; ``last`` is ``ceiling``),
+    each once, in order. A round past the ceiling is never handed back by
+    the loop, so naming one is an error."""
+    rounds = sorted({ceiling if r.strip() == "last" else int(r) for r in text.split(",") if r.strip()})
+    wrong = [r for r in rounds if not 1 <= r <= ceiling]
+    if wrong:
+        raise ValueError(f"rounds {wrong} are outside 1..{ceiling}")
+    return rounds
+
+
+def turns_for(agent: Any, disciplines: List[str], project: Optional[Tuple[str, Optional[str]]],
+              rounds: List[int], question: str = QUESTION) -> Dict[str, Dict[str, Any]]:
+    """Every turn the table reads, by name: no hat and each hat with no
+    project open; the same with ``project`` open when one is given; and the
+    working sheet on each of ``rounds`` (project open when one is given)."""
+    hats: List[Optional[str]] = [None] + list(disciplines)
+    turns: Dict[str, Dict[str, Any]] = {}
+    for h in hats:
+        turns[h or "no hat"] = turn_input(h, agent, disciplines, question=question)
+    if project:
+        for h in hats:
+            turns[f"project open, {h or 'no hat'}"] = turn_input(h, agent, disciplines, project,
+                                                                 question=question)
+    for r in rounds:
+        turns[f"sheet round {r}"] = turn_input(None, agent, disciplines, project, r, question)
+    return turns
 
 
 def find(text: str, turn: Dict[str, Any]) -> Tuple[str, str]:
@@ -256,19 +313,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--json", help="write the rows as JSON here")
     ap.add_argument("--markdown", help="write the table as markdown here (default: stdout)")
+    ap.add_argument("--project", help="also read every turn with this project open (read only)")
+    ap.add_argument("--user", help="the user the project is opened as")
+    ap.add_argument("--question", default=QUESTION, help="the question each turn is built with")
+    ap.add_argument("--sheet-rounds", default="1,last",
+                    help="working-sheet rounds to read, comma separated; 'last' is the round ceiling; "
+                         "'' reads none")
     args = ap.parse_args(argv)
+    from app.agents import driver
     from app.agents.driver import context
     from app.agents.runtime import Agent
 
     agent = Agent(name="reach-table", description="reach table", system_prompt="", allowed_blocks=[])
     disciplines = [h["discipline"] for h in context.hats()]
-    turns = {"no hat": turn_input(None, agent, disciplines)}
-    for d in disciplines:
-        turns[d] = turn_input(d, agent, disciplines)
+    rounds = parse_rounds(args.sheet_rounds, driver.sheet_max_rounds())
+    project = (args.project, args.user) if args.project else None
+    turns = turns_for(agent, disciplines, project, rounds, args.question)
     items = approved_items()
     rows = table(items, turns)
     head = os.environ.get("GITHUB_SHA") or os.popen("git rev-parse --short HEAD").read().strip() or "?"
-    text = markdown(rows, items, f"head {head}; turns: {', '.join(turns)}; no project open")
+    opened = "a project open" if project else "no project open (project-open turns not checked)"
+    text = markdown(rows, items, f"head {head}; turns: {', '.join(turns)}; {opened}")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump({"head": head, "turns": list(turns), "rows": rows}, f, indent=1)
