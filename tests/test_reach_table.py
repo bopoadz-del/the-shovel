@@ -55,10 +55,11 @@ def test_the_section_is_the_block_holding_the_text(name, other):
     assert rt.find(LONG_B, turn) == ("whole", f"system: {other}")
 
 
-def test_the_narrowest_block_wins():
-    outer = "outer " + LONG_A + " end"
-    turn = _turn(outer, blocks=[("outer", outer), ("inner", LONG_A)])
-    assert rt.find(LONG_A, turn)[1] == "system: inner"
+@pytest.mark.parametrize("text", [LONG_A, LONG_B])
+def test_the_narrowest_block_wins(text):
+    outer = "outer " + text + " end"
+    turn = _turn(outer, blocks=[("outer", outer), ("inner", text)])
+    assert rt.find(text, turn)[1] == "system: inner"
     assert rt.section_at(turn["spans"], 0) == "outer"
     assert rt.section_at([], 3) == "system message"
 
@@ -116,10 +117,12 @@ def test_file_parts_and_unapproved_files_are_not_items(approved):
     assert [i["id"] for i in items] == (["formula:x"] if approved else [])
 
 
-def test_blank_parts_are_dropped():
-    doc = {"kind": "rag", "hints": {"approved": True, "purpose": "  ", "not_to_be_confused_with": [],
-                                    "question_kinds": [{"kind": "k1", "role": "leads", "how": LONG_B}]}}
-    assert rt.file_parts(doc) == [("question kind k1 (leads)", LONG_B)]
+@pytest.mark.parametrize("blank,how", [("  ", LONG_B), ("
+", LONG_A)])
+def test_blank_parts_are_dropped(blank, how):
+    doc = {"kind": "rag", "hints": {"approved": True, "purpose": blank, "not_to_be_confused_with": [],
+                                    "question_kinds": [{"kind": "k1", "role": "leads", "how": how}]}}
+    assert rt.file_parts(doc) == [("question kind k1 (leads)", how)]
 
 
 def _skill(i, words):
