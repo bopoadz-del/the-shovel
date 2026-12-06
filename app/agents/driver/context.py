@@ -1,5 +1,6 @@
-"""What the model is given in driver mode: standing rules, the hats it can
-choose, the project's profile and -- once chosen -- the hat's guidance.
+"""What the model is given in driver mode: the standing text, the catalogue
+index, the project's profile and -- once chosen -- the hat's guidance. The
+model is not given a list of hats to choose from.
 
 Everything here applies to every project and question alike: the rules
 are a short file, the hats come from their manifests and the profile from
@@ -39,6 +40,21 @@ def hat_guidance(discipline: str) -> Optional[str]:
     for h in catalog.list_hats():
         if h.discipline.value == discipline:
             return h.system_prompt_guidance
+    return None
+
+
+#: The heading the user's pick reaches the model under (one brief, section 4).
+POINT_OF_VIEW_HEAD = "Point of view (picked by the user for this conversation)"
+
+
+def point_of_view(discipline: Optional[str]) -> Optional[str]:
+    """The hat's one point-of-view line, read from its manifest; None for no
+    pick, a name no hat has, or a hat that declares no line."""
+    from app.agents import catalog
+
+    for h in catalog.list_hats():
+        if h.discipline.value == discipline:
+            return (h.point_of_view or "").strip() or None
     return None
 
 
@@ -96,18 +112,16 @@ def pack_chains(kernel_id: str) -> str:
 
 
 def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optional[str]) -> Dict[str, Any]:
-    hat_lines = "\n".join(f"- {h['discipline']}: {h['description']}" for h in hats())
     # 6b static-prefix-first (ORDERS_31OCT_1525Z): the STATIC lead -- intro,
-    # standing rules, the hat catalogue and the chosen hat's guidance -- is
+    # standing rules and the chosen hat's guidance -- is
     # identical across projects and turns, so it goes first and forms the longest
     # possible shared prefix for the provider's prefix cache. The per-project
     # profile (the only per-project-varying part) goes LAST, so it never shortens
     # that shared prefix. Order within the system message does not change what the
     # model is told, only where the cacheable boundary falls.
     parts = [
-        "You are The Fork, a construction project assistant.",
-        "Standing rules\n" + standing_rules(),
-        "Hats you can wear (choose with select_hat)\n" + hat_lines,
+        "You are The Shovel, a construction project assistant.",
+        "Standing rules\n\n" + standing_rules(),
         # Every registered formula, tool, workflow, skill and knowledge file,
         # one line each in a fixed order (app.agents.driver.catalogue).
         catalogue.index_block(),
@@ -120,15 +134,17 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
     base = pack_chains(kernel_packs.base_kernel_id())
     if base:
         parts.append(base)
-    guidance = hat_guidance(hat) if hat else None
-    if guidance:
-        parts.append(f"You are wearing the {hat} hat.\n{guidance}")
-    # The chosen hat's pack adds its approved chains once the hat is chosen.
+    # The picked hat's pack adds its approved chains.
     worn = kernel_packs.hat_kernel_id(hat)
     if worn:
         chains = pack_chains(worn)
         if chains:
             parts.append(chains)
+    # The user's pick, one line, after everything every turn shares and
+    # before the project. The hat's guidance text is not sent.
+    line = point_of_view(hat) if hat else None
+    if line:
+        parts.append(f"{POINT_OF_VIEW_HEAD}\n{line}")
     parts.append(project_profile(project_id, user_id))
     # Per project and per write, so it goes after the profile, last.
     index = notes_index(project_id)

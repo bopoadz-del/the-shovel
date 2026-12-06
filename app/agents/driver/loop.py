@@ -272,29 +272,6 @@ async def _inputs_stated_in_ask(agent: Any, user_message: str, history: Any,
     return {k: v for k, v in found.items() if k in inputs and v not in (None, "", [], {})}
 
 
-def _named_calculator_note(user_message: str) -> str:
-    """When the ask names one platform calculator by its declared name, say
-    so before the model chooses: a figure that calculator computes comes
-    from running it, never from the model's own knowledge. The model still
-    chooses; this only tells it what the ask named."""
-    try:
-        from app.lib import formula_registry
-        from app.lib.construction_formulas import calculator_name_from_text
-
-        name = calculator_name_from_text(user_message or "")
-        spec = formula_registry.get(name) if name else None
-    except Exception:  # noqa: BLE001 -- a note is help, never a failure
-        _LOG.debug("named-calculator lookup failed", exc_info=True)
-        return ""
-    if spec is None:
-        return ""
-    where = "" if spec.owner == "base" else f" It is in the {spec.owner} hat."
-    return (f"This ask names the platform calculator {spec.display_name} (construction_calc, "
-            f"calculation \"{spec.name}\").{where} A figure, level or result it computes comes from "
-            "running it with the user's inputs, not from your own knowledge; if it cannot run, "
-            "say what it needs.")
-
-
 #: What the model is told with its sheet each round. The same words for
 #: every turn and project: how the sheet works, never what to answer.
 _SHEET_RULES = (
@@ -408,9 +385,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # loop (live: 0.4-1.1 s stalls at 5 driver users).
     msgs: List[Dict[str, Any]] = await off_loop(context.messages, user_message, history,
                                                  project_id, user_id, hat)
-    note = await off_loop(_named_calculator_note, user_message)
-    if note:
-        msgs.insert(len(msgs) - 1, {"role": "system", "content": note})
     work: Optional[Dict[str, Any]] = None  # the working sheet (sheet_mode only)
     sheet_msg: Dict[str, Any] = {"role": "system", "content": ""}
     round_msg: Optional[Dict[str, Any]] = None  # the round budget note (off the sheet)

@@ -62,9 +62,10 @@ def test_a_later_round_that_supplies_the_input_ends_with_the_figure(monkeypatch,
         ])
     # The model had the rounds after the calculator asked: the turn did not end there.
     assert len(seen) == 3
-    # The ask names the calculator, so the model was told so before it chose.
-    assert any(m.get("role") == "system" and f"calculation \"{_NAME}\"" in m["content"]
-               for m in seen[0]["messages"])
+    # The ask names the calculator, yet no note built from the ask's words is
+    # sent (D8): the model chooses from the tool block alone.
+    assert not any(m.get("role") == "system" and "names the platform calculator" in m["content"]
+                   for m in seen[0]["messages"])
     told = _tool_messages(seen, 1)[-1]
     assert "did not run; needs input" in told and "load" in told
     assert "call it again, or ask the user for it." in told

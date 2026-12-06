@@ -140,4 +140,4 @@ def test_driver_section_is_in_the_static_lead_before_the_profile(proj):
 
     content = context.system_message(proj, None, None)["content"]
     assert content.index(HEADING) < content.rindex(proj)
-    assert content.index("Hats you can wear") < content.index(HEADING)
+    assert content.index("Standing rules") < content.index(HEADING)
