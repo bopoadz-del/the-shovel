@@ -262,3 +262,17 @@ def test_parse_rounds(text, ceiling, want):
 def test_a_round_past_the_ceiling_is_refused(text, ceiling):
     with pytest.raises(ValueError):
         rt.parse_rounds(text, ceiling)
+
+
+@pytest.mark.parametrize("kernel", ["kernel:k", "kernel:other"])
+def test_a_chain_is_looked_up_under_its_kernel(kernel):
+    """A chain is no catalogue entry: its lookup column asks for the kernel
+    whose pack holds it; a line keeps its own id."""
+    basis = {"skill:a": _skill("skill:a", "first")}
+    line = {"id": "skill:a", "approved": True, "purpose": LONG_A, "not_to_be_confused_with": []}
+    line["fingerprint"] = kernel_packs.line_fingerprint(basis, "skills", line)
+    chain = {"id": "chain_x", "approved": True, "fingerprint": "", "purpose": LONG_B,
+             "steps": [{"formula": "formula:a", "inputs": {"q": 1}}]}
+    pack = {"kernel": kernel, "skills": [line], "chains": [chain]}
+    items = rt.approved_items(files={}, packs={kernel: pack}, basis=basis)
+    assert {i["id"]: i["entry"] for i in items} == {"skills/skill:a": "skill:a", "chains/chain_x": kernel}

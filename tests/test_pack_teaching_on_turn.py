@@ -219,3 +219,71 @@ def test_unapproved_teaching_line_with_current_fingerprint_is_not_applied(shippe
             else:
                 assert got["when_to_use"] == entries[lid]["when_to_use"]
                 assert got["for"] == entries[lid]["for"]
+
+
+# -- lookup by kernel id: the same teaching the turn carries, chains included --------
+
+def _chain(pack, key):
+    return next(c for c in pack["chains"] if f"chains/{c['id']}" == key)
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_lookup_of_a_kernel_id_returns_its_teaching_whole(monkeypatch, shipped, entries, which):
+    from app.agents.driver import catalogue
+
+    pair = _two_packs(shipped, entries)
+    (k1, p1, l1, c1), (k2, p2, l2, c2) = pair if which == 0 else pair[::-1]
+    own = f"kernel:invented-{which}"  # a pack whose kernel is no discipline's
+    packs = {k1: _fresh(p1, entries, {l1, c1}), k2: _fresh(p2, entries, {c2}),
+             own: _fresh(p1, entries, {c1})}
+    monkeypatch.setattr(kp, "load", lambda *a, **k: packs)
+    catalogue._CACHE.clear()
+    try:
+        [mine] = catalogue.lookup([own])["entries"]
+        assert mine["id"] == own and mine["teaching"] == [kp.chain_text(_chain(p1, c1))]
+        block = kp.teaching_block(packs, entries)
+        first = catalogue.lookup([k1])
+        [entry] = first["entries"]
+        assert first["ok"] and entry["id"] == k1 and entry["kind"] == "kernel"
+        assert entry["teaching"] == kp.kernel_teaching(packs[k1], entries)
+        assert kp.chain_text(_chain(p1, c1)) in entry["teaching"]
+        assert any(t.startswith(_marker(l1)) for t in entry["teaching"])
+        assert all(t in block for t in entry["teaching"])  # word for word as the turn says it
+        assert kp.chain_text(_chain(p2, c2)) not in entry["teaching"]
+        [second] = catalogue.lookup([k2])["entries"]
+        assert second["teaching"] == [kp.chain_text(_chain(p2, c2))]  # l2 is not switched on
+        # A kernel id is a lookup door, not an index line.
+        assert not any(line.startswith(f"{k1} |") for line in catalogue.index_lines())
+        # Asked beside an index id, both come back, in the order asked.
+        formula = next(e["id"] for e in catalogue.entries() if e["kind"] == "formula")
+        assert [e["id"] for e in catalogue.lookup([formula, k2])["entries"]] == [formula, k2]
+    finally:
+        catalogue._CACHE.clear()
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_kernel_that_lets_nothing_through_or_does_not_exist_gives_no_teaching(
+        monkeypatch, shipped, entries, which):
+    from app.agents.driver import catalogue
+
+    pair = _two_packs(shipped, entries)
+    (k1, p1, _l1, _c1), (k2, p2, _l2, c2) = pair if which == 0 else pair[::-1]
+    packs = {k1: _fresh(p1, entries), k2: _fresh(p2, entries, {c2})}
+    monkeypatch.setattr(kp, "load", lambda *a, **k: packs)
+    catalogue._CACHE.clear()
+    try:
+        [silent] = catalogue.lookup([k1])["entries"]
+        assert silent["id"] == k1 and "teaching" not in silent
+        assert kp.kernel_teaching(packs[k1], entries) == []
+        missing = f"{k2}-not-a-kernel"
+        result = catalogue.lookup([missing])
+        assert not result["ok"] and result["entries"] == [] and result["unknown"] == [missing]
+        # Unloadable packs: the kernel ids are still entries, with no teaching.
+        def boom(root=None):
+            raise kp.KernelPackError("invented fault")
+        monkeypatch.setattr(kp, "load", boom)
+        catalogue._CACHE.clear()
+        held = {e["id"]: e for e in catalogue.kernel_entries()}
+        assert all("teaching" not in e for e in held.values())
+    finally:
+        catalogue._CACHE.clear()

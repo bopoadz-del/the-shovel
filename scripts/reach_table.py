@@ -16,7 +16,7 @@ driver hands the model, built by the product's own code with no model call:
   sheet's note as the loop hands it back on each ``--sheet-rounds`` round;
 * ``tools``: the tool schemas offered (``tools.offered``), same turns;
 * ``lookup``: what ``catalogue_lookup`` returns when the model names the
-  item's id (only for items that are catalogue entries).
+  item's id; for a chain, the id of the kernel whose pack holds it.
 
 A part is ``whole`` where its text (whitespace collapsed) is found entire,
 ``cut`` where only its opening words are, and absent otherwise. The section
@@ -120,7 +120,7 @@ def approved_items(files: Optional[Dict[str, Dict[str, Any]]] = None,
                 key = f"{part}/{line['id']}"
                 items.append({"kind": PACK_KIND[part], "source": f"pack {kernel_id}", "id": key,
                               "state": "approved" if key in let else "stale",
-                              "entry": None if part == "chains" else line["id"],
+                              "entry": kernel_id if part == "chains" else line["id"],
                               "parts": pack_parts(part, line)})
     return items
 
