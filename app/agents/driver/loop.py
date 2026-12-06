@@ -450,11 +450,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     failed: List[tuple] = []  # (tool, its own error) of every run that failed
     succeeded = False  # any tool run this turn came back ok
     # Calculations whose LAST result asked for an input (name -> its own
-    # question), and whether any run that did not ask came back ok. While a
-    # calculation is still asking and nothing else backs a figure, the
-    # model's own figures are checked as in a turn where every tool failed.
+    # question). Read only at the end of the turn, by structure.
     asking: Dict[str, str] = {}
-    answered_ok = False
     # The user's figures, by value (llm_memory.figure_values), and the
     # figures of notes read back this turn that the note's own record marks
     # as told by the user (checked against the user's words when written):
@@ -536,8 +533,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 return None
             sent.append(piece)
             return {"type": "token", "content": piece}
-        if (model_text and ((failed and not succeeded) or (asking and not answered_ok))
-                and llm_memory.figure_values(piece) - user_numbers - told_numbers):
+        if model_text and failed and not succeeded and llm_memory.figure_values(piece) - user_numbers - told_numbers:
             # Every tool this turn failed: nothing backs a number the user
             # did not write, bare counts included ("0 items were found").
             if opening or not has_words("".join(sent)):
@@ -861,7 +857,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     # read or written does not stand in for a tool that ran.
                     if not is_notes(name):
                         succeeded = True
-                        answered_ok = answered_ok or not _asks_for_input(result_of_call)
                 elif not _asks_for_input(result_of_call):
                     # A tool asking for an input has not failed: its question is
                     # the answer. A real failure is told in its own words; one
@@ -973,15 +968,14 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 yield event
             cut_off = True
     if model_answered and asking and has_words("".join(sent)):
-        # A calculation still asking at the end of the turn: the model
-        # neither called it again with an accepted input nor asked the user.
-        # Its own question reaches the user whole (asked_for), unless the
-        # reply asks a question of its own (a relayed question included).
-        written = "".join(sent)
+        # A calculation whose last result still needs an input at the end of
+        # the turn: its own question reaches the user whole (asked_for), as a
+        # platform block after the model's reply, always. A later accepted
+        # call for that calculation cleared it from `asking`.
         language = computed_answer.question_language(user_message)
         for question in dict.fromkeys(asking.values()):
             line = computed_answer.asked_for(question, language)
-            if line and "?" not in written:
+            if line:
                 event = await off_loop(_release, "\n\n" + line + "\n", model_text=False)
                 if event:
                     yield event
