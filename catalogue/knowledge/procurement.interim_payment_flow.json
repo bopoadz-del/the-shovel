@@ -44,7 +44,7 @@
     }
   },
   "hints": {
-    "approved": false,
+    "approved": true,
     "purpose": "Governs the progress / interim payment cycle from a registered contractor payment request through cost-consultant recommendation and a mandatory payment-certificate checklist review to the issuance of a Payment Advice. A Payment Advice cannot be issued unless the payment-certificate checklist has passed.",
     "not_to_be_confused_with": [
       {

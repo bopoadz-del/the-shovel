@@ -7,7 +7,11 @@ time, so this module does not import runtime when it is imported.
 """
 from __future__ import annotations
 
+import functools
+import logging
 from typing import Any
+
+_LOG = logging.getLogger(__name__)
 
 
 def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]]:
@@ -676,6 +680,37 @@ async def _run_turn_tool_call(
     return await self._run_tool_call(tool_call, search_turn=search_turn, **kwargs)
 
 
+def _raised_is_a_failed_result(run):
+    """Every tool call of every chat loop goes through the wrapped dispatch.
+    A tool that RAISES is answered to the model as a failed tool result,
+    like a tool that reports its own error, so the model can try another way
+    or say what it could not read. It never escapes into the turn: an
+    escaped exception ends the whole stream with no answer. Cancellation
+    still propagates (it is not an Exception). The result names only the
+    exception's class; nothing about the tool's subject is stated, because
+    nothing was observed."""
+    @functools.wraps(run)
+    async def guarded(self, tool_call: dict[str, Any], *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            return await run(self, tool_call, *args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 -- returned to the model as the tool's result
+            fn = tool_call.get("function") if isinstance(tool_call, dict) else None
+            name = str((fn or {}).get("name") or "") if isinstance(fn, dict) else ""
+            _LOG.exception("tool %s raised; returned to the model as a failed result", name)
+            return {
+                "name": name,
+                "ok": False,
+                "result": {
+                    "status": "error",
+                    "error": f"the tool failed before it returned ({type(exc).__name__}); "
+                             "nothing is known from it",
+                },
+            }
+
+    return guarded
+
+
+@_raised_is_a_failed_result
 async def _run_tool_call(
     self,
     tool_call: dict[str, Any],
