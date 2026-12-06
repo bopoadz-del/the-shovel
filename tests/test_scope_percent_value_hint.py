@@ -1,9 +1,10 @@
 """A progress percent and the value it is applied to are one scope.
 
-The hint is catalogue data. It is pending the owner's approval, so
-``approved`` is false and ``catalogue.lookup`` does not yet hand the new
-words to the model. The test still reads the four entries through
-``catalogue.lookup`` and checks the hint on each entry's catalogue file:
+The hint is catalogue data. Whether ``catalogue.lookup`` hands the new
+words to the model follows the owner's approval: an approved hint is
+handed on, an unapproved one is not, and the test checks that both ways.
+It reads the four entries through ``catalogue.lookup`` and checks the
+hint on each entry's catalogue file:
 the scope sentences, a ``fed_by`` link on the value input, and a worked
 example that runs and agrees.
 """
@@ -78,10 +79,11 @@ def test_a_percent_and_the_value_it_applies_to_share_a_scope(entry_ids):
         assert example.get("inputs") and example.get("outputs")
         assert "3700000" in example.get("chain", "") and "1110000" in example.get("chain", "")
         assert cf.example_problems(doc) == []
-        # Pending the owner: the file says so, and lookup does not apply the words.
-        assert hints["approved"] is False
+        # The owner's approval decides, and the rule is checked both ways:
+        # an approved hint's words are handed on by the lookup, an
+        # unapproved hint's are not.
         shown = json.dumps(found[entry_id], ensure_ascii=False)
-        assert _SCOPE not in shown
+        assert (_SCOPE in shown) is (hints["approved"] is True)
 
 
 @pytest.mark.parametrize("entry_ids", [

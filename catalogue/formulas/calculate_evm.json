@@ -142,7 +142,7 @@
     "fed_by": []
   },
   "hints": {
-    "approved": false,
+    "approved": true,
     "purpose": "Earned value measures from planned value, earned value and actual cost: cost and schedule variance, CPI and SPI; with a budget at completion also the estimate at completion (budget over CPI), the estimate to complete and the variance at completion.",
     "not_to_be_confused_with": [
       {

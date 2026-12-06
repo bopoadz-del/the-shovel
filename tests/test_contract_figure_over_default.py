@@ -2,10 +2,10 @@
 
 The words live in the catalogue files of the contract-administration
 knowledge items (chosen by each file's own purpose) and of
-``formula:delay_damages_daily``. They are unapproved, so they do not yet
-reach the model: ``catalogue.lookup`` is the public read, and an unapproved
-hint is not applied there. The test reads those entries through lookup and
-the catalogue file the entry is built from.
+``formula:delay_damages_daily``. ``catalogue.lookup`` is the public read:
+an approved hint is handed on there, an unapproved one is not. The test
+reads those entries through lookup and the catalogue file the entry is
+built from, and checks the rule both ways.
 
 On main, before the hint is written, the rule sentences are absent.
 """
@@ -66,9 +66,10 @@ def test_lookup_reads_the_entry_and_the_file_carries_the_rule(ids):
         words = _hint_words(files[entry_id])
         for rule in RULES:
             assert rule in words
-        # New words are not approved. Lookup therefore does not hand them on.
-        assert files[entry_id]["hints"]["approved"] is False
-        assert DEFAULT_FIGURE not in json.dumps(looked[entry_id])
+        # The owner's approval decides, and the rule is checked both ways:
+        # an approved hint is handed on by the lookup, an unapproved one is not.
+        approved = files[entry_id]["hints"]["approved"] is True
+        assert (DEFAULT_FIGURE in json.dumps(looked[entry_id])) is approved
 
 
 @pytest.mark.parametrize("entry_id", [
