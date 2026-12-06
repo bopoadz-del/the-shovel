@@ -174,11 +174,8 @@ def turn_input(hat: Optional[str], agent: Any, disciplines: List[str],
     msgs = context.messages(question, None, project_id, user_id, hat)
     systems = [m["content"] for m in msgs if m.get("role") == "system"]
     blocks = [("standing rules", context.standing_rules()), ("catalogue index", catalogue.index_block())]
-    try:
-        for kid in kernel_packs.load():
-            blocks.append((f"chains {kid}", kernel_packs.chains_block(kid)))
-    except kernel_packs.KernelPackError:
-        pass
+    blocks += [("teaching, catalogue files", context.file_teaching()),
+               ("teaching, kernel packs", context.pack_teaching())]
     for d in disciplines:
         blocks.append((f"hat guidance {d}", context.hat_guidance(d) or ""))
     if project_id:
