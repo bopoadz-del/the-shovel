@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:cash_flow",
-      "fingerprint": "sha256:8fd70d96ff4fdcf7",
+      "fingerprint": "sha256:96c65ca4f4d394cc",
       "approved": false,
       "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over 30, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does); it does not give the month-by-month net cash.",
       "not_to_be_confused_with": [
@@ -12,17 +12,31 @@
           "id": "formula:calculate_payment",
           "difference": "calculate_payment works out one period's certificate; cash_flow runs the whole monthly series and gives the funding peak."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When one period's certificate is wanted, or the month-by-month net cash: it gives the contract value, advance, retention total and peak funding requirement only.",
+      "example": {
+        "given": "monthly value 100000, 200000, 200000; monthly cost 80000, 150000, 150000; advance 10 percent; retention 5 percent; payment lag 30 days",
+        "result": "contract value 500000; advance 50000; retention total 25000; peak funding requirement 95000 (calculator run)"
+      }
     },
     {
       "id": "formula:cpm_network",
-      "fingerprint": "sha256:cd47195b74deb664",
+      "fingerprint": "sha256:6ce113e7767e5e29",
       "approved": false,
       "purpose": "Forward and backward pass over a whole activity network with its links and lags: early and late dates, total and free float of every activity, the project duration and the critical path.",
       "not_to_be_confused_with": [
         {
           "id": "formula:critical_path_float",
           "difference": "critical_path_float works on one activity whose early and late dates are already known; cpm_network computes those dates from the network."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the dates of one activity are already known and only its float is wanted: that is critical_path_float. It assumes no durations or logic; they are supplied.",
+      "feeds": [
+        {
+          "id": "formula:critical_path_float",
+          "what": "the early and late dates it computes for an activity are the four dates critical_path_float takes"
         }
       ]
     },
@@ -40,7 +54,7 @@
     },
     {
       "id": "formula:critical_path_float",
-      "fingerprint": "sha256:b10962838a28cceb",
+      "fingerprint": "sha256:a7a0d3af14be90b8",
       "approved": false,
       "purpose": "Total float of one activity from its early and late start and finish, and whether it is critical (zero or negative float). Free float is not computed here.",
       "not_to_be_confused_with": [
@@ -48,11 +62,23 @@
           "id": "formula:cpm_network",
           "difference": "cpm_network computes the dates, floats and critical path of the whole network from activities and links; critical_path_float needs one activity's dates already known."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the early and late dates are not yet known: they come from the network. Free float is not computed here.",
+      "fed_by": [
+        {
+          "id": "formula:cpm_network",
+          "what": "gives the early and late dates of every activity"
+        }
+      ],
+      "example": {
+        "given": "early start 10, early finish 20, late start 14, late finish 24",
+        "result": "total float 4; not critical (calculator run). With late start 10 and late finish 20 the float is 0 and it is critical (calculator run)"
+      }
     },
     {
       "id": "formula:crew_days_from_rate_row",
-      "fingerprint": "sha256:59b5b8bf96a3c0d3",
+      "fingerprint": "sha256:915bc9556623e21b",
       "approved": false,
       "purpose": "Crew-days for a quantity of one finishing-trade work item at the planner template row's rate (quantity over rate per crew-day); the quantity's unit is converted into the row's unit when it is the same kind and refused, naming both, when it is not. The template is unverified, never a project figure.",
       "not_to_be_confused_with": [
@@ -64,11 +90,17 @@
           "id": "formula:crew_sizing",
           "difference": "crew_sizing takes any rate per crew-day and a target duration and counts whole crews; crew_days_from_rate_row gives crew-days at the template's rate and counts no crews."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the quantity's unit is not the same kind as the row's unit: it is refused, naming both. The template is unverified and is never a project figure.",
+      "example": {
+        "given": "a work item the template holds, quantity 5000, unit m2",
+        "result": "rate 20 per crew-day, duration 250 crew-days, no unit conversion needed (calculator run)"
+      }
     },
     {
       "id": "formula:electrical_installation_sequence",
-      "fingerprint": "sha256:1086b5061aca0945",
+      "fingerprint": "sha256:0085f83b98656f1d",
       "approved": false,
       "purpose": "Durations of the electrical installation stages the caller names, each the total area (floor area times floors) over the output rate the caller gives for that stage, rounded up to whole days, and their sum; a stage given no positive rate is left out, and it holds no stage list of its own.",
       "not_to_be_confused_with": [
@@ -76,11 +108,17 @@
           "id": "formula:plumbing_flow_programme",
           "difference": "plumbing_flow_programme takes no rates from the caller: its stage rates and fixed stage days are set in code; electrical_installation_sequence needs the caller's rate for every stage."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When a stage has no output rate from the caller: that stage is left out; it holds no stage list or rate of its own.",
+      "example": {
+        "given": "floor area 1000 m2, 3 floors, stage rates 300 and 150 m2/day",
+        "result": "total area 3000 m2; stage days 10 and 20; total 30 days (calculator run)"
+      }
     },
     {
       "id": "formula:floor_cycle_progress",
-      "fingerprint": "sha256:b114ccbfa79fa379",
+      "fingerprint": "sha256:7120b5d57903e326",
       "approved": false,
       "purpose": "Weighted progress across floor or zone elements: completed over total units per element, and the sum of each element's progress times its weight over the sum of the weights.",
       "not_to_be_confused_with": [
@@ -88,11 +126,17 @@
           "id": "formula:progress_quantity",
           "difference": "progress_quantity is one quantity's planned and actual percent and what remains; floor_cycle_progress weights many elements into one figure."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the progress of one quantity is wanted: that is progress_quantity.",
+      "example": {
+        "given": "completed units 8 and 5 of 10 and 10, weights 2 and 1",
+        "result": "element progress 0.8 and 0.5; weighted progress 0.7 (calculator run)"
+      }
     },
     {
       "id": "formula:manhours_scurve",
-      "fingerprint": "sha256:7a973c9c79bf5e5f",
+      "fingerprint": "sha256:d4e25ff613fb3023",
       "approved": false,
       "purpose": "Planned and actual man-hours to date as percentages of the planned total, and a productivity index: the planned percentage divided by the actual percentage.",
       "not_to_be_confused_with": [
@@ -100,11 +144,17 @@
           "id": "formula:progress_kpi",
           "difference": "progress_kpi compares quantities of work to date; manhours_scurve compares man-hours spent against man-hours planned."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When quantities of work to date are compared rather than man-hours: that is progress_kpi.",
+      "example": {
+        "given": "planned man-hours 100, 200, 300, 400 by period; actual 90 and 150 for the first two periods",
+        "result": "planned to date 30 percent; actual 24 percent of the planned total; productivity index 1.25 (calculator run)"
+      }
     },
     {
       "id": "formula:monte_carlo_cost_percentiles",
-      "fingerprint": "sha256:4309fa77ce6b6bbf",
+      "fingerprint": "sha256:3bb280a978c43434",
       "approved": false,
       "purpose": "Seeded Monte Carlo of a total cost made of items with a three-point range each (low, most likely, high; triangular): the P50, P80 and P90 totals, the mean, and the chance of coming in within the most likely total.",
       "not_to_be_confused_with": [
@@ -112,11 +162,17 @@
           "id": "formula:monte_carlo_percentiles",
           "difference": "monte_carlo_percentiles runs the same simulation on durations in days; monte_carlo_cost_percentiles is in money."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When durations are being simulated: that is monte_carlo_percentiles. It adds no range of its own; every low, most likely and high is supplied.",
+      "example": {
+        "given": "two items: low 100 and 200, most likely 120 and 250, high 200 and 400; 2000 iterations, seed 7",
+        "result": "P50 417.1282, P80 467.8853, P90 490.1851, mean 422.7052; 14.25 percent of trials within the most likely total 370 (calculator run)"
+      }
     },
     {
       "id": "formula:monte_carlo_percentiles",
-      "fingerprint": "sha256:9a4d0480a321a2ab",
+      "fingerprint": "sha256:9d65ce348e65c5ca",
       "approved": false,
       "purpose": "Seeded Monte Carlo of a total duration made of items with a three-point range each (low, most likely, high; triangular): the P50, P80 and P90 totals, the mean, and the chance of finishing within the most likely total.",
       "not_to_be_confused_with": [
@@ -124,11 +180,17 @@
           "id": "formula:monte_carlo_cost_percentiles",
           "difference": "monte_carlo_cost_percentiles runs the same simulation on money; monte_carlo_percentiles is in days."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When money is being simulated: that is monte_carlo_cost_percentiles. It adds no range of its own; every low, most likely and high is supplied.",
+      "example": {
+        "given": "two items: low 10 and 20, most likely 12 and 25, high 20 and 40 days; 2000 iterations, seed 7",
+        "result": "P50 41.7128, P80 46.7885, P90 49.0185 days, mean 42.2705; 14.25 percent of trials within the most likely total 37 (calculator run)"
+      }
     },
     {
       "id": "formula:plumbing_flow_programme",
-      "fingerprint": "sha256:ce5532a90bf53eeb",
+      "fingerprint": "sha256:6b82759f5949f8da",
       "approved": false,
       "purpose": "Durations of the plumbing stages from material submittal to handover for a floor area and number of floors, with fixed days for submittal, procurement, water connection and handover and area-driven days for the fixing and testing stages.",
       "not_to_be_confused_with": [
@@ -136,11 +198,23 @@
           "id": "formula:electrical_installation_sequence",
           "difference": "electrical_installation_sequence needs the caller's output rate for every stage; plumbing_flow_programme takes only the area and floors."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the caller has its own output rate for each stage: its stage rates and fixed days are set in code, not taken from the caller.",
+      "feeds": [
+        {
+          "id": "formula:crew_sizing",
+          "what": "its total days can be the stated duration the crews are sized for"
+        }
+      ],
+      "example": {
+        "given": "floor area 850 m2, 4 floors",
+        "result": "8 stages; total 291 days (calculator run)"
+      }
     },
     {
       "id": "formula:productivity_benchmark",
-      "fingerprint": "sha256:d7713785bdcb1d89",
+      "fingerprint": "sha256:488ee60e486a754e",
       "approved": false,
       "purpose": "Looks up an indicative rate per crew-day, its unit and crew for a finishing-trade work item in an owner-supplied planner template marked unverified; a work item not in the template gets no rate.",
       "not_to_be_confused_with": [
@@ -148,7 +222,19 @@
           "id": "formula:crew_days_from_rate_row",
           "difference": "crew_days_from_rate_row also takes the quantity and its unit, checks the unit against the row's and gives the crew-days; productivity_benchmark only reads the row's rate."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the work item is not in the template: it gets no rate and none is supplied. The template is unverified, never a project figure.",
+      "feeds": [
+        {
+          "id": "formula:crew_sizing",
+          "what": "the rate per crew-day it reads is the rate crew_sizing takes"
+        }
+      ],
+      "example": {
+        "given": "a work item the template holds",
+        "result": "rate 20 per crew-day with its unit and crew, marked unverified (calculator run)"
+      }
     },
     {
       "id": "formula:productivity_manpower_duration",
@@ -188,7 +274,7 @@
     },
     {
       "id": "formula:supervision_ratio",
-      "fingerprint": "sha256:528c07d6a57ad142",
+      "fingerprint": "sha256:537458897a6f4e2a",
       "approved": false,
       "purpose": "Supervisors per discipline and in total, HSE officers and document controllers for given quantities of concrete, steel, piping, cable and area, at the quantity per supervisor the caller gives.",
       "not_to_be_confused_with": [
@@ -196,32 +282,57 @@
           "id": "formula:crew_sizing",
           "difference": "crew_sizing counts working crews for a quantity and a duration; supervision_ratio counts supervision staff for quantities, with no duration."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When working crews for a duration are wanted: that is crew_sizing. Without the supervisors per HSE officer and the staff per document controller it asks for them."
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:productivity_norms_planning_defaults",
-      "fingerprint": "sha256:b81d3ba24fc31a1b",
+      "fingerprint": "sha256:dcc04fe2ee9af683",
       "approved": false,
       "purpose": "Published low, typical and high daily outputs per tradesman for common building trades and material planning norms, to cite and state when the project's own outputs are not given; the contractor's measured outputs override them.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When the project's own measured outputs are given: they override these norms.",
+      "informs": [
+        "formula:crew_sizing",
+        "formula:productivity_manpower_duration"
+      ]
     },
     {
       "id": "knowledge:evm_thresholds_and_traffic_lights",
-      "fingerprint": "sha256:5cdc4beb03b7deb5",
+      "fingerprint": "sha256:0410fcfd83dc7389",
       "approved": false,
       "purpose": "How to read CPI and SPI: their definitions, the traffic-light bands, TCPI and forecasting, to read after a performance index has been computed.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "Before a performance index has been computed: it is read after CPI and SPI exist, to interpret them."
     }
   ],
   "skills": [
     {
       "id": "skill:planning.l1",
-      "fingerprint": "sha256:d3f563a10666e678",
+      "fingerprint": "sha256:4da256e8823c3f2e",
       "approved": false,
       "purpose": "Lookahead constraint sweep: for each activity of the next weeks and each tracked constraint, cleared with evidence, open with an owner and date, or UNKNOWN; it never moves a date.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:planning.l5",
+          "difference": "l5 finds the one constraint that bounds a work front from recorded waiting; l1 sweeps the tracked constraints of the lookahead activities."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When a date is to be moved: it never moves a date.",
+      "steps": [
+        "list each activity of the next weeks and each tracked constraint",
+        "mark each pair cleared with evidence, open with an owner and date, or UNKNOWN"
+      ],
+      "done_when": "every activity and constraint pair carries one of the three states.",
+      "refusals": [
+        "moving a date."
+      ]
     },
     {
       "id": "skill:planning.l2",
@@ -244,21 +355,52 @@
     },
     {
       "id": "skill:planning.l4",
-      "fingerprint": "sha256:e837dba4407216b3",
+      "fingerprint": "sha256:ca5cfd0706e8b5e2",
       "approved": false,
       "purpose": "Meeting minutes to actions: recorded decisions, actions with owner and date or UNKNOWN and their source line, and previous actions carried forward; it invents no owner or date.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:planning.l3",
+          "difference": "l3 writes the owner's schedule narrative from the programme comparison; l4 turns meeting minutes into actions."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When no meeting record is supplied: it works from the recorded minutes only.",
+      "steps": [
+        "record the decisions",
+        "list the actions with owner and date or UNKNOWN and the source line of each",
+        "carry previous actions forward"
+      ],
+      "done_when": "every action names its source line and an owner and date or UNKNOWN.",
+      "refusals": [
+        "inventing an owner or a date."
+      ]
     },
     {
       "id": "skill:planning.l5",
-      "fingerprint": "sha256:e1e2a1b042c56e45",
+      "fingerprint": "sha256:71657fe5be63579c",
       "approved": false,
       "purpose": "Binding-constraint analysis: where work waits most from the records, the one constraint that bounds the work front and the response class (exploit, elevate, subordinate); it estimates no rates.",
       "not_to_be_confused_with": [
         {
           "id": "skill:planning.l2",
           "difference": "l2 computes the critical path from the logic; l5 reads recorded waiting."
+        },
+        {
+          "id": "skill:planning.l1",
+          "difference": "l1 sweeps the tracked constraints of the lookahead activities; l5 finds the one that bounds the work front from recorded waiting."
         }
+      ],
+      "stage": 50,
+      "when_not": "When dates and float are wanted: that is l2. It reads recorded waiting and estimates no rates.",
+      "steps": [
+        "find where work waits most from the records",
+        "name the one constraint that bounds the work front",
+        "give its response class: exploit, elevate or subordinate"
+      ],
+      "done_when": "one constraint is named with the records it rests on.",
+      "refusals": [
+        "estimating rates."
       ]
     }
   ],
