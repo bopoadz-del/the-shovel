@@ -155,3 +155,23 @@ def test_lookup_returns_the_file_teaching_whole(registry, monkeypatch, index):
         assert _long(1 - index + 10) not in " ".join(entry["teaching"])
     finally:
         catalogue._CACHE.clear()
+
+
+@pytest.mark.parametrize("purpose", ["", "   "])
+def test_a_line_with_nothing_to_say_leaves_no_empty_teaching(registry, purpose):
+    entry = dict(_declared(registry, 1)[0])
+    entry.pop("teaching", None)
+    catalogue_files._add_teaching(entry, {"purpose": purpose, "not_to_be_confused_with": []}, "- x: ")
+    assert "teaching" not in entry
+    # and a line with words is told on the same bare entry
+    catalogue_files._add_teaching(entry, {"purpose": f"words {purpose!r}"}, "told")
+    assert entry["teaching"] == ["told"]
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_a_file_doc_without_its_own_id_is_named_by_the_entry(registry, index):
+    target, other = _declared(registry, 2)[index], _declared(registry, 2)[1 - index]
+    doc = _doc(target, _long(index), other["id"])
+    del doc["id"]
+    out = {e["id"]: e for e in catalogue_files.enrich(list(registry.values()), {target["id"]: doc})}
+    assert out[target["id"]]["teaching"][0].startswith(f"- {target['id']}: ")
