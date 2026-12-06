@@ -164,11 +164,11 @@ def test_out_of_steps_the_driver_answers_from_what_it_found(monkeypatch):
     assert any("No more tool calls" in str(m.get("content")) for m in seen[-1]["messages"])
 
 
-def test_the_system_message_carries_rules_hats_and_profile():
+def test_the_system_message_carries_rules_and_profile_and_no_hat_list():
     msg = context.system_message(None, None, None)["content"]
     assert context.standing_rules() in msg
     for h in context.hats():
-        assert f"- {h['discipline']}: " in msg
+        assert f"- {h['discipline']}: {h['description']}" not in msg
     assert "No project is open" in msg
 
 

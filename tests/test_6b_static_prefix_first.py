@@ -33,7 +33,7 @@ def test_static_lead_is_the_shared_prefix_profile_is_last(proj_a, proj_b):
     # is the prefix the cache reuses. If the profile were first, the strings
     # would diverge before this block and the asserts would fail.
     assert "Standing rules" in common, common[-80:]
-    assert "Hats you can wear" in common, common[-80:]
+    assert "\nYour notes\n" in common, common[-80:]
     # The per-project profile is past the shared lead (project-specific).
     assert proj_a in a and proj_a not in common
 
@@ -47,5 +47,5 @@ def test_hat_guidance_still_precedes_the_profile(proj):
     # guidance is present (kills the `if guidance:` drop_rule) and sits in the
     # static lead, before the per-project profile at the end.
     assert guid_head and guid_head in content
-    assert content.index("Hats you can wear") < content.rindex(proj)
+    assert content.index("Standing rules") < content.rindex(proj)
     assert content.index(guid_head) < content.rindex(proj)

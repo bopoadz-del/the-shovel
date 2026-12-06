@@ -1,5 +1,6 @@
-"""What the model is given in driver mode: standing rules, the hats it can
-choose, the project's profile and -- once chosen -- the hat's guidance.
+"""What the model is given in driver mode: the standing text, the catalogue
+index, the project's profile and -- once chosen -- the hat's guidance. The
+model is not given a list of hats to choose from.
 
 Everything here applies to every project and question alike: the rules
 are a short file, the hats come from their manifests and the profile from
@@ -96,18 +97,16 @@ def pack_chains(kernel_id: str) -> str:
 
 
 def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optional[str]) -> Dict[str, Any]:
-    hat_lines = "\n".join(f"- {h['discipline']}: {h['description']}" for h in hats())
     # 6b static-prefix-first (ORDERS_31OCT_1525Z): the STATIC lead -- intro,
-    # standing rules, the hat catalogue and the chosen hat's guidance -- is
+    # standing rules and the chosen hat's guidance -- is
     # identical across projects and turns, so it goes first and forms the longest
     # possible shared prefix for the provider's prefix cache. The per-project
     # profile (the only per-project-varying part) goes LAST, so it never shortens
     # that shared prefix. Order within the system message does not change what the
     # model is told, only where the cacheable boundary falls.
     parts = [
-        "You are The Fork, a construction project assistant.",
-        "Standing rules\n" + standing_rules(),
-        "Hats you can wear (choose with select_hat)\n" + hat_lines,
+        "You are The Shovel, a construction project assistant.",
+        "Standing rules\n\n" + standing_rules(),
         # Every registered formula, tool, workflow, skill and knowledge file,
         # one line each in a fixed order (app.agents.driver.catalogue).
         catalogue.index_block(),
