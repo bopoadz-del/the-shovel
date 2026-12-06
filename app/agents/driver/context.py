@@ -43,6 +43,21 @@ def hat_guidance(discipline: str) -> Optional[str]:
     return None
 
 
+#: The heading the user's pick reaches the model under (one brief, section 4).
+POINT_OF_VIEW_HEAD = "Point of view (picked by the user for this conversation)"
+
+
+def point_of_view(discipline: Optional[str]) -> Optional[str]:
+    """The hat's one point-of-view line, read from its manifest; None for no
+    pick, a name no hat has, or a hat that declares no line."""
+    from app.agents import catalog
+
+    for h in catalog.list_hats():
+        if h.discipline.value == discipline:
+            return (h.point_of_view or "").strip() or None
+    return None
+
+
 def project_profile(project_id: Optional[str], user_id: Optional[str]) -> str:
     if not project_id:
         return "No project is open; answer from general knowledge."
@@ -119,15 +134,17 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
     base = pack_chains(kernel_packs.base_kernel_id())
     if base:
         parts.append(base)
-    guidance = hat_guidance(hat) if hat else None
-    if guidance:
-        parts.append(f"You are wearing the {hat} hat.\n{guidance}")
-    # The chosen hat's pack adds its approved chains once the hat is chosen.
+    # The picked hat's pack adds its approved chains.
     worn = kernel_packs.hat_kernel_id(hat)
     if worn:
         chains = pack_chains(worn)
         if chains:
             parts.append(chains)
+    # The user's pick, one line, after everything every turn shares and
+    # before the project. The hat's guidance text is not sent.
+    line = point_of_view(hat) if hat else None
+    if line:
+        parts.append(f"{POINT_OF_VIEW_HEAD}\n{line}")
     parts.append(project_profile(project_id, user_id))
     # Per project and per write, so it goes after the profile, last.
     index = notes_index(project_id)
