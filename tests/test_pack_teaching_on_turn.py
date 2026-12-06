@@ -71,6 +71,34 @@ def test_line_text_is_the_pack_words_in_full(shipped, which):
             assert f"  not to be confused with {n['id']}: {n['difference']}" in text
 
 
+@pytest.mark.parametrize("which", [0, 1])
+def test_chain_text_names_steps_links_and_figures(shipped, entries, which):
+    chains = [c for _k, pack, _l, cid in _two_packs(shipped, entries)
+              for c in pack["chains"] if f"chains/{c['id']}" == cid]
+    assert len(chains) == 2 and chains[0]["id"] != chains[1]["id"]
+    chain = chains[which]
+    text = kp.chain_text(chain)
+    assert text.startswith(f"- {chain['id']}: {chain['purpose']}")
+    linked = 0
+    for n, step in enumerate(chain["steps"]):
+        assert f"step {n}: {step['formula']}(" in text
+        for name, value in step["inputs"].items():
+            if isinstance(value, dict):
+                linked += 1
+                assert f"{name}=step {value['from']['step']}'s {value['from']['output']}" in text
+            else:
+                assert f"{name}={json.dumps(value, default=str)}" in text
+    assert linked
+    assert chain["example"]
+    for fig in chain["example"]:
+        assert f"step {fig['step']} {fig['output']} = {fig['value']}" in text
+    bare = dict(chain, example=[])
+    assert "gives:" not in kp.chain_text(bare)
+    assert kp.chain_text(bare) == text.split("\n  gives:")[0]
+    words = {"steps": [dict(chain["steps"][0], inputs={"basis": f"as {chain['id']}", "rate": [1, 2]})]}
+    assert f'basis="as {chain["id"]}", rate=[1, 2])' in kp.chain_text(dict(bare, **words))
+
+
 def test_only_approved_lines_and_chains_are_sent_each_way(shipped, entries):
     (k1, p1, l1, c1), (k2, p2, l2, c2) = _two_packs(shipped, entries)
     for on in ({l1, c2}, {c1, l2}):
