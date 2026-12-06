@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "kernel-pack/1",
+  "title": "kernel-pack/2",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "kernel", "formulas", "knowledge", "skills", "chains"],
@@ -20,7 +20,44 @@
         "fingerprint": {"$ref": "#/definitions/fingerprint"},
         "approved": {"type": "boolean"},
         "purpose": {"$ref": "#/definitions/text"},
+        "not_to_be_confused_with": {"type": "array", "items": {"$ref": "#/definitions/neighbour"}},
+        "stage": {"$ref": "#/definitions/stage"}, "when_not": {"$ref": "#/definitions/text"},
+        "fed_by": {"$ref": "#/definitions/links_to"}, "feeds": {"$ref": "#/definitions/links_to"},
+        "informs": {"type": "array", "items": {"$ref": "#/definitions/id"}},
+        "question_kinds": {"type": "array", "items": {"$ref": "#/definitions/text"}},
+        "steps": {"type": "array", "items": {"$ref": "#/definitions/text"}},
+        "done_when": {"$ref": "#/definitions/text"}, "refusals": {"type": "array", "items": {"$ref": "#/definitions/text"}},
+        "example": {"type": "object", "additionalProperties": false, "required": ["given", "result"],
+                    "properties": {"given": {"$ref": "#/definitions/text"}, "result": {"$ref": "#/definitions/text"}}}
+      }
+    },
+    "stage": {"enum": [10, 50, 100]},
+    "links_to": {
+      "type": "array",
+      "items": {"type": "object", "additionalProperties": false, "required": ["id", "what"],
+                "properties": {"id": {"$ref": "#/definitions/id"}, "what": {"$ref": "#/definitions/text"}}}
+    },
+    "rag_line": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "fingerprint", "stage", "approved", "purpose"],
+      "properties": {
+        "id": {"$ref": "#/definitions/id"}, "fingerprint": {"$ref": "#/definitions/fingerprint"},
+        "stage": {"$ref": "#/definitions/stage"}, "approved": {"type": "boolean"},
+        "purpose": {"$ref": "#/definitions/text"}, "feeds": {"$ref": "#/definitions/links_to"},
+        "question_kinds": {"type": "array", "items": {"$ref": "#/definitions/text"}},
         "not_to_be_confused_with": {"type": "array", "items": {"$ref": "#/definitions/neighbour"}}
+      }
+    },
+    "craft_entry": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "text", "source", "date", "validated", "stage", "approved"],
+      "properties": {
+        "id": {"$ref": "#/definitions/text"}, "kind": {"enum": ["trick", "rule_of_thumb", "example", "note"]},
+        "text": {"$ref": "#/definitions/text"}, "source": {"$ref": "#/definitions/text"},
+        "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "validated": {"type": "boolean"}, "validated_by": {"type": ["string", "null"]},
+        "validated_on": {"type": ["string", "null"]}, "stage": {"$ref": "#/definitions/stage"},
+        "approved": {"type": "boolean"}
       }
     },
     "value": {
@@ -59,11 +96,25 @@
     }
   },
   "properties": {
-    "schema": {"const": "kernel-pack/1"},
+    "schema": {"enum": ["kernel-pack/1", "kernel-pack/2"]},
     "kernel": {"$ref": "#/definitions/id"},
     "formulas": {"type": "array", "items": {"$ref": "#/definitions/line"}},
     "knowledge": {"type": "array", "items": {"$ref": "#/definitions/line"}},
     "skills": {"type": "array", "items": {"$ref": "#/definitions/line"}},
-    "chains": {"type": "array", "minItems": 2, "items": {"$ref": "#/definitions/chain"}}
+    "chains": {"type": "array", "minItems": 2, "items": {"$ref": "#/definitions/chain"}},
+    "point_of_view": {"type": "object", "additionalProperties": false, "required": ["name", "line"],
+                      "properties": {"name": {"$ref": "#/definitions/text"}, "line": {"$ref": "#/definitions/text"}}},
+    "rag": {"type": "array", "items": {"$ref": "#/definitions/rag_line"}},
+    "guidance": {"$ref": "#/definitions/text"},
+    "rules": {"type": "array", "items": {"$ref": "#/definitions/text"}},
+    "links": {"type": "array",
+              "items": {"type": "object", "additionalProperties": false, "required": ["to", "when", "carry"],
+                        "properties": {"to": {"$ref": "#/definitions/id"}, "when": {"$ref": "#/definitions/text"},
+                                       "carry": {"$ref": "#/definitions/text"}}}},
+    "sources": {"type": "object", "additionalProperties": false,
+                "properties": {"context": {"type": "array", "items": {"$ref": "#/definitions/text"}},
+                               "verification": {"$ref": "#/definitions/text"},
+                               "failure_policy": {"$ref": "#/definitions/text"}}},
+    "craft": {"type": "array", "items": {"$ref": "#/definitions/craft_entry"}}
   }
 }
