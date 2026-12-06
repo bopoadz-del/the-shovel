@@ -3,9 +3,9 @@ input. The model got the needs-input result; the round went on. When the
 turn ends:
 - the model called again with an accepted input -> the computed figure is
   shown and code appends no question;
-- the model asked the user itself -> code appends nothing;
-- neither -> the calculator's own question reaches the user, and a figure
-  the model worked by hand is not shown (the user's own figures stay);
+- otherwise (the model asked the user itself or not) -> the calculator's
+  own question reaches the user once, and a figure the model worked by
+  hand is not shown (the user's own figures stay);
 - another tool's result backs a figure -> that figure is not removed.
 Synthetic calculators, scripted model, driven through ``loop.stream``;
 each piece of the reply passes ``loop._release``."""
@@ -67,7 +67,7 @@ def test_an_accepted_second_call_ends_with_the_figure_and_no_question(monkeypatc
     (4, "Which blend between nought and one should I use?"),
     (7, "Could you give me a blend inside the accepted range?"),
 ])
-def test_a_model_that_asks_the_user_itself_gets_nothing_appended(monkeypatch, bad, ask):
+def test_a_model_that_asks_the_user_itself_still_gets_the_question_once(monkeypatch, bad, ask):
     with registered(_NAME, _square, "Turn end gate", _SPEC, {"value": "ratio"}):
         events, seen = drive(monkeypatch, "calculate the turn end gate", [
             {"content": "", "tool_calls": [_first(bad)]},
@@ -77,8 +77,8 @@ def test_a_model_that_asks_the_user_itself_gets_nothing_appended(monkeypatch, ba
     text = answer_text(events)
     assert env.get("needs_input") is True
     assert ask in text
-    assert str(env.get("question") or "").strip() not in text
-    assert text.count("?") == 1
+    question = str(env.get("question") or "").strip()
+    assert question and text.count(question) == 1
 
 
 @pytest.mark.parametrize("bad,closing,removed", [

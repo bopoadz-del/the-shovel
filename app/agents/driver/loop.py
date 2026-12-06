@@ -533,9 +533,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 return None
             sent.append(piece)
             return {"type": "token", "content": piece}
-        if model_text and failed and not succeeded and llm_memory.figure_values(piece) - user_numbers - told_numbers:
-            # Every tool this turn failed: nothing backs a number the user
-            # did not write, bare counts included ("0 items were found").
+        if model_text and (failed or asking) and not succeeded and llm_memory.figure_values(piece) - user_numbers - told_numbers:
+            # No tool this turn returned a result (each failed, or a
+            # calculation's last result still needs an input): nothing backs
+            # a number the user did not write, bare counts included.
             if opening or not has_words("".join(sent)):
                 written[0] += len(piece.strip())  # removed whole: counted as cut
             return None
