@@ -1,0 +1,171 @@
+"""scripts/reach_table.py: every approved item cut into parts, and each part
+found whole, cut or absent in a turn's input. Every input here is built in
+the test; nothing reads the shipped catalogue or packs."""
+from __future__ import annotations
+
+import importlib.util
+import os
+
+import pytest
+
+from app.agents.driver import kernel_packs
+
+_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "reach_table.py")
+_spec = importlib.util.spec_from_file_location("reach_table", _PATH)
+rt = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rt)
+
+LONG_A = "Gives the volume of a trench from its length, width and depth, all in metres, never guessed."
+LONG_B = "Reads the rows of a priced table one by one and returns each row's own text with its cited page."
+
+
+def _turn(system, blocks=(), tools=()):
+    text = rt.norm(system)
+    return {"system": text, "spans": rt.sections(text, list(blocks)), "tools": [(n, rt.norm(t)) for n, t in tools]}
+
+
+@pytest.mark.parametrize("text", [LONG_A, LONG_B])
+def test_whole_cut_and_absent(text):
+    whole = _turn("lead\n\n" + text + "\n\ntail")
+    assert rt.find(text, whole) == ("whole", "system: system message")
+    cut = _turn("lead " + text[:rt.OPENING + 5] + "…")
+    assert rt.find(text, cut)[0] == "cut"
+    assert rt.find(text, _turn("lead only, nothing of it")) == ("absent", "-")
+
+
+@pytest.mark.parametrize("text", [LONG_A, LONG_B])
+def test_the_opening_alone_is_cut_one_char_short_is_absent(text):
+    opening = text[:rt.OPENING].rstrip()
+    assert rt.find(text, _turn("x " + opening + "…"))[0] == "cut"
+    assert rt.find(text, _turn("x " + opening[:-1]))[0] == "absent"
+
+
+@pytest.mark.parametrize("text", [LONG_A, LONG_B])
+def test_whitespace_is_collapsed_both_sides(text):
+    spaced = text.replace(" ", "\n   ", 3)
+    assert rt.find(spaced, _turn(text))[0] == "whole"
+    assert rt.find(text, _turn(spaced))[0] == "whole"
+
+
+@pytest.mark.parametrize("name,other", [("index", "rules"), ("rules", "index")])
+def test_the_section_is_the_block_holding_the_text(name, other):
+    turn = _turn("intro\n\nblock one " + LONG_A + "\n\nblock two " + LONG_B,
+                 blocks=[(name, "block one " + LONG_A), (other, "block two " + LONG_B)])
+    assert rt.find(LONG_A, turn) == ("whole", f"system: {name}")
+    assert rt.find(LONG_B, turn) == ("whole", f"system: {other}")
+
+
+def test_the_narrowest_block_wins():
+    outer = "outer " + LONG_A + " end"
+    turn = _turn(outer, blocks=[("outer", outer), ("inner", LONG_A)])
+    assert rt.find(LONG_A, turn)[1] == "system: inner"
+    assert rt.section_at(turn["spans"], 0) == "outer"
+    assert rt.section_at([], 3) == "system message"
+
+
+@pytest.mark.parametrize("text,tool", [(LONG_A, "calc"), (LONG_B, "rows")])
+def test_a_part_in_a_tool_schema_names_the_tool(text, tool):
+    turn = _turn("no teaching here", tools=[("other", "unrelated words"), (tool, "desc " + text)])
+    assert rt.find(text, turn) == ("whole", f"tool {tool}")
+    turn = _turn("no teaching here", tools=[(tool, "desc " + text[:rt.OPENING + 3])])
+    assert rt.find(text, turn) == ("cut", f"tool {tool}")
+
+
+def _item(kind, text, entry=None):
+    return {"kind": kind, "source": "s", "id": f"{kind}:x", "state": "approved", "entry": entry,
+            "parts": [("purpose", text)]}
+
+
+def test_every_turn_some_turns_cut_absent():
+    full = {"a": _turn(LONG_A), "b": _turn(LONG_A)}
+    some = {"a": _turn(LONG_A), "b": _turn("nothing")}
+    cut = {"a": _turn(LONG_A[:50]), "b": _turn(LONG_A)}
+    none = {"a": _turn("nothing"), "b": _turn("nothing at all")}
+    rows = {k: rt.table([_item("formula", LONG_A)], t)[0] for k, t in
+            (("full", full), ("some", some), ("cut", cut), ("none", none))}
+    assert rows["full"]["every_turn"] == "whole" and rows["full"]["whole_on"] == ["every turn"]
+    assert rows["some"]["every_turn"] == "some turns" and rows["some"]["whole_on"] == ["a"]
+    assert rows["cut"]["every_turn"] == "cut" and rows["cut"]["whole_on"] == ["b"]
+    assert rows["none"]["every_turn"] == "absent" and rows["none"]["whole_on"] == []
+    assert rows["none"]["where"] == [] and rows["full"]["where"] == ["system: system message"]
+    assert all(r["lookup"] == "n/a" for r in rows.values())  # no entry id: not looked up
+
+
+def test_summary_counts_per_kind():
+    turns = {"a": _turn(LONG_A)}
+    rows = rt.table([_item("formula", LONG_A), _item("formula", LONG_B), _item("skill", LONG_B)], turns)
+    s = rt.summary(rows)
+    assert s["formula"]["parts"] == 2 and s["formula"]["whole"] == 1 and s["formula"]["absent"] == 1
+    assert s["skill"]["parts"] == 1 and s["skill"]["absent"] == 1 and s["skill"]["whole"] == 0
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_file_parts_and_unapproved_files_are_not_items(approved):
+    doc = {"kind": "formula", "hints": {
+        "approved": approved, "purpose": LONG_A, "when_not": "Not for rock.",
+        "not_to_be_confused_with": [{"id": "formula:other", "difference": LONG_B}],
+        "output_meaning": {"volume": "The bank volume."},
+        "links": [{"id": "formula:next", "role": "feeds", "input": "v", "how": "Feeds the haul."}],
+        "example": {"inputs": {"l": 2, "w": 3}, "outputs": {"v": 6}}}}
+    parts = dict(rt.file_parts(doc))
+    assert parts["purpose"] == LONG_A and parts["neighbour formula:other"] == LONG_B
+    assert parts["when_not"] == "Not for rock." and parts["output volume"] == "The bank volume."
+    assert parts["link feeds formula:next"] == "Feeds the haul."
+    assert parts["example given"] == "l = 2, w = 3" and parts["example result"] == "v = 6"
+    items = rt.approved_items(files={"formula:x": doc}, packs={}, basis={})
+    assert [i["id"] for i in items] == (["formula:x"] if approved else [])
+
+
+def test_blank_parts_are_dropped():
+    doc = {"kind": "rag", "hints": {"approved": True, "purpose": "  ", "not_to_be_confused_with": [],
+                                    "question_kinds": [{"kind": "k1", "role": "leads", "how": LONG_B}]}}
+    assert rt.file_parts(doc) == [("question kind k1 (leads)", LONG_B)]
+
+
+def _skill(i, words):
+    return {"id": i, "kind": "skill", "name": words, "for": words, "inputs": [], "outputs": [],
+            "code": {}, "source": "s"}
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_pack_lines_approved_stale_and_unapproved(edited):
+    basis = {"skill:a": _skill("skill:a", "first"), "skill:b": _skill("skill:b", "second")}
+    line = {"id": "skill:a", "approved": True, "purpose": LONG_A,
+            "not_to_be_confused_with": [{"id": "skill:b", "difference": LONG_B}]}
+    line["fingerprint"] = kernel_packs.line_fingerprint(basis, "skills", line)
+    off = {"id": "skill:b", "approved": False, "purpose": LONG_B, "not_to_be_confused_with": []}
+    off["fingerprint"] = kernel_packs.line_fingerprint(basis, "skills", off)
+    if edited:
+        basis["skill:b"] = _skill("skill:b", "second, changed")
+    pack = {"kernel": "kernel:k", "skills": [line, off]}
+    items = rt.approved_items(files={}, packs={"kernel:k": pack}, basis=basis)
+    assert [(i["id"], i["state"], i["kind"], i["entry"]) for i in items] == [
+        ("skills/skill:a", "stale" if edited else "approved", "skill", "skill:a")]
+    assert items[0]["parts"] == [("purpose", LONG_A), ("neighbour skill:b", LONG_B)]
+
+
+@pytest.mark.parametrize("steps", [2, 3])
+def test_a_chain_is_its_purpose_and_each_step(steps):
+    chain = {"id": "c", "purpose": LONG_A,
+             "steps": [{"formula": f"formula:f{n}", "inputs": {"a": n} if n == 0 else
+                        {"a": {"from": {"step": n - 1, "output": "out"}}}} for n in range(steps)],
+             "example": [{"step": steps - 1, "output": "out", "value": 7}]}
+    parts = rt.pack_parts("chains", chain)
+    assert parts[0] == ("purpose", LONG_A)
+    assert [p[0] for p in parts[1:]] == [f"step {n}" for n in range(steps)] + ["gives"]
+    assert parts[-1][1] == f"gives: step {steps - 1} out = 7"
+    assert "step 0's out" in parts[2][1]
+
+
+@pytest.mark.parametrize("text", [LONG_A, LONG_B])
+def test_lookup_whole_cut_absent_and_no_entry(monkeypatch, text):
+    from app.agents.driver import catalogue
+
+    held = {"formula:whole": {"when_not": "Not to be confused with " + text},
+            "formula:cut": {"for": text[:rt.OPENING].rstrip() + "…"},
+            "formula:none": {"for": "other words"}}
+    monkeypatch.setattr(catalogue, "lookup", lambda ids: {"entries": [held[i] for i in ids]})
+    assert rt.in_lookup(text, "formula:whole") == "whole"
+    assert rt.in_lookup(text, "formula:cut") == "cut"
+    assert rt.in_lookup(text, "formula:none") == "absent"
+    assert rt.in_lookup(text, None) == "n/a"
