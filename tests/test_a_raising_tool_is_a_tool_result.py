@@ -123,3 +123,28 @@ def test_cancellation_is_not_swallowed():
             asyncio.run(agent()._run_tool_call(call(name, {}, "c1")))
     finally:
         _TOOLS.pop(name, None)
+
+
+@pytest.mark.parametrize("tool_name,exc", [("alpha_probe", OSError("disk")), ("beta_probe", TypeError("t"))])
+def test_raised_is_a_failed_result_wraps_any_run_directly(tool_name, exc):
+    """app.agents.core.tools._raised_is_a_failed_result, called directly."""
+    from app.agents.core.tools import _raised_is_a_failed_result
+
+    async def run(_self, _tool_call, *_a, **_k):
+        raise exc
+
+    got = asyncio.run(_raised_is_a_failed_result(run)(None, call(tool_name, {}, "c1")))
+    assert got == {"name": tool_name, "ok": False, "result": {
+        "status": "error",
+        "error": f"the tool failed before it returned ({type(exc).__name__}); nothing is known from it",
+    }}
+
+
+@pytest.mark.parametrize("value", [{"ok": True, "n": 1}, {"ok": False, "n": 2}])
+def test_raised_is_a_failed_result_leaves_a_returned_value_alone(value):
+    from app.agents.core.tools import _raised_is_a_failed_result
+
+    async def run(_self, _tool_call, *_a, **_k):
+        return value
+
+    assert asyncio.run(_raised_is_a_failed_result(run)(None, call("gamma_probe", {}, "c1"))) is value
