@@ -195,6 +195,10 @@ class AgentManifest(BaseModel):
     extends: Optional[str] = None
     discipline: Discipline
     system_prompt_guidance: str
+    #: What an answer given under this hat is about (a hat is the focus of
+    #: the result, never a limit on what the model uses). Every shipped hat
+    #: states it; the catalogue refuses a hat file without one.
+    result_focus: Optional[str] = None
     activation: ActivationConfig
     context_sources: List[ContextSource]
     allowed_actions: List[str] = Field(default_factory=list)
