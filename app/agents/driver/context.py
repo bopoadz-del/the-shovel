@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 from app.agents.driver import catalogue, kernel_packs
 from app.core.answer_report_intent import answer_export_capability_note
@@ -84,18 +84,22 @@ def notes_index(project_id: Optional[str]) -> str:
             "with read_memory; write_memory with the same name replaces it.\n" + "\n".join(lines))
 
 
-def pack_chains(kernel_id: str) -> str:
-    """One kernel pack's approved chains as a turn carries them, or "" when
-    the packs cannot be loaded (the fault is logged; the turn then goes
-    without them)."""
+def pack_teaching() -> str:
+    """Every kernel pack's approved teaching as a turn carries it
+    (``kernel_packs.teaching_block``), or "" when the packs cannot be loaded
+    (the fault is logged; the turn then goes without it)."""
     try:
-        return kernel_packs.chains_block(kernel_id)
+        return kernel_packs.teaching_block()
     except kernel_packs.KernelPackError as exc:
-        logging.getLogger(__name__).error("kernel pack chains not sent: %s", exc)
+        logging.getLogger(__name__).error("kernel pack teaching not sent: %s", exc)
         return ""
 
 
-def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optional[str]) -> Dict[str, Any]:
+def system_message(project_id: Optional[str], user_id: Optional[str],
+                   hat: Union[None, str, Sequence[str]]) -> Dict[str, Any]:
+    """``hat`` is the hat worn, or every hat worn this turn in the order
+    chosen: each one's guidance is carried, so a later choice removes
+    nothing an earlier one added."""
     hat_lines = "\n".join(f"- {h['discipline']}: {h['description']}" for h in hats())
     # 6b static-prefix-first (ORDERS_31OCT_1525Z): the STATIC lead -- intro,
     # standing rules, the hat catalogue and the chosen hat's guidance -- is
@@ -115,20 +119,15 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
         # can take from a finished answer. Static, so it stays in the lead.
         answer_export_capability_note().strip(),
     ]
-    # The base pack's approved chains ride every turn, hat or no hat; the
-    # same on every turn, so they stay in the static lead.
-    base = pack_chains(kernel_packs.base_kernel_id())
-    if base:
-        parts.append(base)
-    guidance = hat_guidance(hat) if hat else None
-    if guidance:
-        parts.append(f"You are wearing the {hat} hat.\n{guidance}")
-    # The chosen hat's pack adds its approved chains once the hat is chosen.
-    worn = kernel_packs.hat_kernel_id(hat)
-    if worn:
-        chains = pack_chains(worn)
-        if chains:
-            parts.append(chains)
+    # Every pack's approved teaching rides every turn, hat or no hat: the
+    # same on every turn, so it stays in the static lead.
+    teaching = pack_teaching()
+    if teaching:
+        parts.append(teaching)
+    for worn in ([hat] if isinstance(hat, str) else list(hat or [])):
+        guidance = hat_guidance(worn) if worn else None
+        if guidance:
+            parts.append(f"You are wearing the {worn} hat.\n{guidance}")
     parts.append(project_profile(project_id, user_id))
     # Per project and per write, so it goes after the profile, last.
     index = notes_index(project_id)
