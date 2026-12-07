@@ -305,3 +305,18 @@ def test_a_lookup_naming_no_id_asks_for_ids_and_returns_no_kernel(monkeypatch, s
         assert catalogue.lookup(f" {k1} ")["entries"][0]["id"] == k1  # a stray space is not a new id
     finally:
         catalogue._CACHE.clear()
+
+
+@pytest.mark.parametrize("which", [0, -1])
+def test_the_lookup_description_names_the_kernel_door_in_one_sentence(which):
+    """catalogue.LOOKUP_SCHEMA: the model is told, once, that the id a turn's
+    teaching groups a kernel under can be looked up for that kernel's teaching
+    whole; no other sentence of the description speaks of kernels."""
+    from app.agents.driver import catalogue
+
+    kid = catalogue.kernel_entries()[which]["id"]
+    door = kid.split(":", 1)[0] + ":"
+    text = catalogue.LOOKUP_SCHEMA["function"]["description"]
+    sentences = [s for s in text.split(". ") if door in s or "kernel" in s.lower()]
+    assert len(sentences) == 1, sentences
+    assert "teaching whole" in sentences[0]
