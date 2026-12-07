@@ -657,6 +657,11 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
         entry["examples"] = entry.get("examples") or example_shown(doc)
         entry["gaps"] = [g for g in entry["gaps"]
                          if g not in ("for", "when_to_use", "when_not", "examples") or not entry[g]]
+        # Lookup reads the approved teaching whole, word for word as every
+        # turn tells it: ``for`` is one line and a registry's own
+        # when_to_use / when_not is never replaced, so neither carries it.
+        # The file is keyed by the entry's id, so that id names it.
+        entry["teaching"] = [teaching_text(dict(doc, id=entry["id"]))]
         written.append((entry, doc["hints"].get("links") or []))
     known = {e["id"] for e in out}
     for entry, links in written:
@@ -705,6 +710,22 @@ def enriched(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return enrich(entries, files)
 
 
+def _said(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _add_teaching(entry: Dict[str, Any], line: Dict[str, Any], text: str) -> None:
+    """Put a pack line's teaching on ``entry["teaching"]`` (what lookup
+    returns whole) unless every part of it -- its purpose and each
+    neighbour's difference -- is already said there word for word, so an
+    item switched on in both a file and a pack is told once."""
+    told = _said(" ".join(entry.get("teaching") or []))
+    parts = [line.get("purpose")] + [n.get("difference") for n in line.get("not_to_be_confused_with") or []]
+    if all(_said(p) in told for p in parts):
+        return
+    entry.setdefault("teaching", []).append(text)
+
+
 def apply_pack_lines(entries: List[Dict[str, Any]],
                      packs: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The entries with the packs' teaching lines, as copies, in the same
@@ -743,6 +764,7 @@ def apply_pack_lines(entries: List[Dict[str, Any]],
                 purpose = catalogue._one_line(line["purpose"])
                 if purpose:
                     entry["for"] = purpose
+                _add_teaching(entry, line, kernel_packs.line_text(line))
                 entry["gaps"] = [g for g in entry["gaps"]
                                  if g not in ("for", "when_to_use", "when_not") or not entry[g]]
     return out

@@ -91,8 +91,10 @@ def _entries() -> Dict[str, Dict[str, Any]]:
 
 
 #: The fields of a catalogue entry that are not what its id is or does: the
-#: stamps and the gap list kept ABOUT the entry.
-NOT_FACTS = ("stamps", "gaps")
+#: stamps and the gap list kept ABOUT the entry, and the approved teaching
+#: put on it for lookup (the files' and packs' own words, re-told whole; a
+#: pack line is not stamped against another line's words).
+NOT_FACTS = ("stamps", "gaps", "teaching")
 
 
 def procedure_behind(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -577,6 +579,20 @@ def line_text(line: Dict[str, Any]) -> str:
     return "\n".join(out)
 
 
+def kernel_teaching(pack: Dict[str, Any],
+                    entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[str]:
+    """One pack's switched-on teaching, item by item, as a turn carries it
+    under the pack's kernel id: each approved, non-stale formula / knowledge
+    / skill line (``line_text``), then each approved chain (``chain_text``).
+    Empty when the pack lets nothing through."""
+    entries = entries if entries is not None else _entries()
+    let = set(approved_lines(pack, entries))
+    body = [line_text(line) for part, line in _lines(pack)
+            if part != "chains" and f"{part}/{line['id']}" in let]
+    body += [chain_text(c) for c in pack.get("chains") or [] if f"chains/{c['id']}" in let]
+    return body
+
+
 def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
                    entries: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     """The text every turn carries, hat or no hat: every pack's approved,
@@ -590,11 +606,7 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
     base = base_kernel_id()
     groups = []
     for kid in sorted(packs, key=lambda k: (k != base, k)):
-        pack = packs[kid]
-        let = set(approved_lines(pack, entries))
-        body = [line_text(line) for part, line in _lines(pack)
-                if part != "chains" and f"{part}/{line['id']}" in let]
-        body += [chain_text(c) for c in pack.get("chains") or [] if f"chains/{c['id']}" in let]
+        body = kernel_teaching(packs[kid], entries)
         if body:
             groups.append(f"{kid}\n" + "\n".join(body))
     if not groups:
