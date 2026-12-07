@@ -69,9 +69,10 @@ def test_a_craft_worked_case_is_what_the_calculator_gives(name, entry):
     assert entry["approved"] is False
 
 
-def test_a_pack_that_carries_guidance_is_held_here():
+@pytest.mark.parametrize("part", ["guidance", "sources"])
+def test_a_pack_that_carries_a_hat_part_is_held_here(part):
     carrying = [path.stem for path in sorted((ROOT / "catalogue_packs").glob("*.json"))
-                if "guidance" in _load(f"catalogue_packs/{path.name}")
+                if part in _load(f"catalogue_packs/{path.name}")
                 and path.stem != "schema"]
     assert carrying == KERNELS
 
