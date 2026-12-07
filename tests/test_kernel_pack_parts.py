@@ -90,3 +90,19 @@ def test_every_hand_value_of_a_planning_formula_is_a_craft_case(formula):
     for case in _load(f"tests/hand_values/{formula}.json"):
         opening = f"formula:{formula}: given {json.dumps(case['inputs'])} "
         assert any(opening in text for text in texts), opening
+
+
+# The working homes of the knowledge files added to the quantities pack.
+QUANTITIES_HOMES = [f"asphalt.{name}" for name in (
+    "bitumen_budget", "bitumen_content", "compaction_trial_30m", "haul_ton_km",
+    "marshall_stiffness", "material_overconsumption", "material_stock",
+    "paving_hours", "plant_layout", "rolling_rules", "theoretical_bitumen")] + [
+    f"earthworks.{name}" for name in (
+        "compacted_material", "compaction_water", "fill_layers",
+        "material_properties_table")]
+
+
+@pytest.mark.parametrize("name", QUANTITIES_HOMES)
+def test_a_quantities_knowledge_file_has_its_home_line(name):
+    lines = _load("catalogue_packs/quantities.json")["knowledge"]
+    assert [line["id"] for line in lines].count(f"knowledge:{name}") == 1
