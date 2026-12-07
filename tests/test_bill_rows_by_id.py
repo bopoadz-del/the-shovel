@@ -560,7 +560,7 @@ def test_read_project_bill_chooses_no_bill_for_the_model(project, document_id):
     if document_id is None:
         assert [b["document_id"] for b in out["bills"]] == ["d1", "d2"]
     else:
-        assert out == {"status": "error", "reason": agg.NO_DERIVED_SHEET}
+        assert (out["status"], out["reason"]) == ("error", "no_such_document_in_project")
 
 
 @pytest.mark.asyncio

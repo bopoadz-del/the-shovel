@@ -134,16 +134,17 @@ def test_fetch_by_exact_name_duplicate_latest_wins(fetch_env):
     assert doc["id"] == "d3"
 
 
-def test_fetch_ambiguous_name_asks_which(fetch_env):
-    content, doc, err = runtime_mod._fetch_document_content("p1", "", "BOQ")
-    assert content is None
-    assert err is not None and "ask the user which" in err
+@pytest.mark.parametrize("part", ["BOQ", "RFP_final"])
+def test_fetch_part_of_a_name_names_no_document(fetch_env, part):
+    content, doc, err = runtime_mod._fetch_document_content("p1", "", part)
+    assert content is None and doc is None
+    assert err == "no such document in this project"
 
 
 def test_fetch_unknown_id_honest_error(fetch_env):
     content, doc, err = runtime_mod._fetch_document_content("p1", "zzz", "")
     assert content is None
-    assert "no document with id" in err
+    assert err == "no such document in this project"
 
 
 def test_fetch_truncates_large_documents(monkeypatch, fetch_env):

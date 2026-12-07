@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.core import bill_table_geometry as g
+from app.core import document_ref
 from app.core import row_ids
 
 _LOG = logging.getLogger(__name__)
@@ -879,7 +880,8 @@ NO_READABLE_BYTES = "derived_sheet_has_no_readable_bytes"
 UNREADABLE_SHEET = "derived_sheet_is_not_a_readable_workbook"
 #: Every reason a bill (or the whole call) did not return; the tool declares
 #: these, and they are the only error words of it a user is shown.
-REASON_CODES = (NO_DERIVED_SHEET, NO_READABLE_BYTES, UNREADABLE_SHEET)
+REASON_CODES = (NO_DERIVED_SHEET, NO_READABLE_BYTES, UNREADABLE_SHEET,
+                document_ref.NO_DOCUMENT)
 
 
 def _unreadable_sheet_errors() -> tuple[type[BaseException], ...]:
@@ -913,6 +915,22 @@ def derived_bill_documents(project_id: str, document_id: str | None = None) -> l
     return out
 
 
+def _bills_in_scope(
+    project_id: str, document_id: str | None,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """``(derived bills, None)`` for the named document (every bill when none
+    is named), else ``([], reply)``: no such document, or no bill sheet."""
+    doc = document_ref.find(project_id, document_id) if document_id else None
+    # A value that resolves to nothing is still tried as it is: a derived
+    # copy may name a source that has no row of its own.
+    docs = derived_bill_documents(project_id, doc.get("id") if doc else document_id)
+    if docs:
+        return docs, None
+    if document_id and doc is None:
+        return [], document_ref.no_such_document(project_id, document_id)
+    return [], {"status": "error", "reason": NO_DERIVED_SHEET}
+
+
 def _load_bill(doc: dict[str, Any]) -> tuple[dict[str, Any], list[SheetRow] | None, Any]:
     """``(head, joined rows or None, ranges)`` for one derived bill document;
     rows is ``None`` and ``head`` carries the reason when it cannot be read."""
@@ -943,9 +961,9 @@ def read_project_bill(
     """:func:`read_bill` over one derived bill of the project. With no
     ``document_id`` and more than one derived bill, nothing is chosen for the
     model: the bills are listed by id and it names one."""
-    docs = derived_bill_documents(project_id, document_id)
-    if not docs:
-        return {"status": "error", "reason": NO_DERIVED_SHEET}
+    docs, missing = _bills_in_scope(project_id, document_id)
+    if missing:
+        return missing
     if len(docs) > 1:
         return {"status": "error",
                 "error": "more than one bill; pass the document_id of the one to read",
@@ -977,9 +995,8 @@ def aggregate_project_bills(
     * its fingerprint is no bill's in the project (:data:`REREAD`), or it is
       not an id (:data:`NOT_AN_ID`)."""
     ids = [str(i or "").strip() for i in row_ids]
-    docs = derived_bill_documents(project_id, document_id)
-    if not docs:
-        out = {"status": "error", "reason": NO_DERIVED_SHEET}
+    docs, out = _bills_in_scope(project_id, document_id)
+    if out:
         _LOG.info("%s", selection_log_line(out, row_ids=ids, measure=measure))
         return out
     bills: list[dict[str, Any]] = []

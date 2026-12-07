@@ -64,7 +64,8 @@
       "reason_codes": [
         "no_derived_bill_sheet",
         "derived_sheet_has_no_readable_bytes",
-        "derived_sheet_is_not_a_readable_workbook"
+        "derived_sheet_is_not_a_readable_workbook",
+        "no_such_document_in_project"
       ]
     },
     "source": {

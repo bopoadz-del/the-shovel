@@ -52,6 +52,8 @@ from app.lib import formula_registry
 #: and contract-figure rule were pending, and the two FIDIC contract notes
 #: and the interim payment flow whose words carry that rule. Their examples
 #: are invented figures; no project or document is named.
+#: The document reader's name rule and the document list's id (one name for a
+#: document) are PENDING the same way: both pins were recomputed with the new words in.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
@@ -83,8 +85,8 @@ APPROVED_HINT_SHA256 = {
     "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
     "tool:bill_rows_read": "baffc224eee986f97c2751c403b11f7b3a5f65c99e5130886d43cc707b8f2fe2",
     "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
-    "tool:fetch_document": "07c607a86ea773b422d5ea4f82015f0be6c38b62a9c3daac736c8a5a73c6e642",
-    "tool:list_project_documents": "315b8e9513f4b55401a9345805719272283472aacd64ac3f0f99baa75f61c89f",
+    "tool:fetch_document": "142344be608c15e8d135f6d5c530ad019fbd7fd3fb88e31b4967331fe0e96a24",
+    "tool:list_project_documents": "458e21a2c3652a8aee3eb982af86e58495c5c741606969349b0f28cc82bda5c4",
     "tool:table_rows_read": "fada88a331be4db083c76e906be9df1575ce60c88b8c60b4d2e10e216b05ea40",
     # owner approved, 5 Dec, stage 1
     "formula:delay_damages_daily": "e8586a61f08d33df2550b413aa44b518ee37903a924789fcbf8b6a9cea8f2fd5",

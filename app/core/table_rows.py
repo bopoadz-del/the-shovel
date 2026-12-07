@@ -19,12 +19,12 @@ import os
 from typing import Any
 
 from app.core import row_ids
+from app.core.document_ref import NO_DOCUMENT
 
 _LOG = logging.getLogger(__name__)
 
 READ_TOOL = "table_rows_read"
 
-NO_DOCUMENT = "no_such_document_in_project"
 NOT_A_TABLE = "document_is_not_a_workbook"
 NO_READABLE_BYTES = "document_has_no_readable_bytes"
 UNREADABLE = "workbook_is_not_readable"
@@ -156,12 +156,12 @@ def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], 
     """``(head, sheets)`` of one visible workbook of the project, read from
     its stored bytes; ``sheets`` is ``None`` and ``head`` states the reason
     when it cannot be read."""
-    from app.core import bill_aggregate, doc_index, projects
+    from app.core import bill_aggregate, doc_index, document_ref, projects
 
-    doc = next((d for d in projects.list_documents(project_id)
-                if d.get("id") == document_id and d.get("retrieval_visible") is not False), None)
-    if doc is None:
-        return {"status": "error", "reason": NO_DOCUMENT}, None
+    doc = document_ref.find(project_id, document_id)
+    if doc is None or doc.get("retrieval_visible") is False:
+        return document_ref.no_such_document(project_id, document_id), None
+    document_id = doc.get("id")
     head = {"document_id": document_id, "filename": doc.get("original_name")}
     ext = os.path.splitext(str(doc.get("original_name") or ""))[1].lower()
     if ext not in doc_index._SPREADSHEET_EXTS:

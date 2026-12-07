@@ -224,7 +224,7 @@ def test_project_scope_reads_each_derived_sheet_separately(two_bills, tmp_path, 
 def test_project_scope_without_a_derived_sheet(two_bills, tmp_path, document_id):
     out = agg.aggregate_project_bills("p", row_ids=_named(tmp_path, {"two": ["F1"]}),
                                       document_id=document_id)
-    assert out == {"status": "error", "reason": agg.NO_DERIVED_SHEET}
+    assert (out["status"], out["reason"]) == ("error", "no_such_document_in_project")
 
 
 def _tool_call(args):
@@ -244,8 +244,8 @@ def runtime():
     ("p", {"two": ["F1", "F2", "F3"]}, {"measure": "AMOUNT", "document_id": "d2"}, True, "sum", 1650.0),
     ("p", {"two": ["F1"]}, {"measure": "rate"}, False, "error",
      "measure must be one of ('quantity', 'amount')"),
-    ("p", {"two": ["F1"]}, {"document_id": "s9"}, False, "reason", agg.NO_DERIVED_SHEET),
-], ids=["no-project", "quantity", "amount", "bad-measure", "no-sheet"])
+    ("p", {"two": ["F1"]}, {"document_id": "s9"}, False, "reason", "no_such_document_in_project"),
+], ids=["no-project", "quantity", "amount", "bad-measure", "no-document"])
 async def test_tool_handler(runtime, two_bills, tmp_path, project_id, spec, args, ok, field, value):
     from app.agents.base.bill_rows import handle_bill_rows_aggregate
     from app.agents.core.tool_registry import ToolCall
