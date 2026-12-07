@@ -37,6 +37,10 @@ BETA = _spec("zz_beta_calc", "Beta load", "otherhat", "Loads beta.", {
 
 @pytest.fixture
 def two_formula_registry(monkeypatch):
+    # The calculator table is built from the registry when its module is first
+    # imported: import it from the real registry before the stand-in goes in,
+    # or the table keeps the two stand-ins for every later test file.
+    import app.lib.construction_formulas  # noqa: F401
     monkeypatch.setattr(formula_registry, "specs_for", lambda hat: [ALPHA])
     monkeypatch.setattr(formula_registry, "all_specs", lambda: [ALPHA, BETA])
     monkeypatch.setattr(formula_registry, "parameters", lambda spec: spec._params)
