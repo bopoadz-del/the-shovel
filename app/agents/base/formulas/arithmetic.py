@@ -33,8 +33,9 @@ _LOG = logging.getLogger(__name__)
 OPERATORS = ("add", "subtract", "multiply", "divide")
 
 #: A value's declared unit: a bare number. Its real unit is given beside it
-#: (``a_unit`` / ``b_unit``); a value written with a unit is refused and asked
-#: for by its label, so the unit goes where the arithmetic reads it.
+#: (``a_unit`` / ``b_unit``); a value written with a unit is split at the
+#: input boundary (``formula_registry.normalise_inputs``): the number comes
+#: here and the unit goes beside it, where the arithmetic reads it.
 BARE_NUMBER = "ratio"
 
 #: The magnitude either value may have. Wide on purpose: this is plain

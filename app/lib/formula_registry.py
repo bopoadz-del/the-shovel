@@ -1237,8 +1237,304 @@ def check_inputs(name: str, values: Dict[str, Any]) -> Tuple[Dict[str, Any], Lis
     return out, rejected
 
 
+#: The tag of a calendar date held as a value. A date is
+#: ``{"kind": "date", "value": "<ISO-8601 day>"}``: text under a tag, with no
+#: number in it. Every reader of numbers here (``_number``, ``figure_value``,
+#: the sheet's own) returns None for it, so a date is never read as a figure
+#: by any consumer; it is refused where it meets a numeric input.
+DATE_KIND = "date"
+
+
+def iso_day(text: Any) -> Optional[str]:
+    """``text`` when it is one calendar day written in full ISO form
+    ("2041-03-10"), else None. A number, a compact form ("20410310"), a day
+    that does not exist and any other text are not a date."""
+    from datetime import date
+
+    if not isinstance(text, str):
+        return None
+    written = text.strip()
+    try:
+        parsed = date.fromisoformat(written)
+    except ValueError:
+        _log.debug("iso_day: %.40r is not a calendar day", text)
+        return None
+    return written if parsed.isoformat() == written else None
+
+
+def date_value(value: Any) -> Optional[Dict[str, str]]:
+    """The tagged date ``value`` is -- a tagged date, or a day written in
+    ISO text -- else None. There is no reading of a number as a date."""
+    if isinstance(value, dict):
+        if value.get("kind") != DATE_KIND:
+            return None
+        value = value.get("value")
+    day = iso_day(value)
+    return {"kind": DATE_KIND, "value": day} if day else None
+
+
+def dates_as_text(values: Dict[str, Any]) -> Dict[str, Any]:
+    """``values`` with every tagged date as its ISO text, for a caller that
+    reads its inputs as written text. The text is still no number."""
+    out = dict(values)
+    for key, value in values.items():
+        tagged = date_value(value) if isinstance(value, dict) else None
+        if tagged is not None:
+            out[key] = tagged["value"]
+    return out
+
+
+def result_kind(value: Any) -> str:
+    """What one output of a formula is, as a step holds it: ``number``,
+    ``date``, ``flag``, ``text``, or ``table`` (a list or an object: a
+    breakdown, never one value). "" for nothing at all (None, blank text)
+    and for a number that is not finite."""
+    if isinstance(value, bool):
+        return "flag"
+    if isinstance(value, (int, float)):
+        return "number" if _number(value) is not None else ""
+    if isinstance(value, str):
+        if iso_day(value):
+            return DATE_KIND
+        return "text" if value.strip() else ""
+    if isinstance(value, (list, tuple, dict)):
+        return "table"
+    return ""
+
+
+#: The kinds of result a step holds as one value.
+HELD_KINDS = ("number", DATE_KIND, "flag", "text")
+
+
+@dataclass(frozen=True)
+class Accepted:
+    """One input as the formula receives it, with the unit it is held in
+    ("" for an input that carries none: an option, a flag, a date)."""
+    value: Any
+    unit: str = ""
+
+
+@dataclass(frozen=True)
+class Refused:
+    """One input the formula does not run on: the reason by its code and the
+    whole refusal row (label, declared unit, the value as written, range)."""
+    reason: str
+    row: Dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Inputs:
+    """What ``normalise_inputs`` returns: every supplied input either
+    ``Accepted`` or ``Refused``, and the unit conversions made. Never a bare
+    number: a caller reads ``values()`` to run and ``refusals()`` to refuse."""
+    held: Dict[str, Any]
+    conversions: Tuple[Dict[str, Any], ...] = ()
+
+    def values(self) -> Dict[str, Any]:
+        """Every supplied input as the formula would receive it. A refused
+        value stays as it was written, so it is not also reported missing."""
+        return {k: (h.value if isinstance(h, Accepted) else h.row.get("supplied"))
+                for k, h in self.held.items()}
+
+    def refusals(self) -> List[Dict[str, Any]]:
+        return [{k: v for k, v in h.row.items() if k != "supplied"}
+                for h in self.held.values() if isinstance(h, Refused)]
+
+
+def _carried_units(params: Dict[str, ParamSpec], values: Dict[str, Any]) -> Dict[str, Any]:
+    """A figure written with its unit, given to an input that is a bare
+    number with its unit declared beside it (``<input>_unit``): the number
+    goes to the input and the unit it was written with goes beside it. The
+    written unit is the figure's own, so it stands over one typed beside it."""
+    out = dict(values)
+    for key, value in values.items():
+        beside = unit_beside(params, key)
+        parsed = value_and_unit(value) if beside else None
+        if parsed is not None:
+            out[key], out[beside] = parsed
+    return out
+
+
+def unit_beside(params: Dict[str, ParamSpec], key: str) -> str:
+    """The input that holds ``key``'s unit beside it (``<key>_unit``), when
+    ``key`` is declared a bare number and that input is declared; else "".
+    An input declared in a unit of its own is converted into that unit, and
+    one that names its unit's input itself (``unit_from``) is read by that
+    rule; neither is this."""
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+
+    p, beside = params.get(key), f"{key}_unit"
+    if p is None or p.kind not in ("number", "integer") or p.unit_from or beside not in params:
+        return ""
+    declared = parse_unit(p.unit)
+    return beside if declared is not None and declared.dimension in _DIMENSIONLESS else ""
+
+
+def _rates_of_a_stated_count(params: Dict[str, ParamSpec], values: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """A figure written per a measure ("4,300 AED/m") given to an input
+    declared without that measure (a price), when the same call states its
+    count in exactly that measure ("850 m"): the figure is the rate of
+    that count, so it is taken in the unit above the line and the reading is
+    recorded. Per any other measure than the count's (per m2 against a count
+    in m), per a measure when no count states one, or when two counts could
+    be meant, nothing is read here and the unit check refuses it whole: the
+    measure under the line is never dropped."""
+    from app.agents.base.formulas.construction_formulas_planning import normalise_rate, parse_unit
+
+    counts = []
+    for key, value in values.items():
+        p = params.get(key)
+        declared = parse_unit(p.unit) if p is not None and p.kind in ("number", "integer") else None
+        parsed = value_and_unit(value) if declared is not None and declared.dimension == "count" else None
+        unit = parse_unit(parsed[1]) if parsed else None
+        if unit is not None and unit.dimension in _COUNTABLE_MEASURES and not unit.needs:
+            counts.append((key, unit))
+    out = dict(values)
+    readings: List[Dict[str, Any]] = []
+    if len(counts) != 1:
+        return out, readings
+    count_key, count_unit = counts[0]
+    for key, value in values.items():
+        p = params.get(key)
+        if p is None or key == count_key or p.kind not in ("number", "integer"):
+            continue
+        declared, parsed = parse_unit(p.unit), value_and_unit(value)
+        if declared is None or parsed is None or "/" in declared.dimension:
+            continue
+        number, unit = parsed
+        above, slash, below = normalise_rate(unit).partition("/")
+        per, top = parse_unit(below) if slash and "/" not in below else None, parse_unit(above)
+        if (per is None or top is None or top.dimension != declared.dimension
+                or per.dimension != count_unit.dimension or per.scale != count_unit.scale or per.needs):
+            continue
+        out[key] = {"value": number, "unit": above.strip()}
+        readings.append({"parameter": key, "value_in": number, "from_unit": unit,
+                         "to_unit": above.strip(), "value_out": number,
+                         "note": f"a rate of the {params[count_key].label or count_key}, stated in {below.strip()}"})
+    return out, readings
+
+
+def _counts_in_a_named_unit(params: Dict[str, ParamSpec], values: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """A count written with a unit ("30 days") when another input of the
+    same call names that very unit as text (a period unit of "day"): the
+    call itself says what the count is a count of, so the number stands.
+    A count written in any other unit than the one named is left for the
+    unit check, which refuses it."""
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+
+    named = [unit for key, value in values.items()
+             if isinstance(value, str) and key in params and params[key].kind == "text"
+             and (unit := parse_unit(value)) is not None]
+    out = dict(values)
+    readings: List[Dict[str, Any]] = []
+    for key, value in values.items():
+        p = params.get(key)
+        declared = parse_unit(p.unit) if p is not None and p.kind in ("number", "integer") else None
+        parsed = value_and_unit(value) if declared is not None and declared.dimension == "count" else None
+        unit = parse_unit(parsed[1]) if parsed else None
+        if unit is None or unit.dimension == "count" or unit.dimension in _COUNTABLE_MEASURES:
+            continue
+        if any(n.dimension == unit.dimension and n.scale == unit.scale and n.offset == unit.offset
+               for n in named):
+            out[key] = parsed[0]
+            readings.append({"parameter": key, "value_in": parsed[0], "from_unit": parsed[1],
+                             "to_unit": parsed[1], "value_out": parsed[0],
+                             "note": "a count of the unit the call names"})
+    return out, readings
+
+
+def _figures_written_as_text(params: Dict[str, ParamSpec], values: Dict[str, Any]) -> Dict[str, Any]:
+    """A bare figure written as text ("0.25", "1,250") for a numeric input,
+    as its number: one reading for every caller, so a figure typed in
+    quotes is the same figure. Text that is not a figure stays as written
+    and is refused by the type check."""
+    def read(value: Any) -> Any:
+        # Only a figure written whole in the registry's own number grammar
+        # (its thousands in threes): "12,5" is not one and stays text.
+        if isinstance(value, str) and _WHOLE_FIGURE_RE.match(value):
+            number = figure_value(value)
+            return value if number is None else number
+        return value
+
+    out = dict(values)
+    for key, value in values.items():
+        p = params.get(key)
+        if p is None or p.kind not in NUMERIC_KINDS:
+            continue
+        if p.kind == "series" and isinstance(value, (list, tuple)):
+            out[key] = [read(v) for v in value]
+        else:
+            out[key] = read(value)
+    return out
+
+
+_WHOLE_FIGURE_RE = re.compile(rf"^\s*{SIGNED_NUMBER}\s*$")
+
+
+def normalise_inputs(name: str, values: Dict[str, Any],
+                     context: Optional[Dict[str, Any]] = None,
+                     after_units: Any = None) -> Inputs:
+    """The one reading of a formula's supplied inputs, for every caller (the
+    calculator called directly and a working-sheet step): each value comes
+    back ``Accepted`` -- in the input's declared unit, held to its type and
+    range -- or ``Refused`` with the reason. In order:
+
+    * a tagged date becomes its ISO text for an input that takes text, and
+      is refused for an input that takes a number;
+    * a figure written with its unit, for a bare number whose unit is
+      declared beside it, is split into the two;
+    * a rate written per the measure the call's count is stated in is read
+      as that count's rate;
+    * every written unit is converted to the declared one or refused
+      (``convert_written_units``);
+    * every value is held to its declared type and range (``check_inputs``).
+
+    ``after_units`` is a caller's own reading between the last two (the
+    direct calculator reads the user's words there); it is given the values
+    and the conversions and returns the values."""
+    spec = get(name)
+    if spec is None:
+        return Inputs({k: Accepted(v) for k, v in values.items()})
+    params = parameters(spec)
+    work: Dict[str, Any] = {}
+    refused: Dict[str, Refused] = {}
+    for key, value in values.items():
+        tagged = date_value(value) if isinstance(value, dict) else None
+        p = params.get(key)
+        if tagged is None:
+            work[key] = value
+        elif p is not None and p.kind in NUMERIC_KINDS:
+            # A date has no number in it: refused here, at the one boundary.
+            work[key] = tagged["value"]
+            refused[key] = Refused("not_a_number", {**_rejection(p, tagged["value"], "not_a_number"),
+                                                    "supplied": value})
+        else:
+            work[key] = tagged["value"]
+    work = _carried_units(params, work)
+    work, readings = _rates_of_a_stated_count(params, work)
+    work, named = _counts_in_a_named_unit(params, work)
+    work, conversions, unit_rejected = convert_written_units(name, work, context)
+    conversions = readings + named + conversions
+    work = _figures_written_as_text(params, work)
+    if after_units is not None:
+        work = after_units(work, conversions)
+    work, rejected = check_inputs(name, work)
+    for row in unit_rejected + rejected:
+        key = row["parameter"]
+        if key not in refused:
+            refused[key] = Refused(str(row.get("reason") or ""), {**row, "supplied": work.get(key)})
+    held: Dict[str, Any] = {}
+    for key, value in work.items():
+        p = params.get(key)
+        beside = work.get(f"{key}_unit") if f"{key}_unit" in params else None
+        unit = (str(beside).strip() if isinstance(beside, str) and beside.strip()
+                else (p.unit if p is not None and p.kind in NUMERIC_KINDS and p.unit != "-" else ""))
+        held[key] = refused.get(key) or Accepted(value, unit)
+    return Inputs(held, tuple(conversions))
+
+
 #: Kinds a tool parameter may declare.
-TOOL_KINDS = NUMERIC_KINDS + ("text", "boolean", "list", "object")
+TOOL_KINDS =NUMERIC_KINDS + ("text", "boolean", "list", "object")
 
 
 def _param_gaps(where: str, kind: str, p: Any, required: Optional[bool]) -> List[str]:

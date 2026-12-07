@@ -3478,6 +3478,11 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
             return {"status": "error", "error": "params must be an object of keyword arguments."}
         else:
             params = {}
+    if isinstance(params, dict):
+        # A tagged date arrives as its ISO text: this calculator reads its
+        # inputs as written, and the text is refused by a numeric input.
+        from app.lib.formula_registry import dates_as_text
+        params = dates_as_text(params)
     positional = _pop_positional(params) if isinstance(params, dict) else None
     # Shared with Agent C / #636 / #639 / #652: nested ``params`` / ``input``
     # + top-level siblings (volume / BCWS / excavation_bank_m3 / water_depth_m)
@@ -3695,17 +3700,24 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
     if not _accepts_param(fn, "unit"):
         params = _attach_written_units(str(name), fn, params, caller_figures,
                                        _with_current_ask(ask_text), call_unit)
-    params, conversions, unit_rejected = formula_registry.convert_written_units(
-        str(name), params, context)
-    params = _coerce_bound_values(fn, params, frozenset(c.get("parameter") for c in conversions),
-                                  _stated_percents(ask_text))
-    params, derived = _derive_missing_by_unit(
-        fn, params, _missing_required(fn, params, name=str(name)),
-        _CURRENT_ASK.get() or ask_text)
-    params, rejected = formula_registry.check_inputs(str(name), params)
-    refused = {row["parameter"] for row in unit_rejected}
-    rejected = unit_rejected + [row for row in rejected if row["parameter"] not in refused]
-    missing = _missing_required(fn, params, name=str(name))
+    # The one reading of supplied inputs, shared with the working sheet's
+    # steps (formula_registry.normalise_inputs): what one accepts or refuses,
+    # so does the other. This calculator's own reading of the user's words
+    # sits between the unit conversion and the type-and-range check.
+    read_from_ask: Dict[str, Any] = {}
+
+    def _read_the_ask(values: Dict[str, Any], made: List[Dict[str, Any]]) -> Dict[str, Any]:
+        values = _coerce_bound_values(fn, values, frozenset(c.get("parameter") for c in made),
+                                      _stated_percents(ask_text))
+        values, read_from_ask["derived"] = _derive_missing_by_unit(
+            fn, values, _missing_required(fn, values, name=str(name)),
+            _CURRENT_ASK.get() or ask_text)
+        return values
+
+    held = formula_registry.normalise_inputs(str(name), params, context, after_units=_read_the_ask)
+    params, conversions, rejected = held.values(), list(held.conversions), held.refusals()
+    derived = read_from_ask.get("derived")
+    missing =_missing_required(fn, params, name=str(name))
     missing += _named_but_blank(str(name), caller_blank, params, missing)
     if rejected and not unknown:
         return _input_rejection_envelope(str(name), rejected, missing)
