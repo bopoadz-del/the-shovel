@@ -202,6 +202,7 @@ def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = N
 
 @tool("list_project_documents", owner="base", display_name='Project document list', kind="search", params={
     "limit": Param("nr", 1, 200, label="number of documents", kind="integer", required=False),
+    "offset": Param("nr", 0, 100000, label="documents to skip", kind="integer", required=False),
 })
 async def handle_list_project_documents(call: ToolCall) -> dict:
     """The ``list_project_documents`` tool."""
@@ -226,31 +227,40 @@ async def handle_list_project_documents(call: ToolCall) -> dict:
     except (TypeError, ValueError):
         limit = 100
     limit = max(1, min(limit, 200))
+    try:
+        offset = max(0, int(args.get("offset") or 0))
+    except (TypeError, ValueError):
+        offset = 0
+    from app.agents.driver.loop import _TOOL_RESULT_CHARS
+    from app.core import document_ref
     from app.core import projects as _projects_store
     # The pilot's master-corpus project is an alias with no documents
     # of its own — list the backing corpus, like the chat path does.
     resolved_pid = ((await _off_loop(_projects_store._master_corpus_source, project_id))
                     or project_id)
-    docs = (await _off_loop(_projects_store.list_documents, resolved_pid, limit=limit, offset=0, newest_first=True,
-    ))
-    total = (await _off_loop(_projects_store.count_documents, resolved_pid))
-    return {
-        "name": "list_project_documents",
-        "ok": True,
-        "result": {
-            "total_documents": total,
-            "returned": len(docs),
-            "documents": [
-                {
-                    "document_id": d.get("id"),
-                    "filename": d.get("original_name"),
-                    "doc_type": d.get("doc_type"),
-                    "size_bytes": d.get("size"),
-                }
-                for d in docs
-            ],
-        },
-    }
+    # Sliced here, not in the query: the store drops rows after the query, so a
+    # query offset would skip or repeat documents between pages.
+    docs = (await _off_loop(_projects_store.list_documents, resolved_pid, limit=None, newest_first=True))
+    page = [
+        {
+            "document_id": d.get("id"),
+            "filename": d.get("original_name"),
+            "doc_type": d.get("doc_type"),
+            "size_bytes": d.get("size"),
+        }
+        for d in docs[offset:offset + limit]
+    ]
+    result = {"total_documents": len(docs), "offset": offset, "returned": len(page),
+              "next_offset": None, "documents": page}
+    reply = {"name": "list_project_documents", "ok": True, "result": result}
+    # A page is what the model can be sent whole; the rest is the next page.
+    while True:
+        result["returned"] = len(page)
+        end = offset + len(page)
+        result["next_offset"] = end if end < len(docs) else None
+        if len(page) <= 1 or document_ref.size(reply) <= _TOOL_RESULT_CHARS:
+            return reply
+        page.pop()
 
 
 @tool("fetch_document", owner="base", display_name='Document reader', kind="search", params={
@@ -292,7 +302,7 @@ async def handle_fetch_document(call: ToolCall) -> dict:
     content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename))
     if err == document_ref.NOT_FOUND:
         return {"name": name, "ok": False, "result": (
-            await _off_loop(document_ref.no_such_document, project_id))}
+            await _off_loop(document_ref.no_such_document, project_id, doc_id or filename))}
     if err:
         return {"name": name, "ok": False, "result": {"status": "error", "error": err}}
     return {

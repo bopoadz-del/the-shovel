@@ -160,7 +160,7 @@ def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], 
 
     doc = document_ref.find(project_id, document_id)
     if doc is None or doc.get("retrieval_visible") is False:
-        return document_ref.no_such_document(project_id), None
+        return document_ref.no_such_document(project_id, document_id), None
     document_id = doc.get("id")
     head = {"document_id": document_id, "filename": doc.get("original_name")}
     ext = os.path.splitext(str(doc.get("original_name") or ""))[1].lower()

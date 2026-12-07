@@ -82,7 +82,7 @@ async def handle_bill_section_map(call: ToolCall) -> dict:
     if doc_id not in maps:
         if doc is None:
             return {"name": NAME, "ok": False, "result": await off_loop(
-                document_ref.no_such_document, call.project_id)}
+                document_ref.no_such_document, call.project_id, doc_id)}
         return _error("no indexed text for that document in this project")
     sections, _chunks = maps[doc_id]
     from app.core import projects

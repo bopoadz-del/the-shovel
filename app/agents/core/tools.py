@@ -141,6 +141,7 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                     "type": "object",
                     "properties": {
                         "limit": {"type": ["integer", "string"], "description": "Max documents to return (default 100, newest first)."},
+                        "offset": {"type": ["integer", "string"], "description": "Documents to skip: the next_offset of the page before."},
                     },
                     "required": [],
                 },

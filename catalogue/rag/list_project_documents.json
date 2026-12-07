@@ -18,6 +18,19 @@
         "required": false,
         "basis": "",
         "described_as": "Max documents to return (default 100, newest first)."
+      },
+      {
+        "name": "offset",
+        "label": "documents to skip",
+        "type": "integer",
+        "unit": "nr",
+        "range": [
+          0,
+          100000
+        ],
+        "required": false,
+        "basis": "",
+        "described_as": "Documents to skip: the next_offset of the page before."
       }
     ],
     "outputs": [
@@ -44,7 +57,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Lists the documents this project holds, newest first: the total count, then up to limit entries (default 100, at most 200), each with document id, file name, type and size. It reads no document's text; two entries can carry the same file name, and the id tells them apart. Use it to see which documents of a kind the project holds before saying a figure is not in the documents.",
+    "purpose": "Lists the documents this project holds, newest first: the total, then a page of up to limit entries (default 100, at most 200; next_offset asks for the next), each with document id, file name, type and size. It reads no document's text; two entries can carry the same file name, told apart by id. Use it to see which documents of a kind the project holds before saying a figure is not there.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_project_documents",

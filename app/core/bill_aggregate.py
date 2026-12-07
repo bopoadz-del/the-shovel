@@ -929,7 +929,7 @@ def _bills_in_scope(
     if docs:
         return docs, None
     if document_id and doc is None:
-        return [], document_ref.no_such_document(project_id)
+        return [], document_ref.no_such_document(project_id, document_id)
     return [], {"status": "error", "reason": NO_DERIVED_SHEET}
 
 

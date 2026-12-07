@@ -279,7 +279,8 @@ async def test_fetch_part_of_a_name_is_no_such_document_and_the_names_are_listed
     out = await handle_fetch_document(_call("fetch_document", {"filename": name}))
     assert out["ok"] is False
     assert out["result"]["error"] == "no such document in this project"
-    assert {d["filename"] for d in out["result"]["documents"]} == {"wall spec.docx", "wall schedule.docx"}
+    listed = {n for n in ("wall spec.docx", "wall schedule.docx") if name in n}
+    assert {d["filename"] for d in out["result"]["documents"]} == listed
 
 
 @pytest.mark.asyncio

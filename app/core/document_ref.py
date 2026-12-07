@@ -3,12 +3,15 @@ or its exact stored name, and both are resolved here. Nothing is matched by
 similar wording, and nothing is chosen by a document's kind or content."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 NO_DOCUMENT = "no_such_document_in_project"
 NOT_FOUND = "no such document in this project"
-#: How many names and keys a miss lists back; the total is always stated.
-LISTED = 40
+#: How many name matches a miss lists back, and how long the whole reply may
+#: be as the model is sent it, whatever the project holds.
+LISTED = 20
+MISS_CHARS = 1900
 
 
 def _visible(doc: dict[str, Any]) -> bool:
@@ -37,13 +40,27 @@ def find(project_id: str, value: Any) -> dict[str, Any] | None:
     return resolve(projects.list_documents(project_id), value)
 
 
-def no_such_document(project_id: str) -> dict[str, Any]:
-    """The reply to a value that names no document: the project's names and
-    keys, newest first, at most :data:`LISTED` of them."""
+def size(reply: dict[str, Any]) -> int:
+    """The length of ``reply`` as the driver serialises a tool result."""
+    return len(json.dumps(reply, default=str))
+
+
+def no_such_document(project_id: str, value: Any) -> dict[str, Any]:
+    """The reply to a value that names no document: the reason, how many
+    documents the project holds, those whose stored name contains the value
+    (case ignored; newest first, at most :data:`LISTED`, fewer when their
+    names would pass :data:`MISS_CHARS`) and how to page the whole list."""
     from app.core import projects
 
     docs = [d for d in projects.list_documents(project_id) if _visible(d)]
-    return {"status": "error", "reason": NO_DOCUMENT, "error": NOT_FOUND,
-            "documents_total": len(docs),
-            "documents": [{"document_id": d.get("id"), "filename": d.get("original_name")}
-                          for d in docs[::-1][:LISTED]]}
+    text = str(value or "").strip().casefold()
+    found = [d for d in docs[::-1]
+             if text and text in str(d.get("original_name") or "").casefold()]
+    reply = {"status": "error", "reason": NO_DOCUMENT, "error": NOT_FOUND,
+             "documents_total": len(docs), "name_matches": len(found),
+             "documents": [{"document_id": d.get("id"), "filename": d.get("original_name")}
+                           for d in found[:LISTED]],
+             "all_documents": "list_project_documents, then its offset argument"}
+    while reply["documents"] and size(reply) > MISS_CHARS:
+        reply["documents"].pop()
+    return reply

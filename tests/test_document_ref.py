@@ -57,17 +57,90 @@ def test_resolve_under_one_name(docs, key):
     assert document_ref.resolve(docs, "twin")["id"] == key
 
 
-@pytest.mark.parametrize("held, listed", [(0, 0), (3, 3), (40, 40), (47, 40)])
-def test_no_such_document_lists_a_bounded_newest_first_register(monkeypatch, held, listed):
-    docs = [_doc(f"k{i}", f"n{i}") for i in range(held)]
-    docs.append(_doc("gone", "hidden", retrieval_visible=False))
+def _register(monkeypatch, docs):
     monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
-    out = document_ref.no_such_document("p")
+
+
+@pytest.mark.parametrize("held, listed", [(0, 0), (3, 3), (20, 20), (21, 20), (3200, 20)])
+def test_no_such_document_lists_at_most_twenty_name_matches_newest_first(monkeypatch, held, listed):
+    docs = [_doc(f"k{i}", f"Silo {i}") for i in range(held)]
+    docs.append(_doc("other", "ferry"))
+    docs.append(_doc("gone", "silo hidden", retrieval_visible=False))
+    _register(monkeypatch, docs)
+    out = document_ref.no_such_document("p", " sILO ")
     assert (out["status"], out["reason"]) == ("error", "no_such_document_in_project")
     assert out["error"] == "no such document in this project"
-    assert out["documents_total"] == held
-    assert out["documents"] == [{"document_id": f"k{i}", "filename": f"n{i}"}
+    assert (out["documents_total"], out["name_matches"]) == (held + 1, held)
+    assert out["documents"] == [{"document_id": f"k{i}", "filename": f"Silo {i}"}
                                 for i in range(held - 1, held - 1 - listed, -1)]
+    assert "list_project_documents" in out["all_documents"] and "offset" in out["all_documents"]
+
+
+@pytest.mark.parametrize("value", ["barge", "silo 1 ", "", "  ", None])
+def test_no_such_document_names_only_what_contains_the_text(monkeypatch, value):
+    _register(monkeypatch, [_doc("a", "ferry"), _doc("b", None), _doc("c", "silo 2")])
+    out = document_ref.no_such_document("p", value)
+    assert (out["documents_total"], out["name_matches"], out["documents"]) == (3, 0, [])
+
+
+@pytest.mark.parametrize("name", ["ledger " + "x" * 150, "\u0633\u062c\u0644 " * 30 + "ledger"])
+def test_no_such_document_stays_under_two_thousand_characters(monkeypatch, name):
+    _register(monkeypatch, [_doc(f"k{i}", name) for i in range(3000)])
+    reply = {"name": "bill_rows_aggregate", "ok": False,
+             "result": document_ref.no_such_document("p", "ledger")}
+    assert document_ref.size(reply) < 2000
+    assert 0 < len(reply["result"]["documents"]) < 20
+    assert (reply["result"]["documents_total"], reply["result"]["name_matches"]) == (3000, 3000)
+
+
+@pytest.mark.parametrize("reply", [{"a": "b"}, {"name": "\u0633", "n": [1, 2]}])
+def test_size_is_the_serialised_length(reply):
+    import json
+
+    assert document_ref.size(reply) == len(json.dumps(reply))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held, name_length", [(450, 90), (260, 300)])
+async def test_every_list_page_fits_and_the_pages_are_the_register(monkeypatch, held, name_length):
+    from app.agents.driver.loop import _TOOL_RESULT_CHARS
+
+    _register(monkeypatch, [_doc(f"key-{i}", f"{i:04d}" + "n" * name_length) for i in range(held)])
+    seen, offset, pages = [], 0, 0
+    while offset is not None:
+        out = await _call("p", "list_project_documents", {"limit": 200, "offset": offset})
+        assert document_ref.size(out) <= _TOOL_RESULT_CHARS
+        result = out["result"]
+        assert (result["total_documents"], result["offset"]) == (held, offset)
+        assert result["returned"] == len(result["documents"]) > 0
+        seen += [d["document_id"] for d in result["documents"]]
+        offset, pages = result["next_offset"], pages + 1
+        assert pages <= held
+    assert seen == [f"key-{i}" for i in range(held)]
+    assert pages > 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args, keys, next_offset", [
+    ({"limit": 2}, ["a", "b"], 2),
+    ({"limit": 2, "offset": 2}, ["c"], None),
+    ({"offset": "1"}, ["b", "c"], None),
+    ({"offset": -4}, ["a", "b", "c"], None),
+    ({"offset": "later"}, ["a", "b", "c"], None),
+    ({"offset": 9}, [], None),
+])
+async def test_the_list_pages_by_offset(monkeypatch, args, keys, next_offset):
+    _register(monkeypatch, [_doc(k, k) for k in "abc"])
+    result = (await _call("p", "list_project_documents", args))["result"]
+    assert [d["document_id"] for d in result["documents"]] == keys
+    assert (result["returned"], result["next_offset"]) == (len(keys), next_offset)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("project_id", [None, ""])
+async def test_the_list_needs_a_project(project_id):
+    out = await _call(project_id, "list_project_documents", {})
+    assert out["ok"] is False and out["result"]["error"] == "no project in scope"
 
 
 @pytest.fixture
@@ -173,7 +246,10 @@ async def test_a_value_that_names_nothing_is_no_such_document(shelf, tool_name, 
     assert out["ok"] is False
     result = out["result"]
     assert result["reason"] == "no_such_document_in_project"
-    assert {d["filename"]: d["document_id"] for d in result["documents"]} == keys
+    held = {n: k for n, k in keys.items() if value in n}
+    assert {d["filename"]: d["document_id"] for d in result["documents"]} == held
+    assert result["documents_total"] == len(keys)
+    assert document_ref.size(out) < 2000
     assert "bill" not in result["error"]
 
 
