@@ -581,7 +581,8 @@ def read_index(
             "total_lines": sum(1 for k in sec_kinds if k != ROW_ITEM),
             "last_line": sec_kinds[-1] if sec_kinds else None,
         })
-    shown, page, count = _page_of(lines, page)
+    checks = bill_checks(items, sorted(ranges or {}), ranges)
+    shown, page, count = _page_of(lines, page, checks)
     prev: tuple[str, ...] = ()
     for n, line in enumerate(shown):
         path = line.pop("path")
@@ -599,7 +600,7 @@ def read_index(
         "next": _next_page(page, count, None),
     }
     if page == 1:
-        out["bill_checks"] = bill_checks(items, sorted(ranges or {}), ranges)
+        out["bill_checks"] = checks
     return out
 
 
@@ -632,7 +633,7 @@ def read_section(
     sec = secs[section - 1]
     lines = [_row_line(f"{fp}-{section}.{n}", items[i], kinds[i])
              for n, i in enumerate(sec.rows, start=1)]
-    shown, page, count = _page_of(lines, page)
+    shown, page, count = _page_of(lines, page, [list(sec.path), ROW_COLUMNS])
     return {
         "status": "success",
         "bill": fp,
@@ -682,7 +683,7 @@ def find_rows(
         for n, i in enumerate(sec.rows, start=1)
         if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
     ]
-    shown, page, count = _page_of(matches, page)
+    shown, page, count = _page_of(matches, page, [str(text), ROW_COLUMNS])
     return {
         "status": "success",
         "bill": fp,
@@ -960,15 +961,20 @@ def read_project_bill(
 ) -> dict[str, Any]:
     """:func:`read_bill` over one derived bill of the project. With no
     ``document_id`` and more than one derived bill, nothing is chosen for the
-    model: the bills are listed by id and it names one."""
+    model: the bills are listed by id, paged, and it names one."""
     docs, missing = _bills_in_scope(project_id, document_id)
     if missing:
         return missing
     if len(docs) > 1:
+        shown, page, count = _page_of(
+            [{"document_id": d.get("id"), "filename": d.get("original_name")} for d in docs], page)
+        unused = [f"{name} is read only together with document_id"
+                  for name, value in (("section", section), ("text", text)) if value is not None]
         return {"status": "error",
                 "error": "more than one bill; pass the document_id of the one to read",
-                "bills": [{"document_id": d.get("id"), "filename": d.get("original_name")}
-                          for d in docs]}
+                "bills": shown, "bills_total": len(docs), "page": page, "pages": count,
+                "next": _next_page(page, count, None),
+                **({"not_used": unused} if unused else {})}
     head, rows, ranges = _load_bill(docs[0])
     if rows is None:
         return head

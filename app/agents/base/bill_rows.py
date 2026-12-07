@@ -110,6 +110,13 @@ def whole(value) -> int | None:
     return int(text) if text.isdigit() else None
 
 
+def unused_page(value) -> list[str]:
+    """What to say when a page was passed that is not a number."""
+    if value in (None, "") or whole(value) is not None:
+        return []
+    return [f"page must be a whole number, not {str(value)[:40]!r}; page 1 is given"]
+
+
 def read_hits(result: dict) -> list[dict]:
     """The read as passages in the shape every search tool returns
     (``results: [{document_id, filename, section, page, text}]``), so a
@@ -161,6 +168,9 @@ async def handle_bill_rows_read(call: ToolCall) -> dict:
         page=whole(call.args.get("page")) or 1,
         text=text,
     )
+    unused = unused_page(call.args.get("page"))
+    if unused:
+        result = {**result, "not_used": unused}
     if result.get("status") == "success":
         result = {**result, "results": read_hits(result)}
     return {"name": READ, "ok": result.get("status") == "success", "result": result}

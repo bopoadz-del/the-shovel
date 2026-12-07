@@ -18,9 +18,14 @@ import json
 import re
 from typing import Any
 
-#: Lines in one page of a read. A compact line measures under ~100
-#: characters, so a page stays well inside the driver's tool-result cap.
+#: Most lines in one page of a read; a page of wide lines ends sooner.
 READ_PAGE_LINES = 100
+
+#: Characters of one reply as serialised: the driver's tool-result cap.
+PAGE_CHARS = 20000
+
+#: Kept free in every reply for its fixed fields (ids, file name, counts).
+RESERVE_CHARS = 2500
 
 #: ``<fingerprint>-<part>.<row>``: six hex digits, then part and row as
 #: ASCII digits without leading zeros (``1.01``, ``01.1`` are not ids).
@@ -41,13 +46,48 @@ def fingerprint(cells: Any) -> str:
     return digest(cells)[:6]
 
 
-def page_of(lines: list[Any], page: int) -> tuple[list[Any], int, int]:
+def cost(item: Any) -> int:
+    """The most characters ``item`` adds to a serialised reply: a reply
+    carries it in its list and again in the passage text."""
+    return 2 * len(json.dumps(item, default=str)) + 2
+
+
+def room_beside(fixed: Any = None) -> int:
+    """Characters left for a page's lines beside ``fixed``, the content every
+    page repeats (a heading may be carried three times over)."""
+    taken = 0 if fixed is None else 3 * len(json.dumps(fixed, default=str))
+    return PAGE_CHARS - RESERVE_CHARS - taken
+
+
+def shortened(line: str, room: int) -> str:
+    """``line`` cut to fit ``room``, saying so and how long it really is."""
+    note = f" [cut: this line is {len(line)} characters long]"
+    keep = len(line)
+    while keep and cost(line[:keep] + note) > room:
+        keep = keep * 9 // 10
+    return line[:keep] + note
+
+
+def page_of(lines: list[Any], page: int, fixed: Any = None) -> tuple[list[Any], int, int]:
     """Page ``page`` (from 1) of ``lines``, the page actually given and the
-    page count. A page past the end gives the last page; below 1 the first."""
-    count = max(1, -(-len(lines) // READ_PAGE_LINES))
-    page = min(max(1, page), count)
-    start = (page - 1) * READ_PAGE_LINES
-    return lines[start:start + READ_PAGE_LINES], page, count
+    page count. A page ends at :data:`READ_PAGE_LINES` lines or before the
+    line that would pass the reply's size, so the next page starts at the
+    line after it. A text line too long for any page is cut and says so. A
+    page past the end gives the last page; below 1 the first."""
+    room = room_beside(fixed)
+    pages: list[list[Any]] = [[]]
+    used = 0
+    for line in lines:
+        if isinstance(line, str) and cost(line) > room:
+            line = shortened(line, room)
+        size = cost(line)
+        if pages[-1] and (len(pages[-1]) >= READ_PAGE_LINES or used + size > room):
+            pages.append([])
+            used = 0
+        pages[-1].append(line)
+        used += size
+    page = min(max(1, page), len(pages))
+    return pages[page - 1], page, len(pages)
 
 
 def next_page(read_tool: str, page: int, count: int, part_key: str, part: int | None) -> str:

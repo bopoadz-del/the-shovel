@@ -5,7 +5,7 @@ the user wrote selects either. Base package: every hat has both.
 """
 from __future__ import annotations
 
-from app.agents.base.bill_rows import row_ids, whole
+from app.agents.base.bill_rows import row_ids, unused_page, whole
 from app.agents.core.tool_registry import Statement, ToolCall, tool
 from app.core import table_rows
 from app.lib.formula_registry import Param
@@ -108,11 +108,17 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
     if match is not None:
         result = await off_loop(table_rows.locate_project_table, call.project_id,
                                 str(call.args.get("document_id") or "").strip(), sheet,
-                                match, call.args.get("match_column"))
+                                match, call.args.get("match_column"),
+                                whole(call.args.get("page")) or 1)
     else:
         result = await off_loop(table_rows.read_project_table, call.project_id,
                                 str(call.args.get("document_id") or "").strip(), sheet,
                                 whole(call.args.get("page")) or 1)
+    unused = unused_page(call.args.get("page"))
+    if match is None and call.args.get("match_column") not in (None, ""):
+        unused.append("match_column is read only together with match")
+    if unused:
+        result = {**result, "not_used": unused}
     if result.get("status") == "ok":
         # The read as a passage in the shape every search tool returns, so a
         # figure quoted from a row is backed like a searched one.

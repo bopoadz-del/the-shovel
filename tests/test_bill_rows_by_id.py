@@ -205,10 +205,15 @@ def test_the_index_is_paged_too(tmp_path, extra):
     items = _items(tmp_path, bill)
     first, second = agg.read_bill(items), agg.read_bill(items, page=2)
     assert first["sections_total"] == second["sections_total"] == agg.READ_PAGE_LINES + extra
-    assert (first["pages"], len(first["sections"]), len(second["sections"])) == (2, agg.READ_PAGE_LINES, extra)
+    # A page ends before the reply would pass the size limit, so it may hold
+    # fewer than the row cap; the two pages hold every section once, in order.
+    held = len(first["sections"])
+    assert first["pages"] == 2 and 0 < held <= agg.READ_PAGE_LINES
+    assert [x["section"] for x in first["sections"] + second["sections"]] == list(
+        range(1, agg.READ_PAGE_LINES + extra + 1))
     # A page reads on its own: its first line prints the whole heading.
     assert second["sections"][0]["depth"] == 0
-    assert second["sections"][0]["heading"] == ["Bill No. 1 - Works", f"Part {agg.READ_PAGE_LINES}"]
+    assert second["sections"][0]["heading"] == ["Bill No. 1 - Works", f"Part {held}"]
     assert "bill_checks" in first and "bill_checks" not in second
 
 

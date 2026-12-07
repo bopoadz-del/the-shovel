@@ -1,0 +1,222 @@
+"""A page of a row reader ends at a row count or at the size the model can be
+sent whole, whichever comes first. Every reader is run on made-up wide, tall
+and many-part inputs, and its pages are walked: nothing lost, nothing twice."""
+
+from __future__ import annotations
+
+import openpyxl
+import pytest
+
+from app.agents.base import bill_rows as bill_tools
+from app.agents.base.table_rows import handle_table_rows_read
+from app.agents.core.tool_registry import ToolCall
+from app.agents.driver import loop
+from app.core import bill_aggregate, document_ref, projects, row_ids, table_rows
+
+
+def _xlsx(path, sheets):
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for name, rows in sheets:
+        ws = wb.create_sheet(name)
+        for row in rows:
+            ws.append(row)
+    wb.save(path)
+    return str(path)
+
+
+def _project(monkeypatch, tmp_path, sheets):
+    docs = [{"id": "d1", "original_name": "w.xlsx", "path": _xlsx(tmp_path / "w.xlsx", sheets)}]
+    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
+    monkeypatch.setattr(projects, "materialize_document_path", lambda d: d["path"])
+
+
+async def _read(handler=handle_table_rows_read, name="table_rows_read", **args):
+    return await handler(ToolCall(agent=None, name=name, args=args, project_id="p1"))
+
+
+async def _walk(**args):
+    replies = [await _read(**args)]
+    for page in range(2, replies[0]["result"]["pages"] + 1):
+        replies.append(await _read(**args, page=page))
+    assert all(document_ref.size(r) <= loop._TOOL_RESULT_CHARS for r in replies)
+    return [r["result"] for r in replies]
+
+
+def _wide(columns, rows):
+    return [[f"head {c}" for c in range(columns)],
+            *[[r * 1000 + c for c in range(columns)] for r in range(rows)]]
+
+
+def test_the_page_size_is_the_drivers_cap():
+    assert row_ids.PAGE_CHARS == loop._TOOL_RESULT_CHARS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("columns,rows,match", [(60, 300, None), (25, 450, None),
+                                                (60, 300, "a: "), (40, 120, "1")])
+async def test_every_page_of_a_wide_sheet_fits_and_no_row_is_lost(
+        monkeypatch, tmp_path, columns, rows, match):
+    _project(monkeypatch, tmp_path, [("S", _wide(columns, rows))])
+    args = {"document_id": "d1", "sheet": 1}
+    if match:
+        args["match"] = "1" if match == "1" else "00"
+    pages = await _walk(**args)
+    got = [int(line.split(" | ")[0].rsplit(".", 1)[1]) for p in pages for line in p["rows"]]
+    want = [r + 2 for r in range(rows)
+            if not match or any(args["match"] in str(r * 1000 + c) for c in range(columns))]
+    assert got == want and len(pages) > 1
+    assert all(0 < len(p["rows"]) < row_ids.READ_PAGE_LINES for p in pages[:-1])
+    assert all(bool(p["next"]) is (p["page"] < p["pages"]) for p in pages)
+    if match:
+        assert pages[0]["matches_total"] == len(want) and pages[0]["truncated"]
+        second = len(pages[0]["rows"]) + 1
+        assert f"matches {second} to {second + len(pages[1]['rows']) - 1} are shown" in pages[1]["message"]
+        assert "page=2" in pages[0]["next"]
+    else:
+        assert all(p["rows_total"] == rows and p["header_rows"] for p in pages)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [350, 700])
+async def test_the_sheet_list_is_paged(monkeypatch, tmp_path, count):
+    _project(monkeypatch, tmp_path, [(f"Sheet number {n:04d}", [["a", 1]]) for n in range(count)])
+    pages = await _walk(document_id="d1")
+    assert [s["sheet"] for p in pages for s in p["sheets"]] == list(range(1, count + 1))
+    assert all(p["sheet_count"] == count for p in pages) and len(pages) > 1
+    assert "page=2" in pages[0]["next"] and "sheet=<number>" in pages[-1]["next"]
+    assert "page=" not in pages[-1]["next"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("heads", [400, 900])
+async def test_a_header_block_too_big_to_repeat_is_paged_once(monkeypatch, tmp_path, heads):
+    words = [[f"note line {n} " + "w" * 40] for n in range(heads)]
+    _project(monkeypatch, tmp_path, [("S", [*words, [1], [2]])])
+    pages = await _walk(document_id="d1", sheet=1)
+    assert [h.split(" | ")[0] for p in pages for h in p["header_rows"]] == [
+        f"row {n}" for n in range(1, heads + 1)]
+    assert [r.split("| A: ")[1] for p in pages for r in p["rows"]] == ["1", "2"]
+    found = await _walk(document_id="d1", sheet=1, match="2")
+    assert all(p["header_rows"] == [] and p["header_found"] for p in found)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("length", [25000, 31000])
+async def test_a_row_longer_than_a_page_is_cut_and_says_so(monkeypatch, tmp_path, length):
+    _project(monkeypatch, tmp_path, [("S", [["h"], [1, "x" * length], [2, "short"]])])
+    pages = await _walk(document_id="d1", sheet=1)
+    lines = [line for p in pages for line in p["rows"]]
+    full = len(lines[0].split(" | ")[0] + " | A: 1 | B: ") + length
+    assert lines[0].endswith(f"[cut: this line is {full} characters long]")
+    assert lines[1].endswith("A: 2 | B: short") and len(lines) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args,said", [
+    ({"match_column": "A"}, "match_column is read only together with match"),
+    ({"sheet": 1, "match_column": "B"}, "match_column is read only together with match"),
+    ({"sheet": 1, "page": "two"}, "page must be a whole number, not 'two'; page 1 is given"),
+    ({"page": 1.5}, "page must be a whole number, not '1.5'; page 1 is given"),
+])
+async def test_an_input_that_is_not_used_is_said(monkeypatch, tmp_path, args, said):
+    _project(monkeypatch, tmp_path, [("S", [["h"], [1]])])
+    assert (await _read(document_id="d1", **args))["result"]["not_used"] == [said]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args", [{}, {"sheet": 1, "page": "2"}, {"sheet": 1, "match": "1", "match_column": "A"},
+                                  {"match_column": "", "page": ""}])
+async def test_used_inputs_are_not_reported(monkeypatch, tmp_path, args):
+    _project(monkeypatch, tmp_path, [("S", [["h"], [1]])])
+    assert "not_used" not in (await _read(document_id="d1", **args))["result"]
+
+
+def _items(sections, rows, heading, description):
+    return [bill_aggregate.SheetRow(path=(heading, f"part {s}"), ref=f"{s}/{r}", description=description,
+                                    unit="m", quantity="1", rate="2", amount="2", pages=[s + 1], sheet=s)
+            for s in range(sections) for r in range(rows)]
+
+
+def _bills(monkeypatch, count, items):
+    docs = [{"id": f"bill-{n:04d}", "original_name": f"priced bill {n:04d}.xlsx"} for n in range(count)]
+    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda pid, did: (
+        [d for d in docs if did in (None, d["id"])], None))
+    monkeypatch.setattr(bill_aggregate, "_load_bill", lambda d: (
+        {"document_id": d["id"], "filename": d["original_name"]}, items, None))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args,sections,rows,key", [
+    ({}, 400, 1, "sections"), ({}, 250, 2, "sections"),
+    ({"section": 1}, 1, 400, "rows"), ({"section": 1}, 2, 150, "rows"),
+    ({"text": "long"}, 1, 400, "rows"), ({"text": "ref"}, 3, 90, "rows"),
+])
+async def test_every_page_of_each_bill_read_fits(monkeypatch, args, sections, rows, key):
+    items = _items(sections, rows, "A long heading " * 6, "long description with ref " * 5)
+    _bills(monkeypatch, 1, items)
+    pages = await _walk(handler=bill_tools.handle_bill_rows_read, name="bill_rows_read", **args)
+    got = [x for p in pages for x in p[key]]
+    if key == "sections":
+        assert [x["section"] for x in got] == list(range(1, sections + 1))
+    else:
+        want = rows if "section" in args else sections * rows
+        assert [x.split(" | ")[1] for x in got] == [i.ref for i in items[:want]]
+    assert len(pages) > 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count,args,unused", [
+    (600, {}, None),
+    (350, {"section": 2}, ["section is read only together with document_id"]),
+    (350, {"text": "steel"}, ["text is read only together with document_id"]),
+])
+async def test_the_list_of_bills_is_paged(monkeypatch, count, args, unused):
+    _bills(monkeypatch, count, [])
+    pages = await _walk(handler=bill_tools.handle_bill_rows_read, name="bill_rows_read", **args)
+    assert [b["document_id"] for p in pages for b in p["bills"]] == [f"bill-{n:04d}" for n in range(count)]
+    assert all(p["bills_total"] == count and p.get("not_used") == unused for p in pages)
+    assert "page=2" in pages[0]["next"] and pages[-1]["next"] == ""
+
+
+@pytest.mark.parametrize("item", ["abc", {"k": "v" * 30}])
+def test_cost_counts_both_copies(item):
+    import json
+
+    assert row_ids.cost(item) == 2 * len(json.dumps(item)) + 2
+
+
+@pytest.mark.parametrize("fixed,taken", [(None, 0), (["ab"], 3 * len('["ab"]'))])
+def test_room_beside_takes_the_repeated_content(fixed, taken):
+    assert row_ids.room_beside(fixed) == row_ids.PAGE_CHARS - row_ids.RESERVE_CHARS - taken
+
+
+@pytest.mark.parametrize("length,room", [(500, 200), (9000, 4000)])
+def test_shortened_fits_and_states_the_length(length, room):
+    out = row_ids.shortened("y" * length, room)
+    assert row_ids.cost(out) <= room and out.startswith("y")
+    assert out.endswith(f"[cut: this line is {length} characters long]")
+
+
+@pytest.mark.parametrize("n", [3, 5])
+def test_page_of_fills_a_page_to_the_room_exactly(n):
+    # n lines that cost exactly the room make one page; one line more, two.
+    each = row_ids.room_beside() // n
+    line = "z" * ((each - 6) // 2)
+    exact = [line] * (row_ids.room_beside() // row_ids.cost(line))
+    shown, page, count = row_ids.page_of(exact, 1)
+    assert (len(shown), count) == (len(exact), 1)
+    assert row_ids.page_of([*exact, line], 2) == ([line], 2, 2)
+    whole_room = "z" * ((row_ids.room_beside() - 6) // 2)
+    assert row_ids.page_of([whole_room], 1)[0] == [whole_room]
+
+
+@pytest.mark.parametrize("size", [100, 9000])
+def test_repeats_only_a_header_that_leaves_half_a_page(size):
+    assert table_rows._repeats(["h" * size]) is (size == 100)
+
+
+@pytest.mark.parametrize("value,said", [(None, False), ("", False), (3, False), ("7", False),
+                                        ("x", True), (True, True)])
+def test_unused_page(value, said):
+    assert bool(bill_tools.unused_page(value)) is said
