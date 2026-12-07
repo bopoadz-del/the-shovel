@@ -166,10 +166,10 @@ def test_every_turn_carries_the_same_teaching_hat_or_no_hat(monkeypatch, shipped
         assert teaching in content
         assert all(_marker(k) in content for k in every)
         # The teaching is in the static lead: after the rules, before the
-        # index and before the user's point of view.
+        # index and before the chosen hat's guidance.
         assert content.index("Standing rules") < content.index(teaching) < content.index("Catalogue index")
         if hat:
-            assert content.index(teaching) < content.index(context.POINT_OF_VIEW_HEAD)
+            assert content.index(teaching) < content.index(f"You are wearing the {hat} hat.")
 
 
 @pytest.mark.parametrize("fault", ["broken pack", "unreadable file"])

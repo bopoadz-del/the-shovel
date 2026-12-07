@@ -84,12 +84,41 @@ def notes_index(project_id: Optional[str]) -> str:
             "with read_memory; write_memory with the same name replaces it.\n" + "\n".join(lines))
 
 
+#: The teaching last built, under the key it was built from (``_teaching_key``).
+#: One entry: a new key replaces it.
+_TEACHING: Dict[Any, str] = {}
+
+
+def _teaching_key(which: str) -> Any:
+    """What a teaching text is built from: the catalogue's state
+    (``catalogue._state_key``: the registries, the catalogue files' and the
+    kernel packs' identities) and the loader that reads the files or the
+    packs. A file or pack added, removed or rewritten, or a different
+    loader, is a new key, so a stored text is never served for other
+    sources."""
+    loader = catalogue_files.load if which == "files" else kernel_packs.load
+    return which, loader, catalogue._state_key()
+
+
+def _stored(which: str, build) -> str:
+    """The teaching ``build`` gives for the current key, built once per key.
+    A build that raises is not stored: the next turn builds again."""
+    key = _teaching_key(which)
+    if key not in _TEACHING:
+        text = build()
+        for old in [k for k in _TEACHING if k[0] == which]:
+            del _TEACHING[old]
+        _TEACHING[key] = text
+    return _TEACHING[key]
+
+
 def pack_teaching() -> str:
     """Every kernel pack's switched-on teaching as a turn carries it
     (``kernel_packs.teaching_block``), or "" when the packs cannot be loaded
-    (the fault is logged; the turn then goes without it)."""
+    (the fault is logged; the turn then goes without it). Built once per
+    state of the packs and the catalogue (``_teaching_key``), not per turn."""
     try:
-        return kernel_packs.teaching_block()
+        return _stored("packs", kernel_packs.teaching_block)
     except kernel_packs.KernelPackError as exc:
         logging.getLogger(__name__).error("kernel pack teaching not sent: %s", exc)
         return ""
@@ -98,9 +127,11 @@ def pack_teaching() -> str:
 def file_teaching() -> str:
     """Every catalogue file's switched-on hints as a turn carries them
     (``catalogue_files.teaching_block``), or "" when the files cannot be
-    read (the fault is logged; the turn then goes without them)."""
+    read (the fault is logged; the turn then goes without them). Built once
+    per state of the files and the catalogue (``_teaching_key``), not per
+    turn."""
     try:
-        return catalogue_files.teaching_block()
+        return _stored("files", catalogue_files.teaching_block)
     except Exception:  # noqa: BLE001 -- teaching never blocks the turn
         logging.getLogger(__name__).error("catalogue file teaching not sent", exc_info=True)
         return ""
