@@ -33,7 +33,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -548,24 +548,50 @@ def _pages_text(pages: Sequence[int]) -> str:
 _page_of = row_ids.page_of
 
 
-def _next_page(page: int, count: int, section: int | None) -> str:
-    return row_ids.next_page(_READ_TOOL, page, count, "section", section)
+def _next_page(page: int, count: int, section: int | None, extra: str = "") -> str:
+    return row_ids.next_page(_READ_TOOL, page, count, "section", section, extra)
+
+
+def _page_footer(kind: str, returned: int, total: int, next_call: str) -> str:
+    footer = f"{returned} {kind} returned of {total} {kind} total"
+    return footer + (f"; {next_call}" if next_call else "")
+
+
+def _bounded_page(
+    lines: list[Any],
+    page: int,
+    result: Callable[[list[Any], int, int], dict[str, Any]],
+    head: dict[str, Any],
+    envelope: Callable[[dict[str, Any]], Any] | None,
+) -> dict[str, Any]:
+    """Figure rows never truncate: an oversized one is a typed refusal."""
+    try:
+        shown, page, count = row_ids.page_of(
+            lines, page, limit=row_ids.WIRE_PAGE_CHARS,
+            envelope=lambda rows, number, total: (envelope or (lambda value: value))(
+                result(rows, number, total)))
+    except row_ids.PageRefusal as exc:
+        return {**head, "status": "error", "reason": exc.reason, "row": exc.row,
+                "error": f"figure row {exc.row} exceeds the serialized page limit; "
+                         "no partial figure row returned"}
+    return result(shown, page, count)
 
 
 def read_index(
     items: Sequence[SheetRow],
     ranges: dict[str, tuple[int, int]] | None = None,
     page: int = 1,
+    *,
+    head: dict[str, Any] | None = None,
+    envelope: Callable[[dict[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
-    """The bill's sections, one line each, paged: number, pages, how many
-    items and how many total lines (collection or repeat, :func:`row_kinds`)
-    it holds, and the kind of its last line -- a section whose last line is a
-    collection or a repeat ends by carrying its figure on, read by arithmetic,
-    not by its words. The heading is printed once: each line prints only the
-    heading levels that differ from the section before it (``depth`` says how
-    many outer levels it shares), and the first line of a page prints all of
-    them, so a page reads on its own. Page 1 also carries each ranged bill's
-    check (:func:`bill_checks`)."""
+    """The bill's sections, one line each, paged by count and wire size.
+
+    Each line prints only heading levels that differ from the section before
+    it; the first line of a page prints all of them, so a page reads on its
+    own. Page 1 also carries each ranged bill's check (:func:`bill_checks`).
+    """
+    head = head or {}
     kinds = row_kinds(items, ranges)
     secs = sections(items)
     lines: list[dict[str, Any]] = []
@@ -581,26 +607,31 @@ def read_index(
             "total_lines": sum(1 for k in sec_kinds if k != ROW_ITEM),
             "last_line": sec_kinds[-1] if sec_kinds else None,
         })
-    shown, page, count = _page_of(lines, page)
-    prev: tuple[str, ...] = ()
-    for n, line in enumerate(shown):
-        path = line.pop("path")
-        depth = 0 if n == 0 else next(
-            (d for d, (a, b) in enumerate(zip(path, prev)) if a != b), min(len(path), len(prev)))
-        line["depth"] = depth
-        line["heading"] = list(path[depth:])
-        prev = path
-    out: dict[str, Any] = {
-        "bill": bill_fingerprint(items),
-        "sections_total": len(secs),
-        "page": page,
-        "pages": count,
-        "sections": shown,
-        "next": _next_page(page, count, None),
-    }
-    if page == 1:
-        out["bill_checks"] = bill_checks(items, sorted(ranges or {}), ranges)
-    return out
+
+    def index_result(shown: list[dict[str, Any]], number: int, count: int) -> dict[str, Any]:
+        displayed = []
+        prev: tuple[str, ...] = ()
+        for n, original in enumerate(shown):
+            line = dict(original)
+            path = line.pop("path")
+            depth = 0 if n == 0 else next(
+                (d for d, (a, b) in enumerate(zip(path, prev)) if a != b), min(len(path), len(prev)))
+            line["depth"] = depth
+            line["heading"] = list(path[depth:])
+            displayed.append(line)
+            prev = path
+        next_call = _next_page(number, count, None)
+        out: dict[str, Any] = {
+            **head, "status": "success", "bill": bill_fingerprint(items),
+            "sections_total": len(secs), "page": number, "pages": count,
+            "sections": displayed, "next": next_call,
+            "footer": _page_footer("sections", len(displayed), len(secs), next_call),
+        }
+        if number == 1:
+            out["bill_checks"] = bill_checks(items, sorted(ranges or {}), ranges)
+        return out
+
+    return _bounded_page(lines, page, index_result, head, envelope)
 
 
 def _row_line(row_id: str, row: SheetRow, kind: str) -> str:
@@ -617,34 +648,37 @@ def read_section(
     section: int,
     ranges: dict[str, tuple[int, int]] | None = None,
     page: int = 1,
+    *,
+    head: dict[str, Any] | None = None,
+    envelope: Callable[[dict[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
-    """One section's rows, in sheet order, paged: the heading path once, then
-    one line per row (:data:`ROW_COLUMNS`). Every row is printed where it
-    stands, a total line too, with its kind (item, collection, repeat), so a
-    section that carries its total to a collection page shows it. A section
-    number the bill does not have is an error naming how many it has."""
+    """One section's complete figure rows, paged by count and wire size.
+
+    Every row is printed where it stands, a total line too, with its kind
+    (item, collection, repeat). A section number the bill does not have is an
+    error naming how many it has.
+    """
+    head = head or {}
     secs = sections(items)
     if not 1 <= section <= len(secs):
-        return {"status": "error",
+        return {**head, "status": "error",
                 "error": f"this bill has sections 1 to {len(secs)}; section {section} is not one of them"}
     fp = bill_fingerprint(items)
     kinds = row_kinds(items, ranges)
     sec = secs[section - 1]
     lines = [_row_line(f"{fp}-{section}.{n}", items[i], kinds[i])
              for n, i in enumerate(sec.rows, start=1)]
-    shown, page, count = _page_of(lines, page)
-    return {
-        "status": "success",
-        "bill": fp,
-        "section": section,
-        "heading": list(sec.path),
-        "rows_total": len(lines),
-        "page": page,
-        "pages": count,
-        "columns": ROW_COLUMNS,
-        "rows": shown,
-        "next": _next_page(page, count, section),
-    }
+
+    def section_result(shown: list[str], number: int, count: int) -> dict[str, Any]:
+        next_call = _next_page(number, count, section)
+        return {
+            **head, "status": "success", "bill": fp, "section": section,
+            "heading": list(sec.path), "rows_total": len(lines), "page": number,
+            "pages": count, "columns": ROW_COLUMNS, "rows": shown, "next": next_call,
+            "footer": _page_footer("rows", len(shown), len(lines), next_call),
+        }
+
+    return _bounded_page(lines, page, section_result, head, envelope)
 
 
 def _row_cells(row: SheetRow) -> tuple[str, ...]:
@@ -658,6 +692,9 @@ def find_rows(
     ranges: dict[str, tuple[int, int]] | None = None,
     section: int | None = None,
     page: int = 1,
+    *,
+    head: dict[str, Any] | None = None,
+    envelope: Callable[[dict[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
     """The rows one of whose own cells contains ``text`` (plain containment,
     case folded, whitespace as written), over the whole bill or one section:
@@ -666,14 +703,15 @@ def find_rows(
     :func:`aggregate_ids`. Nothing but containment decides a match: no word
     list, no likeness score. No match is a success with ``matches_total: 0``
     -- that the bill holds no such row is an answer, not an error."""
+    head = head or {}
     needle = str(text or "").strip().casefold()
     if not needle:
-        return {"status": "error", "error": "text must be words the bill itself prints"}
+        return {**head, "status": "error", "error": "text must be words the bill itself prints"}
     fp = bill_fingerprint(items)
     kinds = row_kinds(items, ranges)
     secs = sections(items)
     if section is not None and not 1 <= section <= len(secs):
-        return {"status": "error",
+        return {**head, "status": "error",
                 "error": f"this bill has sections 1 to {len(secs)}; section {section} is not one of them"}
     matches = [
         _row_line(f"{fp}-{s}.{n}", items[i], kinds[i])
@@ -682,19 +720,17 @@ def find_rows(
         for n, i in enumerate(sec.rows, start=1)
         if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
     ]
-    shown, page, count = _page_of(matches, page)
-    return {
-        "status": "success",
-        "bill": fp,
-        "text": str(text).strip(),
-        "section": section,
-        "matches_total": len(matches),
-        "page": page,
-        "pages": count,
-        "columns": ROW_COLUMNS,
-        "rows": shown,
-        "next": _next_page(page, count, section),
-    }
+
+    def find_result(shown: list[str], number: int, count: int) -> dict[str, Any]:
+        next_call = _next_page(number, count, section, f"text={str(text).strip()!r}")
+        return {
+            **head, "status": "success", "bill": fp, "text": str(text).strip(),
+            "section": section, "matches_total": len(matches), "page": number,
+            "pages": count, "columns": ROW_COLUMNS, "rows": shown, "next": next_call,
+            "footer": _page_footer("rows", len(shown), len(matches), next_call),
+        }
+
+    return _bounded_page(matches, page, find_result, head, envelope)
 
 
 def read_bill(
@@ -703,14 +739,17 @@ def read_bill(
     section: int | None = None,
     page: int = 1,
     text: str | None = None,
+    *,
+    head: dict[str, Any] | None = None,
+    envelope: Callable[[dict[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
     """:func:`find_rows` with ``text``, :func:`read_index` without ``section``,
     :func:`read_section` with it."""
     if text is not None:
-        return find_rows(items, text, ranges, section, page)
+        return find_rows(items, text, ranges, section, page, head=head, envelope=envelope)
     if section is None:
-        return {"status": "success", **read_index(items, ranges, page)}
-    return read_section(items, section, ranges, page)
+        return read_index(items, ranges, page, head=head, envelope=envelope)
+    return read_section(items, section, ranges, page, head=head, envelope=envelope)
 
 
 def aggregate_ids(
@@ -880,8 +919,9 @@ NO_READABLE_BYTES = "derived_sheet_has_no_readable_bytes"
 UNREADABLE_SHEET = "derived_sheet_is_not_a_readable_workbook"
 #: Every reason a bill (or the whole call) did not return; the tool declares
 #: these, and they are the only error words of it a user is shown.
-REASON_CODES = (NO_DERIVED_SHEET, NO_READABLE_BYTES, UNREADABLE_SHEET,
-                document_ref.NO_DOCUMENT)
+AGGREGATE_REASON_CODES = (NO_DERIVED_SHEET, NO_READABLE_BYTES, UNREADABLE_SHEET,
+                          document_ref.NO_DOCUMENT)
+REASON_CODES = (*AGGREGATE_REASON_CODES, row_ids.ROW_TOO_LARGE, row_ids.PAGE_TOO_LARGE)
 
 
 def _unreadable_sheet_errors() -> tuple[type[BaseException], ...]:
@@ -957,6 +997,7 @@ def read_project_bill(
     section: int | None = None,
     page: int = 1,
     text: str | None = None,
+    envelope: Callable[[dict[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
     """:func:`read_bill` over one derived bill of the project. With no
     ``document_id`` and more than one derived bill, nothing is chosen for the
@@ -973,7 +1014,7 @@ def read_project_bill(
     if rows is None:
         return head
     items = join_page_continuations(rows)
-    return {**head, **read_bill(items, ranges, section, page, text)}
+    return read_bill(items, ranges, section, page, text, head=head, envelope=envelope)
 
 
 def aggregate_project_bills(

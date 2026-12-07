@@ -16,11 +16,29 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
-#: Lines in one page of a read. A compact line measures under ~100
-#: characters, so a page stays well inside the driver's tool-result cap.
+#: Lines and serialized characters in one page of a read. Both bounds apply.
 READ_PAGE_LINES = 100
+WIRE_PAGE_CHARS = 20000
+TRUNCATED_ROW = " [row truncated to fit tool result limit]"
+ROW_TOO_LARGE = "row_exceeds_tool_result_limit"
+PAGE_TOO_LARGE = "page_envelope_exceeds_tool_result_limit"
+
+
+class PageRefusal(ValueError):
+    """A page cannot fit within the serialized reply limit."""
+
+    def __init__(self, reason: str, row: int | None = None):
+        super().__init__(reason)
+        self.reason = reason
+        self.row = row
+
+
+def serialized(value: Any) -> str:
+    """The tool envelope exactly as the driver serializes it for the model."""
+    return json.dumps(value, default=str)
 
 #: ``<fingerprint>-<part>.<row>``: six hex digits, then part and row as
 #: ASCII digits without leading zeros (``1.01``, ``01.1`` are not ids).
@@ -41,21 +59,86 @@ def fingerprint(cells: Any) -> str:
     return digest(cells)[:6]
 
 
-def page_of(lines: list[Any], page: int) -> tuple[list[Any], int, int]:
-    """Page ``page`` (from 1) of ``lines``, the page actually given and the
-    page count. A page past the end gives the last page; below 1 the first."""
-    count = max(1, -(-len(lines) // READ_PAGE_LINES))
-    page = min(max(1, page), count)
-    start = (page - 1) * READ_PAGE_LINES
-    return lines[start:start + READ_PAGE_LINES], page, count
+def page_of(
+    lines: list[Any],
+    page: int,
+    *,
+    limit: int | None = None,
+    envelope: Callable[[list[Any], int, int], Any] | None = None,
+    truncate: Callable[[Any, int, str], Any] | None = None,
+    text_length: Callable[[Any], int] | None = None,
+) -> tuple[list[Any], int, int]:
+    """Page ``page`` (from 1), bounded by rows and by the serialized envelope.
+
+    ``envelope`` builds the complete reply for candidate rows, page and page
+    count. During partitioning the count is conservatively the row count, so
+    the final count and a missing last-page next instruction can only shrink
+    the reply. A display row can be shortened by ``truncate(item, length,
+    marker)``; without it an oversized row is a typed refusal, never an empty
+    page with another next pointer.
+    """
+    if limit is None:
+        count = max(1, -(-len(lines) // READ_PAGE_LINES))
+        page = min(max(1, page), count)
+        start = (page - 1) * READ_PAGE_LINES
+        return lines[start:start + READ_PAGE_LINES], page, count
+    if envelope is None:
+        raise ValueError("a size-bounded page needs its envelope")
+    if not lines:
+        if len(serialized(envelope([], 1, 1))) > limit:
+            raise PageRefusal(PAGE_TOO_LARGE)
+        return [], 1, 1
+
+    def fits(shown: list[Any], number: int) -> bool:
+        return len(serialized(envelope(shown, number, len(lines)))) <= limit
+
+    pages: list[list[Any]] = []
+    start = 0
+    while start < len(lines):
+        number = len(pages) + 1
+        low, high = 1, min(READ_PAGE_LINES, len(lines) - start)
+        take = 0
+        while low <= high:
+            middle = (low + high) // 2
+            if fits(lines[start:start + middle], number):
+                take = middle
+                low = middle + 1
+            else:
+                high = middle - 1
+        if take:
+            pages.append(lines[start:start + take])
+            start += take
+            continue
+        candidate = lines[start]
+        if truncate is None:
+            raise PageRefusal(ROW_TOO_LARGE, start + 1)
+        length = text_length(candidate) if text_length else len(candidate)
+        low, high = 0, length
+        shortened = None
+        while low <= high:
+            middle = (low + high) // 2
+            attempt = truncate(candidate, middle, TRUNCATED_ROW)
+            if fits([attempt], number):
+                shortened = attempt
+                low = middle + 1
+            else:
+                high = middle - 1
+        if shortened is None:
+            raise PageRefusal(PAGE_TOO_LARGE, start + 1)
+        pages.append([shortened])
+        start += 1
+    page = min(max(1, page), len(pages))
+    return pages[page - 1], page, len(pages)
 
 
-def next_page(read_tool: str, page: int, count: int, part_key: str, part: int | None) -> str:
+def next_page(read_tool: str, page: int, count: int, part_key: str, part: int | None,
+              extra: str = "") -> str:
     """What to call for the page after ``page``; empty on the last page."""
     if page >= count:
         return ""
     where = f"{part_key}={part}, " if part is not None else ""
-    return f"call {read_tool} again with {where}page={page + 1} for the next page"
+    extra = f"{extra}, " if extra else ""
+    return f"call {read_tool} again with {where}{extra}page={page + 1} for the next page"
 
 
 def refusals(document: str, part: str, read_tool: str) -> dict[str, str]:

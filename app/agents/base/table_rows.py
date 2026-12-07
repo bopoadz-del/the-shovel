@@ -16,12 +16,12 @@ _DOC = {"type": "string", "description": "The workbook's document id."}
 
 READ_SCHEMA = {"type": "function", "function": {"name": READ, "description": (
     "Read a workbook (.xlsx, .xls, .csv) of the project row by row. Without sheet: its "
-    "sheets, one line each (number, name, rows, columns, header rows). With sheet: that "
-    "sheet's header rows once, then every row with its id and its cells by column letter, "
-    "as stored. Paged. With sheet and match: only the rows whose cells hold that text "
-    "(case-insensitive; any column, or only match_column's), with the total number of "
-    "matches and the cap on how many are shown, so a partial answer is never mistaken "
-    "for the whole; no match is a stated zero, not an error. Pass the ids to "
+    "sheets, one line each (number, name, rows, columns, header rows), paged. With sheet: "
+    "that sheet's header rows, then its rows with ids and cells by column letter, paged by "
+    "row count and serialized size; an oversized display row is shortened with a stated "
+    "marker. With sheet and match: only the rows whose cells hold that text (case-insensitive; "
+    "any column, or only match_column's), with the total and pages; no match is a stated zero, "
+    "not an error. Follow next for page 2 and later. Pass the ids to "
     "table_rows_aggregate to count or total them."),
     "parameters": {"type": "object", "properties": {
         "document_id": _DOC,
@@ -52,6 +52,19 @@ AGGREGATE_SCHEMA = {"type": "function", "function": {"name": AGGREGATE, "descrip
 
 def _result(name: str, result: dict) -> dict:
     return {"name": name, "ok": result.get("status") == "ok", "result": result}
+
+
+def _read_wire(result: dict) -> dict:
+    """The complete handler reply whose serialized size bounds each page."""
+    if result.get("status") == "ok":
+        lines = [*(result.get("header_rows") or []), *(result.get("rows") or [])]
+        lines = lines or [f"sheet {s['sheet']} | {s['name']} | {s['rows']} rows | "
+                          f"{s['columns']} columns | header rows: {s['header_rows'] or 'none found'}"
+                          for s in result.get("sheets") or []]
+        result = {**result, "results": [{
+            "document_id": result.get("document_id"), "filename": result.get("filename"),
+            "section": result.get("name") or "sheets", "text": "\n".join(lines)}]}
+    return _result(READ, result)
 
 
 def table_rows_statement(result: dict) -> list[Statement]:
@@ -108,26 +121,17 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
     if match is not None:
         result = await off_loop(table_rows.locate_project_table, call.project_id,
                                 str(call.args.get("document_id") or "").strip(), sheet,
-                                match, call.args.get("match_column"))
+                                match, call.args.get("match_column"),
+                                whole(call.args.get("page")) or 1, envelope=_read_wire)
     else:
         result = await off_loop(table_rows.read_project_table, call.project_id,
                                 str(call.args.get("document_id") or "").strip(), sheet,
-                                whole(call.args.get("page")) or 1)
-    if result.get("status") == "ok":
-        # The read as a passage in the shape every search tool returns, so a
-        # figure quoted from a row is backed like a searched one.
-        lines = [*(result.get("header_rows") or []), *(result.get("rows") or [])]
-        lines = lines or [f"sheet {s['sheet']} | {s['name']} | {s['rows']} rows | "
-                          f"{s['columns']} columns | header rows: {s['header_rows'] or 'none found'}"
-                          for s in result.get("sheets") or []]
-        result = {**result, "results": [{
-            "document_id": result.get("document_id"), "filename": result.get("filename"),
-            "section": result.get("name") or "sheets", "text": "\n".join(lines)}]}
-    return _result(READ, result)
+                                whole(call.args.get("page")) or 1, envelope=_read_wire)
+    return _read_wire(result)
 
 
 @tool(AGGREGATE, owner="base", display_name="Table row count and total", kind="computed",
-      statement=table_rows_statement, reason_codes=table_rows.REASON_CODES,
+      statement=table_rows_statement, reason_codes=table_rows.AGGREGATE_REASON_CODES,
       schema=AGGREGATE_SCHEMA, params={
     **_PARAMS, "row_ids": Param(label="row ids", kind="text", required=True),
     "column": Param(label="column letter", kind="text", required=True),

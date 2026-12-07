@@ -20,13 +20,14 @@ from app.agents.driver import catalogue, context, llm, render, routes, sheet, so
 from app.core import llm_memory, turn_progress
 from app.core.llm_memory import nested_deeper_than
 from app.core.offload import off_loop
+from app.core.row_ids import WIRE_PAGE_CHARS
 
 _LOG = logging.getLogger(__name__)
 
 _HEADING = re.compile(r"^\s*#{1,6}\s+\S")
 
 #: How much of one tool result the model is given.
-_TOOL_RESULT_CHARS = 20000
+_TOOL_RESULT_CHARS = WIRE_PAGE_CHARS
 
 
 def _shown_to_model(text: str) -> str:

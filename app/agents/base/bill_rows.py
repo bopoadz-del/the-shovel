@@ -15,6 +15,7 @@ import re
 
 from app.agents.base.tools import bill_rows_statement
 from app.agents.core.tool_registry import ToolCall, tool
+from app.core.bill_aggregate import AGGREGATE_REASON_CODES as BILL_AGGREGATE_REASON_CODES
 from app.core.bill_aggregate import REASON_CODES as BILL_REASON_CODES
 from app.lib.formula_registry import Param
 
@@ -64,8 +65,9 @@ READ_SCHEMA = {
             "pages, items, the kind of its last line -- a collection or repeat line "
             "carries the section's figure on -- and its heading). With section: that "
             "section's heading once, then every row with its id, reference, page, "
-            "description, unit, quantity, rate, amount and kind. Paged. Pass the ids "
-            "to bill_rows_aggregate to count or total them."
+            "description, unit, quantity, rate, amount and kind. Paged by row count and "
+            "serialized size; an oversized figure row is refused whole, never truncated. "
+            "Pass the ids to bill_rows_aggregate to count or total them."
         ),
         "parameters": {
             "type": "object",
@@ -131,6 +133,13 @@ def read_hits(result: dict) -> list[dict]:
     return [{"document_id": doc, "filename": name, "section": "sections", "text": "\n".join(lines)}]
 
 
+def _read_wire(result: dict) -> dict:
+    """The complete handler reply whose serialized size bounds each page."""
+    if result.get("status") == "success":
+        result = {**result, "results": read_hits(result)}
+    return {"name": READ, "ok": result.get("status") == "success", "result": result}
+
+
 @tool(READ, owner="base", display_name="Bill rows read", kind="search", schema=READ_SCHEMA,
       reason_codes=BILL_REASON_CODES, params={
     "document_id": Param(label="document id", kind="text", required=False),
@@ -160,14 +169,13 @@ async def handle_bill_rows_read(call: ToolCall) -> dict:
         section=section,
         page=whole(call.args.get("page")) or 1,
         text=text,
+        envelope=_read_wire,
     )
-    if result.get("status") == "success":
-        result = {**result, "results": read_hits(result)}
-    return {"name": READ, "ok": result.get("status") == "success", "result": result}
+    return _read_wire(result)
 
 
 @tool(AGGREGATE, owner="base", display_name="Bill row count and total", kind="computed",
-      statement=bill_rows_statement, reason_codes=BILL_REASON_CODES, schema=AGGREGATE_SCHEMA,
+      statement=bill_rows_statement, reason_codes=BILL_AGGREGATE_REASON_CODES, schema=AGGREGATE_SCHEMA,
       params={
     "row_ids": Param(label="row ids", kind="text", required=True),
     "measure": Param(label="quantity or amount", kind="text", required=False),

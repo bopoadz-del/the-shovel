@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Table rows read",
-    "described_as": "Read a workbook (.xlsx, .xls, .csv) of the project row by row. Without sheet: its sheets, one line each (number, name, rows, columns, header rows). With sheet: that sheet's header rows once, then every row with its id and its cells by column letter, as stored. Paged. With sheet and match: only the rows whose cells hold that text (case-insensitive; any column, or only match_column's), with the total number of matches and the cap on how many are shown, so a partial answer is never mistaken for the whole; no match is a stated zero, not an error. Pass the ids to table_rows_aggregate to count or total them.",
+    "described_as": "Read a workbook (.xlsx, .xls, .csv) of the project row by row. Without sheet: its sheets, one line each (number, name, rows, columns, header rows), paged. With sheet: that sheet's header rows, then its rows with ids and cells by column letter, paged by row count and serialized size; an oversized display row is shortened with a stated marker. With sheet and match: only the rows whose cells hold that text (case-insensitive; any column, or only match_column's), with the total and pages; no match is a stated zero, not an error. Follow next for page 2 and later. Pass the ids to table_rows_aggregate to count or total them.",
     "inputs": [
       {
         "name": "document_id",
@@ -78,7 +78,9 @@
         "workbook_is_not_readable",
         "no_such_sheet",
         "not_a_column_letter",
-        "nothing_to_match"
+        "nothing_to_match",
+        "row_exceeds_tool_result_limit",
+        "page_envelope_exceeds_tool_result_limit"
       ]
     },
     "source": {
