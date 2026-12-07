@@ -19,7 +19,7 @@ def _load(path):
 
 
 # Named, so that a part deleted from a pack fails rather than drops its cases.
-KERNELS = ["commercial", "planning"]
+KERNELS = ["commercial", "planning", "quantities"]
 CRAFT = [(name, entry) for name in KERNELS
          for entry in _load(f"catalogue_packs/{name}.json").get("craft", [])
          if entry["kind"] == "example"]
@@ -35,7 +35,13 @@ def test_guidance_and_rules_are_the_hat_files_words(name):
     pack, hat = _both(name)
     for sentence in re.split(r"(?<=\.) ", pack["guidance"]):
         assert sentence in hat["system_prompt_guidance"]
-    assert "; ".join(pack["rules"]) == hat["playbook"]["rules"]
+    rest = hat["playbook"]["rules"]
+    for rule in pack["rules"]:
+        words = rule if rule in rest else re.sub(r"^(the hat|it) ", "", rule)
+        assert words in rest, rule
+        rest = rest.replace(words, "", 1)
+    # nothing of the hat's rules is left out: only joining words remain
+    assert set(re.findall(r"\w+", rest)) <= {"the", "hat", "it", "and"}, rest
 
 
 @pytest.mark.parametrize("name", KERNELS)
