@@ -242,6 +242,7 @@ async def handle_list_project_documents(call: ToolCall) -> dict:
             "returned": len(docs),
             "documents": [
                 {
+                    "document_id": d.get("id"),
                     "filename": d.get("original_name"),
                     "doc_type": d.get("doc_type"),
                     "size_bytes": d.get("size"),
@@ -262,6 +263,7 @@ async def handle_fetch_document(call: ToolCall) -> dict:
         _fetch_document_content,
         _off_loop,
     )
+    from app.core import document_ref
     args = call.args
     name = call.name
     project_id = call.project_id
@@ -288,6 +290,9 @@ async def handle_fetch_document(call: ToolCall) -> dict:
             },
         }
     content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename))
+    if err == document_ref.NOT_FOUND:
+        return {"name": name, "ok": False, "result": (
+            await _off_loop(document_ref.no_such_document, project_id))}
     if err:
         return {"name": name, "ok": False, "result": {"status": "error", "error": err}}
     return {

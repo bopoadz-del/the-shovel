@@ -52,6 +52,7 @@ def _error(message: str) -> dict:
 async def handle_bill_section_map(call: ToolCall) -> dict:
     """``{document_id, results: [{document_id, filename, section, text}]}``
     for one document of the caller's project, one result per section."""
+    from app.core import document_ref
     from app.core.offload import off_loop
     from app.core.rag.evidence_actions import bill_section_maps
     from app.core.rag.vector_store import get_store
@@ -61,6 +62,10 @@ async def handle_bill_section_map(call: ToolCall) -> dict:
     doc_id = str(call.args.get("document_id") or "").strip()
     if not doc_id:
         return _error("provide document_id")
+    # A stored name becomes its key here; any other value is read as a key.
+    doc = await off_loop(document_ref.find, call.project_id, doc_id)
+    if doc:
+        doc_id = doc["id"]
     store = get_store()
     if not hasattr(store, "chunks_for_docs"):
         return _error("this store cannot read a whole document")
@@ -75,6 +80,9 @@ async def handle_bill_section_map(call: ToolCall) -> dict:
                       "nothing is known about its text")
     maps = bill_section_maps(lambda _pid, _ids: chunks, call.project_id, [doc_id])
     if doc_id not in maps:
+        if doc is None:
+            return {"name": NAME, "ok": False, "result": await off_loop(
+                document_ref.no_such_document, call.project_id)}
         return _error("no indexed text for that document in this project")
     sections, _chunks = maps[doc_id]
     from app.core import projects

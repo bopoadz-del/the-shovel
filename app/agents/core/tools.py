@@ -133,7 +133,7 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                 "name": "list_project_documents",
                 "description": (
                     "List this project's document register: each document's "
-                    "filename, type, and size. Use this when the user asks "
+                    "document_id, filename, type, and size. Use this when the user asks "
                     "WHAT documents/files the project has. To search INSIDE "
                     "document content use search_project_documents."
                 ),

@@ -122,7 +122,8 @@ async def test_another_projects_document_is_never_read(chunks):
     _index(owner, doc_id, chunks)
     out = await _call(other, {"document_id": doc_id})
     assert out["ok"] is False
-    assert "no indexed text" in out["result"]["error"]
+    assert out["result"]["reason"] == "no_such_document_in_project"
+    assert doc_id not in str(out["result"])
     # ... and the owner still reads it.
     assert (await _call(owner, {"document_id": doc_id}))["ok"] is True
 
@@ -153,7 +154,8 @@ async def test_an_unknown_document_is_refused(chunks, suffix):
     project_id, doc_id = _ids()
     _index(project_id, doc_id, chunks)
     out = await _call(project_id, {"document_id": doc_id + suffix})
-    assert out == _error("no indexed text for that document in this project")
+    assert out["ok"] is False
+    assert out["result"]["reason"] == "no_such_document_in_project"
 
 
 @pytest.mark.asyncio
