@@ -139,31 +139,27 @@ def calculator_catalogue(hat: Optional[str]) -> "tuple[List[Any], List[str]]":
     """Every registered calculator as the model is offered it, one line each:
     name, display name and every input's label, unit, range and whether it is
     required -- built from the formula registry, the one source both chat paths
-    (driver and default) read. The hat's own formulas come first with what they
-    do; every other calculator follows, still with its labelled inputs, units
-    and ranges, so the model fills ``params`` by label and unit whichever path
-    or hat the turn is on. Returns ``(specs, lines)`` in offer order."""
+    (driver and default) read. A hat is focus, never content: the worn hat's
+    formulas come first, and every calculator carries the same line whichever
+    hat is worn or none -- what it does and its labelled inputs, units and
+    ranges -- so the model can choose any of them by what it does and fill
+    ``params`` by label and unit. Returns ``(specs, lines)`` in offer order."""
     from app.lib import formula_registry
 
     specs = formula_registry.specs_for(hat)[:_MAX_CALCULATIONS]
-    lines = []
-    for spec in specs:
+    def line(spec: Any) -> str:
         inputs = "; ".join(_input_line(k, p) for k, p in formula_registry.parameters(spec).items())
-        lines.append(f"- {spec.name}: {spec.display_name}. {spec.description} Inputs: {inputs or 'none'}.")
+        return f"- {spec.name}: {spec.display_name}. {spec.description} Inputs: {inputs or 'none'}."
+
+    lines = [line(spec) for spec in specs]
     # Every other registered calculator stays callable before its hat is
     # chosen: a calculator the turn needs is never out of reach, so the model
     # never works its figure by hand or reaches for a different tool.
     listed = {s.name for s in specs}
     others = [s for s in formula_registry.all_specs() if s.name not in listed]
-    if others:
-        lines.append("Other calculators (in another hat; call them the same way):")
-        for spec in others:
-            # The same labelled line as above (label, unit, range, optional):
-            # an input the model cannot see is optional reads as one it must
-            # find or ask for, and an input without its unit is filled in the
-            # wrong one.
-            inputs = "; ".join(_input_line(k, p) for k, p in formula_registry.parameters(spec).items())
-            lines.append(f"- {spec.name}: {spec.display_name} ({spec.owner}). Inputs: {inputs or 'none'}.")
+    # The same line for every one of them: what a calculator does is not
+    # the worn hat's to withhold. Only the order differs.
+    lines += [line(spec) for spec in others]
     return specs + others, lines
 
 

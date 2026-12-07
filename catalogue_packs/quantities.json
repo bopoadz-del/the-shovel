@@ -1,5 +1,5 @@
 {
-  "schema": "kernel-pack/1",
+  "schema": "kernel-pack/2",
   "kernel": "kernel:quantities",
   "formulas": [
     {
@@ -322,6 +322,241 @@
           "what": "states that a missing material rate is reported, never zero and never invented"
         }
       ]
+    },
+    {
+      "id": "knowledge:asphalt.bitumen_budget",
+      "fingerprint": "sha256:ae00ea0a1975c4f4",
+      "approved": false,
+      "purpose": "The bitumen allowed for in the budget against the asphalt laid, from a budget allowance that is given for the bitumen grade.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.theoretical_bitumen",
+          "difference": "That one uses the course's binder content; this one uses the budget allowance for the grade."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the question is what the laid mix should have contained by its course: that is the theoretical quantity, not the budget."
+    },
+    {
+      "id": "knowledge:asphalt.bitumen_content",
+      "fingerprint": "sha256:8fa88e7c44c8776f",
+      "approved": false,
+      "purpose": "Reference binder content of each asphalt course and the budget allowances by bitumen grade, from site experience.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.bitumen_budget",
+          "difference": "That one works out tonnes of bitumen from a given allowance; this one only states reference percentages."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When a mix design or trial section states the binder content of the mix in hand: that figure governs over the reference.",
+      "feeds": [
+        {
+          "id": "knowledge:asphalt.theoretical_bitumen",
+          "what": "the binder content of the course"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:asphalt.theoretical_bitumen",
+      "fingerprint": "sha256:0693241e399f7827",
+      "approved": false,
+      "purpose": "The bitumen the laid asphalt should have used, course by course, from the tonnage laid and that course's binder content.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.bitumen_budget",
+          "difference": "That one uses the budget allowance; this one uses the course's binder content."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the question is what was actually used: that comes from issues or the stock count, not from this product.",
+      "fed_by": [
+        {
+          "id": "knowledge:asphalt.bitumen_content",
+          "what": "the binder content of the course"
+        }
+      ],
+      "feeds": [
+        {
+          "id": "knowledge:asphalt.material_overconsumption",
+          "what": "the theoretical consumption"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:asphalt.material_overconsumption",
+      "fingerprint": "sha256:8d49d837046c33ed",
+      "approved": false,
+      "purpose": "The difference between the material actually consumed and what the laid tonnage accounts for, one material at a time.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.material_stock",
+          "difference": "Stock is received less consumed; this is consumed less theoretical."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the question is how much of the material is still on hand: that is the stock, not the over-consumption.",
+      "fed_by": [
+        {
+          "id": "knowledge:asphalt.theoretical_bitumen",
+          "what": "the theoretical consumption, for a bitumen row"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:asphalt.material_stock",
+      "fingerprint": "sha256:3c39a6098e7ea893",
+      "approved": false,
+      "purpose": "The quantity of a material still in stock on the asphalt material sheet, from what was received and what was consumed to date.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.material_overconsumption",
+          "difference": "That one compares consumption with theory; this one compares receipts with consumption."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the figures are for one period only: the stock is taken from the cumulative quantities."
+    },
+    {
+      "id": "knowledge:asphalt.haul_ton_km",
+      "fingerprint": "sha256:137fae463efcbac8",
+      "approved": false,
+      "purpose": "The haulage work done carrying asphalt from the plant, as tonnage times average haul distance, for the monthly operations summary.",
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When the question is how many trucks are needed: this figure is haulage done, not a truck count."
+    },
+    {
+      "id": "knowledge:asphalt.paving_hours",
+      "fingerprint": "sha256:4a72a7f00622a3ed",
+      "approved": false,
+      "purpose": "The paver time needed to lay a tonnage, from the tonnage and a paver production rate taken for the layer.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.haul_ton_km",
+          "difference": "That one measures haulage in tonne-kilometres; this one measures paver time."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When no production rate for the layer is given or cited: ask for it rather than taking one."
+    },
+    {
+      "id": "knowledge:asphalt.marshall_stiffness",
+      "fingerprint": "sha256:7fed36ecac300465",
+      "approved": false,
+      "purpose": "The stiffness quotient of a compacted asphalt specimen, stability divided by flow, read against the mix requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When only stability or only flow is reported: the quotient needs both from the same specimen."
+    },
+    {
+      "id": "knowledge:asphalt.compaction_trial_30m",
+      "fingerprint": "sha256:cf2d574171634fa3",
+      "approved": false,
+      "purpose": "What the trial section before full asphalt production paving has to establish, and that production waits for it to meet density.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.rolling_rules",
+          "difference": "The checklist governs breakdown rolling; this one governs the trial before production."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the question is how to roll the mat once paving is under way: that is the rolling checklist."
+    },
+    {
+      "id": "knowledge:asphalt.rolling_rules",
+      "fingerprint": "sha256:954fed20fedba660",
+      "approved": false,
+      "purpose": "The breakdown rolling checklist for hot-mix asphalt: layer thickness, roller speed, rolling order, vibration and drum care.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.compaction_trial_30m",
+          "difference": "The trial section establishes the rolling pattern; this checklist is the rolling practice."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the question is whether production paving may start: that rests on the trial section."
+    },
+    {
+      "id": "knowledge:asphalt.plant_layout",
+      "fingerprint": "sha256:7a03e026d9ef1306",
+      "approved": false,
+      "purpose": "The components of a hot-mix asphalt batch plant in process order, as a reference for setting one out or checking one.",
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a quantity, an output rate or a plant capacity is asked: this entry holds none."
+    },
+    {
+      "id": "knowledge:earthworks.material_properties_table",
+      "fingerprint": "sha256:6ab7fd9d1f9aa375",
+      "approved": false,
+      "purpose": "Reference densities, compaction, swelling factor and tipper quantities for each earthworks layer, from site experience.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:earthworks.swelling_factor",
+          "difference": "That one derives a swelling factor; this one lists reference values by layer."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the project's laboratory densities and compaction requirement are given: use those, not the reference rows.",
+      "feeds": [
+        {
+          "id": "knowledge:earthworks.compacted_material",
+          "what": "the swelling factor and the loose quantity of the layer"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:earthworks.compacted_material",
+      "fingerprint": "sha256:a87860e03d940c2b",
+      "approved": false,
+      "purpose": "The compacted quantity that a loose quantity makes, by dividing it by the swelling factor.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:earthworks.swelling_factor",
+          "difference": "That one derives the factor; this one applies it to a loose quantity."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the volume is bank cut being bulked up for haulage: this goes from loose to compacted.",
+      "fed_by": [
+        {
+          "id": "knowledge:earthworks.material_properties_table",
+          "what": "reference swelling factor and loose quantity by layer"
+        },
+        {
+          "id": "knowledge:earthworks.swelling_factor",
+          "what": "the factor, when derived from densities"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:earthworks.fill_layers",
+      "fingerprint": "sha256:fbf985ab81293c4b",
+      "approved": false,
+      "purpose": "The number of compacted layers in a fill and the total area to spread and compact, from volume, plan area and layer thickness.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:earthworks.compacted_material",
+          "difference": "That one converts loose quantity to compacted; this one divides a compacted volume into layers."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the layer thickness given is loose rather than compacted: this works in compacted thickness."
+    },
+    {
+      "id": "knowledge:earthworks.compaction_water",
+      "fingerprint": "sha256:5dba447febba2608",
+      "approved": false,
+      "purpose": "The water to add each day to bring fill from its natural moisture to the optimum, and what that means in tankers.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:earthworks.fill_layers",
+          "difference": "That one counts layers; this one works out water for the daily quantity."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the natural moisture is already at or above the optimum: there is no water to add."
     }
   ],
   "skills": [
@@ -627,5 +862,45 @@
         }
       ]
     }
-  ]
+  ],
+  "point_of_view": {
+    "name": "quantities",
+    "line": "Measurement man: what is measured, by which rule, in which unit, and nothing counted twice."
+  },
+  "guidance": "You are the Quantities discipline agent (quantity surveyor take-off). You measure from drawings and documents, produce bills of quantities, and extend line items. Every quantity must come from a formula execution over stated dimensions or from a cited document -- never estimate a dimension that a drawing states. Interior wall quantities (paint, blockwork, skirting) go through the interior_finishes_takeoff calculator, which REQUIRES the floor-to-ceiling height: when a project variable (height, door schedule, productivity, rate) is not in the documents, the project facts, or this conversation, you ASK the operator for it -- you never assume a value, because these variables change per project and per floor. Room areas and perimeters come from the drawing take-off; concrete, rebar and earthwork volumes come from the geometry formulas; line extensions are qty x rate exactly.",
+  "rules": [
+    "the hat never states a market rate",
+    "the hat never estimates a quantity",
+    "the hat never proposes a markup",
+    "it checks consistency",
+    "it sums what the documents contain",
+    "it names what to verify",
+    "Arithmetic runs in the formula executor with the working shown."
+  ],
+  "links": [
+    {
+      "to": "kernel:commercial",
+      "when": "a completed take-off needs rates applied or a priced bill produced",
+      "carry": "line_items, units, quantities, measurement_basis"
+    },
+    {
+      "to": "kernel:contracts",
+      "when": "a measured quantity differs from the contract bill implying a variation",
+      "carry": "boq_item_ref, contract_qty, measured_qty, difference_basis"
+    },
+    {
+      "to": "kernel:base",
+      "when": "the work needs: Concrete volume for slab/cylinder/trapezoidal elements with waste factor; Bank excavation volume and bulked haulage volume; Backfill volume with compaction allowance; Diaphragm wall panel concrete volume; Line-item extension qty x rate; Unit area cost total/area",
+      "carry": "formula:concrete_volume, formula:excavation_volume, formula:backfill_volume, formula:diaphragm_wall_panel_volume, formula:unit_cost_total, formula:cost_per_area"
+    }
+  ],
+  "sources": {
+    "context": [
+      "project_documents (weight 1.0, filters {\"type\": \"drawing\"}, at most 10 items)",
+      "project_documents (weight 0.9, filters {\"type\": \"boq\"}, at most 10 items)",
+      "official_guidance (weight 0.7, filters {\"source\": \"curated_kb_measurement\"}, at most 5 items)"
+    ],
+    "verification": "{\"cite_required\": true, \"grounding\": \"documents_or_formulas\", \"refuse_unaided_figures\": true, \"standards_advisory\": true}",
+    "failure_policy": "{\"on_formula_error\": \"ask_clarifying\", \"on_missing_context\": \"dependency_required\", \"on_unverified_claim\": \"flag_and_continue\"}"
+  }
 }

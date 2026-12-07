@@ -107,4 +107,5 @@ def test_the_loader_reads_nothing_of_the_new_parts(shipped, entries, kernel):
     assert kp.problems(full, entries) == kp.problems(plain, entries) == []
     assert kp.approved_lines(full, entries) == kp.approved_lines(plain, entries)
     assert kp.stale(full, entries) == kp.stale(plain, entries)
-    assert kp.chains_block(kernel, {kernel: full}) == kp.chains_block(kernel, {kernel: plain})
+    assert kp.teaching_block({kernel: full}, entries) == kp.teaching_block({kernel: plain}, entries)
+    assert kp.teaching_block({kernel: plain}, entries).strip()
