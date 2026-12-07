@@ -641,9 +641,8 @@ LOOKUP_SCHEMA: Dict[str, Any] = {
                        "units and ranges, outputs, when to use and when not, examples, what each feeds "
                        f"and how to call it. At most {MAX_LOOKUP} ids per call; found ids past that come "
                        "back under not_returned (counted under not_returned_more when too many to "
-                       "list): ask for them in another call. A kernel id (kernel:<id>, as the "
-                       "turn's kernel teaching is grouped) returns that kernel's approved teaching "
-                       "whole, worked chains included.",
+                       "list): ask for them in another call. A kernel id (kernel:<id>) returns "
+                       "that kernel's teaching whole.",
         "parameters": {
             "type": "object",
             "properties": {"ids": {"type": "array", "items": {"type": "string"},
