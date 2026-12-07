@@ -661,22 +661,17 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     if unknown:
         return _end(status="failed", error=f"{', '.join(unknown)} are not inputs of {name}")
     supplied = _formula_values(spec, values)
-    supplied, _conversions, rejected = formula_registry.convert_written_units(name, supplied)
-    if not rejected:
-        supplied, rejected = formula_registry.check_inputs(name, supplied)
-    if rejected:
-        return _end(status="failed", error="; ".join(
-            f"{r.get('label') or r.get('input') or r.get('name')}: {r.get('reason')}" for r in rejected))
-    absent = [p for k, p in params.items() if p.required and k not in supplied]
-    if absent:
-        return _end(status="waiting_input", needs=[p.label or p.name for p in absent])
-    try:
-        result = spec.fn(**supplied)
-    except Exception as exc:  # noqa: BLE001 -- the formula's failure is the step's, in its words
-        return _end(status="failed", error=f"{name} could not run: {exc}")
+    # The step runs through the calculator door every calculator call takes
+    # (run_calculation): the same input reading, unit conversion, range
+    # check, needs-input ask and result envelope. The sheet only maps that
+    # envelope onto the step.
+    from app.lib.construction_formulas import run_calculation
+
+    env = run_calculation(name, dict(supplied))
+    if env.get("status") != "success":
+        return _end(**_unrun_step(params, env, name))
+    result = env.get("result")
     output = _output_of(spec, str(plan.get("output") or ""))
-    if isinstance(result, dict) and result.get("error"):
-        return _end(status="failed", error=str(result["error"]))
     if not isinstance(result, dict) or not output or output not in result:
         return _end(status="failed", error=_no_output_error(name, output, result))
     number = _number(result[output])
@@ -685,14 +680,15 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     declared = spec.outputs.get(output) or "-"
     unit = str(result.get(f"{output}_unit") or stated_value_unit(result, output, declared) or declared).strip() or "-"
     done = {"status": "done", "result": {"name": output, "value": number, "unit": unit},
-            "inputs": supplied}
-    if result.get("method"):
-        done["method"] = str(result["method"])
-    # An optional input this run took from the formula's default, found by
-    # the rule the calculator path uses, so the model reading the step back
-    # can re-plan with the value the user meant; and every step this one
-    # rests on that took one, so the assumption travels with the figure.
-    taken = defaults_taken(spec, name, supplied)
+            "inputs": dict(env.get("inputs") or {})}
+    method = result.get("method") or env.get("method")
+    if method:
+        done["method"] = str(method)
+    # An optional input this run took from the formula's default, as the
+    # calculator door reported it, so the model reading the step back can
+    # re-plan with the value the user meant; and every step this one rests
+    # on that took one, so the assumption travels with the figure.
+    taken = _defaults_rows(name, result.get("defaults_used"))
     if taken:
         done["defaults_used"] = taken
     upstream = rests_on_defaults(out, step_id)
@@ -701,16 +697,30 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     return _end(**done)
 
 
-def defaults_taken(spec: Any, name: str, supplied: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """The declared optional inputs a run with ``supplied`` takes from the
-    formula's defaults, as the calculator path finds them and the answer
-    states them. An input supplied, even at the default's own value, is not
-    taken; nor is a None default, a bool, or an input the formula does not
-    declare to its users."""
-    from app.agents.driver import render
-    from app.lib.construction_formulas import _defaults_taken
+def _unrun_step(params: Dict[str, Any], env: Dict[str, Any], name: str) -> Dict[str, Any]:
+    """The step fields for a calculator envelope that is not a success. A
+    value given and refused (a range, a unit of another kind, a value that
+    does not read) fails the step with each input's label and reason; a
+    required input that is only absent leaves the step ``waiting_input``
+    naming the inputs by their labels; anything else fails with the
+    envelope's own error."""
+    rejected = [r for r in env.get("rejected") or [] if isinstance(r, dict)]
+    if rejected:
+        return {"status": "failed", "error": "; ".join(
+            f"{r.get('label') or r.get('input') or r.get('parameter') or r.get('name')}: {r.get('reason')}"
+            for r in rejected)}
+    missing = [str(m) for m in env.get("missing") or []]
+    if missing and env.get("status") == "needs_input":
+        return {"status": "waiting_input",
+                "needs": [(params[m].label or params[m].name) if m in params else m for m in missing]}
+    return {"status": "failed", "error": str(env.get("error") or f"{name} did not run")}
 
-    rows = render.assumed_defaults(name, _defaults_taken(spec.fn, supplied, name))
+
+def _defaults_rows(name: str, used: Any) -> List[Dict[str, Any]]:
+    """The calculator door's ``defaults_used`` rows as a step carries them."""
+    from app.agents.driver import render
+
+    rows = render.assumed_defaults(name, used)
     return [{k: r[k] for k in ("parameter", "value", "label")} for r in rows]
 
 

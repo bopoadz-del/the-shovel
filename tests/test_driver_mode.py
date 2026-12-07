@@ -114,7 +114,7 @@ def test_the_model_picks_the_hat_and_gets_that_hats_tools(monkeypatch):
     after = [n for n in seen[1]["tools"] if n != "select_hat"]
     assert after[:len(own)] == [n for n in after if n in own]
     assert "select_hat" in seen[0]["tools"] and "search_project_documents" in seen[0]["tools"]
-    assert "qaqc hat" in seen[1]["messages"][0]["content"]
+    assert context.point_of_view("qaqc") in seen[1]["messages"][0]["content"]
 
 
 def test_an_unknown_hat_is_refused_and_the_turn_continues(monkeypatch):
@@ -164,11 +164,11 @@ def test_out_of_steps_the_driver_answers_from_what_it_found(monkeypatch):
     assert any("No more tool calls" in str(m.get("content")) for m in seen[-1]["messages"])
 
 
-def test_the_system_message_carries_rules_hats_and_profile():
+def test_the_system_message_carries_rules_and_profile_and_no_hat_list():
     msg = context.system_message(None, None, None)["content"]
     assert context.standing_rules() in msg
     for h in context.hats():
-        assert f"- {h['discipline']}: " in msg
+        assert f"- {h['discipline']}: {h['description']}" not in msg
     assert "No project is open" in msg
 
 

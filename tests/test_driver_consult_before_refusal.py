@@ -138,15 +138,15 @@ def test_a_decline_with_no_catalogue_tool_offered_is_never_nudged(monkeypatch, d
     "What is the excavation volume for a trench 10 m long, 2 m wide, 1.5 m deep?",
     "What is the concrete volume of a slab 12 m by 8 m at 0.2 m?",
 ])
-def test_a_named_calculator_ask_carries_the_platform_note(monkeypatch, question):
-    # The note the loop inserts ahead of the model call when the ask names a
-    # calculator by its declared name: the model is told a figure that
-    # calculator computes comes from running it. Pins the loop's
-    # named-calculator step (``if note:``) against removal.
+def test_a_named_calculator_ask_carries_no_platform_note(monkeypatch, question):
+    # The named-calculator note is retired (D8): an ask that names a
+    # calculator by its declared name gets no system line built from its
+    # words; the model chooses from the tool block alone.
     events, requests = _run(monkeypatch, [_ANSWER], [_LOOKUP_SCHEMA], question=question)
     notes = [m for m in requests[0] if m.get("role") == "system"
-             and "This ask names the platform calculator" in str(m.get("content") or "")]
-    assert len(notes) == 1
+             and "names the platform calculator" in str(m.get("content") or "")]
+    assert notes == []
+    assert requests[0][-1] == {"role": "user", "content": question}
 
 
 # ── Multi-sentence declines: no refusal token before the nudge decision ──

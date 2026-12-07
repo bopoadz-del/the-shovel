@@ -272,36 +272,14 @@ async def _inputs_stated_in_ask(agent: Any, user_message: str, history: Any,
     return {k: v for k, v in found.items() if k in inputs and v not in (None, "", [], {})}
 
 
-def _named_calculator_note(user_message: str) -> str:
-    """When the ask names one platform calculator by its declared name, say
-    so before the model chooses: a figure that calculator computes comes
-    from running it, never from the model's own knowledge. The model still
-    chooses; this only tells it what the ask named."""
-    try:
-        from app.lib import formula_registry
-        from app.lib.construction_formulas import calculator_name_from_text
-
-        name = calculator_name_from_text(user_message or "")
-        spec = formula_registry.get(name) if name else None
-    except Exception:  # noqa: BLE001 -- a note is help, never a failure
-        _LOG.debug("named-calculator lookup failed", exc_info=True)
-        return ""
-    if spec is None:
-        return ""
-    where = "" if spec.owner == "base" else f" It is in the {spec.owner} hat."
-    return (f"This ask names the platform calculator {spec.display_name} (construction_calc, "
-            f"calculation \"{spec.name}\").{where} A figure, level or result it computes comes from "
-            "running it with the user's inputs, not from your own knowledge; if it cannot run, "
-            "say what it needs.")
-
-
 #: What the model is told with its sheet each round. The same words for
 #: every turn and project: how the sheet works, never what to answer.
 _SHEET_RULES = (
     "Working sheet for this turn (JSON, below). Write the givens (each figure with its unit and "
     "where it came from), a plan of formula steps whose inputs name givens or earlier steps, and "
     "any input still missing, with sheet_update. Run each step with run_step: code runs the formula "
-    "and writes the result here. Every arithmetic step, even one division, is a step "
+    "and writes the result here. On this sheet a formula is run by a plan step and run_step, never "
+    "by a separate calculator call. Every arithmetic step, even one division, is a step "
     "(formula:arithmetic_step); never work a figure in your own text. Ask the user for a missing input "
     "only when no document or tool gives it. A figure given for one thing is a given for that thing "
     "only: when the question needs a rate, a quantity or a price that nobody gave for the very thing "
@@ -408,9 +386,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # loop (live: 0.4-1.1 s stalls at 5 driver users).
     msgs: List[Dict[str, Any]] = await off_loop(context.messages, user_message, history,
                                                  project_id, user_id, hat)
-    note = await off_loop(_named_calculator_note, user_message)
-    if note:
-        msgs.insert(len(msgs) - 1, {"role": "system", "content": note})
     work: Optional[Dict[str, Any]] = None  # the working sheet (sheet_mode only)
     sheet_msg: Dict[str, Any] = {"role": "system", "content": ""}
     round_msg: Optional[Dict[str, Any]] = None  # the round budget note (off the sheet)
@@ -596,7 +571,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # The sheet as it stands, handed back every round; its tools are
             # offered every round -- never withdrawn while a step is open.
             sheet_msg["content"] = _sheet_note(work, step + 1, time.monotonic() - t0)
-            offered = offered + tools.sheet_schemas()
+            offered = tools.sheet_offer(offered)
         elif round_msg is not None:
             round_msg["content"] = _round_note(step + 1, time.monotonic() - t0)
         trace.append({"step": step + 1, "hat": hat, "offered": len(offered),
@@ -726,10 +701,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             input_facts: List[str] = []
             yield turn_progress.tool_call({"type": "tool_call", "tool": name, "name": name,
                                             "args_preview": json.dumps(args)[:200]})
-            not_offered = tool_registry.driver_refusal(name)
+            # A sheet turn does not offer the calculator: run_step is its door.
+            not_offered = (tool_registry.driver_refusal(name)
+                           or (tools.sheet_refusal(name) if work is not None else ""))
             unsupported = (tools.unsupported_calculation(args.get("calculation"))
-                           if name == "construction_calc" else None)
-            if name == "construction_calc" and isinstance(args.get("calculation"), str) \
+                           if name == tools.CALCULATOR and not not_offered else None)
+            if name == tools.CALCULATOR and not not_offered and isinstance(args.get("calculation"), str) \
                     and args["calculation"].strip():
                 # Plan-time formula gate telemetry (planner slot): one event
                 # per evaluated name, allow or refuse. Sinks never raise.
@@ -821,7 +798,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                                             user_message=user_message, history=history)
                 if result_of_call.get("ok", True):
                     ran.append((name, args))  # a failed run is credited with nothing
-                if name == "construction_calc":
+                if name == tools.CALCULATOR:
                     # Each numeric input the record does not carry is reported
                     # to the model as a fact; nothing is refused or rewritten.
                     input_facts = _unmatched_input_facts(args, _given_check(_trail()))
@@ -832,11 +809,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             answer_exit.note_tool_result(name, result_of_call)
             call_record = {
                 "tool": name, "workflow": args.get("workflow") if name == routes.RUN_WORKFLOW else None,
-                "calculation": args.get("calculation") if name == "construction_calc" else None,
+                "calculation": args.get("calculation") if name == tools.CALCULATOR else None,
                 "ok": ok, "missing": bool(result_of_call.get("missing") or result_of_call.get("needs_input")),
                 # A calculator's own verdict: success, or needs_input and which inputs.
-                "result": _calc_verdict(result_of_call) if name == "construction_calc" else None,
-                "given": _given_inputs(args) if name == "construction_calc" else None,
+                "result": _calc_verdict(result_of_call) if name == tools.CALCULATOR else None,
+                "given": _given_inputs(args) if name == tools.CALCULATOR else None,
                 **({"step": str(args.get("step") or "")} if name == tools.RUN_STEP else {}),
             }
             # What the tool itself states for the trace record (e.g. a memory
@@ -1135,6 +1112,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
            # lines, whose words are the platform's and quote no document.
            "sources": sources.panel(_trail(), provenance,
                                     "".join(p for i, p in enumerate(sent) if i not in assumed_pieces),
-                                    calculated=any(n == "construction_calc" for n, _ in ran)),
+                                    calculated=any(n == tools.CALCULATOR for n, _ in ran)),
            "steps": step + 1, "elapsed_s": round(time.monotonic() - t0, 2),
            **({"trace_record": record_id, "sheet": work, "ended": ended} if sheet_mode else {})}
