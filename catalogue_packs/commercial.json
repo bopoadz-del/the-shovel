@@ -100,12 +100,16 @@
     },
     {
       "id": "formula:leed_points_estimate",
-      "fingerprint": "sha256:e77313364d68fe50",
+      "fingerprint": "sha256:ea4debe8e2417d11",
       "approved": false,
       "purpose": "The certification level of a LEED v4 BD+C point total: Certified from 40 points, Silver from 50, Gold from 60, Platinum from 80, not certified below 40.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "When the question is about cost, cash or payment: it only maps a LEED point total to its certification level."
+      "when_not": "When the question is about cost, cash or payment: it only maps a LEED point total to its certification level.",
+      "example": {
+        "given": "points 55",
+        "result": "certification level Silver (Certified from 40, Silver from 50, Gold from 60, Platinum from 80); 39.5 points is Not certified and 80 is Platinum (calculator run)"
+      }
     },
     {
       "id": "formula:roi_calculator",
@@ -138,7 +142,7 @@
     },
     {
       "id": "knowledge:procurement.interim_payment_flow",
-      "fingerprint": "sha256:9f8f8ebd7d60ac02",
+      "fingerprint": "sha256:297bebf5e8509e2e",
       "approved": false,
       "purpose": "The steps an interim payment passes through, from the registered payment request to the cost consultant's recommendation, the payment-certificate checklist and the payment advice; no payment advice is issued before the checklist has passed.",
       "not_to_be_confused_with": [],
@@ -147,13 +151,14 @@
         "formula:interim_payment_to_date",
         "formula:calculate_interim_payment",
         "formula:calculate_payment"
-      ]
+      ],
+      "when_not": "When a figure is to be computed: this describes the steps an interim payment passes through, the calculators it informs compute the amounts. It does not issue a payment advice; none is issued before the checklist has passed."
     }
   ],
   "skills": [
     {
       "id": "skill:commercial.q1",
-      "fingerprint": "sha256:cb1de355e50d21f5",
+      "fingerprint": "sha256:a4999b6cbfc78319",
       "approved": false,
       "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it.",
       "not_to_be_confused_with": [],
@@ -167,7 +172,8 @@
       "done_when": "the review is internal-consistency only and every flag names a check.",
       "refusals": [
         "saying whether a rate is market-correct; supplying a rate; silently correcting arithmetic."
-      ]
+      ],
+      "when_not": "When the ask is whether a rate is right for the market, or to supply a rate: the review checks internal consistency only and does neither."
     },
     {
       "id": "skill:commercial.q3",
@@ -178,7 +184,7 @@
     },
     {
       "id": "skill:commercial.q4",
-      "fingerprint": "sha256:03343419bfda2819",
+      "fingerprint": "sha256:8c46cec55ec70996",
       "approved": false,
       "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line.",
       "not_to_be_confused_with": [],
@@ -192,7 +198,8 @@
       "done_when": "every number has a source, the method precedes the numbers.",
       "refusals": [
         "proposing rates or markups; pricing from memory; mixing time-related cost into the direct cost without saying so."
-      ]
+      ],
+      "when_not": "When the ask is to propose rates or markups, or to price from memory: the narrative takes the numbers as given inputs with their sources."
     }
   ],
   "chains": [
