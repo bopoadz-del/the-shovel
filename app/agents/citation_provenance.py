@@ -1938,8 +1938,6 @@ def figure_provenance(
 
         entries: list[dict[str, Any]] = []
         bad: list[re.Match] = []
-        appended_lines: list[str] = []
-        appended_seen: set[str] = set()
         for m, value in _figure_mentions(text):
             fig = m.group(0).strip()
             entry: dict[str, Any] | None = None
@@ -1987,13 +1985,8 @@ def figure_provenance(
                                 if score < 0.5 or surfaced:
                                     entry["source"] = pt.SOURCE_GENERAL
                                 if surfaced:
-                                    line = (
-                                        f"Note: the clause's figure is {best[0]}"
-                                        f" — {best[1]}"
-                                    )
-                                    if line not in appended_seen:
-                                        appended_seen.add(line)
-                                        appended_lines.append(line)
+                                    entry["clause_figure"] = best[0]
+                                    entry["clause_sentence"] = best[1]
                         else:
                             entry = _entry_for_record(rec, fig)
                         break
@@ -2017,8 +2010,6 @@ def figure_provenance(
             out = out[:start].rstrip(" ,;") + out[end:]
         if bad:
             _LOG.info("figure_provenance: removed %d figure(s) with no source", len(bad))
-        if appended_lines:
-            out = (out.rstrip() + "\n\n" + "\n\n".join(appended_lines)).strip()
         return out, [e for e in entries if e.get("source")]
     except Exception:  # noqa: BLE001 -- a gate must never break an answer
         _LOG.exception("figure_provenance failed; passing answer through")
