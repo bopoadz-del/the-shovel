@@ -242,3 +242,15 @@ def test_many_bill_checks_do_not_shrink_the_index_pages(bills, parts):
                                           ("9" * 18, int("9" * 18)), ("٣", 3), (" 12 ", 12)])
 def test_whole_reads_only_a_number_it_can_hold(value, number):
     assert bill_tools.whole(value) == number
+
+
+@pytest.mark.parametrize("lines,sizes", [(100, [100]), (101, [100, 1]), (200, [100, 100])])
+def test_a_page_of_short_lines_ends_at_the_row_count(lines, sizes):
+    rows = [f"r{n}" for n in range(lines)]
+    got = [row_ids.page_of(rows, n + 1)[0] for n in range(row_ids.page_of(rows, 1)[2])]
+    assert [len(p) for p in got] == sizes
+
+
+@pytest.mark.parametrize("length,repeats", [(2912, True), (2913, False), (4000, False)])
+def test_a_header_is_repeated_up_to_half_a_page(length, repeats):
+    assert table_rows._repeats(["h" * length]) is repeats
