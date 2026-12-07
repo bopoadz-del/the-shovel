@@ -1,6 +1,5 @@
-"""One name for a document: the document tools take its key (the document id)
-or its exact stored name, and both are resolved here. Nothing is matched by
-similar wording, and nothing is chosen by a document's kind or content."""
+"""One name for a document: its key (the document id) or its exact stored name,
+never similar wording, nor a choice made by a document's kind or content."""
 from __future__ import annotations
 
 import json
