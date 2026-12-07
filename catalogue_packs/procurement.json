@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:bid_weighted_totals",
-      "fingerprint": "sha256:003ac39e12557486",
+      "fingerprint": "sha256:04f83fe0416e8564",
       "approved": false,
       "purpose": "Weighted total of each bidder's scores: weight times score, summed, divided by the sum of the weights. Pass the bidders that passed the gates, each with a name and a score under each weighted criterion's name, and the weights the user or the tender gives. Weights 0.6 and 0.4 with A at 80 and 70 total (0.6 x 80 + 0.4 x 70) / 1 = 76, and B at 60 and 90 totals 72; weights 30 and 70 give the same totals as 0.3 and 0.7. Without weights it asks for them. If B has no technical score it computes no totals and says B has no score for technical; it is not counted as 0. Equal totals share a rank: weights 1 and 1 give A and B 75 each, both rank 1. It returns totals and their working, and recommends no bidder.",
       "not_to_be_confused_with": [
@@ -12,11 +12,17 @@
           "id": "formula:evaluate_tender",
           "difference": "evaluate_tender uses its own weights when none are passed, counts a missing score as 0, scores a price criterion from amounts and names a recommended tenderer; bid_weighted_totals takes the weights as given, refuses a missing score and recommends no one."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the weights or a bidder's score under a weighted criterion are not given: it asks for them or computes no totals. When a price is given as an amount and is to be turned into a score, or a recommended tenderer is asked for: that is evaluate_tender.",
+      "example": {
+        "given": "bidders A (technical 80, commercial 70) and B (technical 60, commercial 90); weights technical 0.6, commercial 0.4",
+        "result": "A weighted_total 76.0 rank 1, B weighted_total 72.0 rank 2 (calculator run)"
+      }
     },
     {
       "id": "formula:crane_planning",
-      "fingerprint": "sha256:8378b4193a58f77d",
+      "fingerprint": "sha256:9e6ca602335d8417",
       "approved": false,
       "purpose": "Number of cranes for one month's lifting: the tonnage to lift in a month of working days against what one crane lifts in that month (its capacity times the utilisation, times 60 / cycle minutes lifts an hour, times hours per shift and shifts per day, times the working days), rounded up. With the defaults (65 per cent utilisation, 2 shifts of 9.5 hours, a 20-minute cycle, 26 working days) a 10 t crane lifts 370.5 t a day, so 9633 t in a month needs 1 crane and 9634 t needs 2. Pass the month's tonnage, not the whole project's. Pass a utilisation above 0: at 0 the formula gives 0 cranes, which is not a crane count. A crane capacity of 0 is refused; a utilisation of 100 is taken and 100.5 is refused; 31 working days are taken and 32 are refused; 1.5 shifts is asked for again as not a whole number. The cost comes only from a dry hire rate per crane per month that is passed: 3 cranes at 45000 give 135000 a month, and without a rate there is no cost. It does not check one lift against the crane's load chart.",
       "not_to_be_confused_with": [
@@ -28,30 +34,66 @@
           "id": "formula:crane_lift_capacity",
           "difference": "crane_lift_capacity checks one lift against the crane's net chart capacity; crane_planning counts cranes for a month's total tonnage."
         }
+      ],
+      "stage": 50,
+      "when_not": "When one lift is to be checked against the crane's chart: use crane_lift_capacity. When the cost over a hire period with operator, riggers and mobilisation is asked for: use crane_cost_estimate. When only the whole project's tonnage is known and not one month's.",
+      "example": {
+        "given": "total_lift_demand_tons 9634, crane_capacity_tons 10, dry_hire_rate_per_month 45000; utilisation, shifts, hours, cycle time and working days left at their defaults",
+        "result": "daily_tonnage_per_crane 370.5, cranes_required 2, total_monthly_cost 90000.0 (calculator run)"
+      },
+      "fed_by": [
+        {
+          "id": "formula:crane_lift_capacity",
+          "what": "net_capacity_t as the crane capacity, when lifts are planned at the net capacity at the radius"
+        },
+        {
+          "id": "formula:rebar_weight",
+          "what": "total_mass_t as the lift demand, when the month's lifting is the reinforcement fixed in that month"
+        }
       ]
     },
     {
       "id": "formula:evaluate_tender",
-      "fingerprint": "sha256:3928965cfe7ff14f",
+      "fingerprint": "sha256:6dc50f012f02310a",
       "approved": false,
       "purpose": "Ranks tenderers by a weighted total of their criterion scores. Pass for each tenderer a name and a score for each weighted criterion, under the criterion's name or name_score. Without weights it uses technical 0.45, commercial 0.45, hse 0.07 and local_content 0.03: A at 80, 70, 90 and 50 totals 75.3 and B at 70, 90, 80 and 60 totals 79.4, so B is ranked first and recommended. Weights adding up to 100 (within 0.5) are read as percent: 60 and 39.5 are, but 60 and 39.4 are not and are used as written, so A at technical 80 totals 4800.0; pass weights adding up to 1 or to 100. A criterion whose name has the word price, cost, sum or amount, given as the amount itself, is scored lowest amount / tenderer's amount x 100: prices 1000000 and 800000 score 80 and 100, so A at technical 80 and B at 60, weighted 60 and 40, total 80.0 and 76.0 and A is recommended; commercial is a score, not an amount. Give every tenderer its amount or every tenderer a price_score, not a mix: with a price_score of 70 on A only, B's price of 800000 is read as its score and B totals 320036.0. A criterion a tenderer does not have counts as 0; scores are not checked against 0 to 100, so 150 is used as written; equal totals keep the order given. No tenderers is refused, and tenderers with no score for any weighted criterion get the question which scores each tenderer has.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:bid_weighted_totals",
+          "difference": "bid_weighted_totals takes the weights as given, refuses a missing score and recommends no one; evaluate_tender has default weights, counts a missing score as 0, scores a price given as an amount and names a recommended tenderer."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When a missing score must not count as 0, or no tenderer is to be recommended: that is bid_weighted_totals. When the tender's own weights are different from the default ones: pass them; the defaults apply only because none were passed.",
+      "example": {
+        "given": "tenderers A (technical 80, commercial 70, hse 90, local_content 50) and B (technical 70, commercial 90, hse 80, local_content 60); no weights passed",
+        "result": "B weighted_total 79.4 rank 1 and recommended, A 75.3 rank 2; weights applied 0.45, 0.45, 0.07, 0.03 (calculator run)"
+      }
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:procurement.tender_lifecycle",
-      "fingerprint": "sha256:2a3cfe3e69835e7e",
+      "fingerprint": "sha256:4fdd5479c575c141",
       "approved": false,
       "purpose": "The tender lifecycle as states, from Job Requisition (with a Sole Source justification signed by the estimator, the project management lead and the contracts manager when the source is single), through the Request for Authority to Tender, the RFP, tender queries (closed before analysis), tender analysis (a signed evaluation report before a preferred tenderer), BAFO, to award on an award recommendation letter. To read beside evaluate_tender, which scores the tenders at the analysis step and does not move a tender between states.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When tender scores are to be totalled or ranked: that is bid_weighted_totals or evaluate_tender. When the organisation's or the contract's own tendering procedure sets other steps or signatories: that procedure governs."
     },
     {
       "id": "knowledge:roads.heavy_lift_feasibility",
-      "fingerprint": "sha256:9854979447df4a35",
+      "fingerprint": "sha256:c7c76a51baba9b99",
       "approved": false,
       "purpose": "Required capacity per crane for a lift shared by several cranes: beam weight times a rigging factor, divided by the number of cranes (66.6 t at a factor of 1.1 on 2 cranes is 36.63 t each), feasible only below each crane's rated capacity at the actual boom length and radius, with a margin kept. A site-experience reference, not verified against a standard. To read beside crane_planning, which counts cranes for a month's tonnage and does not check one lift.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:equipment.crane_rating_check",
+          "difference": "crane_rating_check says to read the rated capacity off the chart at the actual boom length and radius and has no expression; this one computes the required capacity per crane that is compared with it."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the number of cranes for a month's tonnage is asked for: that is crane_planning. When the cranes do not share the load equally: the expression divides it equally between them. It is site experience, not verified against a standard."
     }
   ],
   "skills": [],
