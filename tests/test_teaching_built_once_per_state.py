@@ -104,3 +104,17 @@ def test_the_shipped_teaching_is_the_same_text_stored_or_built(monkeypatch):
     fresh = (catalogue_files.teaching_block(), kernel_packs.teaching_block())
     assert stored == again == fresh
     assert all(stored)
+
+
+@pytest.mark.parametrize("which,module,door", DOORS)
+def test_a_state_that_comes_back_is_built_again_not_served_from_long_ago(monkeypatch, state, which, module,
+                                                                          door):
+    """Do, undo, do again: state 1, then 2, then 1 again builds three times,
+    since only the newest state is kept."""
+    calls = _counting(monkeypatch, module, ["first build", "second build", "third build"])
+    got = []
+    for key in (("state", 1), ("state", 2), ("state", 1)):
+        state["key"] = key
+        got.append(getattr(context, door)())
+    assert got == ["first build", "second build", "third build"]
+    assert len(calls) == 3
