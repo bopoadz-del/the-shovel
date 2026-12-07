@@ -52,6 +52,28 @@ def test_every_hand_off_of_the_hat_is_a_link(name):
         assert (f"kernel:{off['to']}", off["when"], ", ".join(off["carry"])) in links
 
 
+# commercial carries no such link yet; its own kernel PR adds it and its name here.
+@pytest.mark.parametrize("name", ["planning", "quantities"])
+def test_a_listed_formula_homed_elsewhere_is_a_link_to_its_home(name):
+    pack, hat = _both(name)
+    homes = {}
+    for path in (ROOT / "catalogue_packs").glob("*.json"):
+        other = _load(f"catalogue_packs/{path.name}")
+        for line in other.get("formulas", []) if path.stem != "schema" else []:
+            homes[line["id"]] = other["kernel"]
+    away = {}
+    for formula in hat["playbook"]["formulas"]:
+        home = homes[f"formula:{formula['id']}"]
+        if home != pack["kernel"]:
+            away.setdefault(home, []).append(formula)
+    stated = [(x["to"], x["when"], x["carry"]) for x in pack["links"]
+              if x["carry"].startswith("formula:")]
+    assert sorted(stated) == sorted(
+        (home, "the work needs: " + "; ".join(f["description"] for f in listed),
+         ", ".join(f"formula:{f['id']}" for f in listed))
+        for home, listed in away.items())
+
+
 @pytest.mark.parametrize("name", KERNELS)
 def test_sources_are_the_hat_files_sources(name):
     pack, hat = _both(name)
