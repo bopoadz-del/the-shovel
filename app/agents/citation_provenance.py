@@ -1903,6 +1903,9 @@ def figure_provenance(
 
             users_gave, tools_gave, passages_gave = _given_sources(
                 ev, calculator_numbers, _workflow_answers(ev))
+            # A given a tool result of the turn holds (a table's total, a
+            # looked-up rate) was given by that tool.
+            tools_gave = tools_gave + [(n, u) for n, u in tool_quantities(ev) if u is not None]
             # A given code marked as the user's own (checked when it was
             # written, possibly in an earlier turn whose message is not in
             # front of this check) is the user's figure when the answer
@@ -1937,6 +1940,7 @@ def figure_provenance(
         working = _working(_rescaled(calc_pool | user_vals)) if calc_entries and not sheets else set()
 
         entries: list[dict[str, Any]] = []
+        tools_hold = tool_quantities(ev)
         bad: list[re.Match] = []
         for m, value in _figure_mentions(text):
             fig = m.group(0).strip()
@@ -1950,12 +1954,20 @@ def figure_provenance(
             # credited to that chunk, and user_input is reached only when the
             # value matches the user's numbers AND nothing else produced it. A
             # figure the user never typed can therefore never read user_input.
+            written = -value if _written_negative(text, m) else value
+            decimals = _written_decimals(m.group("num"))
             for nums, meta in (*calc_entries, *stated_entries):
-                if _match(value, _rescaled(nums)):
-                    if _RESULT_SIGN in meta and meta[_RESULT_SIGN] != _written_negative(text, m):
-                        continue  # a step's result, stated with the other sign
-                    entry = {"figure": fig, **{k: v for k, v in meta.items() if k != _RESULT_SIGN}}
-                    break
+                if _RESULT_SIGN in meta:
+                    # A step's result is one quantity: the answer's figure is
+                    # it only at the precision written, in a unit of its kind,
+                    # with the sign code wrote.
+                    result = [(-n if meta[_RESULT_SIGN] else n, str(meta.get("unit") or "")) for n in nums]
+                    if not held_by_a_tool(written, _mention_unit(m), decimals, result):
+                        continue
+                elif not _match(value, _rescaled(nums)):
+                    continue
+                entry = {"figure": fig, **{k: v for k, v in meta.items() if k != _RESULT_SIGN}}
+                break
             if entry is None:
                 for rec in attrib_pool:
                     if _match(value, _nums(rec.text)):
@@ -1997,6 +2009,12 @@ def figure_provenance(
                          "sentence": _told_words(value, told_notes)}
             if entry is None and working and _match(value, working):
                 entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "working": True}
+            # A figure a tool result of this turn holds -- the number at the
+            # precision the answer writes it to, in a unit of the same kind --
+            # is that tool's figure, whichever tool returned it.
+            if entry is None and held_by_a_tool(written, _mention_unit(m), decimals, tools_hold):
+
+                entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "tool_result": True}
             if entry is None:
                 bad.append(m)
                 entries.append({"figure": fig, "source": None})
@@ -2014,6 +2032,102 @@ def figure_provenance(
     except Exception:  # noqa: BLE001 -- a gate must never break an answer
         _LOG.exception("figure_provenance failed; passing answer through")
         return text, []
+
+
+def _json_quantities(obj: Any, out: list[tuple[float, str | None]]) -> None:
+    """Every quantity a tool's result holds, into ``out``: a number with the
+    unit its own object names beside it (``"unit"``), "" when it names none;
+    text is read as ``_given_quantities`` reads a passage."""
+    if isinstance(obj, dict):
+        unit = obj.get("unit")
+        unit = unit.strip() if isinstance(unit, str) else ""
+        for value in obj.values():
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if math.isfinite(value):
+                    out.append((float(value), unit))
+            else:
+                _json_quantities(value, out)
+    elif isinstance(obj, (list, tuple)):
+        for value in obj:
+            _json_quantities(value, out)
+    elif isinstance(obj, str):
+        out.extend(_given_quantities(obj))
+
+
+def tool_quantities(ev: Any) -> list[tuple[float, str | None]]:
+    """What the turn's tool results hold, as quantities: each number a tool
+    RETURNED, with the unit the result gives it.
+
+    The model's own numbers are not a tool's: a number the call was GIVEN
+    (its arguments) is left out of that call's result, where a tool only
+    repeats it; and a working sheet handed back by a sheet tool is left out
+    whole -- its givens are what the model wrote, and its step results are
+    credited by the step check, which asks what each rests on."""
+    out: list[tuple[float, str | None]] = []
+    for rec in ev.records:
+        if rec.kind != "tool_run" or not rec.text:
+            continue
+        payload = _parse_dict(rec.text)
+        if isinstance(payload, dict) and isinstance(payload.get("sheet"), dict):
+            continue
+        held: list[tuple[float, str | None]] = []
+        _json_quantities(payload if payload is not None else rec.text, held)
+        given: list[tuple[float, str | None]] = []
+        _json_quantities(_parse_dict(rec.inputs or "") or (rec.inputs or ""), given)
+        asked = [abs(n) for n, _u in given]
+        out.extend((n, u) for n, u in held if not any(_same_figure(abs(n), a, 12) for a in asked))
+    return out
+
+
+def _same_figure(held: float, written: float, decimals: int) -> bool:
+    """True when ``held`` is ``written`` at the precision it was written to:
+    ``held`` rounded to ``decimals`` places gives ``written`` (12.79 for
+    12.7879, 13,528,032 for 13528032.0000002; never 12.8 for 12.7)."""
+    return abs(held - written) <= 0.5 * 10 ** (-decimals) + 1e-9 * max(1.0, abs(written))
+
+
+def _written_decimals(token: str) -> int:
+    """The decimals a figure is written with ("1,250.50" -> 2, "40" -> 0)."""
+    return len(token.split(".")[1]) if "." in token else 0
+
+
+def held_by_a_tool(number: float, unit: str, decimals: int,
+                   held: Iterable[tuple[float, str | None]]) -> bool:
+    """True when a tool result of the turn holds the quantity ``number
+    unit``, written to ``decimals`` places, with its sign.
+
+    * The result names a unit of the same kind: the same quantity at this
+      unit's scale (0.5 h for 30 min; 0.1279 for 12.79 %).
+    * The result names a unit of another kind: another quantity, never this
+      one, whatever the digits.
+    * The result gives the number bare: the unit is a reading of it; and a
+      share written in percent (or any unit of a pure number) is that pure
+      number at the unit's scale.
+    * ``unit`` is none the converter compares: the number alone."""
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+
+    kind = _unit_kind(unit)
+    pure = parse_unit("%").dimension  # the kind of a unit that scales a pure number
+    for n, u in held:
+        if u is None or (n < 0) != (number < 0):
+            continue  # a digit inside a written unit; or the other sign
+        other = _unit_kind(u)
+        if kind is not None and other is not None:
+            if other[0] == kind[0] and _same_figure(abs(n) * other[1] / kind[1], abs(number), decimals):
+                return True
+            continue
+        if _same_figure(abs(n), abs(number), decimals):
+            return True
+        if kind is not None and kind[0] == pure and _same_figure(abs(n) / kind[1], abs(number), decimals):
+            return True
+    return False
+
+
+def _mention_unit(m: re.Match) -> str:
+    """The unit a figure mention is written with, as the converter reads it:
+    as written, else singular and lowercase ("days" -> "day"); "" for none."""
+    raw = (m.group("post") or m.group("pre") or "").strip()
+    return raw if _unit_kind(raw) is not None else _figure_unit(m)
 
 
 def _given_pools(ev: Any, produced: Iterable[Iterable[float]]) -> tuple[set[float], list[list[float]]]:
@@ -2194,12 +2308,15 @@ def given_check(messages: list[dict[str, Any]] | None, *, tool_passages: bool = 
     ev = build_evidence(None, messages, tool_passages=tool_passages)
     users, tools, passages = _given_sources(
         ev, [set(c.result_numbers) for c in _calculator_credits(ev)], _workflow_answers(ev))
+    held = [(n, u) for n, u in tool_quantities(ev) if u is not None]
 
     def check(number: float, unit: str = "") -> str:
         if _quantity_given(number, unit, users, [], []):
             return "user"
         if _quantity_given(number, unit, [], tools, []):
             return "calculator"
+        if _quantity_given(number, unit, [], held, []):
+            return "tool"
         return "passage" if _quantity_given(number, unit, [], [], passages) else ""
 
     return check
