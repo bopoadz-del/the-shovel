@@ -34,6 +34,18 @@ def test_resolve_matches_nothing_similar(value):
     assert document_ref.resolve(PAIR, value) is None
 
 
+@pytest.mark.parametrize("blank", ["", "  ", None])
+def test_resolve_never_takes_a_blank_for_an_unnamed_document(blank):
+    assert document_ref.resolve([_doc("u", ""), _doc("v", None)], blank) is None
+
+
+@pytest.mark.parametrize("value, key", [("k-2", "k-2"), ("kiln log.xlsx", "k-1"), ("kiln", None)])
+def test_find_asks_the_projects_own_documents(monkeypatch, value, key):
+    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: PAIR if pid == "p" else [])
+    assert (document_ref.find("p", value) or {}).get("id") == key
+    assert document_ref.find("other", value) is None
+
+
 @pytest.mark.parametrize("docs, key", [
     ([_doc("a", "twin"), _doc("b", "twin")], "b"),
     ([_doc("a", "twin"), _doc("b", "twin", retrieval_visible=False)], "a"),
@@ -91,9 +103,11 @@ async def _call(project_id, tool_name, args):
 
 
 @pytest.mark.asyncio
-async def test_the_list_gives_each_key_beside_its_name(shelf):
+@pytest.mark.parametrize("args, returned", [({}, 4), ({"limit": 200}, 4)])
+async def test_the_list_gives_each_key_beside_its_name(shelf, args, returned):
     project_id, keys = shelf
-    out = await _call(project_id, "list_project_documents", {})
+    out = await _call(project_id, "list_project_documents", args)
+    assert out["result"]["returned"] == returned
     assert {d["filename"]: d["document_id"] for d in out["result"]["documents"]} == keys
 
 
@@ -116,11 +130,12 @@ async def test_a_read_by_name_is_the_read_by_key(shelf, tool_name, name, args):
 
 
 @pytest.mark.asyncio
-async def test_fetch_takes_either_through_its_filename_argument(shelf):
+@pytest.mark.parametrize("name", ["orchard.txt", "kiln log.xlsx"])
+async def test_fetch_takes_either_through_its_filename_argument(shelf, name):
     project_id, keys = shelf
-    for value in ("orchard.txt", keys["orchard.txt"]):
+    for value in (name, keys[name]):
         out = await _call(project_id, "fetch_document", {"filename": value})
-        assert out["result"]["document_id"] == keys["orchard.txt"]
+        assert out["result"]["document_id"] == keys[name]
 
 
 @pytest.mark.asyncio
