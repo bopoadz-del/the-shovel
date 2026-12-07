@@ -193,7 +193,19 @@ def test_a_result_with_neither_value_nor_lead_is_left_alone(invented, a):
     assert "zz_lead" not in result and "value" not in result
 
 
-def test_every_registered_bare_figure_carries_its_lead_output():
+@pytest.mark.parametrize(("text", "figure"), [('{"a": 4}', 12.0), ('{"a": 7.5}', 22.5)])
+def test_params_given_as_text_reach_the_door_and_name_the_lead(invented, text, figure):
+    """Run_calculation's params arrive as JSON text (a model's tool args):
+    they are read as the object, and the bare figure is named the same way."""
+    from app.lib.construction_formulas import run_calculation
+
+    env = run_calculation("zz_scalar_one_output", text)
+    assert env["status"] == "success", env
+    assert env["result"]["zz_reach"] == pytest.approx(figure)
+
+
+@pytest.mark.parametrize("fraction", [0.3, 0.6])
+def test_every_registered_bare_figure_carries_its_lead_output(fraction):
     """Registry drift: every registered formula that returns a bare figure on
     in-range inputs carries the output a default sheet step asks for (its
     main_output or its one declared figure). Inputs are built from each
@@ -202,12 +214,12 @@ def test_every_registered_bare_figure_carries_its_lead_output():
 
     def pick(p):
         if p.lo is not None and p.hi is not None:
-            return p.lo + (p.hi - p.lo) * 0.3
+            return p.lo + (p.hi - p.lo) * fraction
         if p.lo is not None:
-            return max(p.lo, 0) + 3.0
+            return max(p.lo, 0) + 10.0 * fraction
         if p.hi is not None:
-            return p.hi - 3.0
-        return 4.0
+            return p.hi - 10.0 * fraction
+        return 10.0 * fraction
 
     checked, missing = 0, []
     for spec in formula_registry.all_specs():
@@ -234,4 +246,4 @@ def test_every_registered_bare_figure_carries_its_lead_output():
         if lead not in result:
             missing.append((spec.name, lead))
     assert checked > 0
-    assert missing == []
+    assert not missing, missing
