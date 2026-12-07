@@ -160,7 +160,8 @@ def test_attach_written_units_leaves_the_call_as_passed_for_an_unregistered_name
     assert cf._attach_written_units(name, None, dict(bound), dict(bound), "1.5 m and 7 kg", None) == bound
 
 
-def test_written_in_full_round_trips_over_the_representable_range():
+@pytest.mark.parametrize("partition", [0, 1])
+def test_written_in_full_round_trips_over_the_representable_range(partition):
     """Property, not smoke: any finite double reads back to the same double
     through the production parser (value_and_unit). Seeded, reproducible."""
     import random
@@ -174,7 +175,7 @@ def test_written_in_full_round_trips_over_the_representable_range():
             cases.append(v)
     for _ in range(700):
         cases.append(rng.uniform(-1, 1) * 10 ** rng.uniform(-12, 18))
-    for v in cases:
+    for v in cases[partition::2]:
         text = written_in_full(v)
         assert "e" not in text and "E" not in text
         assert float(text) == v
