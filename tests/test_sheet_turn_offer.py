@@ -55,3 +55,15 @@ def test_the_calculator_is_refused_toward_a_plan_step_and_run_step():
                                   tools.CALCULATOR.upper(), tools.CALCULATOR + "_v2"])
 def test_no_other_name_is_refused(name):
     assert tools.sheet_refusal(name) == ""
+
+
+@pytest.mark.parametrize("round_no,question", [(1, "volume of a 4 m by 2 m pit"), (6, "cost of 30 items")])
+def test_the_sheet_note_says_a_formula_runs_only_as_a_plan_step(round_no, question):
+    """The sheet's rules, sent every sheet round, say that on the sheet a
+    formula is run by a plan step and run_step, not by a calculator call."""
+    from app.agents.driver import loop, sheet
+
+    note = loop._sheet_note(sheet.new_sheet(f"t{round_no}", question), round_no, 0.0)
+    assert ("On this sheet a formula is run by a plan step and run_step, never by a separate "
+            "calculator call.") in note
+    assert question in note
