@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.construction_types import Measurement, SpecItem, RiskItem
+from app.lib.formula_registry import written_in_full
 
 from .helpers import _parse_money_str, _safe_float, _safe_iso_date
 
@@ -224,7 +225,7 @@ def _measurements(value: Any) -> List[Dict[str, Any]]:
         if scale is None:
             continue
         out.append({"type": kind, "mm": number * scale, "scale": scale,
-                    "shown": f"{number:g} {unit}", "raw": raw})
+                    "shown": f"{written_in_full(number)} {unit}", "raw": raw})
     return out
 
 class ConstructionDocumentsMixin:

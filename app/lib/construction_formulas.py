@@ -13,7 +13,7 @@ the inputs do.
 """
 from __future__ import annotations
 
-from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, figure_value, formula, outside_envelope, scaled_figure, unapplied_magnitude
+from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, figure_value, formula, outside_envelope, scaled_figure, unapplied_magnitude, written_in_full
 
 import math
 
@@ -2482,8 +2482,8 @@ def _derive_missing_by_unit(
         "parameter": targets[0],
         "value": value,
         "unit": unit,
-        "from": (f"{count} x {sides[0]:g} x {sides[1]:g} x {sides[2]:g} m3"
-                 f" x {density:g} {unit}/m3"),
+        "from": (f"{count} x " + " x ".join(written_in_full(s) for s in sides[:3])
+                 + f" m3 x {written_in_full(density)} {unit}/m3"),
     }
     return {**params, targets[0]: value}, [row]
 
@@ -3182,7 +3182,7 @@ def _attach_written_units(name: str, fn: Any, bound: Dict[str, Any], caller: Dic
             # after that figure, so the formula reads the user's unit.
             words = _words_written_after(figure, text)
             if words:
-                out[p.name] = f"{figure:g} {words}"
+                out[p.name] = f"{written_in_full(figure)} {words}"
             continue
         if (p is None or p.kind not in formula_registry.NUMERIC_KINDS or not p.unit
                 or not _numbers_agree(out.get(p.name), figure)):

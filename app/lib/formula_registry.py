@@ -949,6 +949,20 @@ def conversion_context(values: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def written_in_full(number: Any) -> str:
+    """The figure written out in full, so a reader gets back the same number:
+    every digit the float holds, never an exponent ("1234567890",
+    "0.00002"). A value no float holds (inf, nan) is written by its name."""
+    from decimal import Decimal
+
+    value = float(number)
+    if value != value or value in (float("inf"), float("-inf")):
+        return repr(value)
+    if value.is_integer():
+        return str(int(value))
+    return format(Decimal(repr(value)), "f")
+
+
 def written_number(number: float) -> str:
     """``number`` as a person writes it: "3,200,000", "0.00001", "6.3"."""
     if float(number).is_integer() and abs(number) < 1e15:
