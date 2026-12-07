@@ -158,3 +158,24 @@ def test_attach_written_units_leaves_the_call_as_passed_for_an_unregistered_name
     from app.lib import construction_formulas as cf
 
     assert cf._attach_written_units(name, None, dict(bound), dict(bound), "1.5 m and 7 kg", None) == bound
+
+
+def test_written_in_full_round_trips_over_the_representable_range():
+    """Property, not smoke: any finite double reads back to the same double
+    through the production parser (value_and_unit). Seeded, reproducible."""
+    import random
+    import struct
+
+    rng = random.Random(20261208)
+    cases = [0.0, 1.0, -1.0, 1e20, 5e-324, 1.7976931348623157e308]
+    for _ in range(300):
+        v = struct.unpack("<d", struct.pack("<Q", rng.getrandbits(64)))[0]
+        if v == v and abs(v) != float("inf"):
+            cases.append(v)
+    for _ in range(700):
+        cases.append(rng.uniform(-1, 1) * 10 ** rng.uniform(-12, 18))
+    for v in cases:
+        text = written_in_full(v)
+        assert "e" not in text and "E" not in text
+        assert float(text) == v
+        assert value_and_unit(f"{text} SAR") == (v, "SAR")
