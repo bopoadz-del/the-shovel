@@ -4,14 +4,20 @@
   "formulas": [
     {
       "id": "formula:case_rate_per_hours_worked",
-      "fingerprint": "sha256:67c938ae103ac3b1",
+      "fingerprint": "sha256:abb4036a82e7731d",
       "approved": false,
       "purpose": "Incident rate for a period: the number of cases times the base, divided by the hours worked, as cases per the base hours (for example per 200,000 hours, the US OSHA base, or per 1,000,000 hours, the ILO base). The base is a required input from the user or the document and is never assumed; hours worked or a base that is missing or not more than 0 is refused in words, and so is a count of cases that is below 0 or not a whole number. It does not count the cases or the hours from records: both are given.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When the cases or the hours are to be counted from records: both are given, none is read. When the base hours are not known: the base is never assumed, ask for it.",
+      "example": {
+        "given": "cases 3, hours_worked 500000, base_hours 200000",
+        "result": "rate 1.2 cases per 200,000 hours (calculator run); cases 2, hours 1,000,000, base 1,000,000 -> rate 2.0 (calculator run)"
+      }
     },
     {
       "id": "formula:crane_lift_capacity",
-      "fingerprint": "sha256:c99ef8f18c09ee09",
+      "fingerprint": "sha256:52f2e8834334a7a4",
       "approved": false,
       "purpose": "One lift against one crane: the net capacity (the chart capacity less the rigging, block and jib deductions, in tonnes) and the utilisation (the load over the net capacity, in per cent). The lift passes when the utilisation is within the limit given, or within 85% as a labelled default when no limit is given; a load above the net capacity fails with the reason. The chart capacity is taken as given for the lift's radius and boom; no chart is read.",
       "not_to_be_confused_with": [
@@ -23,32 +29,88 @@
           "id": "formula:crane_planning",
           "difference": "crane_planning counts the cranes needed to lift a total tonnage over the working days; crane_lift_capacity checks one lift against one crane."
         }
+      ],
+      "stage": 50,
+      "when_not": "When the chart capacity is not yet read at the actual boom and radius: read the chart first, none is read here. When the lift is of a precast member with rigging weight and a dynamic allowance: that is precast_beam_erection_check. When the number of cranes over a programme is wanted: that is crane_planning.",
+      "example": {
+        "given": "chart_capacity_t 12, deductions_t 1.5, load_t 4.624",
+        "result": "net_capacity_t 10.5, utilization_percent 44.04, passed True; load_t 11 -> utilization_percent 104.76, passed False with the reason (calculator run)"
+      },
+      "fed_by": [
+        {
+          "id": "knowledge:equipment.crane_rating_check",
+          "what": "its chart reading at the actual boom length and radius is the chart capacity"
+        },
+        {
+          "id": "formula:rebar_weight",
+          "what": "in the pack's bundle-lift chain, gives the bundle's mass taken as the load"
+        }
       ]
     },
     {
       "id": "formula:fall_arrest_force",
-      "fingerprint": "sha256:edea9ce74e94799b",
+      "fingerprint": "sha256:45a220512c652ba9",
       "approved": false,
       "purpose": "Peak arresting force on a worker held by a personal fall arrest system, from an energy balance: worker mass times g times (1 + free-fall distance over deceleration distance), in kN, and whether it is within the 8 kN limit of OSHA 1926.502. An input not given takes a labelled default (100 kg, 1.8 m free fall, 1.0 m deceleration, g 9.81).",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a measured arrest distance or force is to be judged against a manufacturer's rating: the figures are an energy balance from the inputs, no device is read. When the mass, free fall or deceleration distance are not known: the defaults are labelled assumptions, not site figures.",
+      "example": {
+        "given": "worker_mass_kg 100, free_fall_m 1.8, deceleration_distance_m 1.0",
+        "result": "max_arrest_force_kn 2.75, within_osha_limit True; deceleration_distance_m 0.2 -> 9.81 kN, within_osha_limit False (calculator run)"
+      },
+      "fed_by": [
+        {
+          "id": "knowledge:osha_1926_fall_protection",
+          "what": "states the 8 kN arresting-force limit and the other personal fall arrest limits it is read against"
+        }
+      ]
     },
     {
       "id": "formula:guardrail_top_rail_height",
-      "fingerprint": "sha256:9d32eb0241d97c1b",
+      "fingerprint": "sha256:a19f6f847161296c",
       "approved": false,
       "purpose": "The guardrail heights of OSHA 1926.502(b), fixed and with no inputs: top rail 1067 mm (42 in) above the walking or working level, plus or minus 76 mm (3 in), and mid-rail 533 mm (21 in), in inches, millimetres and metres. It does not check a measured height.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a measured rail height is to be checked: it takes no input and checks none, it gives the fixed OSHA heights. When the rail strength or the toeboard is wanted: that is in knowledge:osha_1926_fall_protection, not here.",
+      "example": {
+        "given": "no inputs",
+        "result": "top_rail_height_mm 1067 (42 in, tolerance 76 mm), mid_rail_height_mm 533 (21 in) (calculator run)"
+      },
+      "fed_by": [
+        {
+          "id": "knowledge:osha_1926_fall_protection",
+          "what": "gives the rest of the 1926.502 figures to read with these heights"
+        }
+      ]
     },
     {
       "id": "formula:scaffold_load_capacity",
-      "fingerprint": "sha256:0feefef108a977b2",
+      "fingerprint": "sha256:40bcec42b676de41",
       "approved": false,
       "purpose": "Intended load on a scaffold platform (the duty's rated load, light 1.2, medium 2.4 or heavy 3.6 kPa, times the platform area, in kN) and the capacity the scaffold must be built to support (the intended load times the safety factor, 4 by default after OSHA 1926.451). Medium is the default duty, labelled as assumed; any duty other than light, medium or heavy is refused with a question. The scaffold's own weight is not in either figure.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When the scaffold's own weight is to be included: it is in neither figure. When the duty is not light, medium or heavy: the call is refused with a question, no load is guessed.",
+      "example": {
+        "given": "platform_area_m2 50, duty medium",
+        "result": "intended_load_kn 120.0, required_capacity_kn 480.0 (safety factor 4 as a labelled default); platform_area_m2 120, duty light -> 144.0 and 576.0 (calculator run)"
+      },
+      "fed_by": [
+        {
+          "id": "formula:interior_finishes_takeoff",
+          "what": "in the pack's ceiling-works chain, gives the ceiling area taken as the platform area"
+        },
+        {
+          "id": "knowledge:osha_1926_scaffolds",
+          "what": "states the 4:1 capacity rule and the other 1926.451 figures read with it"
+        }
+      ]
     },
     {
       "id": "formula:wind_load_on_formwork",
-      "fingerprint": "sha256:0b1df428d096e4e6",
+      "fingerprint": "sha256:ff60120b871a7279",
       "approved": false,
       "purpose": "Wind on a climbing formwork panel: pressure 0.613 times the wind speed squared (kPa), force = pressure times area times the shape factor (kN; shape factor 1 by default), overturning moment = force times half the height (kN.m) and the bending stress over a section of width times height squared over 6 (N/m2). When the area is not given, it is width times height and both are then needed; with neither the area nor both of them, the call is refused. With the area given, a missing height gives a moment of 0 and a missing width a bending stress of 0, and neither is refused.",
       "not_to_be_confused_with": [
@@ -56,43 +118,57 @@
           "id": "formula:wind_pressure",
           "difference": "wind_pressure gives only the velocity pressure, on one of two codes: ASCE 7 by default, 0.613 times Kz, Kzt and Kd (each 1 when not given) times the speed squared, in Pa; or EN 1991-1-4, 0.5 times the air density (1.25 by default) times the speed squared, where Kz, Kzt and Kd play no part; wind_load_on_formwork takes the plain 0.613 times the speed squared and goes on to the force, moment and bending stress on the panel."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When only the velocity pressure on a code basis is wanted: that is wind_pressure. When the formwork shape factor or the exposure is not the plain 0.613 basis: this takes 0.613 times speed squared with a shape factor only.",
+      "example": {
+        "given": "wind_velocity_m_s 20, formwork_area_m2 10, formwork_height_m 4, formwork_width_m 2.5",
+        "result": "wind_pressure_kpa 0.245, wind_force_kn 2.452, overturning_moment_kn_m 4.904, bending_stress_n_m2 735.6 (calculator run)"
+      }
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:osha_1926_fall_protection",
-      "fingerprint": "sha256:b96be988d76cfcd3",
+      "fingerprint": "sha256:4ae4a869e8977608",
       "approved": false,
       "purpose": "OSHA 1926.502 fall-protection figures: guardrail top-rail height and strength, midrail gap and toeboard; the personal fall arrest limits (8 kN arresting force, 1.8 m free fall, 1.07 m deceleration, 22.2 kN anchorage per worker); hole covers rated to twice the imposed load. To read with fall_arrest_force and guardrail_top_rail_height.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a project or local code gives different limits: that governs, these are the OSHA 1926.502 figures. When a force is to be calculated: use fall_arrest_force, this only states the limits."
     },
     {
       "id": "knowledge:osha_1926_scaffolds",
-      "fingerprint": "sha256:47a6cfe03732166b",
+      "fingerprint": "sha256:9ce463300d8839a5",
       "approved": false,
       "purpose": "OSHA 1926.451 scaffold figures: capacity for its own weight plus 4 times the intended load, restraint above a 4:1 height-to-base ratio, fall protection above 3.05 m, guardrail height and platform gaps, and clearances from energised power lines. To read with scaffold_load_capacity.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a scaffold load is to be calculated: use scaffold_load_capacity, this states the rules it is read with. When another jurisdiction's scaffold standard applies: its figures govern."
     },
     {
       "id": "knowledge:equipment.crane_rating_check",
-      "fingerprint": "sha256:e73c79e3ea4595b0",
+      "fingerprint": "sha256:1adcfdea12c418c5",
       "approved": false,
       "purpose": "Check a lift against the crane's rated-load chart at the actual boom length and working radius, not the headline capacity, with the rigging deducted first (a site-experience reference, not verified against a standard). To read before crane_lift_capacity, whose chart capacity is that chart reading.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a standard's rule is wanted: this is a site-experience reference, not verified against a standard. When the utilisation is to be calculated: use crane_lift_capacity."
     },
     {
       "id": "knowledge:osha_1926_crane_power_line_clearance",
-      "fingerprint": "sha256:2eb4d34b8962d79c",
+      "fingerprint": "sha256:7d7df127c5d03387",
       "approved": false,
       "purpose": "Minimum clearances between a crane and energised overhead power lines by line voltage (OSHA 1926.1408 Table A, from 3.05 m up to 50 kV to 13.72 m up to 1,000 kV); the line's utility owner sets the distance that governs.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When the utility owner gives a distance: that governs. When the line voltage is not known: no clearance is picked, ask for it."
     }
   ],
   "skills": [
     {
       "id": "skill:safety.s4",
-      "fingerprint": "sha256:e97c056cd0dc6ffb",
+      "fingerprint": "sha256:e85b345e0134df7e",
       "approved": false,
       "purpose": "Incident record: a factual first record of an incident or near miss, reportable classes flagged first with the safety plan's citation or UNKNOWN, then the chronology with times, conditions as recorded, immediate actions, evidence preserved and open questions for the investigation; a frequency rate only from supplied hours, counts and base hours through formula:case_rate_per_hours_worked with the formula shown; it assigns no cause or fault.",
       "not_to_be_confused_with": [
@@ -100,18 +176,45 @@
           "id": "skill:safety.s6",
           "difference": "s6 turns a near-miss record into a five-minute crew talk with one control; s4 makes the factual record itself."
         }
+      ],
+      "stage": 50,
+      "when_not": "When the aim is a five-minute crew talk: that is s6. When a cause or a fault is to be assigned: this records facts only.",
+      "steps": [
+        "flag the reportable classes first, with the safety plan's citation or UNKNOWN",
+        "give the chronology with times",
+        "state the conditions as recorded and the immediate actions",
+        "list the evidence preserved and the open questions",
+        "when a rate is asked, take it only from supplied hours, counts and base hours through case_rate_per_hours_worked and show the formula"
+      ],
+      "done_when": "the record states the facts with the reportable classes flagged, any rate shows its formula, and no cause or fault is assigned.",
+      "refusals": [
+        "assigning a cause or fault.",
+        "a frequency rate without supplied hours, counts and base hours."
       ]
     },
     {
       "id": "skill:safety.s5",
-      "fingerprint": "sha256:693f4cd7dd6a5a06",
+      "fingerprint": "sha256:1e2af3ae8c6747dc",
       "approved": false,
       "purpose": "Job safety analysis from a task description: the task broken into steps, the hazards of each step, controls ordered eliminate, substitute, engineer, administer, protect, a stop-work trigger for each high-risk step, and permits and competencies with a citation or UNKNOWN; it invents no exposure limit or distance.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a near miss is to be turned into a crew talk: that is s6. When an exposure limit or distance is not supplied: it is not invented.",
+      "steps": [
+        "break the task into steps",
+        "name the hazards of each step",
+        "order the controls: eliminate, substitute, engineer, administer, protect",
+        "give a stop-work trigger for each high-risk step",
+        "list the permits and competencies with a citation or UNKNOWN"
+      ],
+      "done_when": "every step has its hazards and ordered controls, every high-risk step has a stop-work trigger, and no limit or distance is invented.",
+      "refusals": [
+        "inventing an exposure limit or distance."
+      ]
     },
     {
       "id": "skill:safety.s6",
-      "fingerprint": "sha256:cea897736590b46d",
+      "fingerprint": "sha256:8a996f48e5cea122",
       "approved": false,
       "purpose": "Toolbox talk from a near miss: what happened in three sentences, why it matters for the crew's next task, the one control everyone applies from today, the question to ask the crew and the sign-in block; no individual is named or implied and no statistic is invented.",
       "not_to_be_confused_with": [
@@ -119,6 +222,20 @@
           "id": "skill:safety.s4",
           "difference": "s4 is the factual incident record for the statutory and contractual processes; s6 is the crew talk built from it."
         }
+      ],
+      "stage": 50,
+      "when_not": "When the factual incident record is wanted: that is s4. When a person is to be named or a statistic quoted that was not supplied: it is not.",
+      "steps": [
+        "say what happened in three sentences",
+        "say why it matters for the crew's next task",
+        "give the one control everyone applies from today",
+        "give the question to ask the crew",
+        "add the sign-in block"
+      ],
+      "done_when": "the talk has the three-sentence account, the one control, the question and the sign-in block, with no individual named or implied.",
+      "refusals": [
+        "naming or implying an individual.",
+        "inventing a statistic."
       ]
     }
   ],
