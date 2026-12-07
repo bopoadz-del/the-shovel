@@ -358,7 +358,16 @@ def _pack_files():
 
 
 @pytest.mark.parametrize("stage", ["50", "100"])
-def test_the_run_writes_no_pack_file_and_leaves_the_plain_run_as_it_was(tmp_path, stage):
+def test_the_run_writes_no_pack_file_and_leaves_the_plain_run_as_it_was(tmp_path, monkeypatch, stage):
+    """Three whole runs of ``main``, kept inside the test time limit: one hat
+    is read, and the lookup column (tested on its own above) is not filled."""
+    from app.agents.driver import catalogue, context
+
+    one_hat = context.hats()[:1]
+    monkeypatch.setattr(context, "hats", lambda: one_hat)
+    monkeypatch.setattr(rt, "in_lookup", lambda text, entry_id: "n/a")
+    entry = kernel_packs.load()["kernel:commercial"]["formulas"][0]["id"]
+    looked = catalogue.lookup([entry])
     before = _pack_files()
     out = {n: str(tmp_path / f"{n}.md") for n in ("plain", "staged", "again")}
     rt.main(["--sheet-rounds", "", "--markdown", out["plain"]])
@@ -366,6 +375,7 @@ def test_the_run_writes_no_pack_file_and_leaves_the_plain_run_as_it_was(tmp_path
     rt.main(["--sheet-rounds", "", "--markdown", out["again"]])
     text = {n: open(p, encoding="utf-8").read() for n, p in out.items()}
     assert _pack_files() == before
+    assert catalogue.lookup([entry]) == looked
     assert text["again"] == text["plain"] and "AS IF" not in text["plain"]
     assert f"AS IF stage {stage} were on for kernel:commercial" in text["staged"]
     assert "pack kernel:planning" not in text["staged"]
