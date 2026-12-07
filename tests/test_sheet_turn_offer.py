@@ -27,8 +27,9 @@ def test_a_round_without_the_calculator_keeps_every_tool(others):
     assert _names(offer) == others + [tools.SHEET_UPDATE, tools.RUN_STEP]
 
 
-def test_an_empty_round_offers_the_sheet_tools_only():
-    assert _names(tools.sheet_offer([])) == [tools.SHEET_UPDATE, tools.RUN_STEP]
+@pytest.mark.parametrize("round_names", [[], [tools.CALCULATOR]])
+def test_an_empty_or_calculator_only_round_offers_the_sheet_tools_only(round_names):
+    assert _names(tools.sheet_offer([_t(n) for n in round_names])) == [tools.SHEET_UPDATE, tools.RUN_STEP]
 
 
 def test_a_tool_without_a_function_block_is_kept():
@@ -36,10 +37,11 @@ def test_a_tool_without_a_function_block_is_kept():
     assert tools.sheet_offer([odd, _t(tools.CALCULATOR)])[0] is odd
 
 
-def test_the_round_list_is_not_changed_in_place():
-    round_tools = [_t("search_documents"), _t(tools.CALCULATOR)]
+@pytest.mark.parametrize("round_names", [["search_documents", tools.CALCULATOR], [tools.CALCULATOR, "lookup"]])
+def test_the_round_list_is_not_changed_in_place(round_names):
+    round_tools = [_t(n) for n in round_names]
     tools.sheet_offer(round_tools)
-    assert _names(round_tools) == ["search_documents", tools.CALCULATOR]
+    assert _names(round_tools) == round_names
 
 
 def test_the_calculator_is_refused_toward_a_plan_step_and_run_step():
