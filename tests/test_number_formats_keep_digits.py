@@ -152,8 +152,9 @@ def test_a_full_or_fixed_format_is_not_flagged(line):
     assert not drops_digits(line)
 
 
-def test_a_new_site_in_a_scanned_tree_fails(tmp_path):
+@pytest.mark.parametrize("bad", ['return f"{n:g} {u}"', 'return "%.6g" % n'])
+def test_a_new_site_in_a_scanned_tree_fails(tmp_path, bad):
     (tmp_path / "app").mkdir()
-    (tmp_path / "app" / "m.py").write_text('def f(n, u):\n    return f"{n:g} {u}"\n', encoding="utf-8")
+    (tmp_path / "app" / "m.py").write_text(f"def f(n, u):\n    {bad}\n", encoding="utf-8")
     (tmp_path / "app" / "ok.py").write_text('def f(n):\n    return f"{n:.2f}"\n', encoding="utf-8")
-    assert sites(tmp_path) == Counter({("app/m.py", 'return f"{n:g} {u}"'): 1})
+    assert sites(tmp_path) == Counter({("app/m.py", bad): 1})

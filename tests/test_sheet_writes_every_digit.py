@@ -100,3 +100,46 @@ def test_a_workbook_shift_formula_carries_the_hours_in_full(hours):
     cells = [c.value for ws_ in wb.worksheets for row in ws_.iter_rows() for c in row
              if isinstance(c.value, str) and c.value.startswith("=E") and "*" in c.value]
     assert cells and all(c.endswith(f"*{written_in_full(hours)}") for c in cells)
+
+
+@pytest.mark.parametrize("figure", [1234567.891, 245.1234567])
+def test_attach_written_units_writes_a_text_inputs_figure_in_full(figure):
+    from app.lib import construction_formulas as cf
+
+    fn = formula_registry.get("bolt_shear_capacity").fn
+    out = cf._attach_written_units("bolt_shear_capacity", fn, {"bolt_area_mm2": figure},
+                                   {"bolt_area_mm2": figure}, f"each bolt has area {figure} mm2 net", None)
+    assert out["bolt_area_mm2"] == f"{written_in_full(figure)} mm2 net"
+
+
+@pytest.mark.parametrize("missing,ask", [([], "a slab 4 x 2 x 0.25 m at 25 kN/m3"), (["load"], "")])
+def test_derive_missing_by_unit_derives_nothing_without_a_missing_input_or_an_ask(monkeypatch, missing, ask):
+    from app.lib import construction_formulas as cf
+
+    monkeypatch.setattr(cf, "_declared_units", lambda fn: {"load": "kN"})
+    assert cf._derive_missing_by_unit(None, {"x": 1}, missing, ask) == ({"x": 1}, [])
+
+
+@pytest.mark.parametrize("existing,value", [(["Area", "measured"], 12.5), (["Two", "words"], 0.125)])
+def test_fw_presentation_note_joins_a_listed_note_before_the_result(existing, value):
+    from app.lib.construction_formulas_quantities import _fw_presentation_note
+
+    assert _fw_presentation_note("m2", value, existing) == f"{' '.join(existing)} Result {value} m2."
+
+
+@pytest.mark.parametrize("cost,baseline", [(1500.0, True), (0, False)])
+def test_generate_cost_loaded_schedule_adds_a_cost_baseline_only_when_a_cost_is_given(cost, baseline):
+    from app.lib.pm_excel import generate_cost_loaded_schedule
+
+    wb = generate_cost_loaded_schedule({"hours_per_day": 8},
+                                       [{"id": "A1", "name": "a", "duration": 3, "manpower": 2, "cost": cost}])
+    found = any(isinstance(c.value, str) and c.value.startswith("COST BASELINE")
+                for ws_ in wb.worksheets for row in ws_.iter_rows() for c in row)
+    assert found is baseline
+
+
+@pytest.mark.parametrize("value,text", [(1234567891.5, "1234567891.5"), (0.00002, "0.00002"), (float("inf"), "inf")])
+def test_llm_memory_shown_writes_the_figure_in_full(value, text):
+    from app.core.llm_memory import _shown
+
+    assert _shown(value) == text
