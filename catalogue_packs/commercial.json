@@ -113,7 +113,7 @@
     },
     {
       "id": "formula:roi_calculator",
-      "fingerprint": "sha256:31e1e6f6d2547df2",
+      "fingerprint": "sha256:2c7315661d409528",
       "approved": false,
       "purpose": "Return on investment as a percentage of cost, (gain less cost) over cost, with the net profit; the gain is the whole amount returned, not the profit. A zero cost is refused.",
       "not_to_be_confused_with": [
@@ -127,22 +127,34 @@
       "example": {
         "given": "gain 260000, cost 200000",
         "result": "net profit 60000; return on investment 30 percent (calculator run)"
-      }
+      },
+      "fed_by": [
+        {
+          "id": "formula:monte_carlo_cost_percentiles",
+          "what": "the 80th percentile cost, as the cost, when the return is asked at a risk-adjusted cost"
+        }
+      ]
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:evm_thresholds_and_traffic_lights",
-      "fingerprint": "sha256:0410fcfd83dc7389",
+      "fingerprint": "sha256:68b0119d7ea3f32d",
       "approved": false,
       "purpose": "How to read CPI and SPI: their definitions, the traffic-light bands, TCPI and forecasting, to read after a performance index has been computed.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "Before a performance index has been computed: it is read after CPI and SPI exist, to interpret them."
+      "when_not": "Before a performance index has been computed: it is read after CPI and SPI exist, to interpret them.",
+      "fed_by": [
+        {
+          "id": "formula:calculate_evm",
+          "what": "CPI and SPI"
+        }
+      ]
     },
     {
       "id": "knowledge:procurement.interim_payment_flow",
-      "fingerprint": "sha256:297bebf5e8509e2e",
+      "fingerprint": "sha256:006782d536badc3b",
       "approved": false,
       "purpose": "The steps an interim payment passes through, from the registered payment request to the cost consultant's recommendation, the payment-certificate checklist and the payment advice; no payment advice is issued before the checklist has passed.",
       "not_to_be_confused_with": [],
@@ -152,16 +164,35 @@
         "formula:calculate_interim_payment",
         "formula:calculate_payment"
       ],
-      "when_not": "When a figure is to be computed: this describes the steps an interim payment passes through, the calculators it informs compute the amounts. It does not issue a payment advice; none is issued before the checklist has passed."
+      "when_not": "When a figure is to be computed: this describes the steps an interim payment passes through, the calculators it informs compute the amounts. It does not issue a payment advice; none is issued before the checklist has passed.",
+      "feeds": [
+        {
+          "id": "formula:calculate_payment",
+          "what": "The certificate check in the payment cycle is the arithmetic of claimed against certified."
+        },
+        {
+          "id": "formula:interim_payment_to_date",
+          "what": "the steps of the interim payment cycle this calculation sits in"
+        },
+        {
+          "id": "formula:calculate_interim_payment",
+          "what": "the steps of the interim payment cycle this calculation sits in"
+        }
+      ]
     }
   ],
   "skills": [
     {
       "id": "skill:commercial.q1",
-      "fingerprint": "sha256:a4999b6cbfc78319",
+      "fingerprint": "sha256:2b2d59919ded7bb9",
       "approved": false,
       "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it.",
-      "not_to_be_confused_with": [],
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:commercial.q4",
+          "difference": "The change pricing narrative explains how a change is priced, from numbers given with their sources; the unit-rate consistency review checks whether supplied rates and quantities hang together before a bid."
+        }
+      ],
       "stage": 50,
       "steps": [
         "flag lines where quantity and rate do not make sense together (unit mismatch, order of magnitude)",
@@ -184,10 +215,15 @@
     },
     {
       "id": "skill:commercial.q4",
-      "fingerprint": "sha256:8c46cec55ec70996",
+      "fingerprint": "sha256:235f50ddf8b89f0e",
       "approved": false,
       "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line.",
-      "not_to_be_confused_with": [],
+      "not_to_be_confused_with": [
+        {
+          "id": "skill:commercial.q1",
+          "difference": "The unit-rate consistency review checks whether supplied rates and quantities hang together before a bid; the change pricing narrative explains how a change is priced, from numbers given with their sources."
+        }
+      ],
       "stage": 50,
       "steps": [
         "state the basis the contract prescribes with the clause as cited or UNKNOWN",
@@ -383,6 +419,11 @@
       "to": "kernel:planning",
       "when": "cash flow forecast depends on revised programme milestones",
       "carry": "milestone_dates, forecast_period, cost_per_milestone"
+    },
+    {
+      "to": "kernel:quantities",
+      "when": "the work needs: Full concrete cost build-up (material + plant + labour + indirect + markup); Rebar cost build-up per tonne (material + waste + labour + crane); Formwork cost build-up per m2 (shuttering + scaffold + labour + crane)",
+      "carry": "formula:cost_buildup_concrete, formula:cost_buildup_rebar, formula:cost_buildup_formwork"
     }
   ],
   "sources": {

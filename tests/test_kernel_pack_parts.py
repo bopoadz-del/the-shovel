@@ -52,8 +52,7 @@ def test_every_hand_off_of_the_hat_is_a_link(name):
         assert (f"kernel:{off['to']}", off["when"], ", ".join(off["carry"])) in links
 
 
-# commercial carries no such link yet; its own kernel PR adds it and its name here.
-@pytest.mark.parametrize("name", ["planning", "quantities"])
+@pytest.mark.parametrize("name", KERNELS)
 def test_a_listed_formula_homed_elsewhere_is_a_link_to_its_home(name):
     pack, hat = _both(name)
     homes = {}
