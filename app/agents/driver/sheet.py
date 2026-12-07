@@ -756,9 +756,14 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
         result = spec.fn(**supplied)
     except Exception as exc:  # noqa: BLE001 -- the formula's failure is the step's, in its words
         return _end(status="failed", error=f"{name} could not run: {exc}")
+    # A formula that returns a bare value or a record is held like one that
+    # returns named outputs, as the direct calculator reads it.
+    result = formula_registry.named_result(spec, result)
     if isinstance(result, dict) and result.get("error"):
         return _end(status="failed", error=str(result["error"]))
     output = _output_of(spec, str(plan.get("output") or ""), result, supplied)
+    if not output and isinstance(result, dict) and list(result) == ["value"]:
+        output = "value"
     if not isinstance(result, dict) or not output or output not in result:
         return _end(status="failed", error=_no_output_error(name, output, result, supplied))
     kind = formula_registry.result_kind(result[output])

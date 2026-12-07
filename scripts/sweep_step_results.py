@@ -87,6 +87,7 @@ def sweep() -> Dict[str, Any]:
     not_run: List[str] = []
     tables: List[str] = []
     other_names: List[str] = []
+    runs: Dict[str, Any] = {}
     ran = 0
     for spec in formula_registry.all_specs():
         result, why = None, ""
@@ -100,7 +101,7 @@ def sweep() -> Dict[str, Any]:
                 why = "declared inputs refused"
                 continue
             try:
-                got = spec.fn(**read.values())
+                got = formula_registry.named_result(spec, spec.fn(**read.values()))
             except Exception as exc:  # noqa: BLE001 -- collected by name, not hidden
                 why = type(exc).__name__
                 continue
@@ -112,6 +113,7 @@ def sweep() -> Dict[str, Any]:
             not_run.append(f"{spec.name} ({why})")
             continue
         ran += 1
+        runs[spec.name] = (values, result)
         seen = {k: formula_registry.result_kind(result.get(k)) for k in spec.outputs if k in result}
         kinds.update(seen.values())
         tables += [f"{spec.name}.{k}" for k, kind in seen.items() if kind == "table"]
@@ -126,7 +128,7 @@ def sweep() -> Dict[str, Any]:
         (other_names if returned else unholdable).append(spec.name)
     return {"formulas": len(formula_registry.all_specs()), "ran": ran, "kinds": dict(kinds),
             "unholdable": unholdable, "not_run": not_run, "tables": tables,
-            "other_names": other_names}
+            "other_names": other_names, "runs": runs}
 
 
 def main() -> int:

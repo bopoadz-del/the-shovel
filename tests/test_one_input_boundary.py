@@ -16,6 +16,7 @@ invented figures; nothing names a project, a document or a question.
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import pytest
@@ -322,6 +323,45 @@ def _sweep():
 
 
 SWEEP = _sweep()
+
+
+@pytest.mark.parametrize("formula", sorted(SWEEP["runs"]))
+def test_a_step_holds_every_value_a_swept_formula_returns_as_the_formula_gave_it(formula):
+    """Whatever shape the formula returns (named outputs, a bare value, a
+    record), a step that names one of its values keeps that same value."""
+    values, result = SWEEP["runs"][formula]
+    kept = [k for k, v in result.items() if k not in values and fr.result_kind(v) in fr.HELD_KINDS]
+    assert kept, result
+    for output in kept:
+        st = _step(formula, dict(values), output=output)
+        assert st["status"] == "done", (output, st)
+        held = st["result"]["value"]
+        assert held == result[output] and type(held) is type(result[output]) or held == float(result[output])
+
+
+@dataclasses.dataclass
+class _Record:
+    ratio: float
+    passes: bool
+
+
+class _OneOutput:
+    outputs = {"depth": "mm"}
+
+
+class _TwoOutputs:
+    outputs = {"depth": "mm", "width": "mm"}
+
+
+@pytest.mark.parametrize("spec,returned,named", [
+    (_OneOutput, 12.5, {"depth": 12.5}),
+    (_TwoOutputs, 12.5, {"value": 12.5}),
+    (_TwoOutputs, _Record(0.8, False), {"ratio": 0.8, "passes": False}),
+    (_OneOutput, {"depth": 3.0, "note": "text"}, {"depth": 3.0, "note": "text"}),
+    (_OneOutput, None, None),
+])
+def test_a_bare_value_or_a_record_is_read_as_named_outputs(spec, returned, named):
+    assert fr.named_result(spec, returned) == named
 
 
 @pytest.mark.parametrize("formula", [spec.name for spec in fr.all_specs()])

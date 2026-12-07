@@ -1302,6 +1302,21 @@ def result_kind(value: Any) -> str:
     return ""
 
 
+def named_result(spec: Any, result: Any) -> Any:
+    """A formula's return as named outputs. A record (a dataclass) is its
+    fields; a bare value is the formula's only declared output, or ``value``
+    when it declares several or none, as the direct calculator names it.
+    A dict is returned as it is."""
+    import dataclasses
+
+    if dataclasses.is_dataclass(result) and not isinstance(result, type):
+        return dataclasses.asdict(result)
+    if isinstance(result, dict) or result is None:
+        return result
+    names = [k for k in spec.outputs if not k.endswith("_unit")]
+    return {(names[0] if len(names) == 1 else "value"): result}
+
+
 #: The kinds of result a step holds as one value.
 HELD_KINDS = ("number", DATE_KIND, "flag", "text")
 
