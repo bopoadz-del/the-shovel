@@ -84,26 +84,33 @@ def test_a_failed_build_is_not_stored(monkeypatch, state, which, module, door, f
     assert len(calls) == 2
 
 
-def test_the_two_doors_keep_their_own_text(monkeypatch, state):
-    _counting(monkeypatch, kernel_packs, ["pack text", "pack text again"])
-    _counting(monkeypatch, catalogue_files, ["file text", "file text again"])
-    assert context.pack_teaching() == "pack text"
-    assert context.file_teaching() == "file text"
+@pytest.mark.parametrize("packs,files", [
+    (["pack text", "pack text again"], ["file text", "file text again"]),
+    (["kernel one", "kernel two"], ["catalogue one", "catalogue two"]),
+])
+def test_the_two_doors_keep_their_own_text(monkeypatch, state, packs, files):
+    _counting(monkeypatch, kernel_packs, packs)
+    _counting(monkeypatch, catalogue_files, files)
+    assert context.pack_teaching() == packs[0]
+    assert context.file_teaching() == files[0]
     # A rebuild of one door after a state change keeps neither door's old key.
     state["key"] = ("state", 9)
-    assert context.pack_teaching() == "pack text again"
-    assert context.file_teaching() == "file text again"
+    assert context.pack_teaching() == packs[1]
+    assert context.file_teaching() == files[1]
     assert sorted(k[0] for k in context._TEACHING) == ["files", "packs"]
 
 
-def test_the_shipped_teaching_is_the_same_text_stored_or_built(monkeypatch):
-    """The stored text is the text a fresh build gives, for both doors."""
+@pytest.mark.parametrize("which,module,door", DOORS)
+def test_the_shipped_teaching_is_the_same_text_stored_or_built(monkeypatch, which, module, door):
+    """The stored text is the text a fresh build of the shipped files gives,
+    for each door."""
     monkeypatch.setattr(context, "_TEACHING", {})
-    stored = (context.file_teaching(), context.pack_teaching())
-    again = (context.file_teaching(), context.pack_teaching())
-    fresh = (catalogue_files.teaching_block(), kernel_packs.teaching_block())
+    stored = getattr(context, door)()
+    again = getattr(context, door)()
+    fresh = module.teaching_block()
     assert stored == again == fresh
-    assert all(stored)
+    assert stored
+    assert [k[0] for k in context._TEACHING] == [which]
 
 
 @pytest.mark.parametrize("which,module,door", DOORS)
