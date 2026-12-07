@@ -143,3 +143,18 @@ def test_llm_memory_shown_writes_the_figure_in_full(value, text):
     from app.core.llm_memory import _shown
 
     assert _shown(value) == text
+
+
+@pytest.mark.parametrize("missing,ask", [(None, "a slab 4 x 2 x 0.25 m at 25 kN/m3"), (["load"], None)])
+def test_derive_missing_by_unit_takes_a_none_missing_or_ask_as_nothing_to_derive(monkeypatch, missing, ask):
+    from app.lib import construction_formulas as cf
+
+    monkeypatch.setattr(cf, "_declared_units", lambda fn: {"load": "kN"})
+    assert cf._derive_missing_by_unit(None, {"x": 2}, missing, ask) == ({"x": 2}, [])
+
+
+@pytest.mark.parametrize("name,bound", [("no_such_formula_here", {"a": 1.5}), ("", {"b": 7})])
+def test_attach_written_units_leaves_the_call_as_passed_for_an_unregistered_name(name, bound):
+    from app.lib import construction_formulas as cf
+
+    assert cf._attach_written_units(name, None, dict(bound), dict(bound), "1.5 m and 7 kg", None) == bound
