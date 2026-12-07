@@ -402,7 +402,7 @@ def test_row_ids_room_beside_counts_the_head_twice(head):
 async def test_a_long_file_name_is_counted_in_every_table_page(
         monkeypatch, tmp_path, name, args, heads):
     notes = [[f"note {n} " + "w" * 40] for n in range(heads)]
-    rows = [*notes, *[[f"cell {r}", r] for r in range(600)]]
+    rows = [*notes, *[[f"cell {r} " + "v" * 150, r] for r in range(600)]]
     sheets = [("S", rows)] if args else [(f"Sheet number {n:04d}", [["a", 1]]) for n in range(500)]
     docs = [{"id": "d1", "original_name": name + ".xlsx", "path": _xlsx(tmp_path / "w.xlsx", sheets)}]
     monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
@@ -420,7 +420,7 @@ async def test_a_long_file_name_is_counted_in_every_table_page(
 @pytest.mark.parametrize("args", [{}, {"section": 1}, {"text": "item"}])
 async def test_a_long_file_name_is_counted_in_every_bill_page(monkeypatch, name, args):
     count = 600
-    rows = [bill_aggregate.SheetRow((f"Heading {n}",), f"r{n}", f"item {n}", "m", "1", "2", "2",
+    rows = [bill_aggregate.SheetRow((f"Heading {n} " + "h" * 150,), f"r{n}", f"item {n} " + "d" * 150, "m", "1", "2", "2",
                                     [n + 1], 0 if args == {"section": 1} else n)
             for n in range(count)]
     monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda pid, did: ([{"id": "d1"}], None))
