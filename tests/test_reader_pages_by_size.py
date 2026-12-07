@@ -48,10 +48,6 @@ def _wide(columns, rows):
             *[[r * 1000 + c for c in range(columns)] for r in range(rows)]]
 
 
-def test_the_page_size_is_the_drivers_cap():
-    assert row_ids.PAGE_CHARS == loop._TOOL_RESULT_CHARS
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("columns,rows,match", [(60, 300, None), (25, 450, None),
                                                 (60, 300, "a: "), (40, 120, "1")])
@@ -188,7 +184,7 @@ def test_cost_counts_both_copies(item):
 
 @pytest.mark.parametrize("fixed,taken", [(None, 0), (["ab"], 3 * len('["ab"]'))])
 def test_room_beside_takes_the_repeated_content(fixed, taken):
-    assert row_ids.room_beside(fixed) == row_ids.PAGE_CHARS - row_ids.RESERVE_CHARS - taken
+    assert row_ids.room_beside(fixed) == loop._TOOL_RESULT_CHARS - row_ids.RESERVE_CHARS - taken
 
 
 @pytest.mark.parametrize("length,room", [(500, 200), (9000, 4000)])
