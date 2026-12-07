@@ -166,7 +166,8 @@ def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
         ids = [line.split(" | ")[0] for line in found]
         first = ids.index(lines[0].split(" | ")[0]) + 1
         message += f"; matches {first} to {first + len(lines) - 1} are shown"
-    more = (f"call {READ_TOOL} again with sheet={sheet}, the same match and "
+    kept = "the same match" if col is None else f"the same match, match_column={column_letter(col)}"
+    more = (f"call {READ_TOOL} again with sheet={sheet}, {kept} and "
             f"page={page + 1} for the next page") if page < count else ""
     return {"status": "ok", "sheet": sheet, "name": name, "match": row_ids.echoed(needle),
             "column": None if col is None else column_letter(col),

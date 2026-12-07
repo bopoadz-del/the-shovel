@@ -101,11 +101,14 @@ def page_of(lines: list[Any], page: int, fixed: Any = None) -> tuple[list[Any], 
     return pages[page - 1], page, len(pages)
 
 
-def next_page(read_tool: str, page: int, count: int, part_key: str, part: int | None) -> str:
-    """What to call for the page after ``page``; empty on the last page."""
+def next_page(read_tool: str, page: int, count: int, part_key: str, part: int | None,
+              keep: str = "") -> str:
+    """What to call for the page after ``page``; empty on the last page.
+    ``keep`` names an input the next call must repeat as it was."""
     if page >= count:
         return ""
     where = f"{part_key}={part}, " if part is not None else ""
+    where += f"the same {keep}, " if keep else ""
     return f"call {read_tool} again with {where}page={page + 1} for the next page"
 
 

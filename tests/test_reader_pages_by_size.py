@@ -319,3 +319,21 @@ def test_a_long_search_text_does_not_shrink_the_pages(length):
     items = _items(2, 30, "Bill", "d" * 3000)
     long, short = (bill_aggregate.find_rows(items, "d" * n) for n in (length, 1))
     assert long["matches_total"] == 60 and len(long["rows"]) == len(short["rows"]) > 1
+
+
+@pytest.mark.parametrize("section,kept", [(None, "with the same text, page=2 "),
+                                          (1, "with section=1, the same text, page=2 ")])
+def test_the_next_page_of_a_text_search_keeps_the_text(section, kept):
+    items = _items(2, 150, "H", "x row")
+    first = bill_aggregate.find_rows(items, "x row", section=section)
+    assert first["pages"] > 1 and kept in first["next"]
+    last = bill_aggregate.find_rows(items, "x row", section=section, page=first["pages"])
+    assert last["next"] == ""
+
+
+@pytest.mark.parametrize("column,kept", [(None, "the same match and page=2 "),
+                                         ("A", "the same match, match_column=A and page=2 "),
+                                         ("B", "the same match, match_column=B and page=2 ")])
+def test_the_next_page_of_a_filtered_read_keeps_the_column(column, kept):
+    sheets = [("S", [["a", "b"], *[[str(n + 100000)] * 2 for n in range(150)]])]
+    assert kept in table_rows.locate_rows(sheets, 1, "1", column)["next"]

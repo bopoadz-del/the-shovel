@@ -549,8 +549,8 @@ _page_of = row_ids.page_of
 _echoed = row_ids.echoed
 
 
-def _next_page(page: int, count: int, section: int | None) -> str:
-    return row_ids.next_page(_READ_TOOL, page, count, "section", section)
+def _next_page(page: int, count: int, section: int | None, keep: str = "") -> str:
+    return row_ids.next_page(_READ_TOOL, page, count, "section", section, keep)
 
 
 def read_index(
@@ -698,7 +698,7 @@ def find_rows(
         "pages": count,
         "columns": ROW_COLUMNS,
         "rows": shown,
-        "next": _next_page(page, count, section),
+        "next": _next_page(page, count, section, "text"),
     }
 
 
