@@ -339,6 +339,103 @@ def test_a_step_holds_every_value_a_swept_formula_returns_as_the_formula_gave_it
         assert held == result[output] and type(held) is type(result[output]) or held == float(result[output])
 
 
+# -- held values that are not figures -----------------------------------------
+
+@pytest.mark.parametrize("entry,figure", [
+    ({"value": 42.0, "unit": "m"}, 42.0),
+    ({"value": "1,250", "unit": "-"}, 1250.0),
+    ({"kind": "text", "value": "0042", "unit": "-"}, None),      # a text that looks like a number
+    ({"kind": "flag", "value": True, "unit": "-"}, None),
+    ({"kind": "date", "value": "2041-03-10", "unit": "date"}, None),
+    (None, None),
+])
+def test_only_an_entry_with_no_kind_is_a_figure(entry, figure):
+    assert ws._figure(entry) == figure
+
+
+@pytest.mark.parametrize("entry,crosses_as", [
+    ({"value": 42.0, "unit": "m"}, {"value": 42.0, "unit": "m"}),
+    ({"value": 7.0}, {"value": 7.0, "unit": "-"}),
+    ({"kind": "text", "value": "0042", "unit": "-"}, {"kind": "text", "value": "0042"}),
+    ({"kind": "date", "value": "2041-03-10", "unit": "date"}, {"kind": "date", "value": "2041-03-10"}),
+    ({"kind": "flag", "value": False, "unit": "-"}, {"kind": "flag", "value": False}),
+])
+def test_a_held_value_crosses_under_its_tag(entry, crosses_as):
+    assert ws._held(entry) == crosses_as
+
+
+@pytest.mark.parametrize("formula,name", UNIT_BESIDE, ids=[f"{f}.{n}" for f, n in UNIT_BESIDE])
+@pytest.mark.parametrize("held", [{"kind": "text", "value": "0042"}, {"kind": "flag", "value": True},
+                                  {"kind": "date", "value": "2041-03-10"}])
+def test_a_tagged_value_is_never_read_as_a_number_whatever_it_looks_like(formula, name, held):
+    read = fr.normalise_inputs(formula, {name: held})
+    assert isinstance(read.held[name], fr.Refused) and read.held[name].reason == "not_a_number"
+    assert read.values()[name] == held  # still supplied: refused, not missing
+
+
+@pytest.mark.parametrize("value,tagged", [
+    ({"kind": "date", "value": "2041-03-10"}, ("date", "2041-03-10")),
+    ({"kind": "text", "value": "0042"}, ("text", "0042")),
+    ({"kind": "flag", "value": False}, ("flag", False)),
+    ({"kind": "date", "value": 20410310}, None),
+    ({"kind": "text", "value": 42}, None),
+    ({"kind": "flag", "value": "yes"}, None),
+    ({"kind": "number", "value": 42}, None),
+    ({"value": 42, "unit": "m"}, None),
+    ("2041-03-10", None),
+])
+def test_a_tagged_value_is_one_of_three_kinds_in_its_own_shape(value, tagged):
+    assert fr.tagged_value(value) == tagged
+
+
+@pytest.mark.parametrize("values,as_text", [
+    ({"a": {"kind": "date", "value": "2041-03-10"}, "b": 3}, {"a": "2041-03-10", "b": 3}),
+    ({"a": {"kind": "date", "value": "not a day"}, "b": "x"}, {"a": {"kind": "date", "value": "not a day"}, "b": "x"}),
+    ({}, {}),
+])
+def test_dates_as_text_untags_only_dates(values, as_text):
+    assert fr.dates_as_text(values) == as_text
+
+
+@pytest.mark.parametrize("value,kind", [
+    (True, "flag"), (False, "flag"), (3, "number"), (2.5, "number"), (float("nan"), ""),
+    ("2041-03-10", "date"), ("text", "text"), ("  ", ""), (None, ""), ([1], "table"), ({"a": 1}, "table"),
+])
+def test_the_kind_of_a_result(value, kind):
+    assert fr.result_kind(value) == kind
+
+
+@pytest.mark.parametrize("unknown,values", [("no_such_formula", {"a": "12 m"}), ("", {"x": 1, "y": None})])
+def test_an_unknown_formula_has_its_inputs_handed_back_untouched(unknown, values):
+    read = fr.normalise_inputs(unknown, values)
+    assert read.values() == values and read.refusals() == []
+    assert all(isinstance(h, fr.Accepted) for h in read.held.values())
+
+
+@pytest.mark.parametrize("result,own", [
+    (None, []), (5.0, []), ("text", []),
+    ({"elapsed": 30, "rule": "text"}, ["elapsed"]),
+    ({"elapsed": 30, "shifted": "2041-04-09"}, ["elapsed", "shifted"]),
+])
+def test_only_a_named_result_has_figures_of_its_own(result, own):
+    assert ws._own_results(_TwoResults, result, {}) == own
+
+
+@pytest.mark.parametrize("params", [
+    {"operator": "add", "a": "12 m", "b": "30 cm"},
+    {"operator": "multiply", "a": "4.5", "b": "2 XYZ"},
+])
+def test_the_direct_calculator_reads_the_ask_inside_the_one_boundary(params):
+    """``run_calculation`` hands its own reading of the user's words
+    (``_read_the_ask``) to ``normalise_inputs`` as the hook between unit
+    conversion and the range check; the call still runs to a figure, the
+    same one a sheet step keeps."""
+    door = cf.run_calculation("arithmetic_step", dict(params))
+    assert door["status"] == "success", door
+    st = _step("arithmetic_step", dict(params))
+    assert st["status"] == "done" and st["result"]["value"] == door["result"]["result"]
+
+
 @dataclasses.dataclass
 class _Record:
     ratio: float

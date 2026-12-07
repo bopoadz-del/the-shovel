@@ -1273,6 +1273,22 @@ def date_value(value: Any) -> Optional[Dict[str, str]]:
     return {"kind": DATE_KIND, "value": day} if day else None
 
 
+def tagged_value(value: Any) -> Optional[Tuple[str, Any]]:
+    """``(kind, value)`` when ``value`` is a held value under its tag -- a
+    date, a text or a yes/no, each of the shape its kind names -- else None.
+    None of them is a number, whatever the value under the tag looks like
+    (a text "0042" is a text)."""
+    if not isinstance(value, dict) or set(value) != {"kind", "value"}:
+        return None
+    kind, held = value["kind"], value["value"]
+    if kind == DATE_KIND:
+        day = iso_day(held)
+        return (kind, day) if day else None
+    if (kind == "text" and isinstance(held, str)) or (kind == "flag" and isinstance(held, bool)):
+        return kind, held
+    return None
+
+
 def dates_as_text(values: Dict[str, Any]) -> Dict[str, Any]:
     """``values`` with every tagged date as its ISO text, for a caller that
     reads its inputs as written text. The text is still no number."""
@@ -1514,17 +1530,17 @@ def normalise_inputs(name: str, values: Dict[str, Any],
     work: Dict[str, Any] = {}
     refused: Dict[str, Refused] = {}
     for key, value in values.items():
-        tagged = date_value(value) if isinstance(value, dict) else None
+        tagged = tagged_value(value)
         p = params.get(key)
         if tagged is None:
             work[key] = value
         elif p is not None and p.kind in NUMERIC_KINDS:
-            # A date has no number in it: refused here, at the one boundary.
-            work[key] = tagged["value"]
-            refused[key] = Refused("not_a_number", {**_rejection(p, tagged["value"], "not_a_number"),
+            # A date, a text or a yes/no has no number in it: refused here,
+            # at the one boundary, whatever the value under the tag looks like.
+            refused[key] = Refused("not_a_number", {**_rejection(p, tagged[1], "not_a_number"),
                                                     "supplied": value})
         else:
-            work[key] = tagged["value"]
+            work[key] = tagged[1]
     work = _carried_units(params, work)
     work, readings = _rates_of_a_stated_count(params, work)
     work, named = _counts_in_a_named_unit(params, work)
@@ -1545,6 +1561,8 @@ def normalise_inputs(name: str, values: Dict[str, Any],
         unit = (str(beside).strip() if isinstance(beside, str) and beside.strip()
                 else (p.unit if p is not None and p.kind in NUMERIC_KINDS and p.unit != "-" else ""))
         held[key] = refused.get(key) or Accepted(value, unit)
+    for key, refusal in refused.items():
+        held.setdefault(key, refusal)  # refused before any reading: never read further
     return Inputs(held, tuple(conversions))
 
 

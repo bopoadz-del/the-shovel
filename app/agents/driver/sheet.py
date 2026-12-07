@@ -110,13 +110,12 @@ def _date(value: Any) -> Optional[str]:
 
 def _held(entry: Any) -> Any:
     """The value a given or a step result holds, as it crosses to a formula:
-    a tagged date for a date, otherwise ``{"value", "unit"}``."""
-    from app.lib.formula_registry import DATE_KIND
-
-    if entry.get("kind") == DATE_KIND:
-        return {"kind": DATE_KIND, "value": entry.get("value")}
+    under its tag for a date, a text or a yes/no, otherwise ``{"value", "unit"}``."""
     if entry.get("kind"):
-        return entry.get("value")  # a held text or flag crosses as it is
+        # A date, a text or a yes/no crosses under its tag: the input
+        # boundary gives it to an input that takes it and refuses it for
+        # one that takes a number.
+        return {"kind": entry["kind"], "value": entry.get("value")}
     return {"value": entry["value"], "unit": entry.get("unit") or "-"}
 
 
