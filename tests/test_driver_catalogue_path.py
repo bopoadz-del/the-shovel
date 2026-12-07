@@ -224,29 +224,68 @@ def _asking_calculator(monkeypatch, agent_cls, question="What is the unit rate?"
     monkeypatch.setattr(agent_cls, "_run_tool_call", fake_tool)
 
 
-@pytest.mark.parametrize("quantity", [40, 12])
-def test_a_calculators_question_does_not_end_the_turn_while_a_step_is_open(monkeypatch, quantity):
+def _short_of_depth(length, width):
+    """A plan step whose formula lacks one required input (depth): the step
+    runs through run_step, never through a calculator call."""
+    return {"givens": [{"id": "g1", "value": length, "unit": "m"}, {"id": "g2", "value": width, "unit": "m"}],
+            "plan": [{"id": "s1", "entry": "formula:excavation_volume",
+                      "inputs": {"length_m": "g1", "width_m": "g2"}}]}
+
+
+def _never_the_calculator(monkeypatch, agent_cls):
+    async def fake_tool(self, call, *a, **k):
+        raise AssertionError(f"{call['function']['name']} ran on a sheet turn")
+
+    monkeypatch.setattr(agent_cls, "_run_tool_call", fake_tool)
+
+
+@pytest.mark.parametrize("length,width", [(40, 5), (12, 3)])
+def test_a_step_short_of_an_input_does_not_end_the_turn_while_it_is_open(monkeypatch, length, width):
     from app.agents.runtime import Agent
 
-    _asking_calculator(monkeypatch, Agent)
+    _never_the_calculator(monkeypatch, Agent)
     seen = _scripted(monkeypatch, [
+        {"content": "", "tool_calls": [_call("sheet_update", _short_of_depth(length, width), "c1")]},
+        {"content": "", "tool_calls": [_call("run_step", {"step": "s1"}, "c2")]},
         {"content": "", "tool_calls": [_call("sheet_update", {
-            "givens": [{"id": "g1", "value": quantity, "unit": "nr"}],
-            "plan": [{"id": "s1", "entry": "formula:unit_cost_total", "inputs": {"quantity": "g1"}}]}, "c1")]},
-        {"content": "", "tool_calls": [_call("construction_calc", {
-            "calculation": "unit_cost_total", "params": {"quantity": quantity}}, "c2")]},
-        {"content": "", "tool_calls": [_call("sheet_update", {
-            "missing": [{"for": "s1", "input": "unit_rate", "label": "unit rate"}]}, "c3")]},
-        {"content": f"I need the unit rate for the {quantity} items to finish."},
+            "missing": [{"for": "s1", "input": "depth_m", "label": "depth"}]}, "c3")]},
+        {"content": f"I need the depth of the {length} m dig to finish."},
     ])
-    events = _run(user_message="cost of the items", conversation_id="ws-p3-1", sheet_mode=True)
-    assert len(seen) == 4  # the model had the round after the calculator asked
-    assert "unit rate" in _text(events)
+    events = _run(user_message=f"volume of the dig, {length} m long and {width} m wide", conversation_id="ws-p3-1", sheet_mode=True)
+    assert len(seen) == 4  # the model had the round after the step was left waiting
+    assert f"depth of the {length} m dig" in _text(events)
     row = trace_store.records(_today(), "ws-p3-1")[0]
-    assert row["sheet"]["givens"][0]["value"] == quantity
+    assert [g["value"] for g in row["sheet"]["givens"]] == [length, width]
+    assert row["sheet"]["steps"][0]["status"] == "waiting_input"
     # The model ended the turn with an input still missing: it asked for it.
-    assert row["sheet"]["missing"] == [{"for": "s1", "input": "unit_rate", "label": "unit rate", "asked": True}]
+    assert row["sheet"]["missing"] == [{"for": "s1", "input": "depth_m", "label": "depth", "asked": True}]
     assert row["ended"] == "asked_input"
+
+
+@pytest.mark.parametrize("length,width", [(40, 5), (12, 3)])
+def test_a_calculator_call_on_a_sheet_turn_is_refused_toward_run_step(monkeypatch, length, width):
+    """The calculator is not offered on a sheet turn; a call the model makes
+    anyway runs nothing, stores nothing, and its result names run_step. The
+    model then runs the formula as a plan step."""
+    from app.agents.runtime import Agent
+
+    _never_the_calculator(monkeypatch, Agent)
+    seen = _scripted(monkeypatch, [
+        {"content": "", "tool_calls": [_call("construction_calc", {
+            "calculation": "excavation_volume", "params": {"length_m": length, "width_m": width}}, "c1")]},
+        {"content": "", "tool_calls": [_call("sheet_update", _short_of_depth(length, width), "c2")]},
+        {"content": "", "tool_calls": [_call("run_step", {"step": "s1"}, "c3")]},
+        {"content": f"The {length} m dig needs a depth."},
+    ])
+    _run(user_message=f"volume of the dig, {length} m long and {width} m wide", conversation_id="ws-p3r-1", sheet_mode=True)
+    assert len(seen) == 4
+    assert all("construction_calc" not in s["tools"] and "run_step" in s["tools"] for s in seen)
+    refused = [m["content"] for m in seen[1]["messages"] if m["role"] == "tool"][-1]
+    assert "construction_calc is not offered on a sheet turn and did not run" in refused
+    assert "run_step" in refused and "formula:<calculation name>" in refused
+    assert _sheet_in(seen[1]["messages"])["steps"] == []  # nothing was stored
+    told = json.loads([m["content"] for m in seen[3]["messages"] if m["role"] == "tool"][-1])
+    assert told["step"]["status"] == "waiting_input" and told["step"]["needs"] == ["depth"]
 
 
 @pytest.mark.parametrize("question", ["What is the unit rate?", "What is the crew size?"])
@@ -264,6 +303,8 @@ def test_off_the_sheet_the_question_goes_back_to_the_model(monkeypatch, question
     ])
     events = _run(user_message="cost of the 40 items", conversation_id="ws-p4-1")
     assert len(seen) == 2
+    # No sheet on this turn: the calculator is offered and it ran.
+    assert "construction_calc" in seen[0]["tools"] and "run_step" not in seen[0]["tools"]
     told = [m["content"] for m in seen[1]["messages"] if m["role"] == "tool"]
     assert told and "did not run; needs input (unit_rate)" in told[-1] and question in told[-1]
     assert "call it again, or ask the user for it." in told[-1]
@@ -271,26 +312,29 @@ def test_off_the_sheet_the_question_goes_back_to_the_model(monkeypatch, question
     assert "rate per item" in text and text.count(question) == 1
 
 
-@pytest.mark.parametrize("question", ["What is the unit rate?", "What is the crew size?"])
-def test_on_the_sheet_with_no_plan_the_question_goes_back_to_the_model(monkeypatch, question):
-    """No plan written yet: the calculator's question is the tool result of
-    that round, and the model has the next round (code used to end it)."""
+@pytest.mark.parametrize("length,width", [(12, 3), (40, 5)])
+def test_on_the_sheet_a_step_short_of_an_input_goes_back_to_the_model(monkeypatch, length, width):
+    """A sheet step whose formula lacks an input: run_step leaves it waiting
+    with the input's label, that is the tool result of the round, and the
+    model has the next round (the turn does not end on the step)."""
     from app.agents.runtime import Agent
 
-    _asking_calculator(monkeypatch, Agent, question)
+    _never_the_calculator(monkeypatch, Agent)
     seen = _scripted(monkeypatch, [
-        {"content": "", "tool_calls": [_call("construction_calc", {
-            "calculation": "unit_cost_total", "params": {"quantity": 40}}, "c2")]},
-        {"content": "Please give the rate per item; the quantity is 40."},
+        {"content": "", "tool_calls": [_call("sheet_update", _short_of_depth(length, width), "c1")]},
+        {"content": "", "tool_calls": [_call("run_step", {"step": "s1"}, "c2")]},
+        {"content": f"Please give the depth of the {length} m by {width} m dig."},
     ])
-    events = _run(user_message="cost of the 40 items", conversation_id="ws-p5-1", sheet_mode=True)
-    assert len(seen) == 2
-    told = [m["content"] for m in seen[1]["messages"] if m["role"] == "tool"]
-    assert told and "did not run; needs input (unit_rate)" in told[-1] and question in told[-1]
-    assert "Ask the user exactly this" not in told[-1]
-    text = _text(events)
-    assert "rate per item" in text and text.count(question) == 1
-    assert trace_store.records(_today(), "ws-p5-1")[0]["ended"] == "answer"
+    events = _run(user_message=f"volume of the dig, {length} m long and {width} m wide", conversation_id="ws-p5-1", sheet_mode=True)
+    assert len(seen) == 3
+    assert all("construction_calc" not in s["tools"] for s in seen)
+    told = json.loads([m["content"] for m in seen[2]["messages"] if m["role"] == "tool"][-1])
+    assert told["needs_input"] is True and told["ok"] is False
+    assert told["step"]["status"] == "waiting_input" and told["step"]["needs"] == ["depth"]
+    assert f"{length} m by {width} m" in _text(events)
+    row = trace_store.records(_today(), "ws-p5-1")[0]
+    assert [g["value"] for g in row["sheet"]["givens"]] == [length, width]
+    assert row["ended"] == "answer"
 
 
 def _refusing_workflow(monkeypatch, missing):
@@ -851,11 +895,11 @@ def test_the_chat_door_marks_the_turn_before_the_shortcut_can_take_it(monkeypatc
         assert read == [second]
 
 
-@pytest.mark.parametrize("quantity,qset", [(40, "frozen"), (12, "teaching")])
-def test_the_public_route_takes_the_sheet_on_request_and_the_question_goes_back(monkeypatch, quantity, qset):
+@pytest.mark.parametrize("length,width,qset", [(40, 5, "frozen"), (12, 3, "teaching")])
+def test_the_public_route_takes_the_sheet_on_request_and_the_question_goes_back(monkeypatch, length, width, qset):
     """Through the door, DRIVER_MODE=request, a project WITHOUT the setting:
-    the turn with the sheet header takes the sheet; its calculator lacks an
-    input and the model still reaches a second round; it writes a trace
+    the turn with the sheet header takes the sheet; its plan step lacks an
+    input, run_step leaves it waiting and the model still has the next round; it writes a trace
     record under the header's question set. The plain turn writes none."""
     from fastapi.testclient import TestClient
 
@@ -866,25 +910,28 @@ def test_the_public_route_takes_the_sheet_on_request_and_the_question_goes_back(
     from app.main import app
 
     monkeypatch.setenv("DRIVER_MODE", "request")
-    _asking_calculator(monkeypatch, Agent)
+    _never_the_calculator(monkeypatch, Agent)
     users_store.ensure_user_exists("rq-user", role="user", email="rq-user@local")
     user = {"Authorization": f"Bearer {jwt_auth.create_token('rq-user')}"}
     pid = store.create_project("request project", user_id="rq-user")["id"]
     seen = _scripted(monkeypatch, [
-        {"content": "", "tool_calls": [_call("construction_calc", {
-            "calculation": "unit_cost_total", "params": {"quantity": quantity}}, "c1")]},
-        {"content": f"The {quantity} items need a unit rate before the cost can be worked."},
+        {"content": "", "tool_calls": [_call("sheet_update", _short_of_depth(length, width), "c1")]},
+        {"content": "", "tool_calls": [_call("run_step", {"step": "s1"}, "c2")]},
+        {"content": f"The {length} m by {width} m dig needs a depth before the volume can be worked."},
     ])
     conv, plain = f"ws-{pid}-1700000000010", f"ws-{pid}-1700000000011"
     with TestClient(app) as client:
         text = client.post("/v1/agents/project-assistant/chat/stream",
-                           json={"message": f"cost of the {quantity} items", "project_id": pid, "conversation_id": conv},
+                           json={"message": f"volume of the dig, {length} m long and {width} m wide", "project_id": pid, "conversation_id": conv},
                            headers={**user, "X-Fork-Driver": "sheet", "X-Fork-Question-Set": qset}).text
         assert '"mode": "driver"' in text and '"trace_record"' in text
-        assert len(seen) == 2 and "sheet_update" in seen[0]["tools"]
+        assert len(seen) == 3 and "sheet_update" in seen[0]["tools"]
+        assert all("construction_calc" not in s["tools"] for s in seen)
+        told = json.loads([m["content"] for m in seen[2]["messages"] if m["role"] == "tool"][-1])
+        assert told["step"]["status"] == "waiting_input" and told["step"]["needs"] == ["depth"]
         # The answer as streamed (token events): the end event repeats it.
         shown = _text(json.loads(line[len("data: "):]) for line in text.splitlines() if line.startswith("data: "))
-        assert "need a unit rate" in shown and shown.count("What is the unit rate?") == 1
+        assert f"{length} m by {width} m dig needs a depth" in shown
 
         async def no_driver(*a, **k):
             raise AssertionError("the driver ran for a plain turn")
@@ -892,7 +939,7 @@ def test_the_public_route_takes_the_sheet_on_request_and_the_question_goes_back(
 
         monkeypatch.setattr(loop, "stream", no_driver)
         text = client.post("/v1/agents/project-assistant/chat/stream",
-                           json={"message": "cost of the items", "project_id": pid, "conversation_id": plain},
+                           json={"message": "volume of the dig", "project_id": pid, "conversation_id": plain},
                            headers=user).text
         assert '"mode": "driver"' not in text
     rows = trace_store.records(_today(), conv)

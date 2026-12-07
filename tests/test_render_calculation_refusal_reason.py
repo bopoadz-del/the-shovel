@@ -145,11 +145,23 @@ def _agent():
     return Agent(name="refusal-probe", description="probe", system_prompt="", allowed_blocks=[])
 
 
+def _calls(params, sheet_mode):
+    """The model's calls: off the sheet the calculator itself; on a sheet
+    turn the sheet's own door (a plan step for the formula, then run_step),
+    because the calculator is not offered beside it there."""
+    if not sheet_mode:
+        return [{"id": "c1", "type": "function", "function": {
+            "name": "construction_calc", "arguments": json.dumps({"calculation": CALC, "params": params})}}]
+    plan = {"plan": [{"id": "s1", "entry": f"formula:{CALC}", "output": "weight_sum", "inputs": params}]}
+    return [{"id": "c1", "type": "function", "function": {"name": "sheet_update", "arguments": json.dumps(plan)}},
+            {"id": "c2", "type": "function", "function": {"name": "run_step", "arguments": json.dumps({"step": "s1"})}}]
+
+
 def _turn(monkeypatch, params, sheet_mode, cid):
+    """The tool message the model reads back for the call that ran the formula."""
     seen = []
     replies = [
-        {"content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {
-            "name": "construction_calc", "arguments": json.dumps({"calculation": CALC, "params": params})}}]},
+        {"content": "", "tool_calls": _calls(params, sheet_mode)},
         {"content": "The calculator refused the weights."},
         {"content": "The calculator refused the weights."},
     ]
@@ -165,8 +177,8 @@ def _turn(monkeypatch, params, sheet_mode, cid):
                                              conversation_id=cid, project_id=None, sheet_mode=sheet_mode)]
     asyncio.run(go())
     tool_msgs = [m["content"] for m in seen[1] if m.get("role") == "tool"]
-    assert len(tool_msgs) == 1
-    return tool_msgs[0]
+    assert len(tool_msgs) == len(_calls(params, sheet_mode))
+    return tool_msgs[-1]
 
 
 @pytest.mark.parametrize("sheet_mode", [True, False])
@@ -176,13 +188,26 @@ def test_the_model_receives_the_formulas_refusal_through_the_loop(monkeypatch, w
     reason = _refusal(params)["error"]
     told = _turn(monkeypatch, params, sheet_mode, f"ws-refusal-{sum(weights)}-{int(sheet_mode)}")
     assert reason in told
-    assert told.startswith(f"{HEAD}: did not run.")
+    if sheet_mode:
+        step = json.loads(told)["step"]
+        assert step["status"] == "failed" and step["error"] == reason and "result" not in step
+    else:
+        assert told.startswith(f"{HEAD}: did not run.")
     for words in RETRY_WORDS:
         assert words not in told
 
 
 @pytest.mark.parametrize("weights", [(60, 25, 15), (50, 30, 20)])
 def test_weights_that_add_to_100_still_run_through_the_loop(monkeypatch, weights):
-    told = _turn(monkeypatch, _params(*weights), True, f"ws-run-{weights[1]}")
+    told = _turn(monkeypatch, _params(*weights), False, f"ws-run-{weights[1]}")
     assert "did not run" not in told and "Its reason" not in told
     assert "Bidder North" in told and "Bidder South" in told
+
+
+@pytest.mark.parametrize("weights", [(60, 25, 15), (50, 30, 20)])
+def test_weights_that_add_to_100_still_run_as_a_sheet_step(monkeypatch, weights):
+    told = _turn(monkeypatch, _params(*weights), True, f"ws-step-{weights[1]}")
+    step = json.loads(told)["step"]
+    assert step["status"] == "done" and "error" not in step
+    assert step["result"]["name"] == "weight_sum" and step["result"]["value"] == 100
+    assert step["inputs"]["weights"] == _params(*weights)["weights"]

@@ -8,6 +8,8 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 SELECT_HAT = "select_hat"
+#: The calculator tool. On a sheet turn ``run_step`` is its one door.
+CALCULATOR = "construction_calc"
 
 
 def select_hat_schema(disciplines: List[str]) -> Dict[str, Any]:
@@ -45,7 +47,7 @@ def offered(agent: Any, project_id: Optional[str], hat: Optional[str], disciplin
     tools = [t for t in schema_source.tool_definitions(project_id=project_id)
              if (t.get("function") or {}).get("name") in names]
     # The calculator's schema comes from the registry, for this hat.
-    tools = [calculator_schema(hat) if (t.get("function") or {}).get("name") == "construction_calc" else t
+    tools = [calculator_schema(hat) if (t.get("function") or {}).get("name") == CALCULATOR else t
              for t in tools]
     # Tools that declare their schema where they are defined (e.g. general
     # knowledge) are offered from the registry.
@@ -173,7 +175,7 @@ def _build_calculator_schema(hat: Optional[str]) -> Dict[str, Any]:
     return {
         "type": "function",
         "function": {
-            "name": "construction_calc",
+            "name": CALCULATOR,
             "description": (
                 "Run one of the platform's deterministic calculators. Choose the calculation "
                 "that does what the user asks, then fill params from the user's own words: "
@@ -270,3 +272,21 @@ def sheet_schemas() -> List[Dict[str, Any]]:
             "parameters": {"type": "object", "properties": {"step": {"type": "string"}},
                            "required": ["step"]}}},
     ]
+
+
+def sheet_offer(offered_tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """A sheet turn's offer: the round's tools without the calculator, plus
+    the sheet's two tools. ``run_step`` runs every formula through the same
+    calculator envelope, so the calculator is not a second door beside it."""
+    kept = [t for t in offered_tools if (t.get("function") or {}).get("name") != CALCULATOR]
+    return kept + sheet_schemas()
+
+
+def sheet_refusal(name: Any) -> str:
+    """Why a sheet turn does not run ``name``, as the model reads it in the
+    call's result: empty for every tool the sheet offers."""
+    if name != CALCULATOR:
+        return ""
+    return (f"{CALCULATOR} is not offered on a sheet turn and did not run; nothing was stored. "
+            f"Write the formula as a plan step (formula:<calculation name>) with {SHEET_UPDATE} "
+            f"and run it with {RUN_STEP}.")

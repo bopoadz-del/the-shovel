@@ -735,22 +735,20 @@ def test_index_block_lists_the_index_and_the_lookup(pick):
     assert catalogue.index_lines()[pick] in block.split("\n")
 
 
-@pytest.mark.parametrize("note", ["This ask names a platform calculator.", ""])
-def test_stream_adds_the_named_calculator_note_only_when_there_is_one(monkeypatch, _stream_through_call, note):
-    """loop.stream: a note is a system message before the question; no note, no
-    message. Every off-sheet turn also carries the round budget note (PR F)."""
+@pytest.mark.parametrize("ask", ["hi", "Run the concrete volume calculator for 3 x 4 x 0.2 m."])
+def test_stream_adds_no_note_from_the_ask(monkeypatch, _stream_through_call, ask):
+    """loop.stream: between the system message and the question sits only the
+    round budget note (PR F), whatever calculator the words name (D8)."""
     seen = []
-    monkeypatch.setattr(loop, "_named_calculator_note", lambda message: note)
     monkeypatch.setattr(llm, "call", _scripted([{"content": "Done."}], seen))
 
     async def go():
-        return [e async for e in loop.stream(_agent(), user_message="hi")]
+        return [e async for e in loop.stream(_agent(), user_message=ask)]
     asyncio.run(go())
     sent = seen[0]["messages"]
-    assert [m["role"] for m in sent] == ["system"] + (["system"] if note else []) + ["system", "user"]
-    between = [m["content"] for m in sent[1:-1]]
-    assert between[:len(between) - 1] == ([note] if note else [])
-    assert between[-1] == loop._round_note(1, 0.0)
+    assert [m["role"] for m in sent] == ["system", "system", "user"]
+    assert sent[1]["content"] == loop._round_note(1, 0.0)
+    assert not hasattr(loop, "_named_calculator_note")
 
 
 # -- the whole lookup result is held to the loop's limit ------------------------------

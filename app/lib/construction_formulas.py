@@ -3867,6 +3867,9 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
             "firm cost, supply the project's priced-BOQ / rate-schedule rates."
         ),
     }
+    # The inputs the calculator ran on, as it received them (read, converted
+    # to their declared units, held to their ranges): what the figure rests on.
+    envelope["inputs"] = dict(params)
     if conversions:
         envelope["conversions"] = conversions
     if derived:
