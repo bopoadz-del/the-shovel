@@ -147,8 +147,8 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
     # that shared prefix. Order within the system message does not change what the
     # model is told, only where the cacheable boundary falls.
     parts = [
-        "You are The Fork, a construction project assistant.",
-        "Standing rules\n" + standing_rules(),
+        "You are The Shovel, a construction project assistant.",
+        "Standing rules\n\n" + standing_rules(),
         "Hats you can wear (choose with select_hat)\n" + hat_lines,
     ]
     # The teaching switched on for this stage, every kernel, whole, hat or
