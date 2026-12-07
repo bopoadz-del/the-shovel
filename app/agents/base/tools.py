@@ -224,12 +224,12 @@ async def handle_list_project_documents(call: ToolCall) -> dict:
         }
     try:
         limit = int(args.get("limit") or 100)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         limit = 100
     limit = max(1, min(limit, 200))
     try:
         offset = max(0, int(args.get("offset") or 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         offset = 0
     from app.agents.driver.loop import _TOOL_RESULT_CHARS
     from app.core import document_ref

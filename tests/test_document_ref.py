@@ -128,6 +128,8 @@ async def test_every_list_page_fits_and_the_pages_are_the_register(monkeypatch, 
     ({"offset": -4}, ["a", "b", "c"], None),
     ({"offset": "later"}, ["a", "b", "c"], None),
     ({"offset": 9}, [], None),
+    ({"offset": float("inf")}, ["a", "b", "c"], None),
+    ({"limit": float("-inf"), "offset": 1}, ["b", "c"], None),
 ])
 async def test_the_list_pages_by_offset(monkeypatch, args, keys, next_offset):
     _register(monkeypatch, [_doc(k, k) for k in "abc"])
