@@ -121,7 +121,7 @@ async def test_an_input_that_is_not_used_is_said(monkeypatch, tmp_path, args, sa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("args", [{}, {"sheet": 1, "page": "2"}, {"sheet": 1, "match": "1", "match_column": "A"},
+@pytest.mark.parametrize("args", [{}, {"sheet": 1, "page": "1"}, {"sheet": 1, "match": "1", "match_column": "A"},
                                   {"match_column": "", "page": ""}])
 async def test_used_inputs_are_not_reported(monkeypatch, tmp_path, args):
     _project(monkeypatch, tmp_path, [("S", [["h"], [1]])])
@@ -254,3 +254,68 @@ def test_a_page_of_short_lines_ends_at_the_row_count(lines, sizes):
 @pytest.mark.parametrize("length,repeats", [(2912, True), (2913, False), (4000, False)])
 def test_a_header_is_repeated_up_to_half_a_page(length, repeats):
     assert table_rows._repeats(["h" * length]) is repeats
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked,given,said", [
+    (0, 1, ["there is no page 0; page 1 is given"]),
+    (99, 3, ["there is no page 99; page 3 is given"]),
+    ("4", 3, ["there is no page 4; page 3 is given"]),
+    (3, 3, None),
+    (1, 1, None),
+])
+async def test_a_page_that_does_not_exist_is_said(monkeypatch, tmp_path, asked, given, said):
+    _project(monkeypatch, tmp_path, [("S", [["h"], *[[n] for n in range(250)]])])
+    out = (await _read(document_id="d1", sheet=1, page=asked))["result"]
+    assert (out["page"], out["pages"], out.get("not_used")) == (given, 3, said)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args", [
+    {"sheet": 1, "match": "z" * 30000}, {"sheet": 1, "match": "q" * 12000},
+    {"sheet": "9x" * 15000}, {"sheet": 1, "match": "1", "match_column": "A" * 30000},
+])
+async def test_a_long_input_cannot_outgrow_a_table_reply(monkeypatch, tmp_path, args):
+    _project(monkeypatch, tmp_path, [("S", [["h"], [1]])])
+    reply = await _read(document_id="d1", **args)
+    assert document_ref.size(reply) <= loop._TOOL_RESULT_CHARS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args", [{"text": "z" * 30000}, {"text": "d " * 9000},
+                                  {"section": "x" * 30000}])
+async def test_a_long_input_cannot_outgrow_a_bill_reply(monkeypatch, args):
+    items = _items(2, 3, "Bill", "d")
+    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda p, d: ([{"id": "b"}], None))
+    monkeypatch.setattr(bill_aggregate, "_load_bill", lambda d: ({}, items, None))
+    monkeypatch.setattr(bill_aggregate, "join_page_continuations", lambda rows: rows)
+    reply = await _read(bill_tools.handle_bill_rows_read, "bill_rows_read", **args)
+    assert document_ref.size(reply) <= loop._TOOL_RESULT_CHARS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args,count", [({"section": 1, "page": 7}, 2), ({"text": "x", "page": 5}, 2)])
+async def test_the_bill_list_says_each_unused_input(monkeypatch, args, count):
+    docs = [{"id": "b1", "original_name": "a.xlsx"}, {"id": "b2", "original_name": "b.xlsx"}]
+    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda p, d: (docs, None))
+    out = (await _read(bill_tools.handle_bill_rows_read, "bill_rows_read", **args))["result"]
+    assert len(out["not_used"]) == count
+    assert out["not_used"][-1] == f"there is no page {args['page']}; page 1 is given"
+
+
+@pytest.mark.parametrize("length,cut", [(200, False), (201, True), (5000, True)])
+def test_echoed_keeps_a_short_input_whole(length, cut):
+    out = row_ids.echoed("a" * length)
+    assert out == ("a" * 200 + f" [cut: {length} characters long]" if cut else "a" * length)
+
+
+@pytest.mark.parametrize("letter,index", [("A", 0), ("ZZZ", 18277), ("AAAA", None)])
+def test_column_index_reads_no_more_than_three_letters(letter, index):
+    assert table_rows.column_index(letter) == index
+
+
+@pytest.mark.parametrize("length", [2500, 3000])
+def test_a_long_search_text_does_not_shrink_the_pages(length):
+    items = _items(2, 30, "Bill", "d" * 3000)
+    long, short = (bill_aggregate.find_rows(items, "d" * n) for n in (length, 1))
+    assert long["matches_total"] == 60 and len(long["rows"]) == len(short["rows"]) > 1

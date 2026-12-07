@@ -160,7 +160,7 @@ def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
         header = []
     found = [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in hits]
     lines, page, count = row_ids.page_of(found, page, header)
-    message = f"{total} rows match {needle!r}"
+    message = f"{total} rows match {row_ids.echoed(needle)!r}"
     if count > 1:
         # Where this page starts, by the id its first line opens with.
         ids = [line.split(" | ")[0] for line in found]
@@ -168,7 +168,7 @@ def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
         message += f"; matches {first} to {first + len(lines) - 1} are shown"
     more = (f"call {READ_TOOL} again with sheet={sheet}, the same match and "
             f"page={page + 1} for the next page") if page < count else ""
-    return {"status": "ok", "sheet": sheet, "name": name, "match": needle,
+    return {"status": "ok", "sheet": sheet, "name": name, "match": row_ids.echoed(needle),
             "column": None if col is None else column_letter(col),
             "header_rows": header, "header_found": heads > 0, "rows": lines,
             "matches_total": total, "cap": row_ids.READ_PAGE_LINES,
@@ -221,7 +221,8 @@ def column_index(letter: Any) -> int | None:
     """Column ``letter`` as the read prints it (A, B, .. AA) from 0;
     ``None`` for anything that is not a column letter."""
     text = str(letter or "").strip()
-    if not text.isascii() or not text.isalpha() or not text.isupper():
+    # Three letters (ZZZ) pass the widest sheet a workbook can hold.
+    if len(text) > 3 or not text.isascii() or not text.isalpha() or not text.isupper():
         return None
     index = 0
     for ch in text:

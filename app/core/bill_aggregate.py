@@ -546,6 +546,7 @@ def _pages_text(pages: Sequence[int]) -> str:
 
 
 _page_of = row_ids.page_of
+_echoed = row_ids.echoed
 
 
 def _next_page(page: int, count: int, section: int | None) -> str:
@@ -686,11 +687,11 @@ def find_rows(
         for n, i in enumerate(sec.rows, start=1)
         if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
     ]
-    shown, page, count = _page_of(matches, page, [str(text), ROW_COLUMNS])
+    shown, page, count = _page_of(matches, page, [_echoed(text), ROW_COLUMNS])
     return {
         "status": "success",
         "bill": fp,
-        "text": str(text).strip(),
+        "text": _echoed(str(text).strip()),
         "section": section,
         "matches_total": len(matches),
         "page": page,

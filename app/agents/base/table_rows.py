@@ -8,6 +8,7 @@ from __future__ import annotations
 from app.agents.base.bill_rows import row_ids, unused_page, whole
 from app.agents.core.tool_registry import Statement, ToolCall, tool
 from app.core import table_rows
+from app.core.row_ids import echoed
 from app.lib.formula_registry import Param
 
 READ = table_rows.READ_TOOL
@@ -100,7 +101,7 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
     sheet = whole(raw)
     if not call.project_id or (raw not in (None, "") and sheet is None):
         return _result(READ, {"status": "error", "error": "no project in scope"
-                              if not call.project_id else f"sheet must be a number, not {raw!r}"})
+                              if not call.project_id else f"sheet must be a number, not {echoed(raw)!r}"})
     match = call.args.get("match")
     if match is not None and sheet is None:
         return _result(READ, {"status": "error", "reason": table_rows.NO_SUCH_SHEET,
@@ -114,7 +115,7 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
         result = await off_loop(table_rows.read_project_table, call.project_id,
                                 str(call.args.get("document_id") or "").strip(), sheet,
                                 whole(call.args.get("page")) or 1)
-    unused = unused_page(call.args.get("page"))
+    unused = unused_page(call.args.get("page"), result.get("page"))
     if match is None and call.args.get("match_column") not in (None, ""):
         unused.append("match_column is read only together with match")
     if unused:

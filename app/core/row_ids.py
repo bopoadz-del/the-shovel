@@ -20,6 +20,8 @@ from typing import Any
 
 #: Most lines in one page of a read; a page of wide lines ends sooner.
 READ_PAGE_LINES = 100
+#: The most characters of an input a reply repeats.
+ECHO_CHARS = 200
 
 #: Characters of one reply as serialised: the driver's tool-result cap.
 PAGE_CHARS = 20000
@@ -66,6 +68,15 @@ def shortened(line: str, room: int) -> str:
     while keep and cost(line[:keep] + note) > room:
         keep = keep * 9 // 10
     return line[:keep] + note
+
+
+def echoed(value: Any) -> str:
+    """An input as a reply repeats it: whole up to :data:`ECHO_CHARS`, else
+    its start and how long it is, so an input cannot outgrow the reply."""
+    text = str(value)
+    if len(text) <= ECHO_CHARS:
+        return text
+    return f"{text[:ECHO_CHARS]} [cut: {len(text)} characters long]"
 
 
 def page_of(lines: list[Any], page: int, fixed: Any = None) -> tuple[list[Any], int, int]:

@@ -16,6 +16,7 @@ import re
 from app.agents.base.tools import bill_rows_statement
 from app.agents.core.tool_registry import ToolCall, tool
 from app.core.bill_aggregate import REASON_CODES as BILL_REASON_CODES
+from app.core.row_ids import echoed
 from app.lib.formula_registry import Param
 
 READ = "bill_rows_read"
@@ -110,11 +111,17 @@ def whole(value) -> int | None:
     return int(text) if text.isdecimal() and len(text) <= 18 else None
 
 
-def unused_page(value) -> list[str]:
-    """What to say when a page was passed that is not a number."""
-    if value in (None, "") or whole(value) is not None:
+def unused_page(value, given: int | None = None) -> list[str]:
+    """What to say when the page passed is not the one the reply gives:
+    not a number, or (``given``, the reply's page) outside its pages."""
+    if value in (None, ""):
         return []
-    return [f"page must be a whole number, not {str(value)[:40]!r}; page 1 is given"]
+    page = whole(value)
+    if page is None:
+        return [f"page must be a whole number, not {str(value)[:40]!r}; page 1 is given"]
+    if given is None or page == given:
+        return []
+    return [f"there is no page {str(page)[:40]}; page {given} is given"]
 
 
 def read_hits(result: dict) -> list[dict]:
@@ -158,7 +165,7 @@ async def handle_bill_rows_read(call: ToolCall) -> dict:
     raw_section = call.args.get("section")
     section = whole(raw_section)
     if raw_section not in (None, "") and section is None:
-        return _error(READ, f"section must be a section number from the index, not {raw_section!r}")
+        return _error(READ, f"section must be a section number from the index, not {echoed(raw_section)!r}")
     text = str(call.args.get("text") or "").strip() or None
     result = await off_loop(
         bill_aggregate.read_project_bill,
@@ -168,9 +175,9 @@ async def handle_bill_rows_read(call: ToolCall) -> dict:
         page=whole(call.args.get("page")) or 1,
         text=text,
     )
-    unused = unused_page(call.args.get("page"))
+    unused = unused_page(call.args.get("page"), result.get("page"))
     if unused:
-        result = {**result, "not_used": unused}
+        result = {**result, "not_used": [*result.get("not_used", []), *unused]}
     if result.get("status") == "success":
         result = {**result, "results": read_hits(result)}
     return {"name": READ, "ok": result.get("status") == "success", "result": result}
