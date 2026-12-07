@@ -577,7 +577,7 @@ def read_index(
         pages = sorted({p for r in rows for p in r.pages})
         lines.append({
             "section": sec.number,
-            "path": sec.path,
+            "path": row_ids.headed(sec.path),
             "pages": _pages_text(pages),
             "items": sum(1 for k in sec_kinds if k == ROW_ITEM),
             "total_lines": sum(1 for k in sec_kinds if k != ROW_ITEM),
@@ -589,11 +589,13 @@ def read_index(
     checked = [x for x in paged if "section" not in x]
     prev: tuple[str, ...] = ()
     for n, line in enumerate(shown):
-        path = line.pop("path")
+        # Levels are compared as the bill holds them, and printed bounded.
+        printed = line.pop("path")
+        path = secs[line["section"] - 1].path
         depth = 0 if n == 0 else next(
             (d for d, (a, b) in enumerate(zip(path, prev)) if a != b), min(len(path), len(prev)))
         line["depth"] = depth
-        line["heading"] = list(path[depth:])
+        line["heading"] = printed[depth:]
         prev = path
     out: dict[str, Any] = {
         "bill": bill_fingerprint(items),
@@ -637,12 +639,13 @@ def read_section(
     sec = secs[section - 1]
     lines = [_row_line(f"{fp}-{section}.{n}", items[i], kinds[i])
              for n, i in enumerate(sec.rows, start=1)]
-    shown, page, count = _page_of(lines, page, [list(sec.path), ROW_COLUMNS])
+    heading = row_ids.headed(sec.path)
+    shown, page, count = _page_of(lines, page, [heading, ROW_COLUMNS])
     return {
         "status": "success",
         "bill": fp,
         "section": section,
-        "heading": list(sec.path),
+        "heading": heading,
         "rows_total": len(lines),
         "page": page,
         "pages": count,

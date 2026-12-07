@@ -22,6 +22,8 @@ from typing import Any
 READ_PAGE_LINES = 100
 #: The most characters of an input a reply repeats.
 ECHO_CHARS = 200
+#: The most characters of one heading path, as serialised.
+HEADING_CHARS = 3000
 
 #: Characters of one reply as serialised: the driver's tool-result cap.
 PAGE_CHARS = 20000
@@ -70,13 +72,25 @@ def shortened(line: str, room: int) -> str:
     return line[:keep] + note
 
 
-def echoed(value: Any) -> str:
-    """An input as a reply repeats it: whole up to :data:`ECHO_CHARS`, else
-    its start and how long it is, so an input cannot outgrow the reply."""
+def echoed(value: Any, keep: int = ECHO_CHARS) -> str:
+    """A text as a reply repeats it: whole up to ``keep`` characters, else
+    its start and how long it is, so it cannot outgrow the reply."""
     text = str(value)
-    if len(text) <= ECHO_CHARS:
+    if len(text) <= keep:
         return text
-    return f"{text[:ECHO_CHARS]} [cut: {len(text)} characters long]"
+    return f"{text[:keep]} [cut: {len(text)} characters long]"
+
+
+def headed(path: Any) -> list[str]:
+    """A heading path as a reply prints it: whole while it serialises within
+    :data:`HEADING_CHARS`; else its long levels are cut, each saying so, and
+    every level is still there."""
+    levels = [str(p) for p in path]
+    shown, keep = levels, max(map(len, levels), default=0)
+    while keep and len(json.dumps(shown)) > HEADING_CHARS:
+        keep = keep * 9 // 10
+        shown = [echoed(p, keep) for p in levels]
+    return shown
 
 
 def page_of(lines: list[Any], page: int, fixed: Any = None) -> tuple[list[Any], int, int]:

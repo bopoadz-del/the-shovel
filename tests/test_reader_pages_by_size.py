@@ -337,3 +337,45 @@ def test_the_next_page_of_a_text_search_keeps_the_text(section, kept):
 def test_the_next_page_of_a_filtered_read_keeps_the_column(column, kept):
     sheets = [("S", [["a", "b"], *[[str(n + 100000)] * 2 for n in range(150)]])]
     assert kept in table_rows.locate_rows(sheets, 1, "1", column)["next"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("letter,length", [("H", 9000), ("é", 4000)])
+async def test_a_long_bill_heading_cannot_outgrow_a_reply(monkeypatch, letter, length):
+    _bills(monkeypatch, 1, _items(3, 40, letter * length, "d"))
+    section = await _walk(handler=bill_tools.handle_bill_rows_read, name="bill_rows_read", section=2)
+    assert [line.split(" | ")[1] for p in section for line in p["rows"]] == [f"1/{r}" for r in range(40)]
+    assert len(section) < 3
+    first, leaf = section[0]["heading"]
+    assert first.startswith(letter * 100) and first.endswith(f"[cut: {length} characters long]")
+    assert leaf == "part 1"
+    index = await _walk(handler=bill_tools.handle_bill_rows_read, name="bill_rows_read")
+    lines = [s for p in index for s in p["sections"]]
+    assert [s["heading"][-1] for s in lines] == ["part 0", "part 1", "part 2"]
+
+
+@pytest.mark.parametrize("levels", [("a", "b"), ("one level", "another", "a third")])
+def test_headed_keeps_a_short_path_whole(levels):
+    assert row_ids.headed(levels) == list(levels)
+
+
+@pytest.mark.parametrize("over,cut", [(0, False), (1, True)])
+def test_headed_cuts_only_past_its_size(over, cut):
+    # A one-level path serialises as its text and four characters around it.
+    text = "x" * (row_ids.HEADING_CHARS - 4 + over)
+    assert (row_ids.headed([text]) != [text]) is cut
+
+
+@pytest.mark.parametrize("count", [0, 200])
+def test_headed_ends_on_an_empty_path_and_on_very_many_levels(count):
+    assert len(row_ids.headed(["w" * 50] * count)) == count
+
+
+@pytest.mark.parametrize("length", [5000, 8000])
+def test_the_index_compares_levels_as_the_bill_holds_them(length):
+    # Two outer headings that differ only past the cut are still two headings.
+    items = [bill_aggregate.SheetRow(path=("o" * length + end, "leaf"), ref="1", description="d",
+                                     unit="m", quantity="1", rate="2", amount="2", pages=[n], sheet=n)
+             for n, end in enumerate(("A", "B"), start=1)]
+    second = bill_aggregate.read_index(items)["sections"][1]
+    assert second["depth"] == 0 and len(second["heading"]) == 2
