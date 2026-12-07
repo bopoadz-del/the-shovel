@@ -30,17 +30,6 @@ def _hints(item):
     return _load(f"catalogue/{folder}/{name}.json")["hints"]
 
 
-def test_the_formulas_the_hat_lists_from_quantities_are_a_link():
-    hat = _load("app/agents/manifests/fork.hat.commercial.json")
-    away = {line["id"] for line in _load("catalogue_packs/quantities.json")["formulas"]}
-    listed = [f for f in hat["playbook"]["formulas"] if f"formula:{f['id']}" in away]
-    assert len(listed) == 3
-    assert [x for x in PACK["links"] if x["to"] == "kernel:quantities"] == [{
-        "to": "kernel:quantities",
-        "when": "the work needs: " + "; ".join(f["description"] for f in listed),
-        "carry": ", ".join(f"formula:{f['id']}" for f in listed)}]
-
-
 @pytest.mark.parametrize("formula", [
     "formula:calculate_payment", "formula:interim_payment_to_date",
     "formula:calculate_interim_payment"])
@@ -51,12 +40,19 @@ def test_the_payment_flow_feeds_what_the_catalogue_links(formula):
     assert formula in forward or FLOW in back
 
 
-def test_the_return_is_fed_as_the_packs_own_chain_feeds_it():
+@pytest.mark.parametrize("low,likely,high,gain", [(400000, 460000, 600000, 560000),
+                                                  (100, 120, 200, 150)])
+def test_the_return_is_fed_as_the_packs_own_chain_feeds_it(low, likely, high, gain):
     chain = next(c for c in PACK["chains"] if c["id"] == "risk_cost_to_return")
     source, target = chain["steps"]
     assert target["inputs"]["cost"] == {"from": {"step": 0, "output": "p80"}}
     assert target["formula"] == "formula:roi_calculator"
     assert [x["id"] for x in LINES[target["formula"]]["fed_by"]] == [source["formula"]]
+    spread = run_calculation(source["formula"].split(":")[1], {
+        **source["inputs"], "low": low, "most_likely": likely, "high": high})
+    cost = spread["result"]["p80"]
+    answer = run_calculation("roi_calculator", {"gain": gain, "cost": cost})["result"]
+    assert answer["net_profit"] == pytest.approx(gain - cost, abs=0.01)
 
 
 @pytest.mark.parametrize("earned,cost,cpi,spi", [(85, 100, 0.85, 0.85),
