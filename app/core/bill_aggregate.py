@@ -557,6 +557,7 @@ def read_index(
     items: Sequence[SheetRow],
     ranges: dict[str, tuple[int, int]] | None = None,
     page: int = 1,
+    head: Any = None,
 ) -> dict[str, Any]:
     """The bill's sections, one line each, paged: number, pages, how many
     items and how many total lines (collection or repeat, :func:`row_kinds`)
@@ -584,7 +585,7 @@ def read_index(
             "last_line": sec_kinds[-1] if sec_kinds else None,
         })
     checks = bill_checks(items, sorted(ranges or {}), ranges)
-    paged, page, count = _page_of([*checks, *lines], page)
+    paged, page, count = _page_of([*checks, *lines], page, head=head)
     shown = [x for x in paged if "section" in x]
     checked = [x for x in paged if "section" not in x]
     prev: tuple[str, ...] = ()
@@ -624,6 +625,7 @@ def read_section(
     section: int,
     ranges: dict[str, tuple[int, int]] | None = None,
     page: int = 1,
+    head: Any = None,
 ) -> dict[str, Any]:
     """One section's rows, in sheet order, paged: the heading path once, then
     one line per row (:data:`ROW_COLUMNS`). Every row is printed where it
@@ -640,7 +642,7 @@ def read_section(
     lines = [_row_line(f"{fp}-{section}.{n}", items[i], kinds[i])
              for n, i in enumerate(sec.rows, start=1)]
     heading = row_ids.headed(sec.path)
-    shown, page, count = _page_of(lines, page, [heading, ROW_COLUMNS])
+    shown, page, count = _page_of(lines, page, [heading, ROW_COLUMNS], head)
     return {
         "status": "success",
         "bill": fp,
@@ -666,6 +668,7 @@ def find_rows(
     ranges: dict[str, tuple[int, int]] | None = None,
     section: int | None = None,
     page: int = 1,
+    head: Any = None,
 ) -> dict[str, Any]:
     """The rows one of whose own cells contains ``text`` (plain containment,
     case folded, whitespace as written), over the whole bill or one section:
@@ -690,7 +693,7 @@ def find_rows(
         for n, i in enumerate(sec.rows, start=1)
         if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
     ]
-    shown, page, count = _page_of(matches, page, [_echoed(text), ROW_COLUMNS])
+    shown, page, count = _page_of(matches, page, [_echoed(text), ROW_COLUMNS], head)
     return {
         "status": "success",
         "bill": fp,
@@ -711,14 +714,15 @@ def read_bill(
     section: int | None = None,
     page: int = 1,
     text: str | None = None,
+    head: Any = None,
 ) -> dict[str, Any]:
     """:func:`find_rows` with ``text``, :func:`read_index` without ``section``,
     :func:`read_section` with it."""
     if text is not None:
-        return find_rows(items, text, ranges, section, page)
+        return find_rows(items, text, ranges, section, page, head)
     if section is None:
-        return {"status": "success", **read_index(items, ranges, page)}
-    return read_section(items, section, ranges, page)
+        return {"status": "success", **read_index(items, ranges, page, head)}
+    return read_section(items, section, ranges, page, head)
 
 
 def aggregate_ids(
@@ -986,7 +990,7 @@ def read_project_bill(
     if rows is None:
         return head
     items = join_page_continuations(rows)
-    return {**head, **read_bill(items, ranges, section, page, text)}
+    return {**head, **read_bill(items, ranges, section, page, text, head)}
 
 
 def aggregate_project_bills(

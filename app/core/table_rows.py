@@ -89,13 +89,13 @@ def sheet_index(sheets: list[tuple[str, list[list[str]]]]) -> list[dict[str, Any
 
 
 def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = None,
-               page: int = 1) -> dict[str, Any]:
+               page: int = 1, head: Any = None) -> dict[str, Any]:
     """Without ``sheet``: a page of the sheet index. With it: that sheet's
     header rows, then a page of its rows as ``id | A: cell | ...`` (blank
     cells left out), with what to call for the next page. A header block too
     big to repeat on every page is paged once, ahead of the rows."""
     if sheet is None:
-        shown, page, count = row_ids.page_of(sheet_index(sheets), page)
+        shown, page, count = row_ids.page_of(sheet_index(sheets), page, head=head)
         more = row_ids.next_page(READ_TOOL, page, count, "sheet", None)
         return {"status": "ok", "sheets": shown, "sheet_count": len(sheets),
                 "page": page, "pages": count,
@@ -110,9 +110,9 @@ def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = No
     data = [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in kept[heads:]]
     header = [_line(f"row {n}", cells) for n, cells in kept[:heads]]
     if _repeats(header):
-        lines, page, count = row_ids.page_of(data, page, header)
+        lines, page, count = row_ids.page_of(data, page, header, head)
     else:
-        lines, page, count = row_ids.page_of(header + data, page)
+        lines, page, count = row_ids.page_of(header + data, page, head=head)
         header = [line for line in lines if line.startswith("row ")]
         lines = lines[len(header):]
     return {"status": "ok", "sheet": sheet, "name": name,
@@ -127,7 +127,8 @@ def _repeats(header: list[str]) -> bool:
 
 
 def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
-                match: Any, column: Any = None, page: int = 1) -> dict[str, Any]:
+                match: Any, column: Any = None, page: int = 1,
+                head: Any = None) -> dict[str, Any]:
     """The data rows of ``sheet`` whose cells hold ``match`` (case-insensitive
     contains), or only column ``column``'s cell when a letter is given: their
     lines as the read prints them, paged, the header rows (left out when too
@@ -159,7 +160,7 @@ def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
     if not _repeats(header):
         header = []
     found = [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in hits]
-    lines, page, count = row_ids.page_of(found, page, header)
+    lines, page, count = row_ids.page_of(found, page, header, head)
     message = f"{total} rows match {row_ids.echoed(needle)!r}"
     if count > 1:
         # Where this page starts, by the id its first line opens with.
@@ -208,14 +209,14 @@ def read_project_table(project_id: str, document_id: str, sheet: int | None = No
     """:func:`read_table` over one visible document of the project, read
     from its stored bytes; each reason it cannot be read is stated."""
     head, sheets = _project_sheets(project_id, document_id)
-    return head if sheets is None else {**head, **read_table(sheets, sheet, page)}
+    return head if sheets is None else {**head, **read_table(sheets, sheet, page, head)}
 
 
 def locate_project_table(project_id: str, document_id: str, sheet: int,
                          match: Any, column: Any = None, page: int = 1) -> dict[str, Any]:
     """:func:`locate_rows` over one visible workbook of the project."""
     head, sheets = _project_sheets(project_id, document_id)
-    return head if sheets is None else {**head, **locate_rows(sheets, sheet, match, column, page)}
+    return head if sheets is None else {**head, **locate_rows(sheets, sheet, match, column, page, head)}
 
 
 def column_index(letter: Any) -> int | None:

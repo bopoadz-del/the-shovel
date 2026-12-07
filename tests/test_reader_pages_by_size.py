@@ -4,6 +4,8 @@ and many-part inputs, and its pages are walked: nothing lost, nothing twice."""
 
 from __future__ import annotations
 
+import json
+
 import openpyxl
 import pytest
 
@@ -379,3 +381,54 @@ def test_the_index_compares_levels_as_the_bill_holds_them(length):
              for n, end in enumerate(("A", "B"), start=1)]
     second = bill_aggregate.read_index(items)["sections"][1]
     assert second["depth"] == 0 and len(second["heading"]) == 2
+
+
+_LONG_NAMES = [chr(0x639) * 250, chr(0x1F600) * 200]
+
+
+@pytest.mark.parametrize("head", [{"filename": name} for name in _LONG_NAMES])
+def test_row_ids_room_beside_counts_the_head_twice(head):
+    taken = row_ids.room_beside() - row_ids.room_beside(head=head)
+    assert taken == 2 * len(json.dumps(head)) > row_ids.RESERVE_CHARS
+    lines = ["x" * 90] * 300
+    assert len(row_ids.page_of(lines, 1, head=head)[0]) < len(row_ids.page_of(lines, 1)[0])
+    assert row_ids.room_beside(head=None) == row_ids.room_beside()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", _LONG_NAMES)
+@pytest.mark.parametrize("args,heads", [({"sheet": 1}, 1), ({"sheet": 1}, 400),
+                                        ({"sheet": 1, "match": "cell"}, 1), ({}, 0)])
+async def test_a_long_file_name_is_counted_in_every_table_page(
+        monkeypatch, tmp_path, name, args, heads):
+    notes = [[f"note {n} " + "w" * 40] for n in range(heads)]
+    rows = [*notes, *[[f"cell {r}", r] for r in range(600)]]
+    sheets = [("S", rows)] if args else [(f"Sheet number {n:04d}", [["a", 1]]) for n in range(500)]
+    docs = [{"id": "d1", "original_name": name + ".xlsx", "path": _xlsx(tmp_path / "w.xlsx", sheets)}]
+    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
+    monkeypatch.setattr(projects, "materialize_document_path", lambda d: d["path"])
+    pages = await _walk(document_id="d1", **args)
+    if args:
+        got = [line.split(" | ")[0].rsplit(".", 1)[1] for p in pages for line in p["rows"]]
+        assert len(got) == len(set(got)) == 600
+    else:
+        assert [s["sheet"] for p in pages for s in p["sheets"]] == list(range(1, 501))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", _LONG_NAMES)
+@pytest.mark.parametrize("args", [{}, {"section": 1}, {"text": "item"}])
+async def test_a_long_file_name_is_counted_in_every_bill_page(monkeypatch, name, args):
+    count = 600
+    rows = [bill_aggregate.SheetRow((f"Heading {n}",), f"r{n}", f"item {n}", "m", "1", "2", "2",
+                                    [n + 1], 0 if args == {"section": 1} else n)
+            for n in range(count)]
+    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda pid, did: ([{"id": "d1"}], None))
+    monkeypatch.setattr(bill_aggregate, "_load_bill",
+                        lambda doc: ({"document_id": "d1", "filename": name}, rows, None))
+    pages = await _walk(handler=bill_tools.handle_bill_rows_read, name="bill_rows_read", **args)
+    if args:
+        got = [line.split(" | ")[0] for p in pages for line in p["rows"]]
+    else:
+        got = [s["section"] for p in pages for s in p["sections"]]
+    assert len(got) == len(set(got)) == count

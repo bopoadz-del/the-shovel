@@ -56,10 +56,12 @@ def cost(item: Any) -> int:
     return 2 * len(json.dumps(item, default=str)) + 2
 
 
-def room_beside(fixed: Any = None) -> int:
+def room_beside(fixed: Any = None, head: Any = None) -> int:
     """Characters left for a page's lines beside ``fixed``, the content every
-    page repeats (a heading may be carried three times over)."""
+    page repeats (a heading may be carried three times over), and ``head``,
+    the document's own fields, which a reply and its passage both carry."""
     taken = 0 if fixed is None else 3 * len(json.dumps(fixed, default=str))
+    taken += 0 if head is None else 2 * len(json.dumps(head, default=str))
     return PAGE_CHARS - RESERVE_CHARS - taken
 
 
@@ -93,13 +95,14 @@ def headed(path: Any) -> list[str]:
     return shown
 
 
-def page_of(lines: list[Any], page: int, fixed: Any = None) -> tuple[list[Any], int, int]:
+def page_of(lines: list[Any], page: int, fixed: Any = None,
+            head: Any = None) -> tuple[list[Any], int, int]:
     """Page ``page`` (from 1) of ``lines``, the page actually given and the
     page count. A page ends at :data:`READ_PAGE_LINES` lines or before the
     line that would pass the reply's size, so the next page starts at the
     line after it. A text line too long for any page is cut and says so. A
     page past the end gives the last page; below 1 the first."""
-    room = room_beside(fixed)
+    room = room_beside(fixed, head)
     pages: list[list[Any]] = [[]]
     used = 0
     for line in lines:
