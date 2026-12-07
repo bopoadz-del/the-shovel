@@ -19,10 +19,8 @@ def _visible(doc: dict[str, Any]) -> bool:
 
 
 def resolve(docs: list[dict[str, Any]], value: Any) -> dict[str, Any] | None:
-    """The document of ``docs`` (oldest first) that ``value`` is the key of,
-    or else the exact stored name of; ``None`` when it is neither. Two
-    documents under one name: a visible one before a hidden one, then the
-    latest upload."""
+    """The document of ``docs`` (oldest first) keyed ``value``, or else stored
+    under that exact name (visible before hidden, then latest), or ``None``."""
     wanted = str(value or "").strip()
     if not wanted:
         return None
@@ -46,10 +44,9 @@ def size(reply: dict[str, Any]) -> int:
 
 
 def no_such_document(project_id: str, value: Any) -> dict[str, Any]:
-    """The reply to a value that names no document: the reason, how many
-    documents the project holds, those whose stored name contains the value
-    (case ignored; newest first, at most :data:`LISTED`, fewer when their
-    names would pass :data:`MISS_CHARS`) and how to page the whole list."""
+    """The reply to a value that names no document: the reason, the document
+    count, the newest names containing the value (case ignored) within
+    :data:`LISTED` and :data:`MISS_CHARS`, and how to page the list."""
     from app.core import projects
 
     docs = [d for d in projects.list_documents(project_id) if _visible(d)]

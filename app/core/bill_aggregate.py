@@ -918,10 +918,8 @@ def derived_bill_documents(project_id: str, document_id: str | None = None) -> l
 def _bills_in_scope(
     project_id: str, document_id: str | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    """``(derived bills, None)`` for the document named by key or exact stored
-    name (every bill when none is named), or ``([], the reply)`` when there is
-    none: "no such document" for a value that names nothing, the missing bill
-    sheet only for a document that does exist."""
+    """``(derived bills, None)`` for the named document (every bill when none
+    is named), else ``([], reply)``: no such document, or no bill sheet."""
     doc = document_ref.find(project_id, document_id) if document_id else None
     # A value that resolves to nothing is still tried as it is: a derived
     # copy may name a source that has no row of its own.

@@ -238,8 +238,7 @@ async def handle_list_project_documents(call: ToolCall) -> dict:
     # of its own — list the backing corpus, like the chat path does.
     resolved_pid = ((await _off_loop(_projects_store._master_corpus_source, project_id))
                     or project_id)
-    # Sliced here, not in the query: the store drops rows after the query, so a
-    # query offset would skip or repeat documents between pages.
+    # Sliced here: the store drops rows after its query, so no query offset.
     docs = (await _off_loop(_projects_store.list_documents, resolved_pid, limit=None, newest_first=True))
     page = [
         {
