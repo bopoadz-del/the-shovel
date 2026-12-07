@@ -1,0 +1,55 @@
+"""A sheet turn's offer and its one refusal: the calculator tool is taken
+out of the round's tools and the sheet's two tools are added; a calculator
+call is refused toward run_step; every other tool name is not refused.
+Every tool list below is invented for the test."""
+import pytest
+
+from app.agents.driver import tools
+
+
+def _t(name):
+    return {"type": "function", "function": {"name": name, "parameters": {}}}
+
+
+def _names(offer):
+    return [(t.get("function") or {}).get("name") for t in offer]
+
+
+@pytest.mark.parametrize("others", [["search_documents"], ["fetch_document", "lookup", "run_workflow"]])
+def test_the_calculator_is_taken_out_and_the_sheet_tools_added(others):
+    offer = tools.sheet_offer([_t(n) for n in others] + [_t(tools.CALCULATOR)])
+    assert _names(offer) == others + [tools.SHEET_UPDATE, tools.RUN_STEP]
+
+
+@pytest.mark.parametrize("others", [["search_documents"], ["fetch_document", "lookup"]])
+def test_a_round_without_the_calculator_keeps_every_tool(others):
+    offer = tools.sheet_offer([_t(n) for n in others])
+    assert _names(offer) == others + [tools.SHEET_UPDATE, tools.RUN_STEP]
+
+
+def test_an_empty_round_offers_the_sheet_tools_only():
+    assert _names(tools.sheet_offer([])) == [tools.SHEET_UPDATE, tools.RUN_STEP]
+
+
+def test_a_tool_without_a_function_block_is_kept():
+    odd = {"type": "function"}
+    assert tools.sheet_offer([odd, _t(tools.CALCULATOR)])[0] is odd
+
+
+def test_the_round_list_is_not_changed_in_place():
+    round_tools = [_t("search_documents"), _t(tools.CALCULATOR)]
+    tools.sheet_offer(round_tools)
+    assert _names(round_tools) == ["search_documents", tools.CALCULATOR]
+
+
+def test_the_calculator_is_refused_toward_a_plan_step_and_run_step():
+    said = tools.sheet_refusal(tools.CALCULATOR)
+    assert said.startswith(f"{tools.CALCULATOR} is not offered on a sheet turn and did not run")
+    assert "nothing was stored" in said
+    assert tools.SHEET_UPDATE in said and tools.RUN_STEP in said and "formula:<calculation name>" in said
+
+
+@pytest.mark.parametrize("name", [tools.RUN_STEP, tools.SHEET_UPDATE, "search_documents", "", None, 7,
+                                  tools.CALCULATOR.upper(), tools.CALCULATOR + "_v2"])
+def test_no_other_name_is_refused(name):
+    assert tools.sheet_refusal(name) == ""
