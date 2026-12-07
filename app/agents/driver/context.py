@@ -12,7 +12,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from app.agents.driver import catalogue, kernel_packs
+from app.agents.driver import catalogue, catalogue_files, kernel_packs
 from app.core.answer_report_intent import answer_export_capability_note
 
 _RULES = Path(__file__).resolve().parents[3] / "config" / "driver_standing_rules.md"
@@ -84,14 +84,56 @@ def notes_index(project_id: Optional[str]) -> str:
             "with read_memory; write_memory with the same name replaces it.\n" + "\n".join(lines))
 
 
-def pack_chains(kernel_id: str) -> str:
-    """One kernel pack's approved chains as a turn carries them, or "" when
-    the packs cannot be loaded (the fault is logged; the turn then goes
-    without them)."""
+#: The teaching last built, under the key it was built from (``_teaching_key``).
+#: One entry: a new key replaces it.
+_TEACHING: Dict[Any, str] = {}
+
+
+def _teaching_key(which: str) -> Any:
+    """What a teaching text is built from: the catalogue's state
+    (``catalogue._state_key``: the registries, the catalogue files' and the
+    kernel packs' identities) and the loader that reads the files or the
+    packs. A file or pack added, removed or rewritten, or a different
+    loader, is a new key, so a stored text is never served for other
+    sources."""
+    loader = catalogue_files.load if which == "files" else kernel_packs.load
+    return which, loader, catalogue._state_key()
+
+
+def _stored(which: str, build) -> str:
+    """The teaching ``build`` gives for the current key, built once per key.
+    A build that raises is not stored: the next turn builds again."""
+    key = _teaching_key(which)
+    if key not in _TEACHING:
+        text = build()
+        for old in [k for k in _TEACHING if k[0] == which]:
+            del _TEACHING[old]
+        _TEACHING[key] = text
+    return _TEACHING[key]
+
+
+def pack_teaching() -> str:
+    """Every kernel pack's switched-on teaching as a turn carries it
+    (``kernel_packs.teaching_block``), or "" when the packs cannot be loaded
+    (the fault is logged; the turn then goes without it). Built once per
+    state of the packs and the catalogue (``_teaching_key``), not per turn."""
     try:
-        return kernel_packs.chains_block(kernel_id)
+        return _stored("packs", kernel_packs.teaching_block)
     except kernel_packs.KernelPackError as exc:
-        logging.getLogger(__name__).error("kernel pack chains not sent: %s", exc)
+        logging.getLogger(__name__).error("kernel pack teaching not sent: %s", exc)
+        return ""
+
+
+def file_teaching() -> str:
+    """Every catalogue file's switched-on hints as a turn carries them
+    (``catalogue_files.teaching_block``), or "" when the files cannot be
+    read (the fault is logged; the turn then goes without them). Built once
+    per state of the files and the catalogue (``_teaching_key``), not per
+    turn."""
+    try:
+        return _stored("files", catalogue_files.teaching_block)
+    except Exception:  # noqa: BLE001 -- teaching never blocks the turn
+        logging.getLogger(__name__).error("catalogue file teaching not sent", exc_info=True)
         return ""
 
 
@@ -108,6 +150,15 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
         "You are The Fork, a construction project assistant.",
         "Standing rules\n" + standing_rules(),
         "Hats you can wear (choose with select_hat)\n" + hat_lines,
+    ]
+    # The teaching switched on for this stage, every kernel, whole, hat or
+    # no hat: the catalogue files' hints, then the packs' lines and worked
+    # chains. The same on every turn, so it stays in the static lead, right
+    # after the rules and before the index.
+    for teaching in (file_teaching(), pack_teaching()):
+        if teaching:
+            parts.append(teaching)
+    parts += [
         # Every registered formula, tool, workflow, skill and knowledge file,
         # one line each in a fixed order (app.agents.driver.catalogue).
         catalogue.index_block(),
@@ -115,20 +166,9 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
         # can take from a finished answer. Static, so it stays in the lead.
         answer_export_capability_note().strip(),
     ]
-    # The base pack's approved chains ride every turn, hat or no hat; the
-    # same on every turn, so they stay in the static lead.
-    base = pack_chains(kernel_packs.base_kernel_id())
-    if base:
-        parts.append(base)
     guidance = hat_guidance(hat) if hat else None
     if guidance:
         parts.append(f"You are wearing the {hat} hat.\n{guidance}")
-    # The chosen hat's pack adds its approved chains once the hat is chosen.
-    worn = kernel_packs.hat_kernel_id(hat)
-    if worn:
-        chains = pack_chains(worn)
-        if chains:
-            parts.append(chains)
     parts.append(project_profile(project_id, user_id))
     # Per project and per write, so it goes after the profile, last.
     index = notes_index(project_id)
