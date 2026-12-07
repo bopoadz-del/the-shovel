@@ -18,14 +18,8 @@ def _load(path):
     return json.loads((ROOT / path).read_text(encoding="utf-8"))
 
 
-def _pairs():
-    for path in sorted((ROOT / "catalogue_packs").glob("*.json")):
-        name = path.stem
-        if name != "schema" and "guidance" in _load(f"catalogue_packs/{name}.json"):
-            yield name
-
-
-KERNELS = list(_pairs())
+# Named, so that a part deleted from a pack fails rather than drops its cases.
+KERNELS = ["commercial", "planning"]
 CRAFT = [(name, entry) for name in KERNELS
          for entry in _load(f"catalogue_packs/{name}.json").get("craft", [])
          if entry["kind"] == "example"]
@@ -73,3 +67,19 @@ def test_a_craft_worked_case_is_what_the_calculator_gives(name, entry):
     answer = answer.get("result", answer)
     assert {key: answer[key] for key in stated} == stated
     assert entry["approved"] is False
+
+
+def test_a_pack_that_carries_guidance_is_held_here():
+    carrying = [path.stem for path in sorted((ROOT / "catalogue_packs").glob("*.json"))
+                if "guidance" in _load(f"catalogue_packs/{path.name}")
+                and path.stem != "schema"]
+    assert carrying == KERNELS
+
+
+@pytest.mark.parametrize("formula", ["crew_days_from_rate_row", "monte_carlo_percentiles",
+                                     "monte_carlo_cost_percentiles"])
+def test_every_hand_value_of_a_planning_formula_is_a_craft_case(formula):
+    texts = [entry["text"] for name, entry in CRAFT if name == "planning"]
+    for case in _load(f"tests/hand_values/{formula}.json"):
+        opening = f"formula:{formula}: given {json.dumps(case['inputs'])} "
+        assert any(opening in text for text in texts), opening
