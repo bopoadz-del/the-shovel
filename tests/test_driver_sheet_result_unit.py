@@ -402,6 +402,9 @@ def test_an_outputs_own_unit_key_comes_before_the_stated_unit(monkeypatch, own):
         return out
 
     _with_spec(monkeypatch, "modulus_of_rupture", fn=fn)
+    # A step runs through the calculator door, which calls the calculator table.
+    from app.lib import construction_formulas
+    monkeypatch.setitem(construction_formulas.CALCULATORS, "modulus_of_rupture", fn)
     s = _run_plan([{"id": "g1", "value": 30, "unit": "N/mm2"}],
                   [{"id": "s1", "entry": "formula:modulus_of_rupture", "output": "value",
                     "inputs": {"fck_n_mm2": "g1"}}])
