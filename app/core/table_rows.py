@@ -160,9 +160,11 @@ def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
         header = []
     found = [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in hits]
     lines, page, count = row_ids.page_of(found, page, header)
-    first = sum(len(row_ids.page_of(found, p, header)[0]) for p in range(1, page)) + 1
     message = f"{total} rows match {needle!r}"
     if count > 1:
+        # Where this page starts, by the id its first line opens with.
+        ids = [line.split(" | ")[0] for line in found]
+        first = ids.index(lines[0].split(" | ")[0]) + 1
         message += f"; matches {first} to {first + len(lines) - 1} are shown"
     more = (f"call {READ_TOOL} again with sheet={sheet}, the same match and "
             f"page={page + 1} for the next page") if page < count else ""
