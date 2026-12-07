@@ -104,21 +104,25 @@ def test_both_paths_refuse_the_same_input_for_the_same_reason(formula, name):
         assert door == step, (supplied, door, step)
 
 
-def test_a_figure_from_the_sheet_and_the_same_figure_written_run_to_the_same_digit():
+@pytest.mark.parametrize("operator,figure,other,unit", [
+    ("subtract", 1234567.891, 234567.123, "m3"),
+    ("divide", 987654.3219, 39.0, "m2"),
+    ("multiply", 7654321.05, 0.37, "XYZ"),
+    ("add", 0.000123456789, 98765.4321, "t"),
+])
+def test_a_figure_from_the_sheet_and_the_same_figure_written_run_to_the_same_digit(operator, figure, other, unit):
     """Invented figures. The sheet hands a given on as its number and unit;
     the direct calculator is given the same figure written with its unit."""
-    figure, unit = 1234567.891, "m3"
-    for operator, other in (("subtract", 234567.123), ("divide", 39.0), ("multiply", 0.37)):
-        door = cf.run_calculation("arithmetic_step", {
-            "operator": operator, "a": f"{fr.written_in_full(figure)} {unit}",
-            "b": f"{fr.written_in_full(other)} {unit}"})
-        assert door["status"] == "success", door
-        st = _step("arithmetic_step", {"operator": operator, "a": "g1", "b": "g2"},
-                   givens=[{"id": "g1", "value": figure, "unit": unit},
-                           {"id": "g2", "value": other, "unit": unit}])
-        assert st["status"] == "done", st
-        assert st["result"]["value"] == door["result"]["result"]
-        assert st["result"]["unit"] == door["result"]["result_unit"]
+    door = cf.run_calculation("arithmetic_step", {
+        "operator": operator, "a": f"{fr.written_in_full(figure)} {unit}",
+        "b": f"{fr.written_in_full(other)} {unit}"})
+    assert door["status"] == "success", door
+    st = _step("arithmetic_step", {"operator": operator, "a": "g1", "b": "g2"},
+               givens=[{"id": "g1", "value": figure, "unit": unit},
+                       {"id": "g2", "value": other, "unit": unit}])
+    assert st["status"] == "done", st
+    assert st["result"]["value"] == door["result"]["result"]
+    assert st["result"]["unit"] == door["result"]["result_unit"]
 
 
 # -- a bare number with its unit declared beside it ---------------------------
@@ -202,8 +206,12 @@ def test_nothing_else_is_a_date(not_a_date):
     assert fr.date_value(not_a_date) is None
 
 
-def test_a_date_has_no_number_in_it_for_any_reader():
-    tagged = fr.date_value("2041-03-10")
+DAYS = ["2041-03-10", "2044-12-31", "2040-02-29"]
+
+
+@pytest.mark.parametrize("day", DAYS)
+def test_a_date_has_no_number_in_it_for_any_reader(day):
+    tagged = fr.date_value(day)
     for reader in (fr._number, fr.figure_value, finite_number, ws._number):
         assert reader(tagged) is None
         assert reader(tagged["value"]) is None
@@ -219,22 +227,29 @@ def test_a_date_is_refused_by_every_numeric_input_at_the_boundary(formula, name)
     assert held.row["value"] == "2041-03-10"
 
 
-def test_a_given_date_is_held_as_a_date_and_a_number_is_never_one():
+@pytest.mark.parametrize("day,as_a_number", [("2041-03-10", 20410310), ("2044-12-31", 20441231.0)])
+def test_a_given_date_is_held_as_a_date_and_a_number_is_never_one(day, as_a_number):
     sheet, problems = ws.apply_update(ws.new_sheet("t", "q"), {"givens": [
-        {"id": "g1", "value": "2041-03-10", "unit": "date"},
-        {"id": "g2", "value": {"kind": "date", "value": "2041-04-09"}, "unit": "-"}]})
+        {"id": "g1", "value": day, "unit": "date"},
+        {"id": "g2", "value": {"kind": "date", "value": day}, "unit": "-"}]})
     assert not problems
-    assert [(g["kind"], g["value"], g["unit"]) for g in sheet["givens"]] == [
-        ("date", "2041-03-10", "date"), ("date", "2041-04-09", "date")]
-    same, problems = ws.apply_update(sheet, {"givens": [{"id": "g3", "value": 20410310, "unit": "date"}]})
+    assert [(g["kind"], g["value"], g["unit"]) for g in sheet["givens"]] == [("date", day, "date")] * 2
+    same, problems = ws.apply_update(sheet, {"givens": [{"id": "g3", "value": as_a_number, "unit": "date"}]})
     assert same is sheet and problems == ["given g3 is a date: write its value as text, YYYY-MM-DD"]
 
 
-def test_a_date_step_runs_on_given_dates_and_holds_its_result_as_a_date():
-    givens = [{"id": "g1", "value": "2041-03-10", "unit": "date"},
-              {"id": "g2", "value": 30, "unit": "day"}]
+@pytest.mark.parametrize("start,amount,unit,period,shifted,elapsed", [
+    ("2041-03-10", 30, "day", "day", "2041-04-09", 30.0),
+    ("2044-01-31", 1, "month", "month", "2044-02-29", 29.0),
+    ("2040-06-15", 2, "weeks", "week", "2040-06-29", 14.0),
+    ("2042-11-05", 45, "-", "day", "2042-12-20", 45.0),
+])
+def test_a_date_step_runs_on_given_dates_and_holds_its_result_as_a_date(
+        start, amount, unit, period, shifted, elapsed):
+    givens = [{"id": "g1", "value": start, "unit": "date"},
+              {"id": "g2", "value": amount, "unit": unit}]
     plan = [{"id": "s1", "entry": "formula:calendar_date_step",
-             "inputs": {"start_date": "g1", "amount": "g2", "period_unit": "day"}},
+             "inputs": {"start_date": "g1", "amount": "g2", "period_unit": period}},
             {"id": "s2", "entry": "formula:calendar_date_step",
              "inputs": {"start_date": "g1", "end_date": "s1"}}]
     sheet, problems = ws.apply_update(ws.new_sheet("t", "q"), {"givens": givens, "plan": plan})
@@ -242,53 +257,60 @@ def test_a_date_step_runs_on_given_dates_and_holds_its_result_as_a_date():
     sheet = ws.run_step(sheet, "s1")
     first = ws._step(sheet, "s1")
     assert first["status"] == "done", first
-    assert first["result"] == {"name": "result_date", "kind": "date", "value": "2041-04-09", "unit": "date"}
+    assert first["result"] == {"name": "result_date", "kind": "date", "value": shifted, "unit": "date"}
     sheet = ws.run_step(sheet, "s2")
     second = ws._step(sheet, "s2")
     assert second["status"] == "done", second
-    assert second["result"] == {"name": "elapsed_days", "value": 30.0, "unit": "d"}
+    assert second["result"] == {"name": "elapsed_days", "value": elapsed, "unit": "d"}
     assert sheet["done"] is True
     # The held date is no figure: only the number is a result code wrote as one.
     assert [row["step"] for row in ws.code_results(sheet)] == ["s2"]
     # The same two calls on the direct calculator give the same results.
     door = cf.run_calculation("calendar_date_step",
-                              {"start_date": "2041-03-10", "amount": 30, "period_unit": "day"})
+                              {"start_date": start, "amount": amount, "period_unit": period})
     assert door["result"]["result_date"] == first["result"]["value"]
-    door = cf.run_calculation("calendar_date_step", {"start_date": "2041-03-10", "end_date": "2041-04-09"})
+    door = cf.run_calculation("calendar_date_step", {"start_date": start, "end_date": shifted})
     assert door["result"]["elapsed_days"] == second["result"]["value"]
 
 
-def test_a_held_date_given_to_a_numeric_input_is_refused_on_both_paths():
-    name = UNIT_BESIDE[0][1]
-    formula = UNIT_BESIDE[0][0]
-    st = _step(formula, {name: "g1"}, givens=[{"id": "g1", "value": "2041-03-10", "unit": "date"}])
+@pytest.mark.parametrize("formula,name", UNIT_BESIDE, ids=[f"{f}.{n}" for f, n in UNIT_BESIDE])
+@pytest.mark.parametrize("day", DAYS)
+def test_a_held_date_given_to_a_numeric_input_is_refused_on_both_paths(formula, name, day):
+    st = _step(formula, {name: "g1"}, givens=[{"id": "g1", "value": day, "unit": "date"}])
     assert st["status"] == "failed"
     assert {(r["input"], r["reason"]) for r in st["refused"]} == {(name, "not_a_number")}
-    assert (name, "not_a_number") in _door_refusals(formula, {name: fr.date_value("2041-03-10")})
+    assert (name, "not_a_number") in _door_refusals(formula, {name: fr.date_value(day)})
 
 
 # -- which output a step keeps ------------------------------------------------
 
-def test_a_step_keeps_the_only_figure_of_its_own_the_run_returned():
-    spec = fr.get("calendar_date_step")
-    assert ws._output_of(spec, "", {"elapsed_days": 30, "rule": "text"}, {}) == "elapsed_days"
-    assert ws._output_of(spec, "", {"result_date": "2041-04-09", "rule": "text"}, {}) == "result_date"
-    assert ws._output_of(spec, "", {"elapsed_days": 30, "result_date": "2041-04-09"}, {}) == ""
-    assert ws._output_of(spec, "rule", {"elapsed_days": 30, "rule": "text"}, {}) == "rule"
+class _TwoResults:
+    """A formula that returns one result or another by its inputs."""
+    main_output = ""
+    outputs = {"elapsed": "d", "shifted": "-", "rule": "-"}
 
 
-def test_an_input_handed_back_is_not_a_result_of_its_own():
-    class _Spec:
-        main_output = ""
-        outputs = {"total": "currency", "days": "day"}
+class _EchoesAnInput:
+    main_output = ""
+    outputs = {"total": "currency", "days": "day"}
 
-    assert ws._output_of(_Spec, "", {"total": 5.0, "days": 3.0}, {"days": 3.0}) == "total"
-    assert ws._output_of(_Spec, "", {"total": 5.0, "days": 3.0}, {}) == ""
+
+@pytest.mark.parametrize("spec,chosen,result,supplied,kept", [
+    (_TwoResults, "", {"elapsed": 30, "rule": "text"}, {}, "elapsed"),
+    (_TwoResults, "", {"shifted": "2041-04-09", "rule": "text"}, {}, "shifted"),
+    (_TwoResults, "", {"elapsed": 30, "shifted": "2041-04-09"}, {}, ""),
+    (_TwoResults, "rule", {"elapsed": 30, "rule": "text"}, {}, "rule"),
+    # an input handed back is not a result of the run's own
+    (_EchoesAnInput, "", {"total": 5.0, "days": 3.0}, {"days": 3.0}, "total"),
+    (_EchoesAnInput, "", {"total": 5.0, "days": 3.0}, {}, ""),
+])
+def test_a_step_keeps_the_only_figure_of_its_own_the_run_returned(spec, chosen, result, supplied, kept):
+    assert ws._output_of(spec, chosen, result, supplied) == kept
 
 
 # -- the registry sweep -------------------------------------------------------
 
-def test_every_formula_the_sweep_runs_returns_a_result_a_step_can_keep():
+def _sweep():
     import importlib.util
     import pathlib
 
@@ -296,6 +318,13 @@ def test_every_formula_the_sweep_runs_returns_a_result_a_step_can_keep():
     module_spec = importlib.util.spec_from_file_location("sweep_step_results", path)
     module = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(module)
-    found = module.sweep()
-    assert found["unholdable"] == []
-    assert found["ran"] >= 80, found["not_run"]
+    return module.sweep()
+
+
+SWEEP = _sweep()
+
+
+@pytest.mark.parametrize("formula", [spec.name for spec in fr.all_specs()])
+def test_no_formula_the_sweep_runs_is_without_a_result_a_step_can_keep(formula):
+    assert formula not in SWEEP["unholdable"]
+    assert SWEEP["ran"] >= 80, SWEEP["not_run"]
