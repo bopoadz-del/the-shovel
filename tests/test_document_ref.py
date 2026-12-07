@@ -139,7 +139,10 @@ async def test_the_list_pages_by_offset(monkeypatch, args, keys, next_offset):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("project_id", [None, ""])
 async def test_the_list_needs_a_project(project_id):
-    out = await _call(project_id, "list_project_documents", {})
+    from app.agents.base.tools import handle_list_project_documents
+
+    out = await handle_list_project_documents(tool_registry.ToolCall(
+        agent=None, name="list_project_documents", args={}, project_id=project_id))
     assert out["ok"] is False and out["result"]["error"] == "no project in scope"
 
 
