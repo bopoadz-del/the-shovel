@@ -570,7 +570,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # The sheet as it stands, handed back every round; its tools are
             # offered every round -- never withdrawn while a step is open.
             sheet_msg["content"] = _sheet_note(work, step + 1, time.monotonic() - t0)
-            offered = offered + tools.sheet_schemas()
+            offered = tools.sheet_offer(offered)
         elif round_msg is not None:
             round_msg["content"] = _round_note(step + 1, time.monotonic() - t0)
         trace.append({"step": step + 1, "hat": hat, "offered": len(offered),
@@ -700,10 +700,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             input_facts: List[str] = []
             yield turn_progress.tool_call({"type": "tool_call", "tool": name, "name": name,
                                             "args_preview": json.dumps(args)[:200]})
-            not_offered = tool_registry.driver_refusal(name)
+            # A sheet turn does not offer the calculator: run_step is its door.
+            not_offered = (tool_registry.driver_refusal(name)
+                           or (tools.sheet_refusal(name) if work is not None else ""))
             unsupported = (tools.unsupported_calculation(args.get("calculation"))
-                           if name == "construction_calc" else None)
-            if name == "construction_calc" and isinstance(args.get("calculation"), str) \
+                           if name == tools.CALCULATOR and not not_offered else None)
+            if name == tools.CALCULATOR and not not_offered and isinstance(args.get("calculation"), str) \
                     and args["calculation"].strip():
                 # Plan-time formula gate telemetry (planner slot): one event
                 # per evaluated name, allow or refuse. Sinks never raise.
@@ -795,7 +797,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                                             user_message=user_message, history=history)
                 if result_of_call.get("ok", True):
                     ran.append((name, args))  # a failed run is credited with nothing
-                if name == "construction_calc":
+                if name == tools.CALCULATOR:
                     # Each numeric input the record does not carry is reported
                     # to the model as a fact; nothing is refused or rewritten.
                     input_facts = _unmatched_input_facts(args, _given_check(_trail()))
@@ -806,11 +808,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             answer_exit.note_tool_result(name, result_of_call)
             call_record = {
                 "tool": name, "workflow": args.get("workflow") if name == routes.RUN_WORKFLOW else None,
-                "calculation": args.get("calculation") if name == "construction_calc" else None,
+                "calculation": args.get("calculation") if name == tools.CALCULATOR else None,
                 "ok": ok, "missing": bool(result_of_call.get("missing") or result_of_call.get("needs_input")),
                 # A calculator's own verdict: success, or needs_input and which inputs.
-                "result": _calc_verdict(result_of_call) if name == "construction_calc" else None,
-                "given": _given_inputs(args) if name == "construction_calc" else None,
+                "result": _calc_verdict(result_of_call) if name == tools.CALCULATOR else None,
+                "given": _given_inputs(args) if name == tools.CALCULATOR else None,
                 **({"step": str(args.get("step") or "")} if name == tools.RUN_STEP else {}),
             }
             # What the tool itself states for the trace record (e.g. a memory
@@ -1109,6 +1111,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
            # lines, whose words are the platform's and quote no document.
            "sources": sources.panel(_trail(), provenance,
                                     "".join(p for i, p in enumerate(sent) if i not in assumed_pieces),
-                                    calculated=any(n == "construction_calc" for n, _ in ran)),
+                                    calculated=any(n == tools.CALCULATOR for n, _ in ran)),
            "steps": step + 1, "elapsed_s": round(time.monotonic() - t0, 2),
            **({"trace_record": record_id, "sheet": work, "ended": ended} if sheet_mode else {})}
