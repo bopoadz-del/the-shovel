@@ -216,3 +216,29 @@ def test_repeats_only_a_header_that_leaves_half_a_page(size):
                                         ("x", True), (True, True)])
 def test_unused_page(value, said):
     assert bool(bill_tools.unused_page(value)) is said
+
+
+def _billed(bills, parts):
+    items = [bill_aggregate.SheetRow(path=(f"Bill {n}", f"part {s}"), ref=f"{n}/{s}", description="d",
+                                     unit="m", quantity="1", rate="2", amount="2", pages=[n * 100 + s],
+                                     sheet=n * 100 + s)
+             for n in range(1, bills + 1) for s in range(parts)]
+    return items, {str(n): (n * 100, n * 100 + 99) for n in range(1, bills + 1)}
+
+
+@pytest.mark.parametrize("bills,parts", [(30, 5), (150, 2)])
+def test_many_bill_checks_do_not_shrink_the_index_pages(bills, parts):
+    items, ranges = _billed(bills, parts)
+    first = bill_aggregate.read_index(items, ranges, 1)
+    pages = [first] + [bill_aggregate.read_index(items, ranges, n) for n in range(2, first["pages"] + 1)]
+    checks = [c["bill"] for p in pages for c in p.get("bill_checks", [])]
+    assert sorted(checks, key=int) == [str(n) for n in range(1, bills + 1)]
+    assert [s["section"] for p in pages for s in p["sections"]] == list(range(1, bills * parts + 1))
+    assert len(pages) <= 1 + (bills + bills * parts) // 20
+    assert all(document_ref.size(p) <= loop._TOOL_RESULT_CHARS for p in pages)
+
+
+@pytest.mark.parametrize("value,number", [("²", None), ("9" * 5000, None), ("9" * 19, None),
+                                          ("9" * 18, int("9" * 18)), ("٣", 3), (" 12 ", 12)])
+def test_whole_reads_only_a_number_it_can_hold(value, number):
+    assert bill_tools.whole(value) == number

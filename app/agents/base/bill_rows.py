@@ -107,7 +107,7 @@ def whole(value) -> int | None:
     if isinstance(value, int):
         return value
     text = str(value or "").strip()
-    return int(text) if text.isdigit() else None
+    return int(text) if text.isdecimal() and len(text) <= 18 else None
 
 
 def unused_page(value) -> list[str]:

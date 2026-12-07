@@ -564,8 +564,9 @@ def read_index(
     not by its words. The heading is printed once: each line prints only the
     heading levels that differ from the section before it (``depth`` says how
     many outer levels it shares), and the first line of a page prints all of
-    them, so a page reads on its own. Page 1 also carries each ranged bill's
-    check (:func:`bill_checks`)."""
+    them, so a page reads on its own. Each ranged bill's check
+    (:func:`bill_checks`) is sent once, ahead of the sections: on page 1, and
+    over the following pages when the checks do not fit one."""
     kinds = row_kinds(items, ranges)
     secs = sections(items)
     lines: list[dict[str, Any]] = []
@@ -582,7 +583,9 @@ def read_index(
             "last_line": sec_kinds[-1] if sec_kinds else None,
         })
     checks = bill_checks(items, sorted(ranges or {}), ranges)
-    shown, page, count = _page_of(lines, page, checks)
+    paged, page, count = _page_of([*checks, *lines], page)
+    shown = [x for x in paged if "section" in x]
+    checked = [x for x in paged if "section" not in x]
     prev: tuple[str, ...] = ()
     for n, line in enumerate(shown):
         path = line.pop("path")
@@ -599,8 +602,8 @@ def read_index(
         "sections": shown,
         "next": _next_page(page, count, None),
     }
-    if page == 1:
-        out["bill_checks"] = checks
+    if checked or page == 1:
+        out["bill_checks"] = checked
     return out
 
 
