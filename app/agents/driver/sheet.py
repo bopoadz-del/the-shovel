@@ -720,8 +720,6 @@ def _defaults_rows(name: str, used: Any) -> List[Dict[str, Any]]:
     """The calculator door's ``defaults_used`` rows as a step carries them."""
     from app.agents.driver import render
 
-    if not isinstance(used, list) or not used:
-        return []
     rows = render.assumed_defaults(name, used)
     return [{k: r[k] for k in ("parameter", "value", "label")} for r in rows]
 

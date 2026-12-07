@@ -82,6 +82,8 @@ def test_a_success_whose_output_is_not_a_number_fails_the_step(monkeypatch, valu
     ([{"parameter": "bulking_factor", "value": 1.3}, {"parameter": "x", "value": 1}], ["bulking_factor"]),
     ([{"parameter": "not_an_input", "value": 3}], []),
     ([], []),
+    (None, []),
+    ("bulking_factor", []),
 ])
 def test_defaults_the_door_reports_travel_with_the_step(monkeypatch, rows, expected):
     env = {"status": "success", "result": {"bank_volume_m3": 9.0, "defaults_used": rows}, "inputs": {}}
@@ -102,3 +104,9 @@ def test_the_doors_success_envelope_states_the_inputs_it_ran_on(dims_mm):
 def test_an_unrun_envelope_states_no_inputs(params):
     env = construction_formulas.run_calculation("excavation_volume", params)
     assert env["status"] != "success" and "inputs" not in env
+
+
+@pytest.mark.parametrize("params", [5, "abc", 3.5])
+def test_params_that_are_not_keyword_arguments_are_refused_by_the_door(params):
+    env = construction_formulas.run_calculation("excavation_volume", params)
+    assert env == {"status": "error", "error": "params must be an object of keyword arguments."}
