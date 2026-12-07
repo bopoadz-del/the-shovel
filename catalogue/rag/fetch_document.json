@@ -51,7 +51,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Reads one document's text by id or file name, up to a fixed length: truncated says that length cut the end, partial_read that only part of a scan was read. An exact file name (ignoring case) is taken unasked; if several share it, a general-knowledge one included, one is read and the others cannot be reached by name; a partial match on several is an error naming them. Long results come in windows.",
+    "purpose": "Reads one document's text by id or file name, up to a fixed length: truncated says that length cut the end, partial_read that only part of a scan was read. Takes the id or the exact stored name, nothing similar. Of several sharing a name one is read, the project's own first, and the others are reached by id. A value naming none lists names and ids. Long results come in windows.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_project_documents",

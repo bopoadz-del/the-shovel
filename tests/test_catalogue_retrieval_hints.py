@@ -217,7 +217,7 @@ async def test_section_map_one_document_sections_in_order_and_no_rows(chunks, se
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("held, limit, returned", [(3, None, 3), (250, 500, 200)], ids=["few", "capped"])
-async def test_document_list_counts_all_returns_up_to_the_cap_and_no_id(monkeypatch, held, limit, returned):
+async def test_document_list_counts_all_returns_up_to_the_cap_with_each_id(monkeypatch, held, limit, returned):
     from app.agents.base.tools import handle_list_project_documents
     from app.core import projects
 
@@ -236,8 +236,9 @@ async def test_document_list_counts_all_returns_up_to_the_cap_and_no_id(monkeypa
     result = out["result"]
     assert (result["total_documents"], result["returned"]) == (held, returned)
     assert asked == [True]
-    # each entry is file name, type and size: no text and no document id
-    assert all(set(d) == {"filename", "doc_type", "size_bytes"} for d in result["documents"])
+    # each entry is id, file name, type and size: no text
+    assert all(set(d) == {"document_id", "filename", "doc_type", "size_bytes"} for d in result["documents"])
+    assert [d["document_id"] for d in result["documents"]] == [f"id{i}" for i in range(returned)]
 
 
 # -- fetch_document -----------------------------------------------------------
@@ -272,21 +273,21 @@ async def test_fetch_returns_text_up_to_a_fixed_length_and_says_when_cut(fetchab
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name, ok", [("wall", False), ("schedule", True)])
-async def test_fetch_a_name_matching_several_documents_names_them_all(fetchable, name, ok):
+@pytest.mark.parametrize("name", ["wall", "schedule"])
+async def test_fetch_part_of_a_name_is_no_such_document_and_the_names_are_listed(fetchable, name):
     from app.agents.base.tools import handle_fetch_document
     out = await handle_fetch_document(_call("fetch_document", {"filename": name}))
-    assert out["ok"] is ok
-    if not ok:
-        assert "wall spec.docx" in out["result"]["error"] and "wall schedule.docx" in out["result"]["error"]
+    assert out["ok"] is False
+    assert out["result"]["error"] == "no such document in this project"
+    assert {d["filename"] for d in out["result"]["documents"]} == {"wall spec.docx", "wall schedule.docx"}
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("held, asked, picked", [
     ([("a", "wall spec.docx"), ("b", "wall spec.docx")], "wall spec.docx", "b"),
-    ([("a", "Wall Spec.docx"), ("b", "wall spec.DOCX"), ("c", "roof plan.pdf")], "WALL SPEC.docx", "b"),
+    ([("a", "Wall Spec.docx"), ("b", "wall spec.DOCX"), ("c", "roof plan.pdf")], "Wall Spec.docx", "a"),
     ([("a", "wall spec.docx"), ("b", "wall spec.docx.old")], "wall spec.docx", "a"),
-], ids=["same-name", "same-name-other-case", "exact-beside-partial"])
+], ids=["same-name", "other-case-is-another-name", "exact-beside-partial"])
 async def test_fetch_a_name_equal_to_a_file_name_is_taken_without_asking(fetchable, monkeypatch, held, asked, picked):
     from app.agents.base.tools import handle_fetch_document
     from app.core import projects
@@ -551,10 +552,10 @@ def test_an_approved_hint_with_no_neighbour_leaves_when_not_a_gap(name):
     # a re-upload: two project documents of one name
     ([("old", "BOQ.xlsx"), ("new", "BOQ.xlsx")], [], "new"),
     # a project file and a general-knowledge library file of one name
-    ([("mine", "Concrete Spec.pdf")], [("lib1", "concrete spec.PDF")], "lib1"),
-    ([("mine", "Concrete Spec.pdf"), ("other", "roof.pdf")], [("lib1", "Concrete Spec.pdf"), ("lib2", "x.pdf")], "lib1"),
+    ([("mine", "roof.pdf")], [("lib1", "roof.pdf")], "mine"),
+    ([("mine", "Concrete Spec.pdf"), ("other", "roof.pdf")], [("lib1", "Concrete Spec.pdf"), ("lib2", "x.pdf")], "mine"),
 ], ids=["re-upload", "library-twin", "library-twin-among-others"])
-async def test_fetch_by_a_name_several_documents_share_reads_one_and_the_others_are_out_of_reach(
+async def test_fetch_by_a_name_several_documents_share_reads_one_and_the_others_are_reached_by_id(
         fetchable, monkeypatch, project_docs, library_docs, read):
     from app.agents.base.tools import handle_fetch_document
     from app.core import projects
@@ -573,12 +574,14 @@ async def test_fetch_by_a_name_several_documents_share_reads_one_and_the_others_
         got.add(out["result"]["document_id"])
     # Whichever spelling of the shared name is asked, the same one document is read.
     assert got == {read}
-    assert "one is read and the others cannot be reached by name" in _hints("fetch_document")["purpose"]
+    for key, _name in sharing:
+        assert (await handle_fetch_document(_call("fetch_document", {"document_id": key})))["result"]["document_id"] == key
+    assert "the others are reached by id" in _hints("fetch_document")["purpose"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("names", [["BOQ.xlsx", "BOQ.xlsx"], ["a.pdf", "A.pdf", "b.pdf"]])
-async def test_document_list_can_carry_one_file_name_twice_and_gives_no_id_to_tell_them_apart(monkeypatch, names):
+async def test_document_list_can_carry_one_file_name_twice_and_the_id_tells_them_apart(monkeypatch, names):
     from app.agents.base.tools import handle_list_project_documents
     from app.core import projects
 
@@ -589,6 +592,6 @@ async def test_document_list_can_carry_one_file_name_twice_and_gives_no_id_to_te
     out = await handle_list_project_documents(_call("list_project_documents", {}))
     listed = out["result"]["documents"]
     assert [entry["filename"] for entry in listed] == names
-    assert all(set(entry) == {"filename", "doc_type", "size_bytes"} for entry in listed)
+    assert [entry["document_id"] for entry in listed] == [f"d{i}" for i in range(len(names))]
     purpose = _hints("list_project_documents")["purpose"]
     assert "two entries can carry the same file name" in purpose and "accepts the file name" not in purpose
