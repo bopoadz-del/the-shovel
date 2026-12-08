@@ -546,16 +546,18 @@ def _pages_text(pages: Sequence[int]) -> str:
 
 
 _page_of = row_ids.page_of
+_echoed = row_ids.echoed
 
 
-def _next_page(page: int, count: int, section: int | None) -> str:
-    return row_ids.next_page(_READ_TOOL, page, count, "section", section)
+def _next_page(page: int, count: int, section: int | None, keep: str = "") -> str:
+    return row_ids.next_page(_READ_TOOL, page, count, "section", section, keep)
 
 
 def read_index(
     items: Sequence[SheetRow],
     ranges: dict[str, tuple[int, int]] | None = None,
     page: int = 1,
+    head: Any = None,
 ) -> dict[str, Any]:
     """The bill's sections, one line each, paged: number, pages, how many
     items and how many total lines (collection or repeat, :func:`row_kinds`)
@@ -564,8 +566,9 @@ def read_index(
     not by its words. The heading is printed once: each line prints only the
     heading levels that differ from the section before it (``depth`` says how
     many outer levels it shares), and the first line of a page prints all of
-    them, so a page reads on its own. Page 1 also carries each ranged bill's
-    check (:func:`bill_checks`)."""
+    them, so a page reads on its own. Each ranged bill's check
+    (:func:`bill_checks`) is sent once, ahead of the sections: on page 1, and
+    over the following pages when the checks do not fit one."""
     kinds = row_kinds(items, ranges)
     secs = sections(items)
     lines: list[dict[str, Any]] = []
@@ -575,20 +578,25 @@ def read_index(
         pages = sorted({p for r in rows for p in r.pages})
         lines.append({
             "section": sec.number,
-            "path": sec.path,
+            "path": row_ids.headed(sec.path),
             "pages": _pages_text(pages),
             "items": sum(1 for k in sec_kinds if k == ROW_ITEM),
             "total_lines": sum(1 for k in sec_kinds if k != ROW_ITEM),
             "last_line": sec_kinds[-1] if sec_kinds else None,
         })
-    shown, page, count = _page_of(lines, page)
+    checks = bill_checks(items, sorted(ranges or {}), ranges)
+    paged, page, count = _page_of([*checks, *lines], page, head=head)
+    shown = [x for x in paged if "section" in x]
+    checked = [x for x in paged if "section" not in x]
     prev: tuple[str, ...] = ()
     for n, line in enumerate(shown):
-        path = line.pop("path")
+        # Levels are compared as the bill holds them, and printed bounded.
+        printed = line.pop("path")
+        path = secs[line["section"] - 1].path
         depth = 0 if n == 0 else next(
             (d for d, (a, b) in enumerate(zip(path, prev)) if a != b), min(len(path), len(prev)))
         line["depth"] = depth
-        line["heading"] = list(path[depth:])
+        line["heading"] = printed[depth:]
         prev = path
     out: dict[str, Any] = {
         "bill": bill_fingerprint(items),
@@ -598,8 +606,8 @@ def read_index(
         "sections": shown,
         "next": _next_page(page, count, None),
     }
-    if page == 1:
-        out["bill_checks"] = bill_checks(items, sorted(ranges or {}), ranges)
+    if checked or page == 1:
+        out["bill_checks"] = checked
     return out
 
 
@@ -617,6 +625,7 @@ def read_section(
     section: int,
     ranges: dict[str, tuple[int, int]] | None = None,
     page: int = 1,
+    head: Any = None,
 ) -> dict[str, Any]:
     """One section's rows, in sheet order, paged: the heading path once, then
     one line per row (:data:`ROW_COLUMNS`). Every row is printed where it
@@ -632,12 +641,13 @@ def read_section(
     sec = secs[section - 1]
     lines = [_row_line(f"{fp}-{section}.{n}", items[i], kinds[i])
              for n, i in enumerate(sec.rows, start=1)]
-    shown, page, count = _page_of(lines, page)
+    heading = row_ids.headed(sec.path)
+    shown, page, count = _page_of(lines, page, [heading, ROW_COLUMNS], head)
     return {
         "status": "success",
         "bill": fp,
         "section": section,
-        "heading": list(sec.path),
+        "heading": heading,
         "rows_total": len(lines),
         "page": page,
         "pages": count,
@@ -658,6 +668,7 @@ def find_rows(
     ranges: dict[str, tuple[int, int]] | None = None,
     section: int | None = None,
     page: int = 1,
+    head: Any = None,
 ) -> dict[str, Any]:
     """The rows one of whose own cells contains ``text`` (plain containment,
     case folded, whitespace as written), over the whole bill or one section:
@@ -682,18 +693,18 @@ def find_rows(
         for n, i in enumerate(sec.rows, start=1)
         if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
     ]
-    shown, page, count = _page_of(matches, page)
+    shown, page, count = _page_of(matches, page, [_echoed(text), ROW_COLUMNS], head)
     return {
         "status": "success",
         "bill": fp,
-        "text": str(text).strip(),
+        "text": _echoed(str(text).strip()),
         "section": section,
         "matches_total": len(matches),
         "page": page,
         "pages": count,
         "columns": ROW_COLUMNS,
         "rows": shown,
-        "next": _next_page(page, count, section),
+        "next": _next_page(page, count, section, "text"),
     }
 
 
@@ -703,14 +714,15 @@ def read_bill(
     section: int | None = None,
     page: int = 1,
     text: str | None = None,
+    head: Any = None,
 ) -> dict[str, Any]:
     """:func:`find_rows` with ``text``, :func:`read_index` without ``section``,
     :func:`read_section` with it."""
     if text is not None:
-        return find_rows(items, text, ranges, section, page)
+        return find_rows(items, text, ranges, section, page, head)
     if section is None:
-        return {"status": "success", **read_index(items, ranges, page)}
-    return read_section(items, section, ranges, page)
+        return {"status": "success", **read_index(items, ranges, page, head)}
+    return read_section(items, section, ranges, page, head)
 
 
 def aggregate_ids(
@@ -960,20 +972,25 @@ def read_project_bill(
 ) -> dict[str, Any]:
     """:func:`read_bill` over one derived bill of the project. With no
     ``document_id`` and more than one derived bill, nothing is chosen for the
-    model: the bills are listed by id and it names one."""
+    model: the bills are listed by id, paged, and it names one."""
     docs, missing = _bills_in_scope(project_id, document_id)
     if missing:
         return missing
     if len(docs) > 1:
+        shown, page, count = _page_of(
+            [{"document_id": d.get("id"), "filename": d.get("original_name")} for d in docs], page)
+        unused = [f"{name} is read only together with document_id"
+                  for name, value in (("section", section), ("text", text)) if value is not None]
         return {"status": "error",
                 "error": "more than one bill; pass the document_id of the one to read",
-                "bills": [{"document_id": d.get("id"), "filename": d.get("original_name")}
-                          for d in docs]}
+                "bills": shown, "bills_total": len(docs), "page": page, "pages": count,
+                "next": _next_page(page, count, None),
+                **({"not_used": unused} if unused else {})}
     head, rows, ranges = _load_bill(docs[0])
     if rows is None:
         return head
     items = join_page_continuations(rows)
-    return {**head, **read_bill(items, ranges, section, page, text)}
+    return {**head, **read_bill(items, ranges, section, page, text, head)}
 
 
 def aggregate_project_bills(
