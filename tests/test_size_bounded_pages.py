@@ -43,10 +43,11 @@ def _assert_wire_page(reply, page, total, key="rows"):
     assert body["footer"].startswith(f"{len(body[key])} {key} returned of {total} {key} total")
 
 
+@pytest.mark.parametrize("row_count,width_mod", [(220, 180), (95, 130)])
 @pytest.mark.asyncio
-async def test_every_wire_page_fits_and_concatenates_without_loss(monkeypatch, tmp_path):
+async def test_every_wire_page_fits_and_concatenates_without_loss(monkeypatch, tmp_path, row_count, width_mod):
     rows = [["item", "quantity"]] + [
-        [f"row-{index}", "x" * (index % 180), str(index)] for index in range(220)
+        [f"row-{index}", "x" * (index % width_mod), str(index)] for index in range(row_count)
     ]
     _install_workbook(monkeypatch, tmp_path, [("Data", rows)])
     seen = []
@@ -55,15 +56,15 @@ async def test_every_wire_page_fits_and_concatenates_without_loss(monkeypatch, t
         reply = await table_tool.handle_table_rows_read(
             _call(document_id="workbook", sheet=1, page=page))
         body = reply["result"]
-        _assert_wire_page(reply, page, 220)
+        _assert_wire_page(reply, page, row_count)
         seen.extend(line.split(" | ", 1)[0] for line in body["rows"])
         if not body["next"]:
             break
         page += 1
-        assert page <= 220
+        assert page <= row_count
     fingerprint = seen[0].split("-", 1)[0]
-    assert seen == [f"{fingerprint}-1.{index}" for index in range(2, 222)]
-    assert len(seen) == len(set(seen)) == 220
+    assert seen == [f"{fingerprint}-1.{index}" for index in range(2, row_count + 2)]
+    assert len(seen) == len(set(seen)) == row_count
     last = body
     beyond = await table_tool.handle_table_rows_read(
         _call(document_id="workbook", sheet=1, page=last["pages"] + 50))
@@ -71,43 +72,45 @@ async def test_every_wire_page_fits_and_concatenates_without_loss(monkeypatch, t
     assert beyond["result"]["next"] == ""
 
 
+@pytest.mark.parametrize("row_count,needle", [(180, "matching"), (120, "hit")])
 @pytest.mark.asyncio
-async def test_match_pages_keep_the_filter_and_cover_every_match(monkeypatch, tmp_path):
+async def test_match_pages_keep_the_filter_and_cover_every_match(monkeypatch, tmp_path, row_count, needle):
     rows = [["item", "note"]] + [
-        [f"row-{index}", "matching " + "x" * (index % 150)] for index in range(180)
+        [f"row-{index}", needle + " " + "x" * (index % 150)] for index in range(row_count)
     ]
     _install_workbook(monkeypatch, tmp_path, [("Data", rows)])
     seen = []
     page = 1
     while True:
         reply = await table_tool.handle_table_rows_read(_call(
-            document_id="workbook", sheet=1, match="matching", match_column="B", page=page))
+            document_id="workbook", sheet=1, match=needle, match_column="B", page=page))
         body = reply["result"]
-        _assert_wire_page(reply, page, 180)
+        _assert_wire_page(reply, page, row_count)
         seen.extend(line.split(" | ", 1)[0] for line in body["rows"])
         if not body["next"]:
             break
         assert "match=" in body["next"] and "match_column=" in body["next"]
         page += 1
-    assert len(seen) == len(set(seen)) == 180
+    assert len(seen) == len(set(seen)) == row_count
 
 
+@pytest.mark.parametrize("sheet_count", [821, 1300])
 @pytest.mark.asyncio
-async def test_821_sheet_workbook_index_is_fully_paged(monkeypatch, tmp_path):
-    _install_workbook(monkeypatch, tmp_path, [(f"Sheet {index}", [[index]]) for index in range(821)])
+async def test_821_sheet_workbook_index_is_fully_paged(monkeypatch, tmp_path, sheet_count):
+    _install_workbook(monkeypatch, tmp_path, [(f"Sheet {index}", [[index]]) for index in range(sheet_count)])
     seen = []
     page = 1
     while True:
         reply = await table_tool.handle_table_rows_read(_call(document_id="workbook", page=page))
         body = reply["result"]
-        _assert_wire_page(reply, page, 821, "sheets")
+        _assert_wire_page(reply, page, sheet_count, "sheets")
         seen.extend(entry["sheet"] for entry in body["sheets"])
         if not body["next"]:
             break
         page += 1
-        assert page <= 821
+        assert page <= sheet_count
     assert page > 1
-    assert seen == list(range(1, 822))
+    assert seen == list(range(1, sheet_count + 1))
 
 
 @pytest.mark.asyncio
@@ -130,8 +133,9 @@ def _figure_rows(count, description_length=0):
     ) for index in range(count)]
 
 
-def test_figure_pages_fit_the_complete_handler_envelope_without_loss():
-    items = _figure_rows(160, 80)
+@pytest.mark.parametrize("count,description_length", [(160, 80), (90, 200)])
+def test_figure_pages_fit_the_complete_handler_envelope_without_loss(count, description_length):
+    items = _figure_rows(count, description_length)
     seen = []
     page = 1
     while True:
@@ -140,14 +144,14 @@ def test_figure_pages_fit_the_complete_handler_envelope_without_loss():
         assert len(row_ids.serialized(reply)) <= row_ids.WIRE_PAGE_CHARS
         assert body["status"] == "success" and body["page"] == page
         assert body["rows"], "a non-empty source must never produce an empty page"
-        assert body["footer"].startswith(f"{len(body['rows'])} rows returned of 160 rows total")
+        assert body["footer"].startswith(f"{len(body['rows'])} rows returned of {count} rows total")
         seen.extend(line.split(" | ", 1)[0] for line in body["rows"])
         if not body["next"]:
             break
         page += 1
-        assert page <= 160
+        assert page <= count
     fingerprint = seen[0].split("-", 1)[0]
-    assert seen == [f"{fingerprint}-1.{index}" for index in range(1, 161)]
+    assert seen == [f"{fingerprint}-1.{index}" for index in range(1, count + 1)]
 
 
 def test_oversized_figure_row_is_a_typed_refusal_without_partial_figure():
@@ -159,9 +163,10 @@ def test_oversized_figure_row_is_a_typed_refusal_without_partial_figure():
     assert len(row_ids.serialized(reply)) <= row_ids.WIRE_PAGE_CHARS
 
 
-def test_empty_page_with_an_oversized_envelope_is_refused_not_returned():
+@pytest.mark.parametrize("limit,envelope_len", [(100, 100), (50, 200)])
+def test_empty_page_with_an_oversized_envelope_is_refused_not_returned(limit, envelope_len):
     with pytest.raises(row_ids.PageRefusal) as refusal:
-        row_ids.page_of([], 1, limit=100, envelope=lambda _rows, _page, _count: "x" * 100)
+        row_ids.page_of([], 1, limit=limit, envelope=lambda _rows, _page, _count: "x" * envelope_len)
     assert refusal.value.reason == row_ids.PAGE_TOO_LARGE
     result = table_rows._page_refusal({}, refusal.value)
     assert result["status"] == "error" and result["error"].startswith("page envelope ")
