@@ -123,10 +123,11 @@ def test_what_a_retrieval_or_navigation_tool_returned_is_never_added_as_a_table(
     assert not _row_lines(text), text
 
 
-def test_the_same_listing_from_a_tool_that_is_not_a_reader_is_still_tabled(monkeypatch):
-    text = _reading_turn(monkeypatch, "cash_flow_forecast", {"sections": INDEX},
+@pytest.mark.parametrize("listing", [INDEX, INDEX[:2]])
+def test_the_same_listing_from_a_tool_that_is_not_a_reader_is_still_tabled(monkeypatch, listing):
+    text = _reading_turn(monkeypatch, "cash_flow_forecast", {"sections": listing},
                          "The work has 3 parts and takes 7 weeks.")
-    assert len(_row_lines(text)) == 4, text  # header + one row per record
+    assert len(_row_lines(text)) == len(listing) + 1, text  # header + one row per record
 
 
 @pytest.mark.parametrize("status", sorted(render._RESULT_STATUS))
@@ -138,9 +139,15 @@ def test_a_list_of_results_is_not_a_list_of_rows(status):
     assert render.record_lists({"status": "success", "bills": [*heads, dict(heads[0], document_id="d-2")]}) == []
 
 
-def test_rows_with_a_status_column_of_their_own_words_are_still_rows():
-    rows = [{"invoice": 1, "amount": 500.0, "status": "overdue"}, {"invoice": 2, "amount": 250.0, "status": "paid"}]
+@pytest.mark.parametrize("words", [("overdue", "paid"), ("not started", "complete"), (None, "open")])
+def test_rows_with_a_status_column_of_their_own_words_are_still_rows(words):
+    rows = [{"invoice": n, "amount": 250.0 * n, "status": word} for n, word in enumerate(words, 1)]
     assert render.record_lists({"status": "success", "invoices": rows}) == [rows]
+
+
+@pytest.mark.parametrize("result", [None, "a line of text", 3, ["a", "list"]])
+def test_a_result_that_is_not_a_mapping_holds_no_rows(result):
+    assert render.record_lists(result) == []
 
 
 def test_a_turn_whose_tool_returns_one_result_per_document_adds_no_table_of_them(monkeypatch):
