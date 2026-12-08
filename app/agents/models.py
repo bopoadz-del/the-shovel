@@ -195,6 +195,9 @@ class AgentManifest(BaseModel):
     extends: Optional[str] = None
     discipline: Discipline
     system_prompt_guidance: str
+    #: One line: the focus and manner a user's pick of this hat gives the
+    #: answer. It is all of the hat the model is told; it never limits access.
+    point_of_view: str = ""
     activation: ActivationConfig
     context_sources: List[ContextSource]
     allowed_actions: List[str] = Field(default_factory=list)
