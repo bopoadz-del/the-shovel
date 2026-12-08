@@ -95,18 +95,34 @@ def headed(path: Any) -> list[str]:
     return shown
 
 
+class RowTooLarge(Exception):
+    """A line too big for any page in a class where a partial line is never
+    given (figure rows). Carries the 1-based line number."""
+
+    def __init__(self, number: int):
+        super().__init__(f"row {number} is too large for a page")
+        self.number = number
+
+
+ROW_TOO_LARGE = "row_too_large"
+
+
 def page_of(lines: list[Any], page: int, fixed: Any = None,
-            head: Any = None) -> tuple[list[Any], int, int]:
+            head: Any = None, refuse_oversized: bool = False) -> tuple[list[Any], int, int]:
     """Page ``page`` (from 1) of ``lines``, the page actually given and the
     page count. A page ends at :data:`READ_PAGE_LINES` lines or before the
     line that would pass the reply's size, so the next page starts at the
-    line after it. A text line too long for any page is cut and says so. A
-    page past the end gives the last page; below 1 the first."""
+    line after it. A text line too long for any page is cut and says so,
+    unless ``refuse_oversized`` — then :class:`RowTooLarge` is raised instead
+    of giving a partial line. A page past the end gives the last page; below
+    1 the first."""
     room = room_beside(fixed, head)
     pages: list[list[Any]] = [[]]
     used = 0
-    for line in lines:
+    for number, line in enumerate(lines, start=1):
         if isinstance(line, str) and cost(line) > room:
+            if refuse_oversized:
+                raise RowTooLarge(number)
             line = shortened(line, room)
         size = cost(line)
         if pages[-1] and (len(pages[-1]) >= READ_PAGE_LINES or used + size > room):

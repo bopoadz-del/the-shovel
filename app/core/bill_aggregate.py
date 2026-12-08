@@ -642,7 +642,13 @@ def read_section(
     lines = [_row_line(f"{fp}-{section}.{n}", items[i], kinds[i])
              for n, i in enumerate(sec.rows, start=1)]
     heading = row_ids.headed(sec.path)
-    shown, page, count = _page_of(lines, page, [heading, ROW_COLUMNS], head)
+    try:
+        shown, page, count = _page_of(lines, page, [heading, ROW_COLUMNS], head,
+                                      refuse_oversized=True)
+    except row_ids.RowTooLarge as exc:
+        return {"status": "error", "reason": row_ids.ROW_TOO_LARGE, "row": exc.number,
+                "error": f"row {exc.number} is too large to return whole; a partial "
+                         "figure is never given"}
     return {
         "status": "success",
         "bill": fp,
@@ -693,7 +699,13 @@ def find_rows(
         for n, i in enumerate(sec.rows, start=1)
         if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
     ]
-    shown, page, count = _page_of(matches, page, [_echoed(text), ROW_COLUMNS], head)
+    try:
+        shown, page, count = _page_of(matches, page, [_echoed(text), ROW_COLUMNS], head,
+                                      refuse_oversized=True)
+    except row_ids.RowTooLarge as exc:
+        return {"status": "error", "reason": row_ids.ROW_TOO_LARGE, "row": exc.number,
+                "error": f"row {exc.number} is too large to return whole; a partial "
+                         "figure is never given"}
     return {
         "status": "success",
         "bill": fp,
