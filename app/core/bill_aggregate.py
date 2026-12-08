@@ -714,12 +714,27 @@ def find_rows(
         if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
     ]
     paged = _row_page(matches, page, [_echoed(text), ROW_COLUMNS], head)
+    lead: dict[str, Any] = {}
+    if not matches:
+        # No row holds the text whole in one cell. What the bill does hold of
+        # it, for the next search: rows per word, and the sections whose
+        # heading (never searched for rows) prints the text.
+        scope = [_row_cells(items[i]) for s, sec in enumerate(secs, start=1)
+                 if section is None or s == section for i in sec.rows]
+        alone = row_ids.words_alone(needle, scope)
+        headed = [s for s, sec in enumerate(secs, start=1)
+                  if any(needle in str(h).casefold() for h in sec.path)]
+        if alone:
+            lead["rows_holding_each_word"] = alone
+        if headed:
+            lead["sections_with_the_text_in_their_heading"] = headed[:20]
     return {
         "status": "success",
         "bill": fp,
         "text": _echoed(str(text).strip()),
         "section": section,
         "matches_total": len(matches),
+        **lead,
         "columns": ROW_COLUMNS,
         **paged,
         "next": _next_page(paged["page"], paged["pages"], section, "text"),

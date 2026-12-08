@@ -745,8 +745,13 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     read = formula_registry.normalise_inputs(name, _formula_values(spec, values))
     supplied, rejected = read.values(), read.refusals()
     if rejected:
+        # A wrong unit names the unit written and the unit the input takes,
+        # so the given can be rewritten in it.
         return _end(status="failed", error="; ".join(
-            f"{r.get('label') or r.get('parameter')}: {r.get('reason')}" for r in rejected),
+            f"{r.get('label') or r.get('parameter')}: {r.get('reason')}" + (
+                f" (written in {r.get('given_unit')!r}; this input takes {r['unit']!r})"
+                if r.get("reason") == "wrong_unit" and r.get("unit") else "")
+            for r in rejected),
             refused=[{"input": r.get("parameter"), "reason": r.get("reason")} for r in rejected])
     absent = [p for k, p in params.items() if p.required and k not in supplied]
     if absent:
@@ -793,6 +798,30 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     if upstream:
         done["rests_on_defaults"] = upstream
     return _end(**done)
+
+
+def unrunnable(sheet: Dict[str, Any]) -> List[str]:
+    """The plan check proper, made when the plan is written: every plan step
+    that has not run and whose inputs the sheet already holds is run on a
+    copy, by ``run_step`` itself, and one that fails is said now in the words
+    the run would say (an output the formula does not give, none named where
+    it returns several, a unit its input does not take, an input it does not
+    have). So a plan that is accepted is one that runs as far as the sheet
+    can tell. A step that waits on an input, or on a step that waits, is not
+    a problem; nothing the copy computed is kept."""
+    trial = copy.deepcopy(sheet)
+    problems: List[str] = []
+    for _ in trial.get("plan") or []:  # a step may be listed before the one that feeds it
+        for plan in trial["plan"]:
+            sid = plan["id"]
+            fed = [r for r in plan["inputs"].values() if isinstance(r, str) and _STEP_ID.match(r)]
+            if _step(trial, sid) or any((_step(trial, r) or {}).get("status") != "done" for r in fed):
+                continue
+            trial = run_step(trial, sid)
+            ran = _step(trial, sid) or {}
+            if ran.get("status") == "failed":
+                problems.append(f"plan step {sid} will not run as written: {ran.get('error')}")
+    return problems
 
 
 def defaults_taken(spec: Any, name: str, supplied: Dict[str, Any]) -> List[Dict[str, Any]]:

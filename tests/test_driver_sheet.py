@@ -1080,3 +1080,67 @@ def test_assumed_lines_of_something_not_a_sheet_is_empty(not_a_sheet):
     assert ws.assumed_lines(not_a_sheet) == []
 
 
+# --- the plan check proper: an accepted plan is one that runs ---------------
+
+_VOLUME = ("length_m", "width_m", "depth_m")
+
+
+def _volume_plan(output=None, unit="m", feeds=None):
+    givens = [{"id": f"g{i + 1}", "value": 2 + i, "unit": unit} for i in range(3)]
+    step = {"id": "s1", "entry": "formula:excavation_volume",
+            "inputs": feeds or {k: f"g{i + 1}" for i, k in enumerate(_VOLUME)}}
+    if output:
+        step["output"] = output
+    return givens, step
+
+
+@pytest.mark.parametrize("output,said", [
+    (None, "names none; set the step's output to one of: bank_volume_m3"),
+    ("volume", "has no output 'volume'; set the step's output to one of: bank_volume_m3"),
+])
+def test_a_plan_whose_step_keeps_no_result_is_said_when_it_is_written(output, said):
+    givens, step = _volume_plan(output)
+    s = _sheet_with(givens, [step])
+    found = ws.unrunnable(s)
+    assert len(found) == 1 and found[0].startswith("plan step s1 will not run as written: ") and said in found[0]
+    # the same words the run says, and nothing the trial computed is kept
+    assert said in ws.run_step(s, "s1")["steps"][0]["error"] and s["steps"] == []
+
+
+@pytest.mark.parametrize("unit,takes", [("m2", "'m'"), ("kN", "'m'")])
+def test_a_given_in_a_unit_the_input_does_not_take_is_said_with_the_unit_it_takes(unit, takes):
+    givens, step = _volume_plan("bank_volume_m3", unit=unit)
+    s = _sheet_with(givens, [step])
+    found = ws.unrunnable(s)
+    assert len(found) == 1 and f"written in {unit!r}; this input takes {takes}" in found[0]
+    failed = ws.run_step(s, "s1")["steps"][0]
+    assert f"this input takes {takes}" in failed["error"]
+    assert {r["reason"] for r in failed["refused"]} == {"wrong_unit"}
+
+
+@pytest.mark.parametrize("feeds", [
+    None,                                                    # every input on the sheet
+    {"length_m": "g1", "width_m": "g2"},                     # negative: one input still missing, the step waits
+])
+def test_a_plan_that_runs_or_only_waits_has_nothing_to_say(feeds):
+    givens, step = _volume_plan("bank_volume_m3", feeds=feeds)
+    assert ws.unrunnable(_sheet_with(givens, [step])) == []
+
+
+@pytest.mark.parametrize("first_output,found", [("bank_volume_m3", 1), (None, 1)])
+def test_a_step_listed_before_the_one_that_feeds_it_is_still_tried(first_output, found):
+    # s2 is written first and is fed by s1. With s1 sound, s2's own fault is
+    # said; with s1 unsound only s1 is said, for s2 cannot be tried yet.
+    givens, s1 = _volume_plan(first_output)
+    s2 = {"id": "s2", "entry": "formula:arithmetic_step", "output": "no_such_output",
+          "inputs": {"operator": "add", "a": "s1", "b": "s1"}}
+    said = ws.unrunnable(_sheet_with(givens, [s2, s1]))
+    assert len(said) == found and said[0].startswith("plan step s2" if first_output else "plan step s1")
+
+
+def test_a_step_that_has_run_is_not_tried_again():
+    givens, step = _volume_plan("bank_volume_m3")
+    done = ws.run_step(_sheet_with(givens, [step]), "s1")
+    assert done["steps"][0]["status"] == "done" and ws.unrunnable(done) == []
+    failed = ws.run_step(_sheet_with(*[[g for g in givens], [dict(step, output="x")]]), "s1")
+    assert failed["steps"][0]["status"] == "failed" and ws.unrunnable(failed) == []

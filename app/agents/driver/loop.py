@@ -777,7 +777,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     result_of_call = {"ok": False,
                                       "error": f"No hat named {chosen!r}; choose one of {sorted(disciplines)}."}
             elif work is not None and name == tools.SHEET_UPDATE:
-                work, problems = sheet.apply_update(work, args)
+                tried, problems = sheet.apply_update(work, args)
+                # An accepted plan is one that runs: each step the sheet can
+                # already feed is tried on a copy, and what would stop it is
+                # said now, not when the step is run.
+                problems = problems or await off_loop(sheet.unrunnable, tried)
+                work = work if problems else tried
                 # A given is checked when it is written: against the user's
                 # messages, the passages and the calculator results so far.
                 work = sheet.mark_given(work, _given_check(_trail()))

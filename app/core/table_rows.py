@@ -162,6 +162,11 @@ def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
     found = [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in hits]
     lines, page, count = row_ids.page_of(found, page, header, head)
     message = f"{total} rows match {row_ids.echoed(needle)!r}"
+    # No row holds the text whole in one cell: the rows per word, for the next match.
+    alone = {} if total else row_ids.words_alone(
+        needle, (cells if col is None else cells[col:col + 1] for _n, cells in kept[heads:]))
+    if alone:
+        message += "; rows holding each word alone: " + ", ".join(f"{w} {n}" for w, n in alone.items())
     if count > 1:
         # Where this page starts, by the id its first line opens with.
         ids = [line.split(" | ")[0] for line in found]
@@ -174,6 +179,7 @@ def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
             "column": None if col is None else column_letter(col),
             "header_rows": header, "header_found": heads > 0, "rows": lines,
             "matches_total": total, "cap": row_ids.READ_PAGE_LINES,
+            **({"rows_holding_each_word": alone} if alone else {}),
             "truncated": len(lines) < total, "page": page, "pages": count,
             "next": more, "message": message}
 

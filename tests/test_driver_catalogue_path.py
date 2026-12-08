@@ -1278,15 +1278,20 @@ def test_a_plan_literal_with_the_users_number_and_another_unit_is_not_credited(m
     assert not [f for f in row["figures"] if f.get("step") == "s1"]
 
 
-@pytest.mark.parametrize("value,unit,ran", [(12, "mm", 0.072), (12, "cm", 0.72), (12000, "m", 72000.0)])
-def test_a_given_with_the_users_number_and_another_unit_is_not_the_users(monkeypatch, value, unit, ran):
+@pytest.mark.parametrize("value,unit,ran,held", [
+    (12, "mm", 0.072, [None, "user", "user"]), (12, "cm", 0.72, [None, "user", "user"]),
+    # 12000 m is past the length the formula takes: the plan check says so when
+    # the plan is written, so nothing of that update is on the sheet.
+    (12000, "m", 72000.0, []),
+])
+def test_a_given_with_the_users_number_and_another_unit_is_not_the_users(monkeypatch, value, unit, ran, held):
     shown, row = _volume_turn(monkeypatch, f"unit-giv-{ran}", {
         "givens": [{"id": "g1", "value": value, "unit": unit}, {"id": "g2", "value": 3, "unit": "m"},
                    {"id": "g3", "value": 2, "unit": "m"}],
         "plan": [{"id": "s1", "entry": "formula:excavation_volume", "output": "bank_volume_m3",
                   "inputs": {"length_m": "g1", "width_m": "g2", "depth_m": "g3"}}]},
         f"The excavation is {ran:g} m3.")
-    assert [g.get("checked") for g in row["sheet"]["givens"]] == [None, "user", "user"]
+    assert [g.get("checked") for g in row["sheet"]["givens"]] == held
     assert f"{ran:g} m3" not in shown
     assert not [f for f in row["figures"] if f.get("step") == "s1"]
 
