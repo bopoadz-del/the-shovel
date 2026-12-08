@@ -28,7 +28,6 @@ import json
 import os
 import re
 import threading
-from decimal import Decimal
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -262,11 +261,9 @@ def _shown(value: float) -> str:
     """The figure written out in full, as a person writes one: every digit it
     holds, never an exponent ("-1234567", "0.00002"). A value no float holds
     (inf, nan) is shown by its name."""
-    if value != value or value in (float("inf"), float("-inf")):
-        return repr(value)
-    if value.is_integer():
-        return str(int(value))
-    return format(Decimal(repr(value)), "f")
+    from app.lib.formula_registry import written_in_full
+
+    return written_in_full(value)
 
 
 def parse_data(data: Any) -> Tuple[str, Any]:

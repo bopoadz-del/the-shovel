@@ -343,8 +343,11 @@ def _reads_back(unit: str) -> bool:
 
 
 def _written_figure(number: Any, unit: str) -> str:
-    """A sheet value with a unit as it is passed to a formula's input."""
-    return f"{number:g} {unit}"
+    """A sheet value with a unit as it is passed to a formula's input, every
+    digit written so the registry reads back the same number."""
+    from app.lib.formula_registry import written_in_full
+
+    return f"{written_in_full(number)} {unit}"
 
 
 def _result_value(tool_result: Any, output: str) -> Tuple[Optional[float], str, str, str]:

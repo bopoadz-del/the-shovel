@@ -7,7 +7,7 @@ parameters; arithmetic shown in ``note``.
 """
 from __future__ import annotations
 
-from app.lib.formula_registry import SIGNED_FIGURE, figure_value, formula
+from app.lib.formula_registry import SIGNED_FIGURE, figure_value, formula, written_in_full
 
 import functools
 
@@ -710,7 +710,7 @@ def _fw_presentation_note(unit: str, value: object, existing: object) -> str:
     elif isinstance(value, float) and value == int(value):
         token = f"{int(value)} {unit}"
     elif isinstance(value, float):
-        token = f"{value:g} {unit}"
+        token = f"{written_in_full(value)} {unit}"
     else:
         token = f"{value} {unit}"
     if unit.lower() in note.lower() and (
