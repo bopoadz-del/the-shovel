@@ -619,6 +619,28 @@ def _row_line(row_id: str, row: SheetRow, kind: str) -> str:
 
 ROW_COLUMNS = "id | ref | page | description | unit | quantity | rate | amount | kind"
 
+ROW_TOO_LARGE = "row_too_large"
+
+
+def _row_page(rows: Sequence[tuple[str, SheetRow, str]], page: int, fixed: Any,
+              head: Any) -> dict[str, Any]:
+    """A page of ``(id, row, kind)`` as ``rows`` lines. A bill line ends in its
+    figures, so one too long for any page is never cut: it keeps its place in
+    the paging and is listed in ``refused`` with none of its cells."""
+    room = row_ids.room_beside(fixed, head)
+    entries: list[Any] = []
+    for rid, row, kind in rows:
+        line = _row_line(rid, row, kind)
+        if row_ids.cost(line) > room:
+            line = {"id": rid, "source_pages": _pages_text(row.pages), "reason": ROW_TOO_LARGE,
+                    "error": f"this row is {len(line)} characters long, more than one reply "
+                             "holds; none of it is shown, so no figure of it is read here"}
+        entries.append(line)
+    shown, page, count = _page_of(entries, page, fixed, head)
+    refused = [e for e in shown if not isinstance(e, str)]
+    return {"page": page, "pages": count, **({"refused": refused} if refused else {}),
+            "rows": [e for e in shown if isinstance(e, str)]}
+
 
 def read_section(
     items: Sequence[SheetRow],
@@ -639,21 +661,19 @@ def read_section(
     fp = bill_fingerprint(items)
     kinds = row_kinds(items, ranges)
     sec = secs[section - 1]
-    lines = [_row_line(f"{fp}-{section}.{n}", items[i], kinds[i])
+    lines = [(f"{fp}-{section}.{n}", items[i], kinds[i])
              for n, i in enumerate(sec.rows, start=1)]
     heading = row_ids.headed(sec.path)
-    shown, page, count = _page_of(lines, page, [heading, ROW_COLUMNS], head)
+    paged = _row_page(lines, page, [heading, ROW_COLUMNS], head)
     return {
         "status": "success",
         "bill": fp,
         "section": section,
         "heading": heading,
         "rows_total": len(lines),
-        "page": page,
-        "pages": count,
         "columns": ROW_COLUMNS,
-        "rows": shown,
-        "next": _next_page(page, count, section),
+        **paged,
+        "next": _next_page(paged["page"], paged["pages"], section),
     }
 
 
@@ -687,24 +707,22 @@ def find_rows(
         return {"status": "error",
                 "error": f"this bill has sections 1 to {len(secs)}; section {section} is not one of them"}
     matches = [
-        _row_line(f"{fp}-{s}.{n}", items[i], kinds[i])
+        (f"{fp}-{s}.{n}", items[i], kinds[i])
         for s, sec in enumerate(secs, start=1)
         if section is None or s == section
         for n, i in enumerate(sec.rows, start=1)
         if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
     ]
-    shown, page, count = _page_of(matches, page, [_echoed(text), ROW_COLUMNS], head)
+    paged = _row_page(matches, page, [_echoed(text), ROW_COLUMNS], head)
     return {
         "status": "success",
         "bill": fp,
         "text": _echoed(str(text).strip()),
         "section": section,
         "matches_total": len(matches),
-        "page": page,
-        "pages": count,
         "columns": ROW_COLUMNS,
-        "rows": shown,
-        "next": _next_page(page, count, section, "text"),
+        **paged,
+        "next": _next_page(paged["page"], paged["pages"], section, "text"),
     }
 
 
