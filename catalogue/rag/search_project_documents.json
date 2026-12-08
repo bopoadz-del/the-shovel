@@ -54,7 +54,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Finds the passages of this project's documents that best match a query, in rank order: one result per document, made of its best-matching pages, so a larger top_k brings no more of the same document. To reach another part of a document, search again in the words that part prints (the label beside the figure, the clause number). A ranked sample, never every row: it gives no complete count or total.",
+    "purpose": "Finds the passages of this project's documents that best match a query, in rank order, up to top_k (default 5): one result per document, made of its best-matching pages, so a larger top_k brings no more of one document. To reach another part of it, search again in the words that part prints (the label by the figure, the clause number). A ranked sample, never every row: no complete count or total.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_general_knowledge",

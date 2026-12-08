@@ -51,7 +51,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Reads one document's text by id or exact stored name, from its start up to a fixed length (truncated: cut at that length; partial_read: part of a scan). Of a long document that is the opening pages only and the read does not go on: reach a part further in by a search in the words it prints. Of several sharing a name the project's own is read first; a value naming none lists the names that hold it.",
+    "purpose": "Reads one document's text by id or exact stored name, from its start up to a fixed length (truncated: cut there; partial_read: part of a scan). Of a long one that is the opening only and the read does not go on: reach a later part by a search in its own words. Of several sharing a name one is read, the project's own first; the others are reached by id; a value naming none lists names holding it.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_project_documents",

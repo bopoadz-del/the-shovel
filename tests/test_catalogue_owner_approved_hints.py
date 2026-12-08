@@ -86,11 +86,11 @@ APPROVED_HINT_SHA256 = {
     "knowledge:thermal.monitoring_protocol": "398720e18695a2f13a330a59ebb82ad7c12406f26ed5b449aedf0edf862e0524",
     "knowledge:boq_units_of_measurement": "704e49c7194e3f2355ec12596ed4d560d4d9e35e6b0905a0b5d47f4162abfa41",
     "knowledge:cesmm4_classification_guide": "9f5a28ea038d22031f2f9990a24387f5a7f18e20914635bef1dd528928dcc0d5",
-    "tool:search_project_documents": "3f10244cc324f42eb8a16a1403c1fb483ae31dbed97f459c3da9afe13cceca5d",
+    "tool:search_project_documents": "9a622f008a0a2b3805e117d69c2ba22956fe3532174702108a57bd7b172f5d69",
     "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
     "tool:bill_rows_read": "a85ad4e918cb6a2b843f4490f1f809e1e6c9cb9fd3653d4755eee4f87c88a4bd",
     "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
-    "tool:fetch_document": "783375d7a391daa24b79c9b8b9acc61dafa8a74e067f33581996e50b904be18f",
+    "tool:fetch_document": "9e88d0041411a61707ce5c89bd3ace08038ae4500816280ca1f35f5286a9286b",
     "tool:list_project_documents": "458e21a2c3652a8aee3eb982af86e58495c5c741606969349b0f28cc82bda5c4",
     "tool:table_rows_read": "f7bfdae39b2204f4f634ef72e10558c0d0fcf96f9a5e2291c9c26d5df5b9ea11",
     # owner approved, 5 Dec, stage 1
