@@ -48,3 +48,13 @@ def test_display_lines_still_truncate_with_the_announced_marker(count):
     assert len(shown) == count + 1
     assert "[cut: this line is " in shown[-1]
     assert shown[-1].startswith("x")
+
+
+@pytest.mark.parametrize("number", [1, 3])
+def test_row_too_large_keeps_the_line_number(number):
+    """RowTooLarge.__init__ keeps the 1-based line number it was raised
+    with and says it in the message: the refusal body names that row."""
+    exc = row_ids.RowTooLarge(number)
+    assert isinstance(exc, Exception)
+    assert exc.number == number
+    assert str(number) in str(exc)
