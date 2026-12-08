@@ -166,11 +166,21 @@ def test_each_project_call_logs_one_line_naming_every_bill(project, tmp_path, ca
         assert f"[{status}" in lines[0]
 
 
-@pytest.mark.parametrize("document_id", ["src-none", "doc-none"])
-def test_a_call_with_no_sheet_in_scope_is_logged_with_its_reason(project, caplog, document_id):
+@pytest.mark.parametrize("project_id, document_id, reason", [
+    ("p", "src-none", "no_such_document_in_project"),
+    ("p", "doc-none", "no_such_document_in_project"),
+    ("empty", None, agg.NO_DERIVED_SHEET),
+])
+def test_a_call_with_no_sheet_in_scope_is_logged_with_its_reason(
+        project, monkeypatch, caplog, project_id, document_id, reason):
+    from app.core import projects
+
+    held = projects.list_documents
+    monkeypatch.setattr(projects, "list_documents",
+                        lambda pid, **kw: [] if pid == "empty" else held(pid, **kw))
     caplog.set_level(logging.INFO, logger=agg.__name__)
-    out = agg.aggregate_project_bills("p", row_ids=["abc123-1.1"], document_id=document_id)
-    assert out == {"status": "error", "reason": agg.NO_DERIVED_SHEET}
+    out = agg.aggregate_project_bills(project_id, row_ids=["abc123-1.1"], document_id=document_id)
+    assert (out["status"], out["reason"]) == ("error", reason)
     lines = _logged(caplog)
     assert len(lines) == 1
-    assert f"status=error refused=0 reason={agg.NO_DERIVED_SHEET} bills=0" in lines[0]
+    assert f"status=error refused=0 reason={reason} bills=0" in lines[0]

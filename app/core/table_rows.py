@@ -19,12 +19,12 @@ import os
 from typing import Any
 
 from app.core import row_ids
+from app.core.document_ref import NO_DOCUMENT
 
 _LOG = logging.getLogger(__name__)
 
 READ_TOOL = "table_rows_read"
 
-NO_DOCUMENT = "no_such_document_in_project"
 NOT_A_TABLE = "document_is_not_a_workbook"
 NO_READABLE_BYTES = "document_has_no_readable_bytes"
 UNREADABLE = "workbook_is_not_readable"
@@ -89,13 +89,18 @@ def sheet_index(sheets: list[tuple[str, list[list[str]]]]) -> list[dict[str, Any
 
 
 def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = None,
-               page: int = 1) -> dict[str, Any]:
-    """Without ``sheet``: the sheet index. With it: that sheet's header rows
-    once, then a page of its rows as ``id | A: cell | ...`` (blank cells
-    left out), with what to call for the next page."""
+               page: int = 1, head: Any = None) -> dict[str, Any]:
+    """Without ``sheet``: a page of the sheet index. With it: that sheet's
+    header rows, then a page of its rows as ``id | A: cell | ...`` (blank
+    cells left out), with what to call for the next page. A header block too
+    big to repeat on every page is paged once, ahead of the rows."""
     if sheet is None:
-        return {"status": "ok", "sheets": sheet_index(sheets),
-                "next": f"call {READ_TOOL} with sheet=<number> to read a sheet's rows"}
+        shown, page, count = row_ids.page_of(sheet_index(sheets), page, head=head)
+        more = row_ids.next_page(READ_TOOL, page, count, "sheet", None)
+        return {"status": "ok", "sheets": shown, "sheet_count": len(sheets),
+                "page": page, "pages": count,
+                "next": "; ".join(t for t in (
+                    f"call {READ_TOOL} with sheet=<number> to read a sheet's rows", more) if t)}
     if not isinstance(sheet, int) or isinstance(sheet, bool) or not 1 <= sheet <= len(sheets):
         return {"status": "error", "reason": NO_SUCH_SHEET, "sheet_count": len(sheets)}
     fp = row_ids.fingerprint([rows for _name, rows in sheets])
@@ -103,21 +108,33 @@ def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = No
     kept = numbered_rows(rows)
     heads = header_count(kept) or 0
     data = [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in kept[heads:]]
-    lines, page, count = row_ids.page_of(data, page)
+    header = [_line(f"row {n}", cells) for n, cells in kept[:heads]]
+    if _repeats(header):
+        lines, page, count = row_ids.page_of(data, page, header, head)
+    else:
+        lines, page, count = row_ids.page_of(header + data, page, head=head)
+        header = [line for line in lines if line.startswith("row ")]
+        lines = lines[len(header):]
     return {"status": "ok", "sheet": sheet, "name": name,
-            "header_rows": [_line(f"row {n}", cells) for n, cells in kept[:heads]],
-            "header_found": heads > 0, "rows": lines, "page": page, "pages": count,
+            "header_rows": header, "header_found": heads > 0, "rows": lines,
+            "rows_total": len(data), "page": page, "pages": count,
             "next": row_ids.next_page(READ_TOOL, page, count, "sheet", sheet)}
 
 
+def _repeats(header: list[str]) -> bool:
+    """Whether a header block leaves at least half a page for the rows."""
+    return row_ids.room_beside(header) >= row_ids.room_beside() // 2
+
+
 def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
-                match: Any, column: Any = None) -> dict[str, Any]:
+                match: Any, column: Any = None, page: int = 1,
+                head: Any = None) -> dict[str, Any]:
     """The data rows of ``sheet`` whose cells hold ``match`` (case-insensitive
     contains), or only column ``column``'s cell when a letter is given: their
-    lines as the read prints them, the header rows once, the total number of
-    matches and the cap on how many are shown, so a partial answer is never
-    mistaken for the whole. No match is an ok result with a total of zero,
-    never an error."""
+    lines as the read prints them, paged, the header rows (left out when too
+    big to repeat), the total number of matches and which of them this page
+    shows, so a partial answer is never mistaken for the whole. No match is
+    an ok result with a total of zero, never an error."""
     if not isinstance(sheet, int) or isinstance(sheet, bool) or not 1 <= sheet <= len(sheets):
         return {"status": "error", "reason": NO_SUCH_SHEET, "sheet_count": len(sheets)}
     needle = str(match if match is not None else "").strip().lower()
@@ -139,29 +156,38 @@ def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
 
     hits = [(n, cells) for n, cells in kept[heads:] if holds(cells)]
     total = len(hits)
-    cap = row_ids.READ_PAGE_LINES
-    return {"status": "ok", "sheet": sheet, "name": name, "match": needle,
+    header = [_line(f"row {n}", cells) for n, cells in kept[:heads]]
+    if not _repeats(header):
+        header = []
+    found = [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in hits]
+    lines, page, count = row_ids.page_of(found, page, header, head)
+    message = f"{total} rows match {row_ids.echoed(needle)!r}"
+    if count > 1:
+        # Where this page starts, by the id its first line opens with.
+        ids = [line.split(" | ")[0] for line in found]
+        first = ids.index(lines[0].split(" | ")[0]) + 1
+        message += f"; matches {first} to {first + len(lines) - 1} are shown"
+    kept = "the same match" if col is None else f"the same match, match_column={column_letter(col)}"
+    more = (f"call {READ_TOOL} again with sheet={sheet}, {kept} and "
+            f"page={page + 1} for the next page") if page < count else ""
+    return {"status": "ok", "sheet": sheet, "name": name, "match": row_ids.echoed(needle),
             "column": None if col is None else column_letter(col),
-            "header_rows": [_line(f"row {n}", cells) for n, cells in kept[:heads]],
-            "header_found": heads > 0,
-            "rows": [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in hits[:cap]],
-            "matches_total": total, "cap": cap, "truncated": total > cap,
-            "message": (f"0 rows match {needle!r}" if not total else
-                        f"{total} rows match {needle!r}"
-                        + (f"; the first {cap} are shown, narrow the match or page the "
-                           f"sheet with {READ_TOOL} for the rest" if total > cap else ""))}
+            "header_rows": header, "header_found": heads > 0, "rows": lines,
+            "matches_total": total, "cap": row_ids.READ_PAGE_LINES,
+            "truncated": len(lines) < total, "page": page, "pages": count,
+            "next": more, "message": message}
 
 
 def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], Any]:
     """``(head, sheets)`` of one visible workbook of the project, read from
     its stored bytes; ``sheets`` is ``None`` and ``head`` states the reason
     when it cannot be read."""
-    from app.core import bill_aggregate, doc_index, projects
+    from app.core import bill_aggregate, doc_index, document_ref, projects
 
-    doc = next((d for d in projects.list_documents(project_id)
-                if d.get("id") == document_id and d.get("retrieval_visible") is not False), None)
-    if doc is None:
-        return {"status": "error", "reason": NO_DOCUMENT}, None
+    doc = document_ref.find(project_id, document_id)
+    if doc is None or doc.get("retrieval_visible") is False:
+        return document_ref.no_such_document(project_id, document_id), None
+    document_id = doc.get("id")
     head = {"document_id": document_id, "filename": doc.get("original_name")}
     ext = os.path.splitext(str(doc.get("original_name") or ""))[1].lower()
     if ext not in doc_index._SPREADSHEET_EXTS:
@@ -183,21 +209,22 @@ def read_project_table(project_id: str, document_id: str, sheet: int | None = No
     """:func:`read_table` over one visible document of the project, read
     from its stored bytes; each reason it cannot be read is stated."""
     head, sheets = _project_sheets(project_id, document_id)
-    return head if sheets is None else {**head, **read_table(sheets, sheet, page)}
+    return head if sheets is None else {**head, **read_table(sheets, sheet, page, head)}
 
 
 def locate_project_table(project_id: str, document_id: str, sheet: int,
-                         match: Any, column: Any = None) -> dict[str, Any]:
+                         match: Any, column: Any = None, page: int = 1) -> dict[str, Any]:
     """:func:`locate_rows` over one visible workbook of the project."""
     head, sheets = _project_sheets(project_id, document_id)
-    return head if sheets is None else {**head, **locate_rows(sheets, sheet, match, column)}
+    return head if sheets is None else {**head, **locate_rows(sheets, sheet, match, column, page, head)}
 
 
 def column_index(letter: Any) -> int | None:
     """Column ``letter`` as the read prints it (A, B, .. AA) from 0;
     ``None`` for anything that is not a column letter."""
     text = str(letter or "").strip()
-    if not text.isascii() or not text.isalpha() or not text.isupper():
+    # Three letters (ZZZ) pass the widest sheet a workbook can hold.
+    if len(text) > 3 or not text.isascii() or not text.isalpha() or not text.isupper():
         return None
     index = 0
     for ch in text:

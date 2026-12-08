@@ -262,3 +262,127 @@ def test_parse_rounds(text, ceiling, want):
 def test_a_round_past_the_ceiling_is_refused(text, ceiling):
     with pytest.raises(ValueError):
         rt.parse_rounds(text, ceiling)
+
+
+@pytest.mark.parametrize("kernel", ["kernel:k", "kernel:other"])
+def test_a_chain_is_looked_up_under_its_kernel(kernel):
+    """A chain is no catalogue entry: its lookup column asks for the kernel
+    whose pack holds it; a line keeps its own id."""
+    basis = {"skill:a": _skill("skill:a", "first")}
+    line = {"id": "skill:a", "approved": True, "purpose": LONG_A, "not_to_be_confused_with": []}
+    line["fingerprint"] = kernel_packs.line_fingerprint(basis, "skills", line)
+    chain = {"id": "chain_x", "approved": True, "fingerprint": "", "purpose": LONG_B,
+             "steps": [{"formula": "formula:a", "inputs": {"q": 1}}]}
+    pack = {"kernel": kernel, "skills": [line], "chains": [chain]}
+    items = rt.approved_items(files={}, packs={kernel: pack}, basis=basis)
+    assert {i["id"]: i["entry"] for i in items} == {"skills/skill:a": "skill:a", "chains/chain_x": kernel}
+
+
+# -- as if a stage were on ----------------------------------------------------------
+
+def _staged_packs():
+    def line(i, stage, approved=False):
+        out = {"id": i, "approved": approved, "purpose": LONG_A}
+        return out if stage is None else {**out, "stage": stage}
+
+    return {kid: {"kernel": kid, "formulas": [line("formula:a", 50), line("formula:b", 100),
+                                              line("formula:c", None, True)],
+                  "chains": [{"id": "c1", "approved": False}], "rules": [LONG_B]}
+            for kid in ("kernel:k", "kernel:other")}
+
+
+@pytest.mark.parametrize("stage,kernel,on", [(50, None, [True, False, True]), (100, None, [True, True, True]),
+                                             (10, None, [False, False, True]),
+                                             (100, "kernel:k", [True, True, True])])
+def test_switched_turns_on_the_stage_and_less_in_a_copy(stage, kernel, on):
+    packs = _staged_packs()
+    out = rt.switched(packs, stage, kernel)
+    assert [ln["approved"] for ln in out["kernel:k"]["formulas"]] == on
+    other = [ln["approved"] for ln in out["kernel:other"]["formulas"]]
+    assert other == ([False, False, True] if kernel else on)
+    assert out["kernel:k"]["chains"][0]["approved"] is False  # no stage: left as it is
+    assert packs == _staged_packs()  # the packs given are not changed
+
+
+@pytest.mark.parametrize("stage", [50, 100])
+def test_as_if_stage_swaps_the_loader_and_puts_it_back(monkeypatch, stage):
+    from app.agents.driver import catalogue, context
+
+    monkeypatch.setattr(kernel_packs, "load", lambda root=None: _staged_packs())
+    real = kernel_packs.load
+    catalogue._CACHE["old"] = context._TEACHING["old"] = "x"
+    with pytest.raises(RuntimeError):
+        with rt.as_if_stage(stage):
+            assert not catalogue._CACHE and not context._TEACHING
+            assert kernel_packs.load()["kernel:k"]["formulas"][0]["approved"] is True
+            catalogue._CACHE["new"] = context._TEACHING["new"] = "y"
+            raise RuntimeError("boom")
+    assert kernel_packs.load is real and not catalogue._CACHE and not context._TEACHING
+
+
+@pytest.mark.parametrize("words", [LONG_A, LONG_B])
+def test_line_words_are_every_word_but_the_ids(words):
+    line = {"when_not": words, "fed_by": [{"id": "formula:x", "what": "in"}],
+            "feeds": [{"id": "formula:y", "what": "out"}], "informs": ["formula:z"],
+            "question_kinds": ["q"], "steps": ["s0", "s1"], "refusals": ["r"], "done_when": "d",
+            "example": {"given": "g", "result": " "}}
+    assert rt.line_words(line) == [
+        ("when_not", words), ("fed_by formula:x", "in"), ("feeds formula:y", "out"),
+        ("question_kinds 0", "q"), ("steps 0", "s0"), ("steps 1", "s1"), ("refusals 0", "r"),
+        ("done_when", "d"), ("example given", "g")]
+    assert rt.line_words({}) == []
+
+
+@pytest.mark.parametrize("every_word", [True, False])
+def test_every_word_adds_the_other_words_and_the_staged_parts(every_word):
+    pack = {"kernel": "kernel:k", "craft": [{"id": "t", "approved": True, "text": LONG_B}],
+            "chains": [], "skills": [{"id": "skill:a", "approved": True, "purpose": LONG_A,
+                                      "when_not": LONG_B, "fingerprint": ""}]}
+    items = rt.approved_items(files={}, packs={"kernel:k": pack},
+                              basis={"skill:a": _skill("skill:a", "first")}, every_word=every_word)
+    got = {i["id"]: [p[0] for p in i["parts"]] for i in items}
+    assert got == ({"skills/skill:a": ["purpose", "when_not"], "craft/t": ["text"]} if every_word
+                   else {"skills/skill:a": ["purpose"]})
+
+
+@pytest.mark.parametrize("kernel,left", [(None, 2), ("kernel:k", 1)])
+def test_stage_notes_sizes_and_chains_left_off(kernel, left):
+    notes = rt.stage_notes({"a": {"chars": 7}}, {"a": {"chars": 19}}, _staged_packs(), kernel)
+    assert "| a | 7 | 19 |" in notes
+    assert f"(unapproved, no stage): {left} (" in notes
+
+
+def _pack_files():
+    root = kernel_packs.packs_dir()
+    return {n: open(os.path.join(root, n), "rb").read() for n in sorted(os.listdir(root))}
+
+
+@pytest.mark.parametrize("stage", ["50", "100"])
+def test_the_run_writes_no_pack_file_and_leaves_the_plain_run_as_it_was(tmp_path, monkeypatch, stage):
+    """Three whole runs of ``main``, kept inside the test time limit: one hat
+    is read, and the lookup column (tested on its own above) is not filled."""
+    from app.agents.driver import catalogue, context
+
+    one_hat = context.hats()[:1]
+    monkeypatch.setattr(context, "hats", lambda: one_hat)
+    monkeypatch.setattr(rt, "in_lookup", lambda text, entry_id: "n/a")
+    entry = kernel_packs.load()["kernel:commercial"]["formulas"][0]["id"]
+    looked = catalogue.lookup([entry])
+    before = _pack_files()
+    out = {n: str(tmp_path / f"{n}.md") for n in ("plain", "staged", "again")}
+    rt.main(["--sheet-rounds", "", "--markdown", out["plain"]])
+    rt.main(["--sheet-rounds", "", "--as-if-stage", stage, "--kernel", "commercial", "--markdown", out["staged"]])
+    rt.main(["--sheet-rounds", "", "--markdown", out["again"]])
+    text = {n: open(p, encoding="utf-8").read() for n, p in out.items()}
+    assert _pack_files() == before
+    assert catalogue.lookup([entry]) == looked
+    assert text["again"] == text["plain"] and "AS IF" not in text["plain"]
+    assert f"AS IF stage {stage} were on for kernel:commercial" in text["staged"]
+    assert "pack kernel:planning" not in text["staged"]
+
+
+@pytest.mark.parametrize("argv", [["--kernel", "commercial"], ["--as-if-stage", "50", "--kernel", "nothing"]])
+def test_a_kernel_without_a_stage_or_without_a_pack_is_refused(argv):
+    with pytest.raises(SystemExit) as stop:
+        rt.main(argv)
+    assert stop.value.code == 2

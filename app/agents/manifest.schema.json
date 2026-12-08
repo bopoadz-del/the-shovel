@@ -14,6 +14,7 @@
     "extends": { "type": "string", "description": "Base manifest id (required when kind=hat)" },
     "discipline": { "type": "string", "enum": ["base", "planning", "commercial", "contracts", "qaqc", "procurement", "quantities", "safety", "design"] },
     "system_prompt_guidance": { "type": "string", "minLength": 1 },
+    "point_of_view": { "type": "string" },
     "activation": {
       "type": "object",
       "required": ["triggers", "mode", "default_enabled"],

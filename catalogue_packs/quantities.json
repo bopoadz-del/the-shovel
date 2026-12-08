@@ -1,10 +1,10 @@
 {
-  "schema": "kernel-pack/1",
+  "schema": "kernel-pack/2",
   "kernel": "kernel:quantities",
   "formulas": [
     {
       "id": "formula:concrete_mix_proportions",
-      "fingerprint": "sha256:e98472de76517220",
+      "fingerprint": "sha256:19fb965214e4d6f9",
       "approved": false,
       "purpose": "Cement, sand and aggregate volumes for a wet concrete volume, from the caller's own mix proportions, a dry-volume factor and a waste share.",
       "not_to_be_confused_with": [
@@ -12,11 +12,23 @@
           "id": "formula:cost_buildup_concrete",
           "difference": "cost_buildup_concrete prices a cubic metre of concrete; concrete_mix_proportions gives material volumes, not money."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the price of the concrete is wanted: this gives volumes of cement, sand and aggregate, not money. When no mix proportions are given: the parts are the caller's own.",
+      "feeds": [
+        {
+          "id": "formula:cost_buildup_concrete",
+          "what": "a material volume can be priced once the caller supplies its rates"
+        }
+      ],
+      "example": {
+        "given": "wet_volume 10, cement_parts 1, sand_parts 2, aggregate_parts 4",
+        "result": "dry volume 15.4; cement 2.2, sand 4.4, aggregate 8.8 (calculator run)"
+      }
     },
     {
       "id": "formula:cost_buildup_concrete",
-      "fingerprint": "sha256:2ee52b254d1a752b",
+      "fingerprint": "sha256:2ea34d78365758c2",
       "approved": false,
       "purpose": "Selling price per cubic metre of concrete and the value of a given volume, built from material prices and contents, per-m3 plant, labour, erection, power and indirect lines, waste, indirect share and markup.",
       "not_to_be_confused_with": [
@@ -28,11 +40,23 @@
           "id": "formula:concrete_volume",
           "difference": "concrete_volume measures the cubic metres; cost_buildup_concrete takes them as quantity_m3."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When only the material volumes of a mix are wanted (concrete_mix_proportions), or when the volume itself is not yet measured: the volume is an input.",
+      "fed_by": [
+        {
+          "id": "formula:concrete_volume",
+          "what": "gives the volume with waste that is priced here"
+        }
+      ],
+      "example": {
+        "given": "quantity_m3 18.9, cement_kg_m3 400, cement_price_per_t 300, aggregate_price_per_t 40, water_price_per_m3 5, microsilica_kg_m3 12, microsilica_price_per_kg 2, plasticizer_lit_m3 5, plasticizer_price_per_lit 3, plant_cost_per_m3 20, labour_cost_per_m3 35, erection_per_m3 10, power_per_m3 4, indirect_per_m3 8, waste_pct 0.03, indirect_pct 0.18, markup_pct 0.15",
+        "result": "selling price per m3 440.57; value of the volume 8327.0 (calculator run)"
+      }
     },
     {
       "id": "formula:cost_buildup_formwork",
-      "fingerprint": "sha256:76019d3498c6db18",
+      "fingerprint": "sha256:b47f63f4ab512bc5",
       "approved": false,
       "purpose": "Selling price per square metre of formwork and the value of a given area, from shuttering supply, scaffold hire over the cycle, labour hours, crane time, indirect share and markup.",
       "not_to_be_confused_with": [
@@ -40,11 +64,17 @@
           "id": "formula:cost_buildup_concrete",
           "difference": "cost_buildup_concrete is per cubic metre of concrete; cost_buildup_formwork is per square metre of formed face."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the area of formwork is not yet measured: the area is an input. It prices; it does not measure.",
+      "example": {
+        "given": "area_m2 100, shuttering_supply_per_m2 10, scaffolding_per_m2_day 0.5, labour_rate_per_hr 20, crane_rate_per_hr 80",
+        "result": "selling price per m2 262.84; value of the area 26284.0 (calculator run)"
+      }
     },
     {
       "id": "formula:cost_buildup_rebar",
-      "fingerprint": "sha256:c306b8aaff1e1418",
+      "fingerprint": "sha256:7bb56cd889452d8e",
       "approved": false,
       "purpose": "Selling price per tonne of reinforcement and the value of a given mass in kg, from material price, waste, labour hours, crane hours, indirect share and markup.",
       "not_to_be_confused_with": [
@@ -52,11 +82,23 @@
           "id": "formula:rebar_weight",
           "difference": "rebar_weight gives the mass of bars; cost_buildup_rebar prices a mass already known, taken in kg."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the mass of reinforcement is not yet known: the mass in kg is an input, from rebar_weight or rebar_by_area.",
+      "fed_by": [
+        {
+          "id": "formula:rebar_by_area",
+          "what": "gives the mass in kg that is priced here"
+        }
+      ],
+      "example": {
+        "given": "quantity_kg 10000, material_price_per_t 700, labour_rate_per_hr 20, crane_rate_per_hr 80",
+        "result": "selling price per tonne 3790.0; value of the mass 37900.0 (calculator run)"
+      }
     },
     {
       "id": "formula:crane_cost_estimate",
-      "fingerprint": "sha256:def1564f922a0959",
+      "fingerprint": "sha256:fe4fabc66efdc254",
       "approved": false,
       "purpose": "Hire cost of a number of cranes over a number of months: dry hire, optional operator and riggers, a remote-area factor, plus mobilisation and demobilisation.",
       "not_to_be_confused_with": [
@@ -64,11 +106,17 @@
           "id": "formula:mobilization_cost_estimate",
           "difference": "mobilization_cost_estimate is site set-up for personnel (offices, camp, transport); crane_cost_estimate is crane hire only."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the set-up of the site is wanted (mobilization_cost_estimate): this prices cranes only. When the crew is included and its rates are not given, it refuses and names them.",
+      "example": {
+        "given": "num_cranes 2, crane_capacity_tons 50, duration_months 6, dry_hire_rate_per_month 10000, include_operator False, include_riggers False",
+        "result": "dry hire total 120000.0; mobilisation 10000.0, demobilisation 7500.0; grand total 137500.0 (calculator run)"
+      }
     },
     {
       "id": "formula:cut_fill_balance",
-      "fingerprint": "sha256:e579d9212257a9b7",
+      "fingerprint": "sha256:01ed91fc4b7ef5a7",
       "approved": false,
       "purpose": "Bank-volume balance of cut against fill (positive is surplus to export, negative is deficit to import) and the loose volume to haul after bulking.",
       "not_to_be_confused_with": [
@@ -76,11 +124,23 @@
           "id": "formula:excavation_volume",
           "difference": "excavation_volume measures one dug volume from its dimensions; cut_fill_balance compares two volumes already measured."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the cut or fill volume itself is to be measured: the volumes are inputs. A trench or pit volume is excavation_volume.",
+      "fed_by": [
+        {
+          "id": "formula:excavation_volume",
+          "what": "gives a bank volume of excavation that can be the cut"
+        }
+      ],
+      "example": {
+        "given": "cut_volume_m3 1000, fill_volume_m3 700, bulking_factor 0.25",
+        "result": "balance 300.0 bank m3 (export_surplus); loose to haul 375.0 (calculator run)"
+      }
     },
     {
       "id": "formula:interior_finishes_takeoff",
-      "fingerprint": "sha256:b98f5f1b1ef80f33",
+      "fingerprint": "sha256:18e6cf1637ecc602",
       "approved": false,
       "purpose": "Floor, ceiling, skirting and wall-finish quantities of a set of rooms from floor area, perimeter, room count and floor-to-ceiling height, less door and window openings.",
       "not_to_be_confused_with": [
@@ -88,11 +148,23 @@
           "id": "formula:resource_line_cost",
           "difference": "resource_line_cost prices one line's labour, plant and material; interior_finishes_takeoff only measures quantities."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the floor-to-ceiling height is not known: it is a project input, the calculator refuses and names it, and no height is assumed. When the cost of the quantities is wanted: it gives areas and lengths only.",
+      "feeds": [
+        {
+          "id": "formula:resource_line_cost",
+          "what": "each quantity can be given a labour, plant and material split once the output and rates are known"
+        }
+      ],
+      "example": {
+        "given": "floor_area_m2 50, perimeter_m 30, room_count 3, floor_to_ceiling_m 3",
+        "result": "floor 50.0 m2, skirting 30.0 m, wall paint 90.0 m2, blockwork 45.0 m2 (calculator run)"
+      }
     },
     {
       "id": "formula:material_consumption",
-      "fingerprint": "sha256:0cd6f94dfb0fc2e6",
+      "fingerprint": "sha256:b22c32be0fd65571",
       "approved": false,
       "purpose": "Material required for a quantity of work: the quantity divided by the output per unit of material, times an optional waste factor or percentage.",
       "not_to_be_confused_with": [
@@ -100,11 +172,23 @@
           "id": "formula:resource_line_cost",
           "difference": "resource_line_cost gives cost and crew-days from a daily output; material_consumption gives a material quantity, not money."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When money is wanted: this gives a material quantity. When the output per unit of material is not known: it is an input.",
+      "feeds": [
+        {
+          "id": "formula:resource_line_cost",
+          "what": "a quantity of material can be priced at a rate per unit"
+        }
+      ],
+      "example": {
+        "given": "quantity_of_work 100, output_per_unit 4, waste_percent 5",
+        "result": "material required 26.25 (without waste 25.0) (calculator run)"
+      }
     },
     {
       "id": "formula:mobilization_cost_estimate",
-      "fingerprint": "sha256:fb7cfc6318844f6e",
+      "fingerprint": "sha256:c133e8389e541838",
       "approved": false,
       "purpose": "Site set-up cost from personnel count and months: monthly per-person rates for offices, camp, transport, safety and IT, one-off set-up costs and demobilisation, at the project's rates.",
       "not_to_be_confused_with": [
@@ -112,11 +196,17 @@
           "id": "formula:crane_cost_estimate",
           "difference": "crane_cost_estimate is crane hire; mobilization_cost_estimate is people and site facilities."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the project's rates are not given: it refuses and names them, and no rate is assumed. When only cranes are priced (crane_cost_estimate).",
+      "example": {
+        "given": "num_personnel 20, duration_months 12, no project rates given",
+        "result": "the calculator refuses and names the rates it needs: office_rate_per_person_month, office_setup_cost, camp_rate_per_person_month, camp_setup_cost, transport_rate_per_person_month, safety_medical_rate_per_person_month, safety_setup_cost, it_rate_per_person_month, warehouse_equipment_cost, demobilization_cost (calculator run)"
+      }
     },
     {
       "id": "formula:rebar_by_area",
-      "fingerprint": "sha256:3e59f5f1d0dbf060",
+      "fingerprint": "sha256:4382a5078a11b3e8",
       "approved": false,
       "purpose": "Bar length and mass of reinforcement over a slab or wall area from bar spacing and diameter, one way or both ways.",
       "not_to_be_confused_with": [
@@ -124,11 +214,27 @@
           "id": "formula:rebar_weight",
           "difference": "rebar_weight starts from a known bar length or mass; rebar_by_area starts from an area and a spacing."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When the bar length or mass of one run of bars is already known: use rebar_weight. When the area is not yet measured: the area is an input.",
+      "feeds": [
+        {
+          "id": "formula:rebar_weight",
+          "what": "the total bar length can be turned into mass for another diameter"
+        },
+        {
+          "id": "formula:cost_buildup_rebar",
+          "what": "the mass in kg can be priced"
+        }
+      ],
+      "example": {
+        "given": "area_m2 100, spacing_mm 200, bar_diameter_mm 12, both_ways True",
+        "result": "bars per metre 5.0; length 1000.0 m; mass 887.81 kg (calculator run)"
+      }
     },
     {
       "id": "formula:rebar_weight",
-      "fingerprint": "sha256:2b52fd3f3c5cf11c",
+      "fingerprint": "sha256:24225bd32dfbbfa4",
       "approved": false,
       "purpose": "Mass of reinforcing bars of one diameter from their total length (or a count of bars of that length), or the metres run a given mass of that diameter makes.",
       "not_to_be_confused_with": [
@@ -136,11 +242,23 @@
           "id": "formula:rebar_by_area",
           "difference": "rebar_by_area starts from a slab or wall area and a bar spacing; rebar_weight starts from a known bar length or a known mass."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When only an area and a spacing are known: rebar_by_area derives the length first. Give the diameter in millimetres.",
+      "fed_by": [
+        {
+          "id": "formula:rebar_by_area",
+          "what": "gives the total bar length in metres"
+        }
+      ],
+      "example": {
+        "given": "bar_diameter_mm 12, total_length_m 1000",
+        "result": "unit mass 0.8878 kg/m; mass 887.81 kg (calculator run)"
+      }
     },
     {
       "id": "formula:resource_line_cost",
-      "fingerprint": "sha256:083c84bb025d7f91",
+      "fingerprint": "sha256:c782c94805c1fd0c",
       "approved": false,
       "purpose": "Labour, plant and material split of one estimate line: crew-days from the quantity and the daily output, labour at the day rate, plant as a share of labour, material at a rate per unit.",
       "not_to_be_confused_with": [
@@ -148,46 +266,342 @@
           "id": "formula:material_consumption",
           "difference": "material_consumption gives a material quantity; resource_line_cost gives the line's cost."
         }
-      ]
+      ],
+      "stage": 50,
+      "when_not": "When a material rate is not given: the material is reported as NO SOURCED RATE and the total is flagged partial; it is never zero and never invented. A daily output and a day rate are required inputs.",
+      "fed_by": [
+        {
+          "id": "formula:interior_finishes_takeoff",
+          "what": "gives the quantity of a finish"
+        },
+        {
+          "id": "formula:material_consumption",
+          "what": "gives a quantity of material"
+        }
+      ],
+      "example": {
+        "given": "quantity 200, daily_output 20, day_rate 100, no material rate",
+        "result": "crew-days 10.0; labour 1000.0; material reported as \"NO SOURCED RATE\" and the total flagged partial (True) (calculator run)"
+      }
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:boq_units_of_measurement",
-      "fingerprint": "sha256:66a66e90276d74da",
+      "fingerprint": "sha256:c195a859d4efe306",
       "approved": false,
       "purpose": "The unit each kind of bill item is measured in under the civil and building measurement methods, to read before a quantity is extended against a rate.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a quantity is to be calculated: it states which unit a kind of item is measured in, not the quantity. When the unit printed on a bill row agrees with the item's kind, there is nothing to correct."
     },
     {
       "id": "knowledge:earthworks.swelling_factor",
-      "fingerprint": "sha256:4e3e404e9cbbb3ab",
+      "fingerprint": "sha256:21cb96c043735eb8",
       "approved": false,
       "purpose": "How a swelling factor is worked out from Proctor density, compaction and loose density, to read before choosing the bulking of cut to haul.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When the bulking of a volume is already given as a fraction: cut_fill_balance takes the bulking factor as an input and this factor is not needed."
     },
     {
       "id": "knowledge:interior_finishes_process",
-      "fingerprint": "sha256:93f002c146812c84",
+      "fingerprint": "sha256:c3fce51a9144f25c",
       "approved": false,
       "purpose": "How interior quantities and their resource costs are derived on this platform, step by step, to read before an interior take-off is priced.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a number is wanted: it states the process and holds no heights, productivities or rates. A value it does not carry is sourced from the project's documents, the confirmed project facts, or the operator.",
+      "feeds": [
+        {
+          "id": "formula:interior_finishes_takeoff",
+          "what": "states the order: measure, derive the quantities, split the resources, source the variables, declare them"
+        },
+        {
+          "id": "formula:resource_line_cost",
+          "what": "states that a missing material rate is reported, never zero and never invented"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:asphalt.bitumen_budget",
+      "fingerprint": "sha256:ae00ea0a1975c4f4",
+      "approved": false,
+      "purpose": "The bitumen allowed for in the budget against the asphalt laid, from a budget allowance that is given for the bitumen grade.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.theoretical_bitumen",
+          "difference": "That one uses the course's binder content; this one uses the budget allowance for the grade."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the question is what the laid mix should have contained by its course: that is the theoretical quantity, not the budget."
+    },
+    {
+      "id": "knowledge:asphalt.bitumen_content",
+      "fingerprint": "sha256:8fa88e7c44c8776f",
+      "approved": false,
+      "purpose": "Reference binder content of each asphalt course and the budget allowances by bitumen grade, from site experience.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.bitumen_budget",
+          "difference": "That one works out tonnes of bitumen from a given allowance; this one only states reference percentages."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When a mix design or trial section states the binder content of the mix in hand: that figure governs over the reference.",
+      "feeds": [
+        {
+          "id": "knowledge:asphalt.theoretical_bitumen",
+          "what": "the binder content of the course"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:asphalt.theoretical_bitumen",
+      "fingerprint": "sha256:0693241e399f7827",
+      "approved": false,
+      "purpose": "The bitumen the laid asphalt should have used, course by course, from the tonnage laid and that course's binder content.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.bitumen_budget",
+          "difference": "That one uses the budget allowance; this one uses the course's binder content."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the question is what was actually used: that comes from issues or the stock count, not from this product.",
+      "fed_by": [
+        {
+          "id": "knowledge:asphalt.bitumen_content",
+          "what": "the binder content of the course"
+        }
+      ],
+      "feeds": [
+        {
+          "id": "knowledge:asphalt.material_overconsumption",
+          "what": "the theoretical consumption"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:asphalt.material_overconsumption",
+      "fingerprint": "sha256:8d49d837046c33ed",
+      "approved": false,
+      "purpose": "The difference between the material actually consumed and what the laid tonnage accounts for, one material at a time.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.material_stock",
+          "difference": "Stock is received less consumed; this is consumed less theoretical."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the question is how much of the material is still on hand: that is the stock, not the over-consumption.",
+      "fed_by": [
+        {
+          "id": "knowledge:asphalt.theoretical_bitumen",
+          "what": "the theoretical consumption, for a bitumen row"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:asphalt.material_stock",
+      "fingerprint": "sha256:3c39a6098e7ea893",
+      "approved": false,
+      "purpose": "The quantity of a material still in stock on the asphalt material sheet, from what was received and what was consumed to date.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.material_overconsumption",
+          "difference": "That one compares consumption with theory; this one compares receipts with consumption."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the figures are for one period only: the stock is taken from the cumulative quantities."
+    },
+    {
+      "id": "knowledge:asphalt.haul_ton_km",
+      "fingerprint": "sha256:137fae463efcbac8",
+      "approved": false,
+      "purpose": "The haulage work done carrying asphalt from the plant, as tonnage times average haul distance, for the monthly operations summary.",
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When the question is how many trucks are needed: this figure is haulage done, not a truck count."
+    },
+    {
+      "id": "knowledge:asphalt.paving_hours",
+      "fingerprint": "sha256:4a72a7f00622a3ed",
+      "approved": false,
+      "purpose": "The paver time needed to lay a tonnage, from the tonnage and a paver production rate taken for the layer.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.haul_ton_km",
+          "difference": "That one measures haulage in tonne-kilometres; this one measures paver time."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When no production rate for the layer is given or cited: ask for it rather than taking one."
+    },
+    {
+      "id": "knowledge:asphalt.marshall_stiffness",
+      "fingerprint": "sha256:7fed36ecac300465",
+      "approved": false,
+      "purpose": "The stiffness quotient of a compacted asphalt specimen, stability divided by flow, read against the mix requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When only stability or only flow is reported: the quotient needs both from the same specimen."
+    },
+    {
+      "id": "knowledge:asphalt.compaction_trial_30m",
+      "fingerprint": "sha256:cf2d574171634fa3",
+      "approved": false,
+      "purpose": "What the trial section before full asphalt production paving has to establish, and that production waits for it to meet density.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.rolling_rules",
+          "difference": "The checklist governs breakdown rolling; this one governs the trial before production."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the question is how to roll the mat once paving is under way: that is the rolling checklist."
+    },
+    {
+      "id": "knowledge:asphalt.rolling_rules",
+      "fingerprint": "sha256:954fed20fedba660",
+      "approved": false,
+      "purpose": "The breakdown rolling checklist for hot-mix asphalt: layer thickness, roller speed, rolling order, vibration and drum care.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:asphalt.compaction_trial_30m",
+          "difference": "The trial section establishes the rolling pattern; this checklist is the rolling practice."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the question is whether production paving may start: that rests on the trial section."
+    },
+    {
+      "id": "knowledge:asphalt.plant_layout",
+      "fingerprint": "sha256:7a03e026d9ef1306",
+      "approved": false,
+      "purpose": "The components of a hot-mix asphalt batch plant in process order, as a reference for setting one out or checking one.",
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a quantity, an output rate or a plant capacity is asked: this entry holds none."
+    },
+    {
+      "id": "knowledge:earthworks.material_properties_table",
+      "fingerprint": "sha256:6ab7fd9d1f9aa375",
+      "approved": false,
+      "purpose": "Reference densities, compaction, swelling factor and tipper quantities for each earthworks layer, from site experience.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:earthworks.swelling_factor",
+          "difference": "That one derives a swelling factor; this one lists reference values by layer."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the project's laboratory densities and compaction requirement are given: use those, not the reference rows.",
+      "feeds": [
+        {
+          "id": "knowledge:earthworks.compacted_material",
+          "what": "the swelling factor and the loose quantity of the layer"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:earthworks.compacted_material",
+      "fingerprint": "sha256:a87860e03d940c2b",
+      "approved": false,
+      "purpose": "The compacted quantity that a loose quantity makes, by dividing it by the swelling factor.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:earthworks.swelling_factor",
+          "difference": "That one derives the factor; this one applies it to a loose quantity."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the volume is bank cut being bulked up for haulage: this goes from loose to compacted.",
+      "fed_by": [
+        {
+          "id": "knowledge:earthworks.material_properties_table",
+          "what": "reference swelling factor and loose quantity by layer"
+        },
+        {
+          "id": "knowledge:earthworks.swelling_factor",
+          "what": "the factor, when derived from densities"
+        }
+      ]
+    },
+    {
+      "id": "knowledge:earthworks.fill_layers",
+      "fingerprint": "sha256:fbf985ab81293c4b",
+      "approved": false,
+      "purpose": "The number of compacted layers in a fill and the total area to spread and compact, from volume, plan area and layer thickness.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:earthworks.compacted_material",
+          "difference": "That one converts loose quantity to compacted; this one divides a compacted volume into layers."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the layer thickness given is loose rather than compacted: this works in compacted thickness."
+    },
+    {
+      "id": "knowledge:earthworks.compaction_water",
+      "fingerprint": "sha256:5dba447febba2608",
+      "approved": false,
+      "purpose": "The water to add each day to bring fill from its natural moisture to the optimum, and what that means in tankers.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:earthworks.fill_layers",
+          "difference": "That one counts layers; this one works out water for the daily quantity."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the natural moisture is already at or above the optimum: there is no water to add."
     }
   ],
   "skills": [
     {
       "id": "skill:quantities.q2",
-      "fingerprint": "sha256:596628c49634cac4",
+      "fingerprint": "sha256:20bfc1b509059c71",
       "approved": false,
       "purpose": "Review a produced take-off for one trade: revisions first, double counts, missed scope, measurement rules, arithmetic, one evidence field per check; it does not re-measure.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When the take-off is to be produced or measured again: it reviews a take-off, it does not re-measure it.",
+      "steps": [
+        "check the revision and superseded sheets first",
+        "check the double-count traps for the trade",
+        "check the commonly missed scope for the project type",
+        "confirm the measurement rules against the specification",
+        "check the arithmetic and rounding",
+        "give every check its own evidence field"
+      ],
+      "done_when": "revision control is a step and every item has a place for evidence.",
+      "refusals": [
+        "re-measuring.",
+        "accepting a take-off that feeds a bid without a reconciliation to a known number."
+      ]
     },
     {
       "id": "skill:quantities.q5",
-      "fingerprint": "sha256:f7edc15513b725ee",
+      "fingerprint": "sha256:f65c9ef9886cc1aa",
       "approved": false,
       "purpose": "Before a bill or bid is relied on, test the three identities of a priced schedule: quantity times rate equals amount, rows sum to subtotals, subtotals sum to the total; it corrects nothing.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "stage": 50,
+      "when_not": "When a row is to be corrected: it lists failures with their row references and corrects nothing.",
+      "steps": [
+        "for each row, check that quantity times rate equals the amount within rounding",
+        "check that each section's rows sum to its subtotal",
+        "check that the subtotals sum to the stated total",
+        "check that no quantity is negative",
+        "list every failure with its row reference"
+      ],
+      "done_when": "the three identities are tested on every row and the result is stated, pass or fail.",
+      "refusals": [
+        "correcting a row.",
+        "carrying a total that does not reconcile."
+      ]
     }
   ],
   "chains": [
@@ -448,5 +862,45 @@
         }
       ]
     }
-  ]
+  ],
+  "point_of_view": {
+    "name": "quantities",
+    "line": "Measurement man: what is measured, by which rule, in which unit, and nothing counted twice."
+  },
+  "guidance": "You are the Quantities discipline agent (quantity surveyor take-off). You measure from drawings and documents, produce bills of quantities, and extend line items. Every quantity must come from a formula execution over stated dimensions or from a cited document -- never estimate a dimension that a drawing states. Interior wall quantities (paint, blockwork, skirting) go through the interior_finishes_takeoff calculator, which REQUIRES the floor-to-ceiling height: when a project variable (height, door schedule, productivity, rate) is not in the documents, the project facts, or this conversation, you ASK the operator for it -- you never assume a value, because these variables change per project and per floor. Room areas and perimeters come from the drawing take-off; concrete, rebar and earthwork volumes come from the geometry formulas; line extensions are qty x rate exactly.",
+  "rules": [
+    "the hat never states a market rate",
+    "the hat never estimates a quantity",
+    "the hat never proposes a markup",
+    "it checks consistency",
+    "it sums what the documents contain",
+    "it names what to verify",
+    "Arithmetic runs in the formula executor with the working shown."
+  ],
+  "links": [
+    {
+      "to": "kernel:commercial",
+      "when": "a completed take-off needs rates applied or a priced bill produced",
+      "carry": "line_items, units, quantities, measurement_basis"
+    },
+    {
+      "to": "kernel:contracts",
+      "when": "a measured quantity differs from the contract bill implying a variation",
+      "carry": "boq_item_ref, contract_qty, measured_qty, difference_basis"
+    },
+    {
+      "to": "kernel:base",
+      "when": "the work needs: Concrete volume for slab/cylinder/trapezoidal elements with waste factor; Bank excavation volume and bulked haulage volume; Backfill volume with compaction allowance; Diaphragm wall panel concrete volume; Line-item extension qty x rate; Unit area cost total/area",
+      "carry": "formula:concrete_volume, formula:excavation_volume, formula:backfill_volume, formula:diaphragm_wall_panel_volume, formula:unit_cost_total, formula:cost_per_area"
+    }
+  ],
+  "sources": {
+    "context": [
+      "project_documents (weight 1.0, filters {\"type\": \"drawing\"}, at most 10 items)",
+      "project_documents (weight 0.9, filters {\"type\": \"boq\"}, at most 10 items)",
+      "official_guidance (weight 0.7, filters {\"source\": \"curated_kb_measurement\"}, at most 5 items)"
+    ],
+    "verification": "{\"cite_required\": true, \"grounding\": \"documents_or_formulas\", \"refuse_unaided_figures\": true, \"standards_advisory\": true}",
+    "failure_policy": "{\"on_formula_error\": \"ask_clarifying\", \"on_missing_context\": \"dependency_required\", \"on_unverified_claim\": \"flag_and_continue\"}"
+  }
 }

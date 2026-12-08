@@ -37,6 +37,10 @@ BETA = _spec("zz_beta_calc", "Beta load", "otherhat", "Loads beta.", {
 
 @pytest.fixture
 def two_formula_registry(monkeypatch):
+    # The calculator table is built from the registry when its module is first
+    # imported: import it from the real registry before the stand-in goes in,
+    # or the table keeps the two stand-ins for every later test file.
+    import app.lib.construction_formulas  # noqa: F401
     monkeypatch.setattr(formula_registry, "specs_for", lambda hat: [ALPHA])
     monkeypatch.setattr(formula_registry, "all_specs", lambda: [ALPHA, BETA])
     monkeypatch.setattr(formula_registry, "parameters", lambda spec: spec._params)
@@ -81,7 +85,9 @@ def test_both_paths_offer_the_same_catalogue(monkeypatch, two_formula_registry, 
     _specs, lines = driver_tools.calculator_catalogue(None)
     assert [s.name for s in _specs] == [base.name, other.name]
     assert f"- {base.name}: {base.display_name}. {base.description}" in default_desc
-    assert f"- {other.name}: {other.display_name} ({other.owner})" in default_desc
+    # A calculator outside the offer carries the same line, what it does included:
+    # a hat is focus, never content.
+    assert f"- {other.name}: {other.display_name}. {other.description}" in default_desc
     for line in lines:
         assert line in driver_desc
         assert line in default_desc

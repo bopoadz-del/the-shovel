@@ -504,6 +504,47 @@ def example_shown(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [shown]
 
 
+def teaching_text(doc: Dict[str, Any]) -> str:
+    """One catalogue file's hints as the model reads them on every turn:
+    its id and purpose, then every other part whole and word for word from
+    the file -- each neighbour it must not be confused with, when it is not
+    for the job, each kind of question it answers, what each output means,
+    each link to what feeds it or what it feeds, and its worked example."""
+    hints = doc["hints"]
+    out = [f"- {doc['id']}: {hints.get('purpose') or ''}".rstrip()]
+    out += [f"  not to be confused with {n['id']}: {n['difference']}"
+            for n in hints.get("not_to_be_confused_with") or []]
+    if hints.get("when_not"):
+        out.append(f"  not for: {hints['when_not']}")
+    out += [f"  question kind {q.get('kind', '?')} ({q['role']}): {q['how']}"
+            for q in hints.get("question_kinds") or []]
+    out += [f"  output {name}: {words}" for name, words in (hints.get("output_meaning") or {}).items()]
+    out += [f"  {link['role']} {link['id']}: {link.get('how') or ''}".rstrip()
+            for link in hints.get("links") or []]
+    for shown in example_shown(doc):
+        out += [f"  example {key}: {shown[key]}" for key in ("given", "result", "chain") if shown.get(key)]
+    return "\n".join(out)
+
+
+def teaching_block(files: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
+    """The text every turn carries for the catalogue files whose hints are
+    switched on (``hints.approved``): each file's ``teaching_text``, grouped
+    by kind, in id order, the same on every turn. "" when none is switched
+    on."""
+    files = load() if files is None else files
+    groups: Dict[str, List[str]] = {}
+    for entry_id in sorted(files):
+        doc = files[entry_id]
+        if doc["hints"].get("approved"):
+            groups.setdefault(doc["kind"], []).append(teaching_text(doc))
+    if not groups:
+        return ""
+    return ("Teaching, item by item: what each is for, what it must not be confused with, what "
+            "feeds it and what it feeds, and a worked example whose figures are example figures, "
+            "not this project's.\n\n"
+            + "\n\n".join(f"{kind}\n" + "\n".join(groups[kind]) for kind in sorted(groups)))
+
+
 def example_problems(doc: Dict[str, Any]) -> List[str]:
     """Where a file's worked example is not what the item gives: the
     example's inputs are run, and each written output is compared with the
@@ -616,6 +657,11 @@ def enrich(entries: List[Dict[str, Any]], files: Dict[str, Dict[str, Any]]) -> L
         entry["examples"] = entry.get("examples") or example_shown(doc)
         entry["gaps"] = [g for g in entry["gaps"]
                          if g not in ("for", "when_to_use", "when_not", "examples") or not entry[g]]
+        # Lookup reads the approved teaching whole, word for word as every
+        # turn tells it: ``for`` is one line and a registry's own
+        # when_to_use / when_not is never replaced, so neither carries it.
+        # The file is keyed by the entry's id, so that id names it.
+        entry["teaching"] = [teaching_text(dict(doc, id=entry["id"]))]
         written.append((entry, doc["hints"].get("links") or []))
     known = {e["id"] for e in out}
     for entry, links in written:
@@ -664,6 +710,22 @@ def enriched(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return enrich(entries, files)
 
 
+def _said(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _add_teaching(entry: Dict[str, Any], line: Dict[str, Any], text: str) -> None:
+    """Put a pack line's teaching on ``entry["teaching"]`` (what lookup
+    returns whole) unless every part of it -- its purpose and each
+    neighbour's difference -- is already said there word for word, so an
+    item switched on in both a file and a pack is told once."""
+    told = _said(" ".join(entry.get("teaching") or []))
+    parts = [line.get("purpose")] + [n.get("difference") for n in line.get("not_to_be_confused_with") or []]
+    if all(_said(p) in told for p in parts):
+        return
+    entry.setdefault("teaching", []).append(text)
+
+
 def apply_pack_lines(entries: List[Dict[str, Any]],
                      packs: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The entries with the packs' teaching lines, as copies, in the same
@@ -702,6 +764,7 @@ def apply_pack_lines(entries: List[Dict[str, Any]],
                 purpose = catalogue._one_line(line["purpose"])
                 if purpose:
                     entry["for"] = purpose
+                _add_teaching(entry, line, kernel_packs.line_text(line))
                 entry["gaps"] = [g for g in entry["gaps"]
                                  if g not in ("for", "when_to_use", "when_not") or not entry[g]]
     return out

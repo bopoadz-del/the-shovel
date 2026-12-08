@@ -488,6 +488,28 @@ def entries() -> List[Dict[str, Any]]:
     return copy.deepcopy(_built()[2])
 
 
+def kernel_entries() -> List[Dict[str, Any]]:
+    """One entry per kernel, by the id a turn's teaching groups it under
+    (``kernel:<id>``): every discipline kernel (``catalogue_files.kernel_entries``)
+    and every shipped pack's kernel, each carrying under ``teaching`` that
+    kernel's switched-on teaching whole, chains included -- the very items a
+    turn carries under the kernel id (``kernel_packs.kernel_teaching``).
+    What lookup returns for a kernel id; not in the index (the turn's
+    teaching already names every kernel id that has any)."""
+    from app.agents.driver import catalogue_files, kernel_packs
+
+    packs = _packs_or_empty()
+    out = {e["id"]: e for e in catalogue_files.kernel_entries()}
+    for kid in packs:
+        out.setdefault(kid, _entry("kernel", kid.split(":", 1)[-1]))
+    basis = kernel_packs._entries() if packs else {}
+    for kid, entry in out.items():
+        teaching = kernel_packs.kernel_teaching(packs[kid], basis) if kid in packs else []
+        if teaching:
+            entry["teaching"] = teaching
+    return sorted(out.values(), key=order)
+
+
 def index_line(entry: Dict[str, Any]) -> str:
     return " | ".join((entry["id"], entry["kind"], _one_line(entry["name"], 80), entry["for"] or "-"))
 
@@ -595,6 +617,8 @@ def lookup(ids: Any, limit: Optional[int] = None) -> Dict[str, Any]:
     if not asked:
         return {"ok": False, "error": "Name the entry ids to look up, as a list (ids from the catalogue index)."}
     held = {e["id"]: e for e in entries()}
+    if any(i not in held for i in asked):
+        held.update((e["id"], e) for e in kernel_entries() if e["id"] not in held)
     found = [held[i] for i in asked if i in held]
     unknown = [i for i in asked if i not in held]
     returned: List[Dict[str, Any]] = []
@@ -624,11 +648,12 @@ LOOKUP_SCHEMA: Dict[str, Any] = {
                        "units and ranges, outputs, when to use and when not, examples, what each feeds "
                        f"and how to call it. At most {MAX_LOOKUP} ids per call; found ids past that come "
                        "back under not_returned (counted under not_returned_more when too many to "
-                       "list): ask for them in another call.",
+                       "list): ask for them in another call. A kernel id (kernel:<id>) returns "
+                       "that kernel's teaching whole.",
         "parameters": {
             "type": "object",
             "properties": {"ids": {"type": "array", "items": {"type": "string"},
-                                   "description": "Entry ids exactly as the index writes them."}},
+                                   "description": "Entry ids exactly as the index writes them, or kernel ids."}},
             "required": ["ids"],
         },
     },

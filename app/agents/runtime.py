@@ -5033,14 +5033,11 @@ def _fetch_document_content(
 
     Returns ``(content, doc, error)`` where ``content`` is
     ``{"text", "truncated", "source"}`` and exactly one of
-    ``content``/``error`` is set. Honesty rules mirror the deterministic
-    doc→slot decision (DECISIONS 2026-07-13): no match → honest error;
-    ambiguous name match → ask-which error, never silently pick one.
-    An exact id or exact (case-insensitive) name match is never ambiguous —
-    for duplicate names the most recently uploaded document wins, since a
-    re-upload is what the user means by "the attached file".
+    ``content``/``error`` is set. The document is found by its key or its
+    exact stored name (``app.core.document_ref``); no similar name stands in.
     """
     try:
+        from app.core import document_ref
         from app.core import projects as _projects
         docs = _projects.list_documents(project_id) or []
     except Exception as exc:  # noqa: BLE001 — surface as tool error, not crash
@@ -5083,42 +5080,15 @@ def _fetch_document_content(
             "falling back to the active project only", exc_info=True,
         )
 
-    # Flattened view for name matching, keeping each doc's owning project.
-    all_docs: list[tuple] = [
-        (owner_pid, d) for owner_pid, doc_list in doc_sources for d in doc_list
-    ]
-
-    doc = None
-    doc_project_id = project_id
-    if doc_id:
-        for owner_pid, d in all_docs:
-            if (d.get("id") or "") == doc_id:
-                doc, doc_project_id = d, owner_pid
-                break
-        if doc is None:
-            return None, None, f"no document with id '{doc_id}' in this project"
-    else:
-        needle = filename.strip().lower()
-        exact = [
-            (pid, d) for pid, d in all_docs
-            if (d.get("original_name") or "").strip().lower() == needle
-        ]
-        if exact:
-            doc_project_id, doc = exact[-1]  # duplicates: latest upload wins
-        else:
-            partial = [
-                (pid, d) for pid, d in all_docs
-                if needle in (d.get("original_name") or "").strip().lower()
-            ]
-            if not partial:
-                return None, None, f"no document named '{filename}' in this project"
-            if len(partial) > 1:
-                names = ", ".join(sorted((d.get("original_name") or "?") for _p, d in partial))
-                return None, None, (
-                    f"{len(partial)} documents match '{filename}' ({names}) — "
-                    "ask the user which one, or call again with its document_id."
-                )
-            doc_project_id, doc = partial[0]
+    # The active project's documents are asked first, then the merged corpora.
+    doc, doc_project_id = None, project_id
+    for owner_pid, doc_list in doc_sources:
+        doc = document_ref.resolve(doc_list, doc_id or filename)
+        if doc:
+            doc_project_id = owner_pid
+            break
+    if doc is None:
+        return None, None, document_ref.NOT_FOUND
 
     partial_note = _partial_read_note_for_doc(doc)
 
