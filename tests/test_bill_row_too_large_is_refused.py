@@ -99,3 +99,25 @@ def test_read_section_and_find_rows_refuse_the_long_row(length, amount):
         assert out["rows"] == [bill_aggregate._row_line(f"{fp}-1.1", items[0], "item")]
         assert [r["id"] for r in out["refused"]] == [f"{fp}-1.2"]
         assert amount not in str(out)
+
+
+@pytest.mark.parametrize("section", [0, 2, 40])
+def test_read_section_and_find_rows_name_a_section_the_bill_lacks(section):
+    items = [_row("A", "pipe one")]
+    for out in (bill_aggregate.read_section(items, section),
+                bill_aggregate.find_rows(items, "pipe", section=section)):
+        assert out == {"status": "error", "error": "this bill has sections 1 to 1; "
+                                                   f"section {section} is not one of them"}
+
+
+@pytest.mark.parametrize("text", ["", "   ", None])
+def test_find_rows_needs_text(text):
+    out = bill_aggregate.find_rows([_row("A", "pipe one")], text)
+    assert out["status"] == "error" and "rows" not in out
+
+
+@pytest.mark.parametrize("count", [101, 250])
+def test_read_section_and_find_rows_say_the_next_page(count):
+    items = [_row(str(n), "pipe") for n in range(count)]
+    for out in (bill_aggregate.read_section(items, 1), bill_aggregate.find_rows(items, "pipe")):
+        assert len(out["rows"]) == 100 and "page=2" in out["next"]
