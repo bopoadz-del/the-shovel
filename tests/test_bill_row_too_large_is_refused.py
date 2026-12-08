@@ -88,3 +88,14 @@ def test_row_page_keeps_the_pager(count):
     assert "refused" not in first
     assert (first["pages"], last["page"]) == ((1, 1) if not count else (2, 2))
     assert len(first["rows"]) + (len(last["rows"]) if count else 0) == count
+
+
+@pytest.mark.parametrize("length,amount", [(25000, "987654321"), (61000, "13572468")])
+def test_read_section_and_find_rows_refuse_the_long_row(length, amount):
+    items = [_row("A", "pipe one"), _row("B", "pipe " + "x" * length, amount)]
+    fp = bill_aggregate.bill_fingerprint(items)
+    for out in (bill_aggregate.read_section(items, 1), bill_aggregate.find_rows(items, "pipe")):
+        assert out["status"] == "success" and (out["page"], out["pages"], out["next"]) == (1, 1, "")
+        assert out["rows"] == [bill_aggregate._row_line(f"{fp}-1.1", items[0], "item")]
+        assert [r["id"] for r in out["refused"]] == [f"{fp}-1.2"]
+        assert amount not in str(out)
