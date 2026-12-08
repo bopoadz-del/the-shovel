@@ -463,7 +463,7 @@ def mark_given(sheet: Dict[str, Any], is_given: Any) -> Dict[str, Any]:
     """The sheet with ``checked`` on every given whose value ``is_given``
     (a check against the user's messages, the retrieved passages and the
     calculators' results of the turn so far): the mark says who gave it
-    (``"user"``, ``"calculator"``, ``"passage"``). The mark is
+    (``"user"``, ``"calculator"``, ``"passage"``, ``"tool"``). The mark is
     code's: an update from the model cannot set it, a given whose value or
     unit changes loses it (``apply_update`` writes the given anew), and one
     that stays the same keeps it into the next turn."""
