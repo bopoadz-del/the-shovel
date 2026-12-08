@@ -342,7 +342,9 @@ async def test_fetch_says_when_only_part_of_a_scan_was_read(fetchable, monkeypat
 def test_the_partial_read_rule_reaches_the_entry_the_model_reads(path):
     """The document reader's approved hint states the partial-read rule, and
     the catalogue the model reads (both its public paths) carries it: a read
-    that stopped early is NOT YET READ and never a claim of absence."""
+    that stopped early is NOT YET READ and never a claim of absence. On the
+    model-led path the document reader has no next window (it takes an id or a
+    name, nothing else), so the rule sends the model to a search for the rest."""
     from app.agents.driver import catalogue
     if path == "lookup":
         out = catalogue.lookup(["tool:fetch_document"])
@@ -353,7 +355,7 @@ def test_the_partial_read_rule_reaches_the_entry_the_model_reads(path):
     use = entry["when_to_use"]
     assert entry["gaps"].count("when_to_use") == 0
     for token in ("NOT YET READ", "never a claim of absence",
-                  "next_char_offset", "partial_read", "page on or say what was not read"):
+                  "truncated", "partial_read", "by a search in its own words, or say what was not read"):
         assert token in use, token
 
 

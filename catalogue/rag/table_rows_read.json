@@ -104,7 +104,7 @@
       {
         "kind": "single_passage",
         "role": "supports",
-        "how": "Gives the cells of one row of a workbook (a tracker, a log, a register) by column letter once its sheet is known."
+        "how": "Gives the cells of one row of a workbook (a tracker, a log, a register) by column letter once its sheet is known. Find the row with match: plain containment in one cell as the sheet writes it, hyphens and spaces included, so pass the shortest distinctive word; a zero is the wording, not the sheet. Without match a wide sheet takes a call per page."
       },
       {
         "kind": "totals_across_bill_rows",

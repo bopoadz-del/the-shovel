@@ -51,7 +51,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Reads one document's text by id or file name, up to a fixed length: truncated says that length cut the end, partial_read that only part of a scan was read. Takes the id or the exact stored name, nothing similar. Of several sharing a name one is read, the project's own first, and the others are reached by id. A value naming none lists the names containing it. Long results come in windows.",
+    "purpose": "Reads one document's text by id or exact stored name, from its start up to a fixed length (truncated: cut there; partial_read: part of a scan). Of a long one that is the opening only and the read does not go on: reach a later part by a search in its own words. Of several sharing a name one is read, the project's own first; the others are reached by id; a value naming none lists names holding it.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_project_documents",
@@ -66,7 +66,7 @@
       {
         "kind": "single_passage",
         "role": "supports",
-        "how": "Use it when the question names the document; for a passage in an unnamed document search first. It returns the whole document, every workbook sheet included; row counts and totals come from the table row tools. A long result comes in windows marked truncated with next_char_offset: a stopped read (truncated, partial_read) is NOT YET READ, never a claim of absence - page on or say what was not read."
+        "how": "Use it when the question names the document; for a passage in an unnamed document search first. It returns the document from its start, every sheet of a short workbook included; row counts and totals come from the table row tools. A stopped read (truncated, partial_read) is NOT YET READ, never a claim of absence: reach the rest by a search in its own words, or say what was not read."
       },
       {
         "kind": "totals_across_bill_rows",

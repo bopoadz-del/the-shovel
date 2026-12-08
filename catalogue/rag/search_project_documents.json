@@ -54,7 +54,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Finds the passages of this project's own documents that best match a query: up to top_k (default 5), in rank order. Rows that do not fit one tool message are left out whole and counted; a top-ranked row too long alone is kept with its snippet shortened from the end. It is a ranked sample, never every row: it gives no complete count or total.",
+    "purpose": "Finds the passages of this project's documents that best match a query, in rank order, up to top_k (default 5): one result per document, made of its best-matching pages, so a larger top_k brings no more of one document. To reach another part of it, search again in the words that part prints (the label by the figure, the clause number). A ranked sample, never every row: no complete count or total.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_general_knowledge",
@@ -62,7 +62,7 @@
       },
       {
         "id": "tool:fetch_document",
-        "difference": "That one reads one named document whole; this one finds passages across all of them."
+        "difference": "That one reads one named document from its start, up to a fixed length; this one finds passages anywhere in all of them."
       },
       {
         "id": "tool:bill_rows_aggregate",
@@ -73,7 +73,7 @@
       {
         "kind": "single_passage",
         "role": "leads",
-        "how": "Search for the clause, note or line the question is about and answer from the passage it returns, citing its document and page."
+        "how": "Search for the clause, note or line the question is about and answer from the passage it returns, citing its document and page. A figure the passages do not show is not yet found, never a claim of absence: search again in the words the document prints beside it."
       },
       {
         "kind": "totals_across_bill_rows",

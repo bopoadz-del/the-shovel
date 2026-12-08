@@ -76,7 +76,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Reads a priced bill's rows as its derived copy holds them. Without a section it lists the bill's sections (number, pages, items, heading); with a section it gives every row of that section with its id, reference, page, description, unit, quantity, rate, amount and kind, a page at a time. It reads every row, it does not rank them.",
+    "purpose": "Reads a priced bill's rows as its derived copy holds them. With text: every row one of whose own cells contains it, the quick way to a row. With a section: every row of it with its id, reference, page, description, unit, quantity, rate, amount and kind, a page at a time. With neither: the list of sections, many pages on a large bill: the last way to a row. It reads every row, never a ranked few.",
     "not_to_be_confused_with": [
       {
         "id": "tool:bill_rows_aggregate",
@@ -91,12 +91,12 @@
       {
         "kind": "single_passage",
         "role": "supports",
-        "how": "Gives one bill item's reference, unit, quantity, rate and amount as the row holds them, once its section is known."
+        "how": "Find the row by one distinctive word or figure its own cell prints: the text must stand whole in one cell and the headings above a row are not searched, so never pass a phrase put together from a heading and a row. A zero is the wording, not the bill: try a shorter word. The row gives the item's reference, unit, quantity, rate and amount."
       },
       {
         "kind": "totals_across_bill_rows",
         "role": "leads",
-        "how": "List the sections, read the section the question means, then pass the ids of the rows it means to bill_rows_aggregate for the count and total."
+        "how": "Find the rows by a word they print, then read their section and the sections beside it, where the other rows of the same item sit under the same heading and may not print that word. Pass the ids of the rows the question means to bill_rows_aggregate for the count and total."
       },
       {
         "kind": "specification_and_bill",

@@ -67,3 +67,24 @@ def test_every_calculator_stays_callable_under_every_hat(hat):
     schema = driver_tools.calculator_schema(hat)
     names = schema["function"]["parameters"]["properties"]["calculation"]["enum"]
     assert sorted(names) == sorted(s.name for s in formula_registry.all_specs())
+
+
+def test_every_line_names_the_results_a_step_can_keep():
+    """A working-sheet step keeps one result by name. The line the model reads
+    names the formula's own results after ``Gives:`` (the declared outputs,
+    less the inputs it hands back and the unit fields), so a plan need not
+    guess a name: a guessed one is refused only after the formula has run."""
+    lines = {line.split(":", 1)[0][2:]: line for line in _lines(None)}
+    seen = 0
+    for spec in formula_registry.all_specs():
+        params = formula_registry.parameters(spec)
+        own = [k for k in spec.outputs if not k.endswith("_unit") and k not in params]
+        line = lines[spec.name]
+        if not own:
+            assert " Gives: " not in line, spec.name
+            continue
+        seen += 1
+        assert line.endswith(f" Gives: {', '.join(own)}."), spec.name
+        given = line.rsplit(" Gives: ", 1)[1].rstrip(".").split(", ")
+        assert not set(given) & set(params), spec.name
+    assert seen >= 2
