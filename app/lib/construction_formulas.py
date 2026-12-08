@@ -3431,6 +3431,35 @@ def self_contained_arithmetic(ask: str) -> tuple[str, float] | None:
     return None
 
 
+def _lead_output_named(name: str, result: Dict[str, Any]) -> Dict[str, Any]:
+    """The bare figure of a result, also under the output the formula leads with.
+
+    A calculator that returns one bare figure reaches the door as
+    ``{"value": figure}`` -- wrapped here, or by a wrapper that adds the
+    defaults it applied. ``value`` is then the wrapper's name, not the
+    formula's. When the formula declares the output it leads with (its
+    ``main_output``, or its only output that is not a ``*_unit``), the result
+    does not carry it, and ``value`` is not itself a declared output, the same
+    figure is also written under the declared name, so a plan step that asks
+    for the formula's own output finds it. ``value`` is kept for every caller
+    that reads it. The names are read from the formula's declaration; nothing
+    here names a formula."""
+    from app.lib import formula_registry
+
+    if "value" not in result:
+        return result
+    spec = formula_registry.get(name)
+    if spec is None or "value" in spec.outputs:
+        return result
+    lead = spec.main_output
+    if not lead:
+        figures = [k for k in spec.outputs if not str(k).endswith("_unit")]
+        lead = figures[0] if len(figures) == 1 else ""
+    if not lead or lead in result:
+        return result
+    return {**result, lead: result["value"]}
+
+
 def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Run one whitelisted deterministic calculator by name with keyword params.
 
@@ -3745,6 +3774,8 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         result = _dc.asdict(result)
     elif not isinstance(result, dict):
         result = {"value": result}
+    # A bare figure is also named by the output the formula declares.
+    result = _lead_output_named(str(name), result)
 
     # Not every calculator signals failure by RAISING. Several (score_risk and
     # friends in app/core/construction_knowledge.py) validate their inputs and
