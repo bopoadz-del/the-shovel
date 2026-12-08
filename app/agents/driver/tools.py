@@ -148,8 +148,13 @@ def calculator_catalogue(hat: Optional[str]) -> "tuple[List[Any], List[str]]":
 
     specs = formula_registry.specs_for(hat)[:_MAX_CALCULATIONS]
     def line(spec: Any) -> str:
-        inputs = "; ".join(_input_line(k, p) for k, p in formula_registry.parameters(spec).items())
-        return f"- {spec.name}: {spec.display_name}. {spec.description} Inputs: {inputs or 'none'}."
+        params = formula_registry.parameters(spec)
+        inputs = "; ".join(_input_line(k, p) for k, p in params.items())
+        # What the formula returns of its own (an input it hands back is not a result):
+        # the names a working-sheet step can keep, so a plan need not guess them.
+        gives = ", ".join(k for k in spec.outputs if not k.endswith("_unit") and k not in params)
+        return (f"- {spec.name}: {spec.display_name}. {spec.description} Inputs: {inputs or 'none'}."
+                + (f" Gives: {gives}." if gives else ""))
 
     lines = [line(spec) for spec in specs]
     # Every other registered calculator stays callable before its hat is
@@ -237,8 +242,10 @@ def sheet_schemas() -> List[Dict[str, Any]]:
         "value": {"type": ["number", "string"],
                   "description": "the figure, as a number; a date is written as text, YYYY-MM-DD, "
                                  "never as a number"},
-        "unit": {"type": "string", "description": "the value's unit; '-' for a pure number; "
-                                                  "'date' for a date"},
+        "unit": {"type": "string", "description": "the value's unit, written the way the formula's "
+                                                  "input takes it in the calculator list (a percentage "
+                                                  "is %, whatever period the document says it runs "
+                                                  "over); '-' for a pure number; 'date' for a date"},
         "source": {"type": "string", "description": "user, or the document and page it was read from"}},
         "required": ["id", "value", "unit"]}
     step = {"type": "object", "properties": {
@@ -247,9 +254,10 @@ def sheet_schemas() -> List[Dict[str, Any]]:
         "inputs": {"type": "object", "additionalProperties": True,
                    "description": "each input of the formula: a given id (g1), an earlier step id (s1), "
                                   "or a literal option such as an operator"},
-        "output": {"type": "string", "description": "which output of the formula this step keeps: "
-                                                    "name it when the formula returns several figures "
-                                                    "(optional when it returns one)"}},
+        "output": {"type": "string", "description": "which output of the formula this step keeps, "
+                                                    "by its name after 'Gives' in the calculator list: "
+                                                    "name it when the formula gives several figures "
+                                                    "(optional when it gives one)"}},
         "required": ["id", "entry", "inputs"]}
     missing = {"type": "object", "properties": {
         "for": {"type": "string", "description": "the plan step id (s1, s2, ...) that needs this input"},
