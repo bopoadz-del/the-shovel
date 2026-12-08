@@ -1997,3 +1997,33 @@ def test_an_answer_that_uses_the_document_lists_it_beside_the_line(monkeypatch, 
                 f"for the morning shift."))
     assert _ASSUMED_WORDS in text
     assert "pour_notes.txt" in json.dumps(end["sources"])
+
+
+# --- a model-led turn is stored under its session ----------------------------
+
+@pytest.mark.parametrize("sheet_mode", [False, True])
+@pytest.mark.parametrize("ask,said", [
+    ("What does the platform do on a bare question?", "It answers in one line."),
+    ("And on a second, longer question about nothing in particular?", "It answers again, in other words."),
+])
+def test_a_model_led_turn_is_stored_under_its_session(monkeypatch, sheet_mode, ask, said):
+    """The UI sends every signed-in turn to the model-led loop. The question
+    and the words the user got are stored under the session, on the sheet and
+    off it: a reopened session shows the turn and the session list names it."""
+    from app.core import agent_memory
+
+    conv = f"stored-{int(sheet_mode)}-{len(ask)}"
+    _scripted(monkeypatch, [{"content": said}])
+    shown = _text(_run(user_message=ask, conversation_id=conv, sheet_mode=sheet_mode))
+    stored = agent_memory.get_messages(conv, limit=None)
+    assert [m["role"] for m in stored] == ["user", "assistant"]
+    assert stored[0]["content"] == ask
+    assert stored[1]["content"] == shown and said in shown
+    assert (agent_memory.get_conversation(conv) or {}).get("title")   # the first question names the session
+
+
+@pytest.mark.parametrize("sheet_mode", [False, True])
+def test_a_turn_with_no_session_stores_nothing_and_still_answers(monkeypatch, sheet_mode):
+    _scripted(monkeypatch, [{"content": "Answered without a session."}])
+    events = _run(user_message="A question with no session.", conversation_id=None, sheet_mode=sheet_mode)
+    assert "Answered without a session." in _text(events) and events[-1]["type"] == "end"

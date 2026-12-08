@@ -421,6 +421,15 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     sheet_msg: Dict[str, Any] = {"role": "system", "content": ""}
     round_msg: Optional[Dict[str, Any]] = None  # the round budget note (off the sheet)
     question_set = trace_record.UNSET
+    if conversation_id and not sheet_mode:
+        # A turn off the sheet is stored as the default path stores it: the
+        # session list and a reopened session read these rows, and the UI
+        # sends every signed-in turn here.
+        from app.core import agent_memory
+
+        await off_loop(agent_memory.get_or_create_conversation, conversation_id,
+                       getattr(agent, "name", "") or "driver", project_id, owner_id=user_id)
+        await off_loop(agent_memory.append_message, conversation_id, "user", user_message)
     if sheet_mode:
         # Carried only for this user, project and stored conversation, through
         # the conversation's own access check.
@@ -433,6 +442,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
 
             await off_loop(agent_memory.get_or_create_conversation, conversation_id,
                            getattr(agent, "name", "") or "driver", project_id, owner_id=user_id)
+            # The question is stored up front, as the default path does, so
+            # it is kept even when the turn fails part way.
+            await off_loop(agent_memory.append_message, conversation_id, "user", user_message)
         work = sheet.new_sheet(f"{conversation_id or ''}@{int(time.time() * 1000)}", user_message, previous)
         sheet_msg["content"] = _sheet_note(work, 1, time.monotonic() - t0)
         msgs.insert(len(msgs) - 1, sheet_msg)
@@ -1143,6 +1155,13 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                 "numbers": check.get("bare_numbers_unheld", []),
                                 "pieces_not_checked": check.get("bare_numbers_not_checked", 0)},
         "elapsed_s": round(time.monotonic() - t0, 2)}, default=str))
+    if conversation_id:
+        # The words the user got, stored under the session: a reopened
+        # session shows this turn, and the session list has its name.
+        from app.core import agent_memory
+
+        await off_loop(agent_memory.append_message, conversation_id, "assistant",
+                       "".join(sent) + (notes if notes.strip() else ""))
     yield {"type": "end", "complete": complete, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
            # Which documents the answer used: read without the assumption
