@@ -152,7 +152,8 @@ def calculator_catalogue(hat: Optional[str]) -> "tuple[List[Any], List[str]]":
         inputs = "; ".join(_input_line(k, p) for k, p in params.items())
         # What the formula returns of its own (an input it hands back is not a result):
         # the names a working-sheet step can keep, so a plan need not guess them.
-        gives = ", ".join(k for k in spec.outputs if not k.endswith("_unit") and k not in params)
+        gives = ", ".join(k for k in (getattr(spec, "outputs", None) or {})
+                          if not k.endswith("_unit") and k not in params)
         return (f"- {spec.name}: {spec.display_name}. {spec.description} Inputs: {inputs or 'none'}."
                 + (f" Gives: {gives}." if gives else ""))
 

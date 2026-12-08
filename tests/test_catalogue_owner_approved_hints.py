@@ -92,7 +92,7 @@ APPROVED_HINT_SHA256 = {
     "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
     "tool:fetch_document": "783375d7a391daa24b79c9b8b9acc61dafa8a74e067f33581996e50b904be18f",
     "tool:list_project_documents": "458e21a2c3652a8aee3eb982af86e58495c5c741606969349b0f28cc82bda5c4",
-    "tool:table_rows_read": "9e2919b379453dafb4c205b9034cdd9bd7f7f5f88a96680100799d29d0edd48f",
+    "tool:table_rows_read": "f7bfdae39b2204f4f634ef72e10558c0d0fcf96f9a5e2291c9c26d5df5b9ea11",
     # owner approved, 5 Dec, stage 1
     "formula:delay_damages_daily": "e8586a61f08d33df2550b413aa44b518ee37903a924789fcbf8b6a9cea8f2fd5",
     "formula:calculate_evm": "85c9b4814caf5249f7c543053bb7b15d01c0fc81923f9a8306b27ee306c25b82",

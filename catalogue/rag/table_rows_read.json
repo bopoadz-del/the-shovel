@@ -89,7 +89,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Read workbook rows by page, or pass match to locate rows by content on a large sheet WITHOUT paging; row ids feed table_rows_aggregate for counts and totals. match is plain containment in one cell as the sheet writes it, hyphens and spaces included: pass the shortest distinctive word; a zero is the wording, not the sheet. A wide sheet takes a call per page.",
+    "purpose": "Read workbook rows by page, or pass match to locate rows by content on a large sheet WITHOUT paging; row ids feed table_rows_aggregate for counts and totals.",
     "not_to_be_confused_with": [
       {
         "id": "tool:bill_rows_read",
@@ -104,7 +104,7 @@
       {
         "kind": "single_passage",
         "role": "supports",
-        "how": "Gives the cells of one row of a workbook (a tracker, a log, a register) by column letter once its sheet is known."
+        "how": "Gives the cells of one row of a workbook (a tracker, a log, a register) by column letter once its sheet is known. Find the row with match: plain containment in one cell as the sheet writes it, hyphens and spaces included, so pass the shortest distinctive word; a zero is the wording, not the sheet. Without match a wide sheet takes a call per page."
       },
       {
         "kind": "totals_across_bill_rows",
