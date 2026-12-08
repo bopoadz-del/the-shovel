@@ -1962,7 +1962,7 @@ def figure_provenance(
                     # it only at the precision written, in a unit of its kind,
                     # with the sign code wrote.
                     result = [(-n if meta[_RESULT_SIGN] else n, str(meta.get("unit") or "")) for n in nums]
-                    if not held_by_a_tool(written, _mention_unit(m), decimals, result):
+                    if not held_by_a_tool(written, _mention_unit(text, m), decimals, result):
                         continue
                 elif not _match(value, _rescaled(nums)):
                     continue
@@ -2012,7 +2012,7 @@ def figure_provenance(
             # A figure a tool result of this turn holds -- the number at the
             # precision the answer writes it to, in a unit of the same kind --
             # is that tool's figure, whichever tool returned it.
-            if entry is None and held_by_a_tool(written, _mention_unit(m), decimals, tools_hold):
+            if entry is None and held_by_a_tool(written, _mention_unit(text, m), decimals, tools_hold):
 
                 entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "tool_result": True}
             if entry is None:
@@ -2174,10 +2174,21 @@ def held_by_a_tool(number: float, unit: str, decimals: int,
     return False
 
 
-def _mention_unit(m: re.Match) -> str:
+def _mention_unit(text: str, m: re.Match) -> str:
     """The unit a figure mention is written with, as the converter reads it:
-    as written, else singular and lowercase ("days" -> "day"); "" for none."""
-    raw = (m.group("post") or m.group("pre") or "").strip()
+    as written, else singular and lowercase ("days" -> "day"); "" for none.
+
+    The mention pattern stops at the first unit it knows, which may be only
+    the head of the unit written ("m" of "m*m", of "m/day"). The whole word
+    after the number is the unit: read by the converter when it knows it,
+    and otherwise no unit the converter compares ("": the number alone) --
+    never its head, which names another kind of quantity."""
+    post = (m.group("post") or "").strip()
+    word = _UNIT_AFTER_FIGURE.match(text[m.end("num"):m.end("num") + 48]) if post else None
+    whole = word.group(1).split()[0].rstrip(".") if word else post
+    if whole.lower() != post.lower():
+        return whole if _unit_kind(whole) is not None else ""
+    raw = post or (m.group("pre") or "").strip()
     return raw if _unit_kind(raw) is not None else _figure_unit(m)
 
 
@@ -2366,9 +2377,9 @@ def given_check(messages: list[dict[str, Any]] | None, *, tool_passages: bool = 
             return "user"
         if _quantity_given(number, unit, [], tools, []):
             return "calculator"
-        if _quantity_given(number, unit, [], held, []):
-            return "tool"
-        return "passage" if _quantity_given(number, unit, [], [], passages) else ""
+        if _quantity_given(number, unit, [], [], passages):
+            return "passage"  # a passage a search read is the passage's, cited as one
+        return "tool" if _quantity_given(number, unit, [], held, []) else ""
 
     return check
 

@@ -174,7 +174,18 @@ def test_a_tool_holds_the_quantity_only_in_a_unit_of_its_kind(number, unit, deci
 ])
 def test_a_mentions_unit_is_read_as_the_converter_reads_it(answer, unit_kind):
     (m, _value), = cp._figure_mentions(answer)
-    assert cp._unit_kind(cp._mention_unit(m))[0] == unit_kind
+    assert cp._unit_kind(cp._mention_unit(answer, m))[0] == unit_kind
+
+
+@pytest.mark.parametrize("answer,unit", [
+    ("The area is 2,680 m*m.", ""),             # the pattern stops at "m": not a length
+    ("The strip is 12 m-wide here.", ""),
+    ("The density is 40 kg/m3 here.", "kg/m3"),  # the whole word, where the converter reads it
+    ("The run is 3 m.", "m"), ("The run is 3 m, as drawn.", "m"),
+])
+def test_a_unit_the_pattern_reads_only_the_head_of_is_read_whole_or_not_at_all(answer, unit):
+    (m, _value), = cp._figure_mentions(answer)
+    assert cp._mention_unit(answer, m) == unit
 
 
 # -- the exit check ------------------------------------------------------------
@@ -257,3 +268,10 @@ def test_the_given_check_names_a_tool_for_a_quantity_a_tool_returned(number, uni
     msgs = _turn(("list_things", {}, {"ok": True, "result": {"sum": 4200.0, "unit": "m"}}),
                  ("table_total", {"top": 6}, {"ok": True, "result": {"sum": 77.0, "top": 6}}))
     assert cp.given_check(msgs)(number, unit) == who
+
+
+@pytest.mark.parametrize("depth", [7.25, 13.5])
+def test_a_given_a_search_read_in_a_passage_is_the_passages_not_a_tools(depth):
+    msgs = _turn(("search_project_documents", {"query": "cap depth"}, {"ok": True, "result": {"results": [
+        {"text": f"The cap depth is {depth} m.", "doc_name": "drawing.pdf", "page": 4}]}}))
+    assert cp.given_check(msgs)(depth, "m") == "passage"
