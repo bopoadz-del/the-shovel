@@ -163,6 +163,11 @@ def test_a_sheet_handed_back_is_not_a_tools_figure(value, unit):
     (5.0, "m", 0, (5.0, None), False),             # a digit inside a written unit
     (5.0, "", 0, (5.0, "m"), True),                # no unit written: the number alone
     (5.0, "widgets", 0, (5.0, "m"), True),         # a unit nobody can compare: the number alone
+    (12050.0, "SAR", 0, (12050.0, "SAR"), True),
+    (12050.0, "USD", 0, (12050.0, "SAR"), False),  # another currency: no rate between two, another quantity
+    (40.0, "USD/m2", 0, (40.0, "SAR/m2"), False),
+    (40.0, "SAR/m2", 0, (40.0, "SAR/m2"), True),
+    (12050.0, "SAR", 0, (12050.0, "currency"), True),  # an amount in whichever currency
 ])
 def test_a_tool_holds_the_quantity_only_in_a_unit_of_its_kind(number, unit, decimals, held, backed):
     assert cp.held_by_a_tool(number, unit, decimals, [held]) is backed
@@ -255,6 +260,7 @@ def test_a_step_on_a_given_nobody_gave_still_loses_its_result(total, written):
     (7250400.0, "SAR 1,812,607"),      # near the step's result, not it
     (7250400.0, "1,812,600 kg"),       # the result's digits in another kind of unit
     (7250400.0, "SAR 812,600"),        # its digits inside a longer run
+    (7250400.0, "USD 1,812,600"),      # the result's digits in another currency
     (48200.0, "SAR 12,050.07"),
 ])
 def test_a_steps_result_is_one_quantity_at_the_precision_written(total, written):
@@ -275,3 +281,32 @@ def test_a_given_a_search_read_in_a_passage_is_the_passages_not_a_tools(depth):
     msgs = _turn(("search_project_documents", {"query": "cap depth"}, {"ok": True, "result": {"results": [
         {"text": f"The cap depth is {depth} m.", "doc_name": "drawing.pdf", "page": 4}]}}))
     assert cp.given_check(msgs)(depth, "m") == "passage"
+
+
+def _amount_read(amount, code):
+    return _turn(("list_things", {}, {"ok": True, "result": {"sum": amount, "unit": code}}))
+
+
+@pytest.mark.parametrize("amount,held,written,kept", [
+    (12050.0, "SAR", "SAR 12,050", True), (12050.0, "SAR", "USD 12,050", False),
+    (903.5, "EUR", "EUR 903.50", True), (903.5, "EUR", "GBP 903.50", False),
+])
+def test_an_amount_a_tool_read_in_one_currency_is_not_the_answers_in_another(amount, held, written, kept):
+    out, trail = _checked(f"The amount is {written} for this item.", _amount_read(amount, held))
+    assert (written in out) is kept
+    assert bool([e for e in trail if e["figure"] == written and e.get("tool_result")]) is kept
+
+
+@pytest.mark.parametrize("amount,held,given,who", [
+    (12050.0, "SAR", "SAR", "tool"), (12050.0, "SAR", "USD", ""), (903.5, "EUR", "GBP", ""), (903.5, "EUR", "", "tool"),
+])
+def test_a_given_in_another_currency_than_the_tool_read_is_nobodys(amount, held, given, who):
+    assert cp.given_check(_amount_read(amount, held))(amount, given) == who
+
+
+@pytest.mark.parametrize("unit,named", [
+    ("SAR", {"SAR"}), ("SAR/m2", {"SAR"}), ("USD per day", {"USD"}), ("currency", set()), ("currency/t", set()),
+    ("m2", set()), ("", set()), ("widgets", set()),
+])
+def test_the_currencies_a_written_unit_names(unit, named):
+    assert cp._currencies(unit) == named

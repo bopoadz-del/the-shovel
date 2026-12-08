@@ -2149,8 +2149,8 @@ def held_by_a_tool(number: float, unit: str, decimals: int,
 
     * The result names a unit of the same kind: the same quantity at this
       unit's scale (0.5 h for 30 min; 0.1279 for 12.79 %).
-    * The result names a unit of another kind: another quantity, never this
-      one, whatever the digits.
+    * The result names a unit of another kind, or another currency: another
+      quantity, never this one, whatever the digits.
     * The result gives the number bare: the unit is a reading of it; and a
       share written in percent (or any unit of a pure number) is that pure
       number at the unit's scale.
@@ -2164,7 +2164,8 @@ def held_by_a_tool(number: float, unit: str, decimals: int,
             continue  # a digit inside a written unit; or the other sign
         other = _unit_kind(u)
         if kind is not None and other is not None:
-            if other[0] == kind[0] and _same_figure(abs(n) * other[1] / kind[1], abs(number), decimals):
+            if (other[0] == kind[0] and not _two_currencies(unit, u)
+                    and _same_figure(abs(n) * other[1] / kind[1], abs(number), decimals)):
                 return True
             continue
         if _same_figure(abs(n), abs(number), decimals):
@@ -2299,6 +2300,30 @@ def _unit_kind(unit: str) -> tuple[str, float] | None:
     return parsed.dimension, float(parsed.scale)
 
 
+def _currencies(unit: str) -> set[str]:
+    """The currencies a written unit names: the code of "SAR", of "SAR/m2".
+    The word "currency" itself names none (an amount in whichever one)."""
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit, unit_key
+
+    head = str(unit or "").strip()
+    parsed = parse_unit(head) if head else None
+    out: set[str] = set()
+    for part in str(parsed.written if parsed is not None else "").split("/"):
+        atom = parse_unit(part.strip()) if part.strip() else None
+        if atom is not None and atom.dimension == "currency" and unit_key(part) != unit_key(atom.dimension):
+            out.add(part.strip())
+    return out
+
+
+def _two_currencies(unit: str, other: str) -> bool:
+    """True when two written units name different currencies. The converter
+    reads every currency code as one kind at one scale: it holds no rate
+    between two of them, so the same number in SAR and in USD (in SAR/m2 and
+    in USD/m2) is two quantities, never one."""
+    named, others = _currencies(unit), _currencies(other)
+    return bool(named) and bool(others) and named != others
+
+
 def _workflow_answers(ev: Any) -> list[str]:
     """The answer text of every platform workflow that ran in ``ev``."""
     out: list[str] = []
@@ -2339,7 +2364,8 @@ def _quantity_given(number: float, unit: str, users: list[tuple[float, str]],
       unit's scale, the same number ("12 m" for 12 m, for 12,000 mm), or
     * a source wrote the number bare, so the unit is a reading of it.
     A number the sources wrote only with another unit is another quantity:
-    12 mm is not the user's when the user wrote 12 m, and nor is 12,000 m."""
+    12 mm is not the user's when the user wrote 12 m, and nor is 12,000 m;
+    nor is an amount in one currency one in another (``_two_currencies``)."""
     kind = _unit_kind(unit)
     if kind is None:
         return _given_to_us(number, _rescaled(n for n, _u in list(users) + list(tools)),
@@ -2347,7 +2373,8 @@ def _quantity_given(number: float, unit: str, users: list[tuple[float, str]],
     written = list(users) + list(tools) + [q for passage in passages for q in passage]
     for n, u in written:
         other = _unit_kind(u or "")
-        if other is not None and other[0] == kind[0] and _close(n * other[1] / kind[1], number):
+        if (other is not None and other[0] == kind[0] and not _two_currencies(unit, u or "")
+                and _close(n * other[1] / kind[1], number)):
             return True
     bare = _rescaled(n for n, u in list(users) + list(tools) if _bare(u))
     return _given_to_us(number, bare, [[n for n, u in passage if _bare(u)] for passage in passages])
@@ -2363,7 +2390,8 @@ def given_check(messages: list[dict[str, Any]] | None, *, tool_passages: bool = 
     """A check ``(number, unit="") -> str`` for a turn's messages so far: who
     gave the quantity -- ``"user"`` (a user message), ``"calculator"`` (a
     calculator's result or a workflow's answer), ``"passage"`` (a retrieved
-    passage) -- or ``""`` when nobody did (``_quantity_given``). The working
+    passage), ``"tool"`` (another tool result of the turn,
+    ``tool_quantities``) -- or ``""`` when nobody did (``_quantity_given``). The working
     sheet marks a given with it when the given is written, so a given checked
     in one turn stays checked in the next, where the message that carried it
     is no longer in front of the check."""
