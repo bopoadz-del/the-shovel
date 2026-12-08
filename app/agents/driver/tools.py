@@ -233,8 +233,12 @@ def sheet_schemas() -> List[Dict[str, Any]]:
     The same two schemas for every turn and project."""
     given = {"type": "object", "properties": {
         "id": {"type": "string", "description": "g1, g2, ..."},
-        "what": {"type": "string"}, "value": {"type": "number"},
-        "unit": {"type": "string", "description": "the value's unit; '-' for a pure number"},
+        "what": {"type": "string"},
+        "value": {"type": ["number", "string"],
+                  "description": "the figure, as a number; a date is written as text, YYYY-MM-DD, "
+                                 "never as a number"},
+        "unit": {"type": "string", "description": "the value's unit; '-' for a pure number; "
+                                                  "'date' for a date"},
         "source": {"type": "string", "description": "user, or the document and page it was read from"}},
         "required": ["id", "value", "unit"]}
     step = {"type": "object", "properties": {
@@ -243,8 +247,9 @@ def sheet_schemas() -> List[Dict[str, Any]]:
         "inputs": {"type": "object", "additionalProperties": True,
                    "description": "each input of the formula: a given id (g1), an earlier step id (s1), "
                                   "or a literal option such as an operator"},
-        "output": {"type": "string", "description": "which output of the formula this step keeps "
-                                                    "(optional when the formula has one main output)"}},
+        "output": {"type": "string", "description": "which output of the formula this step keeps: "
+                                                    "name it when the formula returns several figures "
+                                                    "(optional when it returns one)"}},
         "required": ["id", "entry", "inputs"]}
     missing = {"type": "object", "properties": {
         "for": {"type": "string", "description": "the plan step id (s1, s2, ...) that needs this input"},

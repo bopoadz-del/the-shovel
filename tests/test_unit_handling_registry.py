@@ -254,7 +254,16 @@ def _other_kind(unit: str) -> str:
     return "kN" if dimension != "force" else "m2"
 
 
-@pytest.mark.parametrize("formula,name", DIMENSIONAL, ids=_ids(DIMENSIONAL))
+#: An input that is a bare number with its unit declared beside it takes a
+#: figure written with any unit: the unit goes beside it (the one input
+#: boundary, tests/test_one_input_boundary.py). Every other dimensional input
+#: refuses a unit of another kind.
+_UNIT_BESIDE = [(f, n) for f, n in DIMENSIONAL
+                if formula_registry.unit_beside(formula_registry.parameters(formula_registry.get(f)), n)]
+OWN_UNIT = [pair for pair in DIMENSIONAL if pair not in _UNIT_BESIDE]
+
+
+@pytest.mark.parametrize("formula,name", OWN_UNIT, ids=_ids(OWN_UNIT))
 def test_a_value_of_another_kind_is_refused_and_asked_by_label(formula, name):
     assert _parse_unit is not None
     p = _param(formula, name)
