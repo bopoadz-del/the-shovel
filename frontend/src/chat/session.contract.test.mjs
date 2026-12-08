@@ -177,9 +177,9 @@ test('sessions are listed above the documents in the sidebar', () => {
 
 test('the project document list is folded in the sidebar until the user opens it', () => {
   assert.ok(panel.includes('const [docsOpen, setDocsOpen] = useState(false)'), 'folded by default')
-  const fold = panel.indexOf('{docsOpen && (')
+  const fold = panel.indexOf('<div hidden={!docsOpen}>')
   const list = panel.indexOf('<div className="left-panel__slot">{documents}</div>')
-  assert.ok(fold > 0 && list > fold, 'the list is drawn only when opened')
+  assert.ok(fold > 0 && list > fold, 'the list is shown only when opened')
   assert.ok(panel.includes('aria-expanded={docsOpen}'), 'the toggle says whether it is open')
 })
 

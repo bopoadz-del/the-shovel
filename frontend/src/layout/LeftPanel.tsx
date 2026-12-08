@@ -376,12 +376,11 @@ export default function LeftPanel({
           >
             {docsOpen ? 'Hide project documents' : 'Show project documents'}
           </button>
-          {docsOpen && (
-            <>
-              <p className="left-panel__subhead">Project</p>
-              <div className="left-panel__slot">{documents}</div>
-            </>
-          )}
+          {/* Kept on the page while folded (its upload input and state stay), only not shown. */}
+          <div hidden={!docsOpen}>
+            <p className="left-panel__subhead">Project</p>
+            <div className="left-panel__slot">{documents}</div>
+          </div>
         </section>
       )}
 
