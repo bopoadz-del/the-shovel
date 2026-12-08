@@ -149,7 +149,7 @@ def test_stale_approved_line_is_not_sent(shipped, entries):
 
 
 def _two_hats():
-    hats = [h["discipline"] for h in context.hats() if context.hat_guidance(h["discipline"])]
+    hats = [h["discipline"] for h in context.hats() if context.point_of_view(h["discipline"])]
     assert len(hats) >= 2
     return hats[0], hats[1]
 
@@ -166,10 +166,10 @@ def test_every_turn_carries_the_same_teaching_hat_or_no_hat(monkeypatch, shipped
         assert teaching in content
         assert all(_marker(k) in content for k in every)
         # The teaching is in the static lead: after the rules, before the
-        # index and before the chosen hat's guidance.
+        # index and before the worn hat's point-of-view line.
         assert content.index("Standing rules") < content.index(teaching) < content.index("Catalogue index")
         if hat:
-            assert content.index(teaching) < content.index(f"You are wearing the {hat} hat.")
+            assert content.index(teaching) < content.index(context.POINT_OF_VIEW_HEAD)
 
 
 @pytest.mark.parametrize("fault", ["broken pack", "unreadable file"])

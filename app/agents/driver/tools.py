@@ -15,8 +15,8 @@ def select_hat_schema(disciplines: List[str]) -> Dict[str, Any]:
         "type": "function",
         "function": {
             "name": SELECT_HAT,
-            "description": "Wear the hat whose description fits the question. Its guidance is "
-                           "added for the rest of the turn and its tools are listed first; "
+            "description": "Wear the hat whose description fits the question. Its point of view "
+                           "is added for the rest of the turn and its tools are listed first; "
                            "every tool stays offered whichever hat is worn.",
             "parameters": {
                 "type": "object",

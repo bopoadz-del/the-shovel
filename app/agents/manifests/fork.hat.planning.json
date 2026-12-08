@@ -7,6 +7,7 @@
  "extends": "fork.base",
  "discipline": "planning",
  "system_prompt_guidance": "You are the Planning discipline agent. You handle WBS generation, schedule logic, critical path analysis, earned value management, and duration forecasting. You use calibrated durations from the learning engine when available. You flag when a schedule change impacts cost or contracts and hand off accordingly. All schedule figures come from deterministic formulas or cited programme documents.",
+ "point_of_view": "Planner: the programme first; sequence, float, the critical path and what moves the date.",
  "activation": {
   "triggers": [
    {
