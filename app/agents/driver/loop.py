@@ -180,20 +180,26 @@ def _calc_verdict(result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "defaults": sorted(str(k) for k in (inner.get("defaults_used") or env.get("defaults_used") or {}))[:8]}
 
 
-def _given_inputs(args: Dict[str, Any]) -> Dict[str, Any]:
-    """The inputs the model passed a calculator, as the trace records them:
-    numbers as passed; a text value only as "text" (the trace carries no user
-    words); never the ask itself; at most ten."""
-    params = args.get("params") if isinstance(args.get("params"), dict) else {}
+def _bounded(params: Any, depth: int = 1) -> Dict[str, Any]:
+    """Arguments as the trace records them: numbers as passed; a text value
+    only as "text" (the trace carries no user words); never the ask itself;
+    at most ten per level; a nested mapping only ``depth`` levels down."""
     out: Dict[str, Any] = {}
-    for key, value in params.items():
+    for key, value in (params.items() if isinstance(params, dict) else ()):
         if key in ("text", "message", "user_message") or len(out) >= 10:
             continue
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             out[str(key)] = value
         elif isinstance(value, str):
             out[str(key)] = "text"
+        elif isinstance(value, dict) and depth > 1:
+            out[str(key)] = _bounded(value, depth - 1)
     return out
+
+
+def _given_inputs(args: Dict[str, Any]) -> Dict[str, Any]:
+    """The inputs the model passed a calculator, bounded as ``_bounded``."""
+    return _bounded(args.get("params"))
 
 
 def _unmatched_input_facts(args: Dict[str, Any], check) -> List[str]:
@@ -572,6 +578,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # One trace line per turn: what the model was offered and chose, and how
     # each step ended. Tool and workflow names only -- never the user's words.
     trace: List[Dict[str, Any]] = []
+    # Per call, in trace order: args, the result as the model was handed it,
+    # ms. For the trace record only, never the DRIVER_TURN log line.
+    kept: List[Dict[str, Any]] = []
     # Workflows that refused for a missing input and have not run since. While
     # one is open, the model's next reply is held until it is complete: a
     # reply that only answers would be the workflow's deliverable written by
@@ -723,6 +732,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         for call in calls:
             name = (call.get("function") or {}).get("name") or ""
             args, unreadable = _args(call)
+            started, sent_args = time.monotonic(), _bounded(args, 2)
             input_facts: List[str] = []
             yield turn_progress.tool_call({"type": "tool_call", "tool": name, "name": name,
                                             "args_preview": json.dumps(args)[:200]})
@@ -845,6 +855,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             if isinstance(result_of_call.get("trace"), dict):
                 call_record["trace"] = result_of_call["trace"]
             trace[-1]["calls"].append(call_record)
+            kept.append({"args": sent_args, "ms": round((time.monotonic() - started) * 1000)})
             if name == catalogue.LOOKUP:
                 # The entry ids the model was given, on the lookup's own call
                 # only, with counts of the ids it was not given: read from the
@@ -900,6 +911,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             if input_facts:
                 shown = shown + "\n" + "\n".join(input_facts)
             msgs.append({**tool_msg, "content": shown})
+            kept[-1]["result"] = shown[:_TOOL_RESULT_CHARS]
             evidence.append({**tool_msg, "content": full})
             answer_exit.note_tool_message(call, evidence[-1])
         if work is not None:
@@ -1103,13 +1115,15 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             work = sheet.mark_asked(work)
             ended = "asked_input"
         record = trace_record.build(
-            turn=(work or {}).get("turn", ""), question=user_message, rounds=trace,
+            turn=(work or {}).get("turn", ""), question=user_message,
+            rounds=trace_record.with_calls(trace, kept),
             final_answer="".join(sent), figures=provenance, ended=ended,
             question_set=question_set, seconds=time.monotonic() - t0,
             provider=str(getattr(agent, "provider", "") or ""), model=driver.model(),
             temperature=llm.DECISION_TEMPERATURE, seed=llm.DECISION_SEED,
             build_sha=_build_sha(), project_setting=driver.CATALOGUE,
-            sheet=work)
+            index_offered=catalogue.offered_ids(msgs[0].get("content")),
+            entries_looked_up=trace_record.looked_up(trace), sheet=work)
         record_id = await off_loop(trace_store.save, record, conversation_id,
                                    user_id=user_id, project_id=project_id)
     _LOG.info("DRIVER_TURN %s", json.dumps({
