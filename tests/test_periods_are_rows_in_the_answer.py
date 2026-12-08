@@ -91,3 +91,60 @@ def test_the_rendered_table_has_one_row_per_record():
     out = render.record_table(ROWS)
     assert len([line for line in out if line.startswith("|") and "---" not in line]) == 4
     assert json.dumps(ROWS)  # the rows themselves are untouched
+
+
+# --- what a reader returned, and a result inside a result, are not rows -----
+
+INDEX = [{"section": 1, "pages": "p.3", "items": 3, "depth": 0},
+         {"section": 2, "pages": "p.4", "items": 7, "depth": 1},
+         {"section": 3, "pages": "p.9", "items": 12, "depth": 1}]
+
+
+def _reading_turn(monkeypatch, tool, result, answer):
+    _no_retrieval(monkeypatch)
+    replies = [{"content": "", "tool_calls": [_call(tool, {}, "c1")]}, {"content": answer}]
+    monkeypatch.setattr(llm, "call", _scripted(replies, []))
+    agent = _agent()
+
+    async def fake_tool(call, api_key=None, project_id=None, conversation_id=None, **kw):
+        return {"ok": True, "result": {"status": "success", **result}}
+
+    monkeypatch.setattr(agent, "_run_tool_call", fake_tool)
+    events = _run(agent, user_message="A question the listing helps to answer", project_id="synthetic-proj")
+    return "".join(e["content"] for e in events if e["type"] == "token")
+
+
+@pytest.mark.parametrize("tool", sorted(driver_loop.sources.RETRIEVAL_TOOLS))
+def test_what_a_retrieval_or_navigation_tool_returned_is_never_added_as_a_table(monkeypatch, tool):
+    """A reader's listing is a document's content for the model to read. An
+    answer that happens to write one of its numbers (a 3, a 7) gets no
+    table of the listing under it."""
+    text = _reading_turn(monkeypatch, tool, {"sections": INDEX}, "The work has 3 parts and takes 7 weeks.")
+    assert not _row_lines(text), text
+
+
+def test_the_same_listing_from_a_tool_that_is_not_a_reader_is_still_tabled(monkeypatch):
+    text = _reading_turn(monkeypatch, "cash_flow_forecast", {"sections": INDEX},
+                         "The work has 3 parts and takes 7 weeks.")
+    assert len(_row_lines(text)) == 4, text  # header + one row per record
+
+
+@pytest.mark.parametrize("status", sorted(render._RESULT_STATUS))
+def test_a_list_of_results_is_not_a_list_of_rows(status):
+    """A record with a status of its own is what the tool returned for one
+    of the documents it ran on (its head, its count, its sum), not a row."""
+    heads = [{"document_id": "d-1", "status": status, "rows_scanned": 40, "count": 3, "sum": 1200.0}]
+    assert render.record_lists({"status": "success", "bills": heads, "rows": ROWS}) == [ROWS]
+    assert render.record_lists({"status": "success", "bills": [*heads, dict(heads[0], document_id="d-2")]}) == []
+
+
+def test_rows_with_a_status_column_of_their_own_words_are_still_rows():
+    rows = [{"invoice": 1, "amount": 500.0, "status": "overdue"}, {"invoice": 2, "amount": 250.0, "status": "paid"}]
+    assert render.record_lists({"status": "success", "invoices": rows}) == [rows]
+
+
+def test_a_turn_whose_tool_returns_one_result_per_document_adds_no_table_of_them(monkeypatch):
+    heads = [{"document_id": "d-1", "filename": "bill.xlsx", "status": "success",
+              "rows_scanned": 40, "count": 3, "sum": 1200.0}]
+    text = _reading_turn(monkeypatch, "cash_flow_forecast", {"bills": heads}, "The three rows total 1,200.")
+    assert not _row_lines(text), text

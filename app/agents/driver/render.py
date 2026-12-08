@@ -21,6 +21,8 @@ from app.lib.source_labels import CALCULATOR_SUFFIX, input_phrase
 
 _LOG = logging.getLogger(__name__)
 _MAX_LIST = 8
+#: The words a tool result's own ``status`` takes.
+_RESULT_STATUS = frozenset({"success", "error", "needs_input"})
 _NOT_OUTPUTS = frozenset({"note", "notes", "standard", "defaults_used", "needs_input", "not_computed"})
 #: The keys a result repeats its primary figure under, beside primary_result.
 _PRIMARY_MIRROR = frozenset({"primary_result", "value", "unit", "label"})
@@ -437,10 +439,14 @@ def carried(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]], answer: 
 
 def record_lists(result: Any) -> List[list]:
     """Every list of records (rows of the same kind, each a mapping) directly
-    inside a tool's result."""
+    inside a tool's result. A record that says how a run went (a ``status``
+    of its own, as every tool result carries) is a result the tool returned
+    for one of the things it ran on, not a row: such a list is not rows."""
     if not isinstance(result, dict):
         return []
-    return [v for v in result.values() if isinstance(v, list) and v and all(isinstance(r, dict) for r in v)]
+    return [v for v in result.values()
+            if isinstance(v, list) and v and all(isinstance(r, dict) for r in v)
+            and not any(r.get("status") in _RESULT_STATUS for r in v)]
 
 
 def _row_figures(record: Dict[str, Any]) -> List[float]:
