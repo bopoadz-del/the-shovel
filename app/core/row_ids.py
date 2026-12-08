@@ -74,7 +74,9 @@ def shortened(line: str, room: int) -> str:
     return line[:keep] + note
 
 
-_WORD_RE = re.compile(r"[^\W_]{2,}")
+#: A word of a searched text is what stands between spaces, as written: a
+#: figure with its separators ("1,250.50") or a hyphened term stays one word.
+_WORD_RE = re.compile(r"\S{2,}")
 
 
 def words_alone(needle: str, rows: Any, keep: int = 6) -> dict[str, int]:
@@ -82,7 +84,8 @@ def words_alone(needle: str, rows: Any, keep: int = 6) -> dict[str, int]:
     cells) hold each of its words on its own, by the same plain containment
     the match itself reads. A fact for the next search, never a match: no
     row is chosen by it. Empty for a text of one word."""
-    words = list(dict.fromkeys(_WORD_RE.findall(needle.casefold())))[:keep]
+    words = [w.strip(".,;:()[]\"'") for w in _WORD_RE.findall(needle.casefold())]
+    words = list(dict.fromkeys(w for w in words if len(w) > 1))[:keep]
     if len(words) < 2:
         return {}
     held = [[str(c).casefold() for c in cells if c] for cells in rows]
