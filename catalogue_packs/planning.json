@@ -22,7 +22,7 @@
     },
     {
       "id": "formula:cpm_network",
-      "fingerprint": "sha256:6ce113e7767e5e29",
+      "fingerprint": "sha256:2c9414daee9de10f",
       "approved": false,
       "purpose": "Forward and backward pass over a whole activity network with its links and lags: early and late dates, total and free float of every activity, the project duration and the critical path.",
       "not_to_be_confused_with": [
@@ -38,7 +38,11 @@
           "id": "formula:critical_path_float",
           "what": "the early and late dates it computes for an activity are the four dates critical_path_float takes"
         }
-      ]
+      ],
+      "example": {
+        "given": "four activities: A 5 days; B 8 days and C 3 days, each after A; D 4 days after B and C",
+        "result": "project duration 17 working days; critical path A, B, D; total and free float of C 5 days (calculator run)"
+      }
     },
     {
       "id": "formula:crew_sizing",
@@ -274,7 +278,7 @@
     },
     {
       "id": "formula:supervision_ratio",
-      "fingerprint": "sha256:537458897a6f4e2a",
+      "fingerprint": "sha256:eb3ca4e2624f0362",
       "approved": false,
       "purpose": "Supervisors per discipline and in total, HSE officers and document controllers for given quantities of concrete, steel, piping, cable and area, at the quantity per supervisor the caller gives.",
       "not_to_be_confused_with": [
@@ -284,13 +288,17 @@
         }
       ],
       "stage": 50,
-      "when_not": "When working crews for a duration are wanted: that is crew_sizing. Without the supervisors per HSE officer and the staff per document controller it asks for them."
+      "when_not": "When working crews for a duration are wanted: that is crew_sizing. Without the supervisors per HSE officer and the staff per document controller it asks for them.",
+      "example": {
+        "given": "concrete 6000 m3, 2000 m3 per civil supervisor, 3 supervisors per HSE officer, 10 supervisors per document controller",
+        "result": "3 supervisors; 1 HSE officer; 1 document controller; 5 supervision staff in all (calculator run)"
+      }
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:productivity_norms_planning_defaults",
-      "fingerprint": "sha256:dcc04fe2ee9af683",
+      "fingerprint": "sha256:e261dabf104593f4",
       "approved": false,
       "purpose": "Published low, typical and high daily outputs per tradesman for common building trades and material planning norms, to cite and state when the project's own outputs are not given; the contractor's measured outputs override them.",
       "not_to_be_confused_with": [],
@@ -299,16 +307,24 @@
       "informs": [
         "formula:crew_sizing",
         "formula:productivity_manpower_duration"
-      ]
+      ],
+      "example": {
+        "given": "internal plaster, 2 coats, one tradesman, 8-hour shift, normal conditions",
+        "result": "14 m2 a day low, 18 typical, 24 high; state the value chosen and cite the table (figures from the knowledge file)"
+      }
     },
     {
       "id": "knowledge:evm_thresholds_and_traffic_lights",
-      "fingerprint": "sha256:0410fcfd83dc7389",
+      "fingerprint": "sha256:564f1ff64470330a",
       "approved": false,
       "purpose": "How to read CPI and SPI: their definitions, the traffic-light bands, TCPI and forecasting, to read after a performance index has been computed.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "Before a performance index has been computed: it is read after CPI and SPI exist, to interpret them."
+      "when_not": "Before a performance index has been computed: it is read after CPI and SPI exist, to interpret them.",
+      "example": {
+        "given": "CPI values 0.85, 0.95 and 1.05",
+        "result": "0.85 is red, 0.95 is amber, 1.05 is green (the knowledge file's worked examples)"
+      }
     }
   ],
   "skills": [
