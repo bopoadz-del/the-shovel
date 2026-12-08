@@ -18,6 +18,8 @@ import openpyxl
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
 
+from app.lib.formula_registry import written_in_full
+
 _HDR_FILL = PatternFill("solid", fgColor="122B49")
 _HDR_FONT = Font(bold=True, color="FFFFFF")
 _TITLE = Font(bold=True, size=16)
@@ -238,7 +240,7 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         mp.cell(rr, 5, f"=C{rr}*D{rr}").number_format = "#,##0"   # man-days = Dur*Manpower
         if _has_mh:
             mp.cell(rr, 6, a.get("manhours", 0)).number_format = "#,##0"
-            mp.cell(rr, 7, f"=E{rr}*{_hours_per_day:g}").number_format = "#,##0"
+            mp.cell(rr, 7, f"=E{rr}*{written_in_full(_hours_per_day)}").number_format = "#,##0"
         rr += 1
     mp.cell(rr, 2, "TOTAL").font = _BOLD
     mp.cell(rr, 5, f"=SUM(E4:E{rr - 1})").font = _BOLD

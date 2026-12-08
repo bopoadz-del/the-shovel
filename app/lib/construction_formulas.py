@@ -13,7 +13,7 @@ the inputs do.
 """
 from __future__ import annotations
 
-from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, figure_value, formula, outside_envelope, scaled_figure, unapplied_magnitude
+from app.lib.formula_registry import FIGURE, SIGNED_FIGURE, SIGNED_NUMBER, figure_value, formula, outside_envelope, scaled_figure, unapplied_magnitude, written_in_full
 
 import math
 
@@ -2482,8 +2482,8 @@ def _derive_missing_by_unit(
         "parameter": targets[0],
         "value": value,
         "unit": unit,
-        "from": (f"{count} x {sides[0]:g} x {sides[1]:g} x {sides[2]:g} m3"
-                 f" x {density:g} {unit}/m3"),
+        "from": (f"{count} x " + " x ".join(written_in_full(s) for s in sides[:3])
+                 + f" m3 x {written_in_full(density)} {unit}/m3"),
     }
     return {**params, targets[0]: value}, [row]
 
@@ -3182,7 +3182,7 @@ def _attach_written_units(name: str, fn: Any, bound: Dict[str, Any], caller: Dic
             # after that figure, so the formula reads the user's unit.
             words = _words_written_after(figure, text)
             if words:
-                out[p.name] = f"{figure:g} {words}"
+                out[p.name] = f"{written_in_full(figure)} {words}"
             continue
         if (p is None or p.kind not in formula_registry.NUMERIC_KINDS or not p.unit
                 or not _numbers_agree(out.get(p.name), figure)):
@@ -3431,6 +3431,35 @@ def self_contained_arithmetic(ask: str) -> tuple[str, float] | None:
     return None
 
 
+def _lead_output_named(name: str, result: Dict[str, Any]) -> Dict[str, Any]:
+    """The bare figure of a result, also under the output the formula leads with.
+
+    A calculator that returns one bare figure reaches the door as
+    ``{"value": figure}`` -- wrapped here, or by a wrapper that adds the
+    defaults it applied. ``value`` is then the wrapper's name, not the
+    formula's. When the formula declares the output it leads with (its
+    ``main_output``, or its only output that is not a ``*_unit``), the result
+    does not carry it, and ``value`` is not itself a declared output, the same
+    figure is also written under the declared name, so a plan step that asks
+    for the formula's own output finds it. ``value`` is kept for every caller
+    that reads it. The names are read from the formula's declaration; nothing
+    here names a formula."""
+    from app.lib import formula_registry
+
+    if "value" not in result:
+        return result
+    spec = formula_registry.get(name)
+    if spec is None or "value" in spec.outputs:
+        return result
+    lead = spec.main_output
+    if not lead:
+        figures = [k for k in spec.outputs if not str(k).endswith("_unit")]
+        lead = figures[0] if len(figures) == 1 else ""
+    if not lead or lead in result:
+        return result
+    return {**result, lead: result["value"]}
+
+
 def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Run one whitelisted deterministic calculator by name with keyword params.
 
@@ -3449,6 +3478,11 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
             return {"status": "error", "error": "params must be an object of keyword arguments."}
         else:
             params = {}
+    if isinstance(params, dict):
+        # A tagged date arrives as its ISO text: this calculator reads its
+        # inputs as written, and the text is refused by a numeric input.
+        from app.lib.formula_registry import dates_as_text
+        params = dates_as_text(params)
     positional = _pop_positional(params) if isinstance(params, dict) else None
     # Shared with Agent C / #636 / #639 / #652: nested ``params`` / ``input``
     # + top-level siblings (volume / BCWS / excavation_bank_m3 / water_depth_m)
@@ -3666,17 +3700,24 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
     if not _accepts_param(fn, "unit"):
         params = _attach_written_units(str(name), fn, params, caller_figures,
                                        _with_current_ask(ask_text), call_unit)
-    params, conversions, unit_rejected = formula_registry.convert_written_units(
-        str(name), params, context)
-    params = _coerce_bound_values(fn, params, frozenset(c.get("parameter") for c in conversions),
-                                  _stated_percents(ask_text))
-    params, derived = _derive_missing_by_unit(
-        fn, params, _missing_required(fn, params, name=str(name)),
-        _CURRENT_ASK.get() or ask_text)
-    params, rejected = formula_registry.check_inputs(str(name), params)
-    refused = {row["parameter"] for row in unit_rejected}
-    rejected = unit_rejected + [row for row in rejected if row["parameter"] not in refused]
-    missing = _missing_required(fn, params, name=str(name))
+    # The one reading of supplied inputs, shared with the working sheet's
+    # steps (formula_registry.normalise_inputs): what one accepts or refuses,
+    # so does the other. This calculator's own reading of the user's words
+    # sits between the unit conversion and the type-and-range check.
+    read_from_ask: Dict[str, Any] = {}
+
+    def _read_the_ask(values: Dict[str, Any], made: List[Dict[str, Any]]) -> Dict[str, Any]:
+        values = _coerce_bound_values(fn, values, frozenset(c.get("parameter") for c in made),
+                                      _stated_percents(ask_text))
+        values, read_from_ask["derived"] = _derive_missing_by_unit(
+            fn, values, _missing_required(fn, values, name=str(name)),
+            _CURRENT_ASK.get() or ask_text)
+        return values
+
+    held = formula_registry.normalise_inputs(str(name), params, context, after_units=_read_the_ask)
+    params, conversions, rejected = held.values(), list(held.conversions), held.refusals()
+    derived = read_from_ask.get("derived")
+    missing =_missing_required(fn, params, name=str(name))
     missing += _named_but_blank(str(name), caller_blank, params, missing)
     if rejected and not unknown:
         return _input_rejection_envelope(str(name), rejected, missing)
@@ -3745,6 +3786,8 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         result = _dc.asdict(result)
     elif not isinstance(result, dict):
         result = {"value": result}
+    # A bare figure is also named by the output the formula declares.
+    result = _lead_output_named(str(name), result)
 
     # Not every calculator signals failure by RAISING. Several (score_risk and
     # friends in app/core/construction_knowledge.py) validate their inputs and

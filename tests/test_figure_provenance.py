@@ -432,17 +432,18 @@ def test_a_strictly_better_named_competitor_is_surfaced_in_the_answer(
     chunk, question, answer, surfaced_figure, stated_figure,
 ):
     """B11: when a competing figure's sentence names the ask's subject
-    strictly better than the stated figure's, the answer appends one line in
-    the product's voice naming that figure and its sentence as the clause's
-    figure -- the stated figure keeps its citation and the tier is capped."""
+    strictly better than the stated figure's, the finding is kept in the
+    provenance entry (clause_figure) and nothing is appended to the answer --
+    the stated figure keeps its citation and the tier is capped."""
     ctx = _excerpts(("d_spec", "own", 5, "Specification.pdf", chunk))
     out, prov = figure_provenance(answer, ctx, _user(question))
     (entry,) = prov
     assert entry["source"] == pt.SOURCE_GENERAL
     assert entry["figure"] == stated_figure
-    assert surfaced_figure in out
-    assert "clause's figure" in out
-    assert out.startswith(answer)
+    assert surfaced_figure not in out
+    assert "clause's figure" not in out
+    assert entry["clause_figure"] == surfaced_figure
+    assert out == answer
 
 
 @pytest.mark.parametrize(
@@ -497,6 +498,7 @@ def test_a_derived_form_of_the_subject_names_it_and_surfaces_the_competitor(
     (entry,) = prov
     assert entry["figure"] == stated_figure
     assert entry["source"] == pt.SOURCE_GENERAL
-    assert surfaced_figure in out
-    assert "clause's figure" in out
-    assert out.startswith(answer)
+    assert surfaced_figure not in out
+    assert "clause's figure" not in out
+    assert entry["clause_figure"] == surfaced_figure
+    assert out == answer

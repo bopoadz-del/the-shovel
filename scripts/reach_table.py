@@ -28,10 +28,21 @@ reports what reaches, it does not judge.
 Run: ``python scripts/reach_table.py [--json OUT] [--markdown OUT]``
 (``CEREBRUM_VIRGIN=false CEREBRUM_DOMAIN_KITS=construction`` for the
 production block profile; ``RAG_EMBEDDING_MODEL=fake`` needs no download).
+
+``--as-if-stage N [--kernel <id>]`` reads the packs with every line whose
+``stage`` is N or less switched on, in memory only (``as_if_stage``): no pack
+file is written and no line is approved. Each pack line is then cut into all
+its words (also when_not, fed_by, feeds, question kinds, steps, done_when,
+refusals, example), so a word the product does not send shows as absent.
+With ``--kernel`` only that pack is switched and listed. The input size of
+each turn (system messages and tool schemas, in characters) is printed as
+shipped and as if. A line with no ``stage`` (a chain) is not switched.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
+import copy
 import json
 import os
 import re
@@ -47,6 +58,10 @@ OPENING = 40
 #: The kind each catalogue file directory and each pack part teaches.
 FILE_KIND = {"formula": "formula", "kernel": "kernel", "knowledge": "knowledge", "rag": "rag"}
 PACK_KIND = {"formulas": "formula", "knowledge": "knowledge", "skills": "skill", "chains": "kernel"}
+
+#: Pack parts the product's line lists do not hold; read only as if a stage
+#: were on.
+STAGED_ONLY = {"rag": "rag", "craft": "craft"}
 
 
 def norm(text: Any) -> str:
@@ -91,12 +106,68 @@ def pack_parts(part: str, line: Dict[str, Any]) -> List[Tuple[str, str]]:
     return [(label, text) for label, text in parts if norm(text)]
 
 
+def line_words(line: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """The words of a line beyond its purpose and neighbours, as parts.
+    ``informs`` names ids only and has no words."""
+    parts = [("text", line.get("text") or ""), ("when_not", line.get("when_not") or "")]
+    for side in ("fed_by", "feeds"):
+        parts += [(f"{side} {link['id']}", link["what"]) for link in line.get(side) or []]
+    for name in ("question_kinds", "steps", "refusals"):
+        parts += [(f"{name} {n}", words) for n, words in enumerate(line.get(name) or [])]
+    parts.append(("done_when", line.get("done_when") or ""))
+    parts += [(f"example {key}", words) for key, words in (line.get("example") or {}).items()
+              if key in ("given", "result")]
+    return [(label, text) for label, text in parts if norm(text)]
+
+
+def switched(packs: Dict[str, Dict[str, Any]], stage: int,
+             kernel: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    """A copy of ``packs`` with every line of ``stage`` or less approved (of
+    ``kernel``'s pack only, when named). The packs given are not changed. A
+    line with no stage is left as it is."""
+    out = copy.deepcopy(packs)
+    for kernel_id, pack in out.items():
+        if kernel and kernel_id != kernel:
+            continue
+        for value in pack.values():
+            for line in value if isinstance(value, list) else []:
+                if isinstance(line, dict) and "approved" in line and line.get("stage", stage + 1) <= stage:
+                    line["approved"] = True
+    return out
+
+
+@contextlib.contextmanager
+def as_if_stage(stage: int, kernel: Optional[str] = None):
+    """While open, the product's own pack loader gives ``switched`` packs.
+    The stored catalogue entries and teaching text are dropped on the way in
+    and out, so neither state is served for the other. No file is written."""
+    from app.agents.driver import catalogue, context, kernel_packs
+
+    real = kernel_packs.load
+
+    def load(root=None):
+        return switched(real(root), stage, kernel)
+
+    kernel_packs.load = load
+    catalogue._CACHE.clear()
+    context._TEACHING.clear()
+    try:
+        yield
+    finally:
+        kernel_packs.load = real
+        catalogue._CACHE.clear()
+        context._TEACHING.clear()
+
+
 def approved_items(files: Optional[Dict[str, Dict[str, Any]]] = None,
                    packs: Optional[Dict[str, Dict[str, Any]]] = None,
-                   basis: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+                   basis: Optional[Dict[str, Dict[str, Any]]] = None,
+                   every_word: bool = False) -> List[Dict[str, Any]]:
     """Every approved item, with its kind, source, id, state and parts. A
     pack line is checked for staleness against ``basis`` (the hinted
-    entries by id, what a pack is stamped against)."""
+    entries by id, what a pack is stamped against). With ``every_word`` a
+    line is cut into all its words (``line_words``) and the ``STAGED_ONLY``
+    parts are listed too."""
     from app.agents.driver import catalogue, catalogue_files, kernel_packs
 
     files = catalogue_files.load() if files is None else files
@@ -113,15 +184,19 @@ def approved_items(files: Optional[Dict[str, Dict[str, Any]]] = None,
     for kernel_id in sorted(packs):
         pack = packs[kernel_id]
         let = set(kernel_packs.approved_lines(pack, basis))
-        for part in kernel_packs.LINE_PARTS + ("chains",):
+        staged = tuple(STAGED_ONLY) if every_word else ()
+        for part in kernel_packs.LINE_PARTS + ("chains",) + staged:
             for line in pack.get(part) or []:
                 if not line.get("approved"):
                     continue
                 key = f"{part}/{line['id']}"
-                items.append({"kind": PACK_KIND[part], "source": f"pack {kernel_id}", "id": key,
-                              "state": "approved" if key in let else "stale",
-                              "entry": kernel_id if part == "chains" else line["id"],
-                              "parts": pack_parts(part, line)})
+                parts = pack_parts(part, line)
+                if every_word and part != "chains":
+                    parts += line_words(line)
+                items.append({"kind": PACK_KIND.get(part) or STAGED_ONLY[part], "source": f"pack {kernel_id}",
+                              "id": key, "state": "approved" if part in staged or key in let else "stale",
+                              "entry": kernel_id if part == "chains" or part in staged else line["id"],
+                              "parts": parts})
     return items
 
 
@@ -192,7 +267,8 @@ def turn_input(hat: Optional[str], agent: Any, disciplines: List[str],
     offered = tools.offered(agent, None, hat, disciplines)
     leaves = [(t.get("function") or {}).get("name", "?") for t in offered]
     tool_text = [(name, norm(" \n ".join(_leaves(t)))) for name, t in zip(leaves, offered)]
-    return {"system": system, "spans": sections(system, blocks), "tools": tool_text}
+    size = sum(len(s) for s in systems) + len(json.dumps(offered, default=str))
+    return {"system": system, "spans": sections(system, blocks), "tools": tool_text, "chars": size}
 
 
 def parse_rounds(text: str, ceiling: int) -> List[int]:
@@ -306,6 +382,20 @@ def markdown(rows: List[Dict[str, Any]], items: List[Dict[str, Any]], head: str)
     return "\n".join(out) + "\n"
 
 
+def stage_notes(before: Dict[str, Dict[str, Any]], after: Dict[str, Dict[str, Any]],
+                packs: Dict[str, Dict[str, Any]], kernel: Optional[str] = None) -> str:
+    """The input size of each turn as shipped and as if, and the chains left
+    off because they are unapproved and carry no stage."""
+    out = ["", "## Input size per turn (characters: system messages and tool schemas)", "",
+           "| turn | as shipped | as if |", "|---|---|---|"]
+    out += [f"| {name} | {before[name]['chars']} | {turn['chars']} |" for name, turn in after.items()]
+    left = [f"{kid} {c['id']}" for kid, pack in sorted(packs.items()) if not kernel or kid == kernel
+            for c in pack.get("chains") or [] if not c.get("approved")]
+    out += ["", f"Chains not switched on (unapproved, no stage): {len(left)}"
+            + (f" ({'; '.join(left)})" if left else "") + "."]
+    return "\n".join(out) + "\n"
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--json", help="write the rows as JSON here")
@@ -316,21 +406,41 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--sheet-rounds", default="1,last",
                     help="working-sheet rounds to read, comma separated; 'last' is the round ceiling; "
                          "'' reads none")
+    ap.add_argument("--as-if-stage", type=int, choices=(10, 50, 100),
+                    help="read the packs with every line of this stage or less switched on, in memory")
+    ap.add_argument("--kernel", help="with --as-if-stage: switch and list this pack only")
     args = ap.parse_args(argv)
+    if args.kernel and args.as_if_stage is None:
+        ap.error("--kernel needs --as-if-stage")
     from app.agents import driver
-    from app.agents.driver import context
+    from app.agents.driver import context, kernel_packs
     from app.agents.runtime import Agent
 
     agent = Agent(name="reach-table", description="reach table", system_prompt="", allowed_blocks=[])
     disciplines = [h["discipline"] for h in context.hats()]
     rounds = parse_rounds(args.sheet_rounds, driver.sheet_max_rounds())
     project = (args.project, args.user) if args.project else None
+    stage, kernel = args.as_if_stage, args.kernel
+    if kernel and ":" not in kernel:
+        kernel = f"kernel:{kernel}"
+    if kernel and kernel not in kernel_packs.load():
+        ap.error(f"no pack of {kernel}")
     turns = turns_for(agent, disciplines, project, rounds, args.question)
-    items = approved_items()
-    rows = table(items, turns)
+    notes = ""
+    with as_if_stage(stage, kernel) if stage is not None else contextlib.nullcontext():
+        if stage is not None:
+            shipped, turns = turns, turns_for(agent, disciplines, project, rounds, args.question)
+        items = approved_items(every_word=stage is not None)
+        if kernel:
+            items = [i for i in items if i["source"] == f"pack {kernel}"]
+        rows = table(items, turns)
+        if stage is not None:
+            notes = stage_notes(shipped, turns, kernel_packs.load(), kernel)
     head = os.environ.get("GITHUB_SHA") or os.popen("git rev-parse --short HEAD").read().strip() or "?"
     opened = "a project open" if project else "no project open (project-open turns not checked)"
-    text = markdown(rows, items, f"head {head}; turns: {', '.join(turns)}; {opened}")
+    if stage is not None:
+        opened += f"; AS IF stage {stage} were on for {kernel or 'every pack'}, in memory, nothing approved"
+    text = markdown(rows, items, f"head {head}; turns: {', '.join(turns)}; {opened}") + notes
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump({"head": head, "turns": list(turns), "rows": rows}, f, indent=1)

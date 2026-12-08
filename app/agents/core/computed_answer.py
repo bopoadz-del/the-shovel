@@ -104,11 +104,13 @@ RESULT_CUT_UNREADABLE = "result_cut_unreadable"
 
 REASONS: Dict[str, Dict[str, str]] = {
     "en": {
+        "no_such_document_in_project": "there is no such document in this project",
         "no_derived_bill_sheet": "no bill sheet has been derived for this project",
         "derived_sheet_has_no_readable_bytes": "the bill sheet file could not be read",
         "derived_sheet_is_not_a_readable_workbook": "the bill sheet is not a readable workbook",
     },
     "ar": {
+        "no_such_document_in_project": "لا يوجد مستند بهذا الاسم في هذا المشروع",
         "no_derived_bill_sheet": "لم يُستخرج جدول كميات لهذا المشروع",
         "derived_sheet_has_no_readable_bytes": "تعذّرت قراءة ملف جدول الكميات",
         "derived_sheet_is_not_a_readable_workbook": "ملف جدول الكميات ليس مصنفًا مقروءًا",

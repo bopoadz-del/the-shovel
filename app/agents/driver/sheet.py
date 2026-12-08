@@ -81,11 +81,51 @@ def _given_problems(given: Any) -> List[str]:
     problems = []
     if not _GIVEN_ID.match(gid):
         problems.append(f"given id {gid!r} must look like g1, g2, ...")
-    if _number(given.get("value")) is None:
-        problems.append(f"given {gid or '?'} has no numeric value")
-    if not str(given.get("unit") or "").strip():
+    unit = str(given.get("unit") or "").strip()
+    if _date(given.get("value")) is not None:
+        return problems  # a date carries no unit of its own: it is held as a date
+    if unit.lower() == DATE_UNIT:
+        # A date is text under its tag, never a number: 20410310 is a number.
+        problems.append(f"given {gid or '?'} is a date: write its value as text, YYYY-MM-DD")
+    elif _number(given.get("value")) is None:
+        problems.append(f"given {gid or '?'} has no numeric value (a date is written as text, YYYY-MM-DD)")
+    if not unit:
         problems.append(f"given {gid or '?'} has no unit (write '-' for a pure number)")
     return problems
+
+
+#: The unit shown beside a held date.
+DATE_UNIT = "date"
+
+
+def _date(value: Any) -> Optional[str]:
+    """The ISO day a held value is -- a tagged date, or a day written in ISO
+    text -- else None. The one reader of dates on the sheet; a number is
+    never a date and a date is never a number (``_number`` gives None)."""
+    from app.lib.formula_registry import date_value
+
+    tagged = date_value(value)
+    return tagged["value"] if tagged else None
+
+
+def _held(entry: Any) -> Any:
+    """The value a given or a step result holds, as it crosses to a formula:
+    under its tag for a date, a text or a yes/no, otherwise ``{"value", "unit"}``."""
+    if entry.get("kind"):
+        # A date, a text or a yes/no crosses under its tag: the input
+        # boundary gives it to an input that takes it and refuses it for
+        # one that takes a number.
+        return {"kind": entry["kind"], "value": entry.get("value")}
+    return {"value": entry["value"], "unit": entry.get("unit") or "-"}
+
+
+def _figure(entry: Any) -> Optional[float]:
+    """The number a given or a step result holds, or None when it holds
+    another kind (a date, a text, a flag): only an entry with no ``kind`` is
+    a figure, whatever its value looks like."""
+    if not isinstance(entry, dict) or entry.get("kind"):
+        return None
+    return _number(entry.get("value"))
 
 
 def _plan_problems(step: Any, known: set) -> List[str]:
@@ -159,7 +199,10 @@ def apply_update(sheet: Dict[str, Any], update: Any) -> Tuple[Dict[str, Any], Li
         entry = {"id": given["id"], "what": str(given.get("what") or ""),
                  "value": _number(given["value"]), "unit": str(given["unit"]).strip(),
                  "source": str(given.get("source") or "user")}
-        if _changed(out["givens"], entry, ("value", "unit")):
+        day = _date(given["value"])
+        if day is not None:
+            entry.update(kind="date", value=day, unit=DATE_UNIT)
+        if _changed(out["givens"], entry, ("value", "unit", "kind")):
             replaced.add(entry["id"])
         else:
             kept = next((g.get("checked") for g in out["givens"] if g.get("id") == entry["id"]), None)
@@ -263,14 +306,14 @@ def resolve_inputs(sheet: Dict[str, Any], step_id: str) -> Tuple[Dict[str, Any],
             if given is None:
                 problems.append(f"{name}: given {ref} is not on the sheet")
                 continue
-            values[name] = {"value": given["value"], "unit": given["unit"]}
+            values[name] = _held(given)
         elif isinstance(ref, str) and _STEP_ID.match(ref):
             step = _step(sheet, ref)
             if step is None or step.get("status") != "done" or not step.get("result"):
                 problems.append(f"{name}: step {ref} has no result yet")
                 continue
             result = step["result"]
-            values[name] = {"value": result["value"], "unit": result.get("unit") or "-"}
+            values[name] = _held(result)
         else:
             values[name] = ref
     return values, problems
@@ -343,8 +386,11 @@ def _reads_back(unit: str) -> bool:
 
 
 def _written_figure(number: Any, unit: str) -> str:
-    """A sheet value with a unit as it is passed to a formula's input."""
-    return f"{number:g} {unit}"
+    """A sheet value with a unit as it is passed to a formula's input, every
+    digit written so the registry reads back the same number."""
+    from app.lib.formula_registry import written_in_full
+
+    return f"{written_in_full(number)} {unit}"
 
 
 def _result_value(tool_result: Any, output: str) -> Tuple[Optional[float], str, str, str]:
@@ -403,7 +449,7 @@ def code_results(sheet: Any) -> List[Dict[str, Any]]:
         if not isinstance(st, dict) or st.get("status") != "done" or not isinstance(st.get("result"), dict):
             continue
         result = st["result"]
-        value = _number(result.get("value"))
+        value = _figure(result)
         if value is None:
             continue
         rows.append({"step": str(st.get("id") or ""), "entry": str(st.get("entry") or ""),
@@ -423,7 +469,7 @@ def mark_given(sheet: Dict[str, Any], is_given: Any) -> Dict[str, Any]:
     that stays the same keeps it into the next turn."""
     out = copy.deepcopy(sheet)
     for given in out.get("givens") or []:
-        number = _number(given.get("value"))
+        number = _figure(given)
         by = (is_given(number, str(given.get("unit") or ""))
               if number is not None and not given.get("checked") else "")
         if by:
@@ -435,7 +481,7 @@ def user_givens(sheet: Any) -> List[float]:
     """The values of the givens code marked as the user's own."""
     if not isinstance(sheet, dict):
         return []
-    values = [_number(g.get("value")) for g in sheet.get("givens") or []
+    values = [_figure(g) for g in sheet.get("givens") or []
               if isinstance(g, dict) and g.get("checked") == "user"]
     return [v for v in values if v is not None]
 
@@ -469,7 +515,7 @@ def rests_quantities(sheet: Dict[str, Any], step_id: str) -> List[Tuple[float, s
                 frontier.append(ref)
             elif isinstance(ref, str) and _GIVEN_ID.match(ref):
                 given = givens.get(ref) or {}
-                number = _number(given.get("value"))
+                number = _figure(given)
                 if number is not None and not given.get("checked"):
                     found.append((number, str(given.get("unit") or "")))
             else:
@@ -572,10 +618,14 @@ def open_steps(sheet: Dict[str, Any]) -> List[str]:
 
 
 def _formula_values(spec: Any, values: Dict[str, Any]) -> Dict[str, Any]:
-    """Resolved sheet values as a formula takes them. A value with a unit goes
-    to an input that declares a companion ``<input>_unit`` as the bare number
-    plus that unit; otherwise it is written with its unit, so the registry's
-    declared units convert it (or refuse a unit of another kind).
+    """Resolved sheet values as they are handed to the one input boundary
+    (``formula_registry.normalise_inputs``). A value with a unit goes to an
+    input that is a bare number with its unit declared beside it
+    (``formula_registry.unit_beside``) as the number plus that unit;
+    otherwise it is written with its unit, so the registry's declared units
+    convert it (or refuse a unit of another kind). A held date goes as its
+    tag: the boundary gives it to an input that takes text and refuses it
+    for one that takes a number.
 
     A value read from the sheet (a given, an earlier step's result) keeps
     the unit it carries there: a ``<input>_unit`` the plan writes beside it
@@ -588,13 +638,17 @@ def _formula_values(spec: Any, values: Dict[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     carried: Dict[str, Any] = {}
     for name, value in values.items():
-        if not (isinstance(value, dict) and "value" in value):
-            out[name] = value
+        if not (isinstance(value, dict) and "value" in value) or value.get("kind"):
+            out[name] = value  # a literal, or a tagged date: read at the input boundary
             continue
         number, unit = value["value"], str(value.get("unit") or "-").strip() or "-"
-        if f"{name}_unit" in params:
+        beside = formula_registry.unit_beside(params, name)
+        if beside:
+            # The sheet holds the number and its unit apart already: they go
+            # to the input and to the unit beside it, where the input
+            # boundary puts a figure written "<number> <unit>" as well.
             out[name] = number
-            carried[f"{name}_unit"] = unit
+            carried[beside] = unit
         elif unit == "-":
             out[name] = number
         else:
@@ -603,20 +657,45 @@ def _formula_values(spec: Any, values: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _output_of(spec: Any, chosen: str) -> str:
+def _own_results(spec: Any, result: Any, supplied: Any) -> List[str]:
+    """The declared outputs this run returned as a figure or a date of its
+    own: not the unit written beside another output, not an input handed
+    back, not a label or a table."""
+    from app.lib import formula_registry
+
+    if not isinstance(result, dict):
+        return []
+    return [k for k in spec.outputs
+            if not k.endswith("_unit") and k not in (supplied or {})
+            and formula_registry.result_kind(result.get(k)) in ("number", formula_registry.DATE_KIND)]
+
+
+def _output_of(spec: Any, chosen: str, result: Any = None, supplied: Any = None) -> str:
+    """The output a step keeps: the one the plan names; else the formula's
+    declared main output; else its only declared output; else, once it has
+    run, the only figure or date of its own that this run returned (a
+    formula that returns one result or another by its inputs)."""
     if chosen:
         return chosen
     if spec.main_output:
         return spec.main_output
     numeric = [k for k in spec.outputs if not k.endswith("_unit")]
-    return numeric[0] if len(numeric) == 1 else ""
+    if len(numeric) == 1:
+        return numeric[0]
+    own = _own_results(spec, result, supplied)
+    return own[0] if len(own) == 1 else ""
 
 
-def _no_output_error(name: str, output: str, result: Any) -> str:
+def _no_output_error(name: str, output: str, result: Any, supplied: Any = None) -> str:
     """Why a step that ran kept no result, with the outputs the formula did
-    return (those holding a number), so the step can be re-planned with one
+    return (those a step can keep), so the step can be re-planned with one
     of them. The names come from the formula's own result."""
-    returned = sorted(k for k, v in result.items() if _number(v) is not None) if isinstance(result, dict) else []
+    from app.lib import formula_registry
+
+    returned = sorted(k for k, v in result.items()
+                      if not k.endswith("_unit") and k not in (supplied or {})
+                      and formula_registry.result_kind(v) in ("number", formula_registry.DATE_KIND)
+                      ) if isinstance(result, dict) else []
     what = f"has no output {output!r}" if output else "has several outputs and the plan step names none"
     if not returned:
         return f"{name} {what}"
@@ -660,13 +739,15 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     unknown = sorted(k for k in values if k not in params)
     if unknown:
         return _end(status="failed", error=f"{', '.join(unknown)} are not inputs of {name}")
-    supplied = _formula_values(spec, values)
-    supplied, _conversions, rejected = formula_registry.convert_written_units(name, supplied)
-    if not rejected:
-        supplied, rejected = formula_registry.check_inputs(name, supplied)
+    # The one reading of supplied inputs, shared with the direct calculator
+    # (formula_registry.normalise_inputs): what one accepts or refuses, so
+    # does the other.
+    read = formula_registry.normalise_inputs(name, _formula_values(spec, values))
+    supplied, rejected = read.values(), read.refusals()
     if rejected:
         return _end(status="failed", error="; ".join(
-            f"{r.get('label') or r.get('input') or r.get('name')}: {r.get('reason')}" for r in rejected))
+            f"{r.get('label') or r.get('parameter')}: {r.get('reason')}" for r in rejected),
+            refused=[{"input": r.get("parameter"), "reason": r.get("reason")} for r in rejected])
     absent = [p for k, p in params.items() if p.required and k not in supplied]
     if absent:
         return _end(status="waiting_input", needs=[p.label or p.name for p in absent])
@@ -674,18 +755,31 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
         result = spec.fn(**supplied)
     except Exception as exc:  # noqa: BLE001 -- the formula's failure is the step's, in its words
         return _end(status="failed", error=f"{name} could not run: {exc}")
-    output = _output_of(spec, str(plan.get("output") or ""))
+    # A formula that returns a bare value or a record is held like one that
+    # returns named outputs, as the direct calculator reads it.
+    result = formula_registry.named_result(spec, result)
     if isinstance(result, dict) and result.get("error"):
         return _end(status="failed", error=str(result["error"]))
+    output = _output_of(spec, str(plan.get("output") or ""), result, supplied)
+    if not output and isinstance(result, dict) and list(result) == ["value"]:
+        output = "value"
     if not isinstance(result, dict) or not output or output not in result:
-        return _end(status="failed", error=_no_output_error(name, output, result))
-    number = _number(result[output])
-    if number is None:
-        return _end(status="failed", error=f"output {output!r} of {name} is not a number")
-    declared = spec.outputs.get(output) or "-"
-    unit = str(result.get(f"{output}_unit") or stated_value_unit(result, output, declared) or declared).strip() or "-"
-    done = {"status": "done", "result": {"name": output, "value": number, "unit": unit},
-            "inputs": supplied}
+        return _end(status="failed", error=_no_output_error(name, output, result, supplied))
+    kind = formula_registry.result_kind(result[output])
+    if kind == "number":
+        declared = spec.outputs.get(output) or "-"
+        unit = str(result.get(f"{output}_unit") or stated_value_unit(result, output, declared)
+                   or declared).strip() or "-"
+        held = {"name": output, "value": _number(result[output]), "unit": unit}
+    elif kind == formula_registry.DATE_KIND:
+        held = {"name": output, "kind": kind, "value": _date(result[output]), "unit": DATE_UNIT}
+    elif kind in formula_registry.HELD_KINDS:
+        held = {"name": output, "kind": kind, "value": result[output], "unit": "-"}
+    else:
+        return _end(status="failed", error=(
+            f"output {output!r} of {name} is {'a table' if kind == 'table' else 'empty'}: "
+            "a step keeps one value (a number, a date, a text or a yes/no)"))
+    done = {"status": "done", "result": held, "inputs": supplied}
     if result.get("method"):
         done["method"] = str(result["method"])
     # An optional input this run took from the formula's default, found by

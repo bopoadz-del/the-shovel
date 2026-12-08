@@ -100,7 +100,7 @@ def test_a_genuinely_absent_document_still_errors_honestly(corpora):
     """The scope widened; it did not become permissive. An id in no corpus
     must still fail rather than resolve to something approximate."""
     _content, _doc, err = _fetch_document_content(ACTIVE, "no-such-id", "")
-    assert err and "no document" in err.lower()
+    assert err and "no such document" in err.lower()
 
 
 def test_scope_matches_retrieval_scope(corpora):

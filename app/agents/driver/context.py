@@ -1,5 +1,7 @@
-"""What the model is given in driver mode: standing rules, the hats it can
-choose, the project's profile and -- once chosen -- the hat's guidance.
+"""What the model is given in driver mode: standing rules, the teaching, the
+catalogue index, the project's profile and -- once a hat is worn -- that
+hat's one point-of-view line. The model is not given a list of hats in the
+system message, and a hat's guidance text is not sent.
 
 Everything here applies to every project and question alike: the rules
 are a short file, the hats come from their manifests and the profile from
@@ -39,6 +41,21 @@ def hat_guidance(discipline: str) -> Optional[str]:
     for h in catalog.list_hats():
         if h.discipline.value == discipline:
             return h.system_prompt_guidance
+    return None
+
+
+#: The heading the worn hat's point of view reaches the model under.
+POINT_OF_VIEW_HEAD = "Point of view (picked for this conversation)"
+
+
+def point_of_view(discipline: Optional[str]) -> Optional[str]:
+    """The hat's one point-of-view line, read from its manifest; None for no
+    pick, a name no hat has, or a hat that declares no line."""
+    from app.agents import catalog
+
+    for h in catalog.list_hats():
+        if h.discipline.value == discipline:
+            return (h.point_of_view or "").strip() or None
     return None
 
 
@@ -138,9 +155,8 @@ def file_teaching() -> str:
 
 
 def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optional[str]) -> Dict[str, Any]:
-    hat_lines = "\n".join(f"- {h['discipline']}: {h['description']}" for h in hats())
     # 6b static-prefix-first (ORDERS_31OCT_1525Z): the STATIC lead -- intro,
-    # standing rules, the hat catalogue and the chosen hat's guidance -- is
+    # standing rules, the teaching and the catalogue index -- is
     # identical across projects and turns, so it goes first and forms the longest
     # possible shared prefix for the provider's prefix cache. The per-project
     # profile (the only per-project-varying part) goes LAST, so it never shortens
@@ -149,7 +165,6 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
     parts = [
         "You are The Shovel, a construction project assistant.",
         "Standing rules\n\n" + standing_rules(),
-        "Hats you can wear (choose with select_hat)\n" + hat_lines,
     ]
     # The teaching switched on for this stage, every kernel, whole, hat or
     # no hat: the catalogue files' hints, then the packs' lines and worked
@@ -166,9 +181,11 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
         # can take from a finished answer. Static, so it stays in the lead.
         answer_export_capability_note().strip(),
     ]
-    guidance = hat_guidance(hat) if hat else None
-    if guidance:
-        parts.append(f"You are wearing the {hat} hat.\n{guidance}")
+    # The worn hat as the model hears it: one line, after everything every
+    # turn shares and before the project. The hat's guidance text is not sent.
+    line = point_of_view(hat) if hat else None
+    if line:
+        parts.append(f"{POINT_OF_VIEW_HEAD}\n{line}")
     parts.append(project_profile(project_id, user_id))
     # Per project and per write, so it goes after the profile, last.
     index = notes_index(project_id)
