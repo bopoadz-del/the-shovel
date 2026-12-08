@@ -2034,6 +2034,17 @@ def figure_provenance(
         return text, []
 
 
+def _finite(value: Any) -> float | None:
+    """``value`` as a finite float, None when it is not one (NaN, inf, an
+    int too large for a float)."""
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        _LOG.debug("citation_provenance: a %s in a tool result is no finite number", type(value).__name__)
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _json_quantities(obj: Any, out: list[tuple[float, str | None]]) -> None:
     """Every quantity a tool's result holds, into ``out``: a number with the
     unit its own object names beside it (``"unit"``), "" when it names none;
@@ -2043,8 +2054,9 @@ def _json_quantities(obj: Any, out: list[tuple[float, str | None]]) -> None:
         unit = unit.strip() if isinstance(unit, str) else ""
         for value in obj.values():
             if isinstance(value, (int, float)) and not isinstance(value, bool):
-                if math.isfinite(value):
-                    out.append((float(value), unit))
+                number = _finite(value)
+                if number is not None:
+                    out.append((number, unit))
             else:
                 _json_quantities(value, out)
     elif isinstance(obj, (list, tuple)):
@@ -2054,26 +2066,65 @@ def _json_quantities(obj: Any, out: list[tuple[float, str | None]]) -> None:
         out.extend(_given_quantities(obj))
 
 
+def _stated_numbers(ev: Any) -> list[float]:
+    """The figures the turn's computed tools state of their own: a
+    calculator's result numbers and what each declared statement states with
+    the rows behind it (``_statement_credits``)."""
+    out = [float(n) for credit in _calculator_credits(ev) for n in credit.result_numbers]
+    for rec in ev.records:
+        payload = _parse_dict(rec.text or "") if rec.kind == "tool_run" else None
+        if isinstance(payload, dict):
+            for nums, _meta in _statement_credits(rec.tool, payload, ""):
+                out.extend(float(n) for n in nums)
+    return out
+
+
 def tool_quantities(ev: Any) -> list[tuple[float, str | None]]:
     """What the turn's tool results hold, as quantities: each number a tool
-    RETURNED, with the unit the result gives it.
+    RETURNED, with the unit the result gives it. By the kind of result the
+    tool declares (``tool_registry``), never by its name:
+
+    * a result that did not return (``ok`` false) holds nothing;
+    * notes are the model's own and hold nothing;
+    * a computed tool holds what it states (``_stated_numbers``) and nothing
+      else of its result: a figure worked on numbers nobody gave, or one its
+      statement cannot read, is not stated;
+    * a search tool holds what it read;
+    * a tool that declares no kind holds its result only when every number
+      the call was given was itself given (by the user, a passage, or a tool
+      result before it): otherwise the result may be worked on the model's
+      own numbers.
 
     The model's own numbers are not a tool's: a number the call was GIVEN
     (its arguments) is left out of that call's result, where a tool only
     repeats it; and a working sheet handed back by a sheet tool is left out
     whole -- its givens are what the model wrote, and its step results are
     credited by the step check, which asks what each rests on."""
+    from app.agents.core import tool_registry
+
     out: list[tuple[float, str | None]] = []
+    stated: list[float] | None = None
+    users, _tools, passages = _given_sources(ev, [])
     for rec in ev.records:
         if rec.kind != "tool_run" or not rec.text:
             continue
         payload = _parse_dict(rec.text)
-        if isinstance(payload, dict) and isinstance(payload.get("sheet"), dict):
+        if isinstance(payload, dict) and (isinstance(payload.get("sheet"), dict) or payload.get("ok") is False):
+            continue
+        kind = getattr(tool_registry.result_spec(str(rec.tool or "")), "kind", "")
+        if kind == "notes":
             continue
         held: list[tuple[float, str | None]] = []
         _json_quantities(payload if payload is not None else rec.text, held)
         given: list[tuple[float, str | None]] = []
         _json_quantities(_parse_dict(rec.inputs or "") or (rec.inputs or ""), given)
+        if kind == "computed":
+            stated = _stated_numbers(ev) if stated is None else stated
+            held = [(n, u) for n, u in held if any(_same_figure(abs(n), abs(s), 12) for s in stated)]
+        elif kind != "search":
+            before = [(n, u) for n, u in out if u is not None]
+            if not all(_quantity_given(n, u or "", users, before, passages) for n, u in given):
+                continue
         asked = [abs(n) for n, _u in given]
         out.extend((n, u) for n, u in held if not any(_same_figure(abs(n), a, 12) for a in asked))
     return out

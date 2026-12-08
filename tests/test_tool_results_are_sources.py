@@ -35,6 +35,11 @@ def _evaluated(result, unit, **values):
             {"ok": True, "result": {"evaluation": {"result": result, "unit": unit}, "asked": values}})
 
 
+def _stating(values):
+    """The user's words that give each of ``values`` to the platform."""
+    return "Work it out with " + " and ".join(f"{k} = {v}" for k, v in values.items()) + "."
+
+
 # -- the number, at the precision written --------------------------------------
 
 @pytest.mark.parametrize("held,written,decimals,same", [
@@ -63,6 +68,7 @@ def test_the_decimals_a_figure_is_written_with(token, decimals):
     ({"rows": [{"value": 12.0, "unit": "m"}, {"value": 8.0}]}, [(12.0, "m"), (8.0, "")]),
     ([{"note": "a wall 12 m long", "flag": True}], [(12.0, "m")]),
     ({"bad": float("nan"), "ok": 2.5}, [(2.5, "")]),
+    ({"beyond a float": 10 ** 400, "ok": 2.5}, [(2.5, "")]),
     ("total 77.25 kg", [(77.25, "kg")]),
     (None, []),
 ])
@@ -74,9 +80,56 @@ def test_every_quantity_a_result_holds_with_the_unit_named_beside_it(payload, he
 
 @pytest.mark.parametrize("given,returned", [(41.5, 77.25), (6.0, 903.125)])
 def test_a_tool_holds_what_it_returned_never_what_it_was_given(given, returned):
-    ev = cp.build_evidence(None, _turn(_evaluated(returned, "minute", x=given)), tool_passages=True)
+    ev = cp.build_evidence(None, _turn(_evaluated(returned, "minute", x=given), ask=_stating({"x": given})),
+                           tool_passages=True)
     numbers = [n for n, _u in cp.tool_quantities(ev)]
     assert returned in numbers and given not in numbers
+
+
+@pytest.mark.parametrize("given,returned", [(41.5, 77.25), (6.0, 903.125)])
+def test_a_tool_of_no_declared_kind_worked_on_numbers_nobody_gave_holds_nothing(given, returned):
+    """The call's own number came from the model: the result may rest on it."""
+    ev = cp.build_evidence(None, _turn(_evaluated(returned, "minute", x=given)), tool_passages=True)
+    assert cp.tool_quantities(ev) == []
+    earlier = ("lookup", {"q": "x"}, f"the rate is {given}")
+    ev = cp.build_evidence(None, _turn(earlier, _evaluated(returned, "minute", x=given)), tool_passages=True)
+    assert returned in [n for n, _u in cp.tool_quantities(ev)]
+
+
+@pytest.mark.parametrize("returned", [77.25, 903.125])
+def test_a_result_that_did_not_return_holds_nothing(returned):
+    failed = ("lookup", {"q": "x"}, {"ok": False, "result": {"error": f"the total is {returned}", "sum": returned}})
+    assert cp.tool_quantities(cp.build_evidence(None, _turn(failed), tool_passages=True)) == []
+
+
+@pytest.mark.parametrize("returned", [77.25, 903.125])
+def test_the_models_own_notes_hold_nothing(returned):
+    note = ("read_memory", {"key": "k"}, {"ok": True, "result": {"note": f"the total is {returned}", "sum": returned}})
+    assert cp.tool_quantities(cp.build_evidence(None, _turn(note), tool_passages=True)) == []
+
+
+def _declared_computed(monkeypatch, stated):
+    """A tool declared ``computed`` whose statement states ``stated``, each
+    figure with a row behind it."""
+    from app.agents.core import tool_registry
+
+    spec = tool_registry.ResultSpec(
+        name="a_declared_tool", owner="test", display_name="A declared tool", kind="computed",
+        statement=lambda _result: [tool_registry.Statement(figure=f, what="total", source="s", rows=("r1",),
+                                                          basis="sum") for f in stated])
+    real = tool_registry.result_spec
+    monkeypatch.setattr(tool_registry, "result_spec", lambda n: spec if n == spec.name else real(n))
+    return spec.name
+
+
+@pytest.mark.parametrize("stated,beside", [(4200.0, 77.25), (903.125, 12.0)])
+def test_a_computed_tool_holds_what_it_states_and_nothing_else_of_its_result(monkeypatch, stated, beside):
+    name = _declared_computed(monkeypatch, [stated])
+    msgs = _turn((name, {"q": "x"}, {"ok": True, "result": {"sum": stated, "unit": "m", "beside": beside}}))
+    ev = cp.build_evidence(None, msgs, tool_passages=True)
+    assert cp._stated_numbers(ev) == [stated]
+    assert cp.tool_quantities(ev) == [(stated, "m")]
+    assert cp.given_check(msgs)(stated, "m") == "tool" and cp.given_check(msgs)(beside, "") == ""
 
 
 @pytest.mark.parametrize("text,held", [("the total is 77.25 kg", (77.25, "kg")), ("rate 903.125", (903.125, ""))])
@@ -128,7 +181,8 @@ def test_a_mentions_unit_is_read_as_the_converter_reads_it(answer, unit_kind):
 
 @pytest.mark.parametrize("result,unit,written", [(41.877912, "minute", "41.88 min"), (903.1254, "kg", "903.13 kg")])
 def test_a_figure_a_tool_returned_is_kept_and_credited_to_a_tool(result, unit, written):
-    out, trail = _checked(f"The figure is {written} for this item.", _turn(_evaluated(result, unit, x=6.0)))
+    out, trail = _checked(f"The figure is {written} for this item.",
+                          _turn(_evaluated(result, unit, x=6.0), ask=_stating({"x": 6.0})))
     assert written in out
     assert [e for e in trail if e["figure"] == written and e.get("tool_result")]
 
@@ -137,10 +191,10 @@ def test_a_figure_a_tool_returned_is_kept_and_credited_to_a_tool(result, unit, w
     (41.877912, "minute", "41.95 min"),   # in no result
     (41.877912, "minute", "41.88 kg"),    # the same digits, another kind of quantity
     (641.877912, "minute", "41.88 min"),  # its digits inside a longer run
-    (41.877912, "minute", "6 min"),       # what the call was given, not what it returned
 ])
 def test_a_figure_no_tool_result_holds_is_still_removed(result, unit, written):
-    out, trail = _checked(f"The figure is {written} for this item.", _turn(_evaluated(result, unit, x=6.0)))
+    out, trail = _checked(f"The figure is {written} for this item.",
+                          _turn(_evaluated(result, unit, x=6.0), ask=_stating({"x": 6.0})))
     assert written not in out and not trail
 
 
@@ -200,5 +254,6 @@ def test_a_steps_result_is_one_quantity_at_the_precision_written(total, written)
 
 @pytest.mark.parametrize("number,unit,who", [(4200.0, "m", "tool"), (4200.0, "", "tool"), (4200.0, "kg", ""), (6.0, "", "")])
 def test_the_given_check_names_a_tool_for_a_quantity_a_tool_returned(number, unit, who):
-    msgs = _turn(("table_total", {"top": 6}, {"ok": True, "result": {"sum": 4200.0, "unit": "m", "top": 6}}))
+    msgs = _turn(("list_things", {}, {"ok": True, "result": {"sum": 4200.0, "unit": "m"}}),
+                 ("table_total", {"top": 6}, {"ok": True, "result": {"sum": 77.0, "top": 6}}))
     assert cp.given_check(msgs)(number, unit) == who
