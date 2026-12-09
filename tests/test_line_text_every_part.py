@@ -193,6 +193,16 @@ def test_an_entry_that_declares_its_own_not_for_keeps_it(monkeypatch, tag):
     assert _fill(monkeypatch, line, when_not=f"registry words {tag}")["when_not"] == f"registry words {tag}"
 
 
+@pytest.mark.parametrize("tag,approved,stale", [("l", False, False), ("m", True, True)])
+def test_a_line_not_approved_or_stale_fills_nothing(monkeypatch, tag, approved, stale):
+    line = _line(tag, when_not=f"invented not-for {tag}", approved=approved)
+    entry = _entry(line["id"])
+    monkeypatch.setattr(kp, "stale", lambda pack, basis: [f"formulas/{line['id']}"] if stale else [])
+    pack = {"formulas": [line], "knowledge": [], "skills": [], "chains": []}
+    got = catalogue_files.apply_pack_lines([entry], {"kernel:x": pack})[0]
+    assert (got["when_not"], got["when_to_use"], got["for"], got.get("teaching")) == ("", "", "", None)
+
+
 # -- the shipped packs ---------------------------------------------------------------
 
 def test_every_shipped_line_reads_whole():
