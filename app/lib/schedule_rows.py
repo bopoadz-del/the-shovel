@@ -2,7 +2,8 @@
 
 Each row carries its own figures, and every figure carries its basis: the
 model's own words for where the figure came from (``label``) and whether it
-is an assumption (``assumed``; an assumption needs a ``reason``). Code knows
+is an assumption (``assumed``; an assumption needs a ``reason``), or a change
+the user asked for (``by_user``, set by code when a change is applied). Code knows
 no list of sources; it counts assumed against not assumed and groups the rest
 by the label it was given. Code supplies no activity, norm, crew, shift,
 duration or sequence: a row that lacks one is refused back by id, and the
@@ -10,12 +11,19 @@ other rows are still built.
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.lib.boq_schedule import duration_days, from_daily_output, manhours
 
 #: Norm units the man-hour method converts (a unit conversion, not a figure).
 NORM_UNITS = ("mh_per_unit", "output_per_tradesman_day", "output_per_crew_day")
+#: The figures a row carries (the keys a change may name).
+FIGURE_KEYS = ("quantity", "norm", "crew", "shift_hours", "duration_days")
+
+
+def _positive(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
 
 
 def _figure(row: Dict[str, Any], key: str, problems: List[str]) -> Optional[float]:
@@ -24,11 +32,12 @@ def _figure(row: Dict[str, Any], key: str, problems: List[str]) -> Optional[floa
     if fig is None:
         return None
     if not isinstance(fig, dict) or not isinstance(fig.get("value"), (int, float)) \
-            or isinstance(fig.get("value"), bool) or fig["value"] <= 0:
+            or isinstance(fig.get("value"), bool) or not math.isfinite(fig["value"]) or fig["value"] <= 0:
         problems.append(f"{key} is not a positive number")
         return None
     basis = fig.get("basis")
-    if not isinstance(basis, dict) or not (basis.get("assumed") or str(basis.get("label") or "").strip()):
+    if not isinstance(basis, dict) or not (basis.get("assumed") or basis.get("by_user")
+                                           or str(basis.get("label") or "").strip()):
         problems.append(f"{key} has no basis: say where it was read, or mark it assumed with the reason")
         return None
     if basis.get("assumed") and not str(basis.get("reason") or "").strip():
@@ -65,11 +74,49 @@ def row_duration(row: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], L
         per_unit = from_daily_output(norm, shift)
     else:
         heads = (row.get("norm") or {}).get("heads")
-        if not isinstance(heads, (int, float)) or isinstance(heads, bool) or heads <= 0:
+        if not _positive(heads):
             return None, None, ["a crew-day norm needs heads (the crew it was measured on)"]
         per_unit = heads * from_daily_output(norm, shift)
     mh = manhours(qty, per_unit)
     return duration_days(mh, crew_size=max(1, round(crew)), hours_per_day=shift), mh, []
+
+
+def apply_changes(staged: List[Dict[str, Any]], changes: List[Any]
+                  ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[str]]:
+    """(rows, figures changed, problems). Each change names staged row ids, one
+    figure, its new value and optionally its unit and the model's label. Only
+    the named figure of the named rows is replaced, its basis marked
+    ``by_user``; every other row is returned as the same object."""
+    import copy
+
+    by_id = {str(r.get("id")): i for i, r in enumerate(staged)}
+    rows = list(staged)
+    applied: List[Dict[str, Any]] = []
+    problems: List[str] = []
+    for n, ch in enumerate(changes):
+        if not isinstance(ch, dict) or not isinstance(ch.get("rows"), list) or not ch["rows"]:
+            problems.append(f"change {n + 1}: name the rows it applies to (a list of row ids)")
+            continue
+        key = ch.get("figure")
+        if key not in FIGURE_KEYS:
+            problems.append(f"change {n + 1}: figure must be one of {', '.join(FIGURE_KEYS)}")
+            continue
+        for rid in (str(r) for r in ch["rows"]):
+            if rid not in by_id:
+                problems.append(f"change {n + 1}: row {rid} is not on the staged schedule")
+                continue
+            i = by_id[rid]
+            row = rows[i] = copy.deepcopy(rows[i]) if rows[i] is staged[i] else rows[i]
+            old = row.get(key) if isinstance(row.get(key), dict) else {}
+            fig = {k: v for k, v in old.items() if k not in ("value", "basis")}
+            if ch.get("unit") is not None:
+                fig["unit"] = ch["unit"]
+            fig["value"] = ch.get("value")
+            label = str(ch.get("label") or "").strip()
+            fig["basis"] = {"by_user": True, **({"label": label} if label else {})}
+            row[key] = fig
+            applied.append({"row": rid, "figure": key, "old": old.get("value"), "new": ch.get("value")})
+    return rows, applied, problems
 
 
 def merge_rows(staged: List[Dict[str, Any]], incoming: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -101,7 +148,15 @@ def build_from_rows(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         for rid, act in list(built.items()):
             links = act["row"].get("predecessors") or []
             gone = [str(p.get("id")) for p in links if isinstance(p, dict) and str(p.get("id")) not in built]
-            if gone:
+            bad_lag = [str(p.get("id")) for p in links if isinstance(p, dict) and not (
+                p.get("lag_days") is None or (isinstance(p["lag_days"], (int, float))
+                                              and not isinstance(p["lag_days"], bool)
+                                              and math.isfinite(p["lag_days"])))]
+            if bad_lag:
+                refused[rid] = [f"the lag on predecessor {', '.join(bad_lag)} is not a number of days"]
+                del built[rid]
+                changed = True
+            elif gone:
                 refused[rid] = [f"predecessor {', '.join(gone)} is not a built row"]
                 del built[rid]
                 changed = True
@@ -112,11 +167,13 @@ def build_from_rows(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     counts: Dict[str, int] = {"assumed": 0}
     assumed: List[Dict[str, Any]] = []
     for act in built.values():
-        for key in ("quantity", "norm", "crew", "shift_hours", "duration_days"):
+        for key in FIGURE_KEYS:
             basis = (act["row"].get(key) or {}).get("basis") if isinstance(act["row"].get(key), dict) else None
             if not basis:
                 continue
-            if basis.get("assumed"):
+            if basis.get("by_user"):
+                counts["by_user"] = counts.get("by_user", 0) + 1
+            elif basis.get("assumed"):
                 counts["assumed"] += 1
                 assumed.append({"row": act["id"], "figure": key, "reason": basis.get("reason"),
                                 "manhours": act["manhours"]})
@@ -141,11 +198,21 @@ def run_network(activities: List[Dict[str, Any]], start_date: Optional[str] = No
             start = date.fromisoformat(str(start_date)[:10])
         except ValueError:
             start = None
-    out = run_cpm(CPMInput(project_start=start, activities=[
-        Activity(id=a["id"], name=a["name"], duration=a["duration_days"], wbs_code=a["wbs_phase"],
-                 predecessors=[Dependency(predecessor_id=l["id"], type=l["type"], lag=l["lag_days"])
-                               for l in a["links"]])
-        for a in activities]))
+    from app.lib.pm_computations import resource_histogram
+    from app.schemas.cpm import ResourceAssignment
+
+    def _crew(a: Dict[str, Any]) -> Optional[float]:
+        fig = a["row"].get("crew") if isinstance(a.get("row"), dict) else None
+        return fig.get("value") if isinstance(fig, dict) else None
+
+    acts = [Activity(id=a["id"], name=a["name"], duration=a["duration_days"], wbs_code=a["wbs_phase"],
+                     predecessors=[Dependency(predecessor_id=l["id"], type=l["type"], lag=l["lag_days"])
+                                   for l in a["links"]],
+                     resources=[ResourceAssignment(trade=str(a["row"].get("trade") or a["name"]),
+                                                   count=float(_crew(a)))] if _crew(a) else [])
+            for a in activities]
+    out = run_cpm(CPMInput(project_start=start, activities=acts))
+    hist = resource_histogram(out.results, acts, period_unit="week")
     by_id = {r.id: r for r in out.results}
     for a in activities:
         r = by_id[a["id"]]
@@ -156,4 +223,7 @@ def run_network(activities: List[Dict[str, Any]], start_date: Optional[str] = No
             a["early_start_date"] = r.early_start.isoformat()
             a["early_finish_date"] = r.early_finish.isoformat()
     return {"total_duration_days": out.project_duration, "critical_path_activity_ids": out.critical_path,
-            "project_finish": out.project_finish.isoformat() if out.project_finish else None}
+            "project_finish": out.project_finish.isoformat() if out.project_finish else None,
+            "peak_crew": hist.peak_total,
+            # a row with a stated duration and no crew adds no one: not counted, not zero
+            "crew_not_counted": [a["id"] for a in activities if not _crew(a)]}

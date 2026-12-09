@@ -175,4 +175,104 @@ def test_rows_not_a_list_is_refused(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     for bad in ({"id": "a"}, "a"):
         out = _call("ws-p4-1700000000004", {"rows": bad})
-        assert out["ok"] is False and "must be a list" in out["result"]["error"]
+        assert out["ok"] is False and out["result"]["error"] == "rows must be a list"
+        out = _call("ws-p4-1700000000004", {"changes": bad})
+        assert out["ok"] is False and out["result"]["error"] == "changes must be a list"
+
+
+# --- A later-turn change: the model sends which rows, which figure, the new value ---
+import json  # noqa: E402
+
+from app.lib.schedule_rows import apply_changes  # noqa: E402
+
+
+@pytest.mark.parametrize("new_norm,days", [(1.0, 5), (0.25, 2)])
+def test_a_change_replaces_one_figure_marks_it_by_user_and_leaves_other_rows_equal(new_norm, days):
+    staged = [qrow("a", 100, 0.5, 2, 10), qrow("b", 40, 2.0, 1, 8)]
+    before_b = json.dumps(staged[1], sort_keys=True)
+    rows, applied, problems = apply_changes(staged, [{"rows": ["a"], "figure": "norm", "value": new_norm,
+                                                      "label": "user rate for zone 2"}])
+    assert problems == [] and applied == [{"row": "a", "figure": "norm", "old": 0.5, "new": new_norm}]
+    assert rows[1] is staged[1] and json.dumps(rows[1], sort_keys=True) == before_b
+    assert staged[0]["norm"]["value"] == 0.5  # the staged row is not mutated
+    assert rows[0]["norm"]["unit"] == "mh_per_unit"  # the unit stays when the change names none
+    assert rows[0]["norm"]["basis"] == {"by_user": True, "label": "user rate for zone 2"}
+    built = build_from_rows(rows)
+    assert built["activities"][0]["duration_days"] == days
+    assert built["basis_counts"]["by_user"] == 1 and built["basis_counts"]["read in doc A"] == 7
+
+
+@pytest.mark.parametrize("change,problem", [
+    ({"rows": ["zz"], "figure": "crew", "value": 3}, "row zz is not on the staged schedule"),
+    ({"rows": ["a"], "figure": "rate", "value": 3}, "figure must be one of"),
+    ({"rows": [], "figure": "crew", "value": 3}, "name the rows"),
+    ({"figure": "crew", "value": 3}, "name the rows"),
+    ("crew 3", "name the rows"),
+])
+def test_a_change_that_names_no_staged_row_or_no_known_figure_changes_nothing(change, problem):
+    staged = [qrow("a", 100, 0.5, 2, 10)]
+    rows, applied, problems = apply_changes(staged, [change])
+    assert applied == [] and rows[0] is staged[0]
+    assert len(problems) == 1 and problem in problems[0]
+
+
+@pytest.mark.parametrize("value", [0, -2, True, "5", None, float("nan"), float("inf"), float("-inf")])
+def test_a_changed_value_that_is_not_a_positive_number_is_refused_by_the_builder(value):
+    rows, applied, _ = apply_changes([qrow("a", 100, 0.5, 2, 10)],
+                                     [{"rows": ["a"], "figure": "crew", "value": value}])
+    assert applied and "a" in build_from_rows(rows)["refused"]
+
+
+@pytest.mark.parametrize("crews,peak", [((2, 3), 5), ((4, 1), 5), ((2, 7), 9)])
+def test_peak_crew_is_the_concurrent_headcount_of_the_rows(crews, peak):
+    acts = build_from_rows([qrow("a", 40, 1.0, crews[0], 8), qrow("b", 40, 1.0, crews[1], 8)])["activities"]
+    assert run_network(acts)["peak_crew"] == peak
+
+
+def test_peak_crew_follows_the_links_and_a_row_without_crew_is_not_counted():
+    rows = [qrow("a", 40, 1.0, 2, 8), qrow("b", 40, 1.0, 3, 8, preds=("a",)),
+            {"id": "c", "name": "c", "duration_days": fig(3)}]
+    out = run_network(build_from_rows(rows)["activities"])
+    assert out["peak_crew"] == 3  # a (2) then b (3): never on site together; c has no crew
+    assert out["crew_not_counted"] == ["c"]
+
+
+@pytest.mark.parametrize("conv,new_crew,new_days,new_peak", [
+    ("ws-p5-1700000000005", 4, 2 + 5, 4),   # a: 48 mh / (4 x 8) = 1.5 -> 2 d
+    ("ws-p6-1700000000006", 1, 6 + 5, 1),   # a: 48 mh / (1 x 8) = 6 d; b has crew 1
+])
+def test_tool_change_reports_old_and_new_figure_finish_and_peak(conv, new_crew, new_days, new_peak,
+                                                                tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    rows = [qrow("a", 48, 1.0, 2, 8), qrow("b", 40, 1.0, 1, 8, preds=("a",))]  # a 3 d, b 5 d
+    first = _call(conv, {"rows": rows, "start_date": "2027-01-04"})
+    assert first["result"]["summary"]["total_duration_days"] == 8
+    assert first["result"]["summary"]["peak_crew"] == 2
+    out = _call(conv, {"changes": [{"rows": ["a"], "figure": "crew", "value": new_crew}]})
+    ch = out["result"]["change"]
+    assert ch["figures"] == [{"row": "a", "figure": "crew", "old": 2, "new": new_crew}]
+    assert ch["total_duration_days"] == {"old": 8, "new": new_days}
+    assert ch["peak_crew"] == {"old": 2, "new": new_peak}
+    assert ch["project_finish"]["old"] == first["result"]["summary"]["project_finish"]
+    assert ch["project_finish"]["new"] is not None  # the staged start date is kept
+    assert out["result"]["basis_counts"]["by_user"] == 1
+
+
+def test_tool_change_with_nothing_staged_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    for conv in ("ws-p7-1700000000007", "ws-p8-1700000000008"):
+        out = _call(conv, {"changes": [{"rows": ["a"], "figure": "crew", "value": 2}]})
+        assert out["ok"] is False and "no staged schedule" in out["result"]["error"]
+
+
+@pytest.mark.parametrize("heads", [float("nan"), float("inf")])
+def test_a_crew_day_norm_with_non_finite_heads_is_refused(heads):
+    _, _, problems = row_duration(qrow("a", 10, 5, 2, 8, unit="output_per_crew_day", heads=heads))
+    assert problems and "heads" in problems[0]
+
+
+@pytest.mark.parametrize("lag,ok", [(float("nan"), False), ("2", False), (True, False), (2, True), (-1, True)])
+def test_a_link_lag_that_is_not_a_number_refuses_the_row_not_the_call(lag, ok):
+    rows = [qrow("a", 40, 1.0, 1, 8), {**qrow("b", 40, 1.0, 1, 8), "predecessors": [{"id": "a", "lag_days": lag}]}]
+    built = build_from_rows(rows)
+    assert ("b" in built["refused"]) is (not ok) and len(built["activities"]) == (2 if ok else 1)

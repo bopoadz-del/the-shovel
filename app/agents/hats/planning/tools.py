@@ -26,6 +26,7 @@ from app.lib.formula_registry import Param
         ),
         "rows": Param(label="scope rows", kind="list", required=False),
         "mode": Param(label="add to staged rows or start new", kind="text", required=False),
+        "changes": Param(label="figure changes to staged rows", kind="list", required=False),
     },
 )
 async def handle_generate_wbs(call: ToolCall) -> dict:
@@ -41,7 +42,7 @@ async def handle_generate_wbs(call: ToolCall) -> dict:
     project_id = call.project_id
     agent = call.agent
     user_message = call.user_message
-    if args.get("rows") is not None:
+    if args.get("rows") is not None or args.get("changes") is not None:
         return _generate_from_rows(call)
     if message_is_contract_data_lookup(user_message or ""):
         return {
@@ -137,19 +138,35 @@ def _generate_from_rows(call: ToolCall) -> dict:
     from app.core.conversation_wbs import load_conversation_wbs, stage_conversation_wbs
     from app.lib.schedule_rows import build_from_rows, merge_rows, run_network
 
-    rows = call.args.get("rows")
-    if not isinstance(rows, list):
+    from app.lib.schedule_rows import apply_changes
+
+    rows = call.args.get("rows", [])
+    changes = call.args.get("changes")
+    bad = [k for k, v in (("rows", rows), ("changes", changes)) if v is not None and not isinstance(v, list)]
+    if bad:
         return {"name": call.name, "ok": False,
-                "result": {"status": "error", "error": "rows must be a list of row objects"}}
+                "result": {"status": "error", "error": f"{' and '.join(bad)} must be a list"}}
     staged = load_conversation_wbs(call.conversation_id) if call.args.get("mode") != "new" else None
     prior = [a["row"] for a in (staged or {}).get("activities") or [] if isinstance(a.get("row"), dict)]
+    if changes is not None and not prior:
+        return {"name": call.name, "ok": False, "result": {
+            "status": "error", "error": "there is no staged schedule on this conversation to change"}}
+    applied, change_problems = [], []
+    if changes:
+        prior, applied, change_problems = apply_changes(prior, changes)
     built = build_from_rows(merge_rows(prior, rows))
     acts = built["activities"]
-    summary = run_network(acts, call.args.get("start_date")) if acts else {}
+    start = call.args.get("start_date") or (staged or {}).get("start_date")  # a later call keeps the dates
+    summary = run_network(acts, start) if acts else {}
     result = {"status": "success" if acts else "error", "action": "generate_wbs",
-              "activities": acts, "summary": summary, "start_date": call.args.get("start_date"),
+              "activities": acts, "summary": summary, "start_date": start,
               "rows_built": len(acts), "refused": built["refused"],
               "basis_counts": built["basis_counts"], "assumed_figures": built["assumed_figures"]}
+    if changes is not None:
+        old = (staged or {}).get("summary") or {}
+        result["change"] = {"figures": applied, "problems": change_problems, **{
+            k: {"old": old.get(k), "new": summary.get(k)}
+            for k in ("project_finish", "total_duration_days", "peak_crew")}}
     if acts and call.conversation_id:
         stage_conversation_wbs(call.conversation_id, result)
     if built["refused"]:
