@@ -1,2 +1,13 @@
 export declare const INTERRUPTED_MESSAGE: string
 export declare function isInterruptedStream(streamEnded: boolean, content: string): boolean
+export declare function answerFollowsLastUserRow(rows: ReadonlyArray<{ role: string }> | null | undefined, minUserRows?: number): boolean
+export declare const STORED_ANSWER_POLL_MS: number
+export declare const STORED_ANSWER_MAX_WAIT_MS: number
+export declare function waitForStoredAnswer<R extends { role: string }>(opts: {
+  fetchRows: () => Promise<R[] | null | undefined>
+  shouldStop: () => boolean
+  sleep: (ms: number) => Promise<void>
+  minUserRows?: number
+  intervalMs?: number
+  maxWaitMs?: number
+}): Promise<R[] | null>

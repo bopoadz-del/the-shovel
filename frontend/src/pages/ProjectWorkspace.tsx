@@ -41,7 +41,12 @@ import {
   withSessionId,
   type SessionDocumentsState,
 } from '../chat/sessionDocuments'
-import { INTERRUPTED_MESSAGE, isInterruptedStream } from '../lib/streamOutcome'
+import {
+  INTERRUPTED_MESSAGE,
+  answerFollowsLastUserRow,
+  isInterruptedStream,
+  waitForStoredAnswer,
+} from '../lib/streamOutcome'
 import DocumentGraph from '../documents/DocumentGraph'
 import { readCitations, readCoverage, readDetails } from '../chat/citationMarkers'
 import type { AnswerCitation, AnswerCoverage } from '../chat/types'
@@ -1179,12 +1184,21 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
 
   // ── Chat session switching (Quarry CHAT HISTORY) ──────────────────────────
 
-  const loadSessionHistory = useCallback((convId: string) => {
+  // A page that lost an answer's stream (the reader went away, the stream
+  // closed without its end event) asks the store for it: the server runs the
+  // turn on and stores the answer. Bumping the generation stops a running
+  // wait (a new send, another session, a new chat); so does unmounting.
+  const storedAnswerWaitRef = useRef(0)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
+  const fetchSessionRows = useCallback((convId: string): Promise<ChatMessage[]> =>
     apiGet<{ messages: Array<{ role: string; content: string; citations?: unknown; coverage?: unknown; provenance?: unknown }> }>(
       `/v1/agents/conversations/${convId}/messages`,
-    )
-      .then((hist) => {
-        const loaded = (hist.messages ?? []).map((m): ChatMessage => {
+    ).then((hist) => (hist.messages ?? []).map((m): ChatMessage => {
           const role = (m.role === 'user' ? 'user' : 'assistant') as MessageRole
           if (role === 'user') return { id: msgId(), role, content: m.content }
           // A reopened answer keeps what rode beside it live (W3): its
@@ -1199,10 +1213,41 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
             coverage: readCoverage(m.coverage),
             provenance: Array.isArray(m.provenance) ? (m.provenance as ProvenanceEntry[]) : undefined,
           }
-        })
+    })), [])
+
+  const waitForStoredAnswerOf = useCallback((convId: string, minUserRows: number) => {
+    const generation = ++storedAnswerWaitRef.current
+    void waitForStoredAnswer({
+      fetchRows: () => fetchSessionRows(convId),
+      shouldStop: () => !mountedRef.current
+        || storedAnswerWaitRef.current !== generation
+        || activeIdRef.current !== convId,
+      sleep: (ms) => new Promise<void>((resolve) => { setTimeout(resolve, ms) }),
+      minUserRows,
+    }).then((rows) => {
+      if (!rows) return
+      const kept = historyBelongsToSession(convId, activeIdRef.current, rows)
+      if (kept) setMessages(kept)
+    })
+  }, [fetchSessionRows])
+
+  const loadSessionHistory = useCallback((convId: string) => {
+    fetchSessionRows(convId)
+      .then((loaded) => {
         const kept = historyBelongsToSession(convId, activeIdRef.current, loaded)
         if (!kept) return
-        setMessages(kept)
+        const userRows = kept.filter((m) => m.role === 'user').length
+        if (userRows === 0 || answerFollowsLastUserRow(kept, userRows)) {
+          setMessages(kept)
+          return
+        }
+        // The last question has no stored answer yet: say so under it, and
+        // replace that line with the answer if the server stores one.
+        setMessages([
+          ...kept,
+          { id: msgId(), role: 'assistant', content: INTERRUPTED_MESSAGE, error: true },
+        ])
+        waitForStoredAnswerOf(convId, userRows)
       })
       .catch((err: unknown) => {
         // A remembered session this caller can no longer open (deleted on
@@ -1215,9 +1260,15 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           setActiveConversationId(next)
         }
       })
-  }, [id])
+  }, [id, fetchSessionRows, waitForStoredAnswerOf])
+
+  // The controller the user cancelled (another session, a new chat). Any
+  // other abort -- unmount, a re-send -- is not the user's own.
+  const userAbortedRef = useRef<AbortController | null>(null)
 
   const handleSelectConversation = useCallback((convId: string) => {
+    userAbortedRef.current = abortRef.current
+    storedAnswerWaitRef.current++
     abortRef.current?.abort()
     activeIdRef.current = convId
     setActiveConversationId(convId)
@@ -1232,6 +1283,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
 
   const handleNewConversation = useCallback(() => {
     if (!id) return
+    userAbortedRef.current = abortRef.current
+    storedAnswerWaitRef.current++
     abortRef.current?.abort()
     const next = mintConversationId(id, freshSessionEntropy())
     activeIdRef.current = next
@@ -1325,9 +1378,14 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   const handleSend = useCallback(async (userText: string) => {
     if (streamingRef.current || streaming) return
     streamingRef.current = true
+    storedAnswerWaitRef.current++
+    // The session this question belongs to: the ref is set at once by
+    // "New chat" and by picking a session, the state only after a render.
+    const sendConversationId = activeIdRef.current
 
     // Snapshot complete prior turns for history (before this user turn)
     const priorMessages = messagesRef.current.filter((m) => !m.streaming && !m.error)
+    const userRowsAfterSend = priorMessages.filter((m) => m.role === 'user').length + 1
     const historyForRequest = priorMessages.map((m) => ({
       role: m.role,
       content: m.content,
@@ -1399,8 +1457,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         body: JSON.stringify({
           message: userText,
           project_id: id ?? null,
-          conversation_id: conversationId,
-          session_id: conversationId ?? undefined,
+          conversation_id: sendConversationId,
+          session_id: sendConversationId ?? undefined,
           history: historyForRequest,
           // / agent-picker: omit (or "auto") = today's automatic routing.
           agent: pinnedAgent ?? undefined,
@@ -1623,7 +1681,10 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
             : m
         )
       )
-      if (interrupted) setLlmAvailable(true)
+      if (interrupted) {
+        setLlmAvailable(true)
+        if (sendConversationId) waitForStoredAnswerOf(sendConversationId, userRowsAfterSend)
+      }
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         if (didTimeout) {
@@ -1640,16 +1701,34 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           )
           // Error bubble persists (no 8s self-delete). Unlock composer to retry.
           setLlmAvailable(true)
+          if (sendConversationId) waitForStoredAnswerOf(sendConversationId, userRowsAfterSend)
           return
         }
-        // Intentional cancel — mark assistant message done, keep content, clear tool status
+        if (userAbortedRef.current === controller) {
+          // The user's own cancel (another session, a new chat): mark the
+          // assistant message done, keep content, clear tool status.
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId && m.streaming
+                ? { ...m, streaming: false, toolStatus: undefined }
+                : m
+            )
+          )
+          return
+        }
+        // Not the user's cancel: the reader went away while the server may
+        // still be answering. Never an empty bubble: say it was interrupted,
+        // then fetch the stored answer for this conversation.
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMsgId && m.streaming
-              ? { ...m, streaming: false, toolStatus: undefined }
+              ? m.content.trim()
+                ? { ...m, streaming: false, toolStatus: undefined }
+                : { ...m, content: INTERRUPTED_MESSAGE, streaming: false, error: true, toolStatus: undefined }
               : m
           )
         )
+        if (sendConversationId) waitForStoredAnswerOf(sendConversationId, userRowsAfterSend)
         return
       }
       const rawMsg = err instanceof Error ? err.message : 'stream failed'
@@ -1672,7 +1751,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
       refreshConversations()
       refreshSessionDocuments()
     }
-  }, [id, conversationId, streaming, refreshConversations, refreshSessionDocuments, pinnedAgent, updatePinnedDocs])
+  }, [id, streaming, refreshConversations, refreshSessionDocuments, pinnedAgent, updatePinnedDocs, waitForStoredAnswerOf])
 
   // ── Render ────────────────────────────────────────────────────────────────
 
