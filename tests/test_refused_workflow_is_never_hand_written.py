@@ -94,14 +94,15 @@ def test_a_successful_re_call_answers_as_usual(monkeypatch, workflow, caplog):
     assert _driver_turn(caplog)["refused_open"] == []
 
 
-def test_a_model_that_calls_again_on_its_own_runs_the_workflow(monkeypatch, workflow):
+@pytest.mark.parametrize("widgets", [["A", "B", "C"], ["Q"]])
+def test_a_model_that_calls_again_on_its_own_runs_the_workflow(monkeypatch, workflow, widgets):
     """No reminder is sent: a re-call the model makes from the refusal it
     was handed runs the workflow, and its answer is shown."""
-    events, seen = drive(monkeypatch, "Make the widget register for widgets A, B and C", [
+    events, seen = drive(monkeypatch, "Make the widget register for widgets " + ", ".join(widgets), [
         {"content": "", "tool_calls": [call("run_workflow", {"workflow": "widget_register"}, "w1")]},
         {"content": "{}"},  # reading the ask for the refused inputs: nothing stated
         {"content": "", "tool_calls": [call("run_workflow", {"workflow": "widget_register",
-                                                              "params": {"widgets": ["A", "B", "C"]}}, "w2")]},
+                                                              "params": {"widgets": widgets}}, "w2")]},
         {"content": "Widget register: 3 widgets."},
     ])
     assert "Widget register: 3 widgets." in answer_text(events)
