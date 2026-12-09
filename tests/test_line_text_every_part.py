@@ -42,12 +42,23 @@ def _full(tag):
 
 # -- the schema is the one list of what is sent ------------------------------------
 
-def test_every_line_field_is_labelled_or_named_not_sent():
+def test_every_shipped_line_field_is_labelled_or_named_not_sent():
     props = _schema_props()
     labelled = {name for name, prop in props.items() if "x-label" in prop}
     assert labelled.isdisjoint(kp.NOT_SENT)
     assert labelled | set(kp.NOT_SENT) == set(props)
-    assert [name for name, _, _ in kp.line_fields()] == [n for n in props if n not in kp.NOT_SENT]
+
+
+@pytest.mark.parametrize("added", ["invented_field_a", "invented_field_b"])
+def test_line_fields_follow_the_schema_as_declared(monkeypatch, added):
+    schema = kp._line_schema()[0]
+    props = dict(_schema_props())
+    props[added] = {"x-label": f"label of {added}", "$ref": "#/definitions/text"}
+    monkeypatch.setattr(kp, "_line_schema", lambda: (schema, props))
+    fields = kp.line_fields()
+    assert [name for name, _, _ in fields] == [n for n in props if n not in kp.NOT_SENT]
+    assert fields[-1][:2] == (added, f"label of {added}") and fields[-1][2]["type"] == "string"
+    assert f"  label of {added}: words {added}" in kp.line_text(dict(_line(added), **{added: f"words {added}"}))
 
 
 def test_a_field_with_no_label_is_refused(monkeypatch):
@@ -120,14 +131,23 @@ def test_a_line_with_only_its_required_fields_is_one_row_per_neighbour(tag):
     assert kp.line_text(dict(line, not_to_be_confused_with=[])) == f"- formula:invented_{tag}: invented purpose {tag}"
 
 
-def test_the_preamble_names_the_parts_it_now_carries():
+@pytest.mark.parametrize("empty", ["", {}, None])
+def test_an_empty_field_adds_no_row(empty):
+    line = _line("e", when_not=empty, done_when=empty, example=empty)
+    assert kp.line_text(line) == ("- formula:invented_e: invented purpose e\n"
+                                  "  not to be confused with formula:other_e: invented difference e")
+
+
+@pytest.mark.parametrize("kid", ["kernel:x", "kernel:y"])
+def test_the_preamble_names_the_parts_it_now_carries(kid):
     pack = {"formulas": [], "knowledge": [], "skills": [], "chains": []}
-    assert kp.teaching_block({"kernel:x": pack}, {}) == ""
+    assert kp.teaching_block({kid: pack}, {}) == ""
     from unittest import mock
 
-    with mock.patch.object(kp, "kernel_teaching", lambda p, e: ["- formula:x: y"]), \
-            mock.patch.object(kp, "base_kernel_id", lambda: "kernel:x"):
-        block = kp.teaching_block({"kernel:x": pack}, {})
+    with mock.patch.object(kp, "kernel_teaching", lambda p, e: [f"- formula:{kid}: y"]), \
+            mock.patch.object(kp, "base_kernel_id", lambda: kid):
+        block = kp.teaching_block({kid: pack}, {})
+    assert f"{kid}\n- formula:{kid}: y" in block
     for words in ("when it is not for the job", "what feeds it and what it feeds",
                   "its steps", "when it is done", "what it refuses", "worked example"):
         assert words in block
