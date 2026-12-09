@@ -231,6 +231,15 @@ def _unmatched_input_facts(args: Dict[str, Any], check) -> List[str]:
     return facts[:10]
 
 
+def _add_offers(exports: List[Dict[str, Any]], offers: Any) -> None:
+    """Add a workflow's export offers to the turn's, each once: an offer equal
+    to one already listed (the same descriptor, compared whole) is the same
+    deliverable and is not offered twice."""
+    for offer in offers or []:
+        if offer not in exports:
+            exports.append(offer)
+
+
 def _offered_workflows(offered: List[Dict[str, Any]]) -> int:
     """How many workflows the run_workflow tool offered this step (0: none)."""
     for t in offered:
@@ -814,7 +823,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                         args = {**args, "params": {**(args.get("params") or {}), **stated}}
                         result_of_call = await routes.run(args, user_message, project_id, user_id,
                                                           conversation_id, document_ids=attached_ids)
-                exports.extend(result_of_call.get("exports") or [])
+                _add_offers(exports, result_of_call.get("exports"))
                 if result_of_call.get("ok"):
                     refused.pop(workflow, None)
                 elif result_of_call.get("missing"):
