@@ -19,9 +19,20 @@ import { createServer } from 'vite'
 import { INTERRUPTED_MESSAGE, STORED_ANSWER_POLL_MS } from '../lib/streamOutcome.js'
 
 // The page waits STORED_ANSWER_POLL_MS between reads of the store; the test
-// runs that wait at once. Every other timer keeps its own delay.
+// runs that wait at once, or holds it until released (so what the page shows
+// before its first read is checked before any read). Every other timer keeps
+// its own delay.
 const realSetTimeout = globalThis.setTimeout
-globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === STORED_ANSWER_POLL_MS ? 1 : ms, ...rest)
+const polls = { hold: false, held: [] }
+globalThis.setTimeout = (fn, ms, ...rest) => {
+  if (ms !== STORED_ANSWER_POLL_MS) return realSetTimeout(fn, ms, ...rest)
+  if (polls.hold) { polls.held.push(() => fn(...rest)); return 0 }
+  return realSetTimeout(fn, 1, ...rest)
+}
+function releasePolls() {
+  polls.hold = false
+  for (const run of polls.held.splice(0)) realSetTimeout(run, 1)
+}
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const server = await createServer({
@@ -64,6 +75,11 @@ const stub = {
   readsUntilAnswer: new Map(), // conversation id -> reads of its rows before the answer is stored
   answer: 'An invented stored answer.',
   storeUserRowOnSend: true,
+  // Reads of the rows, counted from the send, before the answer is stored.
+  // Armed inside the send itself: the page starts reading at once and its
+  // wait is counted in reads, so arming it later would spend part of that
+  // budget by however fast the machine runs.
+  readsAfterSend: undefined,
 }
 
 function json(obj, status = 200) {
@@ -81,6 +97,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (stub.storeUserRowOnSend) {
       stub.rows.set(cid, [...(stub.rows.get(cid) ?? []), { role: 'user', content: body.message }])
     }
+    if (stub.readsAfterSend !== undefined) stub.readsUntilAnswer.set(cid, stub.readsAfterSend - 1)
     // The reader goes away without the user asking: the fetch is aborted.
     throw new DOMException('The operation was aborted.', 'AbortError')
   }
@@ -113,6 +130,14 @@ async function settle(rounds = 10) {
   for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => realSetTimeout(r, 2)) })
 }
 
+// Waits on what the page shows, not on a count of event-loop rounds: the
+// rounds a poll needs depend on the machine (CI runs files side by side).
+async function until(cond, ms = 15_000) {
+  const end = Date.now() + ms
+  while (!cond() && Date.now() < end) await settle(1)
+  return cond()
+}
+
 function reset() {
   dom.window.localStorage.clear()
   dom.window.sessionStorage.clear()
@@ -121,6 +146,9 @@ function reset() {
   stub.rows = new Map()
   stub.readsUntilAnswer = new Map()
   stub.storeUserRowOnSend = true
+  stub.readsAfterSend = undefined
+  polls.hold = false
+  polls.held = []
 }
 
 async function openWorkspace() {
@@ -167,12 +195,15 @@ for (const reads of [1, 3]) {
     reset()
     const ws = await openWorkspace()
     stub.answer = `An invented stored answer after ${reads} reads.`
+    stub.readsAfterSend = reads
+    polls.hold = true
     await ws.ask('How long is the invented slab cure?')
     const cid = chatBodies()[0].conversation_id
-    stub.readsUntilAnswer.set(cid, reads - 1)
-    // At once: the bubble says it was interrupted; it is not empty.
+    // At once, before any read: the bubble says it was interrupted; it is not empty.
+    assert.equal(rowReads(cid), 0)
     assert.ok(ws.text().includes(INTERRUPTED_MESSAGE), ws.text().slice(-300))
-    await settle(10 + reads * 6)
+    releasePolls()
+    await until(() => ws.text().includes(stub.answer))
     assert.ok(ws.text().includes(stub.answer), `stored answer shown: ${ws.text().slice(-300)}`)
     assert.ok(!ws.text().includes(INTERRUPTED_MESSAGE), 'the interrupted line is replaced')
     assert.ok(rowReads(cid) >= reads)
@@ -192,7 +223,8 @@ test('a send the store never got does not take an older answer for its own', asy
   await ws.click(btn)
   await ws.ask('Newer invented question?')
   assert.equal(chatBodies()[0].conversation_id, OLD)
-  await settle(60)
+  await until(() => rowReads(OLD) >= 3)
+  await settle()
   assert.ok(rowReads(OLD) >= 3, 'the store was asked again')
   assert.ok(ws.text().includes('Newer invented question?'), 'the new question stays on the page')
   assert.ok(ws.text().includes(INTERRUPTED_MESSAGE), `still says it was interrupted: ${ws.text().slice(-300)}`)
@@ -211,7 +243,7 @@ test('a reopened session whose last question has no answer says so, then shows t
   await ws.click(btn)
   assert.ok(ws.text().includes('Invented reopened question?'))
   assert.ok(ws.text().includes(INTERRUPTED_MESSAGE) || ws.text().includes(stub.answer), ws.text().slice(-300))
-  await settle(40)
+  await until(() => ws.text().includes(stub.answer))
   assert.ok(ws.text().includes(stub.answer), `stored answer shown: ${ws.text().slice(-300)}`)
   assert.ok(!ws.text().includes(INTERRUPTED_MESSAGE))
   ws.unmount()
