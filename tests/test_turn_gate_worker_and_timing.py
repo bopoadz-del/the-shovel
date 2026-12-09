@@ -77,6 +77,63 @@ def test_the_slot_is_released_when_the_stream_ends_or_fails(monkeypatch):
     asyncio.run(run())
 
 
+def test_a_turn_whose_reader_leaves_runs_to_its_end_and_holds_the_slot(monkeypatch):
+    monkeypatch.setenv("CHAT_MAX_CONCURRENT_TURNS", "1")
+    monkeypatch.setenv("CHAT_TURN_QUEUE_WAIT_SECONDS", "0.05")
+    stored = []
+    may_finish = asyncio.Event()
+
+    async def turn():
+        yield "first"
+        await may_finish.wait()
+        yield "second"
+        stored.append("answer")  # what the agent does after its last frame
+
+    async def run():
+        release = await turn_gate.acquire()
+        frames = turn_gate.hold_until_done(turn(), release)
+        assert await frames.__anext__() == "first"
+        await frames.aclose()  # the reader goes away mid-turn
+        with pytest.raises(HTTPException):  # the turn still holds its slot
+            await turn_gate.acquire()
+        may_finish.set()
+        for _ in range(50):
+            if stored:
+                break
+            await asyncio.sleep(0.01)
+        assert stored == ["answer"]
+        (await turn_gate.acquire())()  # the slot is free once the turn ended
+
+    asyncio.run(run())
+
+
+def test_a_turn_that_fails_with_no_reader_is_logged(monkeypatch, caplog):
+    monkeypatch.setenv("CHAT_MAX_CONCURRENT_TURNS", "1")
+    gone = asyncio.Event()
+
+    async def turn():
+        yield "first"
+        await gone.wait()
+        raise RuntimeError("failed after the reader left")
+
+    async def run():
+        release = await turn_gate.acquire()
+        frames = turn_gate.hold_until_done(turn(), release)
+        assert await frames.__anext__() == "first"
+        await frames.aclose()
+        gone.set()
+        for _ in range(50):
+            if "with no reader" in caplog.text:
+                break
+            await asyncio.sleep(0.01)
+        (await turn_gate.acquire())()
+
+    with caplog.at_level("WARNING", logger="app.core.turn_gate"):
+        asyncio.run(run())
+    assert "turn failed with no reader" in caplog.text
+    assert "failed after the reader left" in caplog.text
+
+
 # ── retrieval worker process ─────────────────────────────────────────────────
 
 # Opt-in since F-SPEED step 1 (2026-10-08): threads measured faster live.
