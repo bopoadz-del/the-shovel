@@ -74,7 +74,7 @@ def test_the_slot_is_released_when_the_stream_ends_or_fails(monkeypatch):
                 pass
         (await turn_gate.acquire())()  # free again after a failure
 
-    asyncio.run(run())
+    asyncio.run(asyncio.wait_for(run(), 10))
 
 
 def test_a_turn_whose_reader_leaves_runs_to_its_end_and_holds_the_slot(monkeypatch):
@@ -104,7 +104,7 @@ def test_a_turn_whose_reader_leaves_runs_to_its_end_and_holds_the_slot(monkeypat
         assert stored == ["answer"]
         (await turn_gate.acquire())()  # the slot is free once the turn ended
 
-    asyncio.run(run())
+    asyncio.run(asyncio.wait_for(run(), 10))
 
 
 def test_a_turn_that_fails_with_no_reader_is_logged(monkeypatch, caplog):
@@ -129,7 +129,7 @@ def test_a_turn_that_fails_with_no_reader_is_logged(monkeypatch, caplog):
         (await turn_gate.acquire())()
 
     with caplog.at_level("WARNING", logger="app.core.turn_gate"):
-        asyncio.run(run())
+        asyncio.run(asyncio.wait_for(run(), 10))
     assert "turn failed with no reader" in caplog.text
     assert "failed after the reader left" in caplog.text
 
