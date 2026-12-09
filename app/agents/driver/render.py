@@ -437,6 +437,22 @@ def carried(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]], answer: 
     return True
 
 
+def presented(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]], answer: str) -> bool:
+    """Does the answer present this calculation's result at all: does it
+    write one of the result's own non-zero figures, or one of its listed
+    rows? An answer that does chose what of the result to show; one that
+    writes none of it left the result out."""
+    outputs, _labels, _units = _outputs(envelope, inputs)
+    written = _numbers(answer)
+    text = (answer or "").lower()
+    for value in outputs.values():
+        if _is_figure(value) and value and any(_near(w, value) for w in written):
+            return True
+        if any(row.lower() in text for row in _items(value)):
+            return True
+    return False
+
+
 def record_lists(result: Any) -> List[list]:
     """Every list of records (rows of the same kind, each a mapping) directly
     inside a tool's result. A record that says how a run went (a ``status``

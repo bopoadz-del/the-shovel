@@ -1029,15 +1029,20 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # A result the platform computed reaches the user even when the
         # model's words stop short of it (a table header with no rows, a
         # heading with nothing under it): what the answer does not carry is
-        # added in the renderer's words, under a heading left empty.
+        # added in the renderer's words, under a heading left empty. An
+        # answer that presents the result (writes one of its own figures)
+        # and does not stop on an empty heading chose what of it to show:
+        # nothing is added under it.
         for envelope, inputs in computed:
             written = "".join(sent)
             if render.carried(envelope, inputs, written):
                 continue
+            last = written.rstrip("\n").rsplit("\n", 1)[-1]
+            if render.presented(envelope, inputs, written) and not _HEADING.match(last):
+                continue
             block = "\n".join(render.result_lines(envelope, inputs))
             if not block:
                 continue
-            last = written.rstrip("\n").rsplit("\n", 1)[-1]
             if _HEADING.match(last):
                 piece = ("" if written.endswith("\n") else "\n") + block + "\n"
             else:
