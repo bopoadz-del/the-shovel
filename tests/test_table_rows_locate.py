@@ -174,3 +174,23 @@ def test_handler_match_without_a_sheet_is_refused(project, args):
     out = asyncio.run(tool.handle_table_rows_read(_call(project, document_id="d-track", **args)))
     assert out["ok"] is False and out["result"]["reason"] == table_rows.NO_SUCH_SHEET
     assert "match needs a sheet number" in out["result"]["error"]
+
+
+# --- a match that found no row: the rows each of its words is on -------------
+
+@pytest.mark.parametrize("book,sheet,match,column,words", [
+    (TRACKER, 1, "columns held over", None, {"columns": 1, "held": 2, "over": 1}),
+    (LOG, 1, "tue gang a", None, {"tue": 1, "gang": 0}),
+    (TRACKER, 1, "columns held", "D", {"columns": 0, "held": 2}),     # only the named column is read
+])
+def test_no_match_of_several_words_states_the_rows_each_word_is_on(book, sheet, match, column, words):
+    out = table_rows.locate_rows(_cells(book), sheet, match, column)
+    assert out["status"] == "ok" and out["matches_total"] == 0 and out["rows"] == []
+    assert out["rows_holding_each_word"] == words
+    assert out["message"].startswith(f"0 rows match {match!r}; rows holding each word alone: ")
+    assert all(f"{w} {n}" in out["message"] for w, n in words.items())
+
+
+@pytest.mark.parametrize("book,sheet,match", [(TRACKER, 1, "granite"), (TRACKER, 1, "held over")])
+def test_one_word_or_a_match_carries_no_lead(book, sheet, match):
+    assert "rows_holding_each_word" not in table_rows.locate_rows(_cells(book), sheet, match)

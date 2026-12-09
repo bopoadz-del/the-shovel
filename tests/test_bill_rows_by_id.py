@@ -1198,3 +1198,31 @@ def _stream_through_call(monkeypatch):
         yield "done", reply
 
     monkeypatch.setattr(llm, "stream", fake_stream)
+
+
+# --- a text that matched no row: what the bill does hold of it ---------------
+
+@pytest.mark.parametrize("bill, text, words, headed", [
+    (CAMERAS, "gate cameras dome", {"gate": 0, "cameras": 0, "dome": 1}, None),
+    (CAMERAS, "Gate cameras on poles", {"gate": 0, "cameras": 0, "on": 1, "poles": 0}, [1]),
+    (CHAMBERS, "chambers 3.5-4.0m", {"chambers": 0, "3.5-4.0m": 1}, None),   # a hyphened term stays one word
+])
+def test_no_match_states_the_rows_each_word_is_on_and_the_sections_headed_by_the_text(
+        tmp_path, bill, text, words, headed):
+    out = agg.find_rows(_items(tmp_path, bill), text)
+    assert out["status"] == "success" and out["matches_total"] == 0 and out["rows"] == []
+    assert out["rows_holding_each_word"] == words
+    assert out.get("sections_with_the_text_in_their_heading") == headed
+
+
+@pytest.mark.parametrize("bill, text, headed", [(CAMERAS, "Security", [1]), (CHAMBERS, "storm water", [1, 2])])
+def test_a_text_only_a_heading_prints_names_the_sections_it_heads(tmp_path, bill, text, headed):
+    out = agg.find_rows(_items(tmp_path, bill), text)
+    assert out["matches_total"] == 0 and out["sections_with_the_text_in_their_heading"] == headed
+
+
+@pytest.mark.parametrize("bill, text", [(CAMERAS, "camera"), (CAMERAS, "escalator"), (CHAMBERS, "qq"),
+                                        (CAMERAS, "9,876,543.21")])   # a figure is one word, never its digit groups
+def test_a_match_or_a_single_word_no_heading_prints_carries_no_lead(tmp_path, bill, text):
+    out = agg.find_rows(_items(tmp_path, bill), text)
+    assert "rows_holding_each_word" not in out and "sections_with_the_text_in_their_heading" not in out
