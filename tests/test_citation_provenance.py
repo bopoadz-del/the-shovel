@@ -797,3 +797,65 @@ def test_pairwise_working_is_allowed_only_on_a_turn_without_a_working_sheet(leve
     out, entries = figure_provenance(answer, None, on_sheet, tool_passages=True)
     assert worked not in out and f"{level + rise} m" in out
     assert [e["figure"] for e in entries] == [f"{level + rise} m"]
+
+
+# --- an unbacked figure takes its own clause, and nothing else ---------------
+
+import json  # noqa: E402
+
+from app.agents.citation_provenance import figure_provenance  # noqa: E402
+
+
+def _rows_turn():
+    """A turn whose tool returned three rows (quantity, amount) and their sum."""
+    held = {"name": "row_total", "ok": True, "result": {
+        "status": "success", "count": 3, "sum": 5892,
+        "rows": [{"quantity": 100, "amount": 1225}, {"quantity": 250, "amount": 3375},
+                 {"quantity": 80, "amount": 1292}]}}
+    return [{"role": "user", "content": "what do the rows come to?"},
+            {"role": "tool", "name": "row_total", "tool_call_id": "c1", "content": json.dumps(held)}]
+
+
+_TABLE = ("The rows come to 5,892.\n\n| Item | Depth | Quantity | Amount |\n|---|---|---|---|\n"
+          "| A | {a} | 100 | 1,225 |\n| B | {b} | 250 | 3,375 |\n| C | {c} | 80 | 1,292 |\n")
+
+
+@pytest.mark.parametrize("cells,unbacked,amount", [
+    ({"a": "shallow", "b": "77.5 m", "c": "deep"}, "77.5 m", "3,375"),
+    ({"a": "88.5 m", "b": "middle", "c": "deep"}, "88.5 m", "1,225"),
+    ({"a": "shallow", "b": "middle", "c": "about 99.5 m, as drawn"}, "99.5 m", "1,292"),
+])
+def test_an_unbacked_figure_in_a_table_row_empties_its_cell_and_the_row_stays(cells, unbacked, amount):
+    """Live 9 Dec: one cell of a bill row held a depth no evidence held, and
+    the whole row left -- a table of two rows under a total of three."""
+    answer = _TABLE.format(**cells)
+    out, _ = figure_provenance(answer, None, _rows_turn(), tool_passages=True)
+    assert unbacked not in out
+    row = next(line for line in out.splitlines() if amount in line and line.startswith("|"))
+    assert row.count("|") == 5 and "||" not in row, row     # still a row of four cells
+    assert sum(line.startswith("|") for line in out.splitlines()) == sum(
+        line.startswith("|") for line in answer.splitlines())
+    for kept in ("1,225", "3,375", "1,292", "5,892"):
+        assert kept in out
+
+
+@pytest.mark.parametrize("sentence", [
+    "Two are made up: 41.7 kg and 43.9 kg here.",
+    "41.7 kg and 43.9 kg are made up.",
+    "Made up: 41.7 kg, then 43.9 kg, then 47.3 kg.",
+])
+def test_two_unbacked_figures_in_one_sentence_take_that_sentence_only(sentence):
+    """The second figure went with the first one's sentence; the words that
+    moved into its place are the next sentence, and they stay."""
+    after = "The next sentence holds 250 and stays."
+    out, _ = figure_provenance(f"The rows come to 5,892. {sentence} {after}", None, _rows_turn(),
+                               tool_passages=True)
+    assert after in out and "5,892" in out
+    assert "kg" not in out
+
+
+@pytest.mark.parametrize("inside", ["about 41.7 kg a metre", "say 43.9 kg"])
+def test_an_unbacked_figure_in_brackets_takes_the_brackets_only(inside):
+    out, _ = figure_provenance(f"The rows come to 5,892 ({inside}) for the three items.", None, _rows_turn(),
+                               tool_passages=True)
+    assert "kg" not in out and "for the three items" in out and "5,892" in out

@@ -2022,10 +2022,7 @@ def figure_provenance(
                 entries.append(entry)
         if not enforce:
             return text, entries
-        out = text
-        for m in reversed(bad):
-            start, end = _clause_span(out, m.start(), m.end())
-            out = out[:start].rstrip(" ,;") + out[end:]
+        out = _without_clauses(text, bad)
         if bad:
             _LOG.info("figure_provenance: removed %d figure(s) with no source", len(bad))
         return out, [e for e in entries if e.get("source")]
@@ -2421,8 +2418,32 @@ def _given_to_us(number: float, given_pool: set[float], passages: list[list[floa
     return _match(number, given_pool) or any(_match(number, nums) for nums in passages)
 
 
+def _without_clauses(text: str, mentions: list[re.Match]) -> str:
+    """``text`` less the clause of each mention, the last one first. A mention
+    that stood in a clause already taken out went with it: its place now
+    holds the words that followed, and those are left as written."""
+    out, cut = text, len(text)
+    for m in reversed(mentions):
+        if m.start() >= cut:
+            continue
+        start, end = _clause_span(out, m.start(), m.end())
+        head, tail = out[:start].rstrip(" ,;"), out[end:]
+        # An emptied table cell keeps its two bars apart.
+        out = head + (" " if head.endswith("|") and tail.startswith("|") else "") + tail
+        cut = start
+    return out
+
+
 def _clause_span(text: str, start: int, end: int) -> tuple[int, int]:
-    """The parenthetical around [start, end), else the sentence around it."""
+    """Its cell when [start, end) stands in a table row (the row and its
+    other cells stay as written), else the parenthetical around it, else the
+    sentence around it."""
+    line = text.rfind("\n", 0, start) + 1
+    stop = text.find("\n", end)
+    stop = len(text) if stop == -1 else stop
+    left, right = text.rfind("|", line, start), text.find("|", end, stop)
+    if text[line:stop].lstrip().startswith("|") and left != -1 and right != -1:
+        return left + 1, right
     open_ = text.rfind("(", 0, start)
     close = text.find(")", end)
     if open_ != -1 and close != -1 and ")" not in text[open_:start] and "\n" not in text[open_:close]:
