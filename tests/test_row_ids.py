@@ -129,6 +129,10 @@ def test_words_alone_is_empty_for_fewer_than_two_words(needle):
     assert row_ids.words_alone(needle, _ROWS) == {}
 
 
-def test_words_alone_keeps_at_most_keep_words():
-    assert list(row_ids.words_alone("aa bb cc dd", [], keep=3)) == ["aa", "bb", "cc"]
-    assert row_ids.words_alone("aa bb cc dd", [["aa bb"]], keep=2) == {"aa": 1, "bb": 1}
+@pytest.mark.parametrize("keep, rows, want", [
+    (3, [], {"aa": 0, "bb": 0, "cc": 0}),
+    (2, [["aa bb"]], {"aa": 1, "bb": 1}),
+    (1, [["aa"]], {}),                                    # one word kept is fewer than two
+])
+def test_words_alone_keeps_at_most_keep_words(keep, rows, want):
+    assert row_ids.words_alone("aa bb cc dd", rows, keep=keep) == want
