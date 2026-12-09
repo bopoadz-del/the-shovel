@@ -393,7 +393,8 @@ def _given_check(messages: List[Dict[str, Any]]):
 async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                  project_id: Optional[str] = None, conversation_id: Optional[str] = None,
                  user_id: Optional[str] = None, api_key: Optional[str] = None,
-                 sheet_mode: bool = False, **_ignored: Any) -> AsyncIterator[Dict[str, Any]]:
+                 sheet_mode: bool = False, attached_documents: Optional[list] = None,
+                 **_ignored: Any) -> AsyncIterator[Dict[str, Any]]:
     """One driver turn. ``sheet_mode`` (the project's ``answer_path`` is
     ``catalogue``): the turn carries a working sheet, handed back to the model
     every round; the tools stay offered every round and no code ends the turn
@@ -417,6 +418,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     note = await off_loop(_named_calculator_note, user_message)
     if note:
         msgs.insert(len(msgs) - 1, {"role": "system", "content": note})
+    attached = context.attached_note(attached_documents)
+    if attached:
+        msgs.insert(len(msgs) - 1, {"role": "system", "content": attached})
+    attached_ids = [str(d.get("id") or "").strip() for d in attached_documents or []
+                    if isinstance(d, dict) and str(d.get("id") or "").strip()]
     work: Optional[Dict[str, Any]] = None  # the working sheet (sheet_mode only)
     sheet_msg: Dict[str, Any] = {"role": "system", "content": ""}
     round_msg: Optional[Dict[str, Any]] = None  # the round budget note (off the sheet)
@@ -795,7 +801,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 catalogue_consulted = True
             elif name == routes.RUN_WORKFLOW:
                 used.append(f"{name}:{args.get('workflow')}")
-                result_of_call = await routes.run(args, user_message, project_id, user_id, conversation_id)
+                result_of_call = await routes.run(args, user_message, project_id, user_id, conversation_id,
+                                                  document_ids=attached_ids)
                 workflow = str(args.get("workflow") or "")
                 if result_of_call.get("missing") and workflow not in filled_from_ask:
                     # The workflow refused for a missing input. Before any
@@ -806,7 +813,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     if stated:
                         args = {**args, "params": {**(args.get("params") or {}), **stated}}
                         result_of_call = await routes.run(args, user_message, project_id, user_id,
-                                                          conversation_id)
+                                                          conversation_id, document_ids=attached_ids)
                 exports.extend(result_of_call.get("exports") or [])
                 if result_of_call.get("ok"):
                     refused.pop(workflow, None)
