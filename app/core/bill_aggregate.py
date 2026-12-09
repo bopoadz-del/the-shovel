@@ -585,19 +585,23 @@ def read_index(
             "last_line": sec_kinds[-1] if sec_kinds else None,
         })
     checks = bill_checks(items, sorted(ranges or {}), ranges)
-    paged, page, count = _page_of([*checks, *lines], page, head=head)
+
+    def printed(line: dict[str, Any], before: dict[str, Any] | None) -> dict[str, Any]:
+        if "section" not in line:
+            return line
+        # Levels are compared as the bill holds them, and printed bounded.
+        path = secs[line["section"] - 1].path
+        depth = 0
+        if before is not None and "section" in before:
+            prev = secs[before["section"] - 1].path
+            depth = next((d for d, (a, b) in enumerate(zip(path, prev)) if a != b),
+                         min(len(path), len(prev)))
+        out = {k: v for k, v in line.items() if k != "path"}
+        return {**out, "depth": depth, "heading": line["path"][depth:]}
+
+    paged, page, count = _page_of([*checks, *lines], page, head=head, printed=printed)
     shown = [x for x in paged if "section" in x]
     checked = [x for x in paged if "section" not in x]
-    prev: tuple[str, ...] = ()
-    for n, line in enumerate(shown):
-        # Levels are compared as the bill holds them, and printed bounded.
-        printed = line.pop("path")
-        path = secs[line["section"] - 1].path
-        depth = 0 if n == 0 else next(
-            (d for d, (a, b) in enumerate(zip(path, prev)) if a != b), min(len(path), len(prev)))
-        line["depth"] = depth
-        line["heading"] = printed[depth:]
-        prev = path
     out: dict[str, Any] = {
         "bill": bill_fingerprint(items),
         "sections_total": len(secs),

@@ -432,3 +432,66 @@ async def test_a_long_file_name_is_counted_in_every_bill_page(monkeypatch, name,
     else:
         got = [s["section"] for p in pages for s in p["sections"]]
     assert len(got) == len(set(got)) == count
+
+
+def _index(count, outer, leaf):
+    items = [bill_aggregate.SheetRow(path=(*outer(n), leaf + str(n)), ref="1", description="d",
+                                     unit="m", quantity="1", rate="2", amount="2", pages=[n], sheet=n)
+             for n in range(1, count + 1)]
+    first = bill_aggregate.read_index(items)
+    return items, [first] + [bill_aggregate.read_index(items, None, n) for n in range(2, first["pages"] + 1)]
+
+
+def _rebuilt(pages):
+    out = []
+    for page in pages:
+        path = []
+        assert page["sections"][0]["depth"] == 0
+        for line in page["sections"]:
+            path = path[:line["depth"]] + line["heading"]
+            out.append(tuple(path))
+    return out
+
+
+@pytest.mark.parametrize("count,width", [(400, 600), (250, 900)])
+def test_the_index_sizes_its_pages_on_the_headings_it_prints(count, width):
+    items, pages = _index(count, lambda n: ("o" * width, "group"), "leaf ")
+    assert _rebuilt(pages) == [item.path for item in items]
+    # A line sized with its whole heading, sent twice, allows half this at most.
+    assert min(len(p["sections"]) for p in pages[:-1]) > loop._TOOL_RESULT_CHARS // width
+    assert all(document_ref.size(p) <= loop._TOOL_RESULT_CHARS for p in pages)
+
+
+@pytest.mark.parametrize("count,width", [(120, 600), (90, 900)])
+def test_headings_that_share_no_level_are_sized_whole(count, width):
+    items, pages = _index(count, lambda n: (f"{n:04d}" + "o" * width,), "leaf ")
+    assert _rebuilt(pages) == [item.path for item in items]
+    assert all(line["depth"] == 0 for p in pages for line in p["sections"])
+    assert len(pages) > count * width // loop._TOOL_RESULT_CHARS
+    assert all(document_ref.size(p) <= loop._TOOL_RESULT_CHARS for p in pages)
+
+
+@pytest.mark.parametrize("first,after", [(3000, 10), (1500, 700)])
+def test_page_of_counts_a_moved_line_in_its_first_line_form(first, after):
+    def printed(line, before):
+        return {"n": line, "text": "x" * (first if before is None else after)}
+
+    lines = list(range(300))
+    pages = [row_ids.page_of(lines, n + 1, printed=printed)[0]
+             for n in range(row_ids.page_of(lines, 1, printed=printed)[2])]
+    assert [form["n"] for p in pages for form in p] == lines
+    assert all([len(f["text"]) for f in p] == [first] + [after] * (len(p) - 1) for p in pages)
+    assert all(sum(row_ids.cost(f) for f in p) <= row_ids.room_beside() for p in pages)
+    # Every page but the last is full: the next line would not have fitted.
+    assert all(len(p) == row_ids.READ_PAGE_LINES or
+               sum(row_ids.cost(f) for f in p) + row_ids.cost(printed(0, 0)) + 8 > row_ids.room_beside()
+               for p in pages[:-1])
+
+
+@pytest.mark.parametrize("outer,deeper", [(("a",), ("b",)), (("a", "b"), ("c", "d"))])
+def test_a_heading_inside_the_next_one_is_not_printed_again(outer, deeper):
+    items = [bill_aggregate.SheetRow(path=path, ref="1", description="d", unit="m", quantity="1",
+                                     rate="2", amount="2", pages=[n], sheet=n)
+             for n, path in enumerate((outer, (*outer, *deeper)), start=1)]
+    second = bill_aggregate.read_index(items)["sections"][1]
+    assert second["depth"] == len(outer) and second["heading"] == list(deeper)
