@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.agents.driver import render
+from app.agents.driver import loop, render
 from tests.lane5_core_support import Param, answer_text, call, drive, registered
 
 
@@ -69,6 +69,9 @@ _INPUTS = {
 
 
 def _answer(monkeypatch, name, span, breadth, final):
+    """The user-visible answer of one driven turn: ``loop.stream`` runs the
+    calculator, then streams the model's ``final`` reply and what it adds."""
+    assert callable(loop.stream)
     user = f"qxnet plover span {span} m breadth {breadth} m"
     with registered(name, _calc, "Qxnet plover", _INPUTS, {"value": "m2", "check": "m"}):
         events, _seen = drive(monkeypatch, user, [
@@ -97,3 +100,17 @@ def test_loop_adds_the_result_block_under_an_answer_that_stops_on_an_empty_headi
     text = _answer(monkeypatch, f"lane5_heading_{span}", span, breadth,
                    f"The area is {span * breadth} m2.\n\n## Breakdown")
     assert "Result:" in text, text
+
+
+@pytest.mark.parametrize("span,breadth", [(4, 3), (7, 5)])
+def test_loop_stream_puts_the_named_calculator_note_before_the_ask(monkeypatch, span, breadth):
+    """``loop.stream``'s first rule: an ask that names a registered calculator
+    carries ``_named_calculator_note`` as a system message to the model."""
+    user = f"qxnet plover span {span} m breadth {breadth} m"
+    name = f"lane5_note_{span}"
+    with registered(name, _calc, "Qxnet plover", _INPUTS, {"value": "m2", "check": "m"}):
+        note = loop._named_calculator_note(user)
+        _events, seen = drive(monkeypatch, user, [{"content": "noted"}])
+    assert note, "the ask names the registered calculator"
+    sent = [m.get("content") for m in seen[0]["messages"] if m.get("role") == "system"]
+    assert note in sent
