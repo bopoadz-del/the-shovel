@@ -194,6 +194,21 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
     return {"role": "system", "content": "\n\n".join(parts)}
 
 
+def attached_note(attached: Optional[list]) -> str:
+    """The documents the user attached to this message, stated as a fact
+    (name + id) so the model can read them. Nothing here says what to do
+    with them."""
+    lines = []
+    for d in attached or []:
+        did = str((d or {}).get("id") or "").strip() if isinstance(d, dict) else ""
+        if did:
+            name = str(d.get("original_name") or d.get("filename") or "").strip()
+            lines.append(f"- {name or '(no name)'} (document_id: {did})")
+    if not lines:
+        return ""
+    return "The user attached these documents to this message:\n" + "\n".join(lines)
+
+
 def messages(user_message: str, history: Optional[list], project_id: Optional[str],
              user_id: Optional[str], hat: Optional[str]) -> List[Dict[str, Any]]:
     out = [system_message(project_id, user_id, hat)]

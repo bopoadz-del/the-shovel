@@ -160,7 +160,8 @@ def schema(workflows: List[str]) -> Optional[Dict[str, Any]]:
 
 
 async def run(args: Dict[str, Any], user_message: str, project_id: Optional[str],
-              user_id: Optional[str], conversation_id: Optional[str]) -> Dict[str, Any]:
+              user_id: Optional[str], conversation_id: Optional[str],
+              document_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     from app.core import projects
     from app.core.predefined_reasoning import run_workflow
     from app.routers.chat import _resolve_predefined_file_params
@@ -180,7 +181,10 @@ async def run(args: Dict[str, Any], user_message: str, project_id: Optional[str]
         if isinstance(args.get("params"), dict) else {}
     context: Dict[str, Any] = {
         "message": user_message, "project_id": safe_project_id,
-        "project_name": project_name or "Project", "document_ids": [],
+        "project_name": project_name or "Project",
+        # The documents the user attached to this message, as the chat route
+        # resolved them; the workflow reads them, none are chosen here.
+        "document_ids": list(document_ids or []) if safe_project_id else [],
         "params": params, "conversation_id": conversation_id,
     }
     if isinstance(args.get("deliverable"), bool):

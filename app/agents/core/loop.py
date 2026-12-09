@@ -921,6 +921,7 @@ async def chat_stream(
                         self, user_message=user_message, history=history,
                         project_id=project_id, conversation_id=conversation_id,
                         user_id=user_id, api_key=api_key, sheet_mode=bool(on_sheet),
+                        attached_documents=attached_documents,
                     )
                 else:
                     events = self._chat_stream_impl(
