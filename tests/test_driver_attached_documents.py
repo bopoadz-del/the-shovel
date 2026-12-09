@@ -109,3 +109,11 @@ def test_run_hands_the_ids_only_with_an_accessible_project(monkeypatch, project_
                                  document_ids=given))
     assert out["ok"] is True
     assert ran["document_ids"] == expected
+
+
+@pytest.mark.parametrize("workflow", ["invent_a_bridge", ""])
+def test_run_refuses_a_workflow_not_in_the_catalogue_without_running_one(monkeypatch, workflow):
+    ran = _stub_workflow(monkeypatch)
+    out = asyncio.run(routes.run({"workflow": workflow}, "x", "proj-1", "u1", None, document_ids=["doc-a"]))
+    assert out == {"ok": False, "error": f"No workflow named {workflow!r}."}
+    assert ran == {}
