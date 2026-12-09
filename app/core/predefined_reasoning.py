@@ -228,6 +228,12 @@ def lookup_question_hijack(message: str, confidence: float) -> bool:
     return question_shaped and not is_deliverable_request(msg)
 
 
+def _model_brief(params: Dict[str, Any]) -> str:
+    """The brief the model wrote in the workflow's params, or "" when it gave none."""
+    brief = params.get("brief")
+    return brief.strip() if isinstance(brief, str) else ""
+
+
 def build_schedule_plan(context: Dict[str, Any]) -> ExecutionPlan:
     """A work breakdown structure and baseline schedule for a whole project
     brief, as an exportable deliverable. Fixed compute template: extract (if
@@ -244,7 +250,7 @@ def build_schedule_plan(context: Dict[str, Any]) -> ExecutionPlan:
     msg = context.get("message", "") or ""
     duration_overrides = p.get("duration_overrides") or collect_overrides(msg)
     steps.append(PlanStep(type="build_wbs", args={
-        "brief": msg,
+        "brief": _model_brief(p) or msg,
         "target_count": p.get("target_count", 200),
         "project_type": p.get("project_type"),
         "start_date": p.get("start_date"),
@@ -252,6 +258,8 @@ def build_schedule_plan(context: Dict[str, Any]) -> ExecutionPlan:
         "duration_overrides": duration_overrides or None,
         "project_id": context.get("project_id") or p.get("project_id"),
         "boq_items": p.get("boq_items") or context.get("boq_items"),
+        # The attached documents bound the bill rows; none attached = the project.
+        "document_ids": doc_ids or None,
     }, description="build the WBS (+ long-lead procurement)"))
     steps.append(PlanStep(type="cost_load", args={
         "project_name": context.get("project_name") or "Project",
@@ -435,7 +443,7 @@ def _export_descriptor(context: Dict[str, Any]) -> Dict[str, Any] | None:
         payload: Dict[str, Any] = {"document_ids": doc_ids}
     else:
         endpoint = f"/v1/projects/{project_id}/export/schedule-from-brief"
-        payload = {"brief": context.get("message", "")}
+        payload = {"brief": _model_brief(p) or context.get("message", "")}
     payload.update({"target_count": p.get("target_count", 200)})
     for k in ("project_type", "start_date", "day_rate", "duration_overrides"):
         if p.get(k) is not None:

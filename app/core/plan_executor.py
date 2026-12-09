@@ -202,6 +202,7 @@ class PlanExecutor:
             "target_milestones": session.data.get("target_milestones") or [],
             "project_id": step.args.get("project_id") or session.data.get("project_id"),
             "boq_items": step.args.get("boq_items"),
+            "document_ids": step.args.get("document_ids"),
         }
         wbs = await ConstructionContainer().generate_wbs({}, params)
         # The engine refuses in its own words (what scope it needs). That is a
