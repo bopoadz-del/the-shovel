@@ -243,9 +243,17 @@ def _name_key(name: str) -> str:
 class _Markers:
     rows: list[dict[str, Any]]
     entries: list[dict[str, Any]] = field(default_factory=list)
+    #: A calculator credit was on the text: a calculation ran this turn.
+    calculated: bool = False
 
     def marker(self, body: str) -> str:
         entry = _entry_from_body(body, self.rows)
+        if entry["kind"] == "calculation":
+            # A calculation is the answer's working, not a cited document:
+            # it gets no numbered mark and no Sources entry. Its formula and
+            # inputs reach the reader through the figure provenance.
+            self.calculated = True
+            return ""
         if not entry["document"]:
             return ""
         for existing in self.entries:
@@ -1084,7 +1092,7 @@ def apply(
         body = _COVERAGE_RE.sub("", text)
         markers = _Markers(rows)
         body = _move_citations(body, markers)
-        computed = computed or any(e["kind"] == "calculation" for e in markers.entries) or any(
+        computed = computed or markers.calculated or any(
             str(r.get("page_or_section") or "").lower() == "calculated" for r in rows)
         if not asking:
             body = _strip_machinery(body)
