@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any
+from typing import Any, Callable
 
 #: Most lines in one page of a read; a page of wide lines ends sooner.
 READ_PAGE_LINES = 100
@@ -95,25 +95,32 @@ def headed(path: Any) -> list[str]:
     return shown
 
 
-def page_of(lines: list[Any], page: int, fixed: Any = None,
-            head: Any = None) -> tuple[list[Any], int, int]:
+def page_of(lines: list[Any], page: int, fixed: Any = None, head: Any = None,
+            printed: Callable[[Any, Any], Any] | None = None) -> tuple[list[Any], int, int]:
     """Page ``page`` (from 1) of ``lines``, the page actually given and the
     page count. A page ends at :data:`READ_PAGE_LINES` lines or before the
     line that would pass the reply's size, so the next page starts at the
     line after it. A text line too long for any page is cut and says so. A
-    page past the end gives the last page; below 1 the first."""
+    page past the end gives the last page; below 1 the first. ``printed``
+    gives the form a line takes after the line before it on its page (None for
+    a page's first line): a page holds, and is sized by, those forms."""
     room = room_beside(fixed, head)
     pages: list[list[Any]] = [[]]
     used = 0
+    before: Any = None
     for line in lines:
         if isinstance(line, str) and cost(line) > room:
             line = shortened(line, room)
-        size = cost(line)
+        form = line if printed is None else printed(line, before)
+        size = cost(form)
         if pages[-1] and (len(pages[-1]) >= READ_PAGE_LINES or used + size > room):
             pages.append([])
             used = 0
-        pages[-1].append(line)
+            form = line if printed is None else printed(line, None)
+            size = cost(form)
+        pages[-1].append(form)
         used += size
+        before = line
     page = min(max(1, page), len(pages))
     return pages[page - 1], page, len(pages)
 
