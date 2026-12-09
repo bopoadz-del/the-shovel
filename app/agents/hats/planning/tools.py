@@ -24,6 +24,8 @@ from app.lib.formula_registry import Param
         "duration_overrides": Param(
             label="duration overrides", kind="object", required=False,
         ),
+        "rows": Param(label="scope rows", kind="list", required=False),
+        "mode": Param(label="add to staged rows or start new", kind="text", required=False),
     },
 )
 async def handle_generate_wbs(call: ToolCall) -> dict:
@@ -39,6 +41,8 @@ async def handle_generate_wbs(call: ToolCall) -> dict:
     project_id = call.project_id
     agent = call.agent
     user_message = call.user_message
+    if args.get("rows") is not None:
+        return _generate_from_rows(call)
     if message_is_contract_data_lookup(user_message or ""):
         return {
             "name": name,
@@ -125,6 +129,39 @@ async def handle_generate_wbs(call: ToolCall) -> dict:
         "ok": isinstance(result, dict) and result.get("status") == "success",
         "result": result,
     }
+
+
+def _generate_from_rows(call: ToolCall) -> dict:
+    """The model's own rows, added by id to the rows staged on the conversation
+    (``mode`` "new" starts over). Rows that cannot be built come back by id."""
+    from app.core.conversation_wbs import load_conversation_wbs, stage_conversation_wbs
+    from app.lib.schedule_rows import build_from_rows, merge_rows, run_network
+
+    rows = call.args.get("rows")
+    if not isinstance(rows, list):
+        return {"name": call.name, "ok": False,
+                "result": {"status": "error", "error": "rows must be a list of row objects"}}
+    staged = load_conversation_wbs(call.conversation_id) if call.args.get("mode") != "new" else None
+    prior = [a["row"] for a in (staged or {}).get("activities") or [] if isinstance(a.get("row"), dict)]
+    built = build_from_rows(merge_rows(prior, rows))
+    acts = built["activities"]
+    summary = run_network(acts, call.args.get("start_date")) if acts else {}
+    result = {"status": "success" if acts else "error", "action": "generate_wbs",
+              "activities": acts, "summary": summary, "start_date": call.args.get("start_date"),
+              "rows_built": len(acts), "refused": built["refused"],
+              "basis_counts": built["basis_counts"], "assumed_figures": built["assumed_figures"]}
+    if acts and call.conversation_id:
+        stage_conversation_wbs(call.conversation_id, result)
+    if built["refused"]:
+        result["error" if not acts else "note"] = (
+            f"{len(built['refused'])} of {len(acts) + len(built['refused'])} rows were not built; "
+            "each is listed under refused with what it lacks. The built rows are staged: "
+            "send the missing rows (same ids) to add them.")
+    compact = {k: v for k, v in result.items() if k != "activities"}
+    compact["activities_sample"] = [{k: a.get(k) for k in ("id", "name", "duration_days", "manhours",
+                                     "early_start_day", "early_finish_day", "total_float_days")}
+                                    for a in acts[:15]]
+    return {"name": "generate_wbs", "ok": bool(acts), "result": compact}
 
 
 @tool(
