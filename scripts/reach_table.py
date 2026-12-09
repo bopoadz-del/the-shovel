@@ -31,8 +31,8 @@ production block profile; ``RAG_EMBEDDING_MODEL=fake`` needs no download).
 
 ``--as-if-stage N [--kernel <id>]`` reads the packs with every line whose
 ``stage`` is N or less switched on, in memory only (``as_if_stage``): no pack
-file is written and no line is approved. Each pack line is then cut into all
-its words (also when_not, fed_by, feeds, question kinds, steps, done_when,
+file is written and no line is approved. Every pack line, shipped or as if,
+is cut into all its words (also when_not, fed_by, feeds, question kinds, steps, done_when,
 refusals, example), so a word the product does not send shows as absent.
 With ``--kernel`` only that pack is switched and listed. The input size of
 each turn (system messages and tool schemas, in characters) is printed as
@@ -165,9 +165,10 @@ def approved_items(files: Optional[Dict[str, Dict[str, Any]]] = None,
                    every_word: bool = False) -> List[Dict[str, Any]]:
     """Every approved item, with its kind, source, id, state and parts. A
     pack line is checked for staleness against ``basis`` (the hinted
-    entries by id, what a pack is stamped against). With ``every_word`` a
-    line is cut into all its words (``line_words``) and the ``STAGED_ONLY``
-    parts are listed too."""
+    entries by id, what a pack is stamped against). A line is cut into all
+    its words (``pack_parts`` and ``line_words``): the product sends them
+    all (``kernel_packs.line_text``). With ``every_word`` the
+    ``STAGED_ONLY`` parts are listed too."""
     from app.agents.driver import catalogue, catalogue_files, kernel_packs
 
     files = catalogue_files.load() if files is None else files
@@ -191,7 +192,7 @@ def approved_items(files: Optional[Dict[str, Dict[str, Any]]] = None,
                     continue
                 key = f"{part}/{line['id']}"
                 parts = pack_parts(part, line)
-                if every_word and part != "chains":
+                if part != "chains":
                     parts += line_words(line)
                 items.append({"kind": PACK_KIND.get(part) or STAGED_ONLY[part], "source": f"pack {kernel_id}",
                               "id": key, "state": "approved" if part in staged or key in let else "stale",

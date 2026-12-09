@@ -334,7 +334,7 @@ def test_line_words_are_every_word_but_the_ids(words):
 
 
 @pytest.mark.parametrize("every_word", [True, False])
-def test_every_word_adds_the_other_words_and_the_staged_parts(every_word):
+def test_a_line_is_cut_into_every_word_and_every_word_adds_the_staged_parts(every_word):
     pack = {"kernel": "kernel:k", "craft": [{"id": "t", "approved": True, "text": LONG_B}],
             "chains": [], "skills": [{"id": "skill:a", "approved": True, "purpose": LONG_A,
                                       "when_not": LONG_B, "fingerprint": ""}]}
@@ -342,7 +342,7 @@ def test_every_word_adds_the_other_words_and_the_staged_parts(every_word):
                               basis={"skill:a": _skill("skill:a", "first")}, every_word=every_word)
     got = {i["id"]: [p[0] for p in i["parts"]] for i in items}
     assert got == ({"skills/skill:a": ["purpose", "when_not"], "craft/t": ["text"]} if every_word
-                   else {"skills/skill:a": ["purpose"]})
+                   else {"skills/skill:a": ["purpose", "when_not"]})
 
 
 @pytest.mark.parametrize("kernel,left", [(None, 2), ("kernel:k", 1)])
