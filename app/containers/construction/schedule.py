@@ -2477,7 +2477,8 @@ class ConstructionScheduleMixin:
         # project corpus (keyword-free; returns [] when there is none).
         project_id = params.get("project_id") or data.get("project_id")
         if project_id:
-            return retrieve_boq_scope_items(user_message or brief, str(project_id))
+            return retrieve_boq_scope_items(user_message or brief, str(project_id),
+                                            document_ids=params.get("document_ids"))
         return []
 
     async def generate_wbs(self, input_data: Any, params: Dict) -> Dict:
