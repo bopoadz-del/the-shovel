@@ -74,7 +74,85 @@ def test_the_slot_is_released_when_the_stream_ends_or_fails(monkeypatch):
                 pass
         (await turn_gate.acquire())()  # free again after a failure
 
-    asyncio.run(run())
+    asyncio.run(asyncio.wait_for(run(), 10))
+
+
+@pytest.mark.parametrize("frames_read", [1, 2, 3])
+def test_a_turn_whose_reader_leaves_runs_to_its_end_and_holds_the_slot(monkeypatch, frames_read):
+    """hold_until_done: the reader reads ``frames_read`` of 3 frames, then
+    leaves (1, 2) or stays to the end (3, the case with a reader)."""
+    monkeypatch.setenv("CHAT_MAX_CONCURRENT_TURNS", "1")
+    monkeypatch.setenv("CHAT_TURN_QUEUE_WAIT_SECONDS", "0.05")
+    stored = []
+    may_finish = asyncio.Event()
+    made = ["f1", "f2", "f3"]
+
+    async def turn():
+        for i, frame in enumerate(made):
+            if i == frames_read:
+                await may_finish.wait()
+            yield frame
+        stored.append("answer")  # what the agent does after its last frame
+
+    async def run():
+        release = await turn_gate.acquire()
+        frames = turn_gate.hold_until_done(turn(), release)
+        got = [await frames.__anext__() for _ in range(frames_read)]
+        assert got == made[:frames_read]
+        if frames_read < len(made):
+            await frames.aclose()  # the reader goes away mid-turn
+            assert stored == []
+            with pytest.raises(HTTPException):  # the turn still holds its slot
+                await turn_gate.acquire()
+            may_finish.set()
+            for _ in range(50):
+                if stored:
+                    break
+                await asyncio.sleep(0.01)
+        else:
+            assert [x async for x in frames] == []  # the reader sees the end
+        assert stored == ["answer"]
+        (await turn_gate.acquire())()  # the slot is free once the turn ended
+
+    asyncio.run(asyncio.wait_for(run(), 10))
+
+
+@pytest.mark.parametrize("reader_stays", [False, True])
+def test_a_turn_that_fails_with_no_reader_is_logged(monkeypatch, caplog, reader_stays):
+    """hold_until_done: a failure with no reader is logged; with a reader it
+    is raised to the reader and not logged as a no-reader failure."""
+    monkeypatch.setenv("CHAT_MAX_CONCURRENT_TURNS", "1")
+    gone = asyncio.Event()
+
+    async def turn():
+        yield "first"
+        await gone.wait()
+        raise RuntimeError("failed after the first frame")
+
+    async def run():
+        release = await turn_gate.acquire()
+        frames = turn_gate.hold_until_done(turn(), release)
+        assert await frames.__anext__() == "first"
+        if reader_stays:
+            gone.set()
+            with pytest.raises(RuntimeError, match="failed after the first frame"):
+                await frames.__anext__()
+        else:
+            await frames.aclose()
+            gone.set()
+            for _ in range(50):
+                if "with no reader" in caplog.text:
+                    break
+                await asyncio.sleep(0.01)
+        (await turn_gate.acquire())()  # the slot is free however it failed
+
+    with caplog.at_level("WARNING", logger="app.core.turn_gate"):
+        asyncio.run(asyncio.wait_for(run(), 10))
+    if reader_stays:
+        assert "with no reader" not in caplog.text
+    else:
+        assert "turn failed with no reader" in caplog.text
+        assert "failed after the first frame" in caplog.text
 
 
 # ── retrieval worker process ─────────────────────────────────────────────────

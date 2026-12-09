@@ -6,13 +6,15 @@ queueing them unboundedly hides overload until clients time out. A turn takes a
 slot before its stream starts; with none free it waits up to
 ``CHAT_TURN_QUEUE_WAIT_SECONDS`` (default 60) and is then refused with a clear
 503 and ``Retry-After``, before any stream has begun. The slot is released when
-the stream ends, however it ends.
+the turn ends, however it ends; a turn whose reader has gone still runs to its
+end (``hold_until_done``).
 
 ``CHAT_MAX_CONCURRENT_TURNS`` (default 8) slots.
 """
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from typing import AsyncIterator, Callable, Optional
 
@@ -58,10 +60,49 @@ async def acquire() -> Callable[[], None]:
     return release
 
 
+_RUNNING: "set[asyncio.Task]" = set()
+_DONE = object()
+logger = logging.getLogger(__name__)
+
+
 async def hold_until_done(stream: AsyncIterator, release: Callable[[], None]) -> AsyncIterator:
-    """Yield ``stream``; release the slot when it ends, fails or is abandoned."""
+    """Yield ``stream``; the turn runs to its end whether or not anyone reads it.
+
+    The stream is driven by its own task, so a reader that goes away (a closed
+    tab, a dropped connection, a remounted page) no longer closes the turn's
+    generator chain part way: the agent finishes and stores its answer, and the
+    page can read it back from the conversation. The slot is held until that
+    task ends and released however it ends. A failure while a reader is there
+    is raised to it, as before; a failure with no reader is logged where it
+    happens. The chain's own watchdog bounds how long the task can run.
+    """
+    queue: asyncio.Queue = asyncio.Queue()
+    reader = {"present": True}
+
+    async def drive() -> None:
+        try:
+            async for item in stream:
+                if reader["present"]:
+                    queue.put_nowait(item)
+        except Exception as exc:  # noqa: BLE001 -- handed to the reader, or logged
+            if reader["present"]:
+                queue.put_nowait(exc)
+            else:
+                logger.warning("turn failed with no reader: %s", exc, exc_info=True)
+        finally:
+            release()
+            queue.put_nowait(_DONE)
+
+    task = asyncio.create_task(drive())
+    _RUNNING.add(task)
+    task.add_done_callback(_RUNNING.discard)
     try:
-        async for item in stream:
+        while True:
+            item = await queue.get()
+            if item is _DONE:
+                return
+            if isinstance(item, Exception):
+                raise item
             yield item
     finally:
-        release()
+        reader["present"] = False
