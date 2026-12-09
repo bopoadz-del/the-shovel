@@ -184,3 +184,28 @@ def test_every_shipped_line_reads_whole():
                 continue
             for words in _leaves(value):
                 assert words in text, (line["id"], name)
+
+
+# -- told once, on every word ----------------------------------------------------------
+
+@pytest.mark.parametrize("tag", ["m", "n"])
+def test_sent_words_are_the_purpose_then_every_rendered_word(tag):
+    line = _full(tag)
+    words = kp.sent_words(line)
+    assert words[0] == line["purpose"]
+    text = kp.line_text(line)
+    assert all(w in text for w in words)
+    assert f"invented step two {tag}" in words and f"formula:other_{tag}" not in words
+    assert kp.sent_words(_line(tag, not_to_be_confused_with=[])) == [f"invented purpose {tag}"]
+
+
+@pytest.mark.parametrize("tag", ["p", "q"])
+def test_a_line_whose_purpose_and_neighbours_are_told_still_adds_its_other_words(tag):
+    line = _line(tag, when_not=f"invented not-for {tag}")
+    told_part = f"invented purpose {tag} invented difference {tag}"
+    entry = {"teaching": [told_part]}
+    catalogue_files._add_teaching(entry, line, kp.line_text(line))
+    assert entry["teaching"] == [told_part, kp.line_text(line)]
+    whole = {"teaching": [told_part + f" invented not-for {tag}"]}
+    catalogue_files._add_teaching(whole, line, kp.line_text(line))
+    assert whole["teaching"] == [told_part + f" invented not-for {tag}"]
