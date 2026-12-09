@@ -593,13 +593,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # Per call, in trace order: args, the result as the model was handed it,
     # ms. For the trace record only, never the DRIVER_TURN log line.
     kept: List[Dict[str, Any]] = []
-    # Workflows that refused for a missing input and have not run since. While
-    # one is open, the model's next reply is held until it is complete: a
-    # reply that only answers would be the workflow's deliverable written by
-    # hand, so the workflow's own request for its inputs is given instead.
+    # Workflows that refused for a missing input and have not run since.
+    # Record only: the refusal went back to the model as the tool result and
+    # the model places it; what the model writes is what is shown.
     refused: Dict[str, Dict[str, Any]] = {}
     filled_from_ask: set = set()  # workflows whose inputs were read from the ask once
-    reminded = False  # the model was told once to call a refused workflow again
     # Consult-before-refusal: once per turn, a declining reply with the
     # catalogue unconsulted earns one nudge and one more step (never a loop:
     # a second decline after the nudge is the final answer).
@@ -629,7 +627,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         buffer, held, result, scan = "", None, None, []
         _drop_opening()
         written[:], streamed[0] = [0, 0], 0
-        hold_reply = bool(refused)
         from app.agents.missing_input import declines_for_lack
         # A leading run of decline-like sentences is held, not streamed: if
         # the reply ends while still declining, the consult-nudge decision
@@ -643,7 +640,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 break
             buffer += value
             streamed[0] += len(value)
-            while not hold_reply:
+            while True:
                 # Cut where the answer contract ends a sentence, or at a line
                 # break (answer_contract.stream_cut): an open bracket or quote holds it.
                 cut = answer_contract.stream_cut(buffer, scan)
@@ -677,25 +674,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # The completion as the provider returned it: its length and why it
         # ended (a length and a reason only, never the text).
         trace[-1].update(finish=finish, reply_chars=len(message.get("content") or ""))
-        if calls or refused:
-            _drop_opening()  # a preamble beside tool calls, or a held reply: never shown
-        if not calls and refused and not reminded:
-            # The model answered while a refused workflow is still open. Its
-            # reply is not shown; it is told once to call the workflow again
-            # with the inputs the user's words and the documents give.
-            reminded = True
-            msgs.append({"role": "system", "content": routes.call_again_note(refused)})
-            continue
-        if not calls and refused:
-            # Reminded once and still answering: the deliverable comes from
-            # the workflow, so the turn asks for what the workflow needs
-            # instead of showing a hand-written one.
-            for request in dict.fromkeys(routes.input_request(w, r) for w, r in refused.items()):
-                event = await off_loop(_release, request + "\n", model_text=False)
-                if event:
-                    yield event
-            answer_done = True
-            break
+        if calls:
+            _drop_opening()  # a preamble beside tool calls: never shown
         if (not calls and not catalogue_nudged and not catalogue_consulted
                 and step + 1 < rounds
                 and any((t.get("function") or {}).get("name") == catalogue.LOOKUP for t in offered)):
@@ -937,15 +917,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # result (render.render_calculation) and the round continues. The
         # model places it -- supplies the input from a given, an earlier step
         # or a document and calls again, or asks the user for it.
-    if not answer_done and refused and work is None:
-        # Out of steps with a workflow still refusing: its deliverable comes
-        # from the workflow, so the turn asks for what it needs. On the sheet
-        # the closing call below answers, naming what is still missing.
-        for request in dict.fromkeys(routes.input_request(w, r) for w, r in refused.items()):
-            event = await off_loop(_release, request + "\n", model_text=False)
-            if event:
-                yield event
-        answer_done = True
     if not answer_done:
         # Out of steps: answer from the evidence already gathered, no tools.
         ceiling = True  # the round (or seconds) ceiling ended the tool rounds
@@ -1163,6 +1134,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         "bare_numbers_unheld": {"count": len(check.get("bare_numbers_unheld", [])),
                                 "numbers": check.get("bare_numbers_unheld", []),
                                 "pieces_not_checked": check.get("bare_numbers_not_checked", 0)},
+        # Record only: the workflows still refusing for a missing input at
+        # exit (names, never the user's words).
+        "refused_open": sorted(refused),
         "elapsed_s": round(time.monotonic() - t0, 2)}, default=str))
     if conversation_id:
         # The words the user got, stored under the session: a reopened

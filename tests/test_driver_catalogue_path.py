@@ -304,7 +304,6 @@ def _refusing_workflow(monkeypatch, missing):
 
     monkeypatch.setattr(routes, "run", refusing)
     monkeypatch.setattr(loop, "_inputs_stated_in_ask", nothing_stated)
-    monkeypatch.setattr(routes, "input_request", lambda w, r: "CODE REQUEST " + ",".join(r["missing"]))
     return routes.RUN_WORKFLOW
 
 
@@ -326,16 +325,19 @@ def test_on_the_sheet_a_refusing_workflow_does_not_end_the_turn_with_its_request
 
 
 @pytest.mark.parametrize("missing", [["value"], ["start", "duration"]])
-def test_off_the_sheet_a_refusing_workflow_still_ends_with_its_request(monkeypatch, missing):
+def test_off_the_sheet_a_refusing_workflow_does_not_end_the_turn_with_its_request(monkeypatch, missing):
+    """Out of steps with a workflow still refusing: off the sheet too the
+    closing call answers; code does not write the workflow's request."""
     run_workflow = _refusing_workflow(monkeypatch, missing)
     monkeypatch.setenv("DRIVER_MAX_STEPS", "1")
     seen = _scripted(monkeypatch, [
         {"content": "", "tool_calls": [_call(run_workflow, {"workflow": "probe_flow"}, "c1")]},
-        {"content": "never reached"},
+        {"content": "The workflow still needs " + " and ".join(missing) + "."},
     ])
     events = _run(user_message="make the document", conversation_id="ws-p5x-1")
-    assert len(seen) == 1
-    assert "CODE REQUEST " + ",".join(missing) in _text(events)
+    assert len(seen) == 2 and seen[-1]["tools"] == []
+    text = _text(events)
+    assert "please provide them" not in text.lower() and "workflow still needs" in text
 
 
 # --- the per-request selection ----------------------------------------------
