@@ -147,6 +147,9 @@ export default function LeftPanel({
   const [renameDraft, setRenameDraft] = useState('')
   const [renameError, setRenameError] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  // The project's whole document list (thousands of rows on a large project)
+  // is not the sidebar: it stays folded until the user opens it.
+  const [docsOpen, setDocsOpen] = useState(false)
 
   useEffect(() => {
     if (authLoading || !user) return
@@ -365,8 +368,19 @@ export default function LeftPanel({
       {showDocsSection && (
         <section className="left-panel__section">
           <header className="left-panel__section-head">Documents</header>
-          <p className="left-panel__subhead">Project</p>
-          <div className="left-panel__slot">{documents}</div>
+          <button
+            type="button"
+            className="left-panel__docs-toggle"
+            aria-expanded={docsOpen}
+            onClick={() => setDocsOpen((open) => !open)}
+          >
+            {docsOpen ? 'Hide project documents' : 'Show project documents'}
+          </button>
+          {/* Kept on the page while folded (its upload input and state stay), only not shown. */}
+          <div hidden={!docsOpen}>
+            <p className="left-panel__subhead">Project</p>
+            <div className="left-panel__slot">{documents}</div>
+          </div>
         </section>
       )}
 
