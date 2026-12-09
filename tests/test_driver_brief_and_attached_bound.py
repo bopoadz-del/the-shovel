@@ -71,8 +71,9 @@ def test_export_descriptor_carries_the_models_brief(brief):
     assert d["payload"]["brief"] == brief
 
 
-def test_export_descriptor_without_a_brief_carries_the_message():
-    d = _export_descriptor({"project_id": "p1", "message": "the user's words", "params": {}})
+@pytest.mark.parametrize("params", [{}, {"brief": "  "}])
+def test_export_descriptor_without_a_brief_carries_the_message(params):
+    d = _export_descriptor({"project_id": "p1", "message": "the user's words", "params": params})
     assert d["payload"]["brief"] == "the user's words"
 
 
@@ -174,13 +175,73 @@ def test_retrieve_with_blank_ids_is_the_whole_project(monkeypatch, ids):
     assert {"E10", "D110", "F10"} <= codes
 
 
-def test_retrieve_with_an_id_holding_no_rows_returns_none(monkeypatch):
+@pytest.mark.parametrize("ids", [["doc-z"], ["doc-z", "doc-y"]])
+def test_retrieve_with_an_id_holding_no_rows_returns_none(monkeypatch, ids):
     bs = _pool(monkeypatch)
-    assert bs.retrieve_boq_scope_items("WBS for the bill", "p1", document_ids=["doc-z"]) == []
+    assert bs.retrieve_boq_scope_items("WBS for the bill", "p1", document_ids=ids) == []
 
 
-def test_named_docs_bounded_by_only(monkeypatch):
+@pytest.mark.parametrize("only,expected", [
+    ({"doc-a"}, {"E10", "E20"}),
+    ({"doc-b"}, {"D110", "D210"}),
+    (None, {"E10", "E20", "D110", "D210"}),
+])
+def test_named_docs_bounded_by_only(monkeypatch, only, expected):
     bs = _pool(monkeypatch)
-    assert _codes(bs._items_from_named_boq_docs("p1", {"doc-a"})) == {"E10", "E20"}
-    assert {"E10", "D110"} <= _codes(bs._items_from_named_boq_docs("p1"))
+    assert _codes(bs._items_from_named_boq_docs("p1", only)) == expected
 
+
+
+# ── the guards these functions already had, pinned beside the change ────────
+
+@pytest.mark.parametrize("project_id", [None, ""])
+def test_export_descriptor_without_a_project_offers_nothing(project_id):
+    assert _export_descriptor({"project_id": project_id, "message": "m", "params": {"brief": "b"}}) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", ["the scope is missing", "no rows"])
+async def test_step_build_wbs_refusal_is_a_failed_step(monkeypatch, error):
+    from app.containers.construction import ConstructionContainer
+    from app.core.plan_executor import PlanExecutionError, PlanExecutor
+    from app.schemas.project_session import ProjectSession
+
+    async def _gen(self, _data, _params):
+        return {"status": "error", "error": error}
+
+    monkeypatch.setattr(ConstructionContainer, "generate_wbs", _gen)
+    step = next(s for s in build_schedule_plan(
+        {"message": "m", "params": {}, "document_ids": ["doc-a"]}).steps if s.type == "build_wbs")
+    with pytest.raises(PlanExecutionError, match=error):
+        await PlanExecutor()._step_build_wbs(step, ProjectSession.new("t", user_id="u"))
+    assert step.args["document_ids"] == ["doc-a"]
+
+
+@pytest.mark.parametrize("ids", [["doc-a"], None])
+def test_elect_boq_scope_handed_rows_win_over_retrieval(monkeypatch, ids):
+    from app.containers.construction import ConstructionContainer
+    from app.lib import boq_schedule as bs
+
+    called = []
+    monkeypatch.setattr(bs, "retrieve_boq_scope_items", lambda *a, **k: called.append(1) or [])
+    handed = [{"item_key": "E10", "description": "Concrete to bases", "quantity": 40, "unit": "m3"}]
+    rows = ConstructionContainer()._elect_boq_scope_wbs_items(
+        {}, {"project_id": "p1", "document_ids": ids, "boq_items": handed}, "b", "m")
+    assert [r.get("item_key") for r in rows] == ["E10"]
+    assert called == []
+
+
+@pytest.mark.parametrize("query,project_id", [("", "p1"), ("   ", "p1"), ("WBS for the bill", "")])
+def test_retrieve_without_a_query_or_project_reads_nothing(monkeypatch, query, project_id):
+    bs = _pool(monkeypatch)
+    assert bs.retrieve_boq_scope_items(query, project_id, document_ids=["doc-a"]) == []
+
+
+@pytest.mark.parametrize("only", [{"doc-z"}, {"doc-y"}])
+def test_named_docs_with_no_match_does_not_open_the_store(monkeypatch, only):
+    bs = _pool(monkeypatch)
+
+    opened = []
+    monkeypatch.setattr("app.core.rag.vector_store.get_store", lambda **_k: opened.append(1))
+    assert bs._items_from_named_boq_docs("p1", only) == []
+    assert opened == []
