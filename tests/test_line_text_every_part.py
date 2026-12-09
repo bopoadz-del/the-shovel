@@ -42,11 +42,15 @@ def _full(tag):
 
 # -- the schema is the one list of what is sent ------------------------------------
 
-def test_every_shipped_line_field_is_labelled_or_named_not_sent():
-    props = _schema_props()
-    labelled = {name for name, prop in props.items() if "x-label" in prop}
-    assert labelled.isdisjoint(kp.NOT_SENT)
-    assert labelled | set(kp.NOT_SENT) == set(props)
+@pytest.mark.parametrize("name", list(_schema_props()))
+def test_every_shipped_line_field_is_labelled_or_named_not_sent(name):
+    # One case per shipped field: each is labelled XOR listed as not sent.
+    assert ("x-label" in _schema_props()[name]) != (name in kp.NOT_SENT)
+
+
+@pytest.mark.parametrize("name", kp.NOT_SENT)
+def test_every_not_sent_name_is_a_shipped_field(name):
+    assert name in _schema_props()
 
 
 @pytest.mark.parametrize("added", ["invented_field_a", "invented_field_b"])
