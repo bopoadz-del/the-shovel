@@ -38,9 +38,7 @@ def test_a_driver_turn_leaves_a_trace_without_the_users_words(monkeypatch):
     try:
         drive(monkeypatch, "Register the qxsecret widgets please", [
             {"content": "", "tool_calls": [call("run_workflow", {"workflow": "widget_register"}, "w1")]},
-            {"content": "{}"},  # reading the ask for the refused inputs: nothing stated
-            {"content": "Which widgets?"},
-            {"content": "Which widgets?"},  # after the one reminder to call the workflow again
+            {"content": "Which widgets?"},  # the model places the refusal: it asks
         ])
     finally:
         log.removeHandler(seen)
@@ -48,7 +46,8 @@ def test_a_driver_turn_leaves_a_trace_without_the_users_words(monkeypatch):
     assert len(lines) == 1
     assert "qxsecret" not in lines[0]
     trace = json.loads(lines[0][len("DRIVER_TURN "):])
-    assert trace["ended"] == "question"  # the refused workflow asks for its inputs
+    assert trace["ended"] == "answer"  # the model's own words are shown
+    assert trace["refused_open"] == ["widget_register"]  # recorded, not acted on
     assert trace["figures_removed"] == []
     first = trace["steps"][0]
     assert first["workflows"] == 1
