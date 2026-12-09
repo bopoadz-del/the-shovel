@@ -63,8 +63,8 @@ def test_padded_calculation_is_figure_plus_working(text, first, second, gone):
     assert len(lines) == 2
     for word in gone:
         assert word not in out.text.lower()
-    # The calculation's citation keeps its marker even though its line went.
-    assert out.text.count("[1]") == 1
+    # The calculation is the working: its credit leaves with no mark.
+    assert "[1]" not in out.text and out.citations == []
 
 
 # ── Rule 2: an assumption the working depends on survives ───────────────────
@@ -225,11 +225,12 @@ def test_bracketed_file_citations_become_numbered_markers(text, tiers):
     (PADDED_CALC_A, "Simply supported beam moment", "load 10 kN/m, span 6 m", {"indexed": 3135, "total": 3203}),
     (PADDED_CALC_B, "Concrete volume", "length 7 m, width 4 m, depth 0.45 m", {"indexed": 120, "total": 480}),
 ])
-def test_calculation_credit_is_a_calculation_entry_never_a_document_tier(text, document, passage, coverage):
+def test_calculation_credit_is_working_never_a_cited_entry(text, document, passage, coverage):
     out = answer_contract.apply(text, sources=ROWS)
-    [entry] = out.citations
-    assert (entry["kind"], entry["document"], entry["passage"], entry["tier"]) == (
-        "calculation", document, passage, None)
+    # A calculation is the answer's working, not a document it cites: no
+    # Sources entry and no numbered mark, whatever the calculator's name.
+    assert out.citations == []
+    assert "[1]" not in out.text and passage not in out.text and "calculator" not in out.text
     assert out.coverage == coverage
 
 
@@ -327,12 +328,12 @@ def test_length_per_question_class(text, first, most):
     (PADDED_CALC_B, "Concrete volume = 12.6 m³", {"indexed": 120, "total": 480}),
     (PADDED_CALC_A, "Maximum bending moment M = 45 kN·m", {"indexed": 3135, "total": 3203}),
 ])
-def test_end_event_carries_citations_and_coverage(content, first, coverage):
+def test_end_event_carries_coverage_and_no_calculation_citation(content, first, coverage):
     out = answer_exit.check_end_event({"type": "end", "content": content, "sources": []}, "", answer_exit.Turn())
     assert _lines(out["content"])[0].startswith(first)
     assert "indexed" not in out["content"] and "Source" not in out["content"]
     assert out["coverage"] == coverage
-    assert out["citations"][0]["kind"] == "calculation"
+    assert "citations" not in out
 
 
 @pytest.mark.parametrize("answer, row, coverage", [
@@ -366,3 +367,42 @@ def test_input_question_is_left_as_asked(missing, question):
                                       "", turn)
     assert out["content"] == question
     assert out["coverage"] == {"indexed": 4, "total": 5}
+
+
+# ── A calculation beside a document on one Source line ────────────────────
+
+@pytest.mark.parametrize("text, document", [
+    ("Cover is 50 mm.\nSource: Concrete Spec.docx, p. 7; Concrete volume — platform calculator (length 7 m)\n",
+     "Concrete Spec.docx"),
+    ("Lap is 40 bar diameters.\nSources: Wall area — platform calculator (height 3 m); Detailing Manual.pdf\n",
+     "Detailing Manual.pdf"),
+])
+def test_only_the_document_on_a_line_with_a_calculation_is_marked(text, document):
+    out = answer_contract.apply(text)
+    assert [(e["marker"], e["document"], e["kind"]) for e in out.citations] == [(1, document, "document")]
+    assert out.text.rstrip().endswith("[1]") and "[2]" not in out.text
+    assert "calculator" not in out.text
+
+
+# ── A calculation that left the text still counts as computed ──────────────
+
+_LONG_ANSWERS = [
+    ("Fill is compacted to 95% of maximum dry density in layers of 200 mm.\n\n"
+     "Each layer is tested before the next is placed, and a failed test means the layer is reworked.\n\n"
+     "Testing frequency is one test per 500 m2 of each layer, with a minimum of three per day.\n"),
+    ("Slab concrete is grade C32/40 with a maximum aggregate size of 20 mm.\n\n"
+     "Each pour is cubed at the rate set out for the works, and cubes are crushed at 7 and 28 days.\n\n"
+     "Curing runs for seven days under wet hessian or an approved membrane on every face.\n"),
+]
+
+
+@pytest.mark.parametrize("body", _LONG_ANSWERS)
+def test_a_calculator_credit_keeps_the_answer_whole_with_no_mark(body):
+    credited = answer_contract.apply(body + "Source: Concrete volume — platform calculator (length 7 m)\n",
+                                     sources=[dict(ROWS[0])], lead=True)
+    plain = answer_contract.apply(body, sources=[dict(ROWS[0])], lead=True)
+    # A calculation ran: the answer is read whole, as before the credit left
+    # the citations; the same answer with no calculation is folded.
+    assert credited.details is None and credited.citations == []
+    assert "calculator" not in credited.text and "[1]" not in credited.text
+    assert plain.details is not None
