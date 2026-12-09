@@ -38,18 +38,24 @@ def test_cell_text_leaves_legal_text_unchanged(raw):
     assert cell_text(raw) == raw
 
 
-def test_cell_text_none_bytes_and_numbers():
-    assert cell_text(None) is None
-    assert cell_text(b"ab\x07c") == "abc"
-    assert cell_text("x\x07y".encode("utf-16"), "utf-16") == "xy"
-    assert cell_text(12) == "12"
+@pytest.mark.parametrize("value, encoding, expected", [
+    (None, "utf-8", None),
+    (b"ab\x07c", "utf-8", "abc"),
+    ("x\x07y".encode("utf-16"), "utf-16", "xy"),
+    (12, "utf-8", "12"),
+])
+def test_cell_text_none_bytes_and_numbers(value, encoding, expected):
+    assert cell_text(value, encoding) == expected
 
 
-def test_cell_text_keeps_the_cell_length_limit():
-    long = "a" * 40000
-    assert len(cell_text(long)) == 32767
-    # cut first, then cleaned: a control char past the limit does not count
-    assert cell_text("\x07" + "b" * 40000) == "b" * 32766
+@pytest.mark.parametrize("raw, expected", [
+    ("a" * 40000, "a" * 32767),
+    ("c" * 32767, "c" * 32767),
+    # cut first, then cleaned (stock order): the cut is at 32,767 raw chars
+    ("\x07" + "b" * 40000, "b" * 32766),
+], ids=["over_limit", "at_limit", "control_char_then_cut"])
+def test_cell_text_keeps_the_cell_length_limit(raw, expected):
+    assert cell_text(raw) == expected
 
 
 def test_install_is_idempotent_and_installed_by_app_import():
@@ -86,12 +92,16 @@ def test_every_cell_write_path_survives(bad, clean):
     assert back.cell(3, 2).value == "ok"
 
 
-def test_write_only_workbook_survives():
+@pytest.mark.parametrize("row, expected", [
+    (["a\x07b", "c\x1fd"], ["ab", "cd"]),
+    (["plain", "\x0bx"], ["plain", "x"]),
+])
+def test_write_only_workbook_survives(row, expected):
     wb = openpyxl.Workbook(write_only=True)
     ws = wb.create_sheet()
-    ws.append(["a\x07b", "c\x1fd"])
+    ws.append(row)
     back = _roundtrip(wb).worksheets[0]
-    assert [c.value for c in back[1]] == ["ab", "cd"]
+    assert [c.value for c in back[1]] == expected
 
 
 # ── the platform's own writers, through their public entry ────────────────
@@ -106,13 +116,20 @@ _ACTS = [
 ]
 
 
-def test_cost_loaded_schedule_exports_with_control_characters():
+@pytest.mark.parametrize("names, project, expected, title_end", [
+    (["Mobilisation\x07", "Site\x0b clearance\x1f", "Setting out"], "Proj\x07",
+     ["Mobilisation", "Site clearance", "Setting out"], "Proj"),
+    (["\x00Survey", "Fence", "Gate\x08s"], "Q\x1f",
+     ["Survey", "Fence", "Gates"], "Q"),
+])
+def test_cost_loaded_schedule_exports_with_control_characters(
+        names, project, expected, title_end):
     from app.lib.pm_excel import generate_cost_loaded_schedule
-    wb = generate_cost_loaded_schedule({"project": "Proj\x07"}, _ACTS)
+    acts = [dict(a, name=n) for a, n in zip(_ACTS, names)]
+    wb = generate_cost_loaded_schedule({"project": project}, acts)
     back = _roundtrip(wb)["L2 Schedule"]
-    names = [back.cell(r, 3).value for r in range(4, 7)]
-    assert names == ["Mobilisation", "Site clearance", "Setting out"]
-    assert back["A1"].value.endswith("Proj")
+    assert [back.cell(r, 3).value for r in range(4, 7)] == expected
+    assert back["A1"].value.endswith(title_end)
 
 
 def test_cost_boq_exports_with_control_characters():
