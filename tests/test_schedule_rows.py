@@ -82,13 +82,30 @@ def test_a_row_without_exactly_one_duration_route_is_refused(row):
     assert "n" in build_from_rows([row])["refused"]
 
 
-def test_basis_is_open_labels_grouped_assumed_counted_largest_first():
-    rows = [qrow("a", 100, 1, 1, 8), {"id": "b", "name": "b", "duration_days": fig(2, label="user said")},
+@pytest.mark.parametrize("label,other", [("read in doc A", "user said"), ("company norms", "site record")])
+def test_basis_is_open_labels_grouped_assumed_counted_largest_first(label, other):
+    rows = [qrow("a", 100, 1, 1, 8), {"id": "b", "name": "b", "duration_days": fig(2, label=other)},
             {"id": "c", "name": "c", "duration_days": fig(3, assumed=True, reason="none found")}]
+    for key in ("quantity", "crew", "shift_hours"):
+        rows[0][key]["basis"] = {"label": label}
     rows[0]["norm"]["basis"] = {"assumed": True, "reason": "no norm in docs"}
     out = build_from_rows(rows)
-    assert out["basis_counts"] == {"assumed": 2, "read in doc A": 3, "user said": 1}
+    assert out["basis_counts"] == {"assumed": 2, label: 3, other: 1}
     assert [a["row"] for a in out["assumed_figures"]] == ["a", "c"]
+
+
+@pytest.mark.parametrize("row", [{"id": "", "name": "x", "duration_days": fig(1)},
+                                 {"id": "q", "name": " ", "duration_days": fig(1)}])
+def test_a_row_without_id_or_name_is_refused(row):
+    out = build_from_rows([row])
+    assert out["activities"] == [] and "id and a name" in list(out["refused"].values())[0][0]
+
+
+@pytest.mark.parametrize("start,finish", [("2027-01-04", "2027-01-11"), ("2027-02-01", "2027-02-08")])
+def test_start_date_dates_the_network(start, finish):
+    acts = build_from_rows([{"id": "a", "name": "a", "duration_days": fig(5)}])["activities"]
+    run_network(acts, start)
+    assert (acts[0]["early_start_date"], acts[0]["early_finish_date"]) == (start, finish)
 
 
 @pytest.mark.parametrize("preds,refused", [(("x",), {"b"}), ((), set())])
@@ -107,11 +124,13 @@ def test_network_uses_the_links_type_and_lag(lag, finish):
     assert run_network(acts)["total_duration_days"] == finish
 
 
-def test_merge_adds_new_ids_and_replaces_same_ids_in_place_leaving_others_equal():
-    a, b, c = ({"id": i, "v": 1} for i in "abc")
-    b2, d = {"id": "b", "v": 2}, {"id": "d", "v": 1}
-    assert merge_rows([a, b, c], [b2, d]) == [a, b2, c, d]
-    assert merge_rows([a], [b, c]) == [a, b, c]
+@pytest.mark.parametrize("staged,incoming,expected", [
+    ("abc", [("b", 2), ("d", 1)], [("a", 1), ("b", 2), ("c", 1), ("d", 1)]),
+    ("a", [("b", 1), ("c", 1)], [("a", 1), ("b", 1), ("c", 1)]),
+])
+def test_merge_adds_new_ids_and_replaces_same_ids_in_place_leaving_others_equal(staged, incoming, expected):
+    out = merge_rows([{"id": i, "v": 1} for i in staged], [{"id": i, "v": v} for i, v in incoming])
+    assert [(r["id"], r["v"]) for r in out] == expected
 
 
 # --- the public tool path: several calls add to the staged rows by id ---
@@ -154,4 +173,6 @@ def test_tool_names_refused_rows_and_still_builds_the_rest(rows, built, tmp_path
 
 def test_rows_not_a_list_is_refused(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    assert _call("ws-p4-1700000000004", {"rows": {"id": "a"}})["ok"] is False
+    for bad in ({"id": "a"}, "a"):
+        out = _call("ws-p4-1700000000004", {"rows": bad})
+        assert out["ok"] is False and "must be a list" in out["result"]["error"]
