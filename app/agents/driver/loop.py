@@ -918,7 +918,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 shown = _shown_to_model(json.dumps(_without_missing_pages(result_of_call), default=str))
                 # The model's own notes are never rows for the user: a note
                 # kept as a list of records is not added to the answer as a table.
-                if isinstance(envelope, dict) and envelope.get("status") == "success" and not is_notes(name):
+                # Nor is what a retrieval or navigation tool returned: that is a
+                # document's content for the model to read (a bill's section
+                # index, a listing), and the answer's table of it is the model's.
+                if (isinstance(envelope, dict) and envelope.get("status") == "success"
+                        and not is_notes(name) and name not in sources.RETRIEVAL_TOOLS):
                     tabled.extend(render.record_lists(envelope))
             if input_facts:
                 shown = shown + "\n" + "\n".join(input_facts)

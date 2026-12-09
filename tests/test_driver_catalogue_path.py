@@ -1874,20 +1874,22 @@ _PANEL_STEP = {"id": "s2", "entry": "formula:diaphragm_wall_panel_volume",
                "inputs": {"panel_length": "g4", "wall_thickness": "g5", "excavation_depth": "g6"},
                "output": "total_volume_m3"}
 _ASSUMED_WORDS = "waste allowance 0.05; number of elements 1"  # the end of the footing's line
+_ROWS_TOOL = "bill_rows_aggregate"  # offered on the sheet path, and not a retrieval or navigation tool
 
 
 def _steps_rows_turn(monkeypatch, steps, answer, *, length=5.0, panel=(6.0, 0.8, 20.0), rows=None,
                      document=None):
-    """One sheet turn through ``loop.stream``: the steps run for real; a search
-    gives ``rows`` and a fetch gives ``document``. Returns the text shown and
-    the end event."""
+    """One sheet turn through ``loop.stream``: the steps run for real; a tool
+    that is not a reader gives ``rows`` (a reader's listing is never added to
+    the answer as a table) and a fetch gives ``document``. Returns the text
+    shown and the end event."""
     from app.agents.runtime import Agent
 
     real = Agent._run_tool_call
 
     async def tool(self, call, *a, **k):
         name = call["function"]["name"]
-        if name == "search_project_documents":
+        if name == _ROWS_TOOL:
             return {"ok": True, "result": {"status": "success", "rows": rows}}
         if name == "fetch_document":
             return {"ok": True, "result": {"status": "success", "filename": "pour_notes.txt",
@@ -1904,7 +1906,7 @@ def _steps_rows_turn(monkeypatch, steps, answer, *, length=5.0, panel=(6.0, 0.8,
             "plan": steps}
     replies = [{"content": "", "tool_calls": [_call("sheet_update", plan, "c1")]}]
     if rows is not None:
-        replies.append({"content": "", "tool_calls": [_call("search_project_documents", {"query": "zones"}, "c2")]})
+        replies.append({"content": "", "tool_calls": [_call(_ROWS_TOOL, {"row_ids": ["z-1", "z-2"]}, "c2")]})
     if document is not None:
         replies.append({"content": "", "tool_calls": [_call("fetch_document", {"document_id": "doc-pour"}, "c3")]})
     for n, step in enumerate(steps):
