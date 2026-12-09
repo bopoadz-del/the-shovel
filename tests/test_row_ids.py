@@ -106,3 +106,29 @@ def test_refusals_carry_each_tools_own_words(words):
         assert tool in other[key] and "bill" not in other[key]
     assert other["unknown"] == f"no row has this id in this {document}; read the {part} with {tool} for its ids"
     assert other["no_ids"].startswith(f"name the rows by id: read the {document}'s {part}s with {tool}")
+
+
+# --- words_alone: for a text that matched no row, the rows each word is on ---
+
+_ROWS = [["Precast cover", "nr"], ["cover slab", None], ["Pipe 150 mm", "m"], ["1,250.50", "x-ray"]]
+
+
+@pytest.mark.parametrize("needle, want", [
+    ("cover pipe", {"cover": 2, "pipe": 1}),
+    ("PRECAST slab (cover)", {"precast": 1, "slab": 1, "cover": 2}),
+    ("1,250.50 x-ray", {"1,250.50": 1, "x-ray": 1}),     # a figure and a hyphened term are one word each
+    ("kerb gully", {"kerb": 0, "gully": 0}),
+    ("cover cover pipe", {"cover": 2, "pipe": 1}),        # a repeated word is counted once
+])
+def test_words_alone_counts_the_rows_holding_each_word(needle, want):
+    assert row_ids.words_alone(needle, _ROWS) == want
+
+
+@pytest.mark.parametrize("needle", ["cover", "", "   ", "a b", "cover a"])
+def test_words_alone_is_empty_for_fewer_than_two_words(needle):
+    assert row_ids.words_alone(needle, _ROWS) == {}
+
+
+def test_words_alone_keeps_at_most_keep_words():
+    assert list(row_ids.words_alone("aa bb cc dd", [], keep=3)) == ["aa", "bb", "cc"]
+    assert row_ids.words_alone("aa bb cc dd", [["aa bb"]], keep=2) == {"aa": 1, "bb": 1}
