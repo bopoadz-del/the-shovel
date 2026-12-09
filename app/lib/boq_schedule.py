@@ -832,9 +832,11 @@ def _items_from_chunk_text(
     return out
 
 
-def _items_from_named_boq_docs(project_id: str) -> List[Dict[str, Any]]:
-    """Parse measured rows from BOQ-named documents in the project pool."""
-    docs = _list_boq_scope_documents(project_id)
+def _items_from_named_boq_docs(project_id: str,
+                               only: Optional[set] = None) -> List[Dict[str, Any]]:
+    """Parse measured rows from BOQ-named documents in the project pool
+    (only those whose id is in ``only``, when given)."""
+    docs = [d for d in _list_boq_scope_documents(project_id) if not only or d["id"] in only]
     if not docs:
         return []
     source_id = _resolve_rag_project_id(project_id)
@@ -888,7 +890,8 @@ def _items_from_named_boq_docs(project_id: str) -> List[Dict[str, Any]]:
     return collected
 
 
-def retrieve_boq_scope_items(query: str, project_id: str) -> List[Dict[str, Any]]:
+def retrieve_boq_scope_items(query: str, project_id: str,
+                             document_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """Retrieve measured BOQ rows for a BOQ-scope WBS ask (any trade).
 
     Prefers chunks from BOQ-named documents already in the project pool
@@ -899,9 +902,11 @@ def retrieve_boq_scope_items(query: str, project_id: str) -> List[Dict[str, Any]
     """
     if not project_id or not (query or "").strip():
         return []
+    # Documents attached to the turn bound the pool; none = the whole project.
+    only = {str(d) for d in document_ids or [] if str(d or "").strip()} or None
     collected: List[Dict[str, Any]] = []
     try:
-        collected.extend(_items_from_named_boq_docs(project_id))
+        collected.extend(_items_from_named_boq_docs(project_id, only))
     except Exception as exc:  # noqa: BLE001
         logger.warning("BOQ-scope WBS named-doc retrieval failed: %s", exc)
 
@@ -914,6 +919,8 @@ def retrieve_boq_scope_items(query: str, project_id: str) -> List[Dict[str, Any]
         chunks = []
 
     for chunk in chunks or []:
+        if only and str(getattr(chunk, "doc_id", "") or "") not in only:
+            continue
         text = getattr(chunk, "text", "") or ""
         filename = (
             getattr(chunk, "source_name", "")
