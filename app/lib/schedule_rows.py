@@ -77,7 +77,8 @@ def row_duration(row: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], L
         if not _positive(heads):
             return None, None, ["a crew-day norm needs heads (the crew it was measured on)"]
         per_unit = heads * from_daily_output(norm, shift)
-    mh = manhours(qty, per_unit)
+    # binary noise (900 x 1.1 = 990.0000000000001) is not a figure and must not cross a whole day
+    mh = round(manhours(qty, per_unit), 6)
     return duration_days(mh, crew_size=max(1, round(crew)), hours_per_day=shift), mh, []
 
 

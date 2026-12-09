@@ -229,11 +229,12 @@ def test_peak_crew_is_the_concurrent_headcount_of_the_rows(crews, peak):
     assert run_network(acts)["peak_crew"] == peak
 
 
-def test_peak_crew_follows_the_links_and_a_row_without_crew_is_not_counted():
-    rows = [qrow("a", 40, 1.0, 2, 8), qrow("b", 40, 1.0, 3, 8, preds=("a",)),
+@pytest.mark.parametrize("crews,peak", [((2, 3), 3), ((5, 1), 5)])
+def test_peak_crew_follows_the_links_and_a_row_without_crew_is_not_counted(crews, peak):
+    rows = [qrow("a", 40, 1.0, crews[0], 8), qrow("b", 40, 1.0, crews[1], 8, preds=("a",)),
             {"id": "c", "name": "c", "duration_days": fig(3)}]
     out = run_network(build_from_rows(rows)["activities"])
-    assert out["peak_crew"] == 3  # a (2) then b (3): never on site together; c has no crew
+    assert out["peak_crew"] == peak  # a then b: never on site together; c has no crew
     assert out["crew_not_counted"] == ["c"]
 
 
@@ -276,3 +277,8 @@ def test_a_link_lag_that_is_not_a_number_refuses_the_row_not_the_call(lag, ok):
     rows = [qrow("a", 40, 1.0, 1, 8), {**qrow("b", 40, 1.0, 1, 8), "predecessors": [{"id": "a", "lag_days": lag}]}]
     built = build_from_rows(rows)
     assert ("b" in built["refused"]) is (not ok) and len(built["activities"]) == (2 if ok else 1)
+
+
+@pytest.mark.parametrize("qty,norm,shift,days,mh", [(3, 0.1, 0.3, 1, 0.3), (900, 1.1, 9.9, 100, 990.0)])
+def test_float_noise_in_the_manhours_does_not_add_a_day(qty, norm, shift, days, mh):
+    assert row_duration(qrow("a", qty, norm, 1, shift))[:2] == (days, mh)
