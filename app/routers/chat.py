@@ -1295,6 +1295,15 @@ async def chat_v1(request: ChatRequest, auth: dict = Depends(require_user)):
     return await chat(request, auth)
 
 
+def _turn_end(free_slot, leave_door):
+    """The one end of a turn: its slot is freed and its record at the door is
+    forgotten, together, however the turn ended."""
+    def end() -> None:
+        free_slot()
+        leave_door()
+    return end
+
+
 def _stop_key(user_id: Optional[str], conversation_id: Optional[str]):
     """Who may stop a running turn, and which: its own user, in its conversation."""
     if not user_id or not conversation_id:
@@ -1523,9 +1532,7 @@ async def chat_stream_v1(
         _leave_door()
         raise
 
-    def _release_turn() -> None:
-        _free_slot()
-        _leave_door()
+    _release_turn = _turn_end(_free_slot, _leave_door)
     _identity = await _turn_identity(project_id)
     return StreamingResponse(
         turn_gate.hold_until_done(close_on_escape(turn_progress.opened(_with_stage_timings(redact_frames(

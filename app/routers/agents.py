@@ -180,10 +180,7 @@ async def get_conversation_messages(
     (await _off_loop(_enforce_conversation_access, conversation_id, auth))
 
     turn = _turn_in_flight(auth.get("user_id"), conversation_id)
-    conv = agent_memory.get_conversation(conversation_id)
-    if conv is None:
-        return {"conversation_id": conversation_id, "messages": [], "turn": turn}
-
+    # A conversation with nothing stored yet reads as no rows: the same path.
     msgs = (await _off_loop(_reopened_messages, conversation_id))
     return {"conversation_id": conversation_id, "messages": msgs, "turn": turn}
 

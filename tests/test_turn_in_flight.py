@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from app.core import projects as store
 from app.core import turn_gate
 from app.main import app
+from app.routers import agents, chat
 from app.routers.chat import _stop_key
 from tests._fixture_values import PW_10
 
@@ -176,3 +177,26 @@ def test_a_send_is_in_flight_while_it_waits_for_a_slot_and_not_after_it_is_refus
     assert r.status_code == 503, r.text
     assert seen == [question]
     assert turn_gate.in_flight(key) is None
+
+
+@pytest.mark.parametrize("user, conv", [("u1", "ws-p-1"), ("u2", "ws-q-9")])
+def test_turn_in_flight_reads_the_callers_key(user, conv):
+    """``agents._turn_in_flight`` (what ``get_conversation_messages`` puts in
+    its ``turn`` key) reads the door under the caller's own key."""
+    assert agents._turn_in_flight(user, conv) == {"running": False, "question": None}
+    leave = turn_gate.arrive(_stop_key(user, conv), f"asked by {user}")
+    assert agents._turn_in_flight(user, conv) == {"running": True, "question": f"asked by {user}"}
+    assert agents._turn_in_flight("someone-else", conv) == {"running": False, "question": None}
+    leave()
+    assert agents._turn_in_flight(user, conv) == {"running": False, "question": None}
+
+
+@pytest.mark.parametrize("order", [["slot", "door"], ["slot", "door", "slot", "door"]])
+def test_turn_end_frees_the_slot_and_leaves_the_door(order):
+    """``chat._turn_end``: one call ends both; the router hands it to
+    ``hold_until_done`` as the turn's release (``chat_stream_v1``)."""
+    done = []
+    end = chat._turn_end(lambda: done.append("slot"), lambda: done.append("door"))
+    for _ in range(len(order) // 2):
+        end()
+    assert done == order
