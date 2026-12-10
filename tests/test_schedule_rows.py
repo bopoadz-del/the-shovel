@@ -1,7 +1,9 @@
 """The S1 door: a programme from the model's own rows, every figure with a basis."""
 import pytest
 
-from app.lib.schedule_rows import build_from_rows, merge_rows, row_duration, run_network
+from app.lib.schedule_rows import (
+    build_from_rows, merge_rows, row_duration, run_network, schedule_from_rows, wants_rows,
+)
 
 
 def fig(value, label="read in doc A", assumed=False, reason=None):
@@ -282,3 +284,43 @@ def test_a_link_lag_that_is_not_a_number_refuses_the_row_not_the_call(lag, ok):
 @pytest.mark.parametrize("qty,norm,shift,days,mh", [(3, 0.1, 0.3, 1, 0.3), (900, 1.1, 9.9, 100, 990.0)])
 def test_float_noise_in_the_manhours_does_not_add_a_day(qty, norm, shift, days, mh):
     assert row_duration(qrow("a", qty, norm, 1, shift))[:2] == (days, mh)
+
+
+# --- wants_rows / schedule_from_rows: the door's own entry -------------------
+
+@pytest.mark.parametrize("args", [{"rows": []}, {"changes": [{"rows": ["a"]}]}])
+def test_wants_rows_on_rows_or_changes(args):
+    assert wants_rows(args) is True
+
+
+@pytest.mark.parametrize("args", [{}, {"brief": "qx", "rows": None}, "rows", None])
+def test_wants_rows_not_on_a_brief_a_null_or_a_non_dict(args):
+    assert wants_rows(args) is False
+
+
+def _door_row(rid, days, preds=()):
+    return {"id": rid, "name": f"work {rid}",
+            "duration_days": {"value": days, "basis": {"label": "stated by the user"}},
+            "predecessors": [{"id": p} for p in preds]}
+
+
+@pytest.mark.parametrize("rows,days", [
+    ([_door_row("a", 3)], 3),
+    ([_door_row("a", 3), _door_row("b", 4, ["a"])], 7),
+])
+def test_schedule_from_rows_builds_and_stages_on_the_conversation(monkeypatch, tmp_path, rows, days):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    out = schedule_from_rows({"rows": rows, "mode": "new"}, "ws-p9-1700000000005")
+    assert out["status"] == "success", out
+    assert len(out["activities"]) == len(rows)
+    assert max(a["early_finish_day"] for a in out["activities"]) == days
+    # A second call adds by id to what is staged: one more row, not a restart.
+    more = schedule_from_rows({"rows": [_door_row("z", 1)]}, "ws-p9-1700000000005")
+    assert {a["id"] for a in more["activities"]} == {r["id"] for r in rows} | {"z"}
+
+
+@pytest.mark.parametrize("bad", ["qx", {"id": "a"}])
+def test_schedule_from_rows_refuses_rows_that_are_not_a_list(monkeypatch, tmp_path, bad):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    out = schedule_from_rows({"rows": bad}, "ws-p9-1700000000006")
+    assert out["status"] == "error" and "activities" not in out

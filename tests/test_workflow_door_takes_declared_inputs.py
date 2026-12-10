@@ -302,3 +302,46 @@ def test_the_tool_answers_a_built_rows_schedule_with_a_sample(monkeypatch, tmp_p
                                              conversation_id="ws-p9-1700000000003"))
     assert out["ok"] is True and out["name"] == "generate_wbs"
     assert len(out["result"]["activities_sample"]) == built
+
+
+# --- the container's generate_wbs and deliver_schedule, called directly -----
+
+def _container():
+    from app.containers.construction import ConstructionContainer
+    from app.containers.construction import schedule  # noqa: F401  (the mixin whose generate_wbs is under test)
+
+    return ConstructionContainer()
+
+
+@pytest.mark.parametrize("rows,built", [
+    ([row("a", 2)], 1),
+    ([row("a", 2), row("b", 3, preds=["a"])], 2),
+])
+def test_container_generate_wbs_with_rows_is_the_rows_door(monkeypatch, tmp_path, rows, built):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    out = asyncio.run(_container().generate_wbs({}, {"rows": rows, "conversation_id": "ws-p9-1700000000007"}))
+    assert out["status"] == "success" and out["rows_built"] == built
+
+
+@pytest.mark.parametrize("brief", ["", "   "])
+def test_container_generate_wbs_without_rows_is_not_the_rows_door(monkeypatch, tmp_path, brief):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    out = asyncio.run(_container().generate_wbs({"brief": brief}, {}))
+    assert "rows_built" not in out
+
+
+@pytest.mark.parametrize("acts,days", [(2, 25), (7, 40)])
+def test_deliver_schedule_says_what_was_built(acts, days):
+    from app.core.predefined_reasoning import deliver_schedule
+
+    session = SimpleNamespace(data={"schedule_summary": {"activities": acts, "duration_days": days,
+                                                         "critical_count": 1}})
+    text = deliver_schedule(session, deliverable=False, message="qx")
+    assert f"Schedule built: {acts} activities over {days} working days" in text
+
+
+def test_deliver_schedule_with_nothing_staged_says_it_could_not_build():
+    from app.core.predefined_reasoning import deliver_schedule
+
+    text = deliver_schedule(SimpleNamespace(data={}), deliverable=False, message="qx")
+    assert text == "I could not build the schedule for this request."
