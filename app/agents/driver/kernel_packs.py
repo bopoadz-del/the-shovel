@@ -63,6 +63,14 @@ NOT_WORDS = ("fingerprint", "approved")
 #: declares for a line is rendered under its ``x-label``.
 NOT_SENT = ("id", "purpose", "fingerprint", "approved", "stage")
 
+#: The fields of a pack's ``craft`` entry (``definitions/craft_entry``) that
+#: ``craft_text`` does not render as a row: the id (it makes the head row),
+#: where the entry was taken from and when, who validated it, the stage and
+#: the owner's flag. Every other field the schema declares for an entry is
+#: rendered under its ``x-label``, by the same rule as a line's.
+CRAFT_NOT_SENT = ("id", "source", "date", "validated", "validated_by", "validated_on",
+                  "stage", "approved")
+
 #: How close a computed example figure must be to the written one: the
 #: written figure may be rounded to this many significant digits.
 SIGNIFICANT_DIGITS = 4
@@ -594,20 +602,37 @@ def _resolved(schema: Dict[str, Any], prop: Dict[str, Any]) -> Dict[str, Any]:
     return {**_resolved(schema, target), **{k: v for k, v in prop.items() if k != "$ref"}}
 
 
+def _labelled(schema: Dict[str, Any], props: Dict[str, Any], not_sent: Tuple[str, ...],
+              where: str) -> List[Tuple[str, str, Dict[str, Any]]]:
+    """Each field of ``props`` not in ``not_sent``, in the schema's order:
+    (name, its ``x-label``, its schema with references followed). A field
+    with no label that is not named in ``not_sent`` raises
+    ``KernelPackError``: a word field is sent or is named as kept out."""
+    out = []
+    for name, prop in props.items():
+        if name in not_sent:
+            continue
+        if "x-label" not in prop:
+            raise KernelPackError(f"schema {where} field {name} has no x-label and is not in the not-sent list")
+        out.append((name, prop["x-label"], _resolved(schema, prop)))
+    return out
+
+
 def line_fields() -> List[Tuple[str, str, Dict[str, Any]]]:
     """Each field of a line the model is handed, in the order the pack
     schema declares it: (name, the schema's ``x-label``, the field's
     schema with references followed). Every field not in ``NOT_SENT``
     must carry a label; one that does not raises ``KernelPackError``."""
     schema, props = _line_schema()
-    out = []
-    for name, prop in props.items():
-        if name in NOT_SENT:
-            continue
-        if "x-label" not in prop:
-            raise KernelPackError(f"schema line field {name} has no x-label and is not in NOT_SENT")
-        out.append((name, prop["x-label"], _resolved(schema, prop)))
-    return out
+    return _labelled(schema, props, NOT_SENT, "line")
+
+
+def craft_fields() -> List[Tuple[str, str, Dict[str, Any]]]:
+    """``line_fields`` for a pack's craft entry: every field of
+    ``definitions/craft_entry`` not in ``CRAFT_NOT_SENT``, under its label."""
+    schema = _line_schema()[0]
+    return _labelled(schema, schema["definitions"]["craft_entry"]["properties"], CRAFT_NOT_SENT,
+                     "craft_entry")
 
 
 def _field_rows(schema: Dict[str, Any], label: str, value: Any, prop: Dict[str, Any]) -> List[str]:
@@ -663,24 +688,42 @@ def line_text(line: Dict[str, Any]) -> str:
     return "\n".join(out)
 
 
+def craft_text(entry: Dict[str, Any]) -> str:
+    """One approved craft entry as the model reads it: its id, then every
+    field ``craft_fields`` names that it holds, under the schema's label,
+    word for word from the pack. An empty field adds nothing."""
+    schema = _line_schema()[0]
+    out = [f"- {entry['id']}"]
+    for name, label, prop in craft_fields():
+        value = entry.get(name)
+        if value in (None, "", [], {}):
+            continue
+        out += _field_rows(schema, label, value, prop)
+    return "\n".join(out)
+
+
 def kernel_teaching(pack: Dict[str, Any],
                     entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[str]:
     """One pack's switched-on teaching, item by item, as a turn carries it
     under the pack's kernel id: each approved, non-stale formula / knowledge
-    / skill line (``line_text``), then each approved chain (``chain_text``).
-    Empty when the pack lets nothing through."""
+    / skill line (``line_text``), then each approved chain (``chain_text``),
+    then each approved craft entry (``craft_text``; an entry has no
+    fingerprint, so its flag alone lets it through). Empty when the pack
+    lets nothing through."""
     entries = entries if entries is not None else _entries()
     let = set(approved_lines(pack, entries))
     body = [line_text(line) for part, line in _lines(pack)
             if part != "chains" and f"{part}/{line['id']}" in let]
     body += [chain_text(c) for c in pack.get("chains") or [] if f"chains/{c['id']}" in let]
+    body += [craft_text(e) for e in pack.get("craft") or [] if e.get("approved") is True]
     return body
 
 
 def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
                    entries: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     """The text every turn carries, hat or no hat: every pack's approved,
-    non-stale lines and approved chains (``approved_lines``), grouped under
+    non-stale lines and approved chains (``approved_lines``) and approved
+    craft entries (``kernel_teaching``), grouped under
     the pack's kernel id, the base pack first and the rest in id order; a
     pack that lets nothing through adds nothing. "" when no pack lets
     anything through. Raises ``KernelPackError`` when the packs cannot be
@@ -700,7 +743,9 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
             "feeds it and what it feeds, its steps, when it is done, what it refuses and a worked "
             "example whose figures are example figures, not this project's; then worked chains, formula "
             "steps run in this order, each linked input taking the earlier step's output, the "
-            "figures being what the formulas give for the example inputs, not this project's.\n\n"
+            "figures being what the formulas give for the example inputs, not this project's; then "
+            "the kernel's craft (worked cases, tricks, rules of thumb, notes), whose figures are "
+            "example figures, not this project's.\n\n"
             + "\n\n".join(groups))
 
 

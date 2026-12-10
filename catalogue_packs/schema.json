@@ -55,8 +55,8 @@
       "type": "object", "additionalProperties": false,
       "required": ["id", "kind", "text", "source", "date", "validated", "stage", "approved"],
       "properties": {
-        "id": {"$ref": "#/definitions/text"}, "kind": {"enum": ["trick", "rule_of_thumb", "example", "note"]},
-        "text": {"$ref": "#/definitions/text"}, "source": {"$ref": "#/definitions/text"},
+        "id": {"$ref": "#/definitions/text"}, "kind": {"x-label": "kind", "enum": ["trick", "rule_of_thumb", "example", "note"]},
+        "text": {"x-label": "text", "$ref": "#/definitions/text"}, "source": {"$ref": "#/definitions/text"},
         "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
         "validated": {"type": "boolean"}, "validated_by": {"type": ["string", "null"]},
         "validated_on": {"type": ["string", "null"]}, "stage": {"$ref": "#/definitions/stage"},
