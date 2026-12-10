@@ -45,6 +45,7 @@ import {
   INTERRUPTED_MESSAGE,
   answerFollowsLastUserRow,
   isInterruptedStream,
+  stoppedBubbleContent,
   waitForStoredAnswer,
 } from '../lib/streamOutcome'
 import DocumentGraph from '../documents/DocumentGraph'
@@ -1266,6 +1267,30 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   // other abort -- unmount, a re-send -- is not the user's own.
   const userAbortedRef = useRef<AbortController | null>(null)
 
+  // The user's Stop. The controller they stopped (so its abort reads as a
+  // stop, not a lost connection), the session its turn runs in, and the
+  // POST /v1/chat/stop still on its way: the next send waits for it, so the
+  // server has freed the session before the next question reaches it.
+  const userStoppedRef = useRef<AbortController | null>(null)
+  const runningConversationIdRef = useRef<string | null>(null)
+  const stopRequestRef = useRef<Promise<void> | null>(null)
+
+  const handleStop = useCallback(() => {
+    const controller = abortRef.current
+    if (!streamingRef.current || !controller || controller.signal.aborted) return
+    userStoppedRef.current = controller
+    storedAnswerWaitRef.current++
+    controller.abort()
+    const convId = runningConversationIdRef.current
+    if (!convId) return
+    const request = apiPost<{ stopped: boolean }>('/v1/chat/stop', { conversation_id: convId })
+      .then(() => undefined, () => undefined)
+      .finally(() => {
+        if (stopRequestRef.current === request) stopRequestRef.current = null
+      })
+    stopRequestRef.current = request
+  }, [])
+
   const handleSelectConversation = useCallback((convId: string) => {
     userAbortedRef.current = abortRef.current
     storedAnswerWaitRef.current++
@@ -1413,6 +1438,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
+    runningConversationIdRef.current = sendConversationId
 
     // Reader-side silence deadline (FOLLOW-UP #92). Resets on every
     // chunk read — token, heartbeat, or tool event all count as proof of
@@ -1439,6 +1465,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     }
 
     try {
+      // A Stop just pressed: its request reaches the server first.
+      if (stopRequestRef.current) await stopRequestRef.current
       // Repointed to the ORCHESTRATOR front door (not the agent directly). The
       // orchestrator decides: predefined reasoning for a known workflow, else it
       // dispatches to the project-assistant agent (which self-routes generative
@@ -1706,6 +1734,19 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           // Error bubble persists (no 8s self-delete). Unlock composer to retry.
           setLlmAvailable(true)
           if (sendConversationId) waitForStoredAnswerOf(sendConversationId, userRowsAfterSend)
+          return
+        }
+        if (userStoppedRef.current === controller) {
+          // The user pressed Stop: the words that arrived stay, and the
+          // bubble says in plain words that the user stopped it. Nothing is
+          // fetched afterwards: a stopped turn stores no answer.
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? { ...m, content: stoppedBubbleContent(m.content), streaming: false, error: false, toolStatus: undefined }
+                : m
+            )
+          )
           return
         }
         if (userAbortedRef.current === controller) {
@@ -2053,6 +2094,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
             }}
             disabled={streaming || composerIsBlocked}
             disabledReason={composerBlockedReason}
+            answerRunning={streaming}
+            onStop={handleStop}
             projectId={id ?? ''}
             sessionId={conversationId}
             hasHistory={messages.length > 0}

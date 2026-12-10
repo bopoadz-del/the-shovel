@@ -14,7 +14,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Plus, Paperclip, Camera, Mic, MicOff, RotateCcw, ArrowUp, Cloud, Bot, X,
+  Plus, Paperclip, Camera, Mic, MicOff, RotateCcw, ArrowUp, Square, Cloud, Bot, X,
 } from 'lucide-react'
 import { getToken } from '../lib/token'
 import { asciiUploadName, isImageUpload, unreadableFileMessage } from './uploadName'
@@ -94,6 +94,10 @@ interface Props {
   pinnedDocuments?: Array<{ id: string; name: string }>
   /** Unpin one document from the next question. */
   onUnpinDocument?: (id: string) => void
+  /** An answer is running: the send control becomes Stop. */
+  answerRunning?: boolean
+  /** The user's Stop: end the running answer. */
+  onStop?: () => void
 }
 
 export default function ChatComposer({
@@ -101,6 +105,7 @@ export default function ChatComposer({
   onAttached, onClear, hasHistory, onOpenDrive,
   agents, pinnedAgent, onPinAgent,
   pinnedDocuments, onUnpinDocument,
+  answerRunning, onStop,
 }: Props) {
   const [text, setText] = useState('')
   // Every file still on its way to the server, by name. A count, not a flag:
@@ -579,6 +584,17 @@ export default function ChatComposer({
 
           <span className="chat-composer__hint">Enter to send · Shift+Enter newline</span>
 
+          {answerRunning && onStop ? (
+            <button
+              type="button"
+              className="chat-composer__send chat-composer__send--stop"
+              onClick={onStop}
+              aria-label="Stop answer"
+              title="Stop this answer"
+            >
+              <Square size={14} />
+            </button>
+          ) : (
           <button
             type="button"
             className="chat-composer__send"
@@ -589,6 +605,7 @@ export default function ChatComposer({
           >
             <ArrowUp size={16} />
           </button>
+          )}
         </div>
       </div>
     </div>

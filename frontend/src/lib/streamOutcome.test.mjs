@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { INTERRUPTED_MESSAGE, isInterruptedStream } from './streamOutcome.js'
+import { INTERRUPTED_MESSAGE, STOPPED_MESSAGE, isInterruptedStream, stoppedBubbleContent } from './streamOutcome.js'
 
 test('a stream that closed with no end event and no text is interrupted', () => {
   assert.equal(isInterruptedStream(false, ''), true)
@@ -140,4 +140,15 @@ test('the wait does not take an older stored answer for a question the store nev
     maxWaitMs: 30,
   })
   assert.equal(found.length, 4)
+})
+
+test('stoppedBubbleContent: the words that arrived stay, then the plain stop statement', () => {
+  assert.equal(stoppedBubbleContent('Part of an answer  \n'), `Part of an answer\n\n_${STOPPED_MESSAGE}_`)
+  assert.equal(stoppedBubbleContent('Two lines\nof an answer'), `Two lines\nof an answer\n\n_${STOPPED_MESSAGE}_`)
+})
+
+test('stoppedBubbleContent: nothing arrived, the statement alone; it never reads as a lost connection', () => {
+  for (const empty of ['', '   \n', null, undefined]) assert.equal(stoppedBubbleContent(empty), STOPPED_MESSAGE)
+  assert.notEqual(STOPPED_MESSAGE, INTERRUPTED_MESSAGE)
+  assert.doesNotMatch(STOPPED_MESSAGE, /interrupt|connection/i)
 })
