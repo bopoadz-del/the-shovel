@@ -113,3 +113,73 @@ def test_stop_cancels_the_in_flight_model_call_and_no_more_work_starts(client, m
         assert f"chat turn stopped conversation={conv}" in logs
     finally:
         store.archive_project(pid)
+
+
+# ── _end_with_turn (app.routers.chat), and the heavy-reasoning stream ───────
+
+
+def test_end_with_turn_cancels_what_runs_and_leaves_what_ended():
+    from app.routers.chat import _end_with_turn
+
+    async def go():
+        async def forever():
+            await asyncio.Event().wait()
+
+        async def quick():
+            return 7
+
+        running = asyncio.create_task(forever())
+        ended = asyncio.create_task(quick())
+        await asyncio.sleep(0)
+        await _end_with_turn([running, ended])
+        await _end_with_turn([])
+        return running, ended
+
+    running, ended = asyncio.run(go())
+    assert running.cancelled()
+    assert not ended.cancelled() and ended.result() == 7
+
+
+@pytest.mark.parametrize("events_before_stop", [0, 2])
+def test_a_stopped_heavy_reasoning_stream_cancels_its_agent(monkeypatch, events_before_stop):
+    from app.routers import chat as chat_router
+
+    seen = {"cancelled": False, "returned": False}
+
+    class _HeldAgent:
+        async def chat(self, *, on_event, **_kwargs):
+            for i in range(events_before_stop):
+                await on_event("iteration", {"n": i})
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                seen["cancelled"] = True
+                raise
+            seen["returned"] = True
+            return {"status": "success", "answer": "late"}
+
+    monkeypatch.setattr("app.agents.get_agent",
+                        lambda name: _HeldAgent() if name == "heavy-reasoning" else None,
+                        raising=False)
+
+    async def go():
+        frames = []
+
+        async def read():
+            async for f in chat_router._stream_from_heavy_reasoning(
+                    user_message="q", project_id=None, user_id="u", history=[], session_id="s"):
+                frames.append(f)
+
+        reader = asyncio.create_task(read())
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert len(frames) == 1 + events_before_stop  # start, then the agent's events
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        # Checked while the loop still runs: asyncio.run cancels leftover
+        # tasks when it closes, which would hide an orphaned agent.
+        return dict(seen)
+
+    assert asyncio.run(go()) == {"cancelled": True, "returned": False}
