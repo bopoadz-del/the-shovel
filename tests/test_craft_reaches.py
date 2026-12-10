@@ -95,9 +95,13 @@ def test_an_entry_not_approved_true_is_not_carried(flag):
     assert "invented worked case i9" not in "\n".join(body)
 
 
-def test_a_pack_with_no_craft_part_carries_nothing_for_craft():
+@pytest.mark.parametrize("craft", [None, []])
+def test_a_pack_with_no_craft_entries_carries_nothing_for_craft(craft):
     pack = _pack()
-    del pack["craft"]
+    if craft is None:
+        del pack["craft"]
+    else:
+        pack["craft"] = craft
     assert kp.kernel_teaching(pack, {}) == []
 
 
