@@ -1,8 +1,8 @@
 """The user's Stop ends the turn's WORK, not only its stream.
 
 A real turn through ``POST /v1/chat/stream`` in driver mode: the project
-assistant's speculative stream, the core loop, the driver loop, one tool call,
-then a second model call that is in flight (the model is scripted at
+assistant's speculative stream, the core loop, the driver loop, one or two tool calls,
+then a further model call that is in flight (the model is scripted at
 ``llm.call``; everything above it is the product's own path). While that call
 is in flight the owner presses Stop (``POST /v1/chat/stop``).
 
@@ -48,7 +48,9 @@ def _owner(client):
     return {"Authorization": f"Bearer {r.json()['token']}"}, r.json()["user"]["id"]
 
 
-def test_stop_cancels_the_in_flight_model_call_and_no_more_work_starts(client, monkeypatch, caplog):
+@pytest.mark.parametrize("tool_rounds", [1, 2])
+def test_stop_cancels_the_in_flight_model_call_and_no_more_work_starts(client, monkeypatch, caplog,
+                                                                         tool_rounds):
     from app.agents.driver import llm
 
     calls = []
@@ -57,11 +59,12 @@ def test_stop_cancels_the_in_flight_model_call_and_no_more_work_starts(client, m
 
     async def scripted_model(_agent, messages, offered, model="", timeout=120.0):
         calls.append(time.monotonic())
-        if len(calls) == 1:
+        if len(calls) <= tool_rounds:
+            n = len(calls)
             return {"status": "success", "message": {"content": "", "tool_calls": [
                 call("construction_calc", {"calculation": "excavation_volume",
-                                           "params": {"length_m": 2, "width_m": 3, "depth_m": 4}},
-                     "c1")]}}
+                                           "params": {"length_m": 2 * n, "width_m": 3, "depth_m": 4}},
+                     f"c{n}")]}}
         in_flight.set()
         try:
             await asyncio.sleep(_HELD_S)
@@ -104,7 +107,7 @@ def test_stop_cancels_the_in_flight_model_call_and_no_more_work_starts(client, m
 
         assert cancelled.is_set(), "the in-flight model call ran on after the stop"
         assert [t for t in calls if t > stopped_at] == [], "a model call started after the stop"
-        assert len(calls) == 2, calls
+        assert len(calls) == tool_rounds + 1, calls
         assert '"type": "token"' not in out["body"], out["body"][-400:]
         assert turn_gate.in_flight(key) is None
         assert key not in turn_gate._BY_KEY

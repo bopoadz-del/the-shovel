@@ -1,7 +1,9 @@
 """The user's Stop: a keyed turn is cancelled on the server, its slot freed.
 
 Certification is run, not read: remove the ``task.cancel()`` in
-``turn_gate.stop`` and the stopped-turn test goes red (the turn runs on).
+``turn_gate.stop`` and the stopped-turn test goes red (the turn runs on);
+turn the ``raise`` after the stop's log line in ``drive`` into ``pass`` and it
+goes red too (the cancel is swallowed and the turn ends as an ordinary one).
 """
 import asyncio
 
@@ -28,12 +30,16 @@ def test_stop_cancels_the_running_turn_and_frees_its_slot(read_before_stop):
         key = ("chat-turn", "user-a", "conv-a")
         gen = turn_gate.hold_until_done(_turn(50, log), lambda: released.append(1), key=key)
         got = [await gen.__anext__() for _ in range(read_before_stop)]
+        task = turn_gate._BY_KEY[key]
         assert turn_gate.stop(key) is True
         rest = [item async for item in gen]
         await asyncio.sleep(0.05)
-        return got, rest, log, released, turn_gate.stop(key)
+        return got, rest, log, released, turn_gate.stop(key), task
 
-    got, rest, log, released, stop_again = asyncio.run(asyncio.wait_for(run(), 10))
+    got, rest, log, released, stop_again, task = asyncio.run(asyncio.wait_for(run(), 10))
+    # The cancel is carried to the end, not swallowed: the turn's task ends
+    # CANCELLED, so anything that awaits it sees a stopped turn, not a normal one.
+    assert task.cancelled() is True
     assert got == list(range(read_before_stop))
     assert log["closed"] is True
     assert log["sent"] < 50          # the turn did not run to its end
