@@ -103,6 +103,17 @@
   transition: opacity 120ms ease, transform 120ms ease;
 }
 
+/* Stop carries its word, not an icon alone: a person looking for Stop
+   finds it by what it says. Two classes so the page's own fixed square
+   size for the send control does not win. */
+.chat-composer__send.chat-composer__send--stop {
+  width: auto;
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .chat-composer__send:hover:not(:disabled) {
   transform: translateY(-1px);
 }

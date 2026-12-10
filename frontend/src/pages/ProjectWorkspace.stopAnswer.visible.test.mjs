@@ -162,9 +162,15 @@ async function mountWorkspace() {
       })
       await click(button('Send message'))
     },
+    // Found the way a sighted person finds it: by the word it shows. The
+    // live control once had the accessible name only (an icon, no word),
+    // and a press aimed at a "Stop" the page did not show pressed nothing.
+    stopByWord: () => [...container.querySelectorAll('button')]
+      .find((b) => /^\s*Stop\s*$/.test(b.textContent || '')) ?? null,
     async stop() {
-      const b = button('Stop answer')
-      assert.ok(b, 'while an answer runs the composer offers Stop')
+      const b = ws.stopByWord()
+      assert.ok(b, 'while an answer runs the composer shows a control that says Stop')
+      assert.equal(b, button('Stop answer'), 'the word and the accessible name are one control')
       await click(b)
     },
     unmount() { act(() => root.unmount()); container.remove() },

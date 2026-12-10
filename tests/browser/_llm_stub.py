@@ -106,8 +106,16 @@ def install_stub() -> None:
 
     from app.agents import runtime
 
+    # A turn that is still running when the user acts on the page (Stop,
+    # leave and return) needs the model to take time. Test-only: seconds the
+    # stand-in waits before it answers; 0 (unset) answers at once.
+    hold_s = float(os.getenv("CEREBRUM_UI_PHYS_STUB_HOLD_S", "0") or 0)
+
     async def _stub(self, messages, api_key, project_id=None, with_tools=True,
                     user_id=None, exclude_tools=None, deadline=None):
+        if hold_s > 0:
+            import asyncio
+            await asyncio.sleep(hold_s)
         canned = _answer_from_messages(messages)
         if canned:
             # chat_stream reads resp["choice"]["message"] — a bare
