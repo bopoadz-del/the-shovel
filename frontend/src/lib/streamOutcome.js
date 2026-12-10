@@ -5,6 +5,17 @@
 export const INTERRUPTED_MESSAGE =
   'The answer was interrupted before it arrived (the connection closed). Please send your question again.'
 
+/** Shown when the user pressed Stop on an answer that was still running. */
+export const STOPPED_MESSAGE = 'You stopped this answer.'
+
+/** The bubble after the user's Stop: the words that had arrived, kept, then
+ *  the plain statement that the user stopped it; the statement alone when
+ *  nothing had arrived. */
+export function stoppedBubbleContent(content) {
+  const text = String(content || '').trimEnd()
+  return text.trim() ? `${text}\n\n_${STOPPED_MESSAGE}_` : STOPPED_MESSAGE
+}
+
 /** True when the stream closed without its end event and with no answer text. */
 export function isInterruptedStream(streamEnded, content) {
   return !streamEnded && !String(content || '').trim()

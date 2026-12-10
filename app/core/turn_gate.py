@@ -61,11 +61,13 @@ async def acquire() -> Callable[[], None]:
 
 
 _RUNNING: "set[asyncio.Task]" = set()
+_BY_KEY: "dict[object, asyncio.Task]" = {}
 _DONE = object()
 logger = logging.getLogger(__name__)
 
 
-async def hold_until_done(stream: AsyncIterator, release: Callable[[], None]) -> AsyncIterator:
+async def hold_until_done(stream: AsyncIterator, release: Callable[[], None],
+                          key: object = None) -> AsyncIterator:
     """Yield ``stream``; the turn runs to its end whether or not anyone reads it.
 
     The stream is driven by its own task, so a reader that goes away (a closed
@@ -75,6 +77,10 @@ async def hold_until_done(stream: AsyncIterator, release: Callable[[], None]) ->
     task ends and released however it ends. A failure while a reader is there
     is raised to it, as before; a failure with no reader is logged where it
     happens. The chain's own watchdog bounds how long the task can run.
+
+    With a ``key`` (who asked, and in which conversation) the running turn can
+    be stopped by its user: ``stop(key)`` cancels the task. That is the one
+    end of a turn that is not its own end, and it releases the slot at once.
     """
     queue: asyncio.Queue = asyncio.Queue()
     reader = {"present": True}
@@ -96,6 +102,13 @@ async def hold_until_done(stream: AsyncIterator, release: Callable[[], None]) ->
     task = asyncio.create_task(drive())
     _RUNNING.add(task)
     task.add_done_callback(_RUNNING.discard)
+    if key is not None:
+        _BY_KEY[key] = task
+
+        def _forget(done: asyncio.Task) -> None:
+            if _BY_KEY.get(key) is done:
+                del _BY_KEY[key]
+        task.add_done_callback(_forget)
     try:
         while True:
             item = await queue.get()
@@ -106,3 +119,16 @@ async def hold_until_done(stream: AsyncIterator, release: Callable[[], None]) ->
             yield item
     finally:
         reader["present"] = False
+
+
+def stop(key: object) -> bool:
+    """Cancel the running turn registered under ``key``; False if none runs.
+
+    The turn's generator chain is closed by the cancel (its ``finally`` blocks
+    run), the slot is released, and a reader still attached sees the stream end.
+    """
+    task = _BY_KEY.get(key)
+    if task is None or task.done():
+        return False
+    task.cancel()
+    return True

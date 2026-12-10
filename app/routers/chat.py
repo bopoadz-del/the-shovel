@@ -1295,6 +1295,37 @@ async def chat_v1(request: ChatRequest, auth: dict = Depends(require_user)):
     return await chat(request, auth)
 
 
+def _stop_key(user_id: Optional[str], conversation_id: Optional[str]):
+    """Who may stop a running turn, and which: its own user, in its conversation."""
+    if not user_id or not conversation_id:
+        return None
+    return ("chat-turn", user_id, conversation_id)
+
+
+@router.post("/v1/chat/stop")
+async def chat_stop_v1(request: Request, auth: dict = Depends(require_user)):
+    """The user's Stop: cancel this user's running turn in ``conversation_id``.
+
+    The one end of a turn that is not run to its end. The turn's slot is freed
+    at once. ``stopped`` is false when no turn of this user runs there (it had
+    already ended, or never started), so the page can say which it was.
+    """
+    from app.core import turn_gate
+    from app.routers.agents import _enforce_conversation_access
+
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    conversation_id = body.get("conversation_id") if isinstance(body, dict) else None
+    if not isinstance(conversation_id, str) or not conversation_id:
+        raise HTTPException(status_code=422, detail="conversation_id is required")
+    await _off_loop(_enforce_conversation_access, conversation_id, auth)
+    key = _stop_key(auth.get("user_id"), conversation_id)
+    return {"conversation_id": conversation_id,
+            "stopped": bool(key) and turn_gate.stop(key)}
+
+
 def _stamp_before_auth(request: Request) -> None:
     """Dependency resolved before ``require_user``: when the request reached
     the endpoint, so authentication is timed as its own stage."""
@@ -1491,7 +1522,8 @@ async def chat_stream_v1(
         guarantee_terminal(
             with_hat_signals(with_answer_exit(event_stream(), prompt), prompt),
             request_id=get_request_id(),
-        ), _identity))), request_id=get_request_id()), _release_turn),
+        ), _identity))), request_id=get_request_id()), _release_turn,
+        key=_stop_key(user_id, conversation_id)),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
