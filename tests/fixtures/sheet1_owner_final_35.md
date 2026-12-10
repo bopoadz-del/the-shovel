@@ -23,7 +23,7 @@
 ## Owed, not in this sheet
 - **One chain to replace the one taken out:** damages total, then the contract's limit, then off the amount due. Its figures must come from the calculators, so I have not written it by hand.
 - **Names used but not on this sheet:** `monte_carlo_cost_percentiles`, `validate_design_status` and the EVM calculator must already be approved elsewhere, or the lines that use them wait.
-- **`enforce_critical_rules`:** "beside" is still undefined; it is unchanged here.
+- **`enforce_critical_rules`:** AMENDED by the owner, 11 Dec ~12:30 AM his clock (relayed in the Advisor update of 10 Dec 14:21Z): the word "beside" in the purpose became "in the same text as", nothing else; the line below is that amended text. The calculator is not touched.
 
 ## MONEY (8)
 
@@ -60,7 +60,7 @@
   not to be confused with formula:interim_payment_to_date: That one gives the amount due on an interim payment certificate and takes no delay damages; this one gives the damages only. Taking the damages off an amount due is a separate step.
   not to be confused with formula:arithmetic_step: That one does one step on two values, such as taking the damages total off an amount due; this one gives the damages. This one applies no limit: its total is the daily amount times the days, so compare it with the limit of delay damages the contract states before using it.
 
-- formula:enforce_critical_rules: Checks document text for one critical rule, an approval word (approve, approves, approved, approval) beside a design word (design, drawing, package, review, consultant, architect, engineer, document), and gives the words to use instead (accepted, for comment, buy-off); the other critical rules are not checked and nothing is rewritten.
+- formula:enforce_critical_rules: Checks document text for one critical rule, an approval word (approve, approves, approved, approval) in the same text as a design word (design, drawing, package, review, consultant, architect, engineer, document), and gives the words to use instead (accepted, for comment, buy-off); the other critical rules are not checked and nothing is rewritten.
   not to be confused with formula:validate_design_status: validate_design_status checks one status word written on a design document against the allowed and forbidden statuses; enforce_critical_rules scans free text for the word approved in a design context.
 
 - formula:generate_doc_number: The register number of a project document from its type and sequence number, by a fixed template per type: RFI, IR, JR, PR and WP with 4 digits; VO, RFM and DD with 3; NCR and PDN with 3 and the year when one is given; a type outside the list still gives a number, and it reads no register.

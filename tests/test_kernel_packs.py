@@ -2058,7 +2058,7 @@ def test_contracts_critical_rules_flag_only_what_the_words_name(contracts, text,
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(contracts, "formula:enforce_critical_rules")
-    for form in ("an approval word (approve, approves, approved, approval) beside a design word",
+    for form in ("an approval word (approve, approves, approved, approval) in the same text as a design word",
                  "the other critical rules are not checked"):
         assert form in words, form
     envelope = run_calculation("enforce_critical_rules", {"document_text": text})
@@ -2079,7 +2079,7 @@ def test_contracts_critical_rules_every_named_word_pair_is_run(contracts, subjec
     import re
 
     words = _purpose(contracts, "formula:enforce_critical_rules")
-    approvals, designs = re.search(r"an approval word \(([\w, ]+?)\) beside a design word \(([\w, ]+?)\)", words).groups()
+    approvals, designs = re.search(r"an approval word \(([\w, ]+?)\) in the same text as a design word \(([\w, ]+?)\)", words).groups()
     approvals = approvals.split(", ")
     designs = designs.split(", ")
     assert len(approvals) == 4 and len(designs) == 8, (approvals, designs)

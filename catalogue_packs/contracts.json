@@ -21,9 +21,9 @@
     },
     {
       "id": "formula:enforce_critical_rules",
-      "fingerprint": "sha256:50e9d6f858ac36c5",
+      "fingerprint": "sha256:0f965f6989d3dd6d",
       "approved": false,
-      "purpose": "Checks document text for one critical rule, an approval word (approve, approves, approved, approval) beside a design word (design, drawing, package, review, consultant, architect, engineer, document), and gives the words to use instead (accepted, for comment, buy-off); the other critical rules are not checked and nothing is rewritten.",
+      "purpose": "Checks document text for one critical rule, an approval word (approve, approves, approved, approval) in the same text as a design word (design, drawing, package, review, consultant, architect, engineer, document), and gives the words to use instead (accepted, for comment, buy-off); the other critical rules are not checked and nothing is rewritten.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",
