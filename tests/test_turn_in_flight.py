@@ -42,18 +42,22 @@ def test_arrive_then_leave(question):
     assert turn_gate.in_flight(key) is None
 
 
-def test_a_later_turn_is_not_ended_by_the_earlier_turns_leave():
+@pytest.mark.parametrize("first, second", [("first", "second"), ("How many cranes?", "And for 60 floors?")])
+def test_a_later_turn_is_not_ended_by_the_earlier_turns_leave(first, second):
     key = ("chat-turn", "u1", "c1")
-    leave_first = turn_gate.arrive(key, "first")
-    leave_second = turn_gate.arrive(key, "second")
+    leave_first = turn_gate.arrive(key, first)
+    leave_second = turn_gate.arrive(key, second)
     leave_first()
-    assert turn_gate.in_flight(key) == "second"
+    assert turn_gate.in_flight(key) == second
     leave_second()
     assert turn_gate.in_flight(key) is None
 
 
-def test_no_key_records_nothing():
-    turn_gate.arrive(None, "anything")()
+@pytest.mark.parametrize("question", ["anything", "Prepare the schedule"])
+def test_no_key_records_nothing(question):
+    leave = turn_gate.arrive(None, question)
+    assert turn_gate._AT_DOOR == {}
+    leave()
     assert turn_gate.in_flight(None) is None
     assert turn_gate._AT_DOOR == {}
 
@@ -141,12 +145,13 @@ def test_the_messages_read_reports_the_callers_turn_in_flight(client, world, que
     assert client.get(url, headers=_h(world["owner"])).json()["turn"] == {"running": False, "question": None}
 
 
-def test_another_users_turn_is_never_reported(client, world):
+@pytest.mark.parametrize("question", ["the owner's question", "How many tower cranes?"])
+def test_another_users_turn_is_never_reported(client, world, question):
     conv = world["conv"]
-    turn_gate.arrive(_stop_key(world["owner"]["id"], conv), "the owner's question")
+    turn_gate.arrive(_stop_key(world["owner"]["id"], conv), question)
     r = client.get(f"/v1/agents/conversations/{conv}/messages", headers=_h(world["other"]))
     assert r.status_code == 404
-    assert "the owner's question" not in r.text
+    assert question not in r.text
 
 
 @pytest.mark.parametrize("question", ["How many tower cranes?", "Prepare the schedule"])
