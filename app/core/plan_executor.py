@@ -192,6 +192,9 @@ class PlanExecutor:
         staged. Writes the WBS + its activities into the session."""
         from app.containers.construction import ConstructionContainer
         params = {
+            # Every arg the plan gave reaches the door; the keys below fill
+            # what this step works out itself.
+            **step.args,
             "brief": step.args.get("brief") or "",
             "target_count": step.args.get("target_count", 200),
             "project_type": step.args.get("project_type"),

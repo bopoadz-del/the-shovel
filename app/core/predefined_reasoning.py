@@ -250,6 +250,10 @@ def build_schedule_plan(context: Dict[str, Any]) -> ExecutionPlan:
     msg = context.get("message", "") or ""
     duration_overrides = p.get("duration_overrides") or collect_overrides(msg)
     steps.append(PlanStep(type="build_wbs", args={
+        # Every param the call carries reaches the door; the keys below fill
+        # what the plan works out itself.
+        **p,
+        "conversation_id": context.get("conversation_id"),
         "brief": _model_brief(p) or msg,
         "target_count": p.get("target_count", 200),
         "project_type": p.get("project_type"),
@@ -384,6 +388,22 @@ def deliver_schedule(session: ProjectSession, deliverable: bool,
         named = ", ".join(f"{m.get('name')} ({m.get('target_date')})" for m in ms[:5] if m.get('name'))
         if named:
             parts.append(f"Target milestones from the source: {named}.")
+    staged = session.data.get("wbs") if isinstance(session.data.get("wbs"), dict) else {}
+    change = staged.get("change") if isinstance(staged.get("change"), dict) else {}
+    for fig in change.get("figures") or []:
+        if isinstance(fig, dict):
+            # The door's own record of the figure the user changed.
+            parts.append(f"Changed {str(fig.get('figure') or '').replace('_', ' ')} on row {fig.get('row')}: "
+                         f"{fig.get('old')} to {fig.get('new')}.")
+    for key in ("total_duration_days", "project_finish", "peak_crew"):
+        moved = change.get(key) if isinstance(change.get(key), dict) else None
+        if moved and moved.get("old") != moved.get("new"):
+            parts.append(f"{key.replace('_', ' ').capitalize()}: {moved.get('old')} before, {moved.get('new')} now.")
+    for problem in change.get("problems") or []:
+        parts.append(f"Not changed: {problem}.")
+    if isinstance(staged.get("note"), str) and staged["note"].strip():
+        # The door's own note on what it did not build (rows refused by id).
+        parts.append(staged["note"].strip())
     if deliverable:
         parts.append(
             "The cost-loaded workbook (CPM, cumulative man-days S-curve, "
@@ -465,6 +485,8 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
     unit = "month" if re.search(r"\bmonth", msg, re.IGNORECASE) else "week"
     steps = [
         PlanStep(type="build_wbs", args={
+            **p,
+            "conversation_id": context.get("conversation_id"),
             "brief": msg,
             "target_count": p.get("target_count", 150),
             "project_type": p.get("project_type"),
@@ -472,7 +494,7 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
             "user_message": msg,
             "duration_overrides": p.get("duration_overrides") or None,
         }, description="build a norms-based WBS from the brief"),
-        PlanStep(type="resource_histogram", args={"period_unit": unit},
+        PlanStep(type="resource_histogram", args={"period_unit": p.get("period_unit") or unit},
                  description="time-phase the WBS crews into periods"),
     ]
     return ExecutionPlan(understanding="produce a manpower histogram", steps=steps)
@@ -832,14 +854,15 @@ async def run_workflow(action: str, context: Dict[str, Any],
                    else is_deliverable_request(context.get("message", "")))
     plan = builder(context)
     run = await PlanExecutor().run(plan, session)
-    deliver = DELIVER_REGISTRY.get(action, deliver_schedule)
-    answer = deliver(session, deliverable, context.get("message") or "")
     wbs = session.data.get("wbs") if isinstance(session.data.get("wbs"), dict) else {}
     cid = context.get("conversation_id")
     if cid and wbs:
         from app.core.conversation_wbs import stage_conversation_wbs
         stage_conversation_wbs(str(cid), wbs)
     export = _export_descriptor(context) if deliverable else None
+    deliver = DELIVER_REGISTRY.get(action, deliver_schedule)
+    # The answer offers a download only when there is an export to download.
+    answer = deliver(session, export is not None, context.get("message") or "")
     built = bool(session.data.get(RESULT_KEY_REGISTRY.get(action, "schedule_summary")))
     return {
         "handled": True,
