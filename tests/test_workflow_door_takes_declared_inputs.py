@@ -240,7 +240,7 @@ def test_a_row_without_a_basis_is_refused_by_id_through_run_workflow(monkeypatch
     assert out["ok"] is False
     why = " ".join(out["why"])
     for rid in refused:
-        assert f"{rid}: duration_days has no basis" in why
+        assert f"{rid}: duration days has no basis" in why
     assert "built rows are staged" not in why
 
 
@@ -269,7 +269,7 @@ def test_a_later_turn_change_the_row_cannot_take_is_refused_once_and_the_row_kep
     answer = out["answer"]
     assert "Changed" not in answer
     assert answer.count("row b") == 1
-    assert f"Not changed: row b (duration days to {bad}) was refused: duration_days is not a positive number" \
+    assert f"Not changed: row b (duration days to {bad}) was refused: duration days is not a positive number" \
         in answer
     # the row is kept as staged: two activities, the same 25 days
     assert "Schedule built: 2 activities over 25 working days" in answer

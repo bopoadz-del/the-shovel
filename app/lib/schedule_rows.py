@@ -31,17 +31,18 @@ def _figure(row: Dict[str, Any], key: str, problems: List[str]) -> Optional[floa
     fig = row.get(key)
     if fig is None:
         return None
+    name = key.replace("_", " ")  # the words a person reads, not the field name
     if not isinstance(fig, dict) or not isinstance(fig.get("value"), (int, float)) \
             or isinstance(fig.get("value"), bool) or not math.isfinite(fig["value"]) or fig["value"] <= 0:
-        problems.append(f"{key} is not a positive number")
+        problems.append(f"{name} is not a positive number")
         return None
     basis = fig.get("basis")
     if not isinstance(basis, dict) or not (basis.get("assumed") or basis.get("by_user")
                                            or str(basis.get("label") or "").strip()):
-        problems.append(f"{key} has no basis: say where it was read, or mark it assumed with the reason")
+        problems.append(f"{name} has no basis: say where it was read, or mark it assumed with the reason")
         return None
     if basis.get("assumed") and not str(basis.get("reason") or "").strip():
-        problems.append(f"{key} is assumed with no reason")
+        problems.append(f"{name} is assumed with no reason")
         return None
     return float(fig["value"])
 
