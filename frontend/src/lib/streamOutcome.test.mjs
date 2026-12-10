@@ -152,3 +152,73 @@ test('stoppedBubbleContent: nothing arrived, the statement alone; it never reads
   assert.notEqual(STOPPED_MESSAGE, INTERRUPTED_MESSAGE)
   assert.doesNotMatch(STOPPED_MESSAGE, /interrupt|connection/i)
 })
+
+// ── A reopened conversation and the server's word on a turn in flight ──────
+
+import { STILL_RUNNING_MESSAGE, reopenedSession, waitForStoredAnswer as waitStored } from './streamOutcome.js'
+
+const U = (content) => ({ role: 'user', content })
+const A = (content) => ({ role: 'assistant', content })
+
+test('reopened with a turn in flight and no row stored yet: the question is shown and the page waits for it', () => {
+  for (const question of ['How many tower cranes?', 'Prepare the Level 2 schedule']) {
+    const out = reopenedSession([], { running: true, question })
+    assert.deepEqual(out.rows, [U(question)])
+    assert.equal(out.waiting, 'running')
+    assert.equal(out.userRows, 1)
+  }
+  // After an earlier answered exchange the in-flight question is added once.
+  const out = reopenedSession([U('q1'), A('a1')], { running: true, question: 'q2' })
+  assert.deepEqual(out.rows, [U('q1'), A('a1'), U('q2')])
+  assert.equal(out.userRows, 2)
+})
+
+test('reopened with a turn in flight whose question is already stored: nothing is added twice', () => {
+  for (const stored of [[U('q1')], [U('q0'), A('a0'), U('q1')]]) {
+    const out = reopenedSession(stored, { running: true, question: 'q1' })
+    assert.deepEqual(out.rows, stored)
+    assert.equal(out.waiting, 'running')
+    assert.equal(out.userRows, stored.filter((r) => r.role === 'user').length)
+  }
+})
+
+test('reopened with no turn in flight: an unanswered stored question is interrupted, an answered or empty one is not waited for', () => {
+  assert.equal(reopenedSession([U('q1')], { running: false, question: null }).waiting, 'stored')
+  assert.equal(reopenedSession([U('q1')], undefined).waiting, 'stored')
+  assert.equal(reopenedSession([U('q1'), A('a1')], { running: false }).waiting, null)
+  assert.equal(reopenedSession([], { running: false }).waiting, null)
+  assert.deepEqual(reopenedSession([], null).rows, [])
+})
+
+test('the wait outlasts its own limit while the turn is in flight, and ends when the server says it ended with no answer', async () => {
+  for (const readsWhileRunning of [3, 7]) {
+    let reads = 0
+    let running = true
+    const rows = await waitStored({
+      fetchRows: async () => { reads++; if (reads >= readsWhileRunning) running = false; return [U('q1')] },
+      shouldStop: () => false,
+      sleep: async () => {},
+      intervalMs: 10,
+      maxWaitMs: 20,           // two reads' worth: the turn runs longer than that
+      inFlight: () => running,
+    })
+    assert.equal(rows, null)
+    assert.equal(reads, readsWhileRunning)
+  }
+})
+
+test('the wait returns the answer of a turn that ran past the limit', async () => {
+  for (const answerAt of [4, 9]) {
+    let reads = 0
+    const rows = await waitStored({
+      fetchRows: async () => { reads++; return reads >= answerAt ? [U('q1'), A('done')] : [U('q1')] },
+      shouldStop: () => false,
+      sleep: async () => {},
+      intervalMs: 10,
+      maxWaitMs: 20,
+      inFlight: () => reads < answerAt,
+    })
+    assert.deepEqual(rows, [U('q1'), A('done')])
+  }
+  assert.equal(typeof STILL_RUNNING_MESSAGE, 'string')
+})

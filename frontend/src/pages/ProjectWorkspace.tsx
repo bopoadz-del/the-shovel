@@ -43,8 +43,9 @@ import {
 } from '../chat/sessionDocuments'
 import {
   INTERRUPTED_MESSAGE,
-  answerFollowsLastUserRow,
+  STILL_RUNNING_MESSAGE,
   isInterruptedStream,
+  reopenedSession,
   stoppedBubbleContent,
   waitForStoredAnswer,
 } from '../lib/streamOutcome'
@@ -1196,10 +1197,23 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     return () => { mountedRef.current = false }
   }, [])
 
+  // What the server last said about a turn in flight, per session: the
+  // stored rows alone cannot say a question is still being answered.
+  const turnInFlightRef = useRef<{ convId: string; running: boolean; question: string | null } | null>(null)
+
   const fetchSessionRows = useCallback((convId: string): Promise<ChatMessage[]> =>
-    apiGet<{ messages: Array<{ role: string; content: string; citations?: unknown; coverage?: unknown; provenance?: unknown }> }>(
+    apiGet<{
+      messages: Array<{ role: string; content: string; citations?: unknown; coverage?: unknown; provenance?: unknown }>
+      turn?: { running?: boolean; question?: string | null }
+    }>(
       `/v1/agents/conversations/${convId}/messages`,
-    ).then((hist) => (hist.messages ?? []).map((m): ChatMessage => {
+    ).then((hist) => {
+      turnInFlightRef.current = {
+        convId,
+        running: Boolean(hist.turn?.running),
+        question: typeof hist.turn?.question === 'string' ? hist.turn.question : null,
+      }
+      return (hist.messages ?? []).map((m): ChatMessage => {
           const role = (m.role === 'user' ? 'user' : 'assistant') as MessageRole
           if (role === 'user') return { id: msgId(), role, content: m.content }
           // A reopened answer keeps what rode beside it live (W3): its
@@ -1214,7 +1228,13 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
             coverage: readCoverage(m.coverage),
             provenance: Array.isArray(m.provenance) ? (m.provenance as ProvenanceEntry[]) : undefined,
           }
-    })), [])
+      })
+    }), [])
+
+  const turnInFlight = useCallback((convId: string) => {
+    const turn = turnInFlightRef.current
+    return turn && turn.convId === convId ? turn : null
+  }, [])
 
   const waitForStoredAnswerOf = useCallback((convId: string, minUserRows: number) => {
     const generation = ++storedAnswerWaitRef.current
@@ -1225,30 +1245,48 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         || activeIdRef.current !== convId,
       sleep: (ms) => new Promise<void>((resolve) => { setTimeout(resolve, ms) }),
       minUserRows,
+      inFlight: () => Boolean(turnInFlight(convId)?.running),
     }).then((rows) => {
-      if (!rows) return
+      if (!rows) {
+        // No answer is coming for a turn the page was showing as running
+        // (it was stopped, or failed): say so in place of "still working".
+        if (!mountedRef.current || storedAnswerWaitRef.current !== generation
+          || activeIdRef.current !== convId) return
+        setMessages((prev) => prev.map((m) => (
+          m.role === 'assistant' && m.content === STILL_RUNNING_MESSAGE
+            ? { ...m, content: INTERRUPTED_MESSAGE, error: true }
+            : m
+        )))
+        return
+      }
       const kept = historyBelongsToSession(convId, activeIdRef.current, rows)
       if (kept) setMessages(kept)
     })
-  }, [fetchSessionRows])
+  }, [fetchSessionRows, turnInFlight])
 
   const loadSessionHistory = useCallback((convId: string) => {
     fetchSessionRows(convId)
       .then((loaded) => {
         const kept = historyBelongsToSession(convId, activeIdRef.current, loaded)
         if (!kept) return
-        const userRows = kept.filter((m) => m.role === 'user').length
-        if (userRows === 0 || answerFollowsLastUserRow(kept, userRows)) {
-          setMessages(kept)
+        const reopened = reopenedSession(kept, turnInFlight(convId))
+        const shown = reopened.rows.map((m): ChatMessage => (
+          'id' in m ? m : { id: msgId(), role: 'user', content: m.content }
+        ))
+        if (!reopened.waiting) {
+          setMessages(shown)
           return
         }
-        // The last question has no stored answer yet: say so under it, and
-        // replace that line with the answer if the server stores one.
+        // A turn in flight is shown as running; a stored question with no
+        // answer and no turn in flight as interrupted. Either line is
+        // replaced by the answer when the server stores one.
         setMessages([
-          ...kept,
-          { id: msgId(), role: 'assistant', content: INTERRUPTED_MESSAGE, error: true },
+          ...shown,
+          reopened.waiting === 'running'
+            ? { id: msgId(), role: 'assistant', content: STILL_RUNNING_MESSAGE }
+            : { id: msgId(), role: 'assistant', content: INTERRUPTED_MESSAGE, error: true },
         ])
-        waitForStoredAnswerOf(convId, userRows)
+        waitForStoredAnswerOf(convId, reopened.userRows)
       })
       .catch((err: unknown) => {
         // A remembered session this caller can no longer open (deleted on

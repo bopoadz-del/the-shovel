@@ -60,6 +60,36 @@ async def acquire() -> Callable[[], None]:
     return release
 
 
+_AT_DOOR: "dict[object, tuple[object, str]]" = {}
+
+
+def arrive(key: object, question: str) -> Callable[[], None]:
+    """Record that a turn for ``key`` has reached the server; return ``leave``.
+
+    Called before the turn waits for a slot or takes any path, so the server
+    can say a turn is in flight for a conversation from the moment it was
+    asked, whatever is stored for it yet. ``leave`` is called when the turn
+    ends, however it ends. A later turn under the same key replaces the
+    record, and the earlier turn's ``leave`` then does nothing.
+    """
+    if key is None:
+        return lambda: None
+    token = object()
+    _AT_DOOR[key] = (token, question)
+
+    def leave() -> None:
+        held = _AT_DOOR.get(key)
+        if held is not None and held[0] is token:
+            del _AT_DOOR[key]
+    return leave
+
+
+def in_flight(key: object) -> Optional[str]:
+    """The question of the turn in flight under ``key``; None when none is."""
+    held = _AT_DOOR.get(key) if key is not None else None
+    return held[1] if held is not None else None
+
+
 _RUNNING: "set[asyncio.Task]" = set()
 _BY_KEY: "dict[object, asyncio.Task]" = {}
 _DONE = object()
@@ -67,7 +97,8 @@ logger = logging.getLogger(__name__)
 
 
 async def hold_until_done(stream: AsyncIterator, release: Callable[[], None],
-                          key: object = None) -> AsyncIterator:
+                          key: object = None,
+                          leave: Optional[Callable[[], None]] = None) -> AsyncIterator:
     """Yield ``stream``; the turn runs to its end whether or not anyone reads it.
 
     The stream is driven by its own task, so a reader that goes away (a closed
@@ -81,6 +112,9 @@ async def hold_until_done(stream: AsyncIterator, release: Callable[[], None],
     With a ``key`` (who asked, and in which conversation) the running turn can
     be stopped by its user: ``stop(key)`` cancels the task. That is the one
     end of a turn that is not its own end, and it releases the slot at once.
+
+    ``leave`` (from ``arrive``) is called where the slot is released: the
+    turn's record at the door lasts exactly as long as the turn.
     """
     queue: asyncio.Queue = asyncio.Queue()
     reader = {"present": True}
@@ -97,6 +131,8 @@ async def hold_until_done(stream: AsyncIterator, release: Callable[[], None],
                 logger.warning("turn failed with no reader: %s", exc, exc_info=True)
         finally:
             release()
+            if leave is not None:
+                leave()
             queue.put_nowait(_DONE)
 
     task = asyncio.create_task(drive())
