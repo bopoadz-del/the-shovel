@@ -223,9 +223,9 @@
     },
     {
       "id": "risk_cost_to_return",
-      "fingerprint": "sha256:5f13808b740d2e06",
+      "fingerprint": "sha256:95cc24e27362193f",
       "approved": false,
-      "purpose": "Return on an investment at a risk-adjusted cost: take the 80th percentile of a three-point cost estimate, then the return of the stated gain against that cost.",
+      "purpose": "Return on an investment at a risk-adjusted cost: the cost is the 80th percentile of a three-point cost estimate, not its most likely value, and the gain is the whole amount returned, not the profit.",
       "steps": [
         {
           "formula": "formula:monte_carlo_cost_percentiles",
