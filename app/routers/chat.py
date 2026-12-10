@@ -221,16 +221,20 @@ async def _stream_from_heavy_reasoning(
 
     agent_task = asyncio.create_task(run_agent())
 
-    # Drain events as they arrive, emitting SSE for each.
-    while True:
-        name, payload = await queue.get()
-        if name is SENTINEL:
-            break
-        # Forward only the events the UI knows how to render.
-        if name in ("iteration", "tool_call", "tool_result", "final"):
-            yield f"data: {json.dumps({'type': name, **payload})}\n\n"
+    # Drain events as they arrive, emitting SSE for each. The agent's task
+    # ends with this stream, however the stream ends (_end_with_turn).
+    try:
+        while True:
+            name, payload = await queue.get()
+            if name is SENTINEL:
+                break
+            # Forward only the events the UI knows how to render.
+            if name in ("iteration", "tool_call", "tool_result", "final"):
+                yield f"data: {json.dumps({'type': name, **payload})}\n\n"
 
-    result = await agent_task
+        result = await agent_task
+    finally:
+        await _end_with_turn([agent_task])
 
     if result.get("status") == "error":
         err = result.get("error") or "Heavy reasoning failed"
@@ -906,9 +910,37 @@ def _sources_from_snippets(snippets: list, answer: str, message: str, project_id
         return []
 
 
-async def _predispatch_concurrent_stream(
+async def _end_with_turn(tasks: "list[asyncio.Task]") -> None:
+    """End every task a turn started that is still running.
+
+    A turn's work can run in tasks of its own (the speculative answer, the
+    routing hops). Those are not part of the turn's generator chain, so a
+    cancel of the turn (the user's Stop, a watchdog) closed the chain and left
+    them running: the model call went on, tools ran, and the turn ended as an
+    ordinary answer after it was stopped. Called where the turn's generator
+    ends, however it ends, so the turn's tasks end with it.
+    """
+    pending = [t for t in tasks if not t.done()]
+    for t in pending:
+        t.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def _predispatch_concurrent_stream(**kwargs):
+    """The turn's pre-dispatch stream; the tasks it starts end with it
+    (``_end_with_turn``)."""
+    owned: "list[asyncio.Task]" = []
+    try:
+        async for evt in _predispatch_concurrent_body(owned=owned, **kwargs):
+            yield evt
+    finally:
+        await _end_with_turn(owned)
+
+
+async def _predispatch_concurrent_body(
     *, prompt, history, project_id, user_id, conversation_id,
-    attached_docs, document_ids, body, session_id, rid,
+    attached_docs, document_ids, body, session_id, rid, owned,
 ):
     """6c pre-dispatch concurrency (ORDERS_31OCT_1605Z).
 
@@ -1005,6 +1037,7 @@ async def _predispatch_concurrent_stream(
 
     route_task = asyncio.create_task(_route())
     spec_task = asyncio.create_task(_spec())
+    owned.extend((route_task, spec_task))
     try:
         intent, final_agent, routing = await route_task
     except Exception:  # noqa: BLE001 -- routing crashed: commit the speculative call (fail-open)
@@ -1322,8 +1355,9 @@ async def chat_stop_v1(request: Request, auth: dict = Depends(require_user)):
         raise HTTPException(status_code=422, detail="conversation_id is required")
     await _off_loop(_enforce_conversation_access, conversation_id, auth)
     key = _stop_key(auth.get("user_id"), conversation_id)
-    return {"conversation_id": conversation_id,
-            "stopped": bool(key) and turn_gate.stop(key)}
+    stopped = bool(key) and turn_gate.stop(key)
+    logger.info("chat.stop conversation=%s stopped=%s", conversation_id, stopped)
+    return {"conversation_id": conversation_id, "stopped": stopped}
 
 
 def _stamp_before_auth(request: Request) -> None:

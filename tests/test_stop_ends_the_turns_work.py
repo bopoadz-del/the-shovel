@@ -1,0 +1,115 @@
+"""The user's Stop ends the turn's WORK, not only its stream.
+
+A real turn through ``POST /v1/chat/stream`` in driver mode: the project
+assistant's speculative stream, the core loop, the driver loop, one tool call,
+then a second model call that is in flight (the model is scripted at
+``llm.call``; everything above it is the product's own path). While that call
+is in flight the owner presses Stop (``POST /v1/chat/stop``).
+
+After the stop: the stop says it stopped a turn; the in-flight model call is
+cancelled; no model call starts after it; no answer token reaches the page;
+the turn's slot and its record at the door are free; and the server log
+carries one line for the stop (conversation, stopped) and one for the turn.
+
+Certification is run, not read: delete the ``finally: await
+_end_with_turn(owned)`` in ``_predispatch_concurrent_stream`` and the model
+call runs on after the stop (red here).
+"""
+import asyncio
+import logging
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core import projects as store
+from app.core import turn_gate
+from app.main import app
+from tests._fixture_values import PW_10
+from tests.lane5_core_support import call, install_driver_stream
+
+_HELD_S = 4.0
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("DRIVER_MODE", "on")
+    monkeypatch.setenv("CHAT_STREAM_HEARTBEAT_SECONDS", "0.5")
+    with TestClient(app) as c:
+        yield c
+
+
+def _owner(client):
+    email = "stop-work-owner@example.com"
+    r = client.post("/v1/users/register", json={"email": email, "password": PW_10})
+    assert r.status_code in (201, 409), r.text
+    r = client.post("/v1/users/login", json={"email": email, "password": PW_10})
+    return {"Authorization": f"Bearer {r.json()['token']}"}, r.json()["user"]["id"]
+
+
+def test_stop_cancels_the_in_flight_model_call_and_no_more_work_starts(client, monkeypatch, caplog):
+    from app.agents.driver import llm
+
+    calls = []
+    in_flight = threading.Event()
+    cancelled = threading.Event()
+
+    async def scripted_model(_agent, messages, offered, model="", timeout=120.0):
+        calls.append(time.monotonic())
+        if len(calls) == 1:
+            return {"status": "success", "message": {"content": "", "tool_calls": [
+                call("construction_calc", {"calculation": "excavation_volume",
+                                           "params": {"length_m": 2, "width_m": 3, "depth_m": 4}},
+                     "c1")]}}
+        in_flight.set()
+        try:
+            await asyncio.sleep(_HELD_S)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return {"status": "success", "message": {"content": "an answer after the stop"}}
+
+    monkeypatch.setattr(llm, "call", scripted_model)
+    install_driver_stream(monkeypatch)
+
+    headers, user_id = _owner(client)
+    pid = client.post("/v1/projects", json={"name": "stop work"}, headers=headers).json()["id"]
+    conv = f"ws-{pid}-{int(time.time() * 1000)}"
+    key = ("chat-turn", user_id, conv)
+    out = {}
+
+    def ask():
+        r = client.post("/v1/chat/stream", headers=headers, json={
+            "message": "How much earth comes out of the pit?",
+            "project_id": pid, "conversation_id": conv})
+        out["status"], out["body"] = r.status_code, r.text
+
+    caplog.set_level(logging.INFO)
+    try:
+        asker = threading.Thread(target=ask, daemon=True)
+        asker.start()
+        assert in_flight.wait(30), f"the second model call never started (calls={len(calls)})"
+        assert turn_gate.in_flight(key) is not None
+
+        r = client.post("/v1/chat/stop", json={"conversation_id": conv}, headers=headers)
+        stopped_at = time.monotonic()
+        assert r.status_code == 200, r.text
+        assert r.json()["stopped"] is True, r.json()
+
+        asker.join(15)
+        assert not asker.is_alive(), "the stream did not end after the stop"
+        # Past the moment the held call would have answered on its own.
+        time.sleep(_HELD_S + 1.5)
+
+        assert cancelled.is_set(), "the in-flight model call ran on after the stop"
+        assert [t for t in calls if t > stopped_at] == [], "a model call started after the stop"
+        assert len(calls) == 2, calls
+        assert '"type": "token"' not in out["body"], out["body"][-400:]
+        assert turn_gate.in_flight(key) is None
+        assert key not in turn_gate._BY_KEY
+        logs = caplog.text
+        assert f"chat.stop conversation={conv} stopped=True" in logs
+        assert f"chat turn stopped conversation={conv}" in logs
+    finally:
+        store.archive_project(pid)
