@@ -19,16 +19,6 @@ FIXTURE = ROOT / "tests" / "fixtures" / "sheet1_owner_final_35.md"
 SHEET_PACKS = ("base", "commercial", "contracts")
 PARTS = ("formulas", "knowledge", "skills", "chains")
 
-#: The owner's text names a formula and a skill as neighbours of each other
-#: (score_risk <-> contracts.c6). The pack check (app/agents/driver/kernel_packs.py)
-#: accepts a neighbour of the line's own kind only, so these two cannot be stored
-#: until that check is changed by the lane that owns it. Listed so the gap is a
-#: stated one, and so the test fails when it is closed without this list being emptied.
-CROSS_KIND_NEIGHBOURS_NOT_STORED = {
-    ("formula:score_risk", "skill:contracts.c6"),
-    ("skill:contracts.c6", "formula:score_risk"),
-}
-
 #: Names a sheet line points at that are neither approved nor on the sheet, with the
 #: pack that holds them and the sheet lines that wait on them.
 WAITING_ON_AN_UNAPPROVED_NAME = {
@@ -105,20 +95,12 @@ def test_the_pack_line_is_the_owners_text_character_for_character(owner):
     name, part, line = PACKS[owner["id"]]
     assert line["purpose"] == owner["purpose"]
     stored = [(n["id"], n["difference"]) for n in line.get("not_to_be_confused_with", [])]
-    wanted = [n for n in owner["neighbours"] if (owner["id"], n[0]) not in CROSS_KIND_NEIGHBOURS_NOT_STORED]
-    assert stored == wanted
+    assert stored == owner["neighbours"]   # all of them, a neighbour of another kind included
     if part == "chains":
         assert _render_steps(line) == owner["steps"]
         assert _render_gives(line) == owner["gives"]
     else:
         assert not owner["steps"] and owner["gives"] is None
-
-
-def test_the_cross_kind_neighbours_stay_listed_until_the_pack_check_takes_them():
-    owner_pairs = {(o["id"], n[0]) for o in OWNER for n in o["neighbours"]}
-    assert CROSS_KIND_NEIGHBOURS_NOT_STORED <= owner_pairs
-    for ident, other in CROSS_KIND_NEIGHBOURS_NOT_STORED:
-        assert other not in [n["id"] for n in PACKS[ident][2]["not_to_be_confused_with"]]
 
 
 @pytest.mark.parametrize("pack", SHEET_PACKS)

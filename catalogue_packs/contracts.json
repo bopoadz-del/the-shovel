@@ -50,13 +50,17 @@
     },
     {
       "id": "formula:score_risk",
-      "fingerprint": "sha256:e06f32297c2a4e6c",
+      "fingerprint": "sha256:97e685467b6daaf5",
       "approved": false,
       "purpose": "Risk score as probability times impact, each a whole-number rating from 1 to 5, out of 25, with its band: GREEN up to 4, AMBER 5 to 9, RED 10 and above; a rating, not money or time, and a rating off the 1 to 5 scale is refused.",
       "not_to_be_confused_with": [
         {
           "id": "formula:monte_carlo_cost_percentiles",
           "difference": "monte_carlo_cost_percentiles gives cost percentiles from three-point cost ranges; score_risk gives a 1 to 25 rating and its band from two 1 to 5 ratings, with no money."
+        },
+        {
+          "id": "skill:contracts.c6",
+          "difference": "c6 builds the risk register and rates on the project's own scales, or marks a risk UNRATED; score_risk only multiplies two 1 to 5 ratings already given, and serves a register only where the project's scales are 1 to 5."
         }
       ],
       "stage": 50
@@ -143,10 +147,15 @@
     },
     {
       "id": "skill:contracts.c6",
-      "fingerprint": "sha256:46edea697850384a",
+      "fingerprint": "sha256:e499b6a44e6c2885",
       "approved": false,
       "purpose": "Risk register with controls: each risk as event, cause and consequence, rated on the project's own scales or marked UNRATED, with a response, owner and due date; no numeric score where the project has not defined its scales.",
-      "not_to_be_confused_with": [],
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:score_risk",
+          "difference": "score_risk gives a 1 to 25 score from two 1 to 5 ratings supplied; c6 builds the register and gives no score where the project's scales are not defined."
+        }
+      ],
       "stage": 50
     },
     {
