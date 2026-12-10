@@ -24,6 +24,9 @@ from app.lib.formula_registry import Param
         "duration_overrides": Param(
             label="duration overrides", kind="object", required=False,
         ),
+        "rows": Param(label="scope rows", kind="list", required=False),
+        "mode": Param(label="add to staged rows or start new", kind="text", required=False),
+        "changes": Param(label="figure changes to staged rows", kind="list", required=False),
     },
 )
 async def handle_generate_wbs(call: ToolCall) -> dict:
@@ -39,6 +42,9 @@ async def handle_generate_wbs(call: ToolCall) -> dict:
     project_id = call.project_id
     agent = call.agent
     user_message = call.user_message
+    from app.lib.schedule_rows import wants_rows
+    if wants_rows(args):
+        return _generate_from_rows(call)
     if message_is_contract_data_lookup(user_message or ""):
         return {
             "name": name,
@@ -125,6 +131,22 @@ async def handle_generate_wbs(call: ToolCall) -> dict:
         "ok": isinstance(result, dict) and result.get("status") == "success",
         "result": result,
     }
+
+
+def _generate_from_rows(call: ToolCall) -> dict:
+    """The rows door (``app.lib.schedule_rows.schedule_from_rows``), with the
+    activities cut to a sample for the model."""
+    from app.lib.schedule_rows import schedule_from_rows
+
+    result = schedule_from_rows(call.args, call.conversation_id)
+    acts = result.get("activities") or []
+    if "activities" not in result:
+        return {"name": call.name, "ok": False, "result": result}
+    compact = {k: v for k, v in result.items() if k != "activities"}
+    compact["activities_sample"] = [{k: a.get(k) for k in ("id", "name", "duration_days", "manhours",
+                                     "early_start_day", "early_finish_day", "total_float_days")}
+                                    for a in acts[:15]]
+    return {"name": "generate_wbs", "ok": bool(acts), "result": compact}
 
 
 @tool(

@@ -93,6 +93,20 @@ def card_overlaps(declared: Dict[str, Dict[str, Any]], limit: float = OVERLAP_LI
     return out
 
 
+def card_inputs(name: str) -> Dict[str, str]:
+    """The inputs the model is told a workflow takes: its card's, then every
+    Param the same-named registry tool declares that the card does not list
+    (labelled by the Param). What the tool declares is what the workflow is
+    said to take, for every same-named pair; nothing is listed per workflow."""
+    inputs = {str(k): str(v) for k, v in ((cards().get(name) or {}).get("inputs") or {}).items()}
+    from app.agents.core import tool_registry
+
+    spec = tool_registry.get(name)
+    for key, p in ((spec.params or {}) if spec is not None else {}).items():
+        inputs.setdefault(str(key), getattr(p, "label", "") or str(key).replace("_", " "))
+    return inputs
+
+
 def _lower_first(text: str) -> str:
     return text[:1].lower() + text[1:]
 
@@ -102,7 +116,7 @@ def _entry(name: str) -> str:
     card = cards().get(name)
     if not card:
         return f"- {name}: {_summary(name)}."
-    inputs = ", ".join(f"{label} ({key})" for key, label in (card.get("inputs") or {}).items())
+    inputs = ", ".join(f"{label} ({key})" for key, label in card_inputs(name).items())
     return (f"- {name}: produces {_lower_first(card['produces'])}. "
             f"Use when {_lower_first(card['use_when'])}. Needs {_lower_first(card['needs'])}. "
             f"Inputs: {inputs}.")
@@ -206,7 +220,10 @@ async def run(args: Dict[str, Any], user_message: str, project_id: Optional[str]
         # words say which; the documents may hold it.
         card = cards().get(action) or {}
         return {"ok": False, "workflow": action, "missing": out.get("answer"),
-                "needs": card.get("needs"), "inputs": card.get("inputs") or {},
+                # The door's own words for why nothing was built (a refused
+                # row names its id), when the workflow gave them.
+                **({"why": out["unbuilt_reasons"]} if out.get("unbuilt_reasons") else {}),
+                "needs": card.get("needs"), "inputs": card_inputs(action),
                 "next": "Find these inputs in the project's documents (search them, then read the "
                         "passages), and call run_workflow again with them in params, keyed as "
                         "listed in inputs. Do not write this workflow's deliverable yourself. "
