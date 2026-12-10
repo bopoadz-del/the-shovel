@@ -57,6 +57,12 @@ KIND_OF = {"formulas": "formula", "knowledge": "knowledge", "skills": "skill"}
 #: owner's flag. Every other field is part of what was approved.
 NOT_WORDS = ("fingerprint", "approved")
 
+#: The fields of a line ``line_text`` does not render as a row: the id and
+#: purpose (they make the line's head row), the stamp, the owner's flag and
+#: the stage the line is switched on at. Every other field the schema
+#: declares for a line is rendered under its ``x-label``.
+NOT_SENT = ("id", "purpose", "fingerprint", "approved", "stage")
+
 #: How close a computed example figure must be to the written one: the
 #: written figure may be rounded to this many significant digits.
 SIGNIFICANT_DIGITS = 4
@@ -569,13 +575,91 @@ def chain_text(chain: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+@functools.lru_cache(maxsize=1)
+def _line_schema() -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """The pack schema and its ``line`` properties, in declared order."""
+    with open(os.path.join(packs_dir(), SCHEMA_FILE), encoding="utf-8") as f:
+        schema = json.load(f)
+    return schema, schema["definitions"]["line"]["properties"]
+
+
+def _resolved(schema: Dict[str, Any], prop: Dict[str, Any]) -> Dict[str, Any]:
+    """``prop`` with a local ``$ref`` followed (its own keys kept over it)."""
+    ref = prop.get("$ref")
+    if not ref:
+        return prop
+    target = schema
+    for key in ref.lstrip("#/").split("/"):
+        target = target[key]
+    return {**_resolved(schema, target), **{k: v for k, v in prop.items() if k != "$ref"}}
+
+
+def line_fields() -> List[Tuple[str, str, Dict[str, Any]]]:
+    """Each field of a line the model is handed, in the order the pack
+    schema declares it: (name, the schema's ``x-label``, the field's
+    schema with references followed). Every field not in ``NOT_SENT``
+    must carry a label; one that does not raises ``KernelPackError``."""
+    schema, props = _line_schema()
+    out = []
+    for name, prop in props.items():
+        if name in NOT_SENT:
+            continue
+        if "x-label" not in prop:
+            raise KernelPackError(f"schema line field {name} has no x-label and is not in NOT_SENT")
+        out.append((name, prop["x-label"], _resolved(schema, prop)))
+    return out
+
+
+def _field_rows(schema: Dict[str, Any], label: str, value: Any, prop: Dict[str, Any]) -> List[str]:
+    """One field's rows, shaped by its schema: words as one row; a list one
+    row per item, an item of id and words as ``label id: words``; an object
+    one row per declared property (``label property: words``)."""
+    if isinstance(value, list):
+        items = _resolved(schema, prop.get("items") or {})
+        rows = []
+        for item in value:
+            if isinstance(item, dict):
+                words = " ".join(str(item[k]) for k in (items.get("properties") or item) if k != "id" and k in item)
+                head = f"{label} {item['id']}" if "id" in item else label
+                rows.append(f"  {head}: {words}")
+            else:
+                rows.append(f"  {label}: {item}")
+        return rows
+    if isinstance(value, dict):
+        return [f"  {label} {key}: {value[key]}" for key in (prop.get("properties") or value) if key in value]
+    return [f"  {label}: {value}"]
+
+
+def sent_words(line: Dict[str, Any]) -> List[str]:
+    """Every piece of words ``line_text`` renders for ``line``: its purpose,
+    then each string held in a field of ``line_fields``, in that order."""
+    out: List[str] = [line.get("purpose") or ""]
+    stack: List[Any] = [line.get(name) for name, _, _ in line_fields()]
+    while stack:
+        value = stack.pop(0)
+        if isinstance(value, str):
+            out.append(value)
+        elif isinstance(value, dict):
+            stack[:0] = [v for k, v in value.items() if k != "id"]
+        elif isinstance(value, list):
+            stack[:0] = list(value)
+    return [w for w in out if w]
+
+
 def line_text(line: Dict[str, Any]) -> str:
     """One approved formula / knowledge / skill line as the model reads it:
-    its id and purpose, then each neighbour it must not be confused with
-    and the difference, word for word from the pack."""
+    its id and purpose, then every other field it holds (``line_fields``:
+    each neighbour and the difference, when it is not for the job, what
+    feeds it and what it feeds, its question kinds, steps, when it is done,
+    refusals and worked example), in the schema's order under the schema's
+    label, word for word from the pack. An empty field adds nothing."""
+    schema = _line_schema()[0]
     out = [f"- {line['id']}: {line['purpose']}"]
-    out += [f"  not to be confused with {n['id']}: {n['difference']}"
-            for n in line.get("not_to_be_confused_with") or []]
+    for name, label, prop in line_fields():
+        value = line.get(name)
+        if value in (None, "", [], {}):
+            continue
+        out += _field_rows(schema, label, value, prop)
     return "\n".join(out)
 
 
@@ -612,7 +696,9 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
     if not groups:
         return ""
     return ("Approved kernel teaching, every kernel: what each formula, knowledge file and "
-            "skill is for and what it must not be confused with; then worked chains, formula "
+            "skill is for, what it must not be confused with, when it is not for the job, what "
+            "feeds it and what it feeds, its steps, when it is done, what it refuses and a worked "
+            "example whose figures are example figures, not this project's; then worked chains, formula "
             "steps run in this order, each linked input taking the earlier step's output, the "
             "figures being what the formulas give for the example inputs, not this project's.\n\n"
             + "\n\n".join(groups))

@@ -716,11 +716,13 @@ def _said(text: str) -> str:
 
 def _add_teaching(entry: Dict[str, Any], line: Dict[str, Any], text: str) -> None:
     """Put a pack line's teaching on ``entry["teaching"]`` (what lookup
-    returns whole) unless every part of it -- its purpose and each
-    neighbour's difference -- is already said there word for word, so an
-    item switched on in both a file and a pack is told once."""
+    returns whole) unless every part of it -- each piece of words
+    ``kernel_packs.sent_words`` names -- is already said there word for
+    word, so an item switched on in both a file and a pack is told once."""
+    from app.agents.driver import kernel_packs
+
     told = _said(" ".join(entry.get("teaching") or []))
-    parts = [line.get("purpose")] + [n.get("difference") for n in line.get("not_to_be_confused_with") or []]
+    parts = kernel_packs.sent_words(line)
     if all(_said(p) in told for p in parts):
         return
     entry.setdefault("teaching", []).append(text)
@@ -736,7 +738,8 @@ def apply_pack_lines(entries: List[Dict[str, Any]],
     that of its words and the code facts it names, computed against the
     entries as given here (the hint-enriched ones, the same basis a pack is
     stamped against). An approved line fills the entry's ``when_to_use`` /
-    ``when_not`` where they are still empty (a registry's or an approved
+    ``when_not`` where they are still empty (``when_not`` with the line's own
+    "not for" words first, then its neighbours) (a registry's or an approved
     file hint's own declaration is never replaced) and its purpose becomes
     the entry's ``for``, cut to one line the way every ``for`` is. A line
     that is not approved, or stale, has no effect at all; a chain is not a
@@ -759,8 +762,11 @@ def apply_pack_lines(entries: List[Dict[str, Any]],
                 entry["when_to_use"] = entry["when_to_use"] or line["purpose"].strip()
                 apart = "; ".join(f"{n['id']} ({n['difference']})"
                                   for n in line.get("not_to_be_confused_with") or [])
-                if apart:
-                    entry["when_not"] = entry["when_not"] or f"Not to be confused with {apart}."
+                not_for = [(line.get("when_not") or "").strip()]
+                not_for += [f"Not to be confused with {apart}."] if apart else []
+                not_for = " ".join(w for w in not_for if w)
+                if not_for:
+                    entry["when_not"] = entry["when_not"] or not_for
                 purpose = catalogue._one_line(line["purpose"])
                 if purpose:
                     entry["for"] = purpose

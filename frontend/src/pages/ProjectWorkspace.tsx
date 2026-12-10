@@ -1484,7 +1484,11 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
       )
       // Sent (ok or not) — the server-side marker parser covers any retry.
       // A pin is for one question: it is cleared with the send.
-      pendingAttachedDocIdsRef.current = []
+      // Only what this request carried is cleared: a file that finished
+      // uploading while the request was waiting (a slow or reconnecting send)
+      // was not in it and stays for the next question.
+      pendingAttachedDocIdsRef.current = pendingAttachedDocIdsRef.current
+        .filter((docId) => !requestDocumentIds.includes(docId))
       updatePinnedDocs(() => [])
 
       if (!res.ok || !res.body) {

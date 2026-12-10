@@ -103,7 +103,12 @@ export default function ChatComposer({
   pinnedDocuments, onUnpinDocument,
 }: Props) {
   const [text, setText] = useState('')
-  const [uploading, setUploading] = useState(false)
+  // Every file still on its way to the server, by name. A count, not a flag:
+  // two files attached together are two uploads, and the first to finish must
+  // not mark the second as done.
+  const [uploadsInFlight, setUploadsInFlight] = useState<string[]>([])
+  const uploadsInFlightRef = useRef<string[]>([])
+  const uploading = uploadsInFlight.length > 0
   const [attachStatus, setAttachStatus] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
   const [popoverOpen, setPopoverOpen] = useState(false)
@@ -161,6 +166,19 @@ export default function ChatComposer({
   function submit() {
     const trimmed = text.trim()
     if (!trimmed || disabled) return
+    // A file still uploading has no id yet and its marker is not in the text,
+    // so a send now would carry the words and leave the file behind (and its
+    // marker would land in the emptied box afterwards). Keep the message and
+    // say why; it goes once the upload has finished.
+    const inFlight = uploadsInFlightRef.current
+    if (inFlight.length) {
+      setAttachStatus(
+        `Not sent yet: ${inFlight.join(', ')} ${inFlight.length === 1 ? 'is' : 'are'} ` +
+          'still uploading. Your message is kept; send it when the upload has ' +
+          'finished so the file goes with it.',
+      )
+      return
+    }
     // Clear the box only if the parent ACCEPTED the send. A send rejected
     // because a previous turn is still streaming must keep the user's text so
     // the question isn't silently lost.
@@ -207,7 +225,18 @@ export default function ChatComposer({
   }
 
   async function uploadFile(file: File, role = 'other') {
-    setUploading(true)
+    uploadsInFlightRef.current = [...uploadsInFlightRef.current, file.name]
+    setUploadsInFlight(uploadsInFlightRef.current)
+    try {
+      await uploadOneFile(file, role)
+    } finally {
+      const i = uploadsInFlightRef.current.indexOf(file.name)
+      uploadsInFlightRef.current = uploadsInFlightRef.current.filter((_, j) => j !== i)
+      setUploadsInFlight(uploadsInFlightRef.current)
+    }
+  }
+
+  async function uploadOneFile(file: File, role: string) {
     // Check the file against the server's real limits BEFORE sending it.
     // An oversize upload used to be discovered only by attempting it, and the
     // failure arrived as a bare "Failed to fetch": when the connection dies or
@@ -221,14 +250,12 @@ export default function ChatComposer({
           `${formatBytes(limits.max_document_bytes)} limit. Ask an admin to ` +
           `raise MAX_DOC_UPLOAD_SIZE, or split the file.`,
       )
-      setUploading(false)
       return
     }
     if (file.size === 0) {
       // A 0-byte file uploads "successfully" and indexes to nothing, which is
       // how documents end up listed but unsearchable.
       setAttachStatus(`${file.name} is empty (0 bytes) — nothing to upload.`)
-      setUploading(false)
       return
     }
     setAttachStatus(`Uploading ${file.name} (${formatBytes(file.size)})…`)
@@ -240,7 +267,6 @@ export default function ChatComposer({
       bytes = await file.arrayBuffer()
     } catch {
       setAttachStatus(unreadableFileMessage(file.name))
-      setUploading(false)
       return
     }
     try {
@@ -317,8 +343,6 @@ export default function ChatComposer({
             `(${raw})`
           : `Upload error: ${raw}`,
       )
-    } finally {
-      setUploading(false)
     }
   }
 
