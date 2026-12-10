@@ -81,6 +81,9 @@ APPROVED_LINES = {
         "formulas": {"formula:crew_sizing", "formula:productivity_manpower_duration",
                      "formula:progress_kpi", "formula:progress_quantity"},
         "knowledge": set(),
+        # l2 and l3: approved 5 Dec, and approved again under the hat's
+        # rewritten rule lines (owner, 10 Dec: "the planning rules, they are
+        # approved"); their fingerprints cover the hat's rules.
         "skills": {"skill:planning.l2", "skill:planning.l3"},
         "chains": {"crew_plan_to_productivity", "programme_to_crew_productivity"},
     },
@@ -2997,3 +3000,47 @@ def test_design_line_names_the_declared_unit_it_says_is_wrong(design, formula, o
     assert fr.get(formula).outputs[output] == unit
     assert f"declared in {unit}" in _purpose(design, f"formula:{formula}") \
         or f"declared as {unit}" in _purpose(design, f"formula:{formula}")
+
+
+def _assumption_lines(hat, pack):
+    """Every planning line that speaks of assuming or estimating: the hat's
+    rules, guidance and each procedure's fields, and the pack's skill lines."""
+    texts = [("hat rules", hat["playbook"]["rules"]), ("hat guidance", hat["system_prompt_guidance"])]
+    for proc in hat["playbook"]["procedures"]:
+        texts += [(f"hat {proc['id']} {k}", v) for k, v in proc.items() if isinstance(v, str)]
+    texts += [("pack guidance", pack["guidance"])] + [("pack rule", r) for r in pack["rules"]]
+    for line in pack["skills"]:
+        for key in ("purpose", "when_not", "done_when"):
+            texts.append((f"{line['id']} {key}", line.get(key) or ""))
+        texts += [(f"{line['id']} refusal", r) for r in line.get("refusals") or []]
+    return [(where, t) for where, t in texts if "assum" in t.lower() or "estimat" in t.lower()]
+
+
+def _planning_hat():
+    path = os.path.join(os.path.dirname(kp.packs_dir()), "app", "agents", "manifests", "fork.hat.planning.json")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+@pytest.mark.parametrize("source", ["hat", "pack"])
+def test_planning_lines_state_an_assumption_and_never_forbid_one(shipped, source):
+    # Owner, 10 Dec: a rate or duration no document or encoded item gives is
+    # estimated and stated as an ASSUMPTION with its reason; no planning line
+    # may forbid that outright ("no assumption was introduced").
+    hat, pack = _planning_hat(), copy.deepcopy(shipped["kernel:planning"])
+    lines = [x for x in _assumption_lines(hat, pack) if x[0].startswith(source) or
+             (source == "pack" and x[0].startswith("skill:"))]
+    assert lines, source
+    bad = [where for where, text in lines if "as an assumption" not in text.lower()]
+    assert bad == []
+
+
+@pytest.mark.parametrize("old", ["no assumption was introduced.", "estimating rates."])
+def test_a_line_that_forbids_any_assumption_is_found(shipped, old):
+    hat, pack = _planning_hat(), copy.deepcopy(shipped["kernel:planning"])
+    if old.startswith("no"):
+        hat["playbook"]["procedures"][1]["done_when"] = "free float is computed, " + old
+    else:
+        next(s for s in pack["skills"] if s.get("refusals"))["refusals"].append(old)
+    found = [w for w, t in _assumption_lines(hat, pack) if "as an assumption" not in t.lower()]
+    assert len(found) == 1
