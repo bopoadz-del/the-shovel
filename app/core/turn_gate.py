@@ -97,7 +97,8 @@ logger = logging.getLogger(__name__)
 
 
 async def hold_until_done(stream: AsyncIterator, release: Callable[[], None],
-                          key: object = None) -> AsyncIterator:
+                          key: object = None,
+                          leave: Optional[Callable[[], None]] = None) -> AsyncIterator:
     """Yield ``stream``; the turn runs to its end whether or not anyone reads it.
 
     The stream is driven by its own task, so a reader that goes away (a closed
@@ -111,6 +112,9 @@ async def hold_until_done(stream: AsyncIterator, release: Callable[[], None],
     With a ``key`` (who asked, and in which conversation) the running turn can
     be stopped by its user: ``stop(key)`` cancels the task. That is the one
     end of a turn that is not its own end, and it releases the slot at once.
+
+    ``leave`` (from ``arrive``) is called where the slot is released: the
+    turn's record at the door lasts exactly as long as the turn.
     """
     queue: asyncio.Queue = asyncio.Queue()
     reader = {"present": True}
@@ -127,6 +131,8 @@ async def hold_until_done(stream: AsyncIterator, release: Callable[[], None],
                 logger.warning("turn failed with no reader: %s", exc, exc_info=True)
         finally:
             release()
+            if leave is not None:
+                leave()
             queue.put_nowait(_DONE)
 
     task = asyncio.create_task(drive())

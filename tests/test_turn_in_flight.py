@@ -80,7 +80,8 @@ def test_the_turn_leaves_when_its_stream_ends_with_or_without_a_reader(frames):
             for f in frames:
                 yield f
 
-        gen = turn_gate.hold_until_done(stream(), leave, key=key)
+        freed = []
+        gen = turn_gate.hold_until_done(stream(), lambda: freed.append(1), key=key, leave=leave)
         first = asyncio.ensure_future(gen.__anext__())
         await started.wait()
         assert turn_gate.in_flight(key) == "q"   # running, nothing produced yet
@@ -97,6 +98,7 @@ def test_the_turn_leaves_when_its_stream_ends_with_or_without_a_reader(frames):
                     break
                 await asyncio.sleep(0.01)
         assert turn_gate.in_flight(key) is None
+        assert freed == [1]
 
     asyncio.run(scenario(True))
     asyncio.run(scenario(False))
@@ -191,12 +193,26 @@ def test_turn_in_flight_reads_the_callers_key(user, conv):
     assert agents._turn_in_flight(user, conv) == {"running": False, "question": None}
 
 
-@pytest.mark.parametrize("order", [["slot", "door"], ["slot", "door", "slot", "door"]])
-def test_turn_end_frees_the_slot_and_leaves_the_door(order):
-    """``chat._turn_end``: one call ends both; the router hands it to
-    ``hold_until_done`` as the turn's release (``chat_stream_v1``)."""
-    done = []
-    end = chat._turn_end(lambda: done.append("slot"), lambda: done.append("door"))
-    for _ in range(len(order) // 2):
-        end()
-    assert done == order
+@pytest.mark.parametrize("error", [RuntimeError("identity read failed"), ValueError("bad project")])
+def test_a_turn_that_fails_before_its_stream_starts_frees_its_slot_and_leaves_the_door(
+        world, monkeypatch, error):
+    """Between taking a slot and handing the turn to ``hold_until_done``
+    nothing owns it yet (``chat_stream_v1``): a failure there ends the turn."""
+    conv = world["conv"]
+    key = _stop_key(world["owner"]["id"], conv)
+    freed = []
+
+    async def take_slot():
+        return lambda: freed.append("slot")
+
+    async def failing_identity(_project_id):
+        raise error
+
+    monkeypatch.setattr(turn_gate, "acquire", take_slot)
+    monkeypatch.setattr(chat, "_turn_identity", failing_identity)
+    with TestClient(app, raise_server_exceptions=False) as c:
+        r = c.post("/v1/chat/stream", headers=_h(world["owner"]),
+                   json={"message": "any question", "conversation_id": conv})
+    assert r.status_code == 500
+    assert freed == ["slot"]
+    assert turn_gate.in_flight(key) is None
