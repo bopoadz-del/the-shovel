@@ -65,9 +65,9 @@
   "knowledge": [
     {
       "id": "knowledge:fidic_2017_administration",
-      "fingerprint": "sha256:070d70c87a44a887",
+      "fingerprint": "sha256:eb9dccc24403b62a",
       "approved": false,
-      "purpose": "FIDIC 2017 contract administration in practice: document precedence, the Engineer's determinations, time and EOT grounds, taking-over and defects, measurement and payment, securities, suspension and termination, the Clause 20 claims time-bars (notice 28 days from awareness, fully detailed claim 84 days) and the DAAB. Delay damages are at a pre-agreed rate capped in the Contract Data. The contract governs.",
+      "purpose": "FIDIC 2017 contract administration in practice: document precedence, the Engineer's determinations, time and EOT grounds, taking-over and defects, measurement and payment, securities, suspension and termination, the Clause 20 claims time-bars (notice within 28 days and fully detailed claim within 84 days, both from awareness) and the DAAB. Delay damages are at a pre-agreed rate capped in the Contract Data. The contract governs.",
       "not_to_be_confused_with": [],
       "stage": 50
     },
@@ -206,9 +206,9 @@
     },
     {
       "id": "delay_range_to_damages_exposure",
-      "fingerprint": "sha256:863db0cb29e2f895",
+      "fingerprint": "sha256:85ac9ea031adf3d8",
       "approved": false,
-      "purpose": "Delay-damages exposure as a cost risk: the total at an optimistic, a most likely and a pessimistic number of days of delay, each by the same flat daily amount, then those three totals as one item's three-point range, sampled as a triangular distribution in a seeded cost Monte Carlo, giving the P50, P80 and P90 exposure. No cap is applied.",
+      "purpose": "Delay-damages exposure as a cost risk: the total at an optimistic, a most likely and a pessimistic number of days of delay, each by the same flat daily amount, then those three totals as one item's three-point range in a cost Monte Carlo, giving the mean and the P80 exposure. No cap is applied.",
       "steps": [
         {
           "formula": "formula:delay_damages_daily",
@@ -251,9 +251,7 @@
                 "step": 2,
                 "output": "total_amount"
               }
-            },
-            "iterations": 10000,
-            "seed": 1
+            }
           }
         }
       ],
@@ -280,18 +278,8 @@
         },
         {
           "step": 3,
-          "output": "p50",
-          "value": 151815.1787
-        },
-        {
-          "step": 3,
           "output": "p80",
           "value": 207094.8305
-        },
-        {
-          "step": 3,
-          "output": "p90",
-          "value": 235055.6979
         }
       ]
     }

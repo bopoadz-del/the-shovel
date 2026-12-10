@@ -55,9 +55,9 @@
     },
     {
       "id": "formula:cost_per_area",
-      "fingerprint": "sha256:d550a74428103c89",
+      "fingerprint": "sha256:d656dc589149992e",
       "approved": false,
-      "purpose": "A total cost divided by its area, per the caller's area unit (m2 when not given), which labels the result and converts nothing; an area written with its own unit is put into m2 first, and a zero or negative area is refused.",
+      "purpose": "A total cost divided by its area. A bare area number is taken in the caller's area unit (m2 when not given), which only labels the result; an area written with its own unit is put into m2 first and the result is per m2. A zero or negative area is refused.",
       "not_to_be_confused_with": [
         {
           "id": "formula:unit_cost_total",

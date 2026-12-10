@@ -90,11 +90,10 @@
     },
     {
       "id": "formula:leed_points_estimate",
-      "fingerprint": "sha256:eadb3049f5a5c7c8",
+      "fingerprint": "sha256:9b918c38e1f38d0a",
       "approved": false,
       "purpose": "The certification level of a LEED v4 BD+C point total: Certified from 40 points, Silver from 50, Gold from 60, Platinum from 80, not certified below 40.",
-      "not_to_be_confused_with": [],
-      "stage": 50
+      "not_to_be_confused_with": []
     },
     {
       "id": "formula:roi_calculator",
@@ -131,13 +130,13 @@
   "skills": [
     {
       "id": "skill:commercial.q1",
-      "fingerprint": "sha256:367b406fb81dfe4b",
+      "fingerprint": "sha256:b4bf5aabd8d3685d",
       "approved": false,
       "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it; internal consistency only, it says nothing of what the market pays and supplies no rate.",
       "not_to_be_confused_with": [
         {
           "id": "skill:commercial.q4",
-          "difference": "The change pricing narrative explains how a change is priced, from numbers given with their sources; the unit-rate consistency review checks whether supplied rates and quantities hang together before a bid."
+          "difference": "q4 explains how a change is priced, from numbers given with their sources; q1 checks whether supplied rates and quantities hang together before a bid."
         }
       ],
       "stage": 50
@@ -151,13 +150,13 @@
     },
     {
       "id": "skill:commercial.q4",
-      "fingerprint": "sha256:e15ae4fdc46b627e",
+      "fingerprint": "sha256:19559869086a75a9",
       "approved": false,
       "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line; it proposes no rate or markup.",
       "not_to_be_confused_with": [
         {
           "id": "skill:commercial.q1",
-          "difference": "The unit-rate consistency review checks whether supplied rates and quantities hang together before a bid; the change pricing narrative explains how a change is priced, from numbers given with their sources."
+          "difference": "q1 checks whether supplied rates and quantities hang together before a bid; q4 explains how a change is priced, from numbers given with their sources."
         }
       ],
       "stage": 50
