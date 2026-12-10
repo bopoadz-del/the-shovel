@@ -83,11 +83,12 @@ PACKS = _packs(SHEET_PACKS)
 ELSEWHERE = _packs(("planning", "qaqc"))      # where the names a sheet line points at, off the sheet, are held
 
 
-def test_the_owner_sheet_has_35_lines_19_4_9_3():
+@pytest.mark.parametrize("kind,count", [("formula", 19), ("knowledge", 4), ("skill", 9), ("chain", 3)])
+def test_the_owner_sheet_has_this_many_lines_of_each_kind_and_35_in_all(kind, count):
     kinds = [("formula" if o["id"].startswith("formula:") else o["id"].split(":")[0] if ":" in o["id"] else "chain")
              for o in OWNER]
+    assert kinds.count(kind) == count
     assert len(OWNER) == 35
-    assert [kinds.count(k) for k in ("formula", "knowledge", "skill", "chain")] == [19, 4, 9, 3]
 
 
 @pytest.mark.parametrize("owner", OWNER, ids=[o["id"] for o in OWNER])
@@ -114,8 +115,11 @@ def test_the_stage_50_set_of_each_pack_is_the_sheet_and_nothing_else(pack):
     assert "formula:leed_points_estimate" not in staged
 
 
-def test_the_stage_50_set_of_the_three_packs_is_32_lines():
-    assert len([o for o in OWNER if ":" in o["id"]]) == 32
+@pytest.mark.parametrize("pack,count", [("base", 11), ("commercial", 7), ("contracts", 14)])
+def test_the_stage_50_set_of_each_pack_has_this_many_lines_and_the_three_make_32(pack, count):
+    staged = [o for o in OWNER if ":" in o["id"]]
+    assert len([o for o in staged if PACKS[o["id"]][0] == pack]) == count
+    assert len(staged) == 32
 
 
 @pytest.mark.parametrize("owner", OWNER, ids=[o["id"] for o in OWNER])
@@ -154,8 +158,11 @@ def _unapproved_names_off_the_sheet():
     return found
 
 
-def test_no_unapproved_name_off_the_sheet_is_pointed_at_without_being_listed():
-    assert set(_unapproved_names_off_the_sheet()) == set(WAITING_ON_AN_UNAPPROVED_NAME)
+@pytest.mark.parametrize("owner", OWNER, ids=[o["id"] for o in OWNER])
+def test_no_unapproved_name_off_the_sheet_is_pointed_at_without_being_listed(owner):
+    found = {n for n, (_, who) in _unapproved_names_off_the_sheet().items() if owner["id"] in who}
+    listed = {n for n, (_, who) in WAITING_ON_AN_UNAPPROVED_NAME.items() if owner["id"] in who}
+    assert found == listed
 
 
 @pytest.mark.parametrize("name", sorted(WAITING_ON_AN_UNAPPROVED_NAME))
