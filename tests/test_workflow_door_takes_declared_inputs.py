@@ -1,0 +1,221 @@
+"""What a tool declares is what its same-named workflow takes: the model is
+told every declared input on the run_workflow card, and run_workflow delivers
+every param the call carries to the door. The rows door is reached through
+the public chat path (a scripted model calling run_workflow), not only through
+the tool's handler. Every row, figure and label here is invented."""
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from tests.lane5_core_support import (
+    agent, call, install_driver_stream, no_retrieval, run_driver, scripted,
+)
+
+
+def fig(value, label="read in the invented scope note"):
+    return {"value": value, "basis": {"label": label}}
+
+
+def row(rid, days, preds=(), basis=True, crew=None):
+    out = {"id": rid, "name": f"work {rid}",
+           "duration_days": fig(days) if basis else {"value": days},
+           "predecessors": [{"id": p} for p in preds]}
+    if crew is not None:
+        out["crew"] = fig(crew)
+    return out
+
+
+# --- the card: card inputs plus every declared Param, by one rule ----------
+
+def _same_named_pairs():
+    from app.agents.core import tool_registry
+    from app.agents.driver import routes
+
+    return [w for w in routes.catalogue()
+            if tool_registry.get(w) is not None and tool_registry.get(w).params]
+
+
+def test_every_same_named_pair_lists_every_declared_input_on_its_card():
+    from app.agents.core import tool_registry
+    from app.agents.driver import routes
+
+    pairs = _same_named_pairs()
+    assert len(pairs) >= 2
+    text = routes.schema(routes.catalogue())["function"]["description"]
+    for w in pairs:
+        line = next(ln for ln in text.splitlines() if ln.startswith(f"- {w}:"))
+        for key in tool_registry.get(w).params:
+            assert f"({key})" in line, (w, key)
+            assert key in routes.card_inputs(w)
+
+
+@pytest.mark.parametrize("declared,card,expected", [
+    ({"qx_rows": "rows label", "qx_mode": "mode label"}, {"qx_start": "Start"},
+     {"qx_start": "Start", "qx_rows": "rows label", "qx_mode": "mode label"}),
+    # The card's own label wins for a key both carry.
+    ({"qx_start": "param label"}, {"qx_start": "Card label", "qx_cur": "Currency"},
+     {"qx_start": "Card label", "qx_cur": "Currency"}),
+])
+def test_card_inputs_are_the_card_then_the_declared_params(monkeypatch, declared, card, expected):
+    from app.agents.core import tool_registry
+    from app.agents.driver import routes
+
+    spec = SimpleNamespace(params={k: SimpleNamespace(label=v) for k, v in declared.items()})
+    monkeypatch.setattr(tool_registry, "get", lambda n: spec if n == "qx_flow" else None)
+    monkeypatch.setattr(routes, "cards", lambda: {"qx_flow": {"inputs": card}})
+    assert routes.card_inputs("qx_flow") == expected
+
+
+def test_a_workflow_with_no_same_named_tool_lists_only_its_card(monkeypatch):
+    from app.agents.core import tool_registry
+    from app.agents.driver import routes
+
+    monkeypatch.setattr(tool_registry, "get", lambda n: None)
+    monkeypatch.setattr(routes, "cards", lambda: {"qx_flow": {"inputs": {"qx_a": "A"}}})
+    assert routes.card_inputs("qx_flow") == {"qx_a": "A"}
+
+
+# --- delivery: the plan forwards every param; the step forwards every arg ---
+
+@pytest.mark.parametrize("params", [
+    {"rows": [row("a", 2)], "start_date": "2027-03-01"},
+    {"changes": [{"rows": ["b"], "figure": "crew", "value": 4}], "mode": "add"},
+])
+def test_the_schedule_plan_forwards_every_param_to_its_door(params):
+    from app.core.predefined_reasoning import build_schedule_plan
+
+    plan = build_schedule_plan({"message": "qx", "params": params, "conversation_id": "ws-p9-1"})
+    step = next(s for s in plan.steps if s.type == "build_wbs")
+    for key, value in params.items():
+        assert step.args[key] == value
+    assert step.args["conversation_id"] == "ws-p9-1"
+    # What the plan works out itself still wins over a same-named param.
+    assert step.args["user_message"] == "qx"
+
+
+@pytest.mark.parametrize("unit,msg,expected", [
+    ("month", "weekly please", "month"),
+    (None, "by month please", "month"),
+    (None, "please", "week"),
+])
+def test_the_histogram_plan_takes_the_declared_period(unit, msg, expected):
+    from app.core.predefined_reasoning import build_histogram_plan
+
+    plan = build_histogram_plan({"message": msg, "params": {"period_unit": unit} if unit else {}})
+    assert next(s for s in plan.steps if s.type == "resource_histogram").args["period_unit"] == expected
+
+
+@pytest.mark.parametrize("extra", [{"rows": [row("a", 3)]}, {"mode": "new", "qx_other": 7}])
+def test_the_build_step_hands_every_arg_to_the_container(monkeypatch, extra):
+    from app.containers import construction
+    from app.core.plan_executor import PlanExecutor
+    from app.schemas.project_session import ProjectSession
+
+    seen = {}
+
+    async def fake(self, _data, params):
+        seen.update(params)
+        return {"status": "success", "activities": [], "summary": {}}
+
+    monkeypatch.setattr(construction.ConstructionContainer, "generate_wbs", fake)
+    step = SimpleNamespace(args={"brief": "b", **extra}, output_key=None)
+    asyncio.run(PlanExecutor()._step_build_wbs(step, ProjectSession.new("qx-session", user_id="u")))
+    for key, value in extra.items():
+        assert seen[key] == value
+
+
+# --- the bridge: a stated zero crew is zero, never the guess ----------------
+
+@pytest.mark.parametrize("act,heads", [
+    ({"manpower": 0, "resources": ["a", "b"]}, 0),
+    ({"manpower": 3}, 3),
+    ({"resources": ["a", "b"]}, 8),   # nothing stated: the trade guess stays
+    ({"manpower": True, "resources": ["a"]}, 4),  # a bool is not a head count
+])
+def test_bridge_heads(act, heads):
+    from app.lib.schedule_bridge import _manpower
+
+    assert _manpower(act, 4) == heads
+
+
+# --- the rows door states its own figures in the readers' keys --------------
+
+@pytest.mark.parametrize("crew,heads", [(3, 3), (None, 0)])
+def test_a_built_row_states_its_heads(crew, heads):
+    from app.lib.schedule_rows import build_from_rows
+
+    built = build_from_rows([row("a", 4, crew=crew)])["activities"][0]
+    assert built["manpower"] == heads
+
+
+@pytest.mark.parametrize("rows,critical", [
+    ([row("a", 2), row("b", 3, preds=["a"])], 2),
+    ([row("a", 2), row("b", 9)], 1),
+])
+def test_the_rows_summary_counts_the_critical_rows(rows, critical):
+    from app.lib.schedule_rows import build_from_rows, run_network
+
+    assert run_network(build_from_rows(rows)["activities"])["critical_count"] == critical
+
+
+# --- the public path: a scripted model calls run_workflow -------------------
+
+def _turn(monkeypatch, conv, params):
+    from app.agents.driver import llm
+
+    seen: list = []
+    monkeypatch.setattr(llm, "call", scripted([
+        {"content": "", "tool_calls": [call("run_workflow",
+                                            {"workflow": "generate_wbs", "params": params}, "c1")]},
+    ] + [{"content": "Done."}] * 4, seen))  # the loop may take more rounds after a refusal
+    run_driver(agent(), user_message="a level 2 programme from my rows", conversation_id=conv)
+    # The result the model read, in the first round that carries it.
+    tool_msgs = [m for r in seen for m in r["messages"]
+                 if m.get("role") == "tool" and m.get("name") == "run_workflow"]
+    return json.loads(tool_msgs[0]["content"])
+
+
+@pytest.mark.parametrize("rows,days,built", [
+    ([row("a", 10), row("b", 15, preds=["a"])], 25, 2),
+    ([row("a", 4), row("b", 6, preds=["a"]), row("c", 1, preds=["b"])], 11, 3),
+])
+def test_rows_reach_the_door_through_run_workflow(monkeypatch, tmp_path, rows, days, built):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    install_driver_stream(monkeypatch)
+    no_retrieval(monkeypatch)
+    out = _turn(monkeypatch, "ws-p7-1700000000001", {"rows": rows, "start_date": "2027-01-04"})
+    assert out["ok"] is True, out
+    assert f"Schedule built: {built} activities over {days} working days" in out["answer"]
+
+
+@pytest.mark.parametrize("rows,refused", [
+    ([row("q", 3, basis=False)], ["q"]),
+    ([row("q", 3, basis=False), row("r", 2, basis=False)], ["q", "r"]),
+])
+def test_a_row_without_a_basis_is_refused_by_id_through_run_workflow(monkeypatch, tmp_path, rows, refused):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    install_driver_stream(monkeypatch)
+    no_retrieval(monkeypatch)
+    out = _turn(monkeypatch, "ws-p7-1700000000002", {"rows": rows})
+    assert out["ok"] is False
+    why = " ".join(out["why"])
+    for rid in refused:
+        assert f"{rid}: duration_days has no basis" in why
+    assert "built rows are staged" not in why
+
+
+@pytest.mark.parametrize("new,finish_days", [(20, 30), (5, 15)])
+def test_a_later_turn_changes_one_figure_and_says_old_and_new(monkeypatch, tmp_path, new, finish_days):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    install_driver_stream(monkeypatch)
+    no_retrieval(monkeypatch)
+    conv = "ws-p7-1700000000003"
+    _turn(monkeypatch, conv, {"rows": [row("a", 10), row("b", 15, preds=["a"])], "start_date": "2027-01-04"})
+    out = _turn(monkeypatch, conv, {"changes": [{"rows": ["b"], "figure": "duration_days", "value": new}]})
+    assert out["ok"] is True, out
+    assert f"Changed duration days on row b: 15 to {new}." in out["answer"]
+    assert f"Total duration days: 25 before, {finish_days} now." in out["answer"]

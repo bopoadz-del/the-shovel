@@ -140,7 +140,13 @@ def build_from_rows(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         if problems:
             refused[rid] = problems
             continue
+        crew = (row.get("crew") or {}).get("value") if isinstance(row.get("crew"), dict) else None
         built[rid] = {"id": rid, "name": row["name"], "duration_days": days, "manhours": mh,
+                      # Stated in the keys every schedule reader takes heads and
+                      # man-hours from; a row with no crew states zero heads, so
+                      # no reader puts a guessed crew on it.
+                      "manpower": crew if _positive(crew) else 0,
+                      **({"total_manhours": mh} if _positive(mh) else {}),
                       "wbs_phase": " / ".join(str(p) for p in row.get("wbs") or []),
                       "predecessors": [], "links": [], "resources": [], "row": row}
     changed = True
@@ -224,7 +230,63 @@ def run_network(activities: List[Dict[str, Any]], start_date: Optional[str] = No
             a["early_start_date"] = r.early_start.isoformat()
             a["early_finish_date"] = r.early_finish.isoformat()
     return {"total_duration_days": out.project_duration, "critical_path_activity_ids": out.critical_path,
+            "critical_count": len(out.critical_path or []),
             "project_finish": out.project_finish.isoformat() if out.project_finish else None,
             "peak_crew": hist.peak_total,
             # a row with a stated duration and no crew adds no one: not counted, not zero
             "crew_not_counted": [a["id"] for a in activities if not _crew(a)]}
+
+
+#: The arguments that select the rows door: either one present (a list, or
+#: anything else, which is refused) means the caller's rows build the schedule.
+ROWS_ARGS = ("rows", "changes")
+
+
+def wants_rows(args: Dict[str, Any]) -> bool:
+    """True when the call carries rows or changes for the rows door."""
+    return isinstance(args, dict) and any(args.get(k) is not None for k in ROWS_ARGS)
+
+
+def schedule_from_rows(args: Dict[str, Any], conversation_id: Optional[str]) -> Dict[str, Any]:
+    """The rows door: the caller's rows, added by id to the rows staged on the
+    conversation (``mode`` "new" starts over), and ``changes`` applied to the
+    staged rows. Rows that cannot be built come back by id under ``refused``.
+    Every caller (the tool and the workflow) reaches this one function."""
+    from app.core.conversation_wbs import load_conversation_wbs, stage_conversation_wbs
+
+    rows = args.get("rows", [])
+    changes = args.get("changes")
+    bad = [k for k, v in (("rows", rows), ("changes", changes)) if v is not None and not isinstance(v, list)]
+    if bad:
+        return {"status": "error", "action": "generate_wbs", "error": f"{' and '.join(bad)} must be a list"}
+    staged = load_conversation_wbs(conversation_id) if conversation_id and args.get("mode") != "new" else None
+    prior = [a["row"] for a in (staged or {}).get("activities") or [] if isinstance(a.get("row"), dict)]
+    if changes is not None and not prior:
+        return {"status": "error", "action": "generate_wbs",
+                "error": "there is no staged schedule on this conversation to change"}
+    applied, change_problems = [], []
+    if changes:
+        prior, applied, change_problems = apply_changes(prior, changes)
+    built = build_from_rows(merge_rows(prior, rows or []))
+    acts = built["activities"]
+    start = args.get("start_date") or (staged or {}).get("start_date")  # a later call keeps the dates
+    summary = run_network(acts, start) if acts else {}
+    result = {"status": "success" if acts else "error", "action": "generate_wbs",
+              "activities": acts, "summary": summary, "start_date": start,
+              "rows_built": len(acts), "refused": built["refused"],
+              "basis_counts": built["basis_counts"], "assumed_figures": built["assumed_figures"]}
+    if changes is not None:
+        old = (staged or {}).get("summary") or {}
+        result["change"] = {"figures": applied, "problems": change_problems, **{
+            k: {"old": old.get(k), "new": summary.get(k)}
+            for k in ("project_finish", "total_duration_days", "peak_crew")}}
+    if acts and conversation_id:
+        stage_conversation_wbs(conversation_id, result)
+    if built["refused"]:
+        result["error" if not acts else "note"] = (
+            f"{len(built['refused'])} of {len(acts) + len(built['refused'])} rows were not built ("
+            + "; ".join(f"{rid}: {', '.join(problems) or 'not built'}"
+                        for rid, problems in built["refused"].items())
+            + ")." + (" The built rows are staged: send" if acts else " Send")
+            + " the missing rows (same ids) to add them.")
+    return result

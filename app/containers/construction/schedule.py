@@ -2499,6 +2499,10 @@ class ConstructionScheduleMixin:
 
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
+        from app.lib.schedule_rows import schedule_from_rows, wants_rows
+        if wants_rows(p):
+            # The caller's own rows: one door, whichever path called.
+            return schedule_from_rows(p, p.get("conversation_id"))
 
         # No hardwired default input (ORDERS_28OCT_0700Z #1b): an empty/blank
         # brief stays empty and, with no structured scope, is refused as

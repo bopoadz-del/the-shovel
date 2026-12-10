@@ -67,8 +67,11 @@ def _manpower(a: Dict[str, Any], crew_per_trade: int) -> int:
     headcount unambiguously, so it is consulted before the guess.
     """
     v = a.get("manpower")
-    if isinstance(v, (int, float)) and v > 0:
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
         return int(v)
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and v == 0:
+        # The activity states it has no one on it: zero, never a guess.
+        return 0
     crew = a.get("crew_size")
     if isinstance(crew, (int, float)) and crew > 0:
         return int(crew)
