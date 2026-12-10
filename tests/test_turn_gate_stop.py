@@ -70,3 +70,30 @@ def test_stop_touches_only_the_turn_under_its_key(other_key):
 def test_stop_key_needs_user_and_conversation(user_id, conversation_id, expected):
     from app.routers.chat import _stop_key
     assert _stop_key(user_id, conversation_id) == expected
+
+
+@pytest.mark.parametrize("frames", [1, 3])
+def test_a_turn_that_ends_by_itself_leaves_no_key_behind(frames):
+    """``turn_gate._forget``: a finished turn's key is dropped, so the table of
+    stoppable turns does not grow with every turn ever run; a newer turn under
+    the same key is not dropped when an older one ends."""
+    async def run():
+        key = ("chat-turn", "user-a", f"conv-{frames}")
+        older = turn_gate.hold_until_done(_turn(frames, {"sent": 0, "closed": False}),
+                                          lambda: None, key=key)
+        first = await older.__anext__()
+        newer = turn_gate.hold_until_done(_turn(50, {"sent": 0, "closed": False}),
+                                          lambda: None, key=key)
+        await newer.__anext__()
+        rest = [item async for item in older]
+        await asyncio.sleep(0.02)
+        newer_kept = key in turn_gate._BY_KEY
+        assert turn_gate.stop(key) is True
+        _ = [item async for item in newer]
+        await asyncio.sleep(0.02)
+        return [first, *rest], newer_kept, key in turn_gate._BY_KEY
+
+    items, newer_kept, key_left = asyncio.run(asyncio.wait_for(run(), 10))
+    assert items == list(range(frames))
+    assert newer_kept is True        # the older turn's end did not drop the newer one
+    assert key_left is False         # and once the newer one ended, its key is gone
