@@ -352,9 +352,9 @@
     },
     {
       "id": "skill:planning.l2",
-      "fingerprint": "sha256:bd8b13adfd36497f",
+      "fingerprint": "sha256:4317106484d3cf7d",
       "approved": true,
-      "purpose": "Critical path and delay impact: early and late dates, total and free float, the critical path and the days of a stated delay absorbed by float, from the activities and logic supplied; it assumes no logic, and a duration no document or encoded item gives is stated as an ASSUMPTION with its reason.",
+      "purpose": "Critical path and delay impact: early and late dates, total and free float, the critical path and the days of a stated delay absorbed by float, from the activities and logic supplied; it assumes no durations or logic.",
       "not_to_be_confused_with": [
         {
           "id": "skill:planning.l5",
@@ -394,7 +394,7 @@
     },
     {
       "id": "skill:planning.l5",
-      "fingerprint": "sha256:289a80e5d2fad140",
+      "fingerprint": "sha256:4011374d4f29cfc9",
       "approved": false,
       "purpose": "Binding-constraint analysis: where work waits most from the records, the one constraint that bounds the work front and the response class (exploit, elevate, subordinate); a rate no record gives is stated as an ASSUMPTION with its reason.",
       "not_to_be_confused_with": [

@@ -282,7 +282,7 @@
     "title": "Critical path and delay impact (executor-backed)",
     "purpose": "compute early and late dates, total and free float, and the impact of a stated delay, from supplied activities and logic.",
     "inputs": "activities with durations and dependencies as supplied; the delay (activity and days) to test.",
-    "refusals": "assuming logic or crash percentages; using a duration no document or encoded item gives without stating it as an ASSUMPTION with its reason; netting concurrent delays without the contract's rule.",
+    "refusals": "assuming durations, logic or crash percentages; netting concurrent delays without the contract's rule.",
     "steps": [
      "where the documents give calendar dates only and no working calendar is stated, compute on calendar days, say so in one line, and show what changes if a working week is stated; never stop to ask for a calendar",
      "forward and backward pass in the executor",
@@ -292,7 +292,7 @@
      "show the working"
     ],
     "output": "the dates table, the critical path, the delay impact lines, the working.",
-    "done_when": "free float is computed, and every duration no document or encoded item gave is stated as an ASSUMPTION with its reason.",
+    "done_when": "free float is computed, no assumption was introduced.",
     "lineage": "standard CPM; text is ours.",
     "runs_on": ["formula:cpm_network", "formula:critical_path_float", "formula:delay_damages_daily", "document_type:project_documents"],
     "example": "Invented figures. The programme gives activities with durations in working days and their links (in its activity list and its milestone table: read both). cpm_network gives the dates and the critical path; for one activity early finish day 40, late finish day 46: critical_path_float gives 6 days of float. A 10-day delay to it uses the 6 days and moves completion 4 days. The Contract Data gives the delay damages rate and contract amount; delay_damages_daily takes those and 4 days. Where the question gives no completion or milestone date, the date is taken from the programme (its milestone table or activity list) and the answer says it came from there; it is not left as an unknown."
