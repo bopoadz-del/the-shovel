@@ -221,3 +221,55 @@ test('a file that finishes uploading while a send waits for the server goes with
     'the file that landed during the first send goes with the second question')
   ws.unmount()
 })
+
+test('files chosen together are each shown as going with the next message, until that message is sent', async () => {
+  const ws = await mountWorkspace()
+  const shown = () => Array.from(dom.window.document.querySelectorAll('[data-testid="composer-attached-file"]'))
+    .map((el) => el.textContent.replace(/\s+/g, ' ').trim())
+  await ws.attach('scope-a.pdf', 'scope-b.pdf')
+  await until('both uploads at the server', () => stub.uploadsHeld.length === 2)
+  // They land in an order the user did not choose; each one is listed.
+  await ws.releaseUploads(1)
+  await until('the first file listed', () => shown().length === 1)
+  await ws.releaseUploads(1)
+  await until('both files listed', () => shown().length === 2)
+  assert.deepEqual(shown().map((s) => /scope-[ab]\.pdf/.exec(s)?.[0]).sort(), ['scope-a.pdf', 'scope-b.pdf'])
+  // The one-line upload status clears itself; the list of what goes with the
+  // next message does not.
+  await new Promise((r) => setTimeout(r, 6_200))
+  await settle()
+  assert.equal(shown().length, 2, 'the list outlives the transient upload line')
+  await ws.type(QUESTION)
+  await ws.send()
+  await until('the send', () => stub.chatPosts.length === 1)
+  assert.equal(stub.chatPosts[0].document_ids.length, 2)
+  assert.deepEqual(shown(), [], 'sent files are no longer listed for the next message')
+  ws.unmount()
+})
+
+test('the list is per message: a refused send keeps it, a sent message clears it, the next file starts a new one', async () => {
+  const ws = await mountWorkspace()
+  const shown = () => Array.from(dom.window.document.querySelectorAll('[data-testid="composer-attached-file"]'))
+    .map((el) => /[\w-]+\.pdf/.exec(el.textContent)?.[0])
+  await ws.attach('first-scope.pdf')
+  await ws.releaseUploads()
+  await until('one file listed', () => shown().length === 1)
+  // Send pressed with the box emptied: nothing goes, the file stays listed.
+  const setValue = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set
+  await act(async () => {
+    setValue.call(ws.box(), '')
+    ws.box().dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+  await ws.send()
+  assert.equal(stub.chatPosts.length, 0)
+  assert.deepEqual(shown(), ['first-scope.pdf'])
+  await ws.type(QUESTION)
+  await ws.send()
+  await until('the send', () => stub.chatPosts.length === 1)
+  assert.deepEqual(shown(), [])
+  await ws.attach('second-scope.pdf')
+  await ws.releaseUploads()
+  await until('the new file listed', () => shown().length === 1)
+  assert.deepEqual(shown(), ['second-scope.pdf'], 'a file already sent is not listed again')
+  ws.unmount()
+})

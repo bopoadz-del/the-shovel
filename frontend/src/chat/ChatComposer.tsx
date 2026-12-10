@@ -115,6 +115,11 @@ export default function ChatComposer({
   const uploadsInFlightRef = useRef<string[]>([])
   const uploading = uploadsInFlight.length > 0
   const [attachStatus, setAttachStatus] = useState<string | null>(null)
+  // Every file that has landed and goes with the next message, one entry
+  // each, until that message is sent. The status line above is one line
+  // that the next upload overwrites and that clears itself; it cannot say
+  // which files go with the send.
+  const [attachedForNext, setAttachedForNext] = useState<string[]>([])
   const [recording, setRecording] = useState(false)
   const [popoverOpen, setPopoverOpen] = useState(false)
   const [slashIdx, setSlashIdx] = useState(0)
@@ -189,6 +194,7 @@ export default function ChatComposer({
     // the question isn't silently lost.
     if (onSend(trimmed) === false) return
     setText('')
+    setAttachedForNext([])
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
   }
 
@@ -320,6 +326,7 @@ export default function ChatComposer({
         ? `Attached: ${docName} -- ${observations.join('; ')}`
         : `Attached: ${docName}`
       setAttachStatus(statusMsg)
+      setAttachedForNext((prev) => [...prev, docName])
       onAttached?.(docName, docId, body?.document)
       // A photo's marker comes ready-made from the server: it carries the
       // text read off the image (OCR) as well as the observations, made safe
@@ -466,6 +473,16 @@ export default function ChatComposer({
             </button>
           </div>
         ))}
+
+        {attachedForNext.length > 0 && (
+          <ul className="chat-composer__attached" aria-label="Files going with your next message">
+            {attachedForNext.map((name, i) => (
+              <li key={`${i}-${name}`} className="chat-composer__docpin" data-testid="composer-attached-file">
+                Attached: {name}
+              </li>
+            ))}
+          </ul>
+        )}
 
         {slashOpen && (
           <div className="chat-composer__slash" role="listbox" aria-label="Pick an agent">
