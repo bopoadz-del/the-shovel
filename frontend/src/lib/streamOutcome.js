@@ -37,6 +37,39 @@ export function answerFollowsLastUserRow(rows, minUserRows = 1) {
   return rows.slice(lastUser + 1).some((r) => r && r.role === 'assistant')
 }
 
+/** Shown under a question whose answer the server is still producing. */
+export const STILL_RUNNING_MESSAGE =
+  'Still working on this answer. It will appear here when it is ready.'
+
+/**
+ * What a reopened conversation shows, from its stored rows and the server's
+ * word on whether a turn is in flight there (`turn`: `{ running, question }`).
+ * The stored rows alone cannot say that: a turn that is queued, or on a path
+ * that stores its question together with its answer, has no row yet.
+ *
+ * Returns `{ rows, waiting, userRows }`: the rows to show (the stored ones,
+ * plus the in-flight question when the store does not hold it yet), what the
+ * page is waiting for (`'running'`: a turn in flight; `'stored'`: a stored
+ * question with no answer and no turn in flight; `null`: nothing), and how
+ * many user rows the store will hold once the awaited answer is stored.
+ */
+export function reopenedSession(rows, turn) {
+  const stored = Array.isArray(rows) ? rows : []
+  const storedUserRows = stored.filter((r) => r && r.role === 'user').length
+  const unanswered = storedUserRows > 0 && !answerFollowsLastUserRow(stored, storedUserRows)
+  const running = Boolean(turn && turn.running)
+  if (!running) {
+    return { rows: stored, waiting: unanswered ? 'stored' : null, userRows: storedUserRows }
+  }
+  if (unanswered) return { rows: stored, waiting: 'running', userRows: storedUserRows }
+  const question = typeof turn.question === 'string' ? turn.question : ''
+  return {
+    rows: question ? [...stored, { role: 'user', content: question }] : stored,
+    waiting: 'running',
+    userRows: storedUserRows + 1,
+  }
+}
+
 /** How often, and for how long, the page asks for an answer the server may still store. */
 export const STORED_ANSWER_POLL_MS = 15_000
 export const STORED_ANSWER_MAX_WAIT_MS = 300_000
@@ -54,8 +87,12 @@ export async function waitForStoredAnswer({
   minUserRows = 1,
   intervalMs = STORED_ANSWER_POLL_MS,
   maxWaitMs = STORED_ANSWER_MAX_WAIT_MS,
+  inFlight = () => false,
 }) {
-  for (let waited = 0; waited < maxWaitMs; waited += intervalMs) {
+  // While the server says the turn is still in flight the wait goes on past
+  // `maxWaitMs`: the answer is coming, and only the server knows how long.
+  let sawInFlight = inFlight()
+  for (let waited = 0; waited < maxWaitMs || inFlight(); waited += intervalMs) {
     await sleep(intervalMs)
     if (shouldStop()) return null
     let rows
@@ -66,6 +103,10 @@ export async function waitForStoredAnswer({
     }
     if (shouldStop()) return null
     if (answerFollowsLastUserRow(rows, minUserRows)) return rows
+    // The turn was in flight and the same read now says it ended with no
+    // answer stored (stopped, or failed): none is coming.
+    if (rows && sawInFlight && !inFlight()) return null
+    sawInFlight = sawInFlight || inFlight()
   }
   return null
 }

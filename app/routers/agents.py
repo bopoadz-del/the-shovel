@@ -179,12 +179,24 @@ async def get_conversation_messages(
     """
     (await _off_loop(_enforce_conversation_access, conversation_id, auth))
 
+    turn = _turn_in_flight(auth.get("user_id"), conversation_id)
     conv = agent_memory.get_conversation(conversation_id)
     if conv is None:
-        return {"conversation_id": conversation_id, "messages": []}
+        return {"conversation_id": conversation_id, "messages": [], "turn": turn}
 
     msgs = (await _off_loop(_reopened_messages, conversation_id))
-    return {"conversation_id": conversation_id, "messages": msgs}
+    return {"conversation_id": conversation_id, "messages": msgs, "turn": turn}
+
+
+def _turn_in_flight(user_id, conversation_id: str) -> dict:
+    """Whether this user has a turn in flight in the conversation, and its
+    question. The stored rows alone cannot say: a turn that is queued, or on
+    a path that stores its question with its answer, has no row yet."""
+    from app.core import turn_gate
+    from app.routers.chat import _stop_key
+
+    question = turn_gate.in_flight(_stop_key(user_id, conversation_id))
+    return {"running": question is not None, "question": question}
 
 
 def _reopened_messages(conversation_id: str) -> list[dict]:

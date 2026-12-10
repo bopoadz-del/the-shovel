@@ -1514,8 +1514,18 @@ async def chat_stream_v1(
     # Same guard on the v1 path -- B6 was measured here. And the same hat
     # wrapper: the predefined-dispatch zero was measured here too.
     from app.core import turn_gate, turn_progress
-    with turn_timing.stage("queue"):
-        _release_turn = await turn_gate.acquire()
+    _turn_key = _stop_key(user_id, conversation_id)
+    _leave_door = turn_gate.arrive(_turn_key, prompt)
+    try:
+        with turn_timing.stage("queue"):
+            _free_slot = await turn_gate.acquire()
+    except BaseException:
+        _leave_door()
+        raise
+
+    def _release_turn() -> None:
+        _free_slot()
+        _leave_door()
     _identity = await _turn_identity(project_id)
     return StreamingResponse(
         turn_gate.hold_until_done(close_on_escape(turn_progress.opened(_with_stage_timings(redact_frames(
@@ -1523,7 +1533,7 @@ async def chat_stream_v1(
             with_hat_signals(with_answer_exit(event_stream(), prompt), prompt),
             request_id=get_request_id(),
         ), _identity))), request_id=get_request_id()), _release_turn,
-        key=_stop_key(user_id, conversation_id)),
+        key=_turn_key),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

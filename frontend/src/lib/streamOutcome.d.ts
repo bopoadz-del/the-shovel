@@ -12,4 +12,10 @@ export declare function waitForStoredAnswer<R extends { role: string }>(opts: {
   minUserRows?: number
   intervalMs?: number
   maxWaitMs?: number
+  inFlight?: () => boolean
 }): Promise<R[] | null>
+export declare const STILL_RUNNING_MESSAGE: string
+export declare function reopenedSession<R extends { role: string }>(
+  rows: ReadonlyArray<R> | null | undefined,
+  turn: { running?: boolean; question?: string | null } | null | undefined,
+): { rows: Array<R | { role: 'user'; content: string }>; waiting: 'running' | 'stored' | null; userRows: number }
