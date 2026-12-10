@@ -294,6 +294,19 @@ def test_the_download_line_is_said_only_when_an_export_is_offered(monkeypatch, t
     assert bool(out["exports"]) is offered
 
 
+@pytest.mark.parametrize("action", ["qx_no_such_workflow", "qy_unknown_action"])
+def test_an_action_with_no_plan_builder_is_not_handled(monkeypatch, tmp_path, action):
+    from app.core import predefined_reasoning as pr
+
+    async def no_container(_action, _context):
+        return None
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(pr, "_run_container_action", no_container)
+    out = asyncio.run(pr.run_workflow(action, {"message": "qx", "deliverable": True}, SimpleNamespace(data={})))
+    assert out == {"handled": False}
+
+
 # --- the planning tool's rows branch: a refused call is passed whole --------
 
 @pytest.mark.parametrize("bad", ["qx rows", {"id": "a"}])
