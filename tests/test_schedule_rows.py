@@ -219,10 +219,30 @@ def test_a_change_that_names_no_staged_row_or_no_known_figure_changes_nothing(ch
 
 
 @pytest.mark.parametrize("value", [0, -2, True, "5", None, float("nan"), float("inf"), float("-inf")])
-def test_a_changed_value_that_is_not_a_positive_number_is_refused_by_the_builder(value):
-    rows, applied, _ = apply_changes([qrow("a", 100, 0.5, 2, 10)],
-                                     [{"rows": ["a"], "figure": "crew", "value": value}])
-    assert applied and "a" in build_from_rows(rows)["refused"]
+def test_a_changed_value_that_is_not_a_positive_number_is_refused_and_the_row_kept(value):
+    staged = [qrow("a", 100, 0.5, 2, 10)]
+    rows, applied, problems = apply_changes(staged, [{"rows": ["a"], "figure": "crew", "value": value}])
+    assert applied == [] and rows[0] is staged[0]
+    assert len(problems) == 1 and problems[0].startswith(f"row a (crew to {value}) was refused: crew is not")
+    assert build_from_rows(rows)["refused"] == {}
+
+
+@pytest.mark.parametrize("bad_row,good_row,bad_value", [("a", "b", -1), ("b", "a", 0)])
+def test_only_the_row_a_change_would_break_is_refused_the_other_row_changes(bad_row, good_row, bad_value):
+    staged = [qrow("a", 100, 0.5, 2, 10), qrow("b", 40, 2.0, 1, 8)]
+    rows, applied, problems = apply_changes(staged, [
+        {"rows": [bad_row], "figure": "norm", "value": bad_value},
+        {"rows": [good_row], "figure": "crew", "value": 4},
+        {"rows": [bad_row], "figure": "crew", "value": 3},
+    ])
+    assert applied == [{"row": good_row, "figure": "crew", "old": staged[[r["id"] for r in staged].index(good_row)]
+                        ["crew"]["value"], "new": 4}]
+    i = [r["id"] for r in staged].index(bad_row)
+    assert rows[i] is staged[i]
+    # one line for the refused row, naming both of its asked figures
+    assert len(problems) == 1
+    assert problems[0].startswith(f"row {bad_row} (norm to {bad_value}, crew to 3) was refused: norm is not")
+    assert build_from_rows(rows)["refused"] == {}
 
 
 @pytest.mark.parametrize("crews,peak", [((2, 3), 5), ((4, 1), 5), ((2, 7), 9)])

@@ -117,6 +117,19 @@ def apply_changes(staged: List[Dict[str, Any]], changes: List[Any]
             fig["basis"] = {"by_user": True, **({"label": label} if label else {})}
             row[key] = fig
             applied.append({"row": rid, "figure": key, "old": old.get("value"), "new": ch.get("value")})
+    # A change the row cannot be built with is refused, not kept: the row stays
+    # as staged and the refusal is said once, so no "changed" line names a row
+    # the door did not keep.
+    for rid in dict.fromkeys(a["row"] for a in applied):
+        i = by_id[rid]
+        _, _, bad = row_duration(rows[i])
+        if bad:
+            rows[i] = staged[i]
+            mine = [a for a in applied if a["row"] == rid]
+            applied = [a for a in applied if a["row"] != rid]
+            asked = ", ".join(f"{a['figure'].replace('_', ' ')} to {a['new']}" for a in mine)
+            problems.append(f"row {rid} ({asked}) was refused: {'; '.join(bad)}; "
+                            "the row keeps its earlier figures")
     return rows, applied, problems
 
 

@@ -854,14 +854,15 @@ async def run_workflow(action: str, context: Dict[str, Any],
                    else is_deliverable_request(context.get("message", "")))
     plan = builder(context)
     run = await PlanExecutor().run(plan, session)
-    deliver = DELIVER_REGISTRY.get(action, deliver_schedule)
-    answer = deliver(session, deliverable, context.get("message") or "")
     wbs = session.data.get("wbs") if isinstance(session.data.get("wbs"), dict) else {}
     cid = context.get("conversation_id")
     if cid and wbs:
         from app.core.conversation_wbs import stage_conversation_wbs
         stage_conversation_wbs(str(cid), wbs)
     export = _export_descriptor(context) if deliverable else None
+    deliver = DELIVER_REGISTRY.get(action, deliver_schedule)
+    # The answer offers a download only when there is an export to download.
+    answer = deliver(session, export is not None, context.get("message") or "")
     built = bool(session.data.get(RESULT_KEY_REGISTRY.get(action, "schedule_summary")))
     return {
         "handled": True,

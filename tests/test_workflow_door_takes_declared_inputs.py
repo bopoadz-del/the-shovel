@@ -257,6 +257,43 @@ def test_a_later_turn_changes_one_figure_and_says_old_and_new(monkeypatch, tmp_p
     assert f"Total duration days: 25 before, {finish_days} now." in out["answer"]
 
 
+@pytest.mark.parametrize("bad", [-3, 0])
+def test_a_later_turn_change_the_row_cannot_take_is_refused_once_and_the_row_kept(monkeypatch, tmp_path, bad):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    install_driver_stream(monkeypatch)
+    no_retrieval(monkeypatch)
+    conv = "ws-p7-1700000000004"
+    _turn(monkeypatch, conv, {"rows": [row("a", 10), row("b", 15, preds=["a"])], "start_date": "2027-01-04"})
+    out = _turn(monkeypatch, conv, {"changes": [{"rows": ["b"], "figure": "duration_days", "value": bad}]})
+    assert out["ok"] is True, out
+    answer = out["answer"]
+    assert "Changed" not in answer
+    assert answer.count("row b") == 1
+    assert f"Not changed: row b (duration days to {bad}) was refused: duration_days is not a positive number" \
+        in answer
+    # the row is kept as staged: two activities, the same 25 days
+    assert "Schedule built: 2 activities over 25 working days" in answer
+    assert "rows were not built" not in answer
+
+
+@pytest.mark.parametrize("project_id,offered", [(None, False), ("p-offer", True)])
+@pytest.mark.parametrize("days", [4, 9])
+def test_the_download_line_is_said_only_when_an_export_is_offered(monkeypatch, tmp_path, project_id, offered, days):
+    import asyncio
+    from app.core.predefined_reasoning import run_workflow
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    no_retrieval(monkeypatch)
+    context = {"message": "qx", "project_id": project_id, "deliverable": True, "document_ids": [],
+               "conversation_id": f"ws-{project_id or 'none'}-170000000000{days}",
+               "params": {"rows": [row("a", days)], "start_date": "2027-01-04"}}
+    session = SimpleNamespace(data={})
+    out = asyncio.run(run_workflow("generate_wbs", context, session))
+    assert f"Schedule built: 1 activities over {days} working days" in out["answer"]
+    assert ("ready to download" in out["answer"]) is offered
+    assert bool(out["exports"]) is offered
+
+
 # --- the planning tool's rows branch: a refused call is passed whole --------
 
 @pytest.mark.parametrize("bad", ["qx rows", {"id": "a"}])
