@@ -693,20 +693,59 @@ def test_safety_wind_pressure_neighbour_names_both_codes(safety, speed, kz):
     assert en["velocity_pressure_pa"] == round(0.5 * 1.25 * speed ** 2, 1)        # and here they do not
 
 
-# -- neighbours are of the line's kind (KIND_OF) ---------------------------------------
+# -- a neighbour is any catalogue entry but the line itself --------------------------------
 
-@pytest.mark.parametrize("part,index,neighbour,kind", [
-    ("formulas", 0, "kernel:quantities", "formula"),
-    ("formulas", 0, "skill:quantities.q2", "formula"),
-    ("formulas", 3, "knowledge:boq_units_of_measurement", "formula"),
-    ("knowledge", 0, "formula:rebar_weight", "knowledge"),
-    ("skills", 1, "formula:rebar_weight", "skill"),
+def _line(pack, line_id):
+    return next(l for part in kp.LINE_PARTS for l in pack[part] if l["id"] == line_id)
+
+
+@pytest.mark.parametrize("kernel,line_id,neighbour", [
+    ("kernel:contracts", "formula:score_risk", "skill:contracts.c6"),
+    ("kernel:contracts", "skill:contracts.c6", "formula:score_risk"),
+    ("kernel:quantities", "formula:rebar_weight", "skill:quantities.q2"),
+    ("kernel:quantities", "knowledge:boq_units_of_measurement", "formula:rebar_weight"),
+    ("kernel:quantities", "skill:quantities.q5", "knowledge:boq_units_of_measurement"),
 ])
-def test_a_neighbour_of_another_kind_is_refused(pack, entries, part, index, neighbour, kind):
-    line = pack[part][index]
+def test_a_neighbour_of_another_kind_passes(shipped, entries, kernel, line_id, neighbour):
+    pack = copy.deepcopy(shipped[kernel])
+    line = _line(pack, line_id)
+    assert entries[neighbour]["kind"] != entries[line_id]["kind"]
     line["not_to_be_confused_with"] = [{"id": neighbour, "difference": "one difference."}]
+    assert kp.problems(pack, entries) == []
+
+
+@pytest.mark.parametrize("part,index,ghost", [
+    ("formulas", 0, "skill:quantities.no_such_step"),
+    ("skills", 1, "formula:no_such_formula_x"),
+    ("knowledge", 0, "knowledge:no_such_entry_x"),
+])
+def test_a_neighbour_that_is_no_catalogue_entry_is_refused(pack, entries, part, index, ghost):
+    line = pack[part][index]
+    line["not_to_be_confused_with"] = [{"id": ghost, "difference": "one difference."}]
     found = kp.problems(pack, entries)
-    assert f"{part}/{line['id']}: neighbour {neighbour!r} is not a catalogue {kind}" in found, found
+    assert found == [f"{part}/{line['id']}: neighbour {ghost!r} is not a catalogue entry"], found
+
+
+@pytest.mark.parametrize("kernel,line_id,same,other", [
+    ("kernel:contracts", "formula:score_risk", "formula:monte_carlo_cost_percentiles", "skill:contracts.c6"),
+    ("kernel:quantities", "formula:rebar_weight", "formula:rebar_by_area", "skill:quantities.q2"),
+])
+def test_a_cross_kind_neighbour_reaches_the_model_as_a_same_kind_one_does(
+        shipped, entries, kernel, line_id, same, other):
+    # the turn's own text (teaching_block), not line_text alone: stamped,
+    # approved, then rendered under the kernel id in the same row form
+    rendered = {}
+    for neighbour in (same, other):
+        pack = copy.deepcopy(shipped[kernel])
+        _line(pack, line_id)["not_to_be_confused_with"] = [
+            {"id": neighbour, "difference": f"apart from {neighbour}."}]
+        kp.stamp(pack, entries)
+        _line(pack, line_id)["approved"] = True
+        block = kp.teaching_block({kernel: pack}, entries)
+        rendered[neighbour] = [r for r in block.splitlines() if "not to be confused with" in r]
+    for neighbour in (same, other):
+        assert rendered[neighbour] == [f"  not to be confused with {neighbour}: apart from {neighbour}."]
+    assert entries[same]["kind"] != entries[other]["kind"]
 
 
 @pytest.mark.parametrize("part,index,neighbour", [

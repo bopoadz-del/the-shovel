@@ -15,8 +15,9 @@ A pack is hand-written data in four parts, each line carrying ``approved``:
 
 Code checks a pack, it never writes a line's words (``problems``):
 every formula and skill the kernel owns has its line and nothing else does;
-every id a pack names is a catalogue entry of the kind its place takes
-(``KIND_OF``); a chain's linked output and input carry the same declared
+every line and chain-step id is a catalogue entry of the kind its place
+takes (``KIND_OF``), and every neighbour a line names is a catalogue entry
+of any kind other than the line itself; a chain's linked output and input carry the same declared
 unit, unless the receiving formula declares a companion unit input for that
 input (``a`` / ``a_unit``) and the chain hands that companion the very unit
 the linked output carries (``_states_source_unit``), in which case the
@@ -49,8 +50,9 @@ DIR_NAME = "catalogue_packs"
 LINE_PARTS = ("formulas", "knowledge", "skills")
 
 #: The catalogue kind each part's lines are about. A line's neighbours
-#: ("not to be confused with") are of the same kind as the line: a formula
-#: is confused with another formula, a skill with another skill.
+#: ("not to be confused with") may be of any kind: a formula can be confused
+#: with a skill that does the same job by procedure, so a neighbour need only
+#: be a catalogue entry that exists and is not the line itself.
 KIND_OF = {"formulas": "formula", "knowledge": "knowledge", "skills": "skill"}
 
 #: The fields of a line that are not its words: the stamp itself and the
@@ -314,8 +316,9 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
     """Why ``pack`` is not a valid pack of its kernel, each as ``where:
     what``; empty when it is valid. The schema first; then: the kernel is a
     kernel or the base pack (``owned_ids``); its formulas and skills each have exactly one line and no
-    other formula or skill has one; every id named (a line, a neighbour, a
-    chain step) is a catalogue entry of the part's kind; a chain's links
+    other formula or skill has one; every line and chain step is a catalogue
+    entry of the part's kind; every neighbour is a catalogue entry (of any
+    kind) and not the line itself; a chain's links
     agree in unit (see ``_chain_problems``). Whether a chain's example
     figures are what the formulas give is ``example_problems``."""
     found = schema_problems(pack)
@@ -347,9 +350,9 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
                 other = entries.get(neighbour["id"])
                 if neighbour["id"] == line["id"]:
                     found.append(f"{part}/{line['id']}: names itself as a neighbour")
-                elif other is None or other["kind"] != kind_of[part]:
+                elif other is None:
                     found.append(f"{part}/{line['id']}: neighbour {neighbour['id']!r} "
-                                 f"is not a catalogue {kind_of[part]}")
+                                 f"is not a catalogue entry")
     chain_ids = [c["id"] for c in pack["chains"]]
     if len(set(chain_ids)) != len(chain_ids):
         found.append("chains: two chains share an id")
