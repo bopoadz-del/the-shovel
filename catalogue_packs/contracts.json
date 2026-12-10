@@ -206,9 +206,9 @@
     },
     {
       "id": "delay_range_to_damages_exposure",
-      "fingerprint": "sha256:14221eac7f6a2045",
+      "fingerprint": "sha256:863db0cb29e2f895",
       "approved": false,
-      "purpose": "Delay-damages exposure as a cost risk: the total at an optimistic, a most likely and a pessimistic number of days of delay, each by the same flat daily amount, then those three totals as one item's three-point range in a seeded cost Monte Carlo, giving the P50, P80 and P90 exposure. No cap is applied.",
+      "purpose": "Delay-damages exposure as a cost risk: the total at an optimistic, a most likely and a pessimistic number of days of delay, each by the same flat daily amount, then those three totals as one item's three-point range, sampled as a triangular distribution in a seeded cost Monte Carlo, giving the P50, P80 and P90 exposure. No cap is applied.",
       "steps": [
         {
           "formula": "formula:delay_damages_daily",
@@ -251,7 +251,9 @@
                 "step": 2,
                 "output": "total_amount"
               }
-            }
+            },
+            "iterations": 10000,
+            "seed": 1
           }
         }
       ],
@@ -278,8 +280,18 @@
         },
         {
           "step": 3,
+          "output": "p50",
+          "value": 151815.1787
+        },
+        {
+          "step": 3,
           "output": "p80",
           "value": 207094.8305
+        },
+        {
+          "step": 3,
+          "output": "p90",
+          "value": 235055.6979
         }
       ]
     }
