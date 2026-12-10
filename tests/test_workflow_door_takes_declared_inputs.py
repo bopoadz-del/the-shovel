@@ -340,8 +340,9 @@ def test_deliver_schedule_says_what_was_built(acts, days):
     assert f"Schedule built: {acts} activities over {days} working days" in text
 
 
-def test_deliver_schedule_with_nothing_staged_says_it_could_not_build():
+@pytest.mark.parametrize("data", [{}, {"schedule_summary": {}}])
+def test_deliver_schedule_with_nothing_staged_says_it_could_not_build(data):
     from app.core.predefined_reasoning import deliver_schedule
 
-    text = deliver_schedule(SimpleNamespace(data={}), deliverable=False, message="qx")
+    text = deliver_schedule(SimpleNamespace(data=data), deliverable=False, message="qx")
     assert text == "I could not build the schedule for this request."
