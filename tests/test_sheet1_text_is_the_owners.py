@@ -121,26 +121,33 @@ def test_the_cross_kind_neighbours_stay_listed_until_the_pack_check_takes_them()
         assert other not in [n["id"] for n in PACKS[ident][2]["not_to_be_confused_with"]]
 
 
-def test_the_stage_50_set_of_the_three_packs_is_the_sheet_and_nothing_else():
+@pytest.mark.parametrize("pack", SHEET_PACKS)
+def test_the_stage_50_set_of_each_pack_is_the_sheet_and_nothing_else(pack):
+    data = json.loads((ROOT / "catalogue_packs" / f"{pack}.json").read_text(encoding="utf-8"))
     staged = set()
-    for name in SHEET_PACKS:
-        data = json.loads((ROOT / "catalogue_packs" / f"{name}.json").read_text(encoding="utf-8"))
-        for part in ("formulas", "knowledge", "skills"):
-            staged |= {l["id"] for l in data[part] if l.get("stage") == 50}
-    assert staged == {o["id"] for o in OWNER if ":" in o["id"]}       # a chain has no id prefix and no stage
-    assert not {"formula:leed_points_estimate"} & staged
-    assert len(staged) == 32
+    for part in ("formulas", "knowledge", "skills"):
+        staged |= {l["id"] for l in data[part] if l.get("stage") == 50}
+    # a chain has no id prefix and no stage
+    assert staged == {o["id"] for o in OWNER if ":" in o["id"] and PACKS[o["id"]][0] == pack}
+    assert "formula:leed_points_estimate" not in staged
 
 
-def test_no_sheet_line_is_approved():
-    assert [o["id"] for o in OWNER if PACKS[o["id"]][2].get("approved")] == []
+def test_the_stage_50_set_of_the_three_packs_is_32_lines():
+    assert len([o for o in OWNER if ":" in o["id"]]) == 32
 
 
-def test_the_lines_dropped_or_moved_off_the_sheet_are_not_on_it():
-    on_sheet = {o["id"] for o in OWNER}
-    assert not on_sheet & {"package_cost_per_area", "monthly_values_to_delay_damages", "formula:leed_points_estimate"}
-    leed = PACKS["formula:leed_points_estimate"][2]
-    assert "stage" not in leed and leed["approved"] is False
+@pytest.mark.parametrize("owner", OWNER, ids=[o["id"] for o in OWNER])
+def test_no_sheet_line_is_approved(owner):
+    assert not PACKS[owner["id"]][2].get("approved")
+
+
+@pytest.mark.parametrize("dropped", ["package_cost_per_area", "monthly_values_to_delay_damages",
+                                     "formula:leed_points_estimate"])
+def test_a_line_dropped_or_moved_off_the_sheet_is_not_on_it_and_stays_unapproved(dropped):
+    assert dropped not in {o["id"] for o in OWNER}
+    line = PACKS[dropped][2]
+    assert line["approved"] is False
+    assert "stage" not in line
 
 
 def _names_a_line_points_at(line):
@@ -149,7 +156,7 @@ def _names_a_line_points_at(line):
     return names
 
 
-def test_a_sheet_line_that_points_at_an_unapproved_name_off_the_sheet_is_listed_with_where_that_name_waits():
+def _unapproved_names_off_the_sheet():
     on_sheet = {o["id"] for o in OWNER}
     found = {}
     for o in OWNER:
@@ -162,4 +169,13 @@ def test_a_sheet_line_that_points_at_an_unapproved_name_off_the_sheet_is_listed_
             pack, _, target = {**PACKS, **ELSEWHERE}[name]
             if not target.get("approved"):
                 found.setdefault(name, (pack, set()))[1].add(o["id"])
-    assert found == WAITING_ON_AN_UNAPPROVED_NAME
+    return found
+
+
+def test_no_unapproved_name_off_the_sheet_is_pointed_at_without_being_listed():
+    assert set(_unapproved_names_off_the_sheet()) == set(WAITING_ON_AN_UNAPPROVED_NAME)
+
+
+@pytest.mark.parametrize("name", sorted(WAITING_ON_AN_UNAPPROVED_NAME))
+def test_a_sheet_line_that_points_at_an_unapproved_name_off_the_sheet_is_listed_with_where_that_name_waits(name):
+    assert _unapproved_names_off_the_sheet()[name] == WAITING_ON_AN_UNAPPROVED_NAME[name]
