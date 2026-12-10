@@ -70,13 +70,33 @@ def test_card_inputs_are_the_card_then_the_declared_params(monkeypatch, declared
     assert routes.card_inputs("qx_flow") == expected
 
 
-def test_a_workflow_with_no_same_named_tool_lists_only_its_card(monkeypatch):
+@pytest.mark.parametrize("card", [{"qx_a": "A"}, {"qx_b": "B", "qx_c": "C"}])
+def test_a_workflow_with_no_same_named_tool_lists_only_its_card(monkeypatch, card):
     from app.agents.core import tool_registry
     from app.agents.driver import routes
 
     monkeypatch.setattr(tool_registry, "get", lambda n: None)
-    monkeypatch.setattr(routes, "cards", lambda: {"qx_flow": {"inputs": {"qx_a": "A"}}})
-    assert routes.card_inputs("qx_flow") == {"qx_a": "A"}
+    monkeypatch.setattr(routes, "cards", lambda: {"qx_flow": {"inputs": card}})
+    assert routes.card_inputs("qx_flow") == card
+
+
+@pytest.mark.parametrize("name", ["qx_flow", "qy_other"])
+def test_a_workflow_with_no_card_gets_its_summary_line_and_no_inputs(monkeypatch, name):
+    from app.agents.driver import routes
+
+    monkeypatch.setattr(routes, "cards", lambda: {})
+    monkeypatch.setattr(routes, "_summary", lambda n: f"Summary of {n}")
+    line = routes._entry(name)
+    assert line == f"- {name}: Summary of {name}."
+    assert "Inputs:" not in line
+
+
+@pytest.mark.parametrize("name", ["qx_not_a_workflow", ""])
+def test_run_refuses_a_workflow_name_not_in_the_catalogue(name):
+    from app.agents.driver import routes
+
+    out = asyncio.run(routes.run({"workflow": name}, "qx", None, None, "ws-p9-1"))
+    assert out == {"ok": False, "error": f"No workflow named {name!r}."}
 
 
 # --- delivery: the plan forwards every param; the step forwards every arg ---
@@ -95,6 +115,22 @@ def test_the_schedule_plan_forwards_every_param_to_its_door(params):
     assert step.args["conversation_id"] == "ws-p9-1"
     # What the plan works out itself still wins over a same-named param.
     assert step.args["user_message"] == "qx"
+
+
+@pytest.mark.parametrize("doc_ids", [["d1"], ["d1", "d2"]])
+def test_the_schedule_plan_extracts_attached_documents_first(doc_ids):
+    from app.core.predefined_reasoning import build_schedule_plan
+
+    plan = build_schedule_plan({"message": "qx", "params": {}, "document_ids": doc_ids})
+    assert plan.steps[0].type == "extract_document"
+    assert plan.steps[0].args == {"document_ids": doc_ids}
+
+
+def test_the_schedule_plan_with_no_documents_has_no_extract_step():
+    from app.core.predefined_reasoning import build_schedule_plan
+
+    plan = build_schedule_plan({"message": "qx", "params": {}})
+    assert all(s.type != "extract_document" for s in plan.steps)
 
 
 @pytest.mark.parametrize("unit,msg,expected", [
@@ -219,3 +255,50 @@ def test_a_later_turn_changes_one_figure_and_says_old_and_new(monkeypatch, tmp_p
     assert out["ok"] is True, out
     assert f"Changed duration days on row b: 15 to {new}." in out["answer"]
     assert f"Total duration days: 25 before, {finish_days} now." in out["answer"]
+
+
+# --- the planning tool's rows branch: a refused call is passed whole --------
+
+@pytest.mark.parametrize("bad", ["qx rows", {"id": "a"}])
+def test_the_tool_passes_a_malformed_call_refusal_whole(monkeypatch, tmp_path, bad):
+    from app.agents.core.tool_registry import ToolCall
+    from app.agents.hats.planning import tools
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    out = tools._generate_from_rows(ToolCall(agent=None, name="generate_wbs", args={"rows": bad},
+                                             conversation_id="ws-p9-1700000000002"))
+    assert out["ok"] is False
+    assert "activities_sample" not in out["result"]
+    assert out["result"]["status"] == "error" and out["result"]["error"]
+
+
+@pytest.mark.parametrize("rows,refused", [
+    ([row("q", 3, basis=False)], ["q"]),
+    ([row("q", 3, basis=False), row("r", 2, basis=False)], ["q", "r"]),
+])
+def test_the_tool_names_unbased_rows_and_builds_nothing(monkeypatch, tmp_path, rows, refused):
+    from app.agents.core.tool_registry import ToolCall
+    from app.agents.hats.planning import tools
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    out = tools._generate_from_rows(ToolCall(agent=None, name="generate_wbs", args={"rows": rows},
+                                             conversation_id="ws-p9-1700000000004"))
+    assert out["ok"] is False
+    assert out["result"]["activities_sample"] == []
+    for rid in refused:
+        assert rid in json.dumps(out["result"]["refused"])
+
+
+@pytest.mark.parametrize("rows,built", [
+    ([row("a", 2)], 1),
+    ([row("a", 2), row("b", 3, preds=["a"])], 2),
+])
+def test_the_tool_answers_a_built_rows_schedule_with_a_sample(monkeypatch, tmp_path, rows, built):
+    from app.agents.core.tool_registry import ToolCall
+    from app.agents.hats.planning import tools
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    out = tools._generate_from_rows(ToolCall(agent=None, name="qx_tool", args={"rows": rows},
+                                             conversation_id="ws-p9-1700000000003"))
+    assert out["ok"] is True and out["name"] == "generate_wbs"
+    assert len(out["result"]["activities_sample"]) == built
