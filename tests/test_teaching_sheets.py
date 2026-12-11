@@ -103,13 +103,14 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
     assert (found or {}).get("id") == sheet_id
 
 
-# -- as shipped: sheet 1 (owner, 11 Dec) is the only stage-50 teaching on ---------
+# -- as shipped: sheets 1 (owner, 11 Dec) and 2 (owner, 12 Dec) are on --------------
 
 #: How many switched-on items each shipped sheet holds: sheet 1's commercial and
 #: contracts formula, knowledge and skill lines on money and contract, and the two
-#: formulas they wait on, on the sheets of their own kernels. Sheet 1's base lines
-#: and its chains (a chain carries no stage) teach every turn.
-_SHIPPED_ON_SHEET = {"sheet:money_and_contract": 21, "sheet:time_and_supply": 1,
+#: formulas they wait on, on the sheets of their own kernels; sheet 2's 18 ready
+#: formula, knowledge and skill lines on time and supply. The base lines, the
+#: chains and the craft (no stage) teach every turn.
+_SHIPPED_ON_SHEET = {"sheet:money_and_contract": 21, "sheet:time_and_supply": 19,
                      "sheet:measurement": 0, "sheet:design": 0, "sheet:site_quality_and_safety": 1}
 
 

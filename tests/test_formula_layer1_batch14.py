@@ -597,9 +597,8 @@ def test_f110_b_one_day_step(area, total):
     assert _ok(F110, {"floor_area_m2": area})["total_days"] == total
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "suspected defect: zero floor area returns a 42-day programme with four "
-    "1-day installation stages instead of refusing; no area means no work"))
+# No area means no work: a floor area of 0 is refused (owner, 12 Dec), as a
+# negative one always was.
 @pytest.mark.parametrize("params", [
     {"floor_area_m2": 0},
     {"floor_area_m2": 0, "num_floors": 5},

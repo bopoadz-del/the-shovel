@@ -126,6 +126,21 @@ def entries():
     return {e["id"]: e for e in catalogue.entries()}
 
 
+@pytest.fixture(scope="module")
+def hinted():
+    return {e["id"]: e for e in catalogue.hinted_entries()}
+
+
+def _packed_ids():
+    """Ids with an approved, non-stale kernel pack line: the model reads the
+    line's words on top of the file's hint (``catalogue_files.apply_pack_lines``)."""
+    from app.agents.driver import kernel_packs
+
+    basis = kernel_packs._entries()
+    return {key.split("/", 1)[1] for pack in kernel_packs.load().values()
+            for key in kernel_packs.approved_lines(pack, basis)}
+
+
 @pytest.mark.parametrize("flag", [True, False])
 def test_exactly_the_pinned_files_are_approved(shipped, flag):
     having = sorted(i for i, doc in shipped.items() if doc["hints"]["approved"] is flag)
@@ -188,9 +203,11 @@ def _declared(entry_id):
 
 
 @pytest.mark.parametrize("entry_id", APPROVED)
-def test_each_approved_hint_reaches_its_entry(shipped, entries, entry_id):
+def test_each_approved_hint_reaches_its_entry(shipped, entries, hinted, entry_id):
     use, avoid = cf.hint_text(shipped[entry_id])
-    entry = entries[entry_id]
+    # An entry whose pack line is switched on reads that line on top of the
+    # hint; the hint itself reaches the entry the line is stamped against.
+    entry = (hinted if entry_id in _packed_ids() else entries)[entry_id]
     assert use and use.startswith(shipped[entry_id]["hints"]["purpose"].strip())
     # A registry's own declaration is never replaced (``enrich``): the file's
     # text fills only what the registry leaves empty.

@@ -4,9 +4,9 @@
   "formulas": [
     {
       "id": "formula:cash_flow",
-      "fingerprint": "sha256:96c65ca4f4d394cc",
-      "approved": false,
-      "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over 30, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does); it does not give the month-by-month net cash.",
+      "fingerprint": "sha256:3b726c81796b56ea",
+      "approved": true,
+      "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over 30, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does); it does not give the month-by-month net cash. When the advance, the retention or the lag is not passed it uses an advance of 10 per cent, retention of 5 per cent and a payment lag of 15 days. The advance and the retention are passed as fractions (0.10 for 10 per cent): an advance of 10 is refused as outside 0 to 1. With any payment lag above 0 days (15 days is already 1 month), the last month's certificate, and the retention release in it, is paid after the last month of the series and is not counted in the cash or the peak.",
       "not_to_be_confused_with": [
         {
           "id": "formula:calculate_payment",
@@ -23,7 +23,7 @@
     {
       "id": "formula:cpm_network",
       "fingerprint": "sha256:2c9414daee9de10f",
-      "approved": false,
+      "approved": true,
       "purpose": "Forward and backward pass over a whole activity network with its links and lags: early and late dates, total and free float of every activity, the project duration and the critical path.",
       "not_to_be_confused_with": [
         {
@@ -83,7 +83,7 @@
     {
       "id": "formula:crew_days_from_rate_row",
       "fingerprint": "sha256:915bc9556623e21b",
-      "approved": false,
+      "approved": true,
       "purpose": "Crew-days for a quantity of one finishing-trade work item at the planner template row's rate (quantity over rate per crew-day); the quantity's unit is converted into the row's unit when it is the same kind and refused, naming both, when it is not. The template is unverified, never a project figure.",
       "not_to_be_confused_with": [
         {
@@ -104,8 +104,8 @@
     },
     {
       "id": "formula:electrical_installation_sequence",
-      "fingerprint": "sha256:0085f83b98656f1d",
-      "approved": false,
+      "fingerprint": "sha256:d33e28e0d1cfe9e8",
+      "approved": true,
       "purpose": "Durations of the electrical installation stages the caller names, each the total area (floor area times floors) over the output rate the caller gives for that stage, rounded up to whole days, and their sum; a stage given no positive rate is left out, and it holds no stage list of its own.",
       "not_to_be_confused_with": [
         {
@@ -123,7 +123,7 @@
     {
       "id": "formula:floor_cycle_progress",
       "fingerprint": "sha256:7120b5d57903e326",
-      "approved": false,
+      "approved": true,
       "purpose": "Weighted progress across floor or zone elements: completed over total units per element, and the sum of each element's progress times its weight over the sum of the weights.",
       "not_to_be_confused_with": [
         {
@@ -141,7 +141,7 @@
     {
       "id": "formula:manhours_scurve",
       "fingerprint": "sha256:d4e25ff613fb3023",
-      "approved": false,
+      "approved": true,
       "purpose": "Planned and actual man-hours to date as percentages of the planned total, and a productivity index: the planned percentage divided by the actual percentage.",
       "not_to_be_confused_with": [
         {
@@ -177,7 +177,7 @@
     {
       "id": "formula:monte_carlo_percentiles",
       "fingerprint": "sha256:9d65ce348e65c5ca",
-      "approved": false,
+      "approved": true,
       "purpose": "Seeded Monte Carlo of a total duration made of items with a three-point range each (low, most likely, high; triangular): the P50, P80 and P90 totals, the mean, and the chance of finishing within the most likely total.",
       "not_to_be_confused_with": [
         {
@@ -194,9 +194,9 @@
     },
     {
       "id": "formula:plumbing_flow_programme",
-      "fingerprint": "sha256:6b82759f5949f8da",
-      "approved": false,
-      "purpose": "Durations of the plumbing stages from material submittal to handover for a floor area and number of floors, with fixed days for submittal, procurement, water connection and handover and area-driven days for the fixing and testing stages.",
+      "fingerprint": "sha256:4a02fe1ae59ccd7a",
+      "approved": true,
+      "purpose": "Durations of the plumbing stages from material submittal to handover for a floor area and number of floors, with fixed days for submittal, procurement, water connection and handover and area-driven days for the fixing and testing stages. A floor area of 0 or less is refused.",
       "not_to_be_confused_with": [
         {
           "id": "formula:electrical_installation_sequence",
@@ -219,7 +219,7 @@
     {
       "id": "formula:productivity_benchmark",
       "fingerprint": "sha256:488ee60e486a754e",
-      "approved": false,
+      "approved": true,
       "purpose": "Looks up an indicative rate per crew-day, its unit and crew for a finishing-trade work item in an owner-supplied planner template marked unverified; a work item not in the template gets no rate.",
       "not_to_be_confused_with": [
         {
@@ -278,9 +278,9 @@
     },
     {
       "id": "formula:supervision_ratio",
-      "fingerprint": "sha256:eb3ca4e2624f0362",
-      "approved": false,
-      "purpose": "Supervisors per discipline and in total, HSE officers and document controllers for given quantities of concrete, steel, piping, cable and area, at the quantity per supervisor the caller gives.",
+      "fingerprint": "sha256:8f56c4eddc9d13c1",
+      "approved": true,
+      "purpose": "Supervisors per discipline and in total, HSE officers and document controllers for given quantities of concrete, steel, piping, cable and area, at the quantity per supervisor the caller gives. Each discipline's supervisors, the HSE officers and the document controllers are each rounded up to whole persons.",
       "not_to_be_confused_with": [
         {
           "id": "formula:crew_sizing",
@@ -299,7 +299,7 @@
     {
       "id": "knowledge:productivity_norms_planning_defaults",
       "fingerprint": "sha256:ea69d36bd2d96ab2",
-      "approved": false,
+      "approved": true,
       "purpose": "Published low, typical and high daily outputs per tradesman for common building trades and material planning norms, to cite and state when the project's own outputs are not given; the contractor's measured outputs override them.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -311,19 +311,6 @@
       "example": {
         "given": "internal plaster, 2 coats, one tradesman, 8-hour shift, normal conditions",
         "result": "14 m2 a day low, 18 typical, 24 high; state the value chosen and cite the table (figures from the knowledge file)"
-      }
-    },
-    {
-      "id": "knowledge:evm_thresholds_and_traffic_lights",
-      "fingerprint": "sha256:564f1ff64470330a",
-      "approved": false,
-      "purpose": "How to read CPI and SPI: their definitions, the traffic-light bands, TCPI and forecasting, to read after a performance index has been computed.",
-      "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "Before a performance index has been computed: it is read after CPI and SPI exist, to interpret them.",
-      "example": {
-        "given": "CPI values 0.85, 0.95 and 1.05",
-        "result": "0.85 is red, 0.95 is amber, 1.05 is green (the knowledge file's worked examples)"
       }
     },
     {
@@ -629,8 +616,8 @@
   "skills": [
     {
       "id": "skill:planning.l1",
-      "fingerprint": "sha256:af31d988ab7b37f7",
-      "approved": false,
+      "fingerprint": "sha256:dd877e740ac1791e",
+      "approved": true,
       "purpose": "Lookahead constraint sweep: for each activity of the next weeks and each tracked constraint, cleared with evidence, open with an owner and date, or UNKNOWN; it never moves a date.",
       "not_to_be_confused_with": [
         {
@@ -642,10 +629,13 @@
       "when_not": "When a date is to be moved: it never moves a date.",
       "steps": [
         "list each activity of the next weeks and each tracked constraint",
-        "mark each pair cleared with evidence, open with an owner and date, or UNKNOWN"
+        "mark each pair cleared with evidence, open with an owner and date, or UNKNOWN",
+        "list the activities that cannot start as planned and the one constraint that blocks each",
+        "offer a crew fallback only as a question to the planner"
       ],
-      "done_when": "every activity and constraint pair carries one of the three states.",
+      "done_when": "every activity and constraint pair carries one of the three states, every cleared pair has its evidence and every open pair its owner.",
       "refusals": [
+        "marking a constraint cleared without evidence.",
         "moving a date."
       ]
     },
@@ -670,8 +660,8 @@
     },
     {
       "id": "skill:planning.l4",
-      "fingerprint": "sha256:5b3cea0c220a21e6",
-      "approved": false,
+      "fingerprint": "sha256:65dc7956e0044aa4",
+      "approved": true,
       "purpose": "Meeting minutes to actions: recorded decisions, actions with owner and date or UNKNOWN and their source line, and previous actions carried forward; it invents no owner or date.",
       "not_to_be_confused_with": [
         {
@@ -684,17 +674,19 @@
       "steps": [
         "record the decisions",
         "list the actions with owner and date or UNKNOWN and the source line of each",
-        "carry previous actions forward"
+        "carry previous actions forward",
+        "list the items raised with no decision as open"
       ],
       "done_when": "every action names its source line and an owner and date or UNKNOWN.",
       "refusals": [
-        "inventing an owner or a date."
+        "inventing an owner or a date.",
+        "turning a discussion into a decision that was not recorded."
       ]
     },
     {
       "id": "skill:planning.l5",
-      "fingerprint": "sha256:4011374d4f29cfc9",
-      "approved": false,
+      "fingerprint": "sha256:a347b3f154783537",
+      "approved": true,
       "purpose": "Binding-constraint analysis: where work waits most from the records, the one constraint that bounds the work front and the response class (exploit, elevate, subordinate); a rate no record gives is stated as an ASSUMPTION with its reason.",
       "not_to_be_confused_with": [
         {
@@ -711,11 +703,13 @@
       "steps": [
         "find where work waits most from the records",
         "name the one constraint that bounds the work front",
-        "give its response class: exploit, elevate or subordinate"
+        "give its response class: exploit, elevate (added capacity, only as a question to the planner) or subordinate",
+        "name the next constraint to watch once this one moves"
       ],
       "done_when": "one constraint is named with the records it rests on.",
       "refusals": [
-        "a rate estimated without stating it as an ASSUMPTION with its reason."
+        "a rate estimated without stating it as an ASSUMPTION with its reason.",
+        "proposing resource changes with a cost."
       ]
     }
   ],
@@ -835,7 +829,7 @@
     },
     {
       "id": "programme_to_crew_productivity",
-      "fingerprint": "sha256:e8aeb2fa89b89a67",
+      "fingerprint": "sha256:dda80e72a1e8e7aa",
       "approved": true,
       "purpose": "The crew plan a programme window implies: run the installation programme for the stated floors to get its window in working days, size the crews to deliver the stated quantity inside that window at the given crew-day rate, then read the productivity per man-hour that crew plan implies.",
       "steps": [
@@ -994,7 +988,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": true
     },
     {
       "id": "planning.craft.004",
@@ -1006,7 +1000,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": true
     },
     {
       "id": "planning.craft.005",

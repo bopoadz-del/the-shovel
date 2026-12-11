@@ -4,9 +4,9 @@
   "formulas": [
     {
       "id": "formula:bid_weighted_totals",
-      "fingerprint": "sha256:04f83fe0416e8564",
-      "approved": false,
-      "purpose": "Weighted total of each bidder's scores: weight times score, summed, divided by the sum of the weights. Pass the bidders that passed the gates, each with a name and a score under each weighted criterion's name, and the weights the user or the tender gives. Weights 0.6 and 0.4 with A at 80 and 70 total (0.6 x 80 + 0.4 x 70) / 1 = 76, and B at 60 and 90 totals 72; weights 30 and 70 give the same totals as 0.3 and 0.7. Without weights it asks for them. If B has no technical score it computes no totals and says B has no score for technical; it is not counted as 0. Equal totals share a rank: weights 1 and 1 give A and B 75 each, both rank 1. It returns totals and their working, and recommends no bidder.",
+      "fingerprint": "sha256:c22121eba4d73cfd",
+      "approved": true,
+      "purpose": "Weighted total of each bidder's scores: weight times score, summed, divided by the sum of the weights. Pass the bidders that passed the gates, each with a name and a score under each weighted criterion's name, and the weights the user or the tender gives. Weights 0.6 and 0.4 with A at 80 and 70 total (0.6 x 80 + 0.4 x 70) / 1 = 76, and B at 60 and 90 totals 72; weights 30 and 70 give the same totals as 0.3 and 0.7. Without weights it asks for them. If B has no technical score it computes no totals and says B has no score for technical; it is not counted as 0. The weights must add to 100, or to 1 as fractions: weights that add to anything else (1 and 1, 2 and 1) are refused and none is rescaled. Equal totals share a rank: weights 0.5 and 0.5 give A and B 75 each, both rank 1. It returns totals and their working, and recommends no bidder.",
       "not_to_be_confused_with": [
         {
           "id": "formula:evaluate_tender",
@@ -14,7 +14,7 @@
         }
       ],
       "stage": 50,
-      "when_not": "When the weights or a bidder's score under a weighted criterion are not given: it asks for them or computes no totals. When a price is given as an amount and is to be turned into a score, or a recommended tenderer is asked for: that is evaluate_tender.",
+      "when_not": "When the weights or a bidder's score under a weighted criterion are not given: it asks for them or computes no totals. When a price is given as an amount and is to be turned into a score, or a recommended tenderer is asked for: that is evaluate_tender. When the weights add to neither 100 nor 1: it refuses them and rescales none.",
       "example": {
         "given": "bidders A (technical 80, commercial 70) and B (technical 60, commercial 90); weights technical 0.6, commercial 0.4",
         "result": "A weighted_total 76.0 rank 1, B weighted_total 72.0 rank 2 (calculator run)"
@@ -55,7 +55,7 @@
     {
       "id": "formula:evaluate_tender",
       "fingerprint": "sha256:6dc50f012f02310a",
-      "approved": false,
+      "approved": true,
       "purpose": "Ranks tenderers by a weighted total of their criterion scores. Pass for each tenderer a name and a score for each weighted criterion, under the criterion's name or name_score. Without weights it uses technical 0.45, commercial 0.45, hse 0.07 and local_content 0.03: A at 80, 70, 90 and 50 totals 75.3 and B at 70, 90, 80 and 60 totals 79.4, so B is ranked first and recommended. Weights adding up to 100 (within 0.5) are read as percent: 60 and 39.5 are, but 60 and 39.4 are not and are used as written, so A at technical 80 totals 4800.0; pass weights adding up to 1 or to 100. A criterion whose name has the word price, cost, sum or amount, given as the amount itself, is scored lowest amount / tenderer's amount x 100: prices 1000000 and 800000 score 80 and 100, so A at technical 80 and B at 60, weighted 60 and 40, total 80.0 and 76.0 and A is recommended; commercial is a score, not an amount. Give every tenderer its amount or every tenderer a price_score, not a mix: with a price_score of 70 on A only, B's price of 800000 is read as its score and B totals 320036.0. A criterion a tenderer does not have counts as 0; scores are not checked against 0 to 100, so 150 is used as written; equal totals keep the order given. No tenderers is refused, and tenderers with no score for any weighted criterion get the question which scores each tenderer has.",
       "not_to_be_confused_with": [
         {
@@ -75,7 +75,7 @@
     {
       "id": "knowledge:procurement.tender_lifecycle",
       "fingerprint": "sha256:4fdd5479c575c141",
-      "approved": false,
+      "approved": true,
       "purpose": "The tender lifecycle as states, from Job Requisition (with a Sole Source justification signed by the estimator, the project management lead and the contracts manager when the source is single), through the Request for Authority to Tender, the RFP, tender queries (closed before analysis), tender analysis (a signed evaluation report before a preferred tenderer), BAFO, to award on an award recommendation letter. To read beside evaluate_tender, which scores the tenders at the analysis step and does not move a tender between states.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -84,7 +84,7 @@
     {
       "id": "knowledge:roads.heavy_lift_feasibility",
       "fingerprint": "sha256:c7c76a51baba9b99",
-      "approved": false,
+      "approved": true,
       "purpose": "Required capacity per crane for a lift shared by several cranes: beam weight times a rigging factor, divided by the number of cranes (66.6 t at a factor of 1.1 on 2 cranes is 36.63 t each), feasible only below each crane's rated capacity at the actual boom length and radius, with a margin kept. A site-experience reference, not verified against a standard. To read beside crane_planning, which counts cranes for a month's tonnage and does not check one lift.",
       "not_to_be_confused_with": [
         {

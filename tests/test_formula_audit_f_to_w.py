@@ -334,10 +334,13 @@ class TestPlumbingFlowProgramme:
         assert r["total_days"] == 261
         assert r["stages"]["handover"]["cumulative_days"] == 261
 
-    def test_zero_area_keeps_fixed_plus_one_day_floors(self):
-        # max(1, ceil(0/rate))=1 for four rate stages; +38 fixed = 42.
-        r = _ok("plumbing_flow_programme", floor_area_m2=0, num_floors=1)
-        assert r["total_days"] == 42
+    @pytest.mark.parametrize("area", [0, -1])
+    def test_a_floor_area_of_zero_or_less_is_refused(self, area):
+        # No floor to fit out: no programme. 0 used to give the fixed 38
+        # days plus 1 day per area stage (42), a programme for nothing.
+        env = run_calculation("plumbing_flow_programme", {"floor_area_m2": area, "num_floors": 1})
+        assert env.get("status") == "error", env
+        assert env["rejected"][0]["parameter"] == "floor_area_m2"
 
 
 class TestPostTensioningForce:
