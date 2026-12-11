@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:break_even_point",
-      "fingerprint": "sha256:1763e3eb6e542fb5",
+      "fingerprint": "sha256:d88b363d38ac2a4e",
       "approved": false,
       "purpose": "Break-even quantity and revenue: fixed costs divided by the contribution per unit (price less variable cost per unit), with the smallest whole quantity that covers the fixed costs; when the price is not above the variable cost there is no break-even and it says so.",
       "not_to_be_confused_with": [
@@ -13,12 +13,7 @@
           "difference": "roi_calculator gives the return of one gain against one cost; break_even_point gives the quantity at which income covers the fixed costs."
         }
       ],
-      "stage": 50,
-      "when_not": "When the price is not above the variable cost per unit: there is then no break-even and the calculator says so. It is not a return measure for one gain against one cost.",
-      "example": {
-        "given": "fixed costs 120000, price per unit 50, variable cost per unit 30, expected quantity 8000",
-        "result": "contribution per unit 20; break-even 6000 units and revenue 300000; profit at the expected quantity 40000; margin of safety 25 percent (calculator run)"
-      }
+      "stage": 50
     },
     {
       "id": "formula:calculate_evm",
@@ -66,21 +61,16 @@
     },
     {
       "id": "formula:cost_plus_additions",
-      "fingerprint": "sha256:2eab8bcc57c39004",
+      "fingerprint": "sha256:8b16c3c4f69aa0a7",
       "approved": false,
-      "purpose": "Selling price from a cost and the percentage additions a tender states (overheads, profit, risk), on the basis the tender states: on_cost, each rate a share of the cost so the additions sum, or compounding, each rate a share of the running total in the order given. Each addition is worked to the cent and the price is the cost plus those additions. The rates and the basis are supplied and never assumed; a missing basis is asked for, a basis that is neither is refused, and so are no rates, a rate below 0 or above 1000, and a cost of 0. The answer also gives the price on the other basis and the margin on the selling price. It proposes no rate and no markup.",
+      "purpose": "Selling price from a cost plus the percentage additions a tender states (overheads, profit, risk), on_cost (each rate a share of the cost) or compounding (each rate a share of the running total), with the price on the other basis and the margin on the selling price; the rates and the basis are supplied, never assumed.",
       "not_to_be_confused_with": [
         {
           "id": "formula:roi_calculator",
           "difference": "roi_calculator gives the return of one gain against one cost; cost_plus_additions builds a selling price from a cost and stated percentage additions."
         }
       ],
-      "stage": 50,
-      "when_not": "When the tender states no percentage additions or no basis: the rates and the basis are supplied, none is assumed. It does not return a return on investment.",
-      "example": {
-        "given": "cost 100000, additions 10 and 5 percent in that order",
-        "result": "on cost the price is 115000 (margin on price 13.0435 percent); compounding it is 115500 (margin on price 13.4199 percent); the two bases differ, so the stated basis decides (calculator run)"
-      }
+      "stage": 50
     },
     {
       "id": "formula:interim_payment_to_date",
@@ -100,20 +90,14 @@
     },
     {
       "id": "formula:leed_points_estimate",
-      "fingerprint": "sha256:ea4debe8e2417d11",
+      "fingerprint": "sha256:9b918c38e1f38d0a",
       "approved": false,
       "purpose": "The certification level of a LEED v4 BD+C point total: Certified from 40 points, Silver from 50, Gold from 60, Platinum from 80, not certified below 40.",
-      "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "When the question is about cost, cash or payment: it only maps a LEED point total to its certification level.",
-      "example": {
-        "given": "points 55",
-        "result": "certification level Silver (Certified from 40, Silver from 50, Gold from 60, Platinum from 80); 39.5 points is Not certified and 80 is Platinum (calculator run)"
-      }
+      "not_to_be_confused_with": []
     },
     {
       "id": "formula:roi_calculator",
-      "fingerprint": "sha256:2c7315661d409528",
+      "fingerprint": "sha256:a73d939f3f241f24",
       "approved": false,
       "purpose": "Return on investment as a percentage of cost, (gain less cost) over cost, with the net profit; the gain is the whole amount returned, not the profit. A zero cost is refused.",
       "not_to_be_confused_with": [
@@ -122,89 +106,40 @@
           "difference": "break_even_point gives the quantity at which income covers fixed costs; roi_calculator gives the return of one gain against one cost."
         }
       ],
-      "stage": 50,
-      "when_not": "When the question is the quantity at which income covers fixed costs: that is the break-even point.",
-      "example": {
-        "given": "gain 260000, cost 200000",
-        "result": "net profit 60000; return on investment 30 percent (calculator run)"
-      },
-      "fed_by": [
-        {
-          "id": "formula:monte_carlo_cost_percentiles",
-          "what": "the 80th percentile cost, as the cost, when the return is asked at a risk-adjusted cost"
-        }
-      ]
+      "stage": 50
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:evm_thresholds_and_traffic_lights",
-      "fingerprint": "sha256:68b0119d7ea3f32d",
+      "fingerprint": "sha256:f6828edb5a14ebce",
       "approved": false,
       "purpose": "How to read CPI and SPI: their definitions, the traffic-light bands, TCPI and forecasting, to read after a performance index has been computed.",
       "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "Before a performance index has been computed: it is read after CPI and SPI exist, to interpret them.",
-      "fed_by": [
-        {
-          "id": "formula:calculate_evm",
-          "what": "CPI and SPI"
-        }
-      ]
+      "stage": 50
     },
     {
       "id": "knowledge:procurement.interim_payment_flow",
-      "fingerprint": "sha256:006782d536badc3b",
+      "fingerprint": "sha256:bd225f7c09b076f3",
       "approved": false,
       "purpose": "The steps an interim payment passes through, from the registered payment request to the cost consultant's recommendation, the payment-certificate checklist and the payment advice; no payment advice is issued before the checklist has passed.",
       "not_to_be_confused_with": [],
-      "stage": 50,
-      "informs": [
-        "formula:interim_payment_to_date",
-        "formula:calculate_interim_payment",
-        "formula:calculate_payment"
-      ],
-      "when_not": "When a figure is to be computed: this describes the steps an interim payment passes through, the calculators it informs compute the amounts. It does not issue a payment advice; none is issued before the checklist has passed.",
-      "feeds": [
-        {
-          "id": "formula:calculate_payment",
-          "what": "The certificate check in the payment cycle is the arithmetic of claimed against certified."
-        },
-        {
-          "id": "formula:interim_payment_to_date",
-          "what": "the steps of the interim payment cycle this calculation sits in"
-        },
-        {
-          "id": "formula:calculate_interim_payment",
-          "what": "the steps of the interim payment cycle this calculation sits in"
-        }
-      ]
+      "stage": 50
     }
   ],
   "skills": [
     {
       "id": "skill:commercial.q1",
-      "fingerprint": "sha256:2b2d59919ded7bb9",
+      "fingerprint": "sha256:b4bf5aabd8d3685d",
       "approved": false,
-      "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it.",
+      "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it; internal consistency only, it says nothing of what the market pays and supplies no rate.",
       "not_to_be_confused_with": [
         {
           "id": "skill:commercial.q4",
-          "difference": "The change pricing narrative explains how a change is priced, from numbers given with their sources; the unit-rate consistency review checks whether supplied rates and quantities hang together before a bid."
+          "difference": "q4 explains how a change is priced, from numbers given with their sources; q1 checks whether supplied rates and quantities hang together before a bid."
         }
       ],
-      "stage": 50,
-      "steps": [
-        "flag lines where quantity and rate do not make sense together (unit mismatch, order of magnitude)",
-        "flag items that look missing for the scope and project type",
-        "flag arithmetic inconsistencies between similar lines",
-        "name the three figures to check against the user's own data first"
-      ],
-      "done_when": "the review is internal-consistency only and every flag names a check.",
-      "refusals": [
-        "saying whether a rate is market-correct; supplying a rate; silently correcting arithmetic."
-      ],
-      "when_not": "When the ask is whether a rate is right for the market, or to supply a rate: the review checks internal consistency only and does neither."
+      "stage": 50
     },
     {
       "id": "skill:commercial.q3",
@@ -215,27 +150,16 @@
     },
     {
       "id": "skill:commercial.q4",
-      "fingerprint": "sha256:235f50ddf8b89f0e",
+      "fingerprint": "sha256:19559869086a75a9",
       "approved": false,
-      "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line.",
+      "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line; it proposes no rate or markup.",
       "not_to_be_confused_with": [
         {
           "id": "skill:commercial.q1",
-          "difference": "The unit-rate consistency review checks whether supplied rates and quantities hang together before a bid; the change pricing narrative explains how a change is priced, from numbers given with their sources."
+          "difference": "q1 checks whether supplied rates and quantities hang together before a bid; q4 explains how a change is priced, from numbers given with their sources."
         }
       ],
-      "stage": 50,
-      "steps": [
-        "state the basis the contract prescribes with the clause as cited or UNKNOWN",
-        "explain the method per element (measured against bill rates, pro-rata from a bill rate, daywork records, quotation)",
-        "then the numbers table with sources",
-        "then exclusions and assumptions the reader must confirm"
-      ],
-      "done_when": "every number has a source, the method precedes the numbers.",
-      "refusals": [
-        "proposing rates or markups; pricing from memory; mixing time-related cost into the direct cost without saying so."
-      ],
-      "when_not": "When the ask is to propose rates or markups, or to price from memory: the narrative takes the numbers as given inputs with their sources."
+      "stage": 50
     }
   ],
   "chains": [
@@ -298,9 +222,9 @@
     },
     {
       "id": "risk_cost_to_return",
-      "fingerprint": "sha256:5f13808b740d2e06",
+      "fingerprint": "sha256:95cc24e27362193f",
       "approved": false,
-      "purpose": "Return on an investment at a risk-adjusted cost: take the 80th percentile of a three-point cost estimate, then the return of the stated gain against that cost.",
+      "purpose": "Return on an investment at a risk-adjusted cost: the cost is the 80th percentile of a three-point cost estimate, not its most likely value, and the gain is the whole amount returned, not the profit.",
       "steps": [
         {
           "formula": "formula:monte_carlo_cost_percentiles",

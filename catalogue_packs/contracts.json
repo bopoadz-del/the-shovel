@@ -4,278 +4,167 @@
   "formulas": [
     {
       "id": "formula:delay_damages_daily",
-      "fingerprint": "sha256:3bab3cc1e4042a57",
+      "fingerprint": "sha256:4dcfde05cfe84847",
       "approved": false,
-      "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8. A flat amount of 100 governs over a rate: 100 per day with a rate of 5 gives 100.00 per day, and the rate is not used in the figure, but a rate given beside it is still checked, so 100 per day with a rate of 150 is refused. The rate path needs a contract amount: a rate of 0.1 with a contract amount of 0 is refused, and with 1000000 gives 1000.00 per day, the same with a flat amount of 0 given beside it. A rate of 100 is taken and 100.01 is refused. No cap and no time bar is applied; the currency is a label only.",
-      "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "When delay damages are to be capped or checked against a time bar: no cap and no time bar is applied. When the contract's own rate or amount is not known: the figure only multiplies what is passed.",
-      "example": {
-        "given": "amount_per_day 100, days 3",
-        "result": "daily_amount 100.0, total_amount 300.0 (calculator run); contract_amount 1000000, rate_percent 0.1, days 5 gives daily_amount 1000.0, total_amount 5000.0 (calculator run)"
-      },
-      "fed_by": [
+      "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8.",
+      "not_to_be_confused_with": [
         {
-          "id": "formula:cash_flow",
-          "what": "its contract_value can be passed as the contract_amount of the rate path"
+          "id": "formula:interim_payment_to_date",
+          "difference": "That one gives the amount due on an interim payment certificate and takes no delay damages; this one gives the damages only. Taking the damages off an amount due is a separate step."
+        },
+        {
+          "id": "formula:arithmetic_step",
+          "difference": "That one does one step on two values, such as taking the damages total off an amount due; this one gives the damages. This one applies no limit: its total is the daily amount times the days, so compare it with the limit of delay damages the contract states before using it."
         }
       ],
-      "feeds": [
-        {
-          "id": "formula:monte_carlo_cost_percentiles",
-          "what": "its totals at three delays can be the low, most_likely and high of a cost range"
-        }
-      ]
+      "stage": 50
     },
     {
       "id": "formula:enforce_critical_rules",
-      "fingerprint": "sha256:cdbf1f0082acc00c",
+      "fingerprint": "sha256:0f965f6989d3dd6d",
       "approved": false,
-      "purpose": "Checks a piece of document text for one critical rule, an approval word beside a design word, and gives the words to use instead (accepted, for comment, buy-off). Each of the words approve, approves, approved or approval beside each of the design words design, drawing, package, review, consultant, architect, engineer or document is a violation, as in The engineer approves the drawing.; The invoice was approved., with no design word, is not. APPROVED DRAWING, in capitals, is flagged the same, but APPROVED DESİGN, written with a dotted İ, is not; approval of engineering is flagged, the design word engineer read inside engineering. Name the forms the check read: some near forms are not flagged, such as approving, approvals and unapproved, and some are, such as pre-approved. The other critical rules held beside it (stop-work resumption, RFM not a variation and the rest) are not checked by this formula: work resumed without a written stop-work release comes back compliant.",
+      "purpose": "Checks document text for one critical rule, an approval word (approve, approves, approved, approval) in the same text as a design word (design, drawing, package, review, consultant, architect, engineer, document), and gives the words to use instead (accepted, for comment, buy-off); the other critical rules are not checked and nothing is rewritten.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",
           "difference": "validate_design_status checks one status word written on a design document against the allowed and forbidden statuses; enforce_critical_rules scans free text for the word approved in a design context."
         }
       ],
-      "stage": 50,
-      "when_not": "When any other critical rule is to be checked (stop-work resumption, RFM not a variation): only the approval-word-beside-a-design-word rule is read. When the text is to be corrected: it reports the violation and the words to use, it rewrites nothing.",
-      "example": {
-        "given": "document_text 'The engineer approves the drawing.'",
-        "result": "compliant False, violation_count 1, correct words accepted / for comment / buy-off (calculator run); 'The invoice was approved.' gives compliant True, violation_count 0 (calculator run)"
-      }
+      "stage": 50
     },
     {
       "id": "formula:generate_doc_number",
-      "fingerprint": "sha256:aaab6fd0e700b8ec",
+      "fingerprint": "sha256:be8f32dcaedbed0d",
       "approved": false,
-      "purpose": "The register number of a project document from its type and sequence number, by a fixed template per type: RFI, IR, JR, PR and WP with 4 digits (RFI-0042); VO, RFM and DD with 3 (VO-042); NCR and PDN with 3 and the year in the number when a year is given (NCR-2024-042), otherwise without it (NCR-042). Pass one of these types; xyz, a type outside the list, gives XYZ-0042, and a year given with VO is not written (VO-042). Sequence 1 to 99999 (0 and 100000 are refused); year 1900 to 2200 (1899 and 2201 are refused).",
+      "purpose": "The register number of a project document from its type and sequence number, by a fixed template per type: RFI, IR, JR, PR and WP with 4 digits; VO, RFM and DD with 3; NCR and PDN with 3 and the year when one is given; a type outside the list still gives a number, and it reads no register.",
       "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "When a number already issued is to be looked up or checked for a duplicate: it builds a number from a type and a sequence, it reads no register. When the type is outside the listed ones: it still returns a number, so the type is to be one of the listed.",
-      "example": {
-        "given": "doc_type NCR, sequence 42, year 2024",
-        "result": "document_number NCR-2024-042 (calculator run); RFI, sequence 42 gives RFI-0042 (calculator run)"
-      }
+      "stage": 50
     },
     {
       "id": "formula:next_ncr_status",
-      "fingerprint": "sha256:02e426888cd8d253",
+      "fingerprint": "sha256:aad2964c29db3f7c",
       "approved": false,
-      "purpose": "The next step of the non-conformance (NCR) workflow after a given status, in the fixed sequence RAISED, ACKNOWLEDGED, DISPOSITION_PROPOSED, DISPOSITION_REVIEWED, APPROVED, IMPLEMENTING, VERIFYING, CLOSED. Pass a status from this sequence; disposition proposed and Disposition-Proposed are read as DISPOSITION_PROPOSED. After CLOSED there is no next step and the workflow is complete. Some spellings are refused with the sequence, such as close, and DISPOSITION  PROPOSED written with two spaces; some are read as a status, such as raısed, written with a dotless ı, which is read as RAISED.",
+      "purpose": "The next step of the non-conformance (NCR) workflow after a given status, in the fixed sequence RAISED, ACKNOWLEDGED, DISPOSITION_PROPOSED, DISPOSITION_REVIEWED, APPROVED, IMPLEMENTING, VERIFYING, CLOSED; after CLOSED there is no next step. It moves no status and knows the NCR sequence only.",
       "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "When a status change is to be allowed or recorded: it gives the next step in the fixed sequence only, it moves nothing. When the workflow is another kind (RFI, variation): it knows the NCR sequence only.",
-      "example": {
-        "given": "ncr_status ACKNOWLEDGED",
-        "result": "next_status DISPOSITION_PROPOSED, workflow_complete False (calculator run)"
-      }
+      "stage": 50
     },
     {
       "id": "formula:score_risk",
-      "fingerprint": "sha256:03da1866b7d4b1aa",
+      "fingerprint": "sha256:97e685467b6daaf5",
       "approved": false,
-      "purpose": "Risk score as probability times impact, each a whole-number rating from 1 to 5 (1 and 5 are taken, 0 and 6 are refused, and 2.5 is asked for again as not a whole number), out of 25, with its band: GREEN up to 4, AMBER 5 to 9, RED 10 and above, so 2 by 2 (4) is GREEN, 1 by 5 (5) and 3 by 3 (9) are AMBER, and 2 by 5 (10) is RED; AMBER and RED require action. A rating, not money or time.",
+      "purpose": "Risk score as probability times impact, each a whole-number rating from 1 to 5, out of 25, with its band: GREEN up to 4, AMBER 5 to 9, RED 10 and above; a rating, not money or time, and a rating off the 1 to 5 scale is refused.",
       "not_to_be_confused_with": [
         {
           "id": "formula:monte_carlo_cost_percentiles",
           "difference": "monte_carlo_cost_percentiles gives cost percentiles from three-point cost ranges; score_risk gives a 1 to 25 rating and its band from two 1 to 5 ratings, with no money."
+        },
+        {
+          "id": "skill:contracts.c6",
+          "difference": "c6 builds the risk register and rates on the project's own scales, or marks a risk UNRATED; score_risk only multiplies two 1 to 5 ratings already given, and serves a register only where the project's scales are 1 to 5."
         }
       ],
-      "stage": 50,
-      "when_not": "When a risk is to be valued in money or time: the score is a rating out of 25, not an amount or a delay. When the likelihood or impact is not on the 1 to 5 scale: it is refused, it does not convert another scale.",
-      "example": {
-        "given": "probability 3, impact 4",
-        "result": "score 12, band RED, requires_action True (calculator run); probability 2, impact 2 gives score 4, band GREEN (calculator run)"
-      }
+      "stage": 50
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:fidic_2017_administration",
-      "fingerprint": "sha256:490ae947cd6ddc92",
+      "fingerprint": "sha256:eb9dccc24403b62a",
       "approved": false,
-      "purpose": "FIDIC 2017 contract administration in practice: document precedence, the Engineer's determinations, programme and time (EOT grounds, the 28-day notice), taking-over and defects, measurement and payment, securities, suspension and termination, the Clause 20 claims time-bars (notice 28 days from awareness, fully detailed claim 84 days) and the DAAB. It states that delay damages are at a pre-agreed rate capped in the Contract Data, the cap delay_damages_daily does not apply. To read beside the contract itself, which governs.",
+      "purpose": "FIDIC 2017 contract administration in practice: document precedence, the Engineer's determinations, time and EOT grounds, taking-over and defects, measurement and payment, securities, suspension and termination, the Clause 20 claims time-bars (notice within 28 days and fully detailed claim within 84 days, both from awareness) and the DAAB. Delay damages are at a pre-agreed rate capped in the Contract Data. The contract governs.",
       "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "When a time limit or a sum is to be calculated: it states the clauses and time-bars as read, it computes no date and no amount. When the contract in hand is not on the FIDIC 2017 form or amends these clauses: the contract's own text governs."
+      "stage": 50
     },
     {
       "id": "knowledge:procurement.change_management",
-      "fingerprint": "sha256:a2da962911f4eae0",
+      "fingerprint": "sha256:5e97ba155b21f2fb",
       "approved": false,
       "purpose": "The change-management cycle as states: Request for Modification raised, internal Back-up Sheet, Variation Settlement Recommendation, Employer's Instruction. The recommendation cannot proceed until the Back-up Sheet is attached with its cost, quality and schedule impacts assessed, and the instruction follows only an approved recommendation; approval roles Contract Administrator and Project Director. A general procurement pattern, not checked against a standard.",
       "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "When a variation is to be priced or its entitlement decided: it states the order of the states and who approves, not the value or the right to it. When the contract names a different cycle: the contract's own cycle governs."
+      "stage": 50
     }
   ],
   "skills": [
     {
       "id": "skill:contracts.c1",
-      "fingerprint": "sha256:1f13c4349db1c614",
+      "fingerprint": "sha256:9e7000191f1b712d",
       "approved": false,
-      "purpose": "Variation or extension-of-time notice in four lanes kept apart (fact chronology, entitlement, time, money): the event classified, dated facts each with its source, the clause as supplied or UNKNOWN, days only when calculated from supplied dates, money only from supplied rates and quantities (otherwise QUANTUM NOT PRICED), the records list and the questions, ending on the hold-point line; it invents no clause number, notice period, time bar, day or amount.",
+      "purpose": "Variation or extension-of-time notice in four lanes kept apart (fact chronology, entitlement, time, money), ending on the hold-point line; it invents no clause, date or amount and asserts no entitlement.",
       "not_to_be_confused_with": [
         {
           "id": "skill:contracts.c2",
           "difference": "c2 is the short notice letter under one named clause that reserves the position; c1 lays out the whole variation or delay case in four lanes."
         }
       ],
-      "stage": 50,
-      "when_not": "When the entitlement is to be decided or the days or money are to be asserted: it sets out facts and classification only.",
-      "steps": [
-        "classify the event",
-        "list the dated facts, each with its source",
-        "give the clause as supplied or UNKNOWN",
-        "give days only when calculated from supplied dates",
-        "give money only from supplied rates and quantities, otherwise QUANTUM NOT PRICED",
-        "list the records and the questions",
-        "end on the hold-point line"
-      ],
-      "done_when": "the four lanes (fact chronology, entitlement, time, money) are kept apart and the hold-point line closes the notice.",
-      "refusals": [
-        "inventing a date, a clause or an amount.",
-        "asserting entitlement."
-      ]
+      "stage": 50
     },
     {
       "id": "skill:contracts.c2",
-      "fingerprint": "sha256:20e2eb51b4275ac3",
+      "fingerprint": "sha256:de0ecaba424da689",
       "approved": false,
-      "purpose": "Contract notice letter under a named clause and its time limit: the evidenced facts with dates, the effect so far marked to be updated, what is reserved and what the recipient is asked to do, neutral and under 400 words, with a separate list of statements in the brief with no evidence supplied and the hold-point line; it asserts no entitlement and invents no date.",
+      "purpose": "Contract notice letter under a named clause and its time limit: the evidenced facts with dates, what is reserved and what the recipient is asked to do, neutral and under 400 words; it asserts no entitlement and invents no date.",
       "not_to_be_confused_with": [
         {
           "id": "skill:contracts.c1",
           "difference": "c1 lays out the whole variation or delay case in four lanes; c2 is the short notice that reserves the position under one clause."
         }
       ],
-      "stage": 50,
-      "when_not": "When an entitlement is to be claimed or a figure stated: the letter reserves and asks, it asserts neither.",
-      "steps": [
-        "name the clause and its time limit",
-        "state the evidenced facts with dates",
-        "mark the effect so far as to be updated",
-        "state what is reserved and what the recipient is asked to do",
-        "list separately the statements in the brief with no evidence supplied",
-        "end on the hold-point line"
-      ],
-      "done_when": "the letter is neutral, under 400 words, and the unevidenced statements are listed apart.",
-      "refusals": [
-        "asserting entitlement.",
-        "inventing a date."
-      ]
+      "stage": 50
     },
     {
       "id": "skill:contracts.c3",
-      "fingerprint": "sha256:3b298771682c52f1",
+      "fingerprint": "sha256:287f43edd2786a36",
       "approved": false,
-      "purpose": "Request for information: one question to the designer or engineer, with the documents and revisions cited, the gap or conflict in one paragraph, a proposed interpretation and its basis, the required-by date from the programme supplied or UNKNOWN, a consequence only if supplied, and the RFI id and status logged; never more than one question, never a design solution as if agreed.",
+      "purpose": "Request for information: one question to the designer or engineer, with the documents and revisions cited, a proposed interpretation and the required-by date or UNKNOWN; never more than one question, never a design solution as if agreed.",
       "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "When more than one question is to be put, or a design solution given: an RFI asks one question and proposes an interpretation only.",
-      "steps": [
-        "cite the documents and revisions",
-        "state the gap or conflict in one paragraph",
-        "give a proposed interpretation and its basis",
-        "give the required-by date from the programme supplied or UNKNOWN",
-        "give a consequence only if supplied",
-        "log the RFI id and status"
-      ],
-      "done_when": "one question is asked, with its documents cited and the RFI logged.",
-      "refusals": [
-        "asking more than one question.",
-        "presenting a design solution as agreed."
-      ]
+      "stage": 50
     },
     {
       "id": "skill:contracts.c4",
-      "fingerprint": "sha256:2a514745e39643e9",
+      "fingerprint": "sha256:390a6d7e7e1381a2",
       "approved": false,
-      "purpose": "Change-event timeline: every dated event from the documents named, each with its source and marked trigger, response, background or consequence, ordered by date, with gaps longer than a supplied notice period flagged (otherwise flagged period UNKNOWN) and the documents referred to but not supplied listed; no date is invented or inferred.",
+      "purpose": "Change-event timeline: every dated event from the documents named, each with its source and marked trigger, response, background or consequence, in date order, with gaps flagged; no date is invented or inferred.",
       "not_to_be_confused_with": [
         {
           "id": "skill:contracts.c5",
           "difference": "c5 grades each statement's evidence before a conclusion; c4 puts the dated events in order."
         }
       ],
-      "stage": 50,
-      "when_not": "When a date is missing from the documents: it is not inferred, the gap is marked.",
-      "steps": [
-        "list every dated event from the documents named, each with its source",
-        "mark each as trigger, response, background or consequence",
-        "order by date",
-        "flag gaps longer than a supplied notice period, otherwise flag the period UNKNOWN",
-        "list the documents referred to but not supplied"
-      ],
-      "done_when": "every event has a source and a type and the unsupplied documents are listed.",
-      "refusals": [
-        "inventing or inferring a date."
-      ]
+      "stage": 50
     },
     {
       "id": "skill:contracts.c5",
-      "fingerprint": "sha256:227aa9bcc1e89649",
+      "fingerprint": "sha256:c1f2f70167a0eccd",
       "approved": false,
-      "purpose": "Evidence ledger: the statements offered split into single items, each typed (fact, document, inference, assumption, hearsay, missing) and rated for strength and relevance with a reason, the three to five gaps most likely to change the conclusion each turned into a check with an owner, and a four-line confidence read-out; it does not conclude when the ledger says do not conclude yet.",
+      "purpose": "Evidence ledger: the statements offered split into single items, each typed (fact, document, inference, assumption, hearsay, missing) and rated for strength, each key gap a check with an owner; it does not conclude when the ledger says not yet.",
       "not_to_be_confused_with": [
         {
           "id": "skill:contracts.c4",
           "difference": "c4 puts the dated events in order; c5 grades each statement's evidence before a conclusion."
         }
       ],
-      "stage": 50,
-      "when_not": "When the ledger says do not conclude yet: it does not conclude.",
-      "steps": [
-        "split the statements offered into single items",
-        "type each (fact, document, inference, assumption, hearsay, missing)",
-        "rate strength and relevance with a reason",
-        "turn the three to five gaps most likely to change the conclusion into checks with an owner",
-        "give a four-line confidence read-out"
-      ],
-      "done_when": "every item is typed and rated with a reason and each key gap has a check and an owner.",
-      "refusals": [
-        "concluding when the ledger says do not conclude yet."
-      ]
+      "stage": 50
     },
     {
       "id": "skill:contracts.c6",
-      "fingerprint": "sha256:5488faadb7b8c6de",
+      "fingerprint": "sha256:e499b6a44e6c2885",
       "approved": false,
-      "purpose": "Risk register with controls: each risk written as event, cause and consequence, rated on the project's own likelihood and impact scales or marked UNRATED, a response (prevent, reduce, transfer, accept) with owner and due date, a leading signal and threshold for each priority risk, and stop conditions in a separate list; no numeric score where the project has not defined the scales.",
-      "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "When the project has not defined its likelihood and impact scales: no numeric score is given, the risk is UNRATED.",
-      "steps": [
-        "write each risk as event, cause and consequence",
-        "rate on the project's own scales or mark UNRATED",
-        "give a response (prevent, reduce, transfer, accept) with owner and due date",
-        "give a leading signal and threshold for each priority risk",
-        "list the stop conditions separately"
+      "purpose": "Risk register with controls: each risk as event, cause and consequence, rated on the project's own scales or marked UNRATED, with a response, owner and due date; no numeric score where the project has not defined its scales.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:score_risk",
+          "difference": "score_risk gives a 1 to 25 score from two 1 to 5 ratings supplied; c6 builds the register and gives no score where the project's scales are not defined."
+        }
       ],
-      "done_when": "each risk has a response, an owner and a due date and each priority risk a signal and a threshold.",
-      "refusals": [
-        "a numeric score where the project has not defined the scales."
-      ]
+      "stage": 50
     },
     {
       "id": "skill:contracts.c7",
-      "fingerprint": "sha256:04430414e173c535",
+      "fingerprint": "sha256:47cde271ef296569",
       "approved": false,
-      "purpose": "Contract clause map: the indexed contract searched by category (payment, variations, time, notices, disputes, insurance, warranty and defects, indemnity, liquidated damages, taking over), each hit listed with document, page and the clause's own heading, and every category with no hit marked NOT FOUND; no clause number that is not in the index, no legal conclusion.",
+      "purpose": "Contract clause map: the indexed contract searched by category (payment, variations, time, notices, disputes, insurance, warranty and defects, indemnity, liquidated damages, taking over), each hit with document, page and the clause's own heading, every category with no hit marked NOT FOUND; no clause number outside the index and no legal conclusion.",
       "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "When a legal conclusion is wanted: it maps where clauses are, it does not interpret them.",
-      "steps": [
-        "search the indexed contract by category (payment, variations, time, notices, disputes, insurance, warranty and defects, indemnity, liquidated damages, taking over)",
-        "list each hit with document, page and the clause's own heading",
-        "mark every category with no hit NOT FOUND"
-      ],
-      "done_when": "every category is listed, either with hits or as NOT FOUND.",
-      "refusals": [
-        "quoting a clause number that is not in the index.",
-        "giving a legal conclusion."
-      ]
+      "stage": 50
     }
   ],
   "chains": [
@@ -326,9 +215,9 @@
     },
     {
       "id": "delay_range_to_damages_exposure",
-      "fingerprint": "sha256:14221eac7f6a2045",
+      "fingerprint": "sha256:85ac9ea031adf3d8",
       "approved": false,
-      "purpose": "Delay-damages exposure as a cost risk: the total at an optimistic, a most likely and a pessimistic number of days of delay, each by the same flat daily amount, then those three totals as one item's three-point range in a seeded cost Monte Carlo, giving the P50, P80 and P90 exposure. No cap is applied.",
+      "purpose": "Delay-damages exposure as a cost risk: the total at an optimistic, a most likely and a pessimistic number of days of delay, each by the same flat daily amount, then those three totals as one item's three-point range in a cost Monte Carlo, giving the mean and the P80 exposure. No cap is applied.",
       "steps": [
         {
           "formula": "formula:delay_damages_daily",
