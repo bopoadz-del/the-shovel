@@ -63,6 +63,7 @@ def test_the_note_is_fed_the_two_indices_the_calculator_gives(earned, cost, cpi,
 
 @pytest.mark.parametrize("line,other", [("skill:commercial.q1", "skill:commercial.q4"),
                                         ("skill:commercial.q4", "skill:commercial.q1")])
-def test_the_two_waiting_skills_name_each_other(line, other):
+def test_the_two_sheet_1_skills_name_each_other_and_are_approved(line, other):
+    # approved with sheet 1 (owner, 11 Dec)
     assert [x["id"] for x in LINES[line]["not_to_be_confused_with"]] == [other]
-    assert LINES[line]["approved"] is False
+    assert LINES[line]["approved"] is True
