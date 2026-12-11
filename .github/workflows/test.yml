@@ -253,6 +253,10 @@ jobs:
     name: test (${{ matrix.profile }})
     steps:
       - name: Every shard passed
+        # Gated like every other step: on a draft or a docs-only change the
+        # shards do no work, so this job does none either. A failed `changes`
+        # job leaves both outputs empty, so this step still runs and fails.
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
         run: |
           echo "changes: ${{ needs.changes.result }}"
           test "${{ needs.changes.result }}" = "success"
