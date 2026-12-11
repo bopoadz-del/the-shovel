@@ -612,10 +612,8 @@ def sheet_entries() -> List[Dict[str, Any]]:
     from app.agents.driver import kernel_packs, sheets
 
     packs = _packs_or_empty()
-    if not packs:
-        return []
     layout = sheets.load()
-    basis = kernel_packs._entries()
+    basis = kernel_packs._entries() if packs else {}
     out = []
     for sheet in layout.get("sheets") or []:
         teaching = kernel_packs.sheet_teaching(sheet, packs, basis, layout)
