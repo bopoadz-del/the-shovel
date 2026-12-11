@@ -82,6 +82,59 @@
       "purpose": "The change-management cycle as states: Request for Modification raised, internal Back-up Sheet, Variation Settlement Recommendation, Employer's Instruction. The recommendation cannot proceed until the Back-up Sheet is attached with its cost, quality and schedule impacts assessed, and the instruction follows only an approved recommendation; approval roles Contract Administrator and Project Director. A general procurement pattern, not checked against a standard.",
       "not_to_be_confused_with": [],
       "stage": 50
+    },
+    {
+      "id": "knowledge:fidic_contracts_red_white",
+      "fingerprint": "sha256:27f8a789ef4cf4ab",
+      "approved": false,
+      "purpose": "The FIDIC forms at structure and mechanism level: choosing the right book of the suite, the Red Book for construction and the White Book for consultant services, their party roles, clause structure and key mechanisms, and how the two interlock. Not the contract text; the published books hold the wording.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:fidic_2017_administration",
+          "difference": "fidic_2017_administration is the practice of administering a 2017 contract (notices, claims, payment, disputes); this one is the structure of the Red and White Books and how to pick a book."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:fidic_golden_principles",
+      "fingerprint": "sha256:222ec2e31c2ea64c",
+      "approved": false,
+      "purpose": "FIDIC's five Golden Principles, paraphrased, and how to use them as a review lens to judge whether amended Particular Conditions still give a genuine FIDIC contract. To read when amendments to a FIDIC form are reviewed; the official wording is in the published booklet.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:ksa_construction_authorities",
+      "fingerprint": "sha256:11baedaeb1af6a12",
+      "approved": false,
+      "purpose": "The Saudi authorities that govern construction and the permits, connections and no-objection certificates a building project obtains across its lifecycle, with the usual approval sequence. An orientation note; fees, processing times and formats are confirmed on the relevant government platform.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:supervision_proposal_structure",
+      "fingerprint": "sha256:2a1961ed86b7f70d",
+      "approved": false,
+      "purpose": "How a supervision consultant's technical proposal for a site-supervision tender is structured: its standard contents and the rules that make a submission compliant. To read when such a proposal is drafted or checked; the tender's own structure governs, and every company fact traces to a real document.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:uae_authority_noc_workflow",
+      "fingerprint": "sha256:84511c17c2a4ebe4",
+      "approved": false,
+      "purpose": "How authority clearances and no-objection certificates are coordinated in Dubai and Abu Dhabi, with the roles of the authorities involved and a recommended coordination register. To read when approvals are planned or tracked; procedures vary by emirate, authority, use and work category, and a clearance is not a building permit or permission to occupy.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:wbdg_operations_maintenance",
+      "fingerprint": "sha256:7780cdb3748586bb",
+      "approved": false,
+      "purpose": "Facility operations and maintenance and the handover from construction to operations: maintenance strategies, the handover sequence, what the systems or O&M manual holds and structured data handover. General guidance; the client's facility-management procedures and the project's O&M specification govern.",
+      "not_to_be_confused_with": [],
+      "stage": 100
     }
   ],
   "skills": [

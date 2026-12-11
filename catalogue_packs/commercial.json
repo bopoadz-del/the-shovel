@@ -125,6 +125,40 @@
       "purpose": "The steps an interim payment passes through, from the registered payment request to the cost consultant's recommendation, the payment-certificate checklist and the payment advice; no payment advice is issued before the checklist has passed.",
       "not_to_be_confused_with": [],
       "stage": 50
+    },
+    {
+      "id": "knowledge:boq_rate_card_reference",
+      "fingerprint": "sha256:e88d80231d950cc3",
+      "approved": false,
+      "purpose": "The platform's rate card: observed unit rates from priced bills by trade category, asset type and currency, with the median, interquartile range and number of lines. Indicative, to read for an estimate when the project has no priced bill of its own; a project's own priced bill comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:construction_catalog_rates_ksa_2025",
+      "fingerprint": "sha256:1f307fc2a05c7161",
+      "approved": false,
+      "purpose": "Indicative Saudi material supply, labour day and equipment dry-hire rates for 2025, in riyals, to read as the general reference when the project has no priced bill of its own. The project's own rates come first, a supplier quote gives the firm price, and the source and year are cited.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:construction_rates_gulf_ksa_2025",
+          "difference": "construction_rates_gulf_ksa_2025 holds build costs per square metre by asset type, Gulf labour comparisons, market indicators and lead times; this one holds supply, labour and dry-hire rates per unit."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:construction_rates_gulf_ksa_2025",
+      "fingerprint": "sha256:80f1f6b3a49244bd",
+      "approved": false,
+      "purpose": "Sourced 2025 cost benchmarks for Saudi Arabia and the Gulf: build cost per square metre by asset type, material prices, residential costs, labour rates across Gulf cities, market indicators and procurement lead times. To read when the project has no priced bill of its own; the figures are indicative, cited with source and year, and a supply rate is never added to an all-in build cost.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:construction_catalog_rates_ksa_2025",
+          "difference": "construction_catalog_rates_ksa_2025 holds material supply, labour day and dry-hire rates per unit; this one holds build costs per square metre and regional benchmarks."
+        }
+      ],
+      "stage": 100
     }
   ],
   "skills": [

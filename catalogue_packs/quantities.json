@@ -557,6 +557,19 @@
       ],
       "stage": 50,
       "when_not": "When the natural moisture is already at or above the optimum: there is no water to add."
+    },
+    {
+      "id": "knowledge:cesmm4_classification_guide",
+      "fingerprint": "sha256:9db81506d3fd923f",
+      "approved": false,
+      "purpose": "How CESMM4 classification codes are read: a code is a category header, not a priced line item, and a rate belongs to the item described under it. To read before a rate is looked up against a CESMM4 reference, so that no rate is taken from the code alone.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:boq_units_of_measurement",
+          "difference": "boq_units_of_measurement gives the unit each kind of bill item is measured in; this one says a CESMM4 code is a classification and a rate attaches to the described item under it."
+        }
+      ],
+      "stage": 100
     }
   ],
   "skills": [

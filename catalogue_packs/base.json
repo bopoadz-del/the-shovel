@@ -153,7 +153,24 @@
       "stage": 50
     }
   ],
-  "knowledge": [],
+  "knowledge": [
+    {
+      "id": "knowledge:construction_kb",
+      "fingerprint": "sha256:2c88313e6947f37f",
+      "approved": false,
+      "purpose": "The index of the general construction knowledge base: its entries by domain (buildings, concrete, roads with earthworks and geotechnics, procurement), as site-experience priors rather than code design values. To read to find which entry holds a rule or figure; each value is checked against the project specification and the applicable standards before use.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:iso_management_systems_risk_assets",
+      "fingerprint": "sha256:48e972f0185ad6f7",
+      "approved": false,
+      "purpose": "Citation-only pointers to the ISO organizational standards: quality, environmental, occupational health and safety, risk, energy, asset and facility management, auditing and project management. To read when one of these standards is to be named or placed; it reproduces no clauses, and an organizational standard does not replace the building-code design layer.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    }
+  ],
   "skills": [],
   "chains": [
     {

@@ -297,6 +297,173 @@
       "not_to_be_confused_with": [],
       "stage": 50,
       "when_not": "When a status or a period is to be checked against it: use validate_design_status or check_review_timeline, this states the procedure only. When the project has its own review procedure: that governs."
+    },
+    {
+      "id": "knowledge:compaction.aashto_t180_ref",
+      "fingerprint": "sha256:85791cc29dfc59df",
+      "approved": false,
+      "purpose": "The Modified Proctor laboratory test that gives the maximum dry density and optimum moisture content, with its apparatus and methods. The laboratory reference that field compaction percentages and acceptance criteria are measured against.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:concrete.modulus_of_rupture_beam",
+      "fingerprint": "sha256:db409171831cab3c",
+      "approved": false,
+      "purpose": "Flexural tensile strength from a centre-point beam test: the failure moment over the section modulus. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:modulus_of_rupture",
+          "difference": "modulus_of_rupture gives the flexural tensile strength from the compressive strength to a selected code; this one works it out from a beam test's failure load, span and section."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:concrete.split_cylinder_tensile",
+      "fingerprint": "sha256:84f6f39aafc45a57",
+      "approved": false,
+      "purpose": "Splitting tensile strength of a concrete cylinder from its failure load, diameter and length. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:modulus_of_rupture",
+          "difference": "modulus_of_rupture estimates tensile strengths from the compressive strength; this one works the splitting strength out from a cylinder test's failure load."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:concrete.target_mean_strength",
+      "fingerprint": "sha256:967e3b6beeac955c",
+      "approved": false,
+      "purpose": "Target mean strength of a concrete mix: the characteristic strength plus a margin of a multiple of the standard deviation of the test results. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:concrete.workability_water",
+      "fingerprint": "sha256:bd6d52e4caff70c1",
+      "approved": false,
+      "purpose": "The water in a mix beyond what hydration needs: mix water from the water/cement ratio less the hydration water, the hydration fraction being an input. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.dry_density",
+      "fingerprint": "sha256:cc1c40fa68351aa3",
+      "approved": false,
+      "purpose": "Dry density from the wet density and the moisture content, a step of the laboratory compaction and field density tests. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.moisture_content",
+      "fingerprint": "sha256:adb4ad411d062940",
+      "approved": false,
+      "purpose": "Moisture content from the weighings of a container with wet soil, with oven-dry soil and empty, as used by the laboratory compaction and field density tests. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.sand_bulk_density",
+      "fingerprint": "sha256:bbdabf4eeb96b205",
+      "approved": false,
+      "purpose": "The calibrated bulk density of the sand used in the sand-cone field density test, from the sand filling a container of known volume; it feeds the test-hole volume. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.sand_cone_hole_volume",
+      "fingerprint": "sha256:214f9aa468d15573",
+      "approved": false,
+      "purpose": "Volume of the test hole in the sand-replacement test, from the sand used and its calibrated density; it leads to the in-place wet and dry density and the compaction percentage. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.wet_density",
+      "fingerprint": "sha256:fda05b25f0e77fd6",
+      "approved": false,
+      "purpose": "Wet (bulk) density from a weighed soil sample of known volume, in the laboratory mould or from a field test hole. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:iso_protective_coatings_corrosion",
+      "fingerprint": "sha256:7abd151792909bde",
+      "approved": false,
+      "purpose": "Citation-only pointers to the ISO standards for paint protection of structural steel and the related inspection methods. It reproduces no exposure categories, thicknesses, preparation grades or acceptance values.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:posttension.storage_checklist",
+      "fingerprint": "sha256:370a2adf6bfb67e4",
+      "approved": false,
+      "purpose": "A storage and handling checklist for post-tensioning components before stressing. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:rcc.compaction_95spd",
+      "fingerprint": "sha256:0591033695fdd349",
+      "approved": false,
+      "purpose": "The minimum compaction of roller-compacted concrete as a percentage of Standard Proctor Density, checked by field density tests on each layer, with the rework of layers below it. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:rcc.mix_design",
+      "fingerprint": "sha256:5cc970a246ef858a",
+      "approved": false,
+      "purpose": "A reference roller-compacted concrete mix and placement envelope: aggregate grading, cement and water contents, a typical blend, transport time, layer thickness and curing. Starting points to be confirmed by trial mix and field density; a site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:thermal.equilibrium_time",
+      "fingerprint": "sha256:ca8c712c7f291430",
+      "approved": false,
+      "purpose": "Time for a mass concrete pour to reach thermal equilibrium with ambient, from its full thickness. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:thermal.ice_cost_coeff",
+      "fingerprint": "sha256:34664915bba2f0ad",
+      "approved": false,
+      "purpose": "A screening cost coefficient for lowering fresh-concrete placing temperature, to compare supplementary cementitious materials with flaked ice. An order-of-magnitude project observation; current batching-plant rates give a real comparison.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:thermal.mass_pour_mockup_peak_temperatures",
+      "fingerprint": "sha256:e2768b74b3f9ebbf",
+      "approved": false,
+      "purpose": "One recorded mass-concrete mock-up: the peak temperature and its time per embedded logger across the pour. To read what a pour of this kind did, not what a project pour must do; course material, not a limit.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_astm_construction_standards",
+      "fingerprint": "sha256:5f06f6fe206d3fb8",
+      "approved": false,
+      "purpose": "Choosing the exact ASTM standard for a construction specification, practice or test: concrete supply against specimen preparation and testing, steel grades, and fire tests that answer different questions. The edition, units and purpose are stated; a catalogue record does not change the edition a code or specification invokes.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:wbdg_building_commissioning",
+      "fingerprint": "sha256:a9b5f5d7d6568d1b",
+      "approved": false,
+      "purpose": "The building commissioning process as a quality-assurance process: its phases, the document chain from owner's requirements to systems manual, the types of commissioning and the roles. General guidance; the project's commissioning plan and specification govern its scope.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:mep.commissioning_sequence",
+          "difference": "mep.commissioning_sequence orders MEP commissioning by activity-interface charts between trades; this one is the whole commissioning process, its documents and roles."
+        }
+      ],
+      "stage": 100
     }
   ],
   "skills": [
