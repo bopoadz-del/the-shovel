@@ -806,7 +806,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     result_of_call["error"] = entry.get("error") or "the step did not run"
             elif name == catalogue.LOOKUP:
                 # The full entries for the ids the model names from the index.
-                result_of_call = await off_loop(catalogue.lookup, args.get("ids"))
+                # A later part of a long kernel or sheet is asked by from_part; a first
+                # ask passes only the ids, as before.
+                paged = {"from_part": args["from_part"]} if args.get("from_part") is not None else {}
+                result_of_call = await off_loop(catalogue.lookup, args.get("ids"), **paged)
                 catalogue_consulted = True
             elif name == routes.RUN_WORKFLOW:
                 used.append(f"{name}:{args.get('workflow')}")

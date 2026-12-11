@@ -148,7 +148,7 @@ def test_the_preamble_names_the_parts_it_now_carries(kid):
     assert kp.teaching_block({kid: pack}, {}) == ""
     from unittest import mock
 
-    with mock.patch.object(kp, "kernel_teaching", lambda p, e: [f"- formula:{kid}: y"]), \
+    with mock.patch.object(kp, "kernel_teaching", lambda p, e, *split: [f"- formula:{kid}: y"]), \
             mock.patch.object(kp, "base_kernel_id", lambda: kid):
         block = kp.teaching_block({kid: pack}, {})
     assert f"{kid}\n- formula:{kid}: y" in block

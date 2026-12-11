@@ -731,7 +731,13 @@ def test_a_neighbour_that_is_no_catalogue_entry_is_refused(pack, entries, part, 
     ("kernel:quantities", "formula:rebar_weight", "formula:rebar_by_area", "skill:quantities.q2"),
 ])
 def test_a_cross_kind_neighbour_reaches_the_model_as_a_same_kind_one_does(
-        shipped, entries, kernel, line_id, same, other):
+        monkeypatch, shipped, entries, kernel, line_id, same, other):
+    # The lines here are staged for the 50% stage, whose teaching goes on a
+    # subject sheet; with no sheets it is every-turn teaching, which is the
+    # text this test reads. Sheets are tested in tests/test_teaching_sheets.py.
+    from app.agents.driver import sheets
+    layout = dict(sheets.load(), sheets=[])
+    monkeypatch.setattr(sheets, "load", lambda *a, **k: layout)
     # the turn's own text (teaching_block), not line_text alone: stamped,
     # approved, then rendered under the kernel id in the same row form
     rendered = {}

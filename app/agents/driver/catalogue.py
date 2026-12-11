@@ -396,7 +396,7 @@ def _state_key() -> Any:
     from app.agents.core import tool_registry
     from app.agents.driver import routes
     from app.blocks import _knowledge
-    from app.agents.driver import catalogue_files, kernel_packs
+    from app.agents.driver import catalogue_files, kernel_packs, sheets
     from app.core import doc_types
     from app.lib import formula_registry
 
@@ -415,6 +415,10 @@ def _state_key() -> Any:
             # The kernel packs' approved lines are read into the entries the
             # same way; a pack added, removed or rewritten is a new state.
             kernel_packs.identity(),
+            # The sheet layout decides which switched-on lines a turn
+            # carries and which wait on a sheet; a rewritten layout is a new
+            # state.
+            sheets.identity(),
             # The document-type table (built-in file and custom types).
             doc_types.identity())
 
@@ -600,11 +604,75 @@ def read_ids(result: Any) -> Dict[str, Any]:
             "not_returned": count("not_returned"), "unknown": count("unknown")}
 
 
-def lookup(ids: Any, limit: Optional[int] = None) -> Dict[str, Any]:
-    """The full entries for ``ids`` (entry ids from the index), in the order
-    asked: at most ``MAX_LOOKUP`` entries and ``LOOKUP_CHARS`` characters of
-    them; the rest are named under ``not_returned`` and ids the catalogue
-    does not hold under ``unknown``. Never the whole catalogue.
+def sheet_entries() -> List[Dict[str, Any]]:
+    """One entry per teaching sheet that holds switched-on items
+    (``app.agents.driver.sheets``), carrying under ``teaching`` the sheet's
+    items whole, kernel by kernel: what lookup returns for a sheet id. Not
+    in the index (every turn's teaching names each sheet)."""
+    from app.agents.driver import kernel_packs, sheets
+
+    packs = _packs_or_empty()
+    if not packs:
+        return []
+    layout = sheets.load()
+    basis = kernel_packs._entries()
+    out = []
+    for sheet in layout.get("sheets") or []:
+        teaching = kernel_packs.sheet_teaching(sheet, packs, basis, layout)
+        if teaching:
+            entry = _entry("sheet", sheet["id"].split(":", 1)[-1], name=sheet["title"],
+                           source={"registry": "sheet", "kernels": list(sheet["kernels"])})
+            entry["teaching"] = teaching
+            out.append(entry)
+    return out
+
+
+def _fit_teaching(entry: Dict[str, Any], start: int, room: int) -> Tuple[Dict[str, Any], int]:
+    """A copy of ``entry`` holding its teaching items from ``start`` on, as
+    many whole items as fit in ``room`` characters of JSON (at least one,
+    so a lookup always moves on), with ``parts_from`` (1-based),
+    ``parts_returned`` and ``parts_total`` stated. Returns the copy and the
+    index of the first item not returned. No item is ever cut."""
+    import json
+
+    items = list(entry.get("teaching") or [])
+    start = max(0, min(start, len(items)))
+    out = dict(entry)
+    out["teaching"] = []
+    out.update(parts_from=start + 1, parts_returned=0, parts_total=len(items))
+    at = start
+    while at < len(items):
+        out["teaching"].append(items[at])
+        out["parts_returned"] += 1
+        if out["parts_returned"] > 1 and len(json.dumps(out, default=str)) > room:
+            out["teaching"].pop()
+            out["parts_returned"] -= 1
+            break
+        at += 1
+    return out, at
+
+
+#: Characters kept free in a lookup result for its other fields (ok,
+#: not_returned, unknown, next) when teaching parts are fitted.
+LOOKUP_MARGIN = 2000
+
+#: The kinds whose ``teaching`` is many items and comes in whole parts: a
+#: kernel's and a sheet's. Any other entry's teaching is its own few lines.
+PAGED_KINDS = ("kernel", "sheet")
+
+
+def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict[str, Any]:
+    """The full entries for ``ids`` (entry ids from the index, kernel ids or
+    sheet ids), in the order asked: at most ``MAX_LOOKUP`` entries and
+    ``LOOKUP_CHARS`` characters of them; the rest are named under
+    ``not_returned`` and ids the catalogue does not hold under ``unknown``.
+    Never the whole catalogue.
+
+    A kernel's or a sheet's teaching is never cut: it comes in whole items,
+    as many as fit, with ``parts_from``, ``parts_returned`` and
+    ``parts_total`` on the entry; when items are left, ``next`` names the id
+    and the ``from_part`` to ask for next. ``from_part`` (1-based) starts
+    the first id asked at that item.
 
     The whole result, as JSON, is at most ``limit`` characters (the loop's
     tool-result limit by default), so the loop never cuts it: names under
@@ -616,14 +684,32 @@ def lookup(ids: Any, limit: Optional[int] = None) -> Dict[str, Any]:
     asked = asked_ids(ids)
     if not asked:
         return {"ok": False, "error": "Name the entry ids to look up, as a list (ids from the catalogue index)."}
+    try:
+        first_part = max(0, int(from_part) - 1) if from_part not in (None, "") else 0
+    except (TypeError, ValueError):
+        first_part = 0
     held = {e["id"]: e for e in entries()}
     if any(i not in held for i in asked):
         held.update((e["id"], e) for e in kernel_entries() if e["id"] not in held)
+    if any(i not in held for i in asked):
+        held.update((e["id"], e) for e in sheet_entries() if e["id"] not in held)
     found = [held[i] for i in asked if i in held]
     unknown = [i for i in asked if i not in held]
     returned: List[Dict[str, Any]] = []
+    following: Optional[Dict[str, Any]] = None
     size = 0
-    for entry in found[:MAX_LOOKUP]:
+    for n, entry in enumerate(found[:MAX_LOOKUP]):
+        if entry.get("kind") in PAGED_KINDS and entry.get("teaching"):
+            room = max(limit - LOOKUP_MARGIN - size, 0)
+            if returned and room < len(json.dumps(dict(entry, teaching=[]), default=str)) + 200:
+                break
+            part, at = _fit_teaching(entry, first_part if n == 0 else 0, room)
+            returned.append(part)
+            size += len(json.dumps(part, default=str))
+            if at < part["parts_total"]:
+                following = {"ids": [entry["id"]], "from_part": at + 1}
+                break
+            continue
         size += len(json.dumps(entry, default=str))
         if returned and size > LOOKUP_CHARS:
             break
@@ -632,6 +718,8 @@ def lookup(ids: Any, limit: Optional[int] = None) -> Dict[str, Any]:
     rest = [e["id"] for e in found[len(returned):]]
     if rest:
         result["not_returned"] = rest
+    if following:
+        result["next"] = following
     if not found:
         result["error"] = "None of these ids is in the catalogue index."
     # The found ids still to ask for come first; then the unknown ones.
@@ -649,11 +737,15 @@ LOOKUP_SCHEMA: Dict[str, Any] = {
                        f"and how to call it. At most {MAX_LOOKUP} ids per call; found ids past that come "
                        "back under not_returned (counted under not_returned_more when too many to "
                        "list): ask for them in another call. A kernel id (kernel:<id>) returns "
-                       "that kernel's teaching whole.",
+                       "that kernel's teaching whole, a sheet id (sheet:<id>) that sheet's; long "
+                       "teaching comes in whole parts, with parts_returned of parts_total, and next "
+                       "names the ids and from_part to ask for the rest.",
         "parameters": {
             "type": "object",
             "properties": {"ids": {"type": "array", "items": {"type": "string"},
-                                   "description": "Entry ids exactly as the index writes them, or kernel ids."}},
+                                   "description": "Entry ids exactly as the index writes them, kernel ids or sheet ids."},
+                           "from_part": {"type": "integer", "minimum": 1,
+                                         "description": "With next from an earlier lookup: the part to start the first id at."}},
             "required": ["ids"],
         },
     },
