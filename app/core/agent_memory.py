@@ -568,11 +568,9 @@ def get_message(conversation_id: str, message_id: str) -> Optional[Dict[str, Any
     store's read window drops the oldest rows of a long conversation. A
     message of another conversation is None, never that message.
     """
-    if not conversation_id or not message_id:
-        return None
     _ensure_db()
     with SessionLocal() as session:
-        message = session.get(Message, message_id)
+        message = session.get(Message, message_id) if message_id else None
         if message is None or message.conversation_id != conversation_id:
             return None
         return _message_as_dict(message)

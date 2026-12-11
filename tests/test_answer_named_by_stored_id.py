@@ -297,8 +297,11 @@ def test_feedback_records_the_named_answer(tmp_path, monkeypatch, pick):
             rows.append(am.append_message("conv-sid", "assistant", text))
         target = rows[pick]
 
-        # message_index points elsewhere on purpose: the id decides.
-        resp = TestClient(api).post("/v1/feedback/answer", json={
+        # Addressed by its handler, so the request provably reaches
+        # feedback.submit_answer_feedback. message_index points elsewhere on
+        # purpose: the id decides.
+        path = api.url_path_for(feedback.submit_answer_feedback.__name__)
+        resp = TestClient(api).post(path, json={
             "project_id": "proj-sid", "conversation_id": "conv-sid",
             "message_id": target["id"], "message_index": 1 - pick, "kind": "correct",
             "answer_head": target["content"],
@@ -306,7 +309,7 @@ def test_feedback_records_the_named_answer(tmp_path, monkeypatch, pick):
         assert resp.status_code == 200, resp.text
         assert resp.json()["message_id"] == target["id"]
 
-        foreign = TestClient(api).post("/v1/feedback/answer", json={
+        foreign = TestClient(api).post(path, json={
             "project_id": "proj-sid", "conversation_id": "conv-sid",
             "message_id": str(uuid.uuid4()), "kind": "correct",
         })
