@@ -559,6 +559,23 @@ def get_messages(conversation_id: str, limit: Optional[int] = 40) -> List[Dict[s
     return [_message_as_dict(m) for m in reversed(rows)]
 
 
+def get_message(conversation_id: str, message_id: str) -> Optional[Dict[str, Any]]:
+    """One stored message of this conversation by its id, or None.
+
+    An answer is addressed by the id it was stored under, not by its
+    position: a position counted on the screen and one counted in the store
+    disagree as soon as a turn errors, stalls or is still running, and the
+    store's read window drops the oldest rows of a long conversation. A
+    message of another conversation is None, never that message.
+    """
+    _ensure_db()
+    with SessionLocal() as session:
+        message = session.get(Message, message_id) if message_id else None
+        if message is None or message.conversation_id != conversation_id:
+            return None
+        return _message_as_dict(message)
+
+
 # ── agent facts ───────────────────────────────────────────────────────────────
 
 def set_agent_fact(

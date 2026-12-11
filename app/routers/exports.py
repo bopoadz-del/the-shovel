@@ -1751,6 +1751,15 @@ async def export_conversation_message(
         -1,
         description="Index of the assistant message to export; -1 = most recent",
     ),
+    message_id: str = Query(
+        "",
+        max_length=200,
+        description=(
+            "Id the answer was stored under (the 'message_id' of its stream's "
+            "end event). When given it names the answer and message_index is "
+            "not used."
+        ),
+    ),
     scope: str = Query(
         "message",
         pattern="^(message|answers|document)$",
@@ -1838,11 +1847,19 @@ async def export_conversation_message(
                     "heading": heading, "pairs": pairs})
         return FileResponse(path, media_type=media, filename=download_name)
 
-    # message_index is the position within assistant_msgs; -1 means newest.
-    try:
-        chosen = assistant_msgs[message_index]
-    except IndexError:
-        raise HTTPException(404, f"message_index {message_index} out of range")
+    if message_id:
+        # The answer named by the id it was stored under: the same answer
+        # whatever errored, stalled or ran before it, and however long the
+        # conversation is.
+        chosen = agent_memory.get_message(conversation_id, message_id)
+        if chosen is None or chosen.get("role") != "assistant":
+            raise HTTPException(404, "That answer is not stored in this conversation")
+    else:
+        # message_index is the position within assistant_msgs; -1 means newest.
+        try:
+            chosen = assistant_msgs[message_index]
+        except IndexError:
+            raise HTTPException(404, f"message_index {message_index} out of range")
 
     produced = (scope or "message").lower() == "document"
     answer_text = chosen.get("content") or ""

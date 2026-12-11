@@ -24,12 +24,14 @@ interface Props {
   conversationId: string
   /** Position among the conversation's assistant turns (as for download). */
   assistantIndex: number
+  /** Id the answer was stored under; when known it names the answer exactly. */
+  storedId?: string
   post: (body: FeedbackBody) => Promise<FeedbackEcho>
 }
 
 type Phase = 'idle' | 'sending' | 'recorded'
 
-export default function AnswerFeedback({ content, projectId, conversationId, assistantIndex, post }: Props) {
+export default function AnswerFeedback({ content, projectId, conversationId, assistantIndex, storedId, post }: Props) {
   const [kind, setKind] = useState<FeedbackKind | null>(null)
   const [value, setValue] = useState('')
   const [unit, setUnit] = useState('')
@@ -43,7 +45,7 @@ export default function AnswerFeedback({ content, projectId, conversationId, ass
 
   const send = (chosen: FeedbackKind) => {
     const built = buildFeedbackBody({
-      projectId, conversationId, assistantIndex, kind: chosen, value, unit, note, content,
+      projectId, conversationId, assistantIndex, storedId, kind: chosen, value, unit, note, content,
     })
     if (!built.body) {
       setError(built.error)

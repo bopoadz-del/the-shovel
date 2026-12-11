@@ -28,7 +28,8 @@ async def with_answer_exit(frames: AsyncIterator[str], question: str = "") -> As
     """``question`` is the user's turn as asked; the answer contract reads it
     to tell which evidence values answer the asked thing. The checked answer's
     structured citations are stored on the assistant message this turn stored
-    (W2-a), so a document produced from that answer lists its sources from them."""
+    (W2-a), so a document produced from that answer lists its sources from them.
+    The ``end`` frame carries that message's id as ``message_id``."""
     from app.agents import answer_exit
     from app.core import agent_memory
     from app.core.offload import off_loop
@@ -51,6 +52,12 @@ async def with_answer_exit(frames: AsyncIterator[str], question: str = "") -> As
                 turn = answer_exit.current_turn() or own
                 turn.question = turn.question or own.question
                 checked = await off_loop(answer_exit.check_end_event, event, "".join(streamed), turn)
+                if stored.get("message_id"):
+                    # The id the answer was stored under rides on the end
+                    # frame: the answer's own download and feedback controls
+                    # name THIS answer by it, never by a position the screen
+                    # and the store can count differently.
+                    checked = {**checked, "message_id": stored["message_id"]}
                 frame = _encode(checked)
                 if stored.get("message_id"):
                     await off_loop(_store_citations, stored["message_id"], checked)

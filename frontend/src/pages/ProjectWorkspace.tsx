@@ -196,6 +196,9 @@ interface ChatMessage {
   sheet?: unknown
   /** trace/1 ending of a catalogue-path turn. */
   ended?: string
+  /** Id the answer was stored under (SSE 'end' message_id, or a reopened
+   *  row's id); the answer's download and feedback name it by this. */
+  storedId?: string
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────
@@ -1203,7 +1206,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
 
   const fetchSessionRows = useCallback((convId: string): Promise<ChatMessage[]> =>
     apiGet<{
-      messages: Array<{ role: string; content: string; citations?: unknown; coverage?: unknown; provenance?: unknown }>
+      messages: Array<{ id?: string; role: string; content: string; citations?: unknown; coverage?: unknown; provenance?: unknown }>
       turn?: { running?: boolean; question?: string | null }
     }>(
       `/v1/agents/conversations/${convId}/messages`,
@@ -1227,6 +1230,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
             citations: readCitations(m.citations),
             coverage: readCoverage(m.coverage),
             provenance: Array.isArray(m.provenance) ? (m.provenance as ProvenanceEntry[]) : undefined,
+            storedId: typeof m.id === 'string' && m.id ? m.id : undefined,
           }
       })
     }), [])
@@ -1699,10 +1703,12 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
               const rawDetails = readDetails(evt['details'])
               const rawSheet = evt['sheet'] && typeof evt['sheet'] === 'object' ? evt['sheet'] : undefined
               const rawEnded = typeof evt['ended'] === 'string' ? evt['ended'] : undefined
+              const rawStoredId =
+                typeof evt['message_id'] === 'string' && evt['message_id'] ? evt['message_id'] : undefined
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, content: finalContent, streaming: false, toolStatus: undefined, sources: rawSources, exports: rawExports, provenance: rawProvenance, citations: rawCitations, coverage: rawCoverage, details: rawDetails, sheet: rawSheet, ended: rawEnded }
+                    ? { ...m, content: finalContent, streaming: false, toolStatus: undefined, sources: rawSources, exports: rawExports, provenance: rawProvenance, citations: rawCitations, coverage: rawCoverage, details: rawDetails, sheet: rawSheet, ended: rawEnded, storedId: rawStoredId }
                     : m
                 )
               )
@@ -2080,13 +2086,17 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
             searchableDocumentCount={docTotals.searchable}
             onSuggestion={(text) => void handleSend(text)}
             suggestionsDisabled={streaming || composerIsBlocked}
-            onDownloadMessage={(assistantIndex, format) => {
+            onDownloadMessage={(assistantIndex, format, storedId) => {
               if (!id || !conversationId) return
               // The download control under an answer produces that answer as
               // a document (W2-a): scope=document. The sidebar's conversation
-              // export stays the plain excerpt.
+              // export stays the plain excerpt. The answer is named by the id
+              // it was stored under when known; the index is the fallback.
+              const which = storedId
+                ? `message_id=${encodeURIComponent(storedId)}`
+                : `message_index=${assistantIndex}`
               void downloadExport(
-                `${API_BASE}/v1/projects/${id}/conversations/${conversationId}/export?format=${format}&message_index=${assistantIndex}&scope=document`,
+                `${API_BASE}/v1/projects/${id}/conversations/${conversationId}/export?format=${format}&${which}&scope=document`,
                 { method: 'POST' },
                 `the-fork-${conversationId.slice(0, 8)}.${format}`,
                 'Download',

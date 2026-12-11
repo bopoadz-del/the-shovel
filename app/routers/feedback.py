@@ -162,8 +162,10 @@ _KIND_FIELDS: dict[AnswerFeedbackKind, frozenset[str]] = {
 class AnswerFeedbackRequest(BaseModel):
     """A user's verdict on one stored assistant answer.
 
-    The client names the answer by its position among the conversation's
-    assistant messages (``-1`` = newest), exactly as the export button does.
+    The client names the answer by the id it was stored under
+    (``message_id``), as the export button does; a client without it names
+    the answer by its position among the stored assistant messages
+    (``-1`` = newest).
     Message id, cited ids and build sha are derived on the server.
     """
 
@@ -172,6 +174,9 @@ class AnswerFeedbackRequest(BaseModel):
     project_id: str = Field(..., min_length=1, max_length=200)
     conversation_id: str = Field(..., min_length=1, max_length=200)
     message_index: int = -1
+    #: The id the answer was stored under (its stream's ``end`` event). When
+    #: sent it names the answer and ``message_index`` is not used.
+    message_id: Optional[str] = Field(None, min_length=1, max_length=200)
     kind: AnswerFeedbackKind
     correct_value: Optional[float] = None
     unit: Optional[str] = Field(None, min_length=1, max_length=32)
@@ -268,12 +273,17 @@ async def submit_answer_feedback(
 
     _require_feedback_owner(req.project_id, req.conversation_id, auth)
 
-    messages = agent_memory.get_messages(req.conversation_id, limit=_ANSWER_WINDOW)
-    answers = [m for m in messages if m.get("role") == "assistant"]
-    try:
-        chosen = answers[req.message_index]
-    except IndexError:
-        raise HTTPException(status_code=404, detail=f"message_index {req.message_index} out of range")
+    if req.message_id:
+        chosen = agent_memory.get_message(req.conversation_id, req.message_id)
+        if chosen is None or chosen.get("role") != "assistant":
+            raise HTTPException(status_code=404, detail="answer is not stored in this conversation")
+    else:
+        messages = agent_memory.get_messages(req.conversation_id, limit=_ANSWER_WINDOW)
+        answers = [m for m in messages if m.get("role") == "assistant"]
+        try:
+            chosen = answers[req.message_index]
+        except IndexError:
+            raise HTTPException(status_code=404, detail=f"message_index {req.message_index} out of range")
 
     if req.answer_head is not None:
         expected = _collapsed(req.answer_head)[:_ECHO_CHARS]

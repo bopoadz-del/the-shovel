@@ -9,6 +9,8 @@ export interface FeedbackInput {
   projectId: string
   conversationId: string
   assistantIndex: number
+  /** Id the answer was stored under (the stream's end event); names it exactly. */
+  storedId?: string
   kind: FeedbackKind
   value?: string
   unit?: string
