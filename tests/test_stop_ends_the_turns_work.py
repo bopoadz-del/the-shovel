@@ -118,6 +118,45 @@ def test_stop_cancels_the_in_flight_model_call_and_no_more_work_starts(client, m
         store.archive_project(pid)
 
 
+def test_a_stop_with_no_turn_running_says_so_and_logs_it(client, monkeypatch, caplog):
+    """Case (a) of a stop that did not stop: no turn under the key. The answer
+    says ``stopped: false`` and the log carries the same line with
+    ``stopped=False``, both before any turn ran and after one ran to its end,
+    so a log read tells this apart from a stop that cancelled a turn."""
+    from app.agents.driver import llm
+
+    async def scripted_model(_agent, messages, offered, model="", timeout=120.0):
+        return {"status": "success", "message": {"content": "an answer"}}
+
+    monkeypatch.setattr(llm, "call", scripted_model)
+    install_driver_stream(monkeypatch)
+
+    headers, user_id = _owner(client)
+    pid = client.post("/v1/projects", json={"name": "stop nothing"}, headers=headers).json()["id"]
+    conv = f"ws-{pid}-{int(time.time() * 1000)}"
+    key = ("chat-turn", user_id, conv)
+    caplog.set_level(logging.INFO)
+    try:
+        r = client.post("/v1/chat/stop", json={"conversation_id": conv}, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json() == {"conversation_id": conv, "stopped": False}
+        assert caplog.text.count(f"chat.stop conversation={conv} stopped=False") == 1
+
+        r = client.post("/v1/chat/stream", headers=headers, json={
+            "message": "How much earth comes out of the pit?",
+            "project_id": pid, "conversation_id": conv})
+        assert r.status_code == 200, r.text
+        assert turn_gate.in_flight(key) is None
+
+        r = client.post("/v1/chat/stop", json={"conversation_id": conv}, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["stopped"] is False, r.json()
+        assert caplog.text.count(f"chat.stop conversation={conv} stopped=False") == 2
+        assert f"chat.stop conversation={conv} stopped=True" not in caplog.text
+    finally:
+        store.archive_project(pid)
+
+
 # ── _end_with_turn (app.routers.chat), and the heavy-reasoning stream ───────
 
 
