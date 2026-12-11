@@ -4,8 +4,8 @@
   "formulas": [
     {
       "id": "formula:arithmetic_step",
-      "fingerprint": "sha256:5f95d46298382ae9",
-      "approved": false,
+      "fingerprint": "sha256:4696ede05a87b830",
+      "approved": true,
       "purpose": "One step of add, subtract, multiply or divide on two values with their units; in a sum or difference the second value is put into the first one's unit when the unit table holds both as one kind by a scale alone; another kind, two named currencies, any other operator and a division by zero are refused, never guessed.",
       "not_to_be_confused_with": [
         {
@@ -13,23 +13,12 @@
           "difference": "pe_unit_convert changes one value from one unit to another and gives it; arithmetic_step combines two values and gives only the combined one."
         }
       ],
-      "stage": 50,
-      "when_not": "When the figure is a date or a period added to a date: use calendar_date_step. When only one value is to be put into another unit: use pe_unit_convert. When a registered calculator already gives the whole result.",
-      "example": {
-        "given": "operator subtract; a 2.5 with a_unit m, b 300 with b_unit mm",
-        "result": "result 2.2, result_unit m (calculator run)"
-      },
-      "fed_by": [
-        {
-          "id": "formula:interim_payment_to_date",
-          "what": "amount_due as one of the two values, in a later step on the amount due"
-        }
-      ]
+      "stage": 50
     },
     {
       "id": "formula:backfill_volume",
-      "fingerprint": "sha256:beb2d0e8e3aca475",
-      "approved": false,
+      "fingerprint": "sha256:d67bcd4fbe0cbe55",
+      "approved": true,
       "purpose": "Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for.",
       "not_to_be_confused_with": [
         {
@@ -37,40 +26,20 @@
           "difference": "excavation_volume gives the dug volume from the pit's dimensions; backfill_volume starts from that volume and subtracts the structure."
         }
       ],
-      "stage": 50,
-      "when_not": "When the excavated volume or the structure's volume is not known: get each first. When the dug volume itself is asked for: use excavation_volume. A structure volume above the excavated volume gives a void of 0, which is no backfill figure for that pit.",
-      "example": {
-        "given": "excavation_bank_m3 120, structure_volume_m3 45, swell_factor 0.2",
-        "result": "void_volume_m3 75.0, loose_backfill_needed_m3 90.0 (calculator run)"
-      },
-      "fed_by": [
-        {
-          "id": "formula:excavation_volume",
-          "what": "bank_volume_m3 as the excavated bank volume"
-        },
-        {
-          "id": "formula:concrete_volume",
-          "what": "net_volume_m3, not the volume with waste, as the structure volume"
-        }
-      ]
+      "stage": 50
     },
     {
       "id": "formula:calendar_date_step",
-      "fingerprint": "sha256:2dd328d3b84c356a",
-      "approved": false,
+      "fingerprint": "sha256:725b0471a60e8544",
+      "approved": true,
       "purpose": "Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.",
       "not_to_be_confused_with": [],
-      "stage": 50,
-      "when_not": "When a duration is already known in days and no date is to be derived. When working days on a working-day calendar are asked for: it counts calendar days only.",
-      "example": {
-        "given": "start_date 2031-01-31, amount 1, period_unit month",
-        "result": "result_date 2031-02-28 (calculator run)"
-      }
+      "stage": 50
     },
     {
       "id": "formula:concrete_volume",
-      "fingerprint": "sha256:f23d5618f6472363",
-      "approved": false,
+      "fingerprint": "sha256:47c53a6bd113ba55",
+      "approved": true,
       "purpose": "Volume of concrete in a rectangular element, a cylinder or a trapezoidal section, times the number of elements, with an optional waste allowance on top of the net volume.",
       "not_to_be_confused_with": [
         {
@@ -82,55 +51,25 @@
           "difference": "backfill_volume is the void left around a structure after it is built; concrete_volume is the structure's own concrete."
         }
       ],
-      "stage": 50,
-      "when_not": "When the volume is soil dug out: use excavation_volume. When diaphragm wall panels with their fixed tremie allowance are asked for: use diaphragm_wall_panel_volume. When the net volume is wanted, read net_volume_m3: volume_m3 includes the waste.",
-      "example": {
-        "given": "length_m 8, width_m 2, thickness_m 0.5, quantity 4, waste_factor 0.05",
-        "result": "net_volume_m3 32.0, volume_with_waste_m3 33.6 (calculator run)"
-      },
-      "feeds": [
-        {
-          "id": "formula:backfill_volume",
-          "what": "net_volume_m3 as the structure volume taken out of the pit"
-        },
-        {
-          "id": "formula:cost_buildup_concrete",
-          "what": "the concrete volume to be priced"
-        },
-        {
-          "id": "formula:carbon_footprint_concrete",
-          "what": "the concrete volume whose embodied carbon is worked out"
-        }
-      ]
+      "stage": 50
     },
     {
       "id": "formula:cost_per_area",
-      "fingerprint": "sha256:668d35b5589a2e86",
-      "approved": false,
-      "purpose": "A total cost divided by its area, per the caller's area unit (m2 when not given); a zero or negative area is refused.",
+      "fingerprint": "sha256:d656dc589149992e",
+      "approved": true,
+      "purpose": "A total cost divided by its area. A bare area number is taken in the caller's area unit (m2 when not given), which only labels the result; an area written with its own unit is put into m2 first and the result is per m2. A zero or negative area is refused.",
       "not_to_be_confused_with": [
         {
           "id": "formula:unit_cost_total",
           "difference": "unit_cost_total multiplies a quantity by its unit rate to give a total; cost_per_area divides a total by an area."
         }
       ],
-      "stage": 50,
-      "when_not": "When a quantity is to be multiplied by a rate: use unit_cost_total. When the area is zero or not known: it is refused. area_unit labels the result and converts nothing: an area of 100 given with area_unit ft2 is read as a cost per ft2, and an area written with its own unit, such as 100 ft2, is put into m2 first.",
-      "example": {
-        "given": "total_cost 250000, area 2000; area_unit left at its default",
-        "result": "cost_per_area 125.0, area_unit m2 (calculator run)"
-      },
-      "fed_by": [
-        {
-          "id": "formula:unit_cost_total",
-          "what": "total_cost as the total to divide by the area"
-        }
-      ]
+      "stage": 50
     },
     {
       "id": "formula:diaphragm_wall_panel_volume",
-      "fingerprint": "sha256:bb6ec0adb16b26ac",
-      "approved": false,
+      "fingerprint": "sha256:a048d00c62b1c1ec",
+      "approved": true,
       "purpose": "Concrete volume of diaphragm wall panels: panel length x wall thickness x excavation depth per panel, times the number of panels, and that total with a fixed 1.10 tremie allowance.",
       "not_to_be_confused_with": [
         {
@@ -138,17 +77,12 @@
           "difference": "concrete_volume's waste share is an input (0.05 when not given); diaphragm_wall_panel_volume's allowance is a fixed 1.10 on the neat volume, not an input."
         }
       ],
-      "stage": 50,
-      "when_not": "When the element is not a diaphragm wall panel, or the over-pour share is to be an input: use concrete_volume.",
-      "example": {
-        "given": "panel_length 6, wall_thickness 0.8, excavation_depth 25, panel_count 4",
-        "result": "volume_per_panel_m3 120.0, total_volume_m3 480.0, volume_with_waste_m3 528.0 (calculator run)"
-      }
+      "stage": 50
     },
     {
       "id": "formula:excavation_volume",
-      "fingerprint": "sha256:e36ded720a2e5607",
-      "approved": false,
+      "fingerprint": "sha256:cbe71c8935e0f68f",
+      "approved": true,
       "purpose": "In-situ (bank) volume of soil dug from a rectangular pit or trench, and the loose volume after bulking, for haulage and disposal.",
       "not_to_be_confused_with": [
         {
@@ -160,27 +94,12 @@
           "difference": "concrete_volume is the concrete placed in an element, with a waste allowance, not soil removed."
         }
       ],
-      "stage": 50,
-      "when_not": "When the volume to fill back round a structure is asked for: use backfill_volume. When the concrete in an element is asked for: use concrete_volume. When the pit or trench is not rectangular.",
-      "example": {
-        "given": "length_m 10, width_m 2, depth_m 1.5, bulking_factor 0.25",
-        "result": "bank_volume_m3 30.0, loose_volume_m3 37.5 (calculator run)"
-      },
-      "feeds": [
-        {
-          "id": "formula:backfill_volume",
-          "what": "bank_volume_m3 as the excavated bank volume"
-        },
-        {
-          "id": "formula:cut_fill_balance",
-          "what": "a bank volume of excavation that can be the cut"
-        }
-      ]
+      "stage": 50
     },
     {
       "id": "formula:pe_unit_convert",
-      "fingerprint": "sha256:188be7c6808fd7ee",
-      "approved": false,
+      "fingerprint": "sha256:57b4ebd095f85192",
+      "approved": true,
       "purpose": "Converts one value between units of the same dimension (length, area, volume, force, pressure, mass, time, angle, temperature, ratios of these) and labour effort into working time; a conversion across dimensions is refused, and labour effort without the crew size and hours per day is asked for.",
       "not_to_be_confused_with": [
         {
@@ -192,17 +111,12 @@
           "difference": "productivity_rate gives output per man-hour from an output and the man-hours spent; pe_unit_convert turns man-hours into working time for a crew."
         }
       ],
-      "stage": 50,
-      "when_not": "When two values are to be added, subtracted, multiplied or divided: use arithmetic_step. When the two units are of different dimensions: it is refused. When output per man-hour is asked for: use productivity_rate.",
-      "example": {
-        "given": "value 320, from_unit man-hours, to_unit days, crew_size 5, hours_per_day 8",
-        "result": "value_out 8.0 working days (calculator run)"
-      }
+      "stage": 50
     },
     {
       "id": "formula:productivity_rate",
-      "fingerprint": "sha256:1378c4745306cce2",
-      "approved": false,
+      "fingerprint": "sha256:95c0feb7fa414fa3",
+      "approved": true,
       "purpose": "Output per man-hour from an output quantity and the man-hours spent; with the crew size, also the crew-hours and the output per crew-hour, which without it are not computed and the crew size is asked for.",
       "not_to_be_confused_with": [
         {
@@ -210,35 +124,25 @@
           "difference": "pe_unit_convert turns man-hours into working time for a crew; productivity_rate gives output per man-hour."
         }
       ],
-      "stage": 50,
-      "when_not": "When man-hours are only to be turned into working time for a crew: use pe_unit_convert. When the man-hours spent are not known or are zero.",
-      "example": {
-        "given": "output_quantity 120, labor_hours 40, crew_size 4",
-        "result": "rate_per_worker_hour 3.0, crew_hours 10.0, rate_per_crew_hour 12.0 (calculator run)"
-      }
+      "stage": 50
     },
     {
       "id": "formula:tolerance_check",
-      "fingerprint": "sha256:e5112e49a527fb7a",
-      "approved": false,
-      "purpose": "Whether a measured value lies within a specified value plus or minus its tolerances, with the deviation, the two limits and the margin left (negative when outside); the minus tolerance is the plus one when not given.",
+      "fingerprint": "sha256:cbf534fef1ce677f",
+      "approved": true,
+      "purpose": "Whether a measured value lies within a specified value plus or minus its tolerances, with the deviation, the two limits and the margin left (negative when outside); the minus tolerance is the plus one when not given, and the specified value and tolerance are asked for, never assumed.",
       "not_to_be_confused_with": [
         {
           "id": "formula:arithmetic_step",
           "difference": "arithmetic_step gives only the difference of two values; tolerance_check also gives the limits and whether the measured value is within them."
         }
       ],
-      "stage": 50,
-      "when_not": "When the specified value or the tolerance is not given by the user or the project documents: ask for it. When only the difference of two values is asked for: use arithmetic_step.",
-      "example": {
-        "given": "measured 197, specified 200, tolerance_plus 5, tolerance_minus 2",
-        "result": "within_tolerance False, deviation -3.0, lower_limit 198.0, upper_limit 205.0, margin -1.0 (calculator run)"
-      }
+      "stage": 50
     },
     {
       "id": "formula:unit_cost_total",
-      "fingerprint": "sha256:1ca41d820752e102",
-      "approved": false,
+      "fingerprint": "sha256:eecb4dd23cedc65f",
+      "approved": true,
       "purpose": "A line extension: quantity times unit rate, rounded to two decimals.",
       "not_to_be_confused_with": [
         {
@@ -246,36 +150,7 @@
           "difference": "cost_per_area divides a total cost by an area; unit_cost_total multiplies a quantity by a rate."
         }
       ],
-      "stage": 50,
-      "when_not": "When a total is to be divided by an area: use cost_per_area. When the quantity and the rate are not in the same unit of measurement.",
-      "example": {
-        "given": "quantity 240, unit_rate 35.5",
-        "result": "total_cost 8520.0 (calculator run)"
-      },
-      "fed_by": [
-        {
-          "id": "tool:bill_rows_aggregate",
-          "what": "a quantity summed over many bill rows"
-        }
-      ],
-      "feeds": [
-        {
-          "id": "formula:cost_per_area",
-          "what": "total_cost as the total to divide by the area"
-        },
-        {
-          "id": "formula:interim_payment_to_date",
-          "what": "total_cost as the value of work done to date"
-        },
-        {
-          "id": "formula:calculate_payment",
-          "what": "total_cost as the claimed amount"
-        },
-        {
-          "id": "formula:calculate_evm",
-          "what": "quantity done times its rate as the earned value of that work"
-        }
-      ]
+      "stage": 50
     }
   ],
   "knowledge": [],
@@ -284,7 +159,7 @@
     {
       "id": "pit_dig_place_backfill",
       "fingerprint": "sha256:9794138febba044a",
-      "approved": false,
+      "approved": true,
       "purpose": "Earthwork round a footing: the bank volume dug from the pit, the footing's own concrete, and the backfill left once the footing is in, with the loose volume to bring in. The footing's net volume, not its volume with waste, is what takes up the pit.",
       "steps": [
         {

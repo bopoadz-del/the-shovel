@@ -1,5 +1,6 @@
-// Answer feedback (ML-2). The control names an answer by its assistant index
-// (the same index the download uses); the server resolves the stored message.
+// Answer feedback (ML-2). The control names an answer by the id it was stored
+// under when the client has it (the same id the download uses), else by its
+// assistant index; the server resolves the stored message.
 // Before the control says "recorded" it checks the server's echo against the
 // answer on screen, so a drifted index never reads as a recorded verdict.
 
@@ -24,7 +25,7 @@ export function answerHead(content) {
 
 // The request body for one verdict, or an error string when an input is
 // not acceptable. Only the fields the kind accepts are sent.
-export function buildFeedbackBody({ projectId, conversationId, assistantIndex, kind, value, unit, note, content }) {
+export function buildFeedbackBody({ projectId, conversationId, assistantIndex, storedId, kind, value, unit, note, content }) {
   const body = {
     project_id: projectId,
     conversation_id: conversationId,
@@ -32,6 +33,7 @@ export function buildFeedbackBody({ projectId, conversationId, assistantIndex, k
     kind,
     answer_head: answerHead(content),
   }
+  if (typeof storedId === 'string' && storedId) body.message_id = storedId
   if (kind === 'wrong_figure') {
     const v = String(value ?? '').trim()
     if (v !== '') {

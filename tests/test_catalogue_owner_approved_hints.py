@@ -24,6 +24,7 @@ import pytest
 
 from app.agents.driver import catalogue
 from app.agents.driver import catalogue_files as cf
+from app.agents.driver import context
 from app.agents.core import tool_registry
 from app.lib import formula_registry
 
@@ -102,6 +103,10 @@ APPROVED_HINT_SHA256 = {
     "knowledge:fidic_2017_administration": "30ec7188ea6a28195a5894a6ac6d10e4bb969d3ea433254296f2e1d112758596",
     "knowledge:fidic_contracts_red_white": "7fb4bb802f61893d22e7473fc0ef650275cc90b67bae87819c3fbb2e7b56dd50",
     "knowledge:procurement.interim_payment_flow": "a3442ae1ff69d3d2c8213ff70a523c2399f208f190e98d0066e7a87b7cd59689",
+    # The planning rule in the general knowledge, whatever hat is on (owner,
+    # 10 Dec: "the planning rules, they are approved"): a rate or duration from
+    # a document or an encoded item first, else a stated ASSUMPTION the user may change.
+    "knowledge:productivity_norms_planning_defaults": "fbc4ee9dd0f0443c994c079b91d902ed7fe79607c551191fce5adec7f150559a",
 }
 APPROVED = sorted(APPROVED_HINT_SHA256)
 
@@ -256,3 +261,29 @@ def test_an_approved_file_whose_facts_changed_is_not_applied(shipped, entries, e
     # The same entry with the file as shipped takes the hint.
     (out,) = cf.enrich([bare], shipped)
     assert out["when_to_use"] == cf.hint_text(shipped[entry_id])[0]
+
+
+# -- the owner's planning rule in the general knowledge (owner, 10 Dec) --------------------
+
+def _flat(text):
+    return " ".join(str(text or "").split())
+
+
+@pytest.mark.parametrize("hat", [None, "planning", "commercial"])
+@pytest.mark.parametrize("words", ["from a document or an encoded item first",
+                                   "it is estimated, stated as an ASSUMPTION with its reason, and the user may change it"])
+def test_the_planning_rule_reaches_every_turn_hat_or_no_hat(hat, words):
+    # The rule rides the general knowledge (an approved catalogue file's
+    # hints), so a scheduling turn carries it whatever hat is on, or none.
+    assert words in _flat(context.system_message(None, None, hat)["content"])
+
+
+@pytest.mark.parametrize("words", ["from a document or an encoded item first",
+                                   "stated as an ASSUMPTION with its reason, and the user may change it"])
+def test_the_planning_rule_is_sent_only_while_its_file_is_approved(shipped, words):
+    entry_id = "knowledge:productivity_norms_planning_defaults"
+    assert words in _flat(cf.teaching_block(shipped))
+    assert words not in _flat(context.standing_rules())
+    off = copy.deepcopy(shipped)
+    off[entry_id]["hints"]["approved"] = False
+    assert words not in _flat(cf.teaching_block(off))

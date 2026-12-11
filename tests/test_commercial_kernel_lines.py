@@ -34,7 +34,6 @@ def _hints(item):
     "formula:calculate_payment", "formula:interim_payment_to_date",
     "formula:calculate_interim_payment"])
 def test_the_payment_flow_feeds_what_the_catalogue_links(formula):
-    assert formula in [x["id"] for x in LINES[FLOW]["feeds"]]
     forward = [x["id"] for x in _hints(FLOW)["links"] if x["role"] == "feeds"]
     back = [x["id"] for x in _hints(formula).get("links", []) if x["role"] == "fed_by"]
     assert formula in forward or FLOW in back
@@ -47,7 +46,6 @@ def test_the_return_is_fed_as_the_packs_own_chain_feeds_it(low, likely, high, ga
     source, target = chain["steps"]
     assert target["inputs"]["cost"] == {"from": {"step": 0, "output": "p80"}}
     assert target["formula"] == "formula:roi_calculator"
-    assert [x["id"] for x in LINES[target["formula"]]["fed_by"]] == [source["formula"]]
     spread = run_calculation(source["formula"].split(":")[1], {
         **source["inputs"], "low": low, "most_likely": likely, "high": high})
     cost = spread["result"]["p80"]
@@ -58,7 +56,6 @@ def test_the_return_is_fed_as_the_packs_own_chain_feeds_it(low, likely, high, ga
 @pytest.mark.parametrize("earned,cost,cpi,spi", [(85, 100, 0.85, 0.85),
                                                  (105, 150, 0.7, 1.05)])
 def test_the_note_is_fed_the_two_indices_the_calculator_gives(earned, cost, cpi, spi):
-    assert [x["id"] for x in LINES[NOTE]["fed_by"]] == ["formula:calculate_evm"]
     answer = run_calculation("calculate_evm", {"pv": 100, "ev": earned, "ac": cost})
     answer = answer.get("result", answer)
     assert (answer["CPI"], answer["SPI"]) == (cpi, spi)
@@ -66,6 +63,7 @@ def test_the_note_is_fed_the_two_indices_the_calculator_gives(earned, cost, cpi,
 
 @pytest.mark.parametrize("line,other", [("skill:commercial.q1", "skill:commercial.q4"),
                                         ("skill:commercial.q4", "skill:commercial.q1")])
-def test_the_two_waiting_skills_name_each_other(line, other):
+def test_the_two_sheet_1_skills_name_each_other_and_are_approved(line, other):
+    # approved with sheet 1 (owner, 11 Dec)
     assert [x["id"] for x in LINES[line]["not_to_be_confused_with"]] == [other]
-    assert LINES[line]["approved"] is False
+    assert LINES[line]["approved"] is True

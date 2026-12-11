@@ -326,7 +326,12 @@ def in_lookup(text: str, entry_id: Optional[str]) -> str:
     from app.agents.driver import catalogue
 
     result = catalogue.lookup([entry_id])
-    body = norm(" \n ".join(_leaves(result.get("entries") or [])))
+    got = list(result.get("entries") or [])
+    # A kernel's or sheet's teaching comes in whole parts: follow next.
+    while result.get("next"):
+        result = catalogue.lookup(result["next"]["ids"], from_part=result["next"]["from_part"])
+        got += result.get("entries") or []
+    body = norm(" \n ".join(_leaves(got)))
     want = norm(text)
     if want in body:
         return "whole"

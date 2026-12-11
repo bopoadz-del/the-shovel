@@ -64,23 +64,56 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
     assert any(p.startswith("kernel:quantities: " + expect) for p in found), found
 
 
-#: Pack lines the owner approved (owner approved, 5 Dec, stage 1), per pack
-#: and part. A line not listed here is not approved.
+#: Pack lines the owner approved, per pack and part: stage 1 (5 Dec), and
+#: the 35 lines of sheet 1 (tests/fixtures/sheet1_owner_final_35.md) with the
+#: two formulas they wait on, monte_carlo_cost_percentiles and
+#: validate_design_status (owner, 11 Dec). A line not listed here is not
+#: approved.
 APPROVED_LINES = {
+    "kernel:base": {
+        "formulas": {"formula:arithmetic_step", "formula:backfill_volume", "formula:calendar_date_step",
+                     "formula:concrete_volume", "formula:cost_per_area",
+                     "formula:diaphragm_wall_panel_volume", "formula:excavation_volume",
+                     "formula:pe_unit_convert", "formula:productivity_rate",
+                     "formula:tolerance_check", "formula:unit_cost_total"},
+        "knowledge": set(), "skills": set(),
+        "chains": {"pit_dig_place_backfill"},
+    },
     "kernel:commercial": {
         "formulas": {"formula:calculate_evm", "formula:calculate_interim_payment",
-                     "formula:calculate_payment", "formula:interim_payment_to_date"},
-        # The interim payment flow's wording did NOT go in (owner, 5 Dec):
-        # its pack line stays unapproved, re-stamped against the facts the
-        # approved formulas' links give it.
-        "knowledge": set(),
-        "skills": {"skill:commercial.q3"},
-        "chains": {"measured_work_to_certificate", "measured_work_to_payment_due"},
+                     "formula:calculate_payment", "formula:interim_payment_to_date",
+                     "formula:break_even_point", "formula:cost_plus_additions",
+                     "formula:roi_calculator"},
+        # The interim payment flow goes in with the owner's sheet 1 wording
+        # (11 Dec); the 5 Dec wording did not.
+        "knowledge": {"knowledge:evm_thresholds_and_traffic_lights",
+                      "knowledge:procurement.interim_payment_flow"},
+        "skills": {"skill:commercial.q1", "skill:commercial.q3", "skill:commercial.q4"},
+        "chains": {"measured_work_to_certificate", "measured_work_to_payment_due",
+                   "risk_cost_to_return"},
+    },
+    "kernel:contracts": {
+        "formulas": {"formula:delay_damages_daily", "formula:enforce_critical_rules",
+                     "formula:generate_doc_number", "formula:next_ncr_status", "formula:score_risk"},
+        "knowledge": {"knowledge:fidic_2017_administration", "knowledge:procurement.change_management"},
+        "skills": {f"skill:contracts.c{n}" for n in range(1, 8)},
+        "chains": {"delay_range_to_damages_exposure"},
+    },
+    "kernel:qaqc": {
+        "formulas": {"formula:validate_design_status"},
+        "knowledge": set(), "skills": set(), "chains": set(),
     },
     "kernel:planning": {
         "formulas": {"formula:crew_sizing", "formula:productivity_manpower_duration",
-                     "formula:progress_kpi", "formula:progress_quantity"},
+                     "formula:progress_kpi", "formula:progress_quantity",
+                     "formula:monte_carlo_cost_percentiles"},
         "knowledge": set(),
+        # l2 and l3: approved 5 Dec, and approved again under the hat's
+        # rewritten rule lines (owner, 10 Dec: "the planning rules, they are
+        # approved"); their fingerprints cover the hat's rules. l2 keeps its
+        # own words as on main (owner, 10 Dec: "for critical path it stays");
+        # it is re-stamped only because the hat's rules line it is written
+        # against changed.
         "skills": {"skill:planning.l2", "skill:planning.l3"},
         "chains": {"crew_plan_to_productivity", "programme_to_crew_productivity"},
     },
@@ -687,20 +720,68 @@ def test_safety_wind_pressure_neighbour_names_both_codes(safety, speed, kz):
     assert en["velocity_pressure_pa"] == round(0.5 * 1.25 * speed ** 2, 1)        # and here they do not
 
 
-# -- neighbours are of the line's kind (KIND_OF) ---------------------------------------
+# -- a neighbour is any catalogue entry but the line itself --------------------------------
 
-@pytest.mark.parametrize("part,index,neighbour,kind", [
-    ("formulas", 0, "kernel:quantities", "formula"),
-    ("formulas", 0, "skill:quantities.q2", "formula"),
-    ("formulas", 3, "knowledge:boq_units_of_measurement", "formula"),
-    ("knowledge", 0, "formula:rebar_weight", "knowledge"),
-    ("skills", 1, "formula:rebar_weight", "skill"),
+def _line(pack, line_id):
+    return next(l for part in kp.LINE_PARTS for l in pack[part] if l["id"] == line_id)
+
+
+@pytest.mark.parametrize("kernel,line_id,neighbour", [
+    ("kernel:contracts", "formula:score_risk", "skill:contracts.c6"),
+    ("kernel:contracts", "skill:contracts.c6", "formula:score_risk"),
+    ("kernel:quantities", "formula:rebar_weight", "skill:quantities.q2"),
+    ("kernel:quantities", "knowledge:boq_units_of_measurement", "formula:rebar_weight"),
+    ("kernel:quantities", "skill:quantities.q5", "knowledge:boq_units_of_measurement"),
 ])
-def test_a_neighbour_of_another_kind_is_refused(pack, entries, part, index, neighbour, kind):
-    line = pack[part][index]
+def test_a_neighbour_of_another_kind_passes(shipped, entries, kernel, line_id, neighbour):
+    pack = copy.deepcopy(shipped[kernel])
+    line = _line(pack, line_id)
+    assert entries[neighbour]["kind"] != entries[line_id]["kind"]
     line["not_to_be_confused_with"] = [{"id": neighbour, "difference": "one difference."}]
+    assert kp.problems(pack, entries) == []
+
+
+@pytest.mark.parametrize("part,index,ghost", [
+    ("formulas", 0, "skill:quantities.no_such_step"),
+    ("skills", 1, "formula:no_such_formula_x"),
+    ("knowledge", 0, "knowledge:no_such_entry_x"),
+])
+def test_a_neighbour_that_is_no_catalogue_entry_is_refused(pack, entries, part, index, ghost):
+    line = pack[part][index]
+    line["not_to_be_confused_with"] = [{"id": ghost, "difference": "one difference."}]
     found = kp.problems(pack, entries)
-    assert f"{part}/{line['id']}: neighbour {neighbour!r} is not a catalogue {kind}" in found, found
+    assert found == [f"{part}/{line['id']}: neighbour {ghost!r} is not a catalogue entry"], found
+
+
+@pytest.mark.parametrize("kernel,line_id,same,other", [
+    ("kernel:contracts", "formula:score_risk", "formula:monte_carlo_cost_percentiles", "skill:contracts.c6"),
+    ("kernel:quantities", "formula:rebar_weight", "formula:rebar_by_area", "skill:quantities.q2"),
+])
+def test_a_cross_kind_neighbour_reaches_the_model_as_a_same_kind_one_does(
+        monkeypatch, shipped, entries, kernel, line_id, same, other):
+    # The lines here are staged for the 50% stage, whose teaching goes on a
+    # subject sheet; with no sheets it is every-turn teaching, which is the
+    # text this test reads. Sheets are tested in tests/test_teaching_sheets.py.
+    from app.agents.driver import sheets
+    layout = dict(sheets.load(), sheets=[])
+    monkeypatch.setattr(sheets, "load", lambda *a, **k: layout)
+    # the turn's own text (teaching_block), not line_text alone: stamped,
+    # approved, then rendered under the kernel id in the same row form
+    rendered = {}
+    for neighbour in (same, other):
+        pack = copy.deepcopy(shipped[kernel])
+        _line(pack, line_id)["not_to_be_confused_with"] = [
+            {"id": neighbour, "difference": f"apart from {neighbour}."}]
+        kp.stamp(pack, entries)
+        _line(pack, line_id)["approved"] = True
+        block = kp.teaching_block({kernel: pack}, entries).splitlines()
+        # the rows of this line only: from its own row to the next item's
+        start = block.index(next(r for r in block if r.startswith(f"- {line_id}: ")))
+        end = next((i for i in range(start + 1, len(block)) if not block[i].startswith(" ")), len(block))
+        rendered[neighbour] = [r for r in block[start:end] if "not to be confused with" in r]
+    for neighbour in (same, other):
+        assert rendered[neighbour] == [f"  not to be confused with {neighbour}: apart from {neighbour}."]
+    assert entries[same]["kind"] != entries[other]["kind"]
 
 
 @pytest.mark.parametrize("part,index,neighbour", [
@@ -1233,7 +1314,8 @@ def test_the_approved_hints_are_carried_into_the_base_pack_unchanged(base_pack, 
         if hints.get("approved"):
             carried += 1
             assert line[field] == hints[field], line["id"]
-            assert line["approved"] is False, "approving a pack line is the owner's step"
+            # approving a pack line is the owner's step: only the lines he approved are
+            assert line["approved"] is (line["id"] in APPROVED_LINES["kernel:base"]["formulas"])
     assert carried >= 2
 
 
@@ -2003,18 +2085,18 @@ def test_contracts_a_link_of_another_unit_is_refused(contracts, entries, chain_i
 
 
 @pytest.mark.parametrize("text,compliant", [
-    ("The engineer approves the drawing.", False),             # a form the words name, with a design word
-    ("Approval of the design package is pending.", False),     # another named form, another design word
-    ("The engineering invoice was approved.", False),          # the design word the words name read inside engineering
-    ("The invoice was approved.", True),                       # a named form, no design word: must not fire
-    ("Approving the shop drawing review now.", True),          # a near form the words say is not flagged
+    ("The engineer approves the drawing.", False),             # an approval word beside a design word
+    ("Approval of the design package is pending.", False),     # another form of each
+    ("The invoice was approved.", True),                       # an approval word, no design word: must not fire
     ("The architect accepted the drawing for comment.", True), # the words to use instead
+    ("Work resumed without a written stop-work release.", True),  # another critical rule: not checked
 ])
-def test_contracts_critical_rules_flag_only_the_forms_the_words_name(contracts, text, compliant):
+def test_contracts_critical_rules_flag_only_what_the_words_name(contracts, text, compliant):
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(contracts, "formula:enforce_critical_rules")
-    for form in ("approve, approves, approved or approval", "read inside engineering", "such as approving"):
+    for form in ("an approval word (approve, approves, approved, approval) in the same text as a design word",
+                 "the other critical rules are not checked"):
         assert form in words, form
     envelope = run_calculation("enforce_critical_rules", {"document_text": text})
     assert envelope["status"] == "success", envelope
@@ -2029,29 +2111,23 @@ def _flagged(text):
     return not envelope["result"]["compliant"]
 
 
-@pytest.mark.parametrize("design", ["drawing", "design"])
-def test_contracts_critical_rules_near_forms_are_the_ones_the_words_name(contracts, design):
+@pytest.mark.parametrize("subject", ["The {d} {a}.", "{a} for the {d}"])
+def test_contracts_critical_rules_every_named_word_pair_is_run(contracts, subject):
     import re
 
     words = _purpose(contracts, "formula:enforce_critical_rules")
-    unflagged = re.search(r"not flagged, such as (\w+), (\w+) and (\w+)", words).groups()
-    flagged = re.search(r"and some are, such as ([\w-]+)\.", words).group(1)
-    for form in unflagged:
-        assert not _flagged(f"The {form} {design}."), form
-    assert _flagged(f"The {flagged} {design}.")
-    capitals = re.search(r"(\w+ \w+), in capitals, is flagged the same, but (\w+ \w+), written with a dotted", words).groups()
-    for text in capitals:
-        assert text == text.upper(), text
-    assert _flagged(capitals[0]) and _flagged(capitals[0].lower())
-    assert not _flagged(capitals[1])
-    longer = re.search(r"; (approval of \w+) is flagged", words).group(1)
-    assert _flagged(longer) and not _flagged(longer.replace("approval", "acceptance"))
-    other = re.search(r"not checked by this formula: (.+?) comes back compliant", words).group(1)
-    assert not _flagged(other) and _flagged(other + f", approved {design}")
+    approvals, designs = re.search(r"an approval word \(([\w, ]+?)\) in the same text as a design word \(([\w, ]+?)\)", words).groups()
+    approvals = approvals.split(", ")
+    designs = designs.split(", ")
+    assert len(approvals) == 4 and len(designs) == 8, (approvals, designs)
+    for a in approvals:
+        assert not _flagged(subject.format(d="invoice", a=a)), a
+        for d in designs:
+            assert _flagged(subject.format(d=d, a=a)), (a, d)
 
 
 @pytest.mark.parametrize("seq", [42, 7])
-def test_contracts_doc_number_examples_are_what_the_formula_gives(contracts, seq):
+def test_contracts_doc_number_templates_are_what_the_formula_gives(contracts, seq):
     import re
 
     from app.lib.construction_formulas import run_calculation
@@ -2065,60 +2141,39 @@ def test_contracts_doc_number_examples_are_what_the_formula_gives(contracts, seq
         envelope = run_calculation("generate_doc_number", inputs)
         return envelope["status"], (envelope.get("result") or {}).get("document_number")
 
-    four = re.search(r"\((RFI)-(\d{4})\)", words).groups()
-    assert number(four[0], int(four[1])) == ("success", "-".join(four))
-    assert number(four[0], seq) == ("success", f"{four[0]}-{seq:04d}")
-    three = re.search(r"with 3 \((VO)-(\d{3})\)", words).groups()
-    assert number(three[0], int(three[1])) == ("success", "-".join(three))
-    ncr = re.search(r"\((NCR)-(\d{4})-(\d{3})\), otherwise without it \(NCR-(\d{3})\)", words).groups()
-    assert number(ncr[0], int(ncr[2]), int(ncr[1])) == ("success", f"NCR-{ncr[1]}-{ncr[2]}")
-    assert number(ncr[0], int(ncr[3])) == ("success", f"NCR-{ncr[3]}")
-    assert number(ncr[0], seq, int(ncr[1])) == ("success", f"NCR-{ncr[1]}-{seq:03d}")
-    outside = re.search(r"(\w+), a type outside the list, gives ([A-Z]+)-(\d{4})", words).groups()
-    assert outside[0] != outside[1] and outside[0].upper() == outside[1]
-    assert number(outside[0], int(outside[2])) == ("success", f"{outside[1]}-{outside[2]}")
-    assert number(outside[0], seq, int(ncr[1])) == ("success", f"{outside[1]}-{seq:04d}")
-    vo = re.search(r"a year given with (VO) is not written \((VO-(\d{3}))\)", words).groups()
-    assert number(vo[0], int(vo[2]), int(ncr[1])) == ("success", vo[1])
-    lo, hi, out_lo, out_hi = (int(x) for x in re.search(
-        r"Sequence (\d+) to (\d+) \((\d+) and (\d+) are refused\)", words).groups())
-    assert (out_lo, out_hi) == (lo - 1, hi + 1)
-    assert number("RFI", lo)[0] == number("RFI", hi)[0] == "success"
-    assert number("RFI", out_lo)[0] == number("RFI", out_hi)[0] == "error"
-    y_lo, y_hi, y_out_lo, y_out_hi = (int(x) for x in re.search(
-        r"year (\d+) to (\d+) \((\d+) and (\d+) are refused\)", words).groups())
-    assert (y_out_lo, y_out_hi) == (y_lo - 1, y_hi + 1)
-    assert number("NCR", seq, y_lo) == ("success", f"NCR-{y_lo}-{seq:03d}")
-    assert number("NCR", seq, y_hi) == ("success", f"NCR-{y_hi}-{seq:03d}")
-    assert number("NCR", seq, y_out_lo)[0] == number("NCR", seq, y_out_hi)[0] == "error"
+    four = re.search(r"per type: ([A-Z, and]+?) with 4 digits; ([A-Z, and]+?) with 3; ([A-Z, and]+?) with 3 and the year", words).groups()
+    types = [re.findall(r"[A-Z]+", g) for g in four]
+    assert [len(t) for t in types] == [5, 3, 2], types
+    for t in types[0]:
+        assert number(t, seq) == ("success", f"{t}-{seq:04d}")
+    for t in types[1]:
+        assert number(t, seq, 2024) == ("success", f"{t}-{seq:03d}")
+    for t in types[2]:
+        assert number(t, seq, 2024) == ("success", f"{t}-2024-{seq:03d}")
+        assert number(t, seq) == ("success", f"{t}-{seq:03d}")
+    assert "a type outside the list still gives a number" in words
+    assert number("xyz", seq) == ("success", f"XYZ-{seq:04d}")
 
 
 @pytest.mark.parametrize("pad", ["", "  "])
-def test_contracts_ncr_status_spellings_are_the_ones_the_words_name(contracts, pad):
+def test_contracts_ncr_status_sequence_is_the_one_the_words_name(contracts, pad):
     import re
 
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(contracts, "formula:next_ncr_status")
+    sequence = re.search(r"fixed sequence ([A-Z_, ]+?); after", words).group(1).split(", ")
+    assert len(sequence) == 8, sequence
 
     def step(status):
         envelope = run_calculation("next_ncr_status", {"ncr_status": pad + status + pad})
-        result = envelope.get("result") or {}
-        return envelope["status"], result.get("current_status")
+        return envelope["status"], envelope.get("result") or {}
 
-    read = re.search(r"; ([\w ]+?) and ([\w-]+) are read as (\w+)\.", words).groups()
-    assert step(read[0]) == step(read[1]) == step(read[2]) == ("success", read[2])
-    refused = re.search(
-        r"refused with the sequence, such as (\w+), and (\w+  \w+) written with two spaces", words).groups()
-    for spelling in refused:
-        assert step(spelling)[0] == "error", spelling
-    assert step(refused[1].replace("  ", " "))[0] == "success"
-    dotless = re.search(r"such as (\S+), written with a dotless \S+, which is read as (\w+)", words).groups()
-    assert dotless[0] != dotless[1] and dotless[0].upper() == dotless[1]
-    assert step(dotless[0]) == ("success", dotless[1])
-    last = re.search(r"After (\w+) there is no next step", words).group(1)
-    envelope = run_calculation("next_ncr_status", {"ncr_status": pad + last + pad})
-    assert envelope["result"]["next_status"] is None and envelope["result"]["workflow_complete"] is True
+    for here, there in zip(sequence, sequence[1:]):
+        status, result = step(here)
+        assert status == "success" and result["next_status"] == there, (here, result)
+    status, result = step(sequence[-1])
+    assert result["next_status"] is None and result["workflow_complete"] is True
 
 
 @pytest.mark.parametrize("days", [3, 10])
@@ -2128,68 +2183,29 @@ def test_contracts_delay_damages_examples_are_what_the_formula_gives(contracts, 
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(contracts, "formula:delay_damages_daily")
-
-    def run(**inputs):
-        envelope = run_calculation("delay_damages_daily", {**inputs, "days": days})
-        return envelope["status"], (envelope.get("result") or {}).get("daily_amount")
-
-    flat, rate, daily = re.search(r"(\d+) per day with a rate of (\d+) gives ([\d.]+) per day", words).groups()
-    assert run(amount_per_day=float(flat), rate_percent=float(rate)) == ("success", float(daily))
-    assert run(amount_per_day=float(flat), rate_percent=0.0) == ("success", float(daily))
-    bad = re.search(r"(\d+) per day with a rate of (\d+) is refused", words).groups()
-    assert run(amount_per_day=float(bad[0]), rate_percent=float(bad[1]))[0] == "error"
-    r, zero, base, per_day = re.search(
-        r"a rate of ([\d.]+) with a contract amount of (\d+) is refused, and with (\d+) gives ([\d.]+) per day",
-        words).groups()
-    assert run(rate_percent=float(r), contract_amount=float(zero))[0] == "error"
-    assert run(rate_percent=float(r), contract_amount=float(base)) == ("success", float(per_day))
-    total = run_calculation("delay_damages_daily",
-                            {"rate_percent": float(r), "contract_amount": float(base), "days": days})
-    assert total["result"]["total_amount"] == round(float(per_day) * days, 2)
-
-
-@pytest.mark.parametrize("scale", [1, 2])
-def test_contracts_delay_damages_total_flat_zero_and_rate_bound_read_from_the_words(contracts, scale):
-    import re
-
-    from app.lib.construction_formulas import run_calculation
-
-    words = _purpose(contracts, "formula:delay_damages_daily")
-
-    def run(**inputs):
-        envelope = run_calculation("delay_damages_daily", inputs)
-        return envelope["status"], envelope.get("result") or {}
-
-    flat, days, total, zero_days = re.search(
+    flat, days_w, total, zero_days = re.search(
         r"(\d+) per day over (\d+) days gives a total of ([\d.]+), while \d+ per day over (\d+) days gives the daily amount and no total",
         words).groups()
-    assert float(total) == float(flat) * int(days)
-    status, result = run(amount_per_day=float(flat) * scale, days=int(days))
-    assert status == "success" and result["total_amount"] == float(total) * scale
-    status, result = run(amount_per_day=float(flat) * scale, days=int(zero_days))
-    assert status == "success" and result["daily_amount"] == float(flat) * scale
-    assert "total_amount" not in result
-    assert "flat amount of 100 governs over a rate" in words
-    rate, base, per_day = re.search(
-        r"a rate of ([\d.]+) with a contract amount of \d+ is refused, and with (\d+) gives ([\d.]+) per day, the same with a flat amount of 0",
-        words).groups()
-    status, result = run(amount_per_day=0.0, rate_percent=float(rate), contract_amount=float(base) * scale, days=int(days))
-    assert status == "success" and result["daily_amount"] == float(per_day) * scale
-    status, result = run(amount_per_day=0.01 * scale, rate_percent=float(rate), contract_amount=float(base), days=int(days))
-    assert status == "success" and result["daily_amount"] == 0.01 * scale
-    taken, refused = re.search(r"A rate of ([\d.]+) is taken and ([\d.]+) is refused", words).groups()
-    assert float(refused) > float(taken)
-    assert run(rate_percent=float(taken), contract_amount=1000.0 * scale, days=1)[0] == "success"
-    assert run(rate_percent=float(refused), contract_amount=1000.0 * scale, days=1)[0] == "error"
+    assert float(total) == float(flat) * int(days_w)
+    result = run_calculation("delay_damages_daily", {"amount_per_day": float(flat), "days": int(days_w)})["result"]
+    assert result["total_amount"] == float(total)
+    result = run_calculation("delay_damages_daily", {"amount_per_day": float(flat), "days": int(zero_days)})["result"]
+    assert result["daily_amount"] == float(flat) and "total_amount" not in result
+    result = run_calculation("delay_damages_daily", {"amount_per_day": float(flat), "days": days})["result"]
+    assert result["total_amount"] == round(float(flat) * days, 2)
 
 
 @pytest.mark.parametrize("swap", [False, True])
-def test_contracts_risk_score_ratings_and_band_edges_read_from_the_words(contracts, swap):
+def test_contracts_risk_score_band_edges_read_from_the_words(contracts, swap):
     import re
 
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(contracts, "formula:score_risk")
+    assert "each a whole-number rating from 1 to 5, out of 25" in words
+    green, amber_lo, amber_hi, red = re.search(
+        r"GREEN up to (\d+), AMBER (\d+) to (\d+), RED (\d+) and above", words).groups()
+    assert (int(green) + 1, int(amber_hi) + 1) == (int(amber_lo), int(red))
 
     def run(p, i):
         if swap:
@@ -2197,42 +2213,13 @@ def test_contracts_risk_score_ratings_and_band_edges_read_from_the_words(contrac
         envelope = run_calculation("score_risk", {"probability": p, "impact": i})
         return envelope["status"], envelope.get("result") or {}
 
-    lo, hi, out_lo, out_hi, part = re.search(
-        r"\((\d+) and (\d+) are taken, (\d+) and (\d+) are refused, and ([\d.]+) is asked for again as not a whole number\)",
-        words).groups()
-    assert run(int(lo), int(lo))[0] == run(int(hi), int(hi))[0] == "success"
-    assert run(int(out_lo), 3)[0] == run(int(out_hi), 3)[0] == "error"
-    assert run(float(part), 2)[0] == "needs_input"
-    edges = re.findall(r"(\d) by (\d) \((\d+)\)(?: and (\d) by (\d) \((\d+)\))? (?:is|are) (GREEN|AMBER|RED)", words)
-    seen = []
-    for p1, i1, s1, p2, i2, s2, band in edges:
-        for p, i, sc in ((p1, i1, s1), (p2, i2, s2)):
-            if not p:
-                continue
-            status, result = run(int(p), int(i))
-            assert status == "success" and result["score"] == int(sc) == int(p) * int(i)
-            assert result["band"] == band, (p, i, result)
-            assert result["requires_action"] is (band != "GREEN")
-            seen.append(int(sc))
-    assert sorted(seen) == [4, 5, 9, 10], seen
+    for p, i, score in ((2, 2, 4), (1, 5, 5), (3, 3, 9), (2, 5, 10), (1, 1, 1), (5, 5, 25)):
+        band = "GREEN" if score <= int(green) else "AMBER" if score <= int(amber_hi) else "RED"
+        status, result = run(p, i)
+        assert status == "success" and result["score"] == score and result["band"] == band, (p, i, result)
+        assert result["requires_action"] is (band != "GREEN")
+    assert run(0, 3)[0] == run(6, 3)[0] == "error"
 
-
-@pytest.mark.parametrize("subject", ["The {d} {a}.", "{a} for the {d}"])
-def test_contracts_critical_rules_every_named_word_pair_is_run(contracts, subject):
-    import re
-
-    words = _purpose(contracts, "formula:enforce_critical_rules")
-    approvals, designs = re.search(
-        r"Each of the words ([\w, ]+?) beside each of the design words ([\w, ]+?) is a violation", words).groups()
-    approvals = re.split(r", | or ", approvals)
-    designs = re.split(r", | or ", designs)
-    assert len(approvals) == 4 and len(designs) == 8, (approvals, designs)
-    for a in approvals:
-        assert not _flagged(subject.format(d="invoice", a=a)), a
-        for d in designs:
-            assert _flagged(subject.format(d=d, a=a)), (a, d)
-    yes, no = re.search(r"as in (.+?\.); (.+?\.), with no design word, is not", words).groups()
-    assert _flagged(yes) and not _flagged(no)
 
 # -- the procurement pack --------------------------------------------------------------
 
@@ -2997,3 +2984,80 @@ def test_design_line_names_the_declared_unit_it_says_is_wrong(design, formula, o
     assert fr.get(formula).outputs[output] == unit
     assert f"declared in {unit}" in _purpose(design, f"formula:{formula}") \
         or f"declared as {unit}" in _purpose(design, f"formula:{formula}")
+
+
+# The critical-path pass (hat procedure l2, pack line skill:planning.l2)
+# computes from the durations and logic it is given and assumes none itself
+# (owner, 10 Dec: "for critical path it stays"); a duration that had to be
+# estimated is estimated BEFORE the pass and stated there as an ASSUMPTION.
+CPM_PASS = ("hat l2 ", "skill:planning.l2 ")
+
+
+def _assumption_lines(hat, pack):
+    """Every planning line that speaks of assuming or estimating: the hat's
+    rules, guidance and each procedure's fields, and the pack's skill lines."""
+    texts = [("hat rules", hat["playbook"]["rules"]), ("hat guidance", hat["system_prompt_guidance"])]
+    for proc in hat["playbook"]["procedures"]:
+        texts += [(f"hat {proc['id']} {k}", v) for k, v in proc.items() if isinstance(v, str)]
+    texts += [("pack guidance", pack["guidance"])] + [("pack rule", r) for r in pack["rules"]]
+    for line in pack["skills"]:
+        for key in ("purpose", "when_not", "done_when"):
+            texts.append((f"{line['id']} {key}", line.get(key) or ""))
+        texts += [(f"{line['id']} refusal", r) for r in line.get("refusals") or []]
+    return [(where, t) for where, t in texts if "assum" in t.lower() or "estimat" in t.lower()]
+
+
+def _forbidding(lines):
+    """The lines, outside the critical-path pass, that forbid an assumption
+    outright instead of stating it as one."""
+    return [w for w, t in lines if not w.startswith(CPM_PASS) and "as an assumption" not in t.lower()]
+
+
+def _planning_hat():
+    path = os.path.join(os.path.dirname(kp.packs_dir()), "app", "agents", "manifests", "fork.hat.planning.json")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+@pytest.mark.parametrize("source", ["hat", "pack"])
+def test_planning_lines_state_an_assumption_and_never_forbid_one(shipped, source):
+    # Owner, 10 Dec: a rate or duration no document or encoded item gives is
+    # estimated and stated as an ASSUMPTION with its reason; no planning line
+    # outside the critical-path pass may forbid that outright.
+    hat, pack = _planning_hat(), copy.deepcopy(shipped["kernel:planning"])
+    lines = [x for x in _assumption_lines(hat, pack) if x[0].startswith(source) or
+             (source == "pack" and x[0].startswith("skill:"))]
+    assert [w for w, _ in lines if not w.startswith(CPM_PASS)], source
+    assert _forbidding(lines) == []
+
+
+@pytest.mark.parametrize("source", ["hat", "pack"])
+def test_the_critical_path_pass_assumes_none_itself(shipped, source):
+    # Owner, 10 Dec: "for critical path it stays": its lines say it assumes
+    # no durations, and none of them lets the pass state its own assumption.
+    hat, pack = _planning_hat(), copy.deepcopy(shipped["kernel:planning"])
+    cpm = [(w, t) for w, t in _assumption_lines(hat, pack)
+           if w.startswith(CPM_PASS) and
+           (w.startswith("hat") if source == "hat" else w.startswith("skill"))]
+    assert cpm, source
+    assert any("assuming durations" in t or "assumes no durations" in t for _, t in cpm)
+    assert [w for w, t in cpm if "as an assumption" in t.lower()] == []
+
+
+@pytest.mark.parametrize("old", ["no assumption was introduced.", "estimating rates."])
+def test_a_line_that_forbids_any_assumption_is_found(shipped, old):
+    hat, pack = _planning_hat(), copy.deepcopy(shipped["kernel:planning"])
+    if old.startswith("no"):
+        proc = next(p for p in hat["playbook"]["procedures"] if not f"hat {p['id']} ".startswith(CPM_PASS))
+        proc["done_when"] = "the work is done, " + old
+    else:
+        next(s for s in pack["skills"] if s.get("refusals"))["refusals"].append(old)
+    assert len(_forbidding(_assumption_lines(hat, pack))) == 1
+
+
+@pytest.mark.parametrize("field", ["purpose", "output"])
+def test_the_same_words_inside_the_critical_path_pass_are_not_flagged(shipped, field):
+    hat, pack = _planning_hat(), copy.deepcopy(shipped["kernel:planning"])
+    before = _forbidding(_assumption_lines(hat, pack))
+    next(p for p in hat["playbook"]["procedures"] if f"hat {p['id']} ".startswith(CPM_PASS))[field] +=         " and no assumption was introduced."
+    assert _forbidding(_assumption_lines(hat, pack)) == before == []

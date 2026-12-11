@@ -75,4 +75,7 @@ export interface ChatMessage {
   sheet?: unknown
   /** trace/1 ending of a catalogue-path turn: answer | asked_input | ceiling. */
   ended?: string
+  /** Id the answer was stored under (the SSE 'end' event's message_id, or a
+   *  reopened row's id). Its download and feedback name the answer by it. */
+  storedId?: string
 }

@@ -455,6 +455,19 @@ def test_kb_identity_changes_with_the_file(kb_file, monkeypatch, tmp_path, one, 
     assert _knowledge.kb_identity()[1:] == (None, None, None)
 
 
+def _approved_knowledge_purposes():
+    from app.agents.driver import kernel_packs
+
+    basis = kernel_packs._entries()
+    out = {}
+    for pack in kernel_packs.load().values():
+        let = set(kernel_packs.approved_lines(pack, basis))
+        for line in pack.get("knowledge") or []:
+            if f"knowledge/{line['id']}" in let:
+                out[line["id"]] = line["purpose"]
+    return out
+
+
 @pytest.mark.parametrize("field,read", [("title", "name"), ("statement", "for")])
 def test_every_shipped_kb_entry_has_one_entry_read_as_it_is(monkeypatch, field, read):
     monkeypatch.delenv("CONSTRUCTION_KB_FILE", raising=False)
@@ -462,9 +475,15 @@ def test_every_shipped_kb_entry_has_one_entry_read_as_it_is(monkeypatch, field, 
     shipped = _knowledge.load_knowledge()
     assert shipped  # the shipped base is populated, so the check is not empty
     built = {e["id"]: e for e in catalogue.entries() if e["kind"] == "knowledge"}
+    # A knowledge item with an approved pack line is read by that line's purpose
+    # (catalogue.entries reads approved, non-stale pack lines in); the rest by the base.
+    packed = _approved_knowledge_purposes()
     for kb in shipped:
         e = built["knowledge:" + kb["id"]]
-        assert e[read] == (kb[field] if read == "name" else catalogue._one_line(kb[field]))
+        if read == "for" and e["id"] in packed:
+            assert e[read] == catalogue._one_line(packed[e["id"]])
+        else:
+            assert e[read] == (kb[field] if read == "name" else catalogue._one_line(kb[field]))
         assert e["code"] == {"tool": "construction_advisor", "rule_id": kb["id"]}
         assert e["source"]["file"] == "app/knowledge/construction_kb.json"
         assert "statement" in e["source"]["sections"]

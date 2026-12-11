@@ -20,7 +20,7 @@ interface Props {
   searchableDocumentCount: number | null
   onSuggestion: (text: string) => void
   suggestionsDisabled: boolean
-  onDownloadMessage?: (assistantIndex: number, format: 'docx' | 'xlsx') => void
+  onDownloadMessage?: (assistantIndex: number, format: 'docx' | 'xlsx', storedId?: string) => void
   onExport?: (descriptor: ExportDescriptor) => void
   /** Open a marker's entry in the Sources panel. */
   onCitation?: (marker: number) => void
@@ -98,8 +98,10 @@ export default function ChatList({
   // breaks the moment this list is memoised or rendered out of order.
   //
   // Numbering is unchanged: EVERY assistant turn advances the index, including
-  // streaming/error/empty ones, so `onDownloadMessage(idx)` still addresses
-  // the same turn the caller expects.
+  // streaming/error/empty ones. The store counts only stored answers, so this
+  // index is a fallback: an answer whose stored id is known is named by it.
+  // (10 Dec: a stalled turn before the pressed answer shifted the index and
+  // the Word and Excel downloads gave no file.)
   const assistantIndexById = new Map<string, number>()
   let assistantSeen = 0
   for (const msg of messages) {
@@ -117,7 +119,7 @@ export default function ChatList({
           msg.role === 'assistant' && !msg.streaming && !msg.error && msg.content
         if (isDownloadable && onDownloadMessage) {
           const idx = assistantIndexById.get(msg.id) ?? 0
-          downloadHandler = (format) => onDownloadMessage(idx, format)
+          downloadHandler = (format) => onDownloadMessage(idx, format, msg.storedId)
         }
         const bubble = <ChatBubble key={msg.id} message={msg} onDownload={downloadHandler} onExport={onExport} onCitation={onCitation} />
         if (!isDownloadable || !feedback?.projectId || !feedback.conversationId) return bubble
@@ -130,6 +132,7 @@ export default function ChatList({
               projectId={feedback.projectId}
               conversationId={feedback.conversationId}
               assistantIndex={assistantIndexById.get(msg.id) ?? 0}
+              storedId={msg.storedId}
               post={feedback.post}
             />
           </Fragment>

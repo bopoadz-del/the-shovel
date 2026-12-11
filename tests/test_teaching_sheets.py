@@ -1,0 +1,243 @@
+"""Teaching sheets by subject (AGREED_LIST K9): a switched-on pack line past
+the every-turn stage reaches the model on its kernel's sheet, whole when the
+sheet's point of view is picked and whole from catalogue_lookup; the base
+kernel and lines up to the every-turn stage stay on every turn. Lines are
+picked from the shipped packs by their stage and kernel only."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+
+import pytest
+
+from app.agents.driver import catalogue, context, kernel_packs, sheets
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _script(name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(_ROOT, "scripts", f"{name}.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+rt = _script("reach_table")
+budget = _script("sheet_budget")
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    monkeypatch.setenv("RAG_EMBEDDING_MODEL", "fake")
+
+
+def _layout_file(tmp_path, doc):
+    f = tmp_path / "teaching_sheets.json"
+    f.write_text(json.dumps(doc))
+    return str(f)
+
+
+def _later_lines(layout, on_sheet=True):
+    """(kernel id, line) of every pack line past the every-turn stage, on a
+    sheet or (``on_sheet=False``) on none."""
+    out = []
+    for kid, pack in kernel_packs.load().items():
+        for part in kernel_packs.LINE_PARTS:
+            for line in pack.get(part) or []:
+                stage = line.get("stage")
+                if stage is not None and stage > layout["every_turn_up_to_stage"] \
+                        and stage <= 50 and (sheets.sheet_of(kid, layout) is not None) == on_sheet:
+                    out.append((kid, line))
+    return out
+
+
+# -- the layout -------------------------------------------------------------------
+
+_SHIPPED_SHEETS = [s["id"] for s in sheets.load()["sheets"]]
+
+
+@pytest.mark.parametrize("sheet_id", _SHIPPED_SHEETS)
+def test_each_shipped_sheet_holds_real_kernels_found_on_no_other_sheet(sheet_id):
+    layout = sheets.load()
+    sheet = sheets.by_id(sheet_id, layout)
+    others = [k for s in layout["sheets"] if s["id"] != sheet_id for k in s["kernels"]]
+    packs = kernel_packs.load()
+    assert sheet["kernels"] and all(k in packs and k not in others for k in sheet["kernels"])
+    assert all(sheets.sheet_of(k, layout)["id"] == sheet_id for k in sheet["kernels"])
+    assert layout["budget_chars"] is None
+
+
+@pytest.mark.parametrize("doc,fault", [
+    ({"schema": "x"}, "schema"),
+    ({"schema": sheets.SCHEMA_NAME, "every_turn_up_to_stage": 10, "budget_chars": None,
+      "sheets": [{"id": "sheet:a", "title": "A", "kernels": ["kernel:x"]},
+                 {"id": "sheet:b", "title": "B", "kernels": ["kernel:x"]}]}, "already on sheet:a"),
+    ({"schema": sheets.SCHEMA_NAME, "every_turn_up_to_stage": 10, "budget_chars": 0, "sheets": []}, "budget_chars"),
+    ({"schema": sheets.SCHEMA_NAME, "every_turn_up_to_stage": 10, "budget_chars": None,
+      "sheets": [{"id": "a", "title": "A", "kernels": ["kernel:x"]}]}, "must start with"),
+])
+def test_a_broken_layout_is_refused_by_name(tmp_path, doc, fault):
+    with pytest.raises(sheets.SheetError) as exc:
+        sheets.load(_layout_file(tmp_path, doc))
+    assert fault in str(exc.value)
+
+
+_TOY = {"every_turn_up_to_stage": 10,
+        "sheets": [{"id": "sheet:a", "title": "A", "kernels": ["kernel:on"]}]}
+
+
+@pytest.mark.parametrize("kernel,line,every", [
+    ("kernel:on", {}, True),               # stage 1 lines carry no stage
+    ("kernel:on", {"stage": 10}, True),    # up to the every-turn stage
+    ("kernel:on", {"stage": 50}, False),   # past it, on a sheet
+    ("kernel:off", {"stage": 50}, True),   # past it, on no sheet
+])
+def test_every_turn_by_stage_and_sheet(kernel, line, every):
+    assert sheets.every_turn(kernel, line, _TOY) is every
+
+
+@pytest.mark.parametrize("discipline,sheet_id", [("on", "sheet:a"), (None, None), ("off", None)])
+def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
+    found = sheets.sheet_for_point_of_view(discipline, _TOY)
+    assert (found or {}).get("id") == sheet_id
+
+
+# -- as shipped: sheet 1 (owner, 11 Dec) is the only stage-50 teaching on ---------
+
+#: How many switched-on items each shipped sheet holds: sheet 1's commercial and
+#: contracts formula, knowledge and skill lines on money and contract, and the two
+#: formulas they wait on, on the sheets of their own kernels. Sheet 1's base lines
+#: and its chains (a chain carries no stage) teach every turn.
+_SHIPPED_ON_SHEET = {"sheet:money_and_contract": 21, "sheet:time_and_supply": 1,
+                     "sheet:measurement": 0, "sheet:design": 0, "sheet:site_quality_and_safety": 1}
+
+
+def _held(sheet, packs, basis, layout):
+    out = []
+    for kid in sheet["kernels"]:
+        let = set(kernel_packs.approved_lines(packs[kid], basis))
+        for part in kernel_packs.LINE_PARTS:
+            for line in packs[kid].get(part) or []:
+                if f"{part}/{line['id']}" in let and not sheets.every_turn(kid, line, layout):
+                    out.append(line["id"])
+    return out
+
+
+@pytest.mark.parametrize("sheet_id", _SHIPPED_SHEETS)
+def test_as_shipped_a_sheet_holds_its_switched_on_lines_and_no_turn_carries_them_whole_without_it(sheet_id):
+    layout = sheets.load()
+    sheet = sheets.by_id(sheet_id, layout)
+    packs = kernel_packs.load()
+    basis = kernel_packs._entries()
+    held = _held(sheet, packs, basis, layout)
+    assert len(held) == _SHIPPED_ON_SHEET[sheet_id]
+    block = kernel_packs.sheet_block(sheet, packs, basis)
+    every = kernel_packs.teaching_block(packs, basis)
+    for line_id in held:
+        own_row = next(r for r in block.splitlines() if r.startswith(f"- {line_id}: "))
+        assert own_row not in every.splitlines()
+    assert (block != "") == bool(held)
+    assert (f"- {sheet_id} (" in every) == bool(held)
+
+
+# -- as if stage 50 were on --------------------------------------------------------
+
+@pytest.fixture
+def stage50():
+    with rt.as_if_stage(50):
+        yield sheets.load()
+
+
+def test_a_sheet_line_waits_on_its_sheet_and_comes_whole_with_its_point_of_view(stage50):
+    later = _later_lines(stage50)
+    assert later, "no shipped line past the every-turn stage on a sheet"
+    plain = context.system_message(None, None, None)["content"]
+    every_turn = kernel_packs.teaching_block()
+    for kid, line in later:
+        text = kernel_packs.line_text(line)
+        # (The same item may also reach every turn as a catalogue file's
+        # hints; the packs' every-turn teaching must not carry it.)
+        assert text not in every_turn, line["id"]
+        sheet = sheets.sheet_of(kid, stage50)
+        for discipline in (k.split(":", 1)[1] for k in sheet["kernels"]):
+            worn = context.system_message(None, None, discipline)["content"]
+            assert text in worn, (line["id"], discipline)
+    # Every turn names each sheet that holds switched-on items.
+    for sheet in stage50["sheets"]:
+        if kernel_packs.sheet_teaching(sheet):
+            assert f"- {sheet['id']} ({sheet['title']})" in plain
+
+
+def test_a_line_of_a_kernel_on_no_sheet_stays_on_every_turn(stage50):
+    plain = context.system_message(None, None, None)["content"]
+    for _, line in _later_lines(stage50, on_sheet=False):
+        assert kernel_packs.line_text(line) in plain, line["id"]
+
+
+def test_a_point_of_view_carries_only_its_own_sheet(stage50):
+    later = _later_lines(stage50)
+    for discipline in ("planning", "design"):
+        own = sheets.sheet_for_point_of_view(discipline, stage50)
+        own_text = "\n".join(kernel_packs.sheet_teaching(own))
+        worn = context.system_message(None, None, discipline)["content"]
+        plain = context.system_message(None, None, None)["content"]
+        for kid, line in later:
+            text = kernel_packs.line_text(line)
+            # An item on two kernels' packs, or also a catalogue file's
+            # switched-on hints, may reach by that other road.
+            if sheets.sheet_of(kid, stage50)["id"] != own["id"] and text not in own_text and text not in plain:
+                assert text not in worn, (discipline, line["id"])
+
+
+@pytest.mark.parametrize("limit", [6000, 20000])
+def test_a_sheet_lookup_comes_in_whole_parts_and_none_is_cut(stage50, limit):
+    for sheet in stage50["sheets"]:
+        want = kernel_packs.sheet_teaching(sheet)
+        if not want:
+            continue
+        got, result = [], catalogue.lookup([sheet["id"]], limit=limit)
+        while True:
+            assert len(json.dumps(result, default=str)) <= limit or len(result["entries"][0]["teaching"]) == 1
+            entry = result["entries"][0]
+            assert entry["parts_total"] == len(want)
+            assert entry["parts_from"] == len(got) + 1
+            got += entry["teaching"]
+            if not result.get("next"):
+                break
+            assert result["next"]["from_part"] == len(got) + 1
+            result = catalogue.lookup(result["next"]["ids"], limit=limit, from_part=result["next"]["from_part"])
+        assert got == want
+
+
+@pytest.mark.parametrize("limit", [6000, 20000])
+def test_a_kernel_lookup_still_returns_every_line_of_the_kernel(stage50, limit):
+    packs = kernel_packs.load()
+    for kid in packs:
+        want = kernel_packs.kernel_teaching(packs[kid])
+        if not want:
+            continue
+        got, result = [], catalogue.lookup([kid], limit=limit)
+        got += result["entries"][0].get("teaching") or []
+        while result.get("next"):
+            result = catalogue.lookup(result["next"]["ids"], limit=limit, from_part=result["next"]["from_part"])
+            got += result["entries"][0]["teaching"]
+        assert got == want, kid
+
+
+def test_an_unknown_sheet_id_is_unknown():
+    result = catalogue.lookup(["sheet:not_a_sheet"])
+    assert result["unknown"] == ["sheet:not_a_sheet"] and not result["ok"]
+
+
+# -- the budget script -------------------------------------------------------------
+
+@pytest.mark.parametrize("budget_chars,code,said", [
+    (None, 0, "unset (report only)"),   # K9: no budget until the stage 1 use table exists
+    (1000, 1, "OVER budget 1000"),      # once set, a sheet over it fails the build
+])
+def test_the_budget_fails_the_build_only_once_set_and_exceeded(monkeypatch, capsys, budget_chars, code, said):
+    real = sheets.load()
+    monkeypatch.setattr(sheets, "load", lambda file=None: dict(real, budget_chars=budget_chars))
+    assert budget.main(["--as-if-stage", "50"]) == code
+    assert said in capsys.readouterr().out

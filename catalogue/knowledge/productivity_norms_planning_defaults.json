@@ -26,8 +26,8 @@
     }
   },
   "hints": {
-    "approved": false,
-    "purpose": "",
+    "approved": true,
+    "purpose": "A schedule's productivity rate or duration comes from a document or an encoded item first (the project's documents and measured outputs, then encoded ranges such as these, cited with the value chosen stated). Where none exists it is estimated, stated as an ASSUMPTION with its reason, and the user may change it; nothing assumed is kept as if supplied.",
     "not_to_be_confused_with": []
   }
 }

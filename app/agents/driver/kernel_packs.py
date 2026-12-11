@@ -15,8 +15,9 @@ A pack is hand-written data in four parts, each line carrying ``approved``:
 
 Code checks a pack, it never writes a line's words (``problems``):
 every formula and skill the kernel owns has its line and nothing else does;
-every id a pack names is a catalogue entry of the kind its place takes
-(``KIND_OF``); a chain's linked output and input carry the same declared
+every line and chain-step id is a catalogue entry of the kind its place
+takes (``KIND_OF``), and every neighbour a line names is a catalogue entry
+of any kind other than the line itself; a chain's linked output and input carry the same declared
 unit, unless the receiving formula declares a companion unit input for that
 input (``a`` / ``a_unit``) and the chain hands that companion the very unit
 the linked output carries (``_states_source_unit``), in which case the
@@ -49,8 +50,9 @@ DIR_NAME = "catalogue_packs"
 LINE_PARTS = ("formulas", "knowledge", "skills")
 
 #: The catalogue kind each part's lines are about. A line's neighbours
-#: ("not to be confused with") are of the same kind as the line: a formula
-#: is confused with another formula, a skill with another skill.
+#: ("not to be confused with") may be of any kind: a formula can be confused
+#: with a skill that does the same job by procedure, so a neighbour need only
+#: be a catalogue entry that exists and is not the line itself.
 KIND_OF = {"formulas": "formula", "knowledge": "knowledge", "skills": "skill"}
 
 #: The fields of a line that are not its words: the stamp itself and the
@@ -314,8 +316,9 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
     """Why ``pack`` is not a valid pack of its kernel, each as ``where:
     what``; empty when it is valid. The schema first; then: the kernel is a
     kernel or the base pack (``owned_ids``); its formulas and skills each have exactly one line and no
-    other formula or skill has one; every id named (a line, a neighbour, a
-    chain step) is a catalogue entry of the part's kind; a chain's links
+    other formula or skill has one; every line and chain step is a catalogue
+    entry of the part's kind; every neighbour is a catalogue entry (of any
+    kind) and not the line itself; a chain's links
     agree in unit (see ``_chain_problems``). Whether a chain's example
     figures are what the formulas give is ``example_problems``."""
     found = schema_problems(pack)
@@ -347,9 +350,9 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
                 other = entries.get(neighbour["id"])
                 if neighbour["id"] == line["id"]:
                     found.append(f"{part}/{line['id']}: names itself as a neighbour")
-                elif other is None or other["kind"] != kind_of[part]:
+                elif other is None:
                     found.append(f"{part}/{line['id']}: neighbour {neighbour['id']!r} "
-                                 f"is not a catalogue {kind_of[part]}")
+                                 f"is not a catalogue entry")
     chain_ids = [c["id"] for c in pack["chains"]]
     if len(set(chain_ids)) != len(chain_ids):
         found.append("chains: two chains share an id")
@@ -703,50 +706,122 @@ def craft_text(entry: Dict[str, Any]) -> str:
 
 
 def kernel_teaching(pack: Dict[str, Any],
-                    entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[str]:
+                    entries: Optional[Dict[str, Dict[str, Any]]] = None,
+                    only: Optional[str] = None,
+                    layout: Optional[Dict[str, Any]] = None) -> List[str]:
     """One pack's switched-on teaching, item by item, as a turn carries it
     under the pack's kernel id: each approved, non-stale formula / knowledge
     / skill line (``line_text``), then each approved chain (``chain_text``),
     then each approved craft entry (``craft_text``; an entry has no
     fingerprint, so its flag alone lets it through). Empty when the pack
-    lets nothing through."""
+    lets nothing through.
+
+    ``only`` splits it by the sheet layout (``app.agents.driver.sheets``):
+    ``"every_turn"`` keeps the items every turn carries, ``"sheet"`` the
+    items that reach on the kernel's sheet; ``None`` keeps both (what a
+    lookup of the kernel id returns)."""
+    from app.agents.driver import sheets
+
     entries = entries if entries is not None else _entries()
     let = set(approved_lines(pack, entries))
+    if only is not None:
+        layout = layout if layout is not None else sheets.load()
+
+    def keep(item: Dict[str, Any]) -> bool:
+        if only is None:
+            return True
+        return sheets.every_turn(pack["kernel"], item, layout) == (only == "every_turn")
+
     body = [line_text(line) for part, line in _lines(pack)
-            if part != "chains" and f"{part}/{line['id']}" in let]
-    body += [chain_text(c) for c in pack.get("chains") or [] if f"chains/{c['id']}" in let]
-    body += [craft_text(e) for e in pack.get("craft") or [] if e.get("approved") is True]
+            if part != "chains" and f"{part}/{line['id']}" in let and keep(line)]
+    body += [chain_text(c) for c in pack.get("chains") or [] if f"chains/{c['id']}" in let and keep(c)]
+    body += [craft_text(e) for e in pack.get("craft") or [] if e.get("approved") is True and keep(e)]
     return body
+
+
+def sheet_teaching(sheet: Dict[str, Any],
+                   packs: Optional[Dict[str, Dict[str, Any]]] = None,
+                   entries: Optional[Dict[str, Dict[str, Any]]] = None,
+                   layout: Optional[Dict[str, Any]] = None) -> List[str]:
+    """A sheet's switched-on items, kernel by kernel in the sheet's order,
+    each kernel's group headed by its id: what reaches whole when the
+    sheet's point of view is picked or the sheet id is looked up. Empty
+    when none of its kernels lets a sheet line through."""
+    from app.agents.driver import sheets
+
+    packs = packs if packs is not None else load()
+    entries = entries if entries is not None else _entries()
+    layout = layout if layout is not None else sheets.load()
+    out: List[str] = []
+    for kid in sheet["kernels"]:
+        if kid not in packs:
+            continue
+        body = kernel_teaching(packs[kid], entries, "sheet", layout)
+        if body:
+            out.append(f"{kid}\n" + "\n".join(body))
+    return out
+
+
+def sheet_block(sheet: Dict[str, Any],
+                packs: Optional[Dict[str, Dict[str, Any]]] = None,
+                entries: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
+    """The sheet as a turn with its point of view picked carries it, or ""
+    when it holds nothing switched on."""
+    groups = sheet_teaching(sheet, packs, entries)
+    if not groups:
+        return ""
+    return (f"Teaching sheet {sheet['id']} ({sheet['title']}), whole, for the point of view picked: "
+            "the same kinds of items as the kernel teaching above, for the kernels on this sheet.\n\n"
+            + "\n\n".join(groups))
 
 
 def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
                    entries: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     """The text every turn carries, hat or no hat: every pack's approved,
     non-stale lines and approved chains (``approved_lines``) and approved
-    craft entries (``kernel_teaching``), grouped under
-    the pack's kernel id, the base pack first and the rest in id order; a
-    pack that lets nothing through adds nothing. "" when no pack lets
-    anything through. Raises ``KernelPackError`` when the packs cannot be
-    loaded."""
+    craft entries (``kernel_teaching``) that reach every turn by the sheet
+    layout (``sheets.every_turn``), grouped under the pack's kernel id, the
+    base pack first and the rest in id order; a pack that lets nothing
+    through adds nothing. Then one line per sheet that holds switched-on
+    items: its id, title, kernels and item count. "" when nothing is let
+    through. Raises ``KernelPackError`` when the packs cannot be loaded."""
+    from app.agents.driver import sheets
+
     packs = packs if packs is not None else load()
     entries = entries if entries is not None else _entries()
+    layout = sheets.load()
     base = base_kernel_id()
     groups = []
     for kid in sorted(packs, key=lambda k: (k != base, k)):
-        body = kernel_teaching(packs[kid], entries)
+        body = kernel_teaching(packs[kid], entries, "every_turn", layout)
         if body:
             groups.append(f"{kid}\n" + "\n".join(body))
-    if not groups:
+    named = []
+    for sheet in layout.get("sheets") or []:
+        count = sum(len(kernel_teaching(packs[k], entries, "sheet", layout))
+                    for k in sheet["kernels"] if k in packs)
+        if count:
+            named.append(f"- {sheet['id']} ({sheet['title']}): {', '.join(sheet['kernels'])}; "
+                         f"{count} item{'s' if count != 1 else ''}")
+    if not groups and not named:
         return ""
-    return ("Approved kernel teaching, every kernel: what each formula, knowledge file and "
-            "skill is for, what it must not be confused with, when it is not for the job, what "
-            "feeds it and what it feeds, its steps, when it is done, what it refuses and a worked "
-            "example whose figures are example figures, not this project's; then worked chains, formula "
-            "steps run in this order, each linked input taking the earlier step's output, the "
-            "figures being what the formulas give for the example inputs, not this project's; then "
-            "the kernel's craft (worked cases, tricks, rules of thumb, notes), whose figures are "
-            "example figures, not this project's.\n\n"
-            + "\n\n".join(groups))
+    text = ""
+    if groups:
+        text = ("Approved kernel teaching, every kernel: what each formula, knowledge file and "
+                "skill is for, what it must not be confused with, when it is not for the job, what "
+                "feeds it and what it feeds, its steps, when it is done, what it refuses and a worked "
+                "example whose figures are example figures, not this project's; then worked chains, formula "
+                "steps run in this order, each linked input taking the earlier step's output, the "
+                "figures being what the formulas give for the example inputs, not this project's; then "
+                "the kernel's craft (worked cases, tricks, rules of thumb, notes), whose figures are "
+                "example figures, not this project's.\n\n"
+                + "\n\n".join(groups))
+    if named:
+        text += ("\n\n" if text else "") + (
+            "Teaching sheets by subject: more switched-on teaching of the same kinds, kept on a sheet "
+            "per subject. The sheet of the point of view picked for this conversation comes whole "
+            "below; read any sheet whole with catalogue_lookup and its id.\n" + "\n".join(named))
+    return text
 
 
 def base_kernel_id() -> str:

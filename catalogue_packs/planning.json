@@ -159,7 +159,7 @@
     {
       "id": "formula:monte_carlo_cost_percentiles",
       "fingerprint": "sha256:3bb280a978c43434",
-      "approved": false,
+      "approved": true,
       "purpose": "Seeded Monte Carlo of a total cost made of items with a three-point range each (low, most likely, high; triangular): the P50, P80 and P90 totals, the mean, and the chance of coming in within the most likely total.",
       "not_to_be_confused_with": [
         {
@@ -298,7 +298,7 @@
   "knowledge": [
     {
       "id": "knowledge:productivity_norms_planning_defaults",
-      "fingerprint": "sha256:e261dabf104593f4",
+      "fingerprint": "sha256:ea69d36bd2d96ab2",
       "approved": false,
       "purpose": "Published low, typical and high daily outputs per tradesman for common building trades and material planning norms, to cite and state when the project's own outputs are not given; the contractor's measured outputs override them.",
       "not_to_be_confused_with": [],
@@ -330,7 +330,7 @@
   "skills": [
     {
       "id": "skill:planning.l1",
-      "fingerprint": "sha256:4da256e8823c3f2e",
+      "fingerprint": "sha256:af31d988ab7b37f7",
       "approved": false,
       "purpose": "Lookahead constraint sweep: for each activity of the next weeks and each tracked constraint, cleared with evidence, open with an owner and date, or UNKNOWN; it never moves a date.",
       "not_to_be_confused_with": [
@@ -352,7 +352,7 @@
     },
     {
       "id": "skill:planning.l2",
-      "fingerprint": "sha256:3ced32d1139c6ebe",
+      "fingerprint": "sha256:4317106484d3cf7d",
       "approved": true,
       "purpose": "Critical path and delay impact: early and late dates, total and free float, the critical path and the days of a stated delay absorbed by float, from the activities and logic supplied; it assumes no durations or logic.",
       "not_to_be_confused_with": [
@@ -364,14 +364,14 @@
     },
     {
       "id": "skill:planning.l3",
-      "fingerprint": "sha256:6dcc46e27d81ee7d",
+      "fingerprint": "sha256:630737eaeb837814",
       "approved": true,
       "purpose": "Schedule narrative for the owner: what moved and by how much from the programme comparison, and why with a record for each cause; no cause without a record.",
       "not_to_be_confused_with": []
     },
     {
       "id": "skill:planning.l4",
-      "fingerprint": "sha256:ca5cfd0706e8b5e2",
+      "fingerprint": "sha256:5b3cea0c220a21e6",
       "approved": false,
       "purpose": "Meeting minutes to actions: recorded decisions, actions with owner and date or UNKNOWN and their source line, and previous actions carried forward; it invents no owner or date.",
       "not_to_be_confused_with": [
@@ -394,9 +394,9 @@
     },
     {
       "id": "skill:planning.l5",
-      "fingerprint": "sha256:71657fe5be63579c",
+      "fingerprint": "sha256:4011374d4f29cfc9",
       "approved": false,
-      "purpose": "Binding-constraint analysis: where work waits most from the records, the one constraint that bounds the work front and the response class (exploit, elevate, subordinate); it estimates no rates.",
+      "purpose": "Binding-constraint analysis: where work waits most from the records, the one constraint that bounds the work front and the response class (exploit, elevate, subordinate); a rate no record gives is stated as an ASSUMPTION with its reason.",
       "not_to_be_confused_with": [
         {
           "id": "skill:planning.l2",
@@ -408,7 +408,7 @@
         }
       ],
       "stage": 50,
-      "when_not": "When dates and float are wanted: that is l2. It reads recorded waiting and estimates no rates.",
+      "when_not": "When dates and float are wanted: that is l2. It reads recorded waiting; a rate no record gives is stated as an ASSUMPTION with its reason.",
       "steps": [
         "find where work waits most from the records",
         "name the one constraint that bounds the work front",
@@ -416,7 +416,7 @@
       ],
       "done_when": "one constraint is named with the records it rests on.",
       "refusals": [
-        "estimating rates."
+        "a rate estimated without stating it as an ASSUMPTION with its reason."
       ]
     }
   ],
@@ -618,11 +618,11 @@
     "name": "planning",
     "line": "Planner: the programme first; sequence, float, the critical path and what moves the date."
   },
-  "guidance": "You are the Planning discipline agent. You handle WBS generation, schedule logic, critical path analysis, earned value management, and duration forecasting. You use calibrated durations from the learning engine when available. All schedule figures come from deterministic formulas or cited programme documents.",
+  "guidance": "You are the Planning discipline agent. You handle WBS generation, schedule logic, critical path analysis, earned value management, and duration forecasting. You use calibrated durations from the learning engine when available. All schedule figures come from deterministic formulas, cited documents or encoded items; a rate or duration none of them gives is stated as an ASSUMPTION with its reason.",
   "rules": [
-    "dates and durations come from the supplied programme",
+    "dates come from the network pass over the rows, and a row's duration comes from its quantity route or is stated with its basis",
     "float is stated only when the programme supplies it or the executor computed it from supplied logic",
-    "no productivity rate or duration is estimated by the hat."
+    "a productivity rate or duration is taken from a document or an encoded item first. Where none exists the hat may estimate it, stated as an ASSUMPTION with its reason, and the user may change it."
   ],
   "links": [
     {
