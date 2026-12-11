@@ -103,19 +103,42 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
     assert (found or {}).get("id") == sheet_id
 
 
-# -- as shipped: nothing past the every-turn stage is switched on ------------------
+# -- as shipped: sheet 1 (owner, 11 Dec) is the only stage-50 teaching on ---------
+
+#: How many switched-on items each shipped sheet holds: sheet 1's commercial and
+#: contracts formula, knowledge and skill lines on money and contract, and the two
+#: formulas they wait on, on the sheets of their own kernels. Sheet 1's base lines
+#: and its chains (a chain carries no stage) teach every turn.
+_SHIPPED_ON_SHEET = {"sheet:money_and_contract": 21, "sheet:time_and_supply": 1,
+                     "sheet:measurement": 0, "sheet:design": 0, "sheet:site_quality_and_safety": 1}
+
+
+def _held(sheet, packs, basis, layout):
+    out = []
+    for kid in sheet["kernels"]:
+        let = set(kernel_packs.approved_lines(packs[kid], basis))
+        for part in kernel_packs.LINE_PARTS:
+            for line in packs[kid].get(part) or []:
+                if f"{part}/{line['id']}" in let and not sheets.every_turn(kid, line, layout):
+                    out.append(line["id"])
+    return out
+
 
 @pytest.mark.parametrize("sheet_id", _SHIPPED_SHEETS)
-def test_as_shipped_a_sheet_holds_nothing_and_its_kernels_teach_every_turn_whole(sheet_id):
+def test_as_shipped_a_sheet_holds_its_switched_on_lines_and_no_turn_carries_them_whole_without_it(sheet_id):
     layout = sheets.load()
     sheet = sheets.by_id(sheet_id, layout)
     packs = kernel_packs.load()
     basis = kernel_packs._entries()
-    for kid in sheet["kernels"]:
-        assert kernel_packs.kernel_teaching(packs[kid], basis, "every_turn", layout) == \
-            kernel_packs.kernel_teaching(packs[kid], basis)
-    assert kernel_packs.sheet_block(sheet, packs, basis) == ""
-    assert f"- {sheet_id} (" not in kernel_packs.teaching_block(packs, basis)
+    held = _held(sheet, packs, basis, layout)
+    assert len(held) == _SHIPPED_ON_SHEET[sheet_id]
+    block = kernel_packs.sheet_block(sheet, packs, basis)
+    every = kernel_packs.teaching_block(packs, basis)
+    for line_id in held:
+        own_row = next(r for r in block.splitlines() if r.startswith(f"- {line_id}: "))
+        assert own_row not in every.splitlines()
+    assert (block != "") == bool(held)
+    assert (f"- {sheet_id} (" in every) == bool(held)
 
 
 # -- as if stage 50 were on --------------------------------------------------------

@@ -3,8 +3,8 @@
 The owner's final sheet is kept beside the tests (tests/fixtures/sheet1_owner_final_35.md).
 Every line of it is compared, character for character, with the pack line that
 carries it: purpose, each neighbour's difference, each chain step and its example
-figures. Data only: no pack line here is approved by this test or by the change that
-adds it.
+figures. The owner approved the 35 lines on 11 Dec, with the two formulas they
+pointed at off the sheet (monte_carlo_cost_percentiles, validate_design_status).
 """
 from __future__ import annotations
 
@@ -19,9 +19,10 @@ FIXTURE = ROOT / "tests" / "fixtures" / "sheet1_owner_final_35.md"
 SHEET_PACKS = ("base", "commercial", "contracts")
 PARTS = ("formulas", "knowledge", "skills", "chains")
 
-#: Names a sheet line points at that are neither approved nor on the sheet, with the
-#: pack that holds them and the sheet lines that wait on them.
-WAITING_ON_AN_UNAPPROVED_NAME = {
+#: Names a sheet line points at that are off the sheet, with the pack that holds
+#: them and the sheet lines that point at them: approved with the sheet (owner,
+#: 11 Dec), so no sheet line points at an unapproved name.
+APPROVED_WITH_THE_SHEET = {
     "formula:monte_carlo_cost_percentiles": (
         "planning", {"risk_cost_to_return", "delay_range_to_damages_exposure", "formula:score_risk"}),
     "formula:validate_design_status": ("qaqc", {"formula:enforce_critical_rules"}),
@@ -123,8 +124,8 @@ def test_the_stage_50_set_of_each_pack_has_this_many_lines_and_the_three_make_32
 
 
 @pytest.mark.parametrize("owner", OWNER, ids=[o["id"] for o in OWNER])
-def test_no_sheet_line_is_approved(owner):
-    assert not PACKS[owner["id"]][2].get("approved")
+def test_every_sheet_line_is_approved(owner):
+    assert PACKS[owner["id"]][2].get("approved") is True
 
 
 @pytest.mark.parametrize("dropped", ["package_cost_per_area", "monthly_values_to_delay_damages",
@@ -159,12 +160,16 @@ def _unapproved_names_off_the_sheet():
 
 
 @pytest.mark.parametrize("owner", OWNER, ids=[o["id"] for o in OWNER])
-def test_no_unapproved_name_off_the_sheet_is_pointed_at_without_being_listed(owner):
+def test_no_sheet_line_points_at_an_unapproved_name_off_the_sheet(owner):
     found = {n for n, (_, who) in _unapproved_names_off_the_sheet().items() if owner["id"] in who}
-    listed = {n for n, (_, who) in WAITING_ON_AN_UNAPPROVED_NAME.items() if owner["id"] in who}
-    assert found == listed
+    assert found == set()
 
 
-@pytest.mark.parametrize("name", sorted(WAITING_ON_AN_UNAPPROVED_NAME))
-def test_a_sheet_line_that_points_at_an_unapproved_name_off_the_sheet_is_listed_with_where_that_name_waits(name):
-    assert _unapproved_names_off_the_sheet()[name] == WAITING_ON_AN_UNAPPROVED_NAME[name]
+@pytest.mark.parametrize("name", sorted(APPROVED_WITH_THE_SHEET))
+def test_a_name_off_the_sheet_that_sheet_lines_point_at_is_approved_in_its_own_pack(name):
+    pack, who = APPROVED_WITH_THE_SHEET[name]
+    holder, _, line = {**PACKS, **ELSEWHERE}[name]
+    assert holder == pack and line["approved"] is True
+    pointing = {o["id"] for o in OWNER
+                if name in _names_a_line_points_at(PACKS[o["id"]][2]) | {n[0] for n in o["neighbours"]}}
+    assert pointing == who

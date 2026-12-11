@@ -5,7 +5,7 @@
     {
       "id": "formula:delay_damages_daily",
       "fingerprint": "sha256:4dcfde05cfe84847",
-      "approved": false,
+      "approved": true,
       "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8.",
       "not_to_be_confused_with": [
         {
@@ -22,7 +22,7 @@
     {
       "id": "formula:enforce_critical_rules",
       "fingerprint": "sha256:0f965f6989d3dd6d",
-      "approved": false,
+      "approved": true,
       "purpose": "Checks document text for one critical rule, an approval word (approve, approves, approved, approval) in the same text as a design word (design, drawing, package, review, consultant, architect, engineer, document), and gives the words to use instead (accepted, for comment, buy-off); the other critical rules are not checked and nothing is rewritten.",
       "not_to_be_confused_with": [
         {
@@ -35,7 +35,7 @@
     {
       "id": "formula:generate_doc_number",
       "fingerprint": "sha256:be8f32dcaedbed0d",
-      "approved": false,
+      "approved": true,
       "purpose": "The register number of a project document from its type and sequence number, by a fixed template per type: RFI, IR, JR, PR and WP with 4 digits; VO, RFM and DD with 3; NCR and PDN with 3 and the year when one is given; a type outside the list still gives a number, and it reads no register.",
       "not_to_be_confused_with": [],
       "stage": 50
@@ -43,7 +43,7 @@
     {
       "id": "formula:next_ncr_status",
       "fingerprint": "sha256:aad2964c29db3f7c",
-      "approved": false,
+      "approved": true,
       "purpose": "The next step of the non-conformance (NCR) workflow after a given status, in the fixed sequence RAISED, ACKNOWLEDGED, DISPOSITION_PROPOSED, DISPOSITION_REVIEWED, APPROVED, IMPLEMENTING, VERIFYING, CLOSED; after CLOSED there is no next step. It moves no status and knows the NCR sequence only.",
       "not_to_be_confused_with": [],
       "stage": 50
@@ -51,7 +51,7 @@
     {
       "id": "formula:score_risk",
       "fingerprint": "sha256:97e685467b6daaf5",
-      "approved": false,
+      "approved": true,
       "purpose": "Risk score as probability times impact, each a whole-number rating from 1 to 5, out of 25, with its band: GREEN up to 4, AMBER 5 to 9, RED 10 and above; a rating, not money or time, and a rating off the 1 to 5 scale is refused.",
       "not_to_be_confused_with": [
         {
@@ -70,7 +70,7 @@
     {
       "id": "knowledge:fidic_2017_administration",
       "fingerprint": "sha256:eb9dccc24403b62a",
-      "approved": false,
+      "approved": true,
       "purpose": "FIDIC 2017 contract administration in practice: document precedence, the Engineer's determinations, time and EOT grounds, taking-over and defects, measurement and payment, securities, suspension and termination, the Clause 20 claims time-bars (notice within 28 days and fully detailed claim within 84 days, both from awareness) and the DAAB. Delay damages are at a pre-agreed rate capped in the Contract Data. The contract governs.",
       "not_to_be_confused_with": [],
       "stage": 50
@@ -78,7 +78,7 @@
     {
       "id": "knowledge:procurement.change_management",
       "fingerprint": "sha256:5e97ba155b21f2fb",
-      "approved": false,
+      "approved": true,
       "purpose": "The change-management cycle as states: Request for Modification raised, internal Back-up Sheet, Variation Settlement Recommendation, Employer's Instruction. The recommendation cannot proceed until the Back-up Sheet is attached with its cost, quality and schedule impacts assessed, and the instruction follows only an approved recommendation; approval roles Contract Administrator and Project Director. A general procurement pattern, not checked against a standard.",
       "not_to_be_confused_with": [],
       "stage": 50
@@ -88,7 +88,7 @@
     {
       "id": "skill:contracts.c1",
       "fingerprint": "sha256:9e7000191f1b712d",
-      "approved": false,
+      "approved": true,
       "purpose": "Variation or extension-of-time notice in four lanes kept apart (fact chronology, entitlement, time, money), ending on the hold-point line; it invents no clause, date or amount and asserts no entitlement.",
       "not_to_be_confused_with": [
         {
@@ -101,7 +101,7 @@
     {
       "id": "skill:contracts.c2",
       "fingerprint": "sha256:de0ecaba424da689",
-      "approved": false,
+      "approved": true,
       "purpose": "Contract notice letter under a named clause and its time limit: the evidenced facts with dates, what is reserved and what the recipient is asked to do, neutral and under 400 words; it asserts no entitlement and invents no date.",
       "not_to_be_confused_with": [
         {
@@ -114,7 +114,7 @@
     {
       "id": "skill:contracts.c3",
       "fingerprint": "sha256:287f43edd2786a36",
-      "approved": false,
+      "approved": true,
       "purpose": "Request for information: one question to the designer or engineer, with the documents and revisions cited, a proposed interpretation and the required-by date or UNKNOWN; never more than one question, never a design solution as if agreed.",
       "not_to_be_confused_with": [],
       "stage": 50
@@ -122,7 +122,7 @@
     {
       "id": "skill:contracts.c4",
       "fingerprint": "sha256:390a6d7e7e1381a2",
-      "approved": false,
+      "approved": true,
       "purpose": "Change-event timeline: every dated event from the documents named, each with its source and marked trigger, response, background or consequence, in date order, with gaps flagged; no date is invented or inferred.",
       "not_to_be_confused_with": [
         {
@@ -135,7 +135,7 @@
     {
       "id": "skill:contracts.c5",
       "fingerprint": "sha256:c1f2f70167a0eccd",
-      "approved": false,
+      "approved": true,
       "purpose": "Evidence ledger: the statements offered split into single items, each typed (fact, document, inference, assumption, hearsay, missing) and rated for strength, each key gap a check with an owner; it does not conclude when the ledger says not yet.",
       "not_to_be_confused_with": [
         {
@@ -148,7 +148,7 @@
     {
       "id": "skill:contracts.c6",
       "fingerprint": "sha256:e499b6a44e6c2885",
-      "approved": false,
+      "approved": true,
       "purpose": "Risk register with controls: each risk as event, cause and consequence, rated on the project's own scales or marked UNRATED, with a response, owner and due date; no numeric score where the project has not defined its scales.",
       "not_to_be_confused_with": [
         {
@@ -161,7 +161,7 @@
     {
       "id": "skill:contracts.c7",
       "fingerprint": "sha256:47cde271ef296569",
-      "approved": false,
+      "approved": true,
       "purpose": "Contract clause map: the indexed contract searched by category (payment, variations, time, notices, disputes, insurance, warranty and defects, indemnity, liquidated damages, taking over), each hit with document, page and the clause's own heading, every category with no hit marked NOT FOUND; no clause number outside the index and no legal conclusion.",
       "not_to_be_confused_with": [],
       "stage": 50
@@ -216,7 +216,7 @@
     {
       "id": "delay_range_to_damages_exposure",
       "fingerprint": "sha256:85ac9ea031adf3d8",
-      "approved": false,
+      "approved": true,
       "purpose": "Delay-damages exposure as a cost risk: the total at an optimistic, a most likely and a pessimistic number of days of delay, each by the same flat daily amount, then those three totals as one item's three-point range in a cost Monte Carlo, giving the mean and the P80 exposure. No cap is applied.",
       "steps": [
         {
