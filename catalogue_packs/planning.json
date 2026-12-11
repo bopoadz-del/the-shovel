@@ -59,7 +59,7 @@
     {
       "id": "formula:critical_path_float",
       "fingerprint": "sha256:a7a0d3af14be90b8",
-      "approved": false,
+      "approved": true,
       "purpose": "Total float of one activity from its early and late start and finish, and whether it is critical (zero or negative float). Free float is not computed here.",
       "not_to_be_confused_with": [
         {
@@ -717,7 +717,7 @@
     {
       "id": "benchmark_rate_to_crews",
       "fingerprint": "sha256:d6a21abfb508b55a",
-      "approved": false,
+      "approved": true,
       "purpose": "Crews for a finishing quantity: take the template's rate per crew-day for the work item, then size the crews for the quantity and the stated duration.",
       "steps": [
         {
@@ -964,7 +964,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": true
     },
     {
       "id": "planning.craft.002",
@@ -976,7 +976,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": true
     },
     {
       "id": "planning.craft.003",
@@ -1012,7 +1012,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": true
     },
     {
       "id": "planning.craft.006",
@@ -1024,7 +1024,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": true
     }
   ],
   "rag": [

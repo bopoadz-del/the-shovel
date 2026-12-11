@@ -109,7 +109,8 @@ APPROVED_LINES = {
                      "formula:progress_kpi", "formula:progress_quantity",
                      "formula:monte_carlo_cost_percentiles",
                      # sheet 2 (owner, 12 Dec)
-                     "formula:cash_flow", "formula:cpm_network", "formula:crew_days_from_rate_row",
+                     "formula:cash_flow", "formula:cpm_network", "formula:critical_path_float",
+                     "formula:crew_days_from_rate_row",
                      "formula:electrical_installation_sequence", "formula:floor_cycle_progress",
                      "formula:manhours_scurve", "formula:monte_carlo_percentiles",
                      "formula:plumbing_flow_programme", "formula:productivity_benchmark",
@@ -125,7 +126,10 @@ APPROVED_LINES = {
         # the stored procedures' steps and refusals.
         "skills": {"skill:planning.l1", "skill:planning.l2", "skill:planning.l3",
                    "skill:planning.l4", "skill:planning.l5"},
-        "chains": {"crew_plan_to_productivity", "programme_to_crew_productivity"},
+        # benchmark_rate_to_crews: sheet 2 (owner, 12 Dec), whole now that
+        # its step 0 productivity_benchmark is on.
+        "chains": {"benchmark_rate_to_crews", "crew_plan_to_productivity",
+                   "programme_to_crew_productivity"},
     },
     "kernel:procurement": {
         "formulas": {"formula:bid_weighted_totals", "formula:evaluate_tender"},
