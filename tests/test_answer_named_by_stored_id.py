@@ -82,11 +82,15 @@ def test_the_end_frame_carries_the_id_the_answer_was_stored_under(answer):
     assert ends[0]["message_id"] == stored_rows[0]["id"]
 
 
-def test_an_end_frame_with_no_stored_answer_names_none():
+@pytest.mark.parametrize("content", [
+    "Nothing was stored for this turn.",
+    "The answer was shown but never saved.",
+])
+def test_an_end_frame_with_no_stored_answer_names_none(content):
     from app.routers.exit_frames import with_answer_exit
 
     async def turn():
-        yield _frame({"type": "end", "content": "Nothing was stored for this turn.", "complete": True})
+        yield _frame({"type": "end", "content": content, "complete": True})
 
     async def collect():
         return [f async for f in with_answer_exit(turn(), "a question")]
@@ -213,17 +217,40 @@ def test_an_id_that_is_not_an_answer_here_is_404_never_another_answer(client, wh
     assert res.status_code == 404, res.text
 
 
-def test_without_an_id_the_index_still_works(client):
-    headers = _register(client, "index")
-    pid = _project(client, headers, f"StoredId-index-{_RUN}")
+@pytest.mark.parametrize("index, title", [(0, "First Answer"), (-1, "Second Answer")])
+def test_without_an_id_the_index_still_works(client, index, title):
+    headers = _register(client, f"index{index}")
+    pid = _project(client, headers, f"StoredId-index{index}-{_RUN}")
     cid = f"ws-{pid}-5000"
     _turn(cid, pid, "First", "## First Answer\n\nOne.")
     _turn(cid, pid, "Second", "## Second Answer\n\nTwo.")
 
-    for index, title in ((0, "First Answer"), (-1, "Second Answer")):
-        res = _export(client, headers, pid, cid, f"format=docx&scope=document&message_index={index}")
-        assert res.status_code == 200, res.text
-        assert _docx_title(res.content) == title
+    res = _export(client, headers, pid, cid, f"format=docx&scope=document&message_index={index}")
+    assert res.status_code == 200, res.text
+    assert _docx_title(res.content) == title
+
+
+# ── the store's lookup ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", ["The basement is 2 levels deep.", "The roof is a green roof."])
+def test_get_message_returns_that_row_of_that_conversation_only(text):
+    from app.core import agent_memory
+
+    cid = f"conv-get-{uuid.uuid4().hex[:8]}"
+    other = f"conv-get-{uuid.uuid4().hex[:8]}"
+    for c in (cid, other):
+        agent_memory.get_or_create_conversation(c, "project_assistant", None)
+    agent_memory.append_message(cid, "user", "a question")
+    row = agent_memory.append_message(cid, "assistant", text)
+    elsewhere = agent_memory.append_message(other, "assistant", text)
+
+    got = agent_memory.get_message(cid, row["id"])
+    assert got is not None
+    assert (got["id"], got["role"], got["content"]) == (row["id"], "assistant", text)
+    assert agent_memory.get_message(cid, elsewhere["id"]) is None
+    assert agent_memory.get_message(other, row["id"]) is None
+    assert agent_memory.get_message(cid, str(uuid.uuid4())) is None
+    assert agent_memory.get_message(cid, "") is None
 
 
 # ── feedback resolves the named answer ──────────────────────────────────
