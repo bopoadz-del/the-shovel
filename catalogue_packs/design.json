@@ -1,5 +1,5 @@
 {
-  "schema": "kernel-pack/1",
+  "schema": "kernel-pack/2",
   "kernel": "kernel:design",
   "formulas": [
     {
@@ -582,7 +582,438 @@
       }
     }
   ],
-  "knowledge": [],
+  "knowledge": [
+    {
+      "id": "knowledge:aci_318_metric_design_values",
+      "fingerprint": "sha256:a96bf4f27ec55802",
+      "approved": false,
+      "purpose": "Calculated SI examples for their stated assumptions (ACI 318-19 elastic modulus and modulus of rupture, minimum slab thickness, lap splice length and beam shear; ACI 209R shrinkage and strength gain) and a review of US structural-concrete design, detailing, durability and acceptance. Examples, not universal design defaults; the applicable edition and local provisions are confirmed.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:columns.coupler_rule",
+      "fingerprint": "sha256:31d9c9990b3bbd5e",
+      "approved": false,
+      "purpose": "Column bar splicing: mechanical couplers for large bars and a cap on lapped steel at a section to avoid congestion. A site-experience reference; the structural specification and code detailing limits are confirmed.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:columns.high_strength",
+      "fingerprint": "sha256:e40faa2425a592eb",
+      "approved": false,
+      "purpose": "The strength above which column concrete is treated as high-strength and carries additional quality, mix-design and detailing requirements. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:columns.value_engineering_grade_up",
+      "fingerprint": "sha256:a7706f64a17ba55c",
+      "approved": false,
+      "purpose": "A value-engineering pattern: raising the column concrete grade to delete an embedded composite steel beam, traded against the cost and control of the higher grade. To compare per project; a site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:concrete.equivalent_temperature_drop",
+      "fingerprint": "sha256:42964bf35ba4b405",
+      "approved": false,
+      "purpose": "A strain expressed as an equivalent temperature drop: the strain over the coefficient of thermal expansion, which is an input. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:thermal_shrinkage_equivalence",
+          "difference": "thermal_shrinkage_equivalence is the registered calculator that converts a shrinkage strain to the equivalent temperature drop; this entry states the relation for any strain."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:concrete.grade_selection",
+      "fingerprint": "sha256:df9368f10a9c05ca",
+      "approved": false,
+      "purpose": "Choosing a concrete strength grade by the element's function, vertical load-bearing elements against slabs, with the remediation steps. A site-experience reference; the designer's specification and trial mixes govern, and exposure class also bears on the grade.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:dewatering.method_selection",
+      "fingerprint": "sha256:0c478f2264988328",
+      "approved": false,
+      "purpose": "Choosing a dewatering method by soil type, required lowering of the water table and permeability, from ditches and well points to deep wells, with the rule that deep-well pumping does not stop until the work below the water table is complete. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:enabling.tech_limits",
+      "fingerprint": "sha256:5b784af194e9b96a",
+      "approved": false,
+      "purpose": "Indicative technology envelopes on high-rise works: foundation depth and pile size, lift speeds, pumping height, slip-form rate and concrete grades. Project-observed, not code limits; specialist capability and the specification are checked.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:eu_eurocodes_basis_and_actions",
+      "fingerprint": "sha256:f8f31e1492ad188b",
+      "approved": false,
+      "purpose": "A citation-only map of the Eurocodes and BS EN: how the parts fit together, edition and generation boundaries, the design basis and the actions parts. Navigation only; it reproduces no design values or clauses.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:eu_eurocodes_concrete_steel_composite",
+      "fingerprint": "sha256:a966eb2e7074f4fe",
+      "approved": false,
+      "purpose": "Citation-only pointers to the Eurocode parts for concrete, steel and steel-concrete composite work, with the application boundary. Navigation only; no standard text or design values.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:eu_eurocodes_geotechnical_seismic",
+      "fingerprint": "sha256:d961fd0e14340ca4",
+      "approved": false,
+      "purpose": "Citation-only pointers to the Eurocode parts for ground engineering and earthquake design, with the application boundary. Navigation only; no requirements, ground parameters or seismic values.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:eu_eurocodes_timber_masonry_aluminium",
+      "fingerprint": "sha256:d6003d3d2c1df0aa",
+      "approved": false,
+      "purpose": "Citation-only pointers to the Eurocode parts for structural timber, masonry and aluminium, with the application boundary. Navigation only; not a complete current national design suite.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:facade.sealant_joint_rules",
+      "fingerprint": "sha256:0a6d00d268de935e",
+      "approved": false,
+      "purpose": "Design rules for facade weatherseal joints: sealant depth and width limits, the width-to-depth ratio and avoiding eccentric fixings behind the joint. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:foundation.dewatering_stop_floors",
+      "fingerprint": "sha256:3beae30b4610ccd6",
+      "approved": false,
+      "purpose": "The number of floors to be built before construction dewatering can stop: the counterweight needed at the required uplift factor of safety, less the raft, over one floor's weight, rounded up. A site-experience reference; recompute with the staged dead load and design water table.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:dewatering_uplift_check",
+          "difference": "dewatering_uplift_check works from the water depth, raft and floors to the uplift, counterweight, factor of safety, whether dewatering can stop and the minimum floors; this entry takes the uplift, raft and floor weights per unit area and gives only the floors required."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:foundation.floor_counterweight",
+      "fingerprint": "sha256:36b475c1951759e0",
+      "approved": false,
+      "purpose": "Counterweight per unit area that resists uplift, from the raft and the floor slabs above it. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:foundation.shrinkage_strip_1200mm",
+      "fingerprint": "sha256:5f8bec7f726d20cc",
+      "approved": false,
+      "purpose": "The shrinkage or pour strip left open at the raft-to-podium junction to allow early shrinkage and thermal movement before it is cast. Project-observed; the structural engineer's detail governs.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:foundation.uplift_fos",
+      "fingerprint": "sha256:871054ee2af41d40",
+      "approved": false,
+      "purpose": "The factor of safety against hydrostatic uplift: available counterweight over the uplift force, with its acceptance criterion. A site-experience reference.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:dewatering_uplift_check",
+          "difference": "dewatering_uplift_check builds the uplift and counterweight from water depth, raft and floors; this entry divides a counterweight and an uplift that are given."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:foundation.uplift_pressure",
+      "fingerprint": "sha256:ae71fd73c993d87e",
+      "approved": false,
+      "purpose": "Hydrostatic uplift pressure under a basement raft from the unit weight of water and the head. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:foundation.uplift_remediation_tension_piles",
+      "fingerprint": "sha256:96807fb7da850f98",
+      "approved": false,
+      "purpose": "The decision paired with the uplift factor of safety: when it falls below the criterion, provide tension or anchor piles sized for the deficit. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:ground_improvement.dynamic_compaction",
+      "fingerprint": "sha256:cf4e3093ac140090",
+      "approved": false,
+      "purpose": "Depth of ground improved by dynamic compaction from the tamper mass and the drop height, with their typical ranges. A site-experience reference.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:ground_improvement.dynamic_compaction_vibration_radius",
+          "difference": "ground_improvement.dynamic_compaction_vibration_radius gives the radius beyond which vibration is not harmful from the same mass and drop height; this one gives the depth improved."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:ground_improvement.taxonomy",
+      "fingerprint": "sha256:8c7a3f136cb73c16",
+      "approved": false,
+      "purpose": "The ground improvement methods and what each does, from reinforced earth and preloading to drains, stone columns, vibroflotation, replacement and deep soil mixing. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:highrise.definition_contextual",
+      "fingerprint": "sha256:6fa80f109fb0d3d5",
+      "approved": false,
+      "purpose": "There is no universal floor count that makes a building high-rise: the cut-off depends on jurisdiction and era and is looked up per code, never assumed or carried from another city. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:iso_bim_information_management",
+      "fingerprint": "sha256:38d972e7d77dae00",
+      "approved": false,
+      "purpose": "Citation-only pointers to the ISO standards for information management across an asset's stages and the related information standards. Standard-level routing only; no clauses, workflow rules or schema text.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:wbdg_bim",
+          "difference": "wbdg_bim explains BIM execution planning, levels of development and interoperability; this one only routes to the ISO standards by number and scope."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:iso_building_sustainability_service_life",
+      "fingerprint": "sha256:aa11ab2662902aaf",
+      "approved": false,
+      "purpose": "Citation-only pointers to the ISO standards for life-cycle assessment, environmental declarations, sustainability assessment of buildings and civil works, and service-life planning. It reproduces no factors, service-life values or procedures.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:ksa_saudi_building_code",
+      "fingerprint": "sha256:363212de2584ff9b",
+      "approved": false,
+      "purpose": "The Saudi Building Code: what it is, its role in approvals, how the series is organized, and summaries of its parts by discipline with their evidence and edition limits. To read when a Saudi design or approval question names the code; the applicable edition governs.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:roads.precast_ibeam_type4",
+      "fingerprint": "sha256:65fa25b1ffe34234",
+      "approved": false,
+      "purpose": "A representative precast prestressed bridge girder section with its span, weight and tandem-crane erection. The shop drawings give the actual girder for any lift; a site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:roads.tunnel_cross_section",
+      "fingerprint": "sha256:ef01c4d9f25ad273",
+      "approved": false,
+      "purpose": "A reference cross-section for a cut-and-cover road underpass: the elements it carries, a minimum concrete and wearing-surface depth, and base-slab levels at expansion joints. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:slabs.flat_vs_drophead",
+      "fingerprint": "sha256:d435812b6e18a697",
+      "approved": false,
+      "purpose": "Choosing a high-rise floor slab system: a flat two-way plate against drop-heads or drop panels, by punching shear, deflection, span, formwork and cycle. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:stabilization.taxonomy",
+      "fingerprint": "sha256:ef9f85893c12fc9c",
+      "approved": false,
+      "purpose": "Soil stabilization methods classified by mechanism, from mechanical blending and binders to thermal, electrical and grouting, with grout viscosity matched to soil permeability. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:steelwork.temporary_truss_min_fillet_weld",
+      "fingerprint": "sha256:d0aa23a87b0b7def",
+      "approved": false,
+      "purpose": "A drawing note for temporary steel trusses and struts: butt welds full penetration unless stated and a minimum fillet weld size. An example note, not a code minimum; the project's drawings govern.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:structure.axial_shortening",
+      "fingerprint": "sha256:07ab3b5396b03ddf",
+      "approved": false,
+      "purpose": "Elastic shortening or elongation of an axially loaded member from load, length, area and modulus; creep adds to it under sustained load. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:uae_abu_dhabi_building_code",
+      "fingerprint": "sha256:2bbdebbe0baf697a",
+      "approved": false,
+      "purpose": "The scope of the 2013 Abu Dhabi International Building Code and how it is coordinated: companion requirements, approval and inspection evidence and a technical review map. The edition, executive regulations and amendments accepted by the municipality are confirmed.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:uae_al_safat",
+      "fingerprint": "sha256:37d175e3739515b5",
+      "approved": false,
+      "purpose": "Dubai's Al Sa'fat green-building requirements: rating, applicability and compliance routes, and the site, comfort, energy, water, materials and closeout requirements with their evidence. Not a complete certification specification; later circulars are checked.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:uae_dubai_building_code",
+      "fingerprint": "sha256:6fa90f915179d57f",
+      "approved": false,
+      "purpose": "The 2021 Dubai Building Code: what it does and does not replace, where the main design questions sit and its interfaces. Not the code or a compliance checklist; the authority-accepted edition and amendments are checked.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:uae_estidama_pbrs_pcrs",
+      "fingerprint": "sha256:41ae11e7d1c6ccbd",
+      "approved": false,
+      "purpose": "Estidama's Pearl Building and Community rating systems: choosing the assessment boundary, prerequisites, points and stage gates, and review maps for each system. Building and community credits are not interchangeable; the current manuals and bulletins govern.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_ada_icc_a117_1",
+      "fingerprint": "sha256:3da66a845fa55540",
+      "approved": false,
+      "purpose": "US accessibility under the ADA Standards and ICC A117.1 as distinct obligations: legal coverage, scoping and technical detail, and reviewing the continuous usable journey. The edition and context stay attached to every dimension.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_aisc_360",
+      "fingerprint": "sha256:e3c0e08df5da4154",
+      "approved": false,
+      "purpose": "AISC 360 structural steel design: design basis and responsibilities, a strength example, a coordinated review map and errata. The specification edition is not automatically the one the adopted building code references.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_api_standards",
+      "fingerprint": "sha256:97d726abac67ce40",
+      "approved": false,
+      "purpose": "Choosing among API standards for tanks, pressure relief and industrial integrity: new tanks against in-service integrity, relief-device sizing against installation. A navigator for selected subjects, not a substitute for the applicable vessel and piping codes.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_asce_7",
+      "fingerprint": "sha256:15b50c40bba22c7a",
+      "approved": false,
+      "purpose": "ASCE 7 loading: establishing a complete loading basis with hazard inputs and compatible design combinations. A selected edition, not a statement of local adoption.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_ashrae_90_1_62_1",
+      "fingerprint": "sha256:e5214fdee2de2bb5",
+      "approved": false,
+      "purpose": "ASHRAE 90.1 energy and 62.1 ventilation as coordinated, not interchangeable, standards: whole compliance paths, ventilation by use and population, and demand control. Reference editions, not the editions adopted everywhere.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_fm_global",
+      "fingerprint": "sha256:4db890e39b1e9796",
+      "approved": false,
+      "purpose": "Selected FM Global property-loss-prevention data sheets and their approval interfaces. Insurer recommendations, not statutory code requirements, unless an insurance or contract condition invokes them; the revision is checked.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_ibc_irc",
+      "fingerprint": "sha256:74f4dc9bdd6287e7",
+      "approved": false,
+      "purpose": "The US model building codes IBC and IRC: setting the building strategy before sizing components, and the limited residential scope of the IRC. Adoption, amendments and the use and work category decide the applicable package.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_iecc",
+      "fingerprint": "sha256:1d30f52be8ef6895",
+      "approved": false,
+      "purpose": "The International Energy Conservation Code: its commercial and residential routes, mandatory interfaces and air leakage. The two sets of provisions are not combined, and the adopted edition governs.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_ipc_imc_ifgc",
+      "fingerprint": "sha256:02ae4814ef483ece",
+      "approved": false,
+      "purpose": "The US plumbing, mechanical and fuel-gas codes: water and drainage, ventilation and exhaust, gas demand and installation. The adopted code family and local amendments are settled first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_nfpa_101",
+      "fingerprint": "sha256:762ff75bf604cfe3",
+      "approved": false,
+      "purpose": "NFPA 101 life safety: the occupancy chapter read with the common provisions, door and security examples and a coordinated review method. A selected edition, not a claim of universal adoption.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:us_nfpa_13_72_70",
+      "fingerprint": "sha256:113eea42b3b6c5fc",
+      "approved": false,
+      "purpose": "NFPA 13 sprinklers, NFPA 72 fire alarms and NFPA 70 electrical installation, and where they interface. Selected reference editions; they do not by themselves set every building-code trigger.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:wbdg_bim",
+      "fingerprint": "sha256:684b97399802a15b",
+      "approved": false,
+      "purpose": "BIM in construction delivery: BIM uses, the execution plan, levels of development, interoperability and handover data to operations. General guidance; the project's BIM execution plan and the client's BIM standard govern.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:iso_bim_information_management",
+          "difference": "iso_bim_information_management routes to the ISO information-management standards by number; this one explains the execution plan, levels of development and interoperability."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:wbdg_building_systems",
+      "fingerprint": "sha256:3436b129489ab486",
+      "approved": false,
+      "purpose": "The major systems of a building, what each does and where they interface, the usual source of coordination and clash issues. General guidance; the project specifications and governing codes decide a design.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:wbdg_building_types_civilian",
+      "fingerprint": "sha256:071a4e2494c82ce9",
+      "approved": false,
+      "purpose": "What most shapes the design of common civilian building types, to frame or sanity-check a brief. General drivers, not a specification; the brief and local code govern.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:wbdg_design_objectives",
+      "fingerprint": "sha256:ee081c5fa139b675",
+      "approved": false,
+      "purpose": "The whole-building design objectives a building must balance, to check which a brief or basis of design addresses and flag gaps without inventing requirements. General guidance; the brief sets the priorities.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    }
+  ],
   "skills": [],
   "chains": [
     {
@@ -721,6 +1152,21 @@
           "step": 1,
           "output": "fos_against_bearing",
           "value": 43.24
+        }
+      ]
+    }
+  ],
+  "rag": [
+    {
+      "id": "workflow:carbon_footprint_calculator",
+      "fingerprint": "sha256:61e420caee4f6094",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces an embodied-carbon report for the project's material quantities, run through run_workflow. For when the user asks for the embodied carbon of the works or its materials, not a wider ESG report. Needs the quantity of each material in the works. Inputs (run_workflow params): Material quantities (quantities).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:esg_sustainability_report",
+          "difference": "That one is a wider ESG report across carbon, waste, water, safety, workforce and governance for a reporting period; this one is the embodied carbon of the material quantities."
         }
       ]
     }

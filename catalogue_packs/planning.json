@@ -325,6 +325,305 @@
         "given": "CPI values 0.85, 0.95 and 1.05",
         "result": "0.85 is red, 0.95 is amber, 1.05 is green (the knowledge file's worked examples)"
       }
+    },
+    {
+      "id": "knowledge:diaphragm_wall.panel_sequence",
+      "fingerprint": "sha256:be7a49a9d9cd27c6",
+      "approved": false,
+      "purpose": "The reference construction sequence of a cast-in-situ diaphragm wall, panel by panel in primary and secondary order, with guide-wall geometry and the rule to prop before backfill. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.equipment_by_haul",
+      "fingerprint": "sha256:bfd47abd316a1424",
+      "approved": false,
+      "purpose": "Choosing earthmoving equipment by haul distance: dozing, scrapers or trucks, to combine with the material before the spread is fixed. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.grader_volume_rate",
+      "fingerprint": "sha256:5bd7d499b1367bed",
+      "approved": false,
+      "purpose": "A grader's output in volume from its area rate and the compacted layer thickness, to size graders against a volume target. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.grading_area_rate",
+      "fingerprint": "sha256:33069ea8f15bc7ee",
+      "approved": false,
+      "purpose": "The area to grade and roll per working hour over the whole fill, from the layers, fill area, working days and hours; it leads to the graders and rollers needed. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.loader_buckets_per_truck",
+      "fingerprint": "sha256:8a9838d462a84c8d",
+      "approved": false,
+      "purpose": "Loader passes needed to fill one truck: truck body capacity over bucket capacity, rounded up. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.method_correction_lesson",
+      "fingerprint": "sha256:d59d4134bb66cd9a",
+      "approved": false,
+      "purpose": "A lesson on choosing the earthmoving method by material: confirm the actual ground before the loading method is fixed, because a method suited to loose dune sand fails on consolidated ground. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:earthworks.production_rates",
+      "fingerprint": "sha256:8cae105e6f56dbf3",
+      "approved": false,
+      "purpose": "Indicative production rates and specifications of earthmoving equipment: dozers, scrapers, loaders, graders, trucks and rollers. A site-experience reference.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:equipment.cycle_production",
+      "fingerprint": "sha256:a3c8cdf2494f2fd6",
+      "approved": false,
+      "purpose": "Hourly production of one machine from its cycle time and the quantity it moves per cycle, with any efficiency applied explicitly. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:equipment.fleet_study_hourly_rate",
+          "difference": "equipment.fleet_study_hourly_rate combines one machine's outputs at the study's three haul distances; this one gives the output for a single cycle time."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:equipment.fleet_study_hourly_rate",
+      "fingerprint": "sha256:4f125b105d3441f8",
+      "approved": false,
+      "purpose": "The course's fleet-study rate per hauling machine: its hourly outputs at the study's three haul distances, combined. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:equipment.cycle_production",
+          "difference": "equipment.cycle_production gives one machine's output for a single haul; this one combines the outputs at three haul distances, by the course's fleet-study route."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:equipment.fleet_study_machines",
+      "fingerprint": "sha256:967a58a6672eb506",
+      "approved": false,
+      "purpose": "The course's fleet-study count of hauling machines: the required hourly rate over the combined rate per machine at three haul distances, rounded up. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:equipment.machines_required",
+          "difference": "equipment.machines_required sizes a fleet for a single haul from one machine's hourly production; this one uses the combined rate at the study's three haul distances."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:equipment.machines_required",
+      "fingerprint": "sha256:48d4ce2acd36d3a0",
+      "approved": false,
+      "purpose": "Number of machines for a required hourly rate: the required rate over one machine's hourly production, rounded up to a whole machine. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:equipment.fleet_study_machines",
+          "difference": "equipment.fleet_study_machines counts hauling machines by the course's three-distance fleet study; this one divides by one machine's production for a single haul or a production norm."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:equipment.required_daily_rate",
+      "fingerprint": "sha256:32c4a702e7d5ae8c",
+      "approved": false,
+      "purpose": "Required daily output from the total quantity and the working days. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:equipment.required_hourly_rate",
+      "fingerprint": "sha256:0468371a7c15304c",
+      "approved": false,
+      "purpose": "Required hourly output from the total quantity, the working days and the working hours per day; it feeds the count of machines. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:equipment.shift_quantity",
+      "fingerprint": "sha256:03aa000238294c8c",
+      "approved": false,
+      "purpose": "One shift's share of the daily output, in proportion to its hours. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:equipment.truck_cycle_time",
+      "fingerprint": "sha256:463171bb554b5cef",
+      "approved": false,
+      "purpose": "Haul truck cycle time from a fixed time and the loaded haul and empty return at their speeds; the fixed time is an input. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:highrise.pt_floor_five_day_cycle_chart",
+      "fingerprint": "sha256:9313689534b49f34",
+      "approved": false,
+      "purpose": "The bar positions of a printed five-day cycle chart for a post-tensioned floor, activity by activity, in quarter-day cells, with the rows the chart leaves blank recorded as such. A site-experience reference from course material, not a code or standard requirement.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:posttension.five_day_cycle",
+          "difference": "posttension.five_day_cycle states the reference floor cycle used for planning; this one records where each activity sits on one printed chart."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:mep.commissioning_sequence",
+      "fingerprint": "sha256:7160940bd9666d59",
+      "approved": false,
+      "purpose": "MEP commissioning sequenced by activity-interface charts that map the dependencies between trades and between MEP and the building fabric, commissioned static to dynamic in dependency order. A site-experience reference.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:wbdg_building_commissioning",
+          "difference": "wbdg_building_commissioning is the whole commissioning process, its documents and roles; this one orders MEP commissioning by the interfaces between trades."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:posttension.five_day_cycle",
+      "fingerprint": "sha256:c9adfaa9c4e403c0",
+      "approved": false,
+      "purpose": "A reference floor cycle for a post-tensioned slab high-rise, used for programme planning; the actual cycle depends on crew, formwork sets, early strength and the stressing schedule. A site-experience reference.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:highrise.pt_floor_five_day_cycle_chart",
+          "difference": "highrise.pt_floor_five_day_cycle_chart records the bar positions of one printed cycle chart; this one states the reference cycle length used for planning."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.acrylic_emulsion_ceilings",
+      "fingerprint": "sha256:8be96cbf30280c80",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for acrylic emulsion ceilings, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.blockwork_walls",
+      "fingerprint": "sha256:c24ce428e21bfdf8",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for blockwork walls, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.ceiling_finishes_false_ceiling",
+      "fingerprint": "sha256:3a757fd7a5b4a85a",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for ceiling finishes false ceiling, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.ceiling_painting_common_areas",
+      "fingerprint": "sha256:db2cc37b19bf4f67",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for ceiling painting common areas, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.ceiling_plaster",
+      "fingerprint": "sha256:2e6d693496045512",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for ceiling plaster, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.ceramic_tiles_floors",
+      "fingerprint": "sha256:a6d0f9820b6f3d50",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for ceramic tiles floors, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.ceramic_tiles_walls",
+      "fingerprint": "sha256:93a4394776dfaddf",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for ceramic tiles walls, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.emulsion_paint_walls_final_coat",
+      "fingerprint": "sha256:ae4028e8b0ca9228",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for emulsion paint walls final coat, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.epoxy_paint_ceilings",
+      "fingerprint": "sha256:f9a97a94e29da28b",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for epoxy paint ceilings, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.epoxy_paint_floors",
+      "fingerprint": "sha256:9525c98436c7e610",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for epoxy paint floors, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.floor_finishes_common_areas",
+      "fingerprint": "sha256:37620126a47a70d2",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for floor finishes common areas, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.internal_wall_plaster",
+      "fingerprint": "sha256:e572303bd63d39d0",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for internal wall plaster, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.wall_finishes_common_areas",
+      "fingerprint": "sha256:359a25fefba55eb9",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for wall finishes common areas, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:productivity.wall_paint_primer_and_stucco",
+      "fingerprint": "sha256:8e5f7eef196d8a8a",
+      "approved": false,
+      "purpose": "Planner-template production rate per crew-day for wall paint primer and stucco, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:wbdg_project_management",
+      "fingerprint": "sha256:b007923d884fdbee",
+      "approved": false,
+      "purpose": "Construction project delivery and management: delivery methods, project phases, and cost and estimating discipline, which inform WBS build-up and schedule logic. General guidance; the client's contract and procedures govern, and quantities and durations come from the calculators, not prose.",
+      "not_to_be_confused_with": [],
+      "stage": 100
     }
   ],
   "skills": [
@@ -732,6 +1031,93 @@
       "validated_on": null,
       "stage": 50,
       "approved": false
+    }
+  ],
+  "rag": [
+    {
+      "id": "tool:generate_wbs",
+      "fingerprint": "sha256:be40a5aa87deb97f",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Generates a CPM-ready work breakdown structure from a project brief through the construction container: deterministic and template-based by project type, the activity count scaled toward target_count (default 200), each activity carrying CPM early and late dates, total float and a critical flag. Durations are rule-of-thumb working-day defaults; duration overrides the user states are applied before CPM. Given scope rows instead, it schedules those rows, added to the staged rows or started new. It returns the counts, summary and a sample of 15 activities, and refuses a Contract Data lookup (time for completion, milestones), which is answered from the contract.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:generate_wbs",
+          "difference": "That workflow builds the WBS and a cost-loaded baseline schedule as an exportable deliverable; this tool returns the CPM-ready WBS, with a sample of its activities, to the turn."
+        }
+      ]
+    },
+    {
+      "id": "tool:look_ahead",
+      "fingerprint": "sha256:3ae2ac6eb4609a58",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Lists, from an uploaded Primavera programme (.xer) or listed activities, the activities whose dates overlap a look-ahead window (weeks or days from an as-of or data date), each with remaining duration, total float, critical flag, WBS and name. With no .xer resolved and no activities listed it returns an error asking for one; it never makes up rows.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:look_ahead",
+          "difference": "That workflow is run through run_workflow with a programme file, weeks and a data date and returns the three-to-four-week look-ahead as a deliverable; this tool is called directly and also takes listed activities and a window in days."
+        }
+      ]
+    },
+    {
+      "id": "tool:resource_histogram",
+      "fingerprint": "sha256:ed9916df8a44e754",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Time-phases a Primavera P6 programme's (.xer) own resource assignments into periods as a manpower histogram, after a CPM run for the early dates. A programme with no resource loading gives an activity-count histogram, never a made-up labour split. With no .xer resolved it returns an error.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:resource_histogram",
+          "difference": "That workflow estimates crews per period from a norms-based WBS built from a brief, when there is no resource-loaded programme; this tool reads the programme's own resource assignments."
+        }
+      ]
+    },
+    {
+      "id": "workflow:daily_site_report",
+      "fingerprint": "sha256:6758a5946e0a6fe8",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a daily site report of the day's work, manpower, observations and photos, run through run_workflow. For when the user asks to write up a day on site from notes, voice recordings or photos. Needs the day's notes, voice recordings or site photos. Inputs (run_workflow params): Voice notes (voice_files), Site photos (photos), Report date (date), Site location (location), Supervisor (supervisor)."
+    },
+    {
+      "id": "workflow:generate_wbs",
+      "fingerprint": "sha256:06c05ea2c9eeb3d3",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable, run through run_workflow. For when the user asks for a WBS, baseline programme or schedule for a project described in a brief. Needs a project brief; BOQ items refine it. Inputs (run_workflow params): Project type (project_type), Start date (start_date), BOQ items (boq_items), Currency (currency).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:generate_wbs",
+          "difference": "That tool returns the CPM-ready WBS with a sample of its activities to the turn; this workflow adds the cost loading and makes the schedule an exportable deliverable."
+        }
+      ]
+    },
+    {
+      "id": "workflow:look_ahead",
+      "fingerprint": "sha256:c07739d2dd4c7417",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a three-to-four-week look-ahead of the activities due in the window, with float and critical flags, run through run_workflow. For when the user asks what work is coming up in the next weeks from the programme. Needs an uploaded Primavera programme (.xer) or its activities. Inputs (run_workflow params): Programme file (schedule_file), Window (weeks) (weeks), Data date (data_date).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:look_ahead",
+          "difference": "That tool is called directly and also takes listed activities and a window in days; this workflow returns the look-ahead as a deliverable."
+        }
+      ]
+    },
+    {
+      "id": "workflow:resource_histogram",
+      "fingerprint": "sha256:5a70000e1b77d8ee",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a manpower histogram of crews per period, estimated from a norms-based WBS, run through run_workflow. For when the user asks how many workers or crews are needed over time and has no resource-loaded programme. Needs a project brief. Inputs (run_workflow params): Project type (project_type), Start date (start_date).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:resource_histogram",
+          "difference": "That tool time-phases a resource-loaded programme's (.xer) own assignments; this workflow estimates crews from a norms-based WBS, a planning estimate, not site resource returns."
+        }
+      ]
     }
   ]
 }

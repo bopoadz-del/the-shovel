@@ -1,5 +1,5 @@
 {
-  "schema": "kernel-pack/1",
+  "schema": "kernel-pack/2",
   "kernel": "kernel:contracts",
   "formulas": [
     {
@@ -82,6 +82,59 @@
       "purpose": "The change-management cycle as states: Request for Modification raised, internal Back-up Sheet, Variation Settlement Recommendation, Employer's Instruction. The recommendation cannot proceed until the Back-up Sheet is attached with its cost, quality and schedule impacts assessed, and the instruction follows only an approved recommendation; approval roles Contract Administrator and Project Director. A general procurement pattern, not checked against a standard.",
       "not_to_be_confused_with": [],
       "stage": 50
+    },
+    {
+      "id": "knowledge:fidic_contracts_red_white",
+      "fingerprint": "sha256:27f8a789ef4cf4ab",
+      "approved": false,
+      "purpose": "The FIDIC forms at structure and mechanism level: choosing the right book of the suite, the Red Book for construction and the White Book for consultant services, their party roles, clause structure and key mechanisms, and how the two interlock. Not the contract text; the published books hold the wording.",
+      "not_to_be_confused_with": [
+        {
+          "id": "knowledge:fidic_2017_administration",
+          "difference": "fidic_2017_administration is the practice of administering a 2017 contract (notices, claims, payment, disputes); this one is the structure of the Red and White Books and how to pick a book."
+        }
+      ],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:fidic_golden_principles",
+      "fingerprint": "sha256:222ec2e31c2ea64c",
+      "approved": false,
+      "purpose": "FIDIC's five Golden Principles, paraphrased, and how to use them as a review lens to judge whether amended Particular Conditions still give a genuine FIDIC contract. To read when amendments to a FIDIC form are reviewed; the official wording is in the published booklet.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:ksa_construction_authorities",
+      "fingerprint": "sha256:11baedaeb1af6a12",
+      "approved": false,
+      "purpose": "The Saudi authorities that govern construction and the permits, connections and no-objection certificates a building project obtains across its lifecycle, with the usual approval sequence. An orientation note; fees, processing times and formats are confirmed on the relevant government platform.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:supervision_proposal_structure",
+      "fingerprint": "sha256:2a1961ed86b7f70d",
+      "approved": false,
+      "purpose": "How a supervision consultant's technical proposal for a site-supervision tender is structured: its standard contents and the rules that make a submission compliant. To read when such a proposal is drafted or checked; the tender's own structure governs, and every company fact traces to a real document.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:uae_authority_noc_workflow",
+      "fingerprint": "sha256:84511c17c2a4ebe4",
+      "approved": false,
+      "purpose": "How authority clearances and no-objection certificates are coordinated in Dubai and Abu Dhabi, with the roles of the authorities involved and a recommended coordination register. To read when approvals are planned or tracked; procedures vary by emirate, authority, use and work category, and a clearance is not a building permit or permission to occupy.",
+      "not_to_be_confused_with": [],
+      "stage": 100
+    },
+    {
+      "id": "knowledge:wbdg_operations_maintenance",
+      "fingerprint": "sha256:7780cdb3748586bb",
+      "approved": false,
+      "purpose": "Facility operations and maintenance and the handover from construction to operations: maintenance strategies, the handover sequence, what the systems or O&M manual holds and structured data handover. General guidance; the client's facility-management procedures and the project's O&M specification govern.",
+      "not_to_be_confused_with": [],
+      "stage": 100
     }
   ],
   "skills": [
@@ -289,6 +342,101 @@
           "step": 3,
           "output": "p80",
           "value": 207094.8305
+        }
+      ]
+    }
+  ],
+  "rag": [
+    {
+      "id": "tool:rfi_generator",
+      "fingerprint": "sha256:43226578837634f6",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Drafts Requests for Information from drawing or specification issues through the construction container's RFI generator, from the issues to raise, the drawing, the project, contractor and engineer names and a start number, or from a question in the user's own words.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:rfi_generator",
+          "difference": "That workflow is run through run_workflow and returns the drafted RFIs as a deliverable with any export offers, or what is still missing; this tool is called directly."
+        },
+        {
+          "id": "workflow:cde_post_rfi",
+          "difference": "That one posts an RFI already drafted to the project's CDE, which numbers it; this one drafts RFIs."
+        }
+      ]
+    },
+    {
+      "id": "workflow:cde_post_rfi",
+      "fingerprint": "sha256:3adfbd543db7be00",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces an RFI already drafted, posted to the project's common data environment (CDE), which numbers it, run through run_workflow. For when the user asks to submit or post an existing RFI draft to the CDE, not to write one. Needs the CDE project id and the RFI draft. Inputs (run_workflow params): CDE project id (cde_project_id).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:rfi_generator",
+          "difference": "That one drafts RFIs from drawing or specification issues; this one posts a draft that already exists to the CDE."
+        }
+      ]
+    },
+    {
+      "id": "workflow:claims_builder",
+      "fingerprint": "sha256:d915d26b440942e0",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces an extension-of-time or delay claim with a narrative, the delay quantified and the contract entitlement checked, run through run_workflow. For when the user asks to build, draft or prepare a claim or extension-of-time submission for delays already incurred. Needs the delay events (description, delay days, responsibility, date, cost impact), or a current and a baseline programme to derive them; the contract file adds the entitlement check. Inputs (run_workflow params): Delay events (delay_events), Current programme file (schedule_file), Baseline programme file (baseline_file), Contract file (contract_file), Claim type (claim_type), Notification date (notification_date).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:forensic_delay_analysis",
+          "difference": "That one analyses the programmes for what caused delay and who is responsible, before any claim is drafted; this one builds the claim for delays already incurred."
+        }
+      ]
+    },
+    {
+      "id": "workflow:forensic_delay_analysis",
+      "fingerprint": "sha256:70a0c2d53be0dfb0",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a forensic delay analysis comparing a baseline programme with the updated or as-built programme, run through run_workflow. For when the user asks what caused delay and who is responsible, by programme analysis, before any claim is drafted. Needs a baseline programme and an updated or as-built programme (XER). Inputs (run_workflow params): Baseline programme file (baseline_file), Updated programme file (updated_file), Delay events (delay_events), Analysis method (method).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:claims_builder",
+          "difference": "That one builds the extension-of-time or delay claim itself; this one is the programme analysis done before any claim is drafted."
+        }
+      ]
+    },
+    {
+      "id": "workflow:rfi_generator",
+      "fingerprint": "sha256:2cdd1e2c60ecd59c",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces requests for information drafted from drawing or specification issues, run through run_workflow. For when the user asks to write RFIs about unclear, conflicting or missing design information. Needs the issues, or a question in the message. Inputs (run_workflow params): Issues (issues), Drawing reference (drawing_ref), Contractor (contractor_name), Engineer (engineer_name).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:rfi_generator",
+          "difference": "That tool is called directly and also takes a project name and a start number; this workflow returns the RFIs as a deliverable with any export offers, or what is still missing."
+        },
+        {
+          "id": "workflow:cde_post_rfi",
+          "difference": "That one posts an RFI already drafted to the CDE; this one writes the RFIs."
+        }
+      ]
+    },
+    {
+      "id": "workflow:risk_register_auto_populate",
+      "fingerprint": "sha256:db113600127bdf66",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a risk register with owners, severity and mitigations, run through run_workflow. For when the user asks for a risk register from risks found in documents, specifications or the programme. Needs the risks identified from the documents. Inputs (run_workflow params): Risks (risks), Risks found in documents (auto_risks), Default risk owner (default_owner)."
+    },
+    {
+      "id": "workflow:variation_order_manager",
+      "fingerprint": "sha256:dfe43343fdfe1e69",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:change_order_impact",
+          "difference": "That one assesses a proposed change's cost and time impact before any order is drafted; this one drafts, issues or logs the variation order."
         }
       ]
     }
