@@ -1,5 +1,5 @@
 {
-  "schema": "kernel-pack/1",
+  "schema": "kernel-pack/2",
   "kernel": "kernel:design",
   "formulas": [
     {
@@ -1152,6 +1152,21 @@
           "step": 1,
           "output": "fos_against_bearing",
           "value": 43.24
+        }
+      ]
+    }
+  ],
+  "rag": [
+    {
+      "id": "workflow:carbon_footprint_calculator",
+      "fingerprint": "sha256:61e420caee4f6094",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces an embodied-carbon report for the project's material quantities, run through run_workflow. For when the user asks for the embodied carbon of the works or its materials, not a wider ESG report. Needs the quantity of each material in the works. Inputs (run_workflow params): Material quantities (quantities).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:esg_sustainability_report",
+          "difference": "That one is a wider ESG report across carbon, waste, water, safety, workforce and governance for a reporting period; this one is the embodied carbon of the material quantities."
         }
       ]
     }

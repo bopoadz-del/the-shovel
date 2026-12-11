@@ -1,5 +1,5 @@
 {
-  "schema": "kernel-pack/1",
+  "schema": "kernel-pack/2",
   "kernel": "kernel:base",
   "formulas": [
     {
@@ -280,6 +280,213 @@
           "step": 1,
           "output": "cost_per_area",
           "value": 30.1
+        }
+      ]
+    }
+  ],
+  "rag": [
+    {
+      "id": "tool:construction_advisor",
+      "fingerprint": "sha256:bdb0915f581390b4",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Searches the curated construction knowledge base (rules, thresholds, reference designs and formulas for buildings, concrete, roads / earthworks / geotech and procurement); each match comes with its source and credibility tier. Given a formula's rule_id from an earlier result and the values the user stated (variable -> number), it evaluates that formula. A domain from earlier results narrows the search; top_k caps the matches (default 5).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:search_general_knowledge",
+          "difference": "That one searches the platform's general-knowledge library (standards, codes, guidance and training material) and cites results as general knowledge; this one searches the curated construction knowledge base and can evaluate one of its formulas from stated values."
+        },
+        {
+          "id": "tool:construction_calc",
+          "difference": "That one runs one of the platform's deterministic calculators, named by calculation; this one evaluates a knowledge-base formula found by an earlier search, by its rule_id."
+        }
+      ]
+    },
+    {
+      "id": "tool:construction_calc",
+      "fingerprint": "sha256:b4857385274ba83c",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Runs one of the platform's deterministic calculators, named by calculation, on the inputs given in params (or nested under input). Each figure goes in as the user wrote it, as a string with its sign and unit; the calculator reads the sign and unit, converts what it can and decides whether a negative or zero figure can be used. A required input left out is asked for; an optional one runs on the calculator's declared default, which the answer states. No value is to be invented.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:construction_advisor",
+          "difference": "That one searches the curated construction knowledge base and evaluates a formula found there by its rule_id; this one runs a platform calculator named by calculation."
+        }
+      ]
+    },
+    {
+      "id": "tool:delegate_to_agent",
+      "fingerprint": "sha256:26d8cf11a918fc25",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Hands a task (message) to a named specialist agent and returns that agent's answer and status. It refuses an unknown agent or one the caller may not use (naming the valid ones), a delegation past the maximum depth, and a delegation to an agent already in the chain."
+    },
+    {
+      "id": "tool:fetch_document",
+      "fingerprint": "sha256:89740cfae737de49",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Reads one project document's text by document_id or by its filename, from its start up to a fixed length (truncated: cut there; partial_read: part of a scan). A stopped read is not yet read, never a claim of absence: a later part is reached by a search in its own words. Of several documents sharing a name, the project's own is read first and the others are reached by id.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:search_project_documents",
+          "difference": "That one finds ranked passages across every document; this one returns the text of a single document."
+        },
+        {
+          "id": "tool:list_project_documents",
+          "difference": "That one lists the documents the project holds without reading any of them."
+        }
+      ]
+    },
+    {
+      "id": "tool:list_memory",
+      "fingerprint": "sha256:ea86eea6d8436760",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Lists the names of the working notes kept for this project, with each note's size and the date it was written. The notes hold how to work in the project and what the user told the agent to remember; they belong to this project only, and a note is not verified until the owner keeps it.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:read_memory",
+          "difference": "That one returns one note, by name, with its date; this one lists the notes' names only."
+        }
+      ]
+    },
+    {
+      "id": "tool:list_project_documents",
+      "fingerprint": "sha256:742640f70597bd12",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Lists the documents this project holds, newest first: the total, then a page of up to limit entries (default 100, at most 200; next_offset asks for the next), each with document id, file name, type and size. It reads no document's text; two entries with the same file name are told apart by id.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:search_project_documents",
+          "difference": "That one looks inside the documents' text; this one only names the documents."
+        },
+        {
+          "id": "tool:fetch_document",
+          "difference": "That one returns a document's text; this one returns the register of documents."
+        }
+      ]
+    },
+    {
+      "id": "tool:read_memory",
+      "fingerprint": "sha256:386b9dc692b560d7",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Returns the working note named name for this project, with the date it was written. A note is not verified until the owner keeps it: an answer that uses one says it comes from the notes and whether it is verified, and a figure the user told is shown as told by the user. Calculated figures come from the tools at answer time, never from a note.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:list_memory",
+          "difference": "That one lists the notes' names, sizes and dates; this one returns one note."
+        },
+        {
+          "id": "tool:write_memory",
+          "difference": "That one writes a whole note, replacing any note of the same name; this one only reads one."
+        }
+      ]
+    },
+    {
+      "id": "tool:search_general_knowledge",
+      "fingerprint": "sha256:bcc3ed5851ad4fef",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Searches the platform's general-knowledge library (standards, codes, guidance and training material), not this project's documents: one call searches every configured library and returns the best top_k passages by score (default 5, at most 20), each cited as general knowledge. With no library configured it returns an error that says so, not an empty search.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:search_project_documents",
+          "difference": "That one searches this project's own documents; an answer about the project cites those, not the library."
+        },
+        {
+          "id": "tool:construction_advisor",
+          "difference": "That one searches the curated construction knowledge base of rules, thresholds, reference designs and formulas, and can evaluate a formula; this one searches the general-knowledge library."
+        }
+      ]
+    },
+    {
+      "id": "tool:search_project_documents",
+      "fingerprint": "sha256:d222939976029a74",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Searches inside this project's documents (imported Drive files included) and returns the passages that best match the query in rank order, up to top_k (default 5): one result per document, made of its best-matching pages, so a larger top_k brings no more of one document. A ranked sample, never every row: no complete count or total. A figure the passages do not show is not yet found, never a claim of absence.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:search_general_knowledge",
+          "difference": "That one searches the platform's library of standards and guidance, not this project's documents."
+        },
+        {
+          "id": "tool:fetch_document",
+          "difference": "That one reads one named document from its start, up to a fixed length; this one finds passages anywhere in all of them."
+        },
+        {
+          "id": "tool:bill_rows_aggregate",
+          "difference": "A search returns a few ranked passages, never every row of a bill, so it cannot give a count or total."
+        }
+      ]
+    },
+    {
+      "id": "tool:table_rows_aggregate",
+      "fingerprint": "sha256:f2d75478d8fd0fbc",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Counts the workbook rows named by id (ids from table_rows_read) and totals one column over them, or the product of two columns row by row (a quantity times its percent complete). A row whose cell is not a number is listed as not summed. Its count, sum and rows are reported as given, with no figure added by hand.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:table_rows_read",
+          "difference": "That one lists a workbook's sheets and rows with their ids; this one counts and totals the rows named."
+        },
+        {
+          "id": "tool:bill_rows_aggregate",
+          "difference": "That one counts and totals rows of a priced bill; this one counts workbook rows and totals one column, or the product of two."
+        }
+      ]
+    },
+    {
+      "id": "tool:table_rows_read",
+      "fingerprint": "sha256:3fe6e0321a2da41e",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Reads a project workbook (.xlsx, .xls, .csv) row by row. Without sheet: its sheets, one line each (number, name, rows, columns, header rows). With sheet: that sheet's header rows once, then every row with its id and its cells by column letter, as stored, paged. With sheet and match: only the rows whose cells hold that text (case-insensitive; any column, or only match_column's), with the total number of matches and the cap on how many are shown; no match is a stated zero, not an error.",
+      "feeds": [
+        {
+          "id": "tool:table_rows_aggregate",
+          "what": "the row ids it prints, to count or total those rows"
+        }
+      ],
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:table_rows_aggregate",
+          "difference": "That one counts and totals the rows named by id; this one lists the rows and their ids."
+        },
+        {
+          "id": "tool:bill_rows_read",
+          "difference": "That one reads a priced bill's rows from its derived copy; this one reads a workbook's sheets and rows by column letter."
+        }
+      ]
+    },
+    {
+      "id": "tool:write_memory",
+      "fingerprint": "sha256:e94b571f650ac43b",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Writes the whole working note named name for this project, as JSON text (an object or an array), replacing any note of that name; to add to a note, read it first. A note of what the user told carries told_by_user true and holds only what the user wrote: a figure the user did not write is refused. Notes belong to this project only.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:read_memory",
+          "difference": "That one returns a note as written; this one replaces the whole note."
+        }
+      ]
+    },
+    {
+      "id": "workflow:esg_sustainability_report",
+      "fingerprint": "sha256:5f4a7ac54da65850",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces an ESG report covering environment, social and governance indicators for a reporting period, run through run_workflow. For when the user asks for an ESG or sustainability report across carbon, waste, water, safety, workforce and governance. Needs the project's ESG data for the period (carbon, waste, water, safety records, manpower). Inputs (run_workflow params): ESG data (project_data), Reporting period (period), Bill of quantities (boq), Safety records (safety_records), Manpower records (manpower).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:carbon_footprint_calculator",
+          "difference": "That one is the embodied carbon of the works' material quantities alone; this one is the wider ESG report for a period."
         }
       ]
     }
