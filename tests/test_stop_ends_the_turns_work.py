@@ -118,11 +118,12 @@ def test_stop_cancels_the_in_flight_model_call_and_no_more_work_starts(client, m
         store.archive_project(pid)
 
 
-def test_a_stop_with_no_turn_running_says_so_and_logs_it(client, monkeypatch, caplog):
+@pytest.mark.parametrize("turn_ran_first", [False, True])
+def test_a_stop_with_no_turn_running_says_so_and_logs_it(client, monkeypatch, caplog, turn_ran_first):
     """Case (a) of a stop that did not stop: no turn under the key. The answer
-    says ``stopped: false`` and the log carries the same line with
-    ``stopped=False``, both before any turn ran and after one ran to its end,
-    so a log read tells this apart from a stop that cancelled a turn."""
+    says ``stopped: false`` and the log carries one line with ``stopped=False``,
+    before any turn ran and after one ran to its end, so a log read tells this
+    apart from a stop that cancelled a turn."""
     from app.agents.driver import llm
 
     async def scripted_model(_agent, messages, offered, model="", timeout=120.0):
@@ -137,22 +138,20 @@ def test_a_stop_with_no_turn_running_says_so_and_logs_it(client, monkeypatch, ca
     key = ("chat-turn", user_id, conv)
     caplog.set_level(logging.INFO)
     try:
-        r = client.post("/v1/chat/stop", json={"conversation_id": conv}, headers=headers)
-        assert r.status_code == 200, r.text
-        assert r.json() == {"conversation_id": conv, "stopped": False}
-        assert caplog.text.count(f"chat.stop conversation={conv} stopped=False") == 1
-
-        r = client.post("/v1/chat/stream", headers=headers, json={
-            "message": "How much earth comes out of the pit?",
-            "project_id": pid, "conversation_id": conv})
-        assert r.status_code == 200, r.text
+        if turn_ran_first:
+            r = client.post("/v1/chat/stream", headers=headers, json={
+                "message": "How much earth comes out of the pit?",
+                "project_id": pid, "conversation_id": conv})
+            assert r.status_code == 200, r.text
+            assert '"type": "token"' in r.text, r.text[-400:]
         assert turn_gate.in_flight(key) is None
 
         r = client.post("/v1/chat/stop", json={"conversation_id": conv}, headers=headers)
         assert r.status_code == 200, r.text
-        assert r.json()["stopped"] is False, r.json()
-        assert caplog.text.count(f"chat.stop conversation={conv} stopped=False") == 2
-        assert f"chat.stop conversation={conv} stopped=True" not in caplog.text
+        assert r.json() == {"conversation_id": conv, "stopped": False}
+        assert [m for m in caplog.messages if m.startswith("chat.stop ")] == [
+            f"chat.stop conversation={conv} stopped=False"]
+        assert f"chat turn stopped conversation={conv}" not in caplog.text
     finally:
         store.archive_project(pid)
 
