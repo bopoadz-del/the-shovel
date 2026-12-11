@@ -33,6 +33,19 @@ from tests.lane5_core_support import call, install_driver_stream
 _HELD_S = 4.0
 
 
+def _assert_no_ordinary_end_record(records, conv):
+    """A stopped turn's end on the server log is the stop line, never an
+    ordinary ending: no DRIVER_TURN line and no end event or first token in
+    its TURN_TIMING line (the live signature of a stop that did not land)."""
+    import json as _json
+
+    lines = [r.getMessage() for r in records]
+    assert not [m for m in lines if m.startswith("DRIVER_TURN ") and conv in m], "a stopped turn wrote DRIVER_TURN"
+    timing = [_json.loads(m.split(" ", 1)[1]) for m in lines if m.startswith("TURN_TIMING ") and conv in m]
+    assert timing, "a stopped turn wrote no TURN_TIMING line"
+    assert all("end_event" not in t and "first_token" not in t for t in timing), timing
+
+
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("DRIVER_MODE", "on")
@@ -115,6 +128,7 @@ def test_stop_cancels_the_in_flight_model_call_and_no_more_work_starts(client, m
         logs = caplog.text
         assert f"chat.stop conversation={conv} stopped=True" in logs
         assert f"chat turn stopped conversation={conv}" in logs
+        _assert_no_ordinary_end_record(caplog.records, conv)
     finally:
         store.archive_project(pid)
 
@@ -327,5 +341,6 @@ def test_stop_ends_a_provider_stream_held_open_on_the_products_own_egress(client
         assert key not in turn_gate._BY_KEY
         assert f"chat.stop conversation={conv} stopped=True" in caplog.text
         assert f"chat turn stopped conversation={conv}" in caplog.text
+        _assert_no_ordinary_end_record(caplog.records, conv)
     finally:
         store.archive_project(pid)
