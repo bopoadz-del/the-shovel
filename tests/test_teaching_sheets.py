@@ -54,12 +54,17 @@ def _later_lines(layout, on_sheet=True):
 
 # -- the layout -------------------------------------------------------------------
 
-def test_shipped_layout_loads_and_every_kernel_is_on_one_sheet_at_most():
+_SHIPPED_SHEETS = [s["id"] for s in sheets.load()["sheets"]]
+
+
+@pytest.mark.parametrize("sheet_id", _SHIPPED_SHEETS)
+def test_each_shipped_sheet_holds_real_kernels_found_on_no_other_sheet(sheet_id):
     layout = sheets.load()
-    kernels = [k for s in layout["sheets"] for k in s["kernels"]]
-    assert len(kernels) == len(set(kernels))
+    sheet = sheets.by_id(sheet_id, layout)
+    others = [k for s in layout["sheets"] if s["id"] != sheet_id for k in s["kernels"]]
     packs = kernel_packs.load()
-    assert set(kernels) <= set(packs)
+    assert sheet["kernels"] and all(k in packs and k not in others for k in sheet["kernels"])
+    assert all(sheets.sheet_of(k, layout)["id"] == sheet_id for k in sheet["kernels"])
     assert layout["budget_chars"] is None
 
 
@@ -78,30 +83,39 @@ def test_a_broken_layout_is_refused_by_name(tmp_path, doc, fault):
     assert fault in str(exc.value)
 
 
-def test_every_turn_by_stage_and_sheet():
-    layout = {"every_turn_up_to_stage": 10,
-              "sheets": [{"id": "sheet:a", "title": "A", "kernels": ["kernel:on"]}]}
-    assert sheets.every_turn("kernel:on", {}, layout)
-    assert sheets.every_turn("kernel:on", {"stage": 10}, layout)
-    assert not sheets.every_turn("kernel:on", {"stage": 50}, layout)
-    assert sheets.every_turn("kernel:off", {"stage": 50}, layout)
-    assert sheets.sheet_for_point_of_view("on", layout)["id"] == "sheet:a"
-    assert sheets.sheet_for_point_of_view(None, layout) is None
-    assert sheets.sheet_for_point_of_view("off", layout) is None
+_TOY = {"every_turn_up_to_stage": 10,
+        "sheets": [{"id": "sheet:a", "title": "A", "kernels": ["kernel:on"]}]}
+
+
+@pytest.mark.parametrize("kernel,line,every", [
+    ("kernel:on", {}, True),               # stage 1 lines carry no stage
+    ("kernel:on", {"stage": 10}, True),    # up to the every-turn stage
+    ("kernel:on", {"stage": 50}, False),   # past it, on a sheet
+    ("kernel:off", {"stage": 50}, True),   # past it, on no sheet
+])
+def test_every_turn_by_stage_and_sheet(kernel, line, every):
+    assert sheets.every_turn(kernel, line, _TOY) is every
+
+
+@pytest.mark.parametrize("discipline,sheet_id", [("on", "sheet:a"), (None, None), ("off", None)])
+def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
+    found = sheets.sheet_for_point_of_view(discipline, _TOY)
+    assert (found or {}).get("id") == sheet_id
 
 
 # -- as shipped: nothing past the every-turn stage is switched on ------------------
 
-def test_as_shipped_every_turn_teaching_is_the_whole_teaching_and_no_sheet_holds_anything():
+@pytest.mark.parametrize("sheet_id", _SHIPPED_SHEETS)
+def test_as_shipped_a_sheet_holds_nothing_and_its_kernels_teach_every_turn_whole(sheet_id):
     layout = sheets.load()
+    sheet = sheets.by_id(sheet_id, layout)
     packs = kernel_packs.load()
     basis = kernel_packs._entries()
-    for kid, pack in packs.items():
-        assert kernel_packs.kernel_teaching(pack, basis, "every_turn", layout) == \
-            kernel_packs.kernel_teaching(pack, basis)
-    for sheet in layout["sheets"]:
-        assert kernel_packs.sheet_block(sheet, packs, basis) == ""
-    assert "Teaching sheets by subject" not in kernel_packs.teaching_block(packs, basis)
+    for kid in sheet["kernels"]:
+        assert kernel_packs.kernel_teaching(packs[kid], basis, "every_turn", layout) == \
+            kernel_packs.kernel_teaching(packs[kid], basis)
+    assert kernel_packs.sheet_block(sheet, packs, basis) == ""
+    assert f"- {sheet_id} (" not in kernel_packs.teaching_block(packs, basis)
 
 
 # -- as if stage 50 were on --------------------------------------------------------
@@ -173,16 +187,17 @@ def test_a_sheet_lookup_comes_in_whole_parts_and_none_is_cut(stage50, limit):
         assert got == want
 
 
-def test_a_kernel_lookup_still_returns_every_line_of_the_kernel(stage50):
+@pytest.mark.parametrize("limit", [6000, 20000])
+def test_a_kernel_lookup_still_returns_every_line_of_the_kernel(stage50, limit):
     packs = kernel_packs.load()
     for kid in packs:
         want = kernel_packs.kernel_teaching(packs[kid])
         if not want:
             continue
-        got, result = [], catalogue.lookup([kid])
+        got, result = [], catalogue.lookup([kid], limit=limit)
         got += result["entries"][0].get("teaching") or []
         while result.get("next"):
-            result = catalogue.lookup(result["next"]["ids"], from_part=result["next"]["from_part"])
+            result = catalogue.lookup(result["next"]["ids"], limit=limit, from_part=result["next"]["from_part"])
             got += result["entries"][0]["teaching"]
         assert got == want, kid
 
@@ -194,13 +209,12 @@ def test_an_unknown_sheet_id_is_unknown():
 
 # -- the budget script -------------------------------------------------------------
 
-def test_budget_unset_reports_and_fails_nothing(capsys):
-    assert budget.main(["--as-if-stage", "50"]) == 0
-    assert "unset (report only)" in capsys.readouterr().out
-
-
-def test_budget_set_fails_a_sheet_over_it(monkeypatch, capsys):
+@pytest.mark.parametrize("budget_chars,code,said", [
+    (None, 0, "unset (report only)"),   # K9: no budget until the stage 1 use table exists
+    (1000, 1, "OVER budget 1000"),      # once set, a sheet over it fails the build
+])
+def test_the_budget_fails_the_build_only_once_set_and_exceeded(monkeypatch, capsys, budget_chars, code, said):
     real = sheets.load()
-    monkeypatch.setattr(sheets, "load", lambda file=None: dict(real, budget_chars=1000))
-    assert budget.main(["--as-if-stage", "50"]) == 1
-    assert "OVER budget 1000" in capsys.readouterr().out
+    monkeypatch.setattr(sheets, "load", lambda file=None: dict(real, budget_chars=budget_chars))
+    assert budget.main(["--as-if-stage", "50"]) == code
+    assert said in capsys.readouterr().out
