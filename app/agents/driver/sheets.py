@@ -91,10 +91,9 @@ def identity(file: Optional[str] = None) -> tuple:
     """The layout file's mtime and size, so a rewritten layout is a new
     teaching key; empty when there is no file."""
     file = file or path()
-    try:
-        st = os.stat(file)
-    except OSError:
+    if not os.path.isfile(file):
         return ()
+    st = os.stat(file)
     return (st.st_mtime_ns, st.st_size)
 
 
