@@ -733,5 +733,92 @@
       "stage": 50,
       "approved": false
     }
+  ],
+  "rag": [
+    {
+      "id": "tool:generate_wbs",
+      "fingerprint": "sha256:be40a5aa87deb97f",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Generates a CPM-ready work breakdown structure from a project brief through the construction container: deterministic and template-based by project type, the activity count scaled toward target_count (default 200), each activity carrying CPM early and late dates, total float and a critical flag. Durations are rule-of-thumb working-day defaults; duration overrides the user states are applied before CPM. Given scope rows instead, it schedules those rows, added to the staged rows or started new. It returns the counts, summary and a sample of 15 activities, and refuses a Contract Data lookup (time for completion, milestones), which is answered from the contract.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:generate_wbs",
+          "difference": "That workflow builds the WBS and a cost-loaded baseline schedule as an exportable deliverable; this tool returns the CPM-ready WBS, with a sample of its activities, to the turn."
+        }
+      ]
+    },
+    {
+      "id": "tool:look_ahead",
+      "fingerprint": "sha256:3ae2ac6eb4609a58",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Lists, from an uploaded Primavera programme (.xer) or listed activities, the activities whose dates overlap a look-ahead window (weeks or days from an as-of or data date), each with remaining duration, total float, critical flag, WBS and name. With no .xer resolved and no activities listed it returns an error asking for one; it never makes up rows.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:look_ahead",
+          "difference": "That workflow is run through run_workflow with a programme file, weeks and a data date and returns the three-to-four-week look-ahead as a deliverable; this tool is called directly and also takes listed activities and a window in days."
+        }
+      ]
+    },
+    {
+      "id": "tool:resource_histogram",
+      "fingerprint": "sha256:ed9916df8a44e754",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Time-phases a Primavera P6 programme's (.xer) own resource assignments into periods as a manpower histogram, after a CPM run for the early dates. A programme with no resource loading gives an activity-count histogram, never a made-up labour split. With no .xer resolved it returns an error.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:resource_histogram",
+          "difference": "That workflow estimates crews per period from a norms-based WBS built from a brief, when there is no resource-loaded programme; this tool reads the programme's own resource assignments."
+        }
+      ]
+    },
+    {
+      "id": "workflow:daily_site_report",
+      "fingerprint": "sha256:6758a5946e0a6fe8",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a daily site report of the day's work, manpower, observations and photos, run through run_workflow. For when the user asks to write up a day on site from notes, voice recordings or photos. Needs the day's notes, voice recordings or site photos. Inputs (run_workflow params): Voice notes (voice_files), Site photos (photos), Report date (date), Site location (location), Supervisor (supervisor)."
+    },
+    {
+      "id": "workflow:generate_wbs",
+      "fingerprint": "sha256:06c05ea2c9eeb3d3",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable, run through run_workflow. For when the user asks for a WBS, baseline programme or schedule for a project described in a brief. Needs a project brief; BOQ items refine it. Inputs (run_workflow params): Project type (project_type), Start date (start_date), BOQ items (boq_items), Currency (currency).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:generate_wbs",
+          "difference": "That tool returns the CPM-ready WBS with a sample of its activities to the turn; this workflow adds the cost loading and makes the schedule an exportable deliverable."
+        }
+      ]
+    },
+    {
+      "id": "workflow:look_ahead",
+      "fingerprint": "sha256:c07739d2dd4c7417",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a three-to-four-week look-ahead of the activities due in the window, with float and critical flags, run through run_workflow. For when the user asks what work is coming up in the next weeks from the programme. Needs an uploaded Primavera programme (.xer) or its activities. Inputs (run_workflow params): Programme file (schedule_file), Window (weeks) (weeks), Data date (data_date).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:look_ahead",
+          "difference": "That tool is called directly and also takes listed activities and a window in days; this workflow returns the look-ahead as a deliverable."
+        }
+      ]
+    },
+    {
+      "id": "workflow:resource_histogram",
+      "fingerprint": "sha256:5a70000e1b77d8ee",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a manpower histogram of crews per period, estimated from a norms-based WBS, run through run_workflow. For when the user asks how many workers or crews are needed over time and has no resource-loaded programme. Needs a project brief. Inputs (run_workflow params): Project type (project_type), Start date (start_date).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:resource_histogram",
+          "difference": "That tool time-phases a resource-loaded programme's (.xer) own assignments; this workflow estimates crews from a norms-based WBS, a planning estimate, not site resource returns."
+        }
+      ]
+    }
   ]
 }

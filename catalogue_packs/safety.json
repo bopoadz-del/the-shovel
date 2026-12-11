@@ -1,5 +1,5 @@
 {
-  "schema": "kernel-pack/1",
+  "schema": "kernel-pack/2",
   "kernel": "kernel:safety",
   "formulas": [
     {
@@ -337,6 +337,15 @@
           "value": 576.0
         }
       ]
+    }
+  ],
+  "rag": [
+    {
+      "id": "workflow:safety_compliance_audit",
+      "fingerprint": "sha256:37b186cb14f18887",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a safety compliance audit of site photos, listing the hazards found, run through run_workflow. For when the user asks to check site photos for safety hazards or compliance. Needs site photos, as a list or a single photo file. Inputs (run_workflow params): Site photos (photos), Photo file (file_path), Audit type (audit_type)."
     }
   ]
 }

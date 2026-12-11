@@ -1,5 +1,5 @@
 {
-  "schema": "kernel-pack/1",
+  "schema": "kernel-pack/2",
   "kernel": "kernel:commercial",
   "formulas": [
     {
@@ -358,5 +358,113 @@
     ],
     "verification": "{\"cite_required\": true, \"grounding\": \"documents_or_formulas\", \"refuse_unaided_figures\": true, \"standards_advisory\": true}",
     "failure_policy": "{\"on_formula_error\": \"ask_clarifying\", \"on_missing_context\": \"dependency_required\", \"on_unverified_claim\": \"flag_and_continue\"}"
-  }
+  },
+  "rag": [
+    {
+      "id": "tool:cash_flow_forecast",
+      "fingerprint": "sha256:f674aef622031bf6",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Runs the construction container's cash flow forecast on the contract value and the duration in months it is given (each optional); the user's message is passed too, and figures read from it fill only what the call leaves out. Returns the container's result.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:cash_flow_forecast",
+          "difference": "That workflow is run through run_workflow and also takes a start date, payment terms, a programme file and a bill of quantities to shape the month-by-month S-curve; this tool takes only the contract value and the duration in months."
+        }
+      ]
+    },
+    {
+      "id": "tool:evm_calculate",
+      "fingerprint": "sha256:db52123280cfd300",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Runs the construction container's earned-value calculation on the figures given: budget at completion, planned value, earned value and actual cost (or as BCWS, BCWP and ACWP). It refuses when planned value, earned value or actual cost is missing and does not invent actuals; the budget at completion is needed only for forecasts.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:evm_calculate",
+          "difference": "That workflow is run through run_workflow and returns its answer with any export offers, or what is still missing; this tool is called directly with the figures and returns the calculation's result."
+        },
+        {
+          "id": "formula:calculate_evm",
+          "difference": "That formula is run through construction_calc with calculation calculate_evm; this tool runs the construction container's earned-value calculation, which the container wires to the same calculate_evm."
+        }
+      ]
+    },
+    {
+      "id": "tool:payment_certificate",
+      "fingerprint": "sha256:4a902c9f413aa1fa",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Runs the construction container's interim payment certificate on the figures given, each optional: contract value, gross valuation, measured works, materials on site, previously certified amount, advance payment, and the retention, work-done, advance and advance-recovery percentages; the user's ask is read for what the call leaves out.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:payment_certificate",
+          "difference": "That workflow is run through run_workflow and returns the certificate as a deliverable with any export offers, or what is still missing; this tool is called directly with the figures."
+        }
+      ]
+    },
+    {
+      "id": "workflow:cash_flow_forecast",
+      "fingerprint": "sha256:5d38c5285c3722d9",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a month-by-month cash flow forecast (S-curve) for a contract, run through run_workflow. For when the user asks how a contract's value will be spent or paid over time. Needs the contract value; a duration, programme or BOQ shapes the curve. Inputs (run_workflow params): Contract value (contract_value), Duration (months) (duration_months), Start date (project_start_date), Payment terms (payment_terms), Programme file (schedule_file), Bill of quantities (boq).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:cash_flow_forecast",
+          "difference": "That tool is called directly with the contract value and the duration in months only; this workflow also takes a start date, payment terms, a programme file and a bill of quantities."
+        }
+      ]
+    },
+    {
+      "id": "workflow:change_order_impact",
+      "fingerprint": "sha256:cc98b702b99e940b",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a cost and schedule impact assessment of one proposed change, run through run_workflow. For when the user asks what a change or variation will do to cost and time, before any order is drafted. Needs the change's type or description, and its direct cost if known. Inputs (run_workflow params): Change type (change_type), Change description (description), Direct cost (direct_cost), Trade involved (trade_involved).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:variation_order_manager",
+          "difference": "That one drafts, issues or logs the variation order for instructed changed work; this one assesses a proposed change's cost and time impact before any order is drafted."
+        }
+      ]
+    },
+    {
+      "id": "workflow:evm_calculate",
+      "fingerprint": "sha256:9a5e9ca2da134a20",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces earned-value indices and forecasts (CPI, SPI, variances, estimate at completion), run through run_workflow. For when the user gives planned value, earned value and actual cost and asks how the project is performing. Needs planned value, earned value and actual cost; the budget at completion for forecasts. Inputs (run_workflow params): Planned value (pv), Earned value (ev), Actual cost (ac), Budget at completion (bac).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:evm_calculate",
+          "difference": "That tool is called directly with the figures and returns the calculation's result; this workflow returns its answer with any export offers, or what is still missing."
+        },
+        {
+          "id": "formula:calculate_evm",
+          "difference": "That formula is run through construction_calc; run_workflow sends a figure a calculator computes from the user's own inputs to the calculator, not to a workflow."
+        }
+      ]
+    },
+    {
+      "id": "workflow:payment_certificate",
+      "fingerprint": "sha256:ffb3a9c44ea4b96e",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces an interim payment certificate with retention, advance recovery and previous certificates deducted, run through run_workflow. For when the user asks to certify or value a contractor's interim payment for a period. Needs the contract value with the percentage of work done, or the gross valuation. Inputs (run_workflow params): Contract value (contract_value), Work done (%) (work_done_percent), Gross valuation (gross_valuation), Retention (%) (retention_percent), Advance payment (%) (advance_percent), Advance recovery (%) (advance_recovery_percent), Previously certified (previous_certified), Materials on site (materials_on_site).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:payment_certificate",
+          "difference": "That tool is called directly with the figures and also takes measured works and an advance payment amount; this workflow returns the certificate as a deliverable with any export offers, or what is still missing."
+        }
+      ]
+    },
+    {
+      "id": "workflow:value_engineering",
+      "fingerprint": "sha256:39ec67b25a192b57",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces value-engineering alternatives with savings and their quality and schedule impact, run through run_workflow. For when the user asks how to reduce the cost of priced work without losing function. Needs a priced BOQ. Inputs (run_workflow params): Priced bill of quantities (boq), Target reduction (target_reduction)."
+    }
+  ]
 }

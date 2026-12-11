@@ -902,5 +902,72 @@
     ],
     "verification": "{\"cite_required\": true, \"grounding\": \"documents_or_formulas\", \"refuse_unaided_figures\": true, \"standards_advisory\": true}",
     "failure_policy": "{\"on_formula_error\": \"ask_clarifying\", \"on_missing_context\": \"dependency_required\", \"on_unverified_claim\": \"flag_and_continue\"}"
-  }
+  },
+  "rag": [
+    {
+      "id": "tool:bill_rows_aggregate",
+      "fingerprint": "sha256:7185fbfc84bd147f",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Counts, and totals the quantity and amount of, the bill rows named by id (ids from bill_rows_read). It checks every id, refuses an unknown one or one from a copy derived again since, and returns per bill the count, the sum (one sum per unit when units differ) and each row with its reference and page, and for each section a named row lies in, how many items it holds that were not named. Bills are never added together; its figures are reported as given.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:search_project_documents",
+          "difference": "A search returns a few ranked passages; this tool reads every row of the bill, so only it can give a complete count or total."
+        },
+        {
+          "id": "tool:bill_section_map",
+          "difference": "That one returns a bill's section headings; this one counts and totals the rows."
+        },
+        {
+          "id": "tool:table_rows_aggregate",
+          "difference": "That one counts and totals rows of a workbook by column letter; this one rows of a priced bill."
+        }
+      ]
+    },
+    {
+      "id": "tool:bill_rows_read",
+      "fingerprint": "sha256:b7aa1f1ce95a5025",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Reads a priced bill's rows as its derived copy holds them. With text: every row one of whose own cells contains it (plain, case-insensitive), over the whole bill or one section, with the ids the section read prints; no match is an answer, not an error. With neither text nor section: the bill's sections, one line each (number, pages, items, the kind of its last line, heading). With section: its heading once, then every row with its id, reference, page, description, unit, quantity, rate, amount and kind. Paged.",
+      "feeds": [
+        {
+          "id": "tool:bill_rows_aggregate",
+          "what": "the row ids it prints, to count or total those rows"
+        }
+      ],
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:bill_rows_aggregate",
+          "difference": "That one counts and totals the rows named by id; this one finds and lists rows with their ids."
+        },
+        {
+          "id": "tool:bill_section_map",
+          "difference": "That one lists only the section headings the document prints as Bill No. <n>; this one reads the rows, and lists the sections of the derived copy with their pages and item counts."
+        },
+        {
+          "id": "tool:table_rows_read",
+          "difference": "That one reads a workbook's rows by column letter; this one a priced bill's rows."
+        }
+      ]
+    },
+    {
+      "id": "tool:bill_section_map",
+      "fingerprint": "sha256:99957ef0b60dfdda",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Lists the sections a bill of quantities prints, read from the document's own headings in the order it prints them: each section's number and its heading. Only headings printed as 'Bill No. <n>' (or 'Bill Number <n>', 'Bill # <n>') are read: an empty list means no heading of that form, not that the bill has no sections.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:bill_rows_aggregate",
+          "difference": "That one counts and totals rows; this one names the sections."
+        },
+        {
+          "id": "tool:bill_rows_read",
+          "difference": "That one reads the bill's rows from its derived copy; this one reads only the section headings the document prints."
+        }
+      ]
+    }
+  ]
 }

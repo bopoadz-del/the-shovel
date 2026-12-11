@@ -1,5 +1,5 @@
 {
-  "schema": "kernel-pack/1",
+  "schema": "kernel-pack/2",
   "kernel": "kernel:qaqc",
   "formulas": [
     {
@@ -464,6 +464,81 @@
           "value": 2.652
         }
       ]
+    }
+  ],
+  "rag": [
+    {
+      "id": "tool:commissioning_checklist",
+      "fingerprint": "sha256:353ab05d833209ed",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Builds commissioning checklists through the construction container for the building systems named in the user's message, or else those passed in systems (a list, or one comma- or 'and'-separated string), or else a default set (hvac, electrical, fire). Returns the checklists organised per system with a summary of systems covered and tests; a system with no list of its own gets the standard tests, and a name with none on file is noted.",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:commissioning_checklist",
+          "difference": "That workflow also takes an equipment list, a specification file and a substantial completion date and returns a checklist and test plan as a deliverable; this tool is called directly with the systems."
+        }
+      ]
+    },
+    {
+      "id": "workflow:as_built_deviation_report",
+      "fingerprint": "sha256:bfed644c4c070975",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a deviation report comparing as-built dimensions with the design, flagged against a tolerance, run through run_workflow. For when the user asks how built work differs from the drawings or whether it is within tolerance. Needs an as-built file and a design file, or as-built measurements and the design measurements. Inputs (run_workflow params): As-built drawing file (as_built_file), Design drawing file (design_file), As-built measurements (one figure, a list of figures, or each as type, value and unit) (measurements), Design measurements (matching the as-built ones by type or by order) (design_measurements), Tolerance (mm) (tolerance_mm)."
+    },
+    {
+      "id": "workflow:commissioning_checklist",
+      "fingerprint": "sha256:5828b8cb42f246d7",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a commissioning checklist and test plan for building systems and equipment, run through run_workflow. For when the user asks for commissioning steps, tests or witness points before handover. Needs the systems or equipment list, or the specification. Inputs (run_workflow params): Systems (systems), Equipment list (equipment_list), Specification file (spec_file), Substantial completion date (substantial_completion_date).",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:commissioning_checklist",
+          "difference": "That tool is called directly with the systems only; this workflow also takes an equipment list, a specification file and a completion date."
+        }
+      ]
+    },
+    {
+      "id": "workflow:om_manual_generator",
+      "fingerprint": "sha256:b3b69679405d5fee",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces an operation and maintenance manual for installed equipment, run through run_workflow. For when the user asks for an O&M manual or handover documentation for equipment. Needs the equipment list (tag, description, system for each item). Inputs (run_workflow params): Equipment list (equipment_list), Specification file (spec_file), Completion date (completion_date), Contractor (contractor).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:warranty_maintenance_schedule",
+          "difference": "That one is a warranty register and planned maintenance schedule; this one is the operation and maintenance manual."
+        }
+      ]
+    },
+    {
+      "id": "workflow:submittal_log_generator",
+      "fingerprint": "sha256:31da8728d8f6de00",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a submittal register of the documents and samples the contractor must submit for approval, run through run_workflow. For when the user asks for a submittal log or register from the specification or BOQ. Needs specification sections or BOQ items. Inputs (run_workflow params): Specification sections (spec_sections), BOQ items (line_items), Contract start date (contract_start_date)."
+    },
+    {
+      "id": "workflow:warranty_maintenance_schedule",
+      "fingerprint": "sha256:f6da8fab014fad82",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a warranty register and planned maintenance schedule for installed systems, run through run_workflow. For when the user asks when warranties expire or what maintenance falls due after handover. Needs the installed systems or equipment. Inputs (run_workflow params): Systems (systems), Equipment (equipment), Handover date (handover_date), Defects liability period (months) (defects_liability_months).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:om_manual_generator",
+          "difference": "That one is the operation and maintenance manual; this one registers the warranties and schedules the maintenance."
+        }
+      ]
+    },
+    {
+      "id": "workflow:wir_form",
+      "fingerprint": "sha256:3c64b69e9aea55ad",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Produces a work inspection request form for a stated activity and location, run through run_workflow. For when the user asks to raise an inspection request for completed work to be inspected. Needs the activity, location and scope in the message. Inputs (run_workflow params): Activity (activity), Location (location), WIR number (wir_number)."
     }
   ]
 }
