@@ -41,7 +41,16 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "The contracts hat: variation orders, extension-of-time claims, contractual risk scoring, compliance gates, the FIDIC workflow and dispute handling, with delay damages and document numbering. It works from the clause and the dated documents, and names what is not evidenced.",
+    "not_to_be_confused_with": [
+      {
+        "id": "kernel:commercial",
+        "difference": "commercial prices a change and works out what is payable; contracts reads the clause, the notice and the time limit that decide the entitlement."
+      },
+      {
+        "id": "kernel:planning",
+        "difference": "planning builds the programme and finds the critical path; contracts uses the dates and delay to deal with the claim, the notice and the damages."
+      }
+    ]
   }
 }

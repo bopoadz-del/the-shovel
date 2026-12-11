@@ -42,7 +42,16 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "The commercial hat: cost build-ups, BOQ pricing and rate analysis, interim payments and certificates, cash flow and earned value. It checks consistency, sums what the documents contain and names what to verify; it does not state a market rate, estimate a quantity or propose a markup.",
+    "not_to_be_confused_with": [
+      {
+        "id": "kernel:contracts",
+        "difference": "contracts handles variation orders, extension-of-time claims, contractual risk and disputes; commercial prices a change and works out what is payable."
+      },
+      {
+        "id": "kernel:quantities",
+        "difference": "quantities measures the work and produces the bill; commercial prices a quantity that has been measured."
+      }
+    ]
   }
 }
