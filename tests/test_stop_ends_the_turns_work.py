@@ -20,6 +20,7 @@ import logging
 import threading
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -224,3 +225,107 @@ def test_a_stopped_heavy_reasoning_stream_cancels_its_agent(monkeypatch, events_
         return dict(seen)
 
     assert asyncio.run(go()) == {"cancelled": True, "returned": False}
+
+
+class _HeldSSE(httpx.AsyncByteStream):
+    """A provider SSE body that sends one opening chunk, then holds the
+    connection open the way a slow provider does before its first token."""
+
+    def __init__(self, opened, cancelled):
+        self._opened, self._cancelled = opened, cancelled
+
+    async def __aiter__(self):
+        yield b'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n'
+        self._opened.set()
+        try:
+            await asyncio.sleep(_HELD_S)
+        except asyncio.CancelledError:
+            self._cancelled.set()
+            raise
+        yield b'data: {"choices":[{"delta":{"content":"an answer after the stop"}}]}\n\n'
+        yield b"data: [DONE]\n\n"
+
+    async def aclose(self):
+        return None
+
+
+def _tool_call_sse(n):
+    import json
+    chunk = {"choices": [{"delta": {"tool_calls": [{
+        "index": 0, "id": f"c{n}", "type": "function",
+        "function": {"name": "construction_calc", "arguments": json.dumps(
+            {"calculation": "excavation_volume",
+             "params": {"length_m": 2 * n, "width_m": 3, "depth_m": 4}})}}]},
+        "finish_reason": "tool_calls"}]}
+    return f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n".encode()
+
+
+@pytest.mark.parametrize("tool_rounds", [1, 2])
+def test_stop_ends_a_provider_stream_held_open_on_the_products_own_egress(client, monkeypatch, caplog,
+                                                                          tool_rounds):
+    """The same stop, with nothing above the HTTP transport replaced: the
+    driver's real ``llm.stream`` -> ``llm_client.provider_stream`` ->
+    ``httpx.AsyncClient.stream``. The provider is an in-process transport
+    (no network) that answers ``tool_rounds`` tool calls, then holds the next
+    response open. The stop must end that open provider stream, start no
+    further provider request, and send no token."""
+    from app.agents.runtime import _llm_config
+    from app.core import llm_client
+
+    requests = []
+    opened = threading.Event()
+    cancelled = threading.Event()
+
+    async def provider(request):
+        requests.append(time.monotonic())
+        if len(requests) <= tool_rounds:
+            return httpx.Response(200, content=_tool_call_sse(len(requests)),
+                                  headers={"content-type": "text/event-stream"})
+        return httpx.Response(200, stream=_HeldSSE(opened, cancelled),
+                              headers={"content-type": "text/event-stream"})
+
+    async def in_process_client(_timeout):
+        return httpx.AsyncClient(transport=httpx.MockTransport(provider))
+
+    monkeypatch.setenv(_llm_config()["env_key"], "in-process-provider")
+    monkeypatch.setattr(llm_client, "_shared_client", in_process_client)
+
+    headers, user_id = _owner(client)
+    pid = client.post("/v1/projects", json={"name": "stop egress"}, headers=headers).json()["id"]
+    conv = f"ws-{pid}-{int(time.time() * 1000)}"
+    key = ("chat-turn", user_id, conv)
+    out = {}
+
+    def ask():
+        r = client.post("/v1/chat/stream", headers=headers, json={
+            "message": "How much earth comes out of the pit?",
+            "project_id": pid, "conversation_id": conv})
+        out["status"], out["body"] = r.status_code, r.text
+
+    caplog.set_level(logging.INFO)
+    try:
+        asker = threading.Thread(target=ask, daemon=True)
+        asker.start()
+        assert opened.wait(30), f"the held provider stream never opened (requests={len(requests)})"
+        assert turn_gate.in_flight(key) is not None
+
+        r = client.post("/v1/chat/stop", json={"conversation_id": conv}, headers=headers)
+        stopped_at = time.monotonic()
+        assert r.status_code == 200, r.text
+        assert r.json()["stopped"] is True, r.json()
+
+        asker.join(15)
+        assert not asker.is_alive(), "the stream did not end after the stop"
+        time.sleep(_HELD_S + 1.5)
+
+        assert cancelled.is_set(), "the open provider stream ran on after the stop"
+        assert [t for t in requests if t > stopped_at] == [], "a provider request started after the stop"
+        assert len(requests) == tool_rounds + 1, requests
+        assert '"type": "token"' not in out["body"], out["body"][-400:]
+        assert "an answer after the stop" not in out["body"]
+        assert turn_gate.in_flight(key) is None
+        assert key not in turn_gate._BY_KEY
+        assert f"chat.stop conversation={conv} stopped=True" in caplog.text
+        assert f"chat turn stopped conversation={conv}" in caplog.text
+    finally:
+        store.archive_project(pid)
