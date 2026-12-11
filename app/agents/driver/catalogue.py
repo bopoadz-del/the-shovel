@@ -373,8 +373,10 @@ _BUILDERS = (_formula_entries, _tool_entries, _workflow_entries, _skill_entries,
              kb_entries, _document_kind_entries)
 
 #: One state of what the builders read -> (the registries' own entries, the
-#: same entries with the approved files' hints), each in the fixed order.
-_CACHE: Dict[Any, Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]] = {}
+#: same entries with the approved files' hints), each in the fixed order;
+#: and, under ``_stored_entries``' keys, the kernel and sheet entries lookup
+#: reads for that state.
+_CACHE: Dict[Any, Any] = {}
 
 
 def _knowledge_state() -> Tuple[Tuple[str, int, int], ...]:
@@ -659,6 +661,26 @@ LOOKUP_MARGIN = 2000
 PAGED_KINDS = ("kernel", "sheet")
 
 
+def _stored_entries(which: str, build) -> List[Dict[str, Any]]:
+    """A copy of what ``build`` (``kernel_entries`` or ``sheet_entries``)
+    gives, built once per state: the catalogue's state (``_state_key``,
+    which holds the packs' and the sheet layout's file identities) and the
+    pack and layout loaders in use, so a pack or layout added, removed or
+    rewritten, or a swapped loader, is built again. Kept in ``_CACHE``, so
+    whatever drops the catalogue's stored entries drops these too. Each
+    caller gets its own copy."""
+    from app.agents.driver import kernel_packs, sheets
+
+    _built()  # drops what an older state stored
+    key = ("lookup", which, kernel_packs.load, sheets.load, _state_key())
+    if key not in _CACHE:
+        built = build()
+        for old in [k for k in _CACHE if isinstance(k, tuple) and k[:2] == ("lookup", which)]:
+            del _CACHE[old]
+        _CACHE[key] = built
+    return copy.deepcopy(_CACHE[key])
+
+
 def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict[str, Any]:
     """The full entries for ``ids`` (entry ids from the index, kernel ids or
     sheet ids), in the order asked: at most ``MAX_LOOKUP`` entries and
@@ -688,9 +710,9 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
         first_part = 0
     held = {e["id"]: e for e in entries()}
     if any(i not in held for i in asked):
-        held.update((e["id"], e) for e in kernel_entries() if e["id"] not in held)
+        held.update((e["id"], e) for e in _stored_entries("kernel", kernel_entries) if e["id"] not in held)
     if any(i not in held for i in asked):
-        held.update((e["id"], e) for e in sheet_entries() if e["id"] not in held)
+        held.update((e["id"], e) for e in _stored_entries("sheet", sheet_entries) if e["id"] not in held)
     found = [held[i] for i in asked if i in held]
     unknown = [i for i in asked if i not in held]
     returned: List[Dict[str, Any]] = []
