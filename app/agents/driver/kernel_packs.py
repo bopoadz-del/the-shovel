@@ -724,8 +724,7 @@ def kernel_teaching(pack: Dict[str, Any],
 
     entries = entries if entries is not None else _entries()
     let = set(approved_lines(pack, entries))
-    if only is not None:
-        layout = layout if layout is not None else sheets.load()
+    layout = layout if layout is not None else sheets.load()
 
     def keep(item: Dict[str, Any]) -> bool:
         if only is None:
@@ -803,8 +802,6 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
         if count:
             named.append(f"- {sheet['id']} ({sheet['title']}): {', '.join(sheet['kernels'])}; "
                          f"{count} item{'s' if count != 1 else ''}")
-    if not groups and not named:
-        return ""
     text = ""
     if groups:
         text = ("Approved kernel teaching, every kernel: what each formula, knowledge file and "
