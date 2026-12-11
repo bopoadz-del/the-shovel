@@ -15,6 +15,17 @@ import pytest
 from app.agents.driver import context, kernel_packs as kp, llm, loop
 
 
+@pytest.fixture(autouse=True)
+def _no_sheets(monkeypatch):
+    """These tests are about approval, staleness and grouping, not about
+    where a line reaches: with no teaching sheets every approved line,
+    whatever its stage, is every-turn teaching. Where a line reaches by
+    stage and subject sheet is tested in tests/test_teaching_sheets.py."""
+    from app.agents.driver import sheets
+    layout = dict(sheets.load(), sheets=[])
+    monkeypatch.setattr(sheets, "load", lambda *a, **k: layout)
+
+
 @pytest.fixture(scope="module")
 def shipped():
     return kp.load()

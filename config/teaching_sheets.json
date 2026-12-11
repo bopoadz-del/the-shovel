@@ -1,0 +1,12 @@
+{
+  "schema": "teaching-sheets/1",
+  "every_turn_up_to_stage": 10,
+  "budget_chars": null,
+  "sheets": [
+    {"id": "sheet:money_and_contract", "title": "Money and contract", "kernels": ["kernel:commercial", "kernel:contracts"]},
+    {"id": "sheet:time_and_supply", "title": "Time and supply", "kernels": ["kernel:planning", "kernel:procurement"]},
+    {"id": "sheet:measurement", "title": "Measurement", "kernels": ["kernel:quantities"]},
+    {"id": "sheet:design", "title": "Design", "kernels": ["kernel:design"]},
+    {"id": "sheet:site_quality_and_safety", "title": "Site quality and safety", "kernels": ["kernel:qaqc", "kernel:safety"]}
+  ]
+}

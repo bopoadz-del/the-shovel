@@ -154,6 +154,25 @@ def file_teaching() -> str:
         return ""
 
 
+def sheet_teaching(hat: Optional[str]) -> str:
+    """The sheet of the picked point of view whole (``kernel_packs.sheet_block``),
+    or "" for no pick, a point of view whose kernel is on no sheet, a sheet
+    with nothing switched on, or packs or a layout that cannot be read (the
+    fault is logged; the turn then goes without it). Built once per sheet
+    and state, not per turn."""
+    from app.agents.driver import sheets
+
+    try:
+        layout = sheets.load()
+        sheet = sheets.sheet_for_point_of_view(hat, layout)
+        if sheet is None:
+            return ""
+        return _stored(sheet["id"], lambda: kernel_packs.sheet_block(sheet))
+    except (kernel_packs.KernelPackError, sheets.SheetError) as exc:
+        logging.getLogger(__name__).error("teaching sheet not sent: %s", exc)
+        return ""
+
+
 def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optional[str]) -> Dict[str, Any]:
     # 6b static-prefix-first (ORDERS_31OCT_1525Z): the STATIC lead -- intro,
     # standing rules, the teaching and the catalogue index -- is
@@ -186,6 +205,11 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
     line = point_of_view(hat) if hat else None
     if line:
         parts.append(f"{POINT_OF_VIEW_HEAD}\n{line}")
+    # The picked point of view's teaching sheet, whole: per point of view,
+    # so after everything every turn shares (the shared prefix stays whole).
+    sheet = sheet_teaching(hat) if hat else ""
+    if sheet:
+        parts.append(sheet)
     parts.append(project_profile(project_id, user_id))
     # Per project and per write, so it goes after the profile, last.
     index = notes_index(project_id)
