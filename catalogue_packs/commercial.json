@@ -5,7 +5,7 @@
     {
       "id": "formula:break_even_point",
       "fingerprint": "sha256:d88b363d38ac2a4e",
-      "approved": false,
+      "approved": true,
       "purpose": "Break-even quantity and revenue: fixed costs divided by the contribution per unit (price less variable cost per unit), with the smallest whole quantity that covers the fixed costs; when the price is not above the variable cost there is no break-even and it says so.",
       "not_to_be_confused_with": [
         {
@@ -62,7 +62,7 @@
     {
       "id": "formula:cost_plus_additions",
       "fingerprint": "sha256:8b16c3c4f69aa0a7",
-      "approved": false,
+      "approved": true,
       "purpose": "Selling price from a cost plus the percentage additions a tender states (overheads, profit, risk), on_cost (each rate a share of the cost) or compounding (each rate a share of the running total), with the price on the other basis and the margin on the selling price; the rates and the basis are supplied, never assumed.",
       "not_to_be_confused_with": [
         {
@@ -98,7 +98,7 @@
     {
       "id": "formula:roi_calculator",
       "fingerprint": "sha256:a73d939f3f241f24",
-      "approved": false,
+      "approved": true,
       "purpose": "Return on investment as a percentage of cost, (gain less cost) over cost, with the net profit; the gain is the whole amount returned, not the profit. A zero cost is refused.",
       "not_to_be_confused_with": [
         {
@@ -113,7 +113,7 @@
     {
       "id": "knowledge:evm_thresholds_and_traffic_lights",
       "fingerprint": "sha256:f6828edb5a14ebce",
-      "approved": false,
+      "approved": true,
       "purpose": "How to read CPI and SPI: their definitions, the traffic-light bands, TCPI and forecasting, to read after a performance index has been computed.",
       "not_to_be_confused_with": [],
       "stage": 50
@@ -121,7 +121,7 @@
     {
       "id": "knowledge:procurement.interim_payment_flow",
       "fingerprint": "sha256:bd225f7c09b076f3",
-      "approved": false,
+      "approved": true,
       "purpose": "The steps an interim payment passes through, from the registered payment request to the cost consultant's recommendation, the payment-certificate checklist and the payment advice; no payment advice is issued before the checklist has passed.",
       "not_to_be_confused_with": [],
       "stage": 50
@@ -165,7 +165,7 @@
     {
       "id": "skill:commercial.q1",
       "fingerprint": "sha256:b4bf5aabd8d3685d",
-      "approved": false,
+      "approved": true,
       "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it; internal consistency only, it says nothing of what the market pays and supplies no rate.",
       "not_to_be_confused_with": [
         {
@@ -185,7 +185,7 @@
     {
       "id": "skill:commercial.q4",
       "fingerprint": "sha256:19559869086a75a9",
-      "approved": false,
+      "approved": true,
       "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line; it proposes no rate or markup.",
       "not_to_be_confused_with": [
         {
@@ -257,7 +257,7 @@
     {
       "id": "risk_cost_to_return",
       "fingerprint": "sha256:95cc24e27362193f",
-      "approved": false,
+      "approved": true,
       "purpose": "Return on an investment at a risk-adjusted cost: the cost is the 80th percentile of a three-point cost estimate, not its most likely value, and the gain is the whole amount returned, not the profit.",
       "steps": [
         {

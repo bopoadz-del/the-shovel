@@ -227,7 +227,7 @@
     {
       "id": "formula:validate_design_status",
       "fingerprint": "sha256:36c9da6edcf9b759",
-      "approved": false,
+      "approved": true,
       "purpose": "Whether a status may be written on a design document under the design review procedure: FOR_COMMENT, ACCEPTANCE, BUY_OFF, PENDING_DEBRIEF and SUPERSEDED are valid (for comment and For-Comment are read as FOR_COMMENT); APPROVED, APPROVAL and SIGN_OFF are forbidden; pass a status named here: REVIEWED is not valid, and pendıng_debrıef, written with a dotless ı, is read as PENDING_DEBRIEF and is valid. An empty status is asked for.",
       "not_to_be_confused_with": [
         {

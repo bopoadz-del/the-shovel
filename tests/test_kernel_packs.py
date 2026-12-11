@@ -64,22 +64,49 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
     assert any(p.startswith("kernel:quantities: " + expect) for p in found), found
 
 
-#: Pack lines the owner approved (owner approved, 5 Dec, stage 1), per pack
-#: and part. A line not listed here is not approved.
+#: Pack lines the owner approved, per pack and part: stage 1 (5 Dec), and
+#: the 35 lines of sheet 1 (tests/fixtures/sheet1_owner_final_35.md) with the
+#: two formulas they wait on, monte_carlo_cost_percentiles and
+#: validate_design_status (owner, 11 Dec). A line not listed here is not
+#: approved.
 APPROVED_LINES = {
+    "kernel:base": {
+        "formulas": {"formula:arithmetic_step", "formula:backfill_volume", "formula:calendar_date_step",
+                     "formula:concrete_volume", "formula:cost_per_area",
+                     "formula:diaphragm_wall_panel_volume", "formula:excavation_volume",
+                     "formula:pe_unit_convert", "formula:productivity_rate",
+                     "formula:tolerance_check", "formula:unit_cost_total"},
+        "knowledge": set(), "skills": set(),
+        "chains": {"pit_dig_place_backfill"},
+    },
     "kernel:commercial": {
         "formulas": {"formula:calculate_evm", "formula:calculate_interim_payment",
-                     "formula:calculate_payment", "formula:interim_payment_to_date"},
-        # The interim payment flow's wording did NOT go in (owner, 5 Dec):
-        # its pack line stays unapproved, re-stamped against the facts the
-        # approved formulas' links give it.
-        "knowledge": set(),
-        "skills": {"skill:commercial.q3"},
-        "chains": {"measured_work_to_certificate", "measured_work_to_payment_due"},
+                     "formula:calculate_payment", "formula:interim_payment_to_date",
+                     "formula:break_even_point", "formula:cost_plus_additions",
+                     "formula:roi_calculator"},
+        # The interim payment flow goes in with the owner's sheet 1 wording
+        # (11 Dec); the 5 Dec wording did not.
+        "knowledge": {"knowledge:evm_thresholds_and_traffic_lights",
+                      "knowledge:procurement.interim_payment_flow"},
+        "skills": {"skill:commercial.q1", "skill:commercial.q3", "skill:commercial.q4"},
+        "chains": {"measured_work_to_certificate", "measured_work_to_payment_due",
+                   "risk_cost_to_return"},
+    },
+    "kernel:contracts": {
+        "formulas": {"formula:delay_damages_daily", "formula:enforce_critical_rules",
+                     "formula:generate_doc_number", "formula:next_ncr_status", "formula:score_risk"},
+        "knowledge": {"knowledge:fidic_2017_administration", "knowledge:procurement.change_management"},
+        "skills": {f"skill:contracts.c{n}" for n in range(1, 8)},
+        "chains": {"delay_range_to_damages_exposure"},
+    },
+    "kernel:qaqc": {
+        "formulas": {"formula:validate_design_status"},
+        "knowledge": set(), "skills": set(), "chains": set(),
     },
     "kernel:planning": {
         "formulas": {"formula:crew_sizing", "formula:productivity_manpower_duration",
-                     "formula:progress_kpi", "formula:progress_quantity"},
+                     "formula:progress_kpi", "formula:progress_quantity",
+                     "formula:monte_carlo_cost_percentiles"},
         "knowledge": set(),
         # l2 and l3: approved 5 Dec, and approved again under the hat's
         # rewritten rule lines (owner, 10 Dec: "the planning rules, they are
@@ -747,8 +774,11 @@ def test_a_cross_kind_neighbour_reaches_the_model_as_a_same_kind_one_does(
             {"id": neighbour, "difference": f"apart from {neighbour}."}]
         kp.stamp(pack, entries)
         _line(pack, line_id)["approved"] = True
-        block = kp.teaching_block({kernel: pack}, entries)
-        rendered[neighbour] = [r for r in block.splitlines() if "not to be confused with" in r]
+        block = kp.teaching_block({kernel: pack}, entries).splitlines()
+        # the rows of this line only: from its own row to the next item's
+        start = block.index(next(r for r in block if r.startswith(f"- {line_id}: ")))
+        end = next((i for i in range(start + 1, len(block)) if not block[i].startswith(" ")), len(block))
+        rendered[neighbour] = [r for r in block[start:end] if "not to be confused with" in r]
     for neighbour in (same, other):
         assert rendered[neighbour] == [f"  not to be confused with {neighbour}: apart from {neighbour}."]
     assert entries[same]["kind"] != entries[other]["kind"]
@@ -1284,7 +1314,8 @@ def test_the_approved_hints_are_carried_into_the_base_pack_unchanged(base_pack, 
         if hints.get("approved"):
             carried += 1
             assert line[field] == hints[field], line["id"]
-            assert line["approved"] is False, "approving a pack line is the owner's step"
+            # approving a pack line is the owner's step: only the lines he approved are
+            assert line["approved"] is (line["id"] in APPROVED_LINES["kernel:base"]["formulas"])
     assert carried >= 2
 
 
