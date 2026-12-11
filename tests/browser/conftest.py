@@ -44,8 +44,7 @@ def ui_phys_catalog() -> dict:
     return json.loads((FIXTURE_DIR / "questions.json").read_text(encoding="utf-8"))
 
 
-@pytest.fixture(scope="session")
-def live_app(tmp_path_factory):
+def _serve(tmp_path_factory, extra_env: dict[str, str], log_name: str):
     """uvicorn + built React UI, stubbed LLM, fake embedder."""
     dist = REPO / "frontend" / "dist" / "index.html"
     if not dist.is_file():
@@ -77,6 +76,7 @@ def live_app(tmp_path_factory):
     # Pass the chat_stream env-key gate; the stub never dials a provider.
     from tests.browser._llm_stub import stub_provider_env
     env.update(stub_provider_env())
+    env.update(extra_env)
 
     boot = (
         "from tests.browser._llm_stub import install_stub; "
@@ -84,7 +84,7 @@ def live_app(tmp_path_factory):
         "import uvicorn; "
         f"uvicorn.run('app.main:app', host='127.0.0.1', port={port}, log_level='warning')"
     )
-    log_path = Path("/tmp/ui_phys_uvicorn.log")
+    log_path = Path(tmp_path_factory.getbasetemp()) / log_name
     log_fh = log_path.open("w")
     proc = subprocess.Popen(
         [sys.executable, "-c", boot],
@@ -108,6 +108,21 @@ def live_app(tmp_path_factory):
         except subprocess.TimeoutExpired:
             proc.kill()
         log_fh.close()
+
+
+@pytest.fixture(scope="session")
+def live_app(tmp_path_factory):
+    """The stand-in model answers at once."""
+    yield from _serve(tmp_path_factory, {}, "ui_phys_uvicorn.log")
+
+
+@pytest.fixture(scope="session")
+def held_app(tmp_path_factory):
+    """The stand-in model is held open before it answers, so an answer is
+    still running when the user acts on the page (Stop, leave and return)."""
+    yield from _serve(
+        tmp_path_factory, {"CEREBRUM_UI_PHYS_STUB_HOLD_S": "60"}, "ui_phys_held_uvicorn.log"
+    )
 
 
 @pytest.fixture(scope="session")

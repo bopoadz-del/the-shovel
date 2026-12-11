@@ -609,7 +609,8 @@ export default function ChatComposer({
               aria-label="Stop answer"
               title="Stop this answer"
             >
-              <Square size={14} />
+              <Square size={14} aria-hidden="true" />
+              <span className="chat-composer__send-word">Stop</span>
             </button>
           ) : (
           <button

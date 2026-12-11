@@ -124,6 +124,12 @@ async def hold_until_done(stream: AsyncIterator, release: Callable[[], None],
             async for item in stream:
                 if reader["present"]:
                     queue.put_nowait(item)
+        except asyncio.CancelledError:
+            # The one end of a turn that is not its own: say so in the log,
+            # once, with the conversation it was in.
+            logger.info("chat turn stopped conversation=%s",
+                        key[-1] if isinstance(key, tuple) and key else None)
+            raise
         except Exception as exc:  # noqa: BLE001 -- handed to the reader, or logged
             if reader["present"]:
                 queue.put_nowait(exc)
