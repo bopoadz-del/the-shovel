@@ -41,15 +41,27 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import sys
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from reach_table import FILE_KIND, PACK_KIND
+
+def _load_reach_table() -> Any:
+    """``scripts/reach_table.py``, loaded by its path (the scripts directory
+    is not put on the import path): the item list and kinds kept to here."""
+    spec = importlib.util.spec_from_file_location(
+        "reach_table", os.path.join(os.path.dirname(os.path.abspath(__file__)), "reach_table.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+reach_table = _load_reach_table()
+FILE_KIND, PACK_KIND = reach_table.FILE_KIND, reach_table.PACK_KIND
 
 SCHEMA = "kernel-snapshot/1"
 
@@ -245,8 +257,6 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", help="write the snapshot as JSON here (default: print the counts only)")
     args = ap.parse_args(argv)
-    from reach_table import approved_items
-
     from app.agents.driver import catalogue_files, context, kernel_packs, sheets
     from app.agents.runtime import Agent
 
@@ -258,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     agent = Agent(name="kernel-snapshot", description="kernel snapshot", system_prompt="", allowed_blocks=[])
     head = os.environ.get("GITHUB_SHA") or os.popen("git rev-parse HEAD").read().strip() or "?"
     snap = snapshot(files, packs, entries, held, sheets.load(), offered_tools(agent, hats), hats, head)
-    found = check(snap, approved_items(files=files, packs=packs, basis=entries))
+    found = check(snap, reach_table.approved_items(files=files, packs=packs, basis=entries))
     if args.out:
         with open(args.out, "w", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(snap, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
