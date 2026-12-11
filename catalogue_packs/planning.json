@@ -159,7 +159,7 @@
     {
       "id": "formula:monte_carlo_cost_percentiles",
       "fingerprint": "sha256:3bb280a978c43434",
-      "approved": false,
+      "approved": true,
       "purpose": "Seeded Monte Carlo of a total cost made of items with a three-point range each (low, most likely, high; triangular): the P50, P80 and P90 totals, the mean, and the chance of coming in within the most likely total.",
       "not_to_be_confused_with": [
         {
