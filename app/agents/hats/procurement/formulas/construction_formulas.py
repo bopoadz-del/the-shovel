@@ -207,7 +207,10 @@ def bid_weighted_totals(
     without a number for a weighted criterion (every such gap is named),
     a score outside 0 to 100 (bidder and criterion named), and scores that
     are all between 0 and 1 with one above 0, which read as fractions (the
-    out-of-100 form is named: 0.8 is 80). Scores are out of 100.
+    out-of-100 form is named: 0.8 is 80), for every bidder or for one
+    bidder next to bidders scored out of 100 (that bidder is named). One
+    low score among a bidder's scores out of 100 stands. Scores are out of
+    100.
     Equal totals share a rank. Nothing is recommended.
     """
     read, reason = _read_weights(weights)

@@ -135,12 +135,14 @@ def test_backfill_working_reproduces_void_and_import(seed):
 
 
 @pytest.mark.parametrize("bank, structure", [(120.0, 150.0), (40.5, 41.0)])
-def test_backfill_working_names_the_floor_it_applied(bank, structure):
+def test_backfill_refuses_a_structure_larger_than_the_excavation(bank, structure):
+    # A structure larger than its excavation is an inconsistent input: it is
+    # refused naming both volumes, never a void floored at 0 (owner's policy
+    # 12 Dec, P6 and P7; tester round 3, D23).
     r = backfill_volume(excavation_bank_m3=bank, structure_volume_m3=structure)
-    text = _working(r)
-    assert r["void_volume_m3"] == 0
-    assert "below zero" in text
-    assert _shown(bank - structure, text, 3), text
+    assert "void_volume_m3" not in r
+    assert "structure_volume_m3" in r["error"] and "excavation_bank_m3" in r["error"]
+    assert _shown(bank, r["error"], 1) and _shown(structure, r["error"], 1), r["error"]
 
 
 @pytest.mark.parametrize("seed", _SEEDS)
