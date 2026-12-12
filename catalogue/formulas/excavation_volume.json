@@ -44,12 +44,12 @@
       },
       {
         "name": "bulking_factor",
-        "label": "bulking",
+        "label": "bulking factor (1.25 for +25 percent)",
         "type": "number",
-        "unit": "fraction",
+        "unit": "ratio",
         "range": [
-          0,
-          1
+          1,
+          2
         ],
         "required": false,
         "basis": ""
@@ -73,6 +73,11 @@
       },
       {
         "name": "bulking_factor",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "loose_volume_not_given",
         "unit": "",
         "main": false
       }
@@ -99,7 +104,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "In-situ (bank) volume of soil dug from a rectangular pit or trench, and the loose volume after bulking, for haulage and disposal.",
+    "purpose": "In-situ (bank) volume of soil dug from a rectangular pit or trench, and the loose volume after bulking (bank times bulking_factor, 1.25 for 25 percent), for haulage and disposal. The factor is never assumed: without it only the bank volume is given and the result says the factor is needed; a figure below 1, or a bulking_percent, is refused with the factor form named.",
     "not_to_be_confused_with": [
       {
         "id": "formula:backfill_volume",

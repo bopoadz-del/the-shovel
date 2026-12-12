@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:concrete_mix_proportions",
-      "fingerprint": "sha256:d63a3ea738b7773f",
+      "fingerprint": "sha256:10f91a338a72f631",
       "approved": true,
       "purpose": "Cement, sand and aggregate volumes for a wet concrete volume, from the caller's own mix parts and a waste percent (5 for 5 percent, 0 for none). The wet volume becomes dry volume through the dry-volume factor 1.54, a physical constant (the voids a dry mix fills) used when no other factor is given and listed under the defaults used.",
       "not_to_be_confused_with": [
@@ -22,16 +22,16 @@
         }
       ],
       "example": {
-        "given": "wet_volume 10, cement_parts 1, sand_parts 2, aggregate_parts 4, waste_percent 0",
-        "result": "dry volume 15.4; cement 2.2, sand 4.4, aggregate 8.8; dry-volume factor 1.54 listed as a default used (calculator run)"
+        "given": "wet_volume 10, cement_parts 1, sand_parts 2, aggregate_parts 4, waste_percent 0, dry_volume_factor 1.54",
+        "result": "dry volume 15.4; cement 2.2, sand 4.4, aggregate 8.8 (calculator run; the dry-volume factor 1.54 is a physical constant, given here)"
       },
       "verified_by": "run"
     },
     {
       "id": "formula:cost_buildup_concrete",
-      "fingerprint": "sha256:07f01ea72084bb07",
+      "fingerprint": "sha256:d8790d037f5551f4",
       "approved": true,
-      "purpose": "Selling price per cubic metre of concrete and the value of a given volume, from the caller's cement, microsilica and plasticiser contents and material prices, per-m3 plant, labour, erection, power and indirect lines, a waste percent on the materials only, an indirect percent and a margin percent. The margin is margin on selling price: selling = direct x (1 + indirect/100) / (1 - margin/100). Each percent is written as a percent (15 for 15 percent). Aggregate 1839 kg and water 160 litres per cubic metre are physical constants of the mix, listed under the constants used.",
+      "purpose": "Selling price per cubic metre of concrete and the value of a given volume, from the caller's cement, microsilica and plasticiser contents and material prices, per-m3 plant, labour, erection, power and indirect lines, a waste percent on the materials only, an indirect percent and a margin percent. The margin is margin on selling price: selling = direct x (1 + indirect/100) / (1 - margin/100). Each percent is written as a percent (15 for 15 percent). Aggregate 1839 kg and water 160 litres per cubic metre are physical constants of the mix, listed under the constants used when not given; the caller can pass aggregate_kg_m3 and water_l_m3 for another mix.",
       "not_to_be_confused_with": [
         {
           "id": "formula:concrete_mix_proportions",
@@ -51,14 +51,14 @@
         }
       ],
       "example": {
-        "given": "quantity_m3 18.9, cement_kg_m3 400, cement_price_per_t 300, aggregate_price_per_t 40, water_price_per_m3 5, microsilica_kg_m3 12, microsilica_price_per_kg 2, plasticizer_lit_m3 5, plasticizer_price_per_lit 3, plant_cost_per_m3 20, labour_cost_per_m3 35, erection_per_m3 10, power_per_m3 4, indirect_per_m3 8, waste_percent 3, indirect_percent 18, margin_percent 15",
+        "given": "quantity_m3 18.9, cement_kg_m3 400, cement_price_per_t 300, aggregate_price_per_t 40, water_price_per_m3 5, microsilica_kg_m3 12, microsilica_price_per_kg 2, plasticizer_lit_m3 5, plasticizer_price_per_lit 3, plant_cost_per_m3 20, labour_cost_per_m3 35, erection_per_m3 10, power_per_m3 4, indirect_per_m3 8, waste_percent 3, indirect_percent 18, margin_percent 15, aggregate_kg_m3 1839, water_l_m3 160",
         "result": "selling price per m3 440.57; value of the volume 8327.0 (calculator run)"
       },
       "verified_by": "run"
     },
     {
       "id": "formula:cost_buildup_formwork",
-      "fingerprint": "sha256:550b69edc66326f8",
+      "fingerprint": "sha256:9c31b10e16cb9bb9",
       "approved": true,
       "purpose": "Selling price per square metre of formwork and the value of a given area: the shuttering supply price written off over the caller's number of uses, scaffold hire over the cycle days, labour hours per m2 at the labour rate, crane time at the caller's crane output per hour, then an indirect percent and a margin percent (margin on selling price, both written as percents, 15 for 15 percent).",
       "not_to_be_confused_with": [
@@ -102,9 +102,9 @@
     },
     {
       "id": "formula:crane_cost_estimate",
-      "fingerprint": "sha256:712e929ddf46e801",
+      "fingerprint": "sha256:90fc4c1a1730d5bd",
       "approved": true,
-      "purpose": "Hire cost of a number of cranes over a number of months: dry hire, the operator and riggers at their monthly rates when included, a remote-area factor (1 when none is given, listed as a default used), plus mobilisation and demobilisation as the caller's quoted lump sum per crane. The crane capacity, when given, is recorded only.",
+      "purpose": "Hire cost of a number of cranes over a number of months: dry hire, the operator and riggers at their monthly rates when included, a remote-area factor the caller gives (1 for no uplift; when it is not given it is refused and named, never assumed), plus mobilisation and demobilisation as the caller's quoted lump sum per crane. The crane capacity, when given, is recorded only.",
       "not_to_be_confused_with": [
         {
           "id": "formula:mobilization_cost_estimate",
@@ -112,16 +112,16 @@
         }
       ],
       "stage": 50,
-      "when_not": "When the set-up of the site is wanted (mobilization_cost_estimate): this prices cranes only. When the operator or riggers are included and their rates are not given, it refuses and names them. Mobilisation and demobilisation are not worked out from the hire rate: they are inputs.",
+      "when_not": "When the set-up of the site is wanted (mobilization_cost_estimate): this prices cranes only. When the operator or riggers are included and their rates are not given, it refuses and names them. Mobilisation and demobilisation are not worked out from the hire rate: they are inputs. When the remote-area factor is not given: it refuses and names it.",
       "example": {
-        "given": "num_cranes 2, duration_months 6, dry_hire_rate_per_month 10000, include_operator False, include_riggers False, mobilization_per_crane 5000, demobilization_per_crane 3750",
+        "given": "num_cranes 2, duration_months 6, dry_hire_rate_per_month 10000, include_operator False, include_riggers False, mobilization_per_crane 5000, demobilization_per_crane 3750, remote_area_factor 1",
         "result": "dry hire total 120000.0; mobilisation 10000.0, demobilisation 7500.0; grand total 137500.0 (calculator run)"
       },
       "verified_by": "run"
     },
     {
       "id": "formula:cut_fill_balance",
-      "fingerprint": "sha256:02aa9de622c2a6ee",
+      "fingerprint": "sha256:747a1068dc175e20",
       "approved": true,
       "purpose": "Bank-volume balance of cut against fill (positive is surplus to export, negative is deficit to import) and the loose volume to haul: the balance times the bulking factor (1.25 for 25 percent bulking).",
       "not_to_be_confused_with": [
@@ -196,9 +196,9 @@
     },
     {
       "id": "formula:mobilization_cost_estimate",
-      "fingerprint": "sha256:285706abb8444c4e",
+      "fingerprint": "sha256:712e21ee4584a974",
       "approved": true,
-      "purpose": "Site set-up cost from the personnel count and months: monthly per-person rates for offices, camp, transport, safety and IT, one-off set-up costs, warehouse equipment and demobilisation, at the project's rates, for the items the caller includes (each is included unless switched off). A remote-area factor of 1 applies when none is given and is listed as a default used.",
+      "purpose": "Site set-up cost from the personnel count and months: monthly per-person rates for offices, camp, transport, safety and IT, one-off set-up costs, warehouse equipment and demobilisation, at the project's rates, for the items the caller includes (each is included unless switched off). The remote-area factor is the caller's (1 for no uplift): when it is not given it is refused and named, never assumed.",
       "not_to_be_confused_with": [
         {
           "id": "formula:crane_cost_estimate",
@@ -206,16 +206,16 @@
         }
       ],
       "stage": 50,
-      "when_not": "When the personnel count, the months or a rate of an included item is not given: it refuses and names it, and no count, month or rate is assumed. When only cranes are priced (crane_cost_estimate).",
+      "when_not": "When the personnel count, the months, the remote-area factor or a rate of an included item is not given: it refuses and names it, and no count, month or rate is assumed. When only cranes are priced (crane_cost_estimate).",
       "example": {
-        "given": "num_personnel 20, duration_months 12, no project rates given",
+        "given": "num_personnel 20, duration_months 12, remote_area_factor 1, include_offices True, include_camp True, include_transport True, include_safety_medical True, include_it True, include_warehouse_equipment True, include_demobilization True, no project rates given",
         "result": "the calculator refuses and names the rates it needs: office_rate_per_person_month, office_setup_cost, camp_rate_per_person_month, camp_setup_cost, transport_rate_per_person_month, safety_medical_rate_per_person_month, safety_setup_cost, it_rate_per_person_month, warehouse_equipment_cost, demobilization_cost (calculator run)"
       },
       "verified_by": "run"
     },
     {
       "id": "formula:rebar_by_area",
-      "fingerprint": "sha256:b7e02e368f5b96a3",
+      "fingerprint": "sha256:626d8954574959c1",
       "approved": true,
       "purpose": "Bar length and mass of straight reinforcement over a slab or wall area from bar spacing and diameter, one way or both ways as the caller states. The mass uses steel density 7850 kg/m3, a physical constant listed under the defaults used. No laps, hooks or cover deductions are added.",
       "not_to_be_confused_with": [
@@ -237,14 +237,14 @@
         }
       ],
       "example": {
-        "given": "area_m2 100, spacing_mm 200, bar_diameter_mm 12, both_ways True",
+        "given": "area_m2 100, spacing_mm 200, bar_diameter_mm 12, both_ways True, density_kg_m3 7850",
         "result": "bars per metre 5.0; length 1000.0 m; mass 887.81 kg (calculator run)"
       },
       "verified_by": "run"
     },
     {
       "id": "formula:rebar_weight",
-      "fingerprint": "sha256:0e002feb4835fd9f",
+      "fingerprint": "sha256:7b3929960846af3a",
       "approved": true,
       "purpose": "Mass of reinforcing bars of one diameter from their whole run in metres (total_length_m) or from a length per bar with a count of bars, or the metres run a given mass of that diameter makes. The mass uses steel density 7850 kg/m3, a physical constant listed under the defaults used.",
       "not_to_be_confused_with": [
@@ -262,7 +262,7 @@
         }
       ],
       "example": {
-        "given": "bar_diameter_mm 12, total_length_m 1000",
+        "given": "bar_diameter_mm 12, total_length_m 1000, density_kg_m3 7850",
         "result": "unit mass 0.8878 kg/m; mass 887.81 kg (calculator run)"
       },
       "verified_by": "run"
@@ -310,13 +310,17 @@
     },
     {
       "id": "knowledge:earthworks.swelling_factor",
-      "fingerprint": "sha256:9888b268148f6ead",
+      "fingerprint": "sha256:4eefd982be8800fb",
       "approved": true,
       "purpose": "How a swelling factor is worked out from Proctor density, compaction in percent (96 for 96 percent) and loose density, to read before choosing the bulking of cut to haul.",
       "not_to_be_confused_with": [],
       "stage": 50,
       "when_not": "When the bulking of a volume is already given as a factor (1.25 for 25 percent): cut_fill_balance takes it as an input and this derivation is not needed.",
-      "verified_by": "read"
+      "example": {
+        "given": "A 2.18, B 1.6, C 96",
+        "result": "1.308 (knowledge-base evaluator run)"
+      },
+      "verified_by": "run"
     },
     {
       "id": "knowledge:interior_finishes_process",
@@ -340,7 +344,7 @@
     },
     {
       "id": "knowledge:asphalt.bitumen_budget",
-      "fingerprint": "sha256:1103d9275587cfe2",
+      "fingerprint": "sha256:36b5678f9bd0b0d8",
       "approved": true,
       "purpose": "The bitumen allowed for in the budget against the asphalt laid, from a budget allowance that is given for the bitumen grade.",
       "not_to_be_confused_with": [
@@ -351,7 +355,11 @@
       ],
       "stage": 50,
       "when_not": "When the question is what the laid mix should have contained by its course: that is the theoretical quantity, not the budget.",
-      "verified_by": "read"
+      "example": {
+        "given": "tonnage_laid 1000, budget_allowance 4.5",
+        "result": "45 tonne (knowledge-base evaluator run)"
+      },
+      "verified_by": "run"
     },
     {
       "id": "knowledge:asphalt.bitumen_content",
@@ -376,7 +384,7 @@
     },
     {
       "id": "knowledge:asphalt.theoretical_bitumen",
-      "fingerprint": "sha256:7be69977f2a4ddde",
+      "fingerprint": "sha256:de1426c239ebf745",
       "approved": true,
       "purpose": "The bitumen the laid asphalt should have used, course by course, from the tonnage laid and that course's binder content.",
       "not_to_be_confused_with": [
@@ -387,6 +395,10 @@
       ],
       "stage": 50,
       "when_not": "When the question is what was actually used: that comes from issues or the stock count, not from this product.",
+      "example": {
+        "given": "tonnage_laid 1000, bitumen_content 4.45",
+        "result": "44.5 tonne (knowledge-base evaluator run)"
+      },
       "fed_by": [
         {
           "id": "knowledge:asphalt.bitumen_content",
@@ -399,11 +411,11 @@
           "what": "the theoretical consumption"
         }
       ],
-      "verified_by": "read"
+      "verified_by": "run"
     },
     {
       "id": "knowledge:asphalt.material_overconsumption",
-      "fingerprint": "sha256:63783fb283c0344a",
+      "fingerprint": "sha256:5f6590cb533d6cec",
       "approved": true,
       "purpose": "The difference between the material actually consumed and what the laid tonnage accounts for, one material at a time.",
       "not_to_be_confused_with": [
@@ -414,17 +426,21 @@
       ],
       "stage": 50,
       "when_not": "When the question is how much of the material is still on hand: that is the stock, not the over-consumption.",
+      "example": {
+        "given": "actual_consumption 47.2, theoretical_consumption 44.5",
+        "result": "2.7 tonne (knowledge-base evaluator run)"
+      },
       "fed_by": [
         {
           "id": "knowledge:asphalt.theoretical_bitumen",
           "what": "the theoretical consumption, for a bitumen row"
         }
       ],
-      "verified_by": "read"
+      "verified_by": "run"
     },
     {
       "id": "knowledge:asphalt.material_stock",
-      "fingerprint": "sha256:79b094f11dda4f1e",
+      "fingerprint": "sha256:c21d12e35547e823",
       "approved": true,
       "purpose": "The quantity of a material still in stock on the asphalt material sheet, from what was received and what was consumed to date.",
       "not_to_be_confused_with": [
@@ -435,21 +451,29 @@
       ],
       "stage": 50,
       "when_not": "When the figures are for one period only: the stock is taken from the cumulative quantities.",
-      "verified_by": "read"
+      "example": {
+        "given": "cumulative_received 500, cumulative_consumption 430",
+        "result": "70 tonne (knowledge-base evaluator run)"
+      },
+      "verified_by": "run"
     },
     {
       "id": "knowledge:asphalt.haul_ton_km",
-      "fingerprint": "sha256:42dbd263831b9594",
+      "fingerprint": "sha256:6c47a11a21a4358d",
       "approved": true,
       "purpose": "The haulage work done carrying asphalt from the plant, as tonnage times average haul distance, for the monthly operations summary.",
       "not_to_be_confused_with": [],
       "stage": 50,
       "when_not": "When the question is how many trucks are needed: this figure is haulage done, not a truck count.",
-      "verified_by": "read"
+      "example": {
+        "given": "quantity_laid 1000, average_haul_distance 12",
+        "result": "12000 t-km (knowledge-base evaluator run)"
+      },
+      "verified_by": "run"
     },
     {
       "id": "knowledge:asphalt.paving_hours",
-      "fingerprint": "sha256:25a75b5d42624aae",
+      "fingerprint": "sha256:0a4b7a95e26aef9c",
       "approved": true,
       "purpose": "The paver time needed to lay a tonnage, from the tonnage and a paver production rate taken for the layer.",
       "not_to_be_confused_with": [
@@ -460,17 +484,25 @@
       ],
       "stage": 50,
       "when_not": "When no production rate for the layer is given or cited: ask for it rather than taking one.",
-      "verified_by": "read"
+      "example": {
+        "given": "tonnage_to_lay 960, paver_rate 320",
+        "result": "3 hour (knowledge-base evaluator run)"
+      },
+      "verified_by": "run"
     },
     {
       "id": "knowledge:asphalt.marshall_stiffness",
-      "fingerprint": "sha256:24c7682c17c9a7aa",
+      "fingerprint": "sha256:5214d459da9885bb",
       "approved": true,
       "purpose": "The stiffness quotient of a compacted asphalt specimen, stability divided by flow, read against the mix requirement.",
       "not_to_be_confused_with": [],
       "stage": 50,
       "when_not": "When only stability or only flow is reported: the quotient needs both from the same specimen.",
-      "verified_by": "read"
+      "example": {
+        "given": "marshall_stability 1633, marshall_flow 2.6",
+        "result": "628.077 kg/mm (knowledge-base evaluator run)"
+      },
+      "verified_by": "run"
     },
     {
       "id": "knowledge:asphalt.compaction_trial_30m",
@@ -535,7 +567,7 @@
     },
     {
       "id": "knowledge:earthworks.compacted_material",
-      "fingerprint": "sha256:d0e626580f13d72c",
+      "fingerprint": "sha256:12861da07fa6ef99",
       "approved": true,
       "purpose": "The compacted quantity that a loose quantity makes, by dividing it by the swelling factor.",
       "not_to_be_confused_with": [
@@ -546,6 +578,10 @@
       ],
       "stage": 50,
       "when_not": "When the volume is bank cut being bulked up for haulage: this goes from loose to compacted.",
+      "example": {
+        "given": "E_loose 18, D 1.2",
+        "result": "15 m3 (knowledge-base evaluator run)"
+      },
       "fed_by": [
         {
           "id": "knowledge:earthworks.material_properties_table",
@@ -556,11 +592,11 @@
           "what": "the factor, when derived from densities"
         }
       ],
-      "verified_by": "read"
+      "verified_by": "run"
     },
     {
       "id": "knowledge:earthworks.fill_layers",
-      "fingerprint": "sha256:d7e681a71f05fde5",
+      "fingerprint": "sha256:db53283b381e510f",
       "approved": true,
       "purpose": "The number of compacted layers in a fill and the total area to spread and compact, from volume, plan area and layer thickness.",
       "not_to_be_confused_with": [
@@ -571,11 +607,15 @@
       ],
       "stage": 50,
       "when_not": "When the layer thickness given is loose rather than compacted: this works in compacted thickness.",
-      "verified_by": "read"
+      "example": {
+        "given": "fill_volume 3000, area 5000, layer_thickness 0.25",
+        "result": "3 layers (knowledge-base evaluator run)"
+      },
+      "verified_by": "run"
     },
     {
       "id": "knowledge:earthworks.compaction_water",
-      "fingerprint": "sha256:24b84b6114ba568e",
+      "fingerprint": "sha256:30f9b399c5ee226f",
       "approved": true,
       "purpose": "The water to add each day to bring fill from its natural moisture to the optimum, and what that means in tankers.",
       "not_to_be_confused_with": [
@@ -586,11 +626,15 @@
       ],
       "stage": 50,
       "when_not": "When the natural moisture is at or above the optimum: the result is zero or negative, no water is added, and a wetter fill needs drying out, which this does not size.",
-      "verified_by": "read"
+      "example": {
+        "given": "daily_quantity 1000, density 2, optimum_moisture 8, natural_moisture 3",
+        "result": "100 tonne (knowledge-base evaluator run)"
+      },
+      "verified_by": "run"
     },
     {
       "id": "knowledge:cesmm4_classification_guide",
-      "fingerprint": "sha256:f554c80e40a02c1d",
+      "fingerprint": "sha256:6a8df2f4ce801592",
       "approved": true,
       "purpose": "How CESMM4 classification codes are read: a code is a category header, not a priced line item, and a rate belongs to the item described under it. To read before a rate is looked up against a CESMM4 reference, so that no rate is taken from the code alone.",
       "not_to_be_confused_with": [
@@ -600,6 +644,7 @@
         }
       ],
       "stage": 100,
+      "when_not": "When a rate is wanted: it gives none; the rate comes from the item described under the code, never from the code alone.",
       "verified_by": "read"
     }
   ],
@@ -653,7 +698,7 @@
   "chains": [
     {
       "id": "slab_concrete_to_price",
-      "fingerprint": "sha256:4add4225531f9de8",
+      "fingerprint": "sha256:c978d8613dbc213a",
       "approved": true,
       "purpose": "Price the concrete of a rectangular slab with both waste allowances: measure the volume with its measuring waste (5 percent in the example), then build up the price of that volume, which adds the build-up's own batching waste on the materials (3 percent in the example). The two allowances compound, so this is the contractor's cost price of the slab, not what a certificate pays for it.",
       "steps": [
@@ -663,7 +708,9 @@
             "length_m": 12,
             "width_m": 6,
             "thickness_m": 0.25,
-            "waste_factor": 0.05
+            "waste_percent": 5,
+            "shape": "rectangular",
+            "quantity": 1
           }
         },
         {
@@ -690,7 +737,9 @@
             "indirect_per_m3": 8,
             "waste_percent": 3,
             "indirect_percent": 18,
-            "margin_percent": 15
+            "margin_percent": 15,
+            "aggregate_kg_m3": 1839,
+            "water_l_m3": 160
           }
         }
       ],
@@ -721,9 +770,10 @@
     },
     {
       "id": "slab_rebar_to_price",
-      "fingerprint": "sha256:ca69a7249204dfed",
+      "fingerprint": "sha256:d6840db31753f67e",
       "approved": true,
       "purpose": "Price the reinforcement of a slab mesh: straight bar length over the area from the spacing (no laps or hooks), the mass of that length, then build up the price of that mass with its waste percent (10 in the example).",
+      "when_not": "When the laps, hooks or a schedule's lengths count: the length here is straight bar over the area. When only the mass is wanted: stop at rebar_weight. The prices, rates and percents are the caller's; none is assumed.",
       "steps": [
         {
           "formula": "formula:rebar_by_area",
@@ -731,7 +781,8 @@
             "area_m2": 120,
             "spacing_mm": 200,
             "bar_diameter_mm": 12,
-            "both_ways": true
+            "both_ways": true,
+            "density_kg_m3": 7850
           }
         },
         {
@@ -743,7 +794,8 @@
                 "step": 0,
                 "output": "total_bar_length_m"
               }
-            }
+            },
+            "density_kg_m3": 7850
           }
         },
         {
@@ -792,9 +844,10 @@
     },
     {
       "id": "slab_concrete_to_certificate_due",
-      "fingerprint": "sha256:7165725e71818f34",
+      "fingerprint": "sha256:f653b896e6eadad6",
       "approved": true,
       "purpose": "From a measured slab to what one certificate is due: measure the net volume (a certificate pays the measured quantity; waste is the contractor's cost, not the employer's), build up the price of that measured volume, then take retention on the work at the contract rate up to its limit, add the materials on site, deduct what earlier certificates certified, and finally deduct the advance repayment recovered with this certificate. Where the bill of quantities states a rate for the item, that rate values the measured quantity and no rate is built up; the build-up step is how a rate is derived only when the documents state none.",
+      "when_not": "When the bill of quantities states a rate for the item: that rate values the measured quantity and no rate is built up. When the price with waste is wanted (slab_concrete_to_price): a certificate pays the net measured volume.",
       "steps": [
         {
           "formula": "formula:concrete_volume",
@@ -802,7 +855,9 @@
             "length_m": 20,
             "width_m": 8,
             "thickness_m": 0.3,
-            "waste_factor": 0.05
+            "waste_percent": 5,
+            "shape": "rectangular",
+            "quantity": 1
           }
         },
         {
@@ -829,7 +884,9 @@
             "indirect_per_m3": 9,
             "waste_percent": 3,
             "indirect_percent": 18,
-            "margin_percent": 15
+            "margin_percent": 15,
+            "aggregate_kg_m3": 1839,
+            "water_l_m3": 160
           }
         },
         {

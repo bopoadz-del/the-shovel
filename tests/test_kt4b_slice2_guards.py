@@ -136,7 +136,8 @@ def test_delay_damages_currency_is_normalised(cur):
 ALL = dict(office_rate_per_person_month=100, camp_rate_per_person_month=200,
            transport_rate_per_person_month=50, safety_medical_rate_per_person_month=30,
            it_rate_per_person_month=10, office_setup_cost=1000, camp_setup_cost=2000,
-           safety_setup_cost=300, warehouse_equipment_cost=0, demobilization_cost=0)
+           safety_setup_cost=300, warehouse_equipment_cost=0, demobilization_cost=0,
+           remote_area_factor=1)
 
 
 @pytest.mark.parametrize("flag,line", [
@@ -300,7 +301,7 @@ def test_mobilisation_missing_it_rate_is_asked_for(blank):
 @pytest.mark.parametrize("factor", [1.0, 1.5])
 def test_mobilisation_transport_line_scales_with_remote_area_factor(factor):
     out = mobilization_cost_estimate(num_personnel=10, duration_months=2,
-                                     remote_area_factor=factor, **ALL)
+                                     **dict(ALL, remote_area_factor=factor))
     assert out["breakdown"]["transport"] == round(50 * 10 * 2 * factor, 0)
 
 
@@ -327,7 +328,7 @@ def test_mobilisation_missing_required_rate_is_asked_for(key, blank):
 @pytest.mark.parametrize("factor", [1.0, 1.5])
 def test_mobilisation_it_line_scales_with_remote_area_factor(factor):
     out = mobilization_cost_estimate(num_personnel=10, duration_months=2,
-                                     remote_area_factor=factor, **ALL)
+                                     **dict(ALL, remote_area_factor=factor))
     assert out["breakdown"]["it"] == round(10 * 10 * 2 * factor, 0)
 
 

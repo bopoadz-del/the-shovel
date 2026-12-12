@@ -243,9 +243,10 @@ def _slab_messages() -> list[dict]:
         "width_m": 8,
         "thickness_m": 0.2,
         "shape": "rectangular",
-        "waste_factor": 0.05,
         "quantity": 1,
     }
+    # No waste percent: the ask states none, and none is assumed (owner's
+    # policy 12 Dec, C3), so the headline is the net 15 x 8 x 0.2 = 24 m3.
     env = run_calculation("concrete_volume", dict(params))
     args = json.dumps({"calculation": "concrete_volume", "params": params})
     return [
@@ -481,7 +482,7 @@ def _calc_turn(name, params, env, ask):
 
 
 def test_one_registry_source_line_and_defaults_are_not_user_inputs():
-    answer = f"The concrete volume is 25.2 m3.\n{MODEL_SOURCE}\n"
+    answer = f"The concrete volume is 24 m3.\n{MODEL_SOURCE}\n"
     out = gate(answer, None, _slab_messages())
     lines = [ln.strip() for ln in out.splitlines() if ln.strip().lower().startswith("source:")]
     assert len(lines) == 1

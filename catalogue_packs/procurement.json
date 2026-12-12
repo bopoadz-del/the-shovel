@@ -56,9 +56,9 @@
     },
     {
       "id": "formula:evaluate_tender",
-      "fingerprint": "sha256:6807eacadd9b48b9",
+      "fingerprint": "sha256:35a65811344c6508",
       "approved": true,
-      "purpose": "Ranks tenderers by a weighted total of their criterion scores, at the weights the user or the tender gives: no weights are built in, and without weights it asks for them. Pass for each tenderer a name and a score of 0 to 100 for each weighted criterion, under the criterion's name or name_score. Weights adding to 100 (within 0.5) are percents and weights adding to 1 are fractions; any other sum is refused and none is rescaled. Weighted technical 45, commercial 45, hse 7 and local_content 3, A at 80, 70, 90 and 50 totals 75.3 and B at 70, 90, 80 and 60 totals 79.4, so B is ranked first and recommended. A criterion whose name has the word price, cost, sum or amount, given as the amount itself, is scored lowest amount / tenderer's amount x 100: prices 1000000 and 800000 score 80 and 100, so A at technical 80 and B at 60, weighted 60 and 40, total 80.0 and 76.0 and A is recommended; commercial is a score, not an amount. A tenderer with no score for a weighted criterion, or a score outside 0 to 100, is refused by name: a missing score is never counted as 0. Every tenderer gives the amount or every tenderer gives the score, and a mix is refused. Equal totals share a rank, and when the top total is shared no tenderer is recommended.",
+      "purpose": "Ranks tenderers by a weighted total of their criterion scores, at the weights the user or the tender gives: no weights are built in, and without weights it asks for them. Pass for each tenderer a name and a score of 0 to 100 for each weighted criterion, under the criterion's name or name_score. Weights are percents and must add to exactly 100: weights adding to 1 are refused as fractions, with the percent form named, any other sum is refused, and none is rescaled. Weighted technical 45, commercial 45, hse 7 and local_content 3, A at 80, 70, 90 and 50 totals 75.3 and B at 70, 90, 80 and 60 totals 79.4, so B is ranked first and recommended. A criterion whose name has the word price, cost, sum or amount, given as the amount itself, is scored lowest amount / tenderer's amount x 100: prices 1000000 and 800000 score 80 and 100, so A at technical 80 and B at 60, weighted 60 and 40, total 80.0 and 76.0 and A is recommended; commercial is a score, not an amount. An amount of 0 or less is refused, naming the tenderer. A tenderer with no score for a weighted criterion, or a score outside 0 to 100, is refused by name: a missing score is never counted as 0. Every tenderer gives the amount or every tenderer gives the score, and a mix is refused. Equal totals share a rank, and when the top total is shared no tenderer is recommended.",
       "not_to_be_confused_with": [
         {
           "id": "formula:bid_weighted_totals",
@@ -156,15 +156,17 @@
     },
     {
       "id": "rebar_mass_to_cranes_and_hire",
-      "fingerprint": "sha256:6e70287f1b5b5294",
+      "fingerprint": "sha256:c65e3fbf41c5de15",
       "approved": true,
       "purpose": "Cranes and their monthly dry-hire cost to lift the reinforcement of one bar diameter fixed in a month: the bars' total length gives their mass in tonnes, which is the month's lift demand of the crane count, priced at the dry hire rate per crane per month.",
+      "when_not": "When lifts other than this reinforcement share the cranes: their demand is not counted. When operators, riggers or mobilisation are to be priced: use crane_cost_estimate. The capacity, utilisation, shifts, hours, cycle time and working days are the caller's; none is assumed.",
       "steps": [
         {
           "formula": "formula:rebar_weight",
           "inputs": {
             "bar_diameter_mm": 16,
-            "total_length_m": 2500000
+            "total_length_m": 2500000,
+            "density_kg_m3": 7850
           }
         },
         {

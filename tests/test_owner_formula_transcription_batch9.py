@@ -139,8 +139,9 @@ def test_critical_rules_refuses_empty_text(body):
 
 # --- evaluate_tender: weighted sum of the given weights -----------------------
 # The weights are the user's or the tender's (owner's 12 Dec policy, P1):
-# these cases pass the figures the calculator used to assume.
-_TENDER_W = {"technical": 0.45, "commercial": 0.45, "hse": 0.07, "local_content": 0.03}
+# these cases pass the figures the calculator used to assume, in percent
+# adding to exactly 100 (weights adding to 1 are refused).
+_TENDER_W = {"technical": 45, "commercial": 45, "hse": 7, "local_content": 3}
 
 
 @pytest.mark.parametrize("rows,order,totals", [
@@ -198,11 +199,21 @@ def test_tender_suffixed_score_wins_over_bare_value():
     out = evaluate_tender(
         [{"name": "P", "technical_score": 50, "technical": 99, "hse": 40},
          {"name": "Q", "technical": 70, "hse": 30}],
-        {"technical": 0.5, "hse": 0.5},
+        {"technical": 50, "hse": 50},
     )
     totals = {r["name"]: r["weighted_total"] for r in out["ranked_tenderers"]}
     _close(totals["P"], 45.0)
     _close(totals["Q"], 50.0)
+
+
+def test_tender_fraction_weights_are_refused_naming_the_percent_form():
+    # The old fraction weights (0.45/0.45/0.07/0.03, adding to 1) are refused.
+    rows = [{"name": "A", "technical": 80, "commercial": 70, "hse": 90, "local_content": 50},
+            {"name": "B", "technical": 70, "commercial": 90, "hse": 60, "local_content": 100}]
+    out = evaluate_tender(rows, {"technical": 0.45, "commercial": 0.45, "hse": 0.07,
+                                 "local_content": 0.03})
+    assert "ranked_tenderers" not in out
+    assert "technical 45, commercial 45, hse 7, local_content 3" in out["error"]
 
 
 @pytest.mark.parametrize("tenderers", [[], None])
@@ -231,10 +242,11 @@ def test_floor_cycle_weighted_progress(comp, tot, wt, elements, weighted):
     _close(out["weighted_progress"], weighted, 0.0011)
 
 
-def test_floor_cycle_weights_summing_to_zero_are_undefined_not_zero():
+def test_floor_cycle_weights_summing_to_zero_are_refused_not_zero():
+    # 12 Dec policy: weights adding to 0 give no weighted progress: refused.
     out = floor_cycle_progress([1, 2], [2, 4], [0, 0])
-    assert out["weighted_progress"] is None
-    assert "undefined" in out["note"]
+    assert "weighted_progress" not in out
+    assert "weights add to 0" in out["error"]
 
 
 @pytest.mark.parametrize("comp,tot,wt", [

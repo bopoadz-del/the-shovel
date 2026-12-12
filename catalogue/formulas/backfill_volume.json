@@ -32,12 +32,12 @@
       },
       {
         "name": "swell_factor",
-        "label": "swell",
+        "label": "swell factor (1.15 for +15 percent)",
         "type": "number",
-        "unit": "fraction",
+        "unit": "ratio",
         "range": [
-          0,
-          1
+          1,
+          2
         ],
         "required": false,
         "basis": ""
@@ -56,6 +56,11 @@
       },
       {
         "name": "swell_factor",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "loose_backfill_not_given",
         "unit": "",
         "main": false
       }
@@ -82,7 +87,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for.",
+    "purpose": "Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for (void times swell_factor, 1.15 for 15 percent). The swell factor is never assumed: without it the void is given and the loose volume is not, and the result says the factor is needed; a figure below 1 is refused with the factor form named.",
     "not_to_be_confused_with": [
       {
         "id": "formula:excavation_volume",

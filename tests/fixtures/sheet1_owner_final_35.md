@@ -1,5 +1,7 @@
 # Sheet 1, the owner's final text, 10 Dec 2026 (verbatim as he sent it)
 
+> **12 Dec 2026:** five lines below were changed to follow the owner's standing policy of 12 Dec (call C3: bulking_factor 1.25 and swell_factor 1.15 as multipliers, waste_percent 5 for 5 percent, and none of them assumed when not given). The rest is the 10 Dec text, unchanged. Changed: formula:backfill_volume, formula:concrete_volume, formula:diaphragm_wall_panel_volume, formula:excavation_volume, pit_dig_place_backfill.
+
 **Final sheet 1: 35 items (19 formulas, 4 knowledge, 9 skills, 3 chains). 31 are final as written; 4 are marked because their wording depends on the calculator.** This is edited from the text only; I did not open the code, so nothing here has been run through the calculators.
 
 ## What I changed
@@ -108,12 +110,12 @@
 - formula:arithmetic_step: One step of add, subtract, multiply or divide on two values with their units; in a sum or difference the second value is put into the first one's unit when the unit table holds both as one kind by a scale alone; another kind, two named currencies, any other operator and a division by zero are refused, never guessed.
   not to be confused with formula:pe_unit_convert: pe_unit_convert changes one value from one unit to another and gives it; arithmetic_step combines two values and gives only the combined one.
 
-- formula:backfill_volume: Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for.
+- formula:backfill_volume: Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for (void times swell_factor, 1.15 for 15 percent). The swell factor is never assumed: without it the void is given and the loose volume is not, and the result says the factor is needed; a figure below 1 is refused with the factor form named.
   not to be confused with formula:excavation_volume: excavation_volume gives the dug volume from the pit's dimensions; backfill_volume starts from that volume and subtracts the structure.
 
 - formula:calendar_date_step: Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.
 
-- formula:concrete_volume: Volume of concrete in a rectangular element, a cylinder or a trapezoidal section, times the number of elements, with an optional waste allowance on top of the net volume.
+- formula:concrete_volume: Volume of concrete in a rectangular element, a cylinder or a trapezoidal section, times the number of elements, with waste on top given as waste_percent (5 for 5 percent; 0 for none). Waste is never assumed: without it only the net volume is given and the result says the waste percent is needed; a fraction such as 0.05, or a waste_factor, is refused with the percent form named.
   not to be confused with formula:excavation_volume: excavation_volume is the soil dug out of a pit or trench, with bulking to loose volume; concrete_volume is the concrete placed in an element.
   not to be confused with formula:backfill_volume: backfill_volume is the void left around a structure after it is built; concrete_volume is the structure's own concrete.
 
@@ -121,9 +123,9 @@
   not to be confused with formula:unit_cost_total: unit_cost_total multiplies a quantity by its unit rate to give a total; cost_per_area divides a total by an area.
 
 - formula:diaphragm_wall_panel_volume: Concrete volume of diaphragm wall panels: panel length x wall thickness x excavation depth per panel, times the number of panels, and that total with a fixed 1.10 tremie allowance.
-  not to be confused with formula:concrete_volume: concrete_volume's waste share is an input (0.05 when not given); diaphragm_wall_panel_volume's allowance is a fixed 1.10 on the neat volume, not an input.
+  not to be confused with formula:concrete_volume: concrete_volume's waste is an input in percent (5 for 5 percent) and is never assumed; diaphragm_wall_panel_volume's allowance is a fixed 1.10 on the neat volume, not an input.
 
-- formula:excavation_volume: In-situ (bank) volume of soil dug from a rectangular pit or trench, and the loose volume after bulking, for haulage and disposal.
+- formula:excavation_volume: In-situ (bank) volume of soil dug from a rectangular pit or trench, and the loose volume after bulking (bank times bulking_factor, 1.25 for 25 percent), for haulage and disposal. The factor is never assumed: without it only the bank volume is given and the result says the factor is needed; a figure below 1, or a bulking_percent, is refused with the factor form named.
   not to be confused with formula:backfill_volume: backfill_volume takes an excavated volume and the structure's volume and gives what must be filled back; excavation_volume gives what is dug out.
   not to be confused with formula:concrete_volume: concrete_volume is the concrete placed in an element, with a waste allowance, not soil removed.
 
@@ -141,8 +143,8 @@
   not to be confused with formula:cost_per_area: cost_per_area divides a total cost by an area; unit_cost_total multiplies a quantity by a rate.
 
 - pit_dig_place_backfill: Earthwork round a footing: the bank volume dug from the pit, the footing's own concrete, and the backfill left once the footing is in, with the loose volume to bring in. The footing's net volume, not its volume with waste, is what takes up the pit.
-  step 0: formula:excavation_volume(length_m=6, width_m=4, depth_m=1.5, bulking_factor=0.25)
-  step 1: formula:concrete_volume(length_m=5, width_m=3, thickness_m=0.6, waste_factor=0.05)
-  step 2: formula:backfill_volume(excavation_bank_m3=step 0's bank_volume_m3, structure_volume_m3=step 1's net_volume_m3, swell_factor=0.15)
+  step 0: formula:excavation_volume(length_m=6, width_m=4, depth_m=1.5, bulking_factor=1.25)
+  step 1: formula:concrete_volume(length_m=5, width_m=3, thickness_m=0.6, waste_percent=5, shape=rectangular, quantity=1)
+  step 2: formula:backfill_volume(excavation_bank_m3=step 0's bank_volume_m3, structure_volume_m3=step 1's net_volume_m3, swell_factor=1.15)
   gives: step 0 bank_volume_m3 = 36.0; step 1 net_volume_m3 = 9.0; step 1 volume_with_waste_m3 = 9.45; step 2 void_volume_m3 = 27.0; step 2 loose_backfill_needed_m3 = 31.05
 ```

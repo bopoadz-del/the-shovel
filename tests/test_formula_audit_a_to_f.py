@@ -156,15 +156,22 @@ def test_audit_arithmetic_step():
 
 def test_audit_backfill_volume():
     """Geometry / soil swell: void = excavation − structure;
-    loose = void × (1 + swell).
+    loose = void × swell_factor (the multiplier, 1.20 for +20 percent).
     Hand: 600 − 200 = 400 m³ void; × 1.20 = 480 m³ loose.
+    No swell factor given: the void only, none assumed (policy 12 Dec, C3).
     Boundary: structure ≥ excavation → void 0, loose 0 (not a negative import).
     """
-    r = _ok("backfill_volume", {"excavation_bank_m3": 600, "structure_volume_m3": 200})
+    r = _ok("backfill_volume", {"excavation_bank_m3": 600, "structure_volume_m3": 200,
+                                "swell_factor": 1.2})
     assert r["void_volume_m3"] == pytest.approx(400.0, abs=0.01)
     assert r["loose_backfill_needed_m3"] == pytest.approx(480.0, abs=0.01)
 
-    edge = _ok("backfill_volume", {"excavation_bank_m3": 200, "structure_volume_m3": 200})
+    bare = _ok("backfill_volume", {"excavation_bank_m3": 600, "structure_volume_m3": 200})
+    assert bare["void_volume_m3"] == pytest.approx(400.0, abs=0.01)
+    assert "loose_backfill_needed_m3" not in bare and "loose_backfill_not_given" in bare
+
+    edge = _ok("backfill_volume", {"excavation_bank_m3": 200, "structure_volume_m3": 200,
+                                   "swell_factor": 1.2})
     assert edge["void_volume_m3"] == pytest.approx(0.0, abs=1e-9)
     assert edge["loose_backfill_needed_m3"] == pytest.approx(0.0, abs=1e-9)
 
@@ -306,8 +313,8 @@ def test_audit_beam_shear_simple():
 # ── bid_weighted_totals ───────────────────────────────────────────────────
 
 @pytest.mark.parametrize("weights, a_scores, b_scores, want_a, want_b", [
-    # (0.6 x 80 + 0.4 x 70) / 1 = 76; (0.6 x 60 + 0.4 x 90) / 1 = 72
-    ({"technical": 0.6, "commercial": 0.4}, (80, 70), (60, 90), 76.0, 72.0),
+    # (60 x 80 + 40 x 70) / 100 = 76; (60 x 60 + 40 x 90) / 100 = 72
+    ({"technical": 60, "commercial": 40}, (80, 70), (60, 90), 76.0, 72.0),
     # (30 x 50 + 70 x 90) / 100 = (1,500 + 6,300) / 100 = 78;
     # (30 x 100 + 70 x 40) / 100 = (3,000 + 2,800) / 100 = 58
     ({"technical": 30, "commercial": 70}, (50, 90), (100, 40), 78.0, 58.0),
@@ -722,14 +729,20 @@ def test_audit_concrete_thermal_cracking_check():
 
 
 def test_audit_concrete_volume():
-    """Geometry: rectangular L×W×T; headline includes documented 5% waste.
-    Hand: 10×5×0.3 = 15.0 m³ net; ×1.05 = 15.75 m³.
-    Cylinder: π(0.6/2)²×10 = 2.827 m³ net.
+    """Geometry: rectangular L×W×T; headline includes the documented 5% waste
+    given as waste_percent 5. Hand: 10×5×0.3 = 15.0 m³ net; ×1.05 = 15.75 m³.
+    No waste percent given: the headline is the net volume, none assumed
+    (policy 12 Dec, C3). Cylinder: π(0.6/2)²×10 = 2.827 m³ net.
     """
     r = _ok("concrete_volume",
-            {"length_m": 10, "width_m": 5, "thickness_m": 0.3})
+            {"length_m": 10, "width_m": 5, "thickness_m": 0.3, "waste_percent": 5})
     assert r["net_volume_m3"] == pytest.approx(15.0, abs=0.001)
     assert r["volume_m3"] == pytest.approx(15.75, abs=0.001)
+
+    bare = _ok("concrete_volume",
+               {"length_m": 10, "width_m": 5, "thickness_m": 0.3})
+    assert bare["volume_m3"] == pytest.approx(15.0, abs=0.001)
+    assert "volume_with_waste_m3" not in bare and "waste_not_given" in bare
 
     cyl = _ok("concrete_volume",
               {"shape": "cylinder", "diameter_m": 0.6, "height_m": 10})
@@ -824,7 +837,7 @@ def test_audit_crane_cost_estimate(rates, cur, per, total, mob, demob, grand):
     """
     dry_r, op_r, rig_r = rates
     base = {"num_cranes": 2, "crane_capacity_tons": 50, "duration_months": 12,
-            "dry_hire_rate_per_month": dry_r, "currency": cur,
+            "dry_hire_rate_per_month": dry_r, "currency": cur, "remote_area_factor": 1,
             "mobilization_per_crane": dry_r * 0.5, "demobilization_per_crane": dry_r * 0.375}
     r = _ok("crane_cost_estimate",
             {**base, "include_operator": True, "include_riggers": True,
@@ -1119,15 +1132,16 @@ def test_audit_electrical_installation_sequence():
 
 
 def test_audit_evaluate_tender():
-    """Tender analysis weighted score: 0.45 tech + 0.45 comm + 0.07 HSE + 0.03 local.
+    """Tender analysis weighted score: 45% tech + 45% comm + 7% HSE + 3% local.
     Hand:
       A: 85×0.45 + 75×0.45 + 90×0.07 + 60×0.03 = 80.10
       B: 78×0.45 + 82×0.45 + 85×0.07 + 70×0.03 = 80.05
       C: 70×0.45 + 88×0.45 + 80×0.07 + 75×0.03 = 78.95
     A ranks 1st. Empty tenderer list must error. The weights are the
-    caller's (none is built in): the old default figures, given as fractions.
+    caller's (none is built in): the old default figures, given in percent
+    (policy 12 Dec, P4).
     """
-    weights = {"technical": 0.45, "commercial": 0.45, "hse": 0.07, "local_content": 0.03}
+    weights = {"technical": 45, "commercial": 45, "hse": 7, "local_content": 3}
     r = _ok("evaluate_tender", {"weights": weights, "tenderers": [
         {"name": "Bidder A", "technical_score": 85, "commercial_score": 75,
          "hse_score": 90, "local_content_score": 60},
@@ -1147,14 +1161,20 @@ def test_audit_evaluate_tender():
 
 
 def test_audit_excavation_volume():
-    """Geometry + bulking: bank = L×W×D; loose = bank × (1+0.25).
+    """Geometry + bulking: bank = L×W×D; loose = bank × bulking_factor 1.25.
     Hand: 20×10×3 = 600 bank; ×1.25 = 750 loose.
+    No bulking factor given: bank only, none assumed (policy 12 Dec, C3).
     Zero depth → 0 bank (valid empty trench). Negative dim must error.
     """
     r = _ok("excavation_volume",
-            {"length_m": 20, "width_m": 10, "depth_m": 3})
+            {"length_m": 20, "width_m": 10, "depth_m": 3, "bulking_factor": 1.25})
     assert r["bank_volume_m3"] == pytest.approx(600.0, abs=0.01)
     assert r["loose_volume_m3"] == pytest.approx(750.0, abs=0.01)
+
+    bare = _ok("excavation_volume",
+               {"length_m": 20, "width_m": 10, "depth_m": 3})
+    assert bare["bank_volume_m3"] == pytest.approx(600.0, abs=0.01)
+    assert "loose_volume_m3" not in bare and "loose_volume_not_given" in bare
 
     z = _ok("excavation_volume",
             {"length_m": 20, "width_m": 10, "depth_m": 0})

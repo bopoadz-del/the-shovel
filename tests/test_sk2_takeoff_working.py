@@ -51,8 +51,10 @@ def _shown(value: float, text: str, places: int) -> bool:
 
 
 def _waste_rates(rng: random.Random, n: int) -> list[float]:
-    # Half-percent steps: the rates a whole-percent format misprints.
-    return [rng.randrange(1, 40) / 200.0 for _ in range(n)]
+    # Half-percent steps, in percent (waste_percent: 5 for 5 percent, owner's
+    # policy 12 Dec, C3): the rates a whole-percent format misprints. A figure
+    # between 0 and 1 is refused as a fraction, so the steps start at 1.
+    return [rng.randrange(2, 40) / 2.0 for _ in range(n)]
 
 
 @pytest.mark.parametrize("seed", _SEEDS)
@@ -63,10 +65,10 @@ def test_concrete_working_states_the_waste_rate_it_applied(seed):
             length_m=round(rng.uniform(1, 40), 2),
             width_m=round(rng.uniform(1, 30), 2),
             thickness_m=round(rng.uniform(0.1, 2), 2),
-            waste_factor=waste,
+            waste_percent=waste,
         )
         text = _working(r)
-        assert _shown(waste * 100.0, text, 6), (waste, text)
+        assert _shown(waste, text, 6), (waste, text)
         assert _shown(r["net_volume_m3"], text, 3), text
         assert _shown(r["volume_with_waste_m3"], text, 3), text
 
@@ -80,13 +82,23 @@ def test_concrete_chat_line_states_the_waste_rate_the_note_states(seed):
             length_m=round(rng.uniform(1, 40), 2),
             width_m=round(rng.uniform(1, 30), 2),
             thickness_m=round(rng.uniform(0.1, 2), 2),
-            waste_factor=waste,
+            waste_percent=waste,
         )
         line = format_concrete_volume_line(r)
         rate = re.search(r"(-?\d+(?:\.\d+)?)% waste", line)
         assert rate, line
-        assert abs(float(rate.group(1)) - waste * 100.0) <= 0.5e-6, (waste, line)
-        assert _shown(waste * 100.0, _working(r), 6), r["note"]
+        assert abs(float(rate.group(1)) - waste) <= 0.5e-6, (waste, line)
+        assert _shown(waste, _working(r), 6), r["note"]
+
+
+@pytest.mark.parametrize("waste", [0.5, 0.05])
+def test_concrete_waste_between_0_and_1_is_refused_as_a_fraction(waste):
+    """A half-percent written as 0.5 under waste_percent reads as a fraction
+    and is refused with the percent form named, never shrunk or scaled."""
+    r = concrete_volume(length_m=10.0, width_m=5.0, thickness_m=0.2, waste_percent=waste)
+    assert "error" in r, r
+    assert "fraction" in r["error"] and "waste_percent" in r["error"]
+    assert not any(k.endswith("_m3") for k in r), r
 
 
 @pytest.mark.parametrize("seed", _SEEDS)
@@ -97,7 +109,8 @@ def test_excavation_working_reproduces_bank_and_loose(seed):
             length_m=round(rng.uniform(0.5, 60), 3),
             width_m=round(rng.uniform(0.5, 20), 3),
             depth_m=round(rng.uniform(0.2, 6), 3),
-            bulking_factor=rng.randrange(5, 40) / 100.0,
+            # the multiplier (1.25 for +25 percent, policy C3)
+            bulking_factor=1 + rng.randrange(5, 40) / 100.0,
         )
         text = _working(r)
         assert _shown(r["bank_volume_m3"], text, 3), text
@@ -112,7 +125,8 @@ def test_backfill_working_reproduces_void_and_import(seed):
         r = backfill_volume(
             excavation_bank_m3=bank,
             structure_volume_m3=round(bank * rng.uniform(0.05, 0.95), 2),
-            swell_factor=rng.randrange(5, 30) / 100.0,
+            # the multiplier (1.15 for +15 percent)
+            swell_factor=1 + rng.randrange(5, 30) / 100.0,
         )
         text = _working(r)
         assert "below zero" not in text

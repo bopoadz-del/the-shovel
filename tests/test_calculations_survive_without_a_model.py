@@ -89,8 +89,9 @@ FORMULA_ASKS = [
         id="excavation-volume",
     ),
     pytest.param(
-        # The concrete calculator applies its stated 5% waste allowance.
-        "Calculate the concrete volume for a slab 10 m long, 6 m wide and 0.25 m thick.",
+        # The ask states its 5% waste allowance: waste is never assumed
+        # (owner's policy 12 Dec 2026, P1).
+        "Calculate the concrete volume for a slab 10 m long, 6 m wide and 0.25 m thick, with 5% waste.",
         f"{10 * 6 * 0.25 * 1.05:g}",
         id="concrete-volume",
     ),

@@ -128,7 +128,7 @@ _SMOKE_INPUTS = {
     "cost_buildup_rebar": dict(quantity_kg=1000, **REBAR_RATES, **REBAR_PLAN),
     # Mobilisation / demobilisation are quoted lump sums per crane now (the
     # old 50 % of a month's dry hire and 75 % of that).
-    "crane_cost_estimate": dict(num_cranes=2, crane_capacity_tons=50, duration_months=12,
+    "crane_cost_estimate": dict(remote_area_factor=1, num_cranes=2, crane_capacity_tons=50, duration_months=12,
                                 dry_hire_rate_per_month=18000, operator_rate_per_month=3500,
                                 riggers_rate_per_month=5600, include_operator=True,
                                 include_riggers=True, mobilization_per_crane=9000,

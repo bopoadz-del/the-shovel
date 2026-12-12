@@ -3,6 +3,7 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
+import math
 import re
 from app.lib.formula_registry import Param, formula
 from typing import Dict, List, Optional
@@ -76,10 +77,11 @@ def _amount_scores(tenderers: List[Dict], criterion: str) -> Optional[Dict[int, 
 def _fraction_weights(weights: Dict) -> tuple:
     """Weights as fractions, with how they were written.
 
-    Returns (weights, read_as_percent, refusal). Weights adding to 100
-    (within 0.5) are percents and are divided by 100; weights adding to 1
-    (within 0.005) are fractions and are used as written. Any other sum is
-    refused, and no weight is rescaled.
+    Returns (weights, read_as_percent, refusal). The weights are in percent
+    (45 for 45 percent) and add to 100; they are divided by 100. Weights
+    adding to 1 read as fractions and are refused with the percent form
+    named (owner's policy 12 Dec, P4); any other sum is refused, and no
+    weight is rescaled.
     """
     numbers = {}
     for name, value in weights.items():
@@ -92,13 +94,16 @@ def _fraction_weights(weights: Dict) -> tuple:
     if not numbers:
         return weights, False, "no criterion weights given"
     total = sum(numbers.values())
-    if abs(total - 100.0) <= 0.5:
+    if math.isclose(total, 100.0, rel_tol=1e-9):
         return {name: n / 100.0 for name, n in numbers.items()}, True, None
-    if abs(total - 1.0) <= 0.005:
-        return dict(numbers), False, None
+    if math.isclose(total, 1.0, rel_tol=1e-9):
+        as_percent = ", ".join(f"{name} {n * 100:g}" for name, n in numbers.items())
+        return weights, False, (
+            f"the weights add to 1, so they read as fractions; the weights are in percent "
+            f"and add to 100: write {as_percent}")
     return weights, False, (
-        f"the weights add to {total:g}: give weights that add to 100 (percent) or to 1 "
-        f"(fractions); none is rescaled")
+        f"the weights add to {total:g}: give weights in percent that add to 100; "
+        f"none is rescaled")
 
 
 def _criterion_score(tenderer: Dict, criterion: str) -> Optional[float]:
@@ -139,9 +144,10 @@ def evaluate_tender(
     ``<c>_score`` or, when that key is absent, from ``c``; a score is 0 to
     100.
 
-    weights: required, the user's or the tender's, by criterion name. No
-    weights are built in. Weights that add to 100 are percents, weights
-    that add to 1 are fractions; any other sum is refused.
+    weights: required, the user's or the tender's, by criterion name, in
+    percent adding to 100. No weights are built in. Weights adding to 1
+    (fractions) are refused with the percent form named; any other sum is
+    refused. A tender amount of 0 or less is refused, naming the tenderer.
 
     A weighted criterion whose name says it is a tender sum (price, cost,
     sum, amount) and whose tenderers all carry the amount itself, not a
@@ -177,6 +183,15 @@ def evaluate_tender(
             return {"error": (f"{criterion} is given as a score for some tenderers and as an amount for "
                               f"others: give every tenderer its amount, or every tenderer a "
                               f"{criterion}_score.")}
+        if with_amount and not with_score:
+            bad = []
+            for i in with_amount:
+                number = _score_number(rows[i][criterion])
+                if number is not None and number <= 0:
+                    bad.append(f"{rows[i].get('name', i + 1)}'s {criterion} is {number:g}")
+            if bad:
+                return {"error": ("; ".join(bad) + f": a {criterion} must be an amount of more than 0, "
+                                  f"or give every tenderer a {criterion}_score.")}
         scores = _amount_scores(rows, criterion)
         if scores is None:
             continue

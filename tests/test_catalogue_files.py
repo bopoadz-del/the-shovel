@@ -724,7 +724,7 @@ def test_an_example_is_checked_output_by_output(shipped, length, width, depth):
     entry_id = "formula:excavation_volume"
     bank = length * width * depth
     doc = _with_example(shipped, entry_id, {"length_m": length, "width_m": width, "depth_m": depth,
-                                            "bulking_factor": 0.2},
+                                            "bulking_factor": 1.2},
                         {"bank_volume_m3": bank, "loose_volume_m3": bank * 1.2 + 5})
     found = cf.example_problems(doc)
     assert len(found) == 1 and "loose_volume_m3" in found[0] and "bank_volume_m3" not in found[0]
@@ -770,7 +770,7 @@ def test_enrich_carries_an_approved_example_only_and_never_replaces_a_declared_o
 @pytest.mark.parametrize("first,second", [(80, 70), (55, 95)])
 def test_a_table_output_must_equal_what_the_formula_gives(shipped, first, second):
     entry_id = "formula:bid_weighted_totals"
-    inputs = {"bidders": [{"name": "A", "t": first}, {"name": "B", "t": second}], "weights": {"t": 1}}
+    inputs = {"bidders": [{"name": "A", "t": first}, {"name": "B", "t": second}], "weights": {"t": 100}}
     from app.lib.construction_formulas import run_calculation
     totals = run_calculation("bid_weighted_totals", json.loads(json.dumps(inputs)))["result"]["totals"]
     assert [t["weighted_total"] for t in totals] == [first, second]

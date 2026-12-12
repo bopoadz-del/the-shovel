@@ -298,9 +298,9 @@ def test_synthetic_tool_refuses_without_construction_block():
 # ── Tender evaluation keys ──────────────────────────────────────────────────
 
 
-#: A tender's own criterion weights (fractions adding to 1): evaluate_tender
+#: A tender's own criterion weights (percent adding to 100): evaluate_tender
 #: has none built in.
-_TENDER_WEIGHTS = {"technical": 0.45, "commercial": 0.45, "hse": 0.07, "local_content": 0.03}
+_TENDER_WEIGHTS = {"technical": 45, "commercial": 45, "hse": 7, "local_content": 3}
 
 
 def test_evaluate_tender_reads_bare_criterion_keys():
@@ -342,7 +342,7 @@ def test_evaluate_tender_one_rule_for_every_weight():
             {"name": "A", "quality_score": 40, "quality": 99, "programme": 80},
             {"name": "B", "quality": 90, "programme_score": 70, "ignored": 100},
         ],
-        weights={"quality": 0.5, "programme": 0.5},
+        weights={"quality": 50, "programme": 50},
     )
     assert r["recommended"]["name"] == "B"
     assert [t["weighted_total"] for t in r["ranked_tenderers"]] == [80.0, 60.0]
@@ -354,7 +354,7 @@ def test_evaluate_tender_one_rule_for_every_weight():
             {"name": "A", "quality_score": 40, "price": 80},
             {"name": "B", "quality": 90, "price_score": 70},
         ],
-        weights={"quality": 0.5, "price": 0.5},
+        weights={"quality": 50, "price": 50},
     )
     assert "error" in mixed and "ranked_tenderers" not in mixed
 

@@ -230,7 +230,8 @@ def cash_flow(
 
     advance paid at month 0, recovered pro-rata; retention deducted monthly
     and released in full at completion (last month); payments arrive lagged by
-    ceil(payment_lag_days / 30) months. The advance, the retention (each in
+    ceil(payment_lag_days / 30) months, so the certificates of the last that
+    many months fall after the series and are not counted. The advance, the retention (each in
     percent: 10 for 10 percent) and the lag are required: none is assumed.
     A 30-day month is the calendar convention that turns the lag into months.
     """
@@ -274,10 +275,13 @@ def cash_flow(
         "check_valuation": round(sum(certified), 2),
         "standard": "owner-supplied project-control template, 09 Nov 2026; standard planner practice",
         "note": (
-            f"contract value = {contract_value:,.2f}; advance {ap:.0%} = "
-            f"{advance_payment:,.2f} at month 0; retention {rp:.0%} = "
-            f"{retention_total:,.2f} released at completion; payment lag "
-            f"{lag} month(s); peak funding = {peak:,.2f}."
+            f"contract value = {contract_value:,.2f}; advance {ap * 100:g}% = "
+            f"{advance_payment:,.2f} at month 0, recovered pro rata from each "
+            f"valuation; retention {rp * 100:g}% = {retention_total:,.2f} held "
+            f"from each valuation and released in the last month; payment lag "
+            f"{lag} month(s), so the certificates of the last {min(lag, len(V))} "
+            f"month(s) are paid after the series ends and are not counted; "
+            f"peak funding = {peak:,.2f}."
         ),
     }
 
@@ -358,6 +362,9 @@ def floor_cycle_progress(
     wt = [float(x) for x in _series(weights)]
     if not (len(comp) == len(tot) == len(wt)) or not comp:
         return {"error": "completed_units, total_units and weights must be non-empty and equal length."}
+    if sum(wt) <= 0:
+        return {"error": (f"weights add to {sum(wt):g}: give at least one weight of more than 0, "
+                          "or no weighted progress exists.")}
     elements = []
     num = 0.0
     den = 0.0

@@ -116,6 +116,7 @@ def test_m19_crane_programme_to_hire_cost(
         "operator_rate_per_month": 9_000, "riggers_rate_per_month": 12_000,
         "include_operator": True, "include_riggers": True,
         "mobilization_per_crane": 27_500, "demobilization_per_crane": 20_625,
+        "remote_area_factor": 1,  # no uplift, stated: never assumed
     })
     assert cost["per_crane_monthly"] == pytest.approx(76_000, rel=_REL)
     assert cost["total_project_cost"] == pytest.approx(running, rel=_REL)
@@ -135,6 +136,7 @@ def test_m19_missing_crew_rate_is_named_not_defaulted(given, missing):
         "dry_hire_rate_per_month": 55_000, **given,
         "include_operator": True, "include_riggers": True,
         "mobilization_per_crane": 27_500, "demobilization_per_crane": 20_625,
+        "remote_area_factor": 1,  # no uplift, stated: never assumed
     })
     assert out.get("status") != "success", out
     assert out.get("needs_input") is True, out

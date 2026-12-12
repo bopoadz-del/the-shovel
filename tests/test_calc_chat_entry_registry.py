@@ -156,14 +156,15 @@ CASES: Dict[str, Case] = {
          "moment_left_kn_m": 0.0, "moment_right_kn_m": 0.0}, "span_m",
         ({"span_m": "600 cm", "loads": [{"kind": "point", "P": 12, "a": 2}]},
          {"reaction_left_kn": 8.0, "reaction_right_kn": 4.0})),
-    # (0.6 x 80 + 0.4 x 70) / 1 = 76 and (0.6 x 60 + 0.4 x 90) / 1 = 72; the
-    # weights sum to 1. Weights are required (no default): dropped, they are
-    # asked for by their label. Scores and weights have no unit: no unit case.
+    # (60 x 80 + 40 x 70) / 100 = 76 and (60 x 60 + 40 x 90) / 100 = 72; the
+    # weights are in percent and sum to 100. Weights are required (no
+    # default): dropped, they are asked for by their label. Scores and
+    # weights have no unit: no unit case.
     "bid_weighted_totals": Case(
         {"bidders": [{"name": "X", "technical": 80, "commercial": 70},
                      {"name": "Y", "technical": 60, "commercial": 90}],
-         "weights": {"technical": 0.6, "commercial": 0.4}},
-        {"weight_sum": 1.0}, "weights", None),
+         "weights": {"technical": 60, "commercial": 40}},
+        {"weight_sum": 100.0}, "weights", None),
     # Reference table, not arithmetic: the BEP convention the calculator
     # documents gives LOD 300 -> 25 mm hard-clash tolerance (LOD 200 50 mm,
     # 350 12 mm, 400 6 mm, 500 3 mm). LOD is a count: no unit case.
@@ -277,11 +278,13 @@ CASES: Dict[str, Case] = {
     # hire 2*6*15000 = 180000; mobilisation 5000 per crane (the quoted lump
     # sum, now an input; the old built-in 50 % of a month's dry hire) =
     # 2*5000 = 10000; demobilisation 3750 per crane = 7500; grand total 197500.
+    # The remote area factor is required (no default): 1 for no uplift.
     "crane_cost_estimate": Case(
         {"num_cranes": 2, "crane_capacity_tons": 50, "duration_months": 6,
          "dry_hire_rate_per_month": 10000, "operator_rate_per_month": 2000,
          "riggers_rate_per_month": 3000, "include_operator": True, "include_riggers": True,
-         "mobilization_per_crane": 5000, "demobilization_per_crane": 3750},
+         "mobilization_per_crane": 5000, "demobilization_per_crane": 3750,
+         "remote_area_factor": 1},
         {"per_crane_monthly": 15000.0, "total_project_cost": 180000.0,
          "mobilization": 10000.0, "demobilization": 7500.0,
          "grand_total": 197500.0}, "num_cranes",
@@ -289,7 +292,8 @@ CASES: Dict[str, Case] = {
           "duration_months": 6, "dry_hire_rate_per_month": 10000,
           "operator_rate_per_month": 2000, "riggers_rate_per_month": 3000,
           "include_operator": True, "include_riggers": True,
-          "mobilization_per_crane": 5000, "demobilization_per_crane": 3750},
+          "mobilization_per_crane": 5000, "demobilization_per_crane": 3750,
+          "remote_area_factor": 1},
          {"crane_capacity_tons": 50.0, "grand_total": 197500.0})),
     # Net = 50 - 2 = 48 t; utilisation = 30/48 = 62.5 % (<= 85 % default) -> pass.
     "crane_lift_capacity": Case(
@@ -307,7 +311,7 @@ CASES: Dict[str, Case] = {
          "cranes_required": 2}, "total_lift_demand_tons",
         ({"total_lift_demand_tons": 10000, "crane_capacity_tons": "10000 kg", **_CRANE_PLAN},
          {"daily_tonnage_per_crane": 370.5, "cranes_required": 2})),
-    # Weights .45/.45/.07/.03. X: 36 + 31.5 + 6.3 + 1.5 = 75.3;
+    # Weights 45/45/7/3 percent. X: 36 + 31.5 + 6.3 + 1.5 = 75.3;
     # Y: 31.5 + 40.5 + 5.6 + 1.8 = 79.4 -> Y ranks first. Scores carry no unit.
     # Items with no spread: every trial total is 3 + 4 = 7, so P50 = P90 = 7.
     # Durations are days: one item of "1 week" = 7 days with no spread, so
@@ -328,8 +332,8 @@ CASES: Dict[str, Case] = {
              "local_content": 50},
             {"name": "Y", "technical": 70, "commercial": 90, "hse": 80,
              "local_content": 60}],
-         "weights": {"technical": 0.45, "commercial": 0.45, "hse": 0.07,
-                     "local_content": 0.03}},
+         "weights": {"technical": 45, "commercial": 45, "hse": 7,
+                     "local_content": 3}},
         {}, "tenderers", None),
     # F = m g (1 + H/d) = 80 * 9.81 * (1 + 1.8/1.2) = 784.8 * 2.5 = 1962 N
     # = 1.96 kN, within the 8 kN limit. No required input.

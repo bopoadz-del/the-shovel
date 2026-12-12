@@ -369,8 +369,11 @@ def test_run_step_converts_a_written_unit_to_the_declared_one(dims_mm):
 def test_run_step_without_an_output_and_no_main_output_is_failed(side):
     keys = ("length_m", "width_m", "depth_m")
     givens = [{"id": f"g{i + 1}", "value": side, "unit": "m"} for i in range(3)]
+    # the bulking factor is given (1.25, never assumed: policy 12 Dec, C3), so
+    # the step has several outputs (bank and loose) and names none
     s = _sheet_with(givens, [{"id": "s1", "entry": "formula:excavation_volume",
-                              "inputs": {k: f"g{i + 1}" for i, k in enumerate(keys)}}])
+                              "inputs": {**{k: f"g{i + 1}" for i, k in enumerate(keys)},
+                                         "bulking_factor": 1.25}}])
     s = ws.run_step(s, "s1", "c1")
     assert s["steps"][0]["status"] == "failed"
     assert "names none; set the step's output to one of: bank_volume_m3" in s["steps"][0]["error"]
@@ -897,18 +900,27 @@ def test_a_bare_number_of_the_plan_rests_on_the_unit_written_beside_it(b, beside
 
 
 # --- a default the user never gave is stated on the sheet path ---------------
+# Owner's policy 12 Dec 2026 (P1, C3): waste and swell are never assumed. The
+# concrete step still takes its geometric defaults (shape, number of
+# elements); the swell factor is a given (1.2, the old +20 percent).
 
-def _footing_then_backfill(length, width, thick, bank, waste=None):
+_SWELL = 1.2
+
+
+def _footing_then_backfill(length, width, thick, bank, waste=None, swell=_SWELL):
     givens = [{"id": "g1", "value": length, "unit": "m"}, {"id": "g2", "value": width, "unit": "m"},
               {"id": "g3", "value": thick, "unit": "m"}, {"id": "g4", "value": bank, "unit": "m3"}]
     inputs = {"length_m": "g1", "width_m": "g2", "thickness_m": "g3"}
     if waste is not None:
         givens.append({"id": "g5", "value": waste, "unit": "-"})
-        inputs["waste_factor"] = "g5"
+        inputs["waste_percent"] = "g5"
+    backfill = {"excavation_bank_m3": "g4", "structure_volume_m3": "s1"}
+    if swell is not None:
+        givens.append({"id": "g6", "value": swell, "unit": "-"})
+        backfill["swell_factor"] = "g6"
     s = _sheet_with(givens, [
         {"id": "s1", "entry": "formula:concrete_volume", "inputs": inputs, "output": "volume_m3"},
-        {"id": "s2", "entry": "formula:backfill_volume",
-         "inputs": {"excavation_bank_m3": "g4", "structure_volume_m3": "s1"},
+        {"id": "s2", "entry": "formula:backfill_volume", "inputs": backfill,
          "output": "loose_backfill_needed_m3"}])
     return ws.run_step(ws.run_step(s, "s1", "c1"), "s2", "c2")
 
@@ -918,31 +930,48 @@ def _steps(s):
 
 
 @pytest.mark.parametrize("length,width,thick,bank", [(5.0, 2.5, 0.6, 20.0), (4.0, 3.0, 0.5, 15.0)])
-def test_a_concrete_step_that_took_the_waste_default_says_so_and_the_backfill_carries_it(
+def test_a_concrete_step_that_took_a_default_says_so_and_the_backfill_carries_it(
         length, width, thick, bank):
     s = _footing_then_backfill(length, width, thick, bank)
     steps = _steps(s)
-    volume = length * width * thick * 1.05
+    # no waste given: the net volume, and no waste is assumed
+    volume = length * width * thick
     assert steps["s1"]["result"]["value"] == pytest.approx(volume)
     taken = {r["parameter"]: r["value"] for r in steps["s1"]["defaults_used"]}
-    assert taken["waste_factor"] == 0.05
+    assert taken["quantity"] == 1
+    assert "waste_percent" not in taken and "waste_factor" not in taken
     assert "length_m" not in taken and "width_m" not in taken  # supplied inputs are not assumed
     carried = steps["s2"]["rests_on_defaults"]
     assert [c["step"] for c in carried] == ["s1"]
     assert carried[0]["result"]["value"] == pytest.approx(volume)
-    assert {r["parameter"] for r in steps["s2"]["defaults_used"]} == {"swell_factor"}
+    assert steps["s2"]["result"]["value"] == pytest.approx((bank - volume) * _SWELL)
     lines = ws.assumed_lines(s)
     first = next(line for line in lines if line.startswith("Assumed, not given, for the volume:"))
-    assert "waste allowance 0.05" in first and "carried into the loose backfill needed" in first
+    assert "number of elements 1" in first and "carried into the loose backfill needed" in first
+    assert "waste" not in first
     backfill = steps["s2"]["result"]["value"]
     # The line names both figures and prints neither (a figure the check
     # removed from the answer is never brought back by it).
     assert f"{volume:g}" not in first and f"{backfill:g}" not in first
-    # The backfill step took its own default: it has its own line.
-    assert any(line.startswith("Assumed, not given, for the loose backfill needed: swell 0.2") for line in lines)
-    assert len(lines) == 2
+    # The swell factor was given, never assumed: the backfill step took no
+    # default and has no line of its own.
+    assert not steps["s2"].get("defaults_used")
+    assert not any(line.startswith("Assumed, not given, for the loose backfill needed") for line in lines)
+    assert len(lines) == 1
     # The model reads the step back with what it assumed (the sheet it is handed).
-    assert '"waste_factor"' in ws.render(s) and '"rests_on_defaults"' in ws.render(s)
+    assert '"quantity"' in ws.render(s) and '"rests_on_defaults"' in ws.render(s)
+
+
+@pytest.mark.parametrize("length,width,thick,bank", [(5.0, 2.5, 0.6, 20.0), (4.0, 3.0, 0.5, 15.0)])
+def test_a_backfill_step_without_its_swell_factor_assumes_none(length, width, thick, bank):
+    """No swell factor: no loose volume is made up; the step names the
+    output that exists (the void) and assumes nothing."""
+    s = _footing_then_backfill(length, width, thick, bank, swell=None)
+    step = _steps(s)["s2"]
+    assert step["status"] != "done"
+    assert "result" not in step and not step.get("defaults_used")
+    assert "void_volume_m3" in str(step.get("error"))
+    assert not any("swell" in line for line in ws.assumed_lines(s))
 
 
 @pytest.mark.parametrize("length,width,thick,bank,times", [
@@ -957,39 +986,54 @@ def test_a_default_two_steps_back_is_carried_through_every_later_step(
     steps = _steps(s)
     backfill = steps["s2"]["result"]["value"]
     assert steps["s3"]["result"]["value"] == pytest.approx(backfill * times)
-    # s3 took no default itself, and rests on both earlier steps' defaults.
+    # s3 took no default itself, and rests on the concrete step's defaults two
+    # steps back (the backfill step was given its swell and took none).
     assert "defaults_used" not in steps["s3"]
-    assert sorted(c["step"] for c in steps["s3"]["rests_on_defaults"]) == ["s1", "s2"]
+    assert sorted(c["step"] for c in steps["s3"]["rests_on_defaults"]) == ["s1"]
     # The concrete step's line names both figures carried from it.
     lines = ws.assumed_lines(s)
     first = next(line for line in lines if line.startswith("Assumed, not given, for the volume:"))
     # carried into the backfill figure and into the figure made from that one
     assert first.count("carried into the") == 1 and first.count(", the ") == 1
-    second = next(line for line in lines if line.startswith("Assumed, not given, for the loose backfill needed:"))
-    assert second.count("carried into the") == 1 and ", the " not in second.split("carried into")[1]
-    assert len(lines) == 2  # s3 took no default: no line of its own
+    assert not any(line.startswith("Assumed, not given, for the loose backfill needed:") for line in lines)
+    assert len(lines) == 1  # s2 and s3 took no default: no line of their own
 
 
-@pytest.mark.parametrize("waste", [0.05, 0.1])
-def test_a_default_input_given_even_at_its_own_value_is_not_assumed(waste):
+@pytest.mark.parametrize("waste", [5, 10])
+def test_a_waste_input_given_is_not_assumed(waste):
     s = _footing_then_backfill(5.0, 2.5, 0.6, 20.0, waste=waste)
     steps = _steps(s)
-    assert steps["s1"]["result"]["value"] == pytest.approx(5.0 * 2.5 * 0.6 * (1 + waste))
-    assert "waste_factor" not in {r["parameter"] for r in steps["s1"]["defaults_used"]}
-    assert all("waste allowance" not in line for line in ws.assumed_lines(s))
+    assert steps["s1"]["result"]["value"] == pytest.approx(5.0 * 2.5 * 0.6 * (1 + waste / 100))
+    assert "waste_percent" not in {r["parameter"] for r in steps["s1"]["defaults_used"]}
+    assert all("waste" not in line for line in ws.assumed_lines(s))
 
 
-@pytest.mark.parametrize("waste", [0.0, 0.08])
-def test_a_default_input_written_in_the_plan_is_not_assumed(waste):
+@pytest.mark.parametrize("waste", [0, 8])
+def test_a_waste_input_written_in_the_plan_is_not_assumed(waste):
     s = _sheet_with([{"id": "g1", "value": 2.0, "unit": "m"}, {"id": "g2", "value": 3.0, "unit": "m"},
                      {"id": "g3", "value": 0.5, "unit": "m"}],
                     [{"id": "s1", "entry": "formula:concrete_volume",
-                      "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3", "waste_factor": waste},
+                      "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3", "waste_percent": waste},
                       "output": "volume_m3"}])
     step = _steps(ws.run_step(s, "s1", "c1"))["s1"]
     assert step["status"] == "done"
-    assert step["result"]["value"] == pytest.approx(3.0 * (1 + waste))
-    assert "waste_factor" not in {r["parameter"] for r in step.get("defaults_used") or []}
+    assert step["result"]["value"] == pytest.approx(3.0 * (1 + waste / 100))
+    assert "waste_percent" not in {r["parameter"] for r in step.get("defaults_used") or []}
+
+
+def test_a_waste_factor_written_in_the_plan_is_refused_not_converted():
+    """waste_factor is refused by name (policy C3): the step does not run on
+    it and nothing is assumed in its place."""
+    s = _sheet_with([{"id": "g1", "value": 2.0, "unit": "m"}, {"id": "g2", "value": 3.0, "unit": "m"},
+                     {"id": "g3", "value": 0.5, "unit": "m"}],
+                    [{"id": "s1", "entry": "formula:concrete_volume",
+                      "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3", "waste_factor": 0.05},
+                      "output": "volume_m3"}])
+    s = ws.run_step(s, "s1", "c1")
+    step = _steps(s)["s1"]
+    assert step["status"] != "done"
+    assert "result" not in step
+    assert ws.assumed_lines(s) == []
 
 
 _CRANE_PLAN = dict(utilization_pct=65, shifts_per_day=2, hours_per_shift=9.5,
@@ -1071,8 +1115,8 @@ def test_a_failed_step_states_no_default(bank, structure):
 
 @pytest.mark.parametrize("status", ["failed", "waiting_input", "planned"])
 @pytest.mark.parametrize("entry,row", [
-    ("formula:concrete_volume", {"parameter": "waste_factor", "value": 0.05, "label": "waste allowance"}),
-    ("formula:backfill_volume", {"parameter": "swell_factor", "value": 0.2, "label": "swell"}),
+    ("formula:concrete_volume", {"parameter": "quantity", "value": 1, "label": "number of elements"}),
+    ("formula:backfill_volume", {"parameter": "swell_factor", "value": 1.2, "label": "swell"}),
 ])
 def test_a_step_that_is_not_done_gets_no_assumption_line(status, entry, row):
     """Only a step that ran took its default. The same step, done, gets the line."""

@@ -259,11 +259,12 @@ def test_f23_b_tension_tie_between_limit_states(area, fy, fu, cap):
 
 
 # ------------------------------------------------------- F24 backfill volume
-# void = excavation - structure; loose to import = void x (1 + swell).
+# void = excavation - structure; loose to import = void x swell_factor, the
+# multiplier (1.2 for +20 percent, owner's policy 12 Dec).
 
 @pytest.mark.parametrize("bank, structure, swell, void, loose", [
-    (500, 120, 0.20, 380.0, 456.0),    # 500 - 120 = 380; 380 x 1.2 = 456
-    (1000, 250, 0.25, 750.0, 937.5),   # 1000 - 250 = 750; 750 x 1.25 = 937.5
+    (500, 120, 1.20, 380.0, 456.0),    # 500 - 120 = 380; 380 x 1.2 = 456
+    (1000, 250, 1.25, 750.0, 937.5),   # 1000 - 250 = 750; 750 x 1.25 = 937.5
 ])
 def test_f24_t_backfill_typical(bank, structure, swell, void, loose):
     r = _ok("backfill_volume", {"excavation_bank_m3": bank, "structure_volume_m3": structure,
@@ -274,9 +275,9 @@ def test_f24_t_backfill_typical(bank, structure, swell, void, loose):
 
 @pytest.mark.parametrize("bank, structure, swell, void, loose", [
     # 100 yd3 = 76.4555 m3; 76.4555 - 20 = 56.4555; x 1.1 = 62.101
-    ("100 yd3", 20, 0.10, 56.4555, 62.101),
+    ("100 yd3", 20, 1.10, 56.4555, 62.101),
     # 200 yd3 = 152.9110 m3; 152.9110 - 50 = 102.9110; x 1.2 = 123.493
-    ("200 yd3", 50, 0.20, 102.911, 123.493),
+    ("200 yd3", 50, 1.20, 102.911, 123.493),
 ])
 def test_f24_u_backfill_bank_in_cubic_yards(bank, structure, swell, void, loose):
     r = _ok("backfill_volume", {"excavation_bank_m3": bank, "structure_volume_m3": structure,
@@ -287,21 +288,36 @@ def test_f24_u_backfill_bank_in_cubic_yards(bank, structure, swell, void, loose)
 
 @pytest.mark.parametrize("bank", [500, 64])
 def test_f24_m_backfill_missing_structure_asks(bank):
-    _asks("backfill_volume", {"excavation_bank_m3": bank, "swell_factor": 0.2},
+    _asks("backfill_volume", {"excavation_bank_m3": bank, "swell_factor": 1.2},
           "structure_volume_m3", ("void_volume_m3", "loose_backfill_needed_m3"))
 
 
-@pytest.mark.parametrize("bank, structure", [(500, 120), (90, 30)])
-def test_f24_m2_backfill_default_swell_is_named(bank, structure):
+@pytest.mark.parametrize("bank, structure, void", [(500, 120, 380.0), (90, 30, 60.0)])
+def test_f24_m2_backfill_missing_swell_is_named_not_assumed(bank, structure, void):
+    # 12 Dec policy: no swell factor is assumed. The void is given; the loose
+    # volume to import is withheld and the missing factor is named.
     r = _ok("backfill_volume", {"excavation_bank_m3": bank, "structure_volume_m3": structure})
-    _flagged_default(r, "swell_factor")
+    assert r["void_volume_m3"] == pytest.approx(void, rel=_REL)
+    assert "loose_backfill_needed_m3" not in r
+    assert "swell_factor" in r["loose_backfill_not_given"]
+
+
+@pytest.mark.parametrize("swell", [0.2, 0.15])
+def test_f24_b3_backfill_swell_as_a_fraction_is_refused(swell):
+    # The old fraction (0.2 for +20 percent) is below 1 and is refused.
+    env = run_calculation("backfill_volume", {"excavation_bank_m3": 500,
+                                              "structure_volume_m3": 120,
+                                              "swell_factor": swell})
+    assert env.get("status") != "success", env
+    assert "swell factor" in env["error"]
+    assert (env.get("result") or {}).get("loose_backfill_needed_m3") is None
 
 
 @pytest.mark.parametrize("vol", [300, 42.5])
 def test_f24_b_backfill_structure_fills_the_hole(vol):
     # excavation = structure: void 0, nothing to import
     r = _ok("backfill_volume", {"excavation_bank_m3": vol, "structure_volume_m3": vol,
-                                "swell_factor": 0.2})
+                                "swell_factor": 1.2})
     assert r["void_volume_m3"] == 0
     assert r["loose_backfill_needed_m3"] == 0
 
@@ -311,7 +327,7 @@ def test_f24_b2_backfill_never_negative(bank, structure):
     # a structure larger than its excavation: never a negative volume
     env = run_calculation("backfill_volume", {"excavation_bank_m3": bank,
                                               "structure_volume_m3": structure,
-                                              "swell_factor": 0.2})
+                                              "swell_factor": 1.2})
     if env.get("status") == "success":
         assert env["result"]["void_volume_m3"] >= 0
         assert env["result"]["loose_backfill_needed_m3"] >= 0

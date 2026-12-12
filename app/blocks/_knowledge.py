@@ -237,6 +237,65 @@ def evaluation_refusal(entry: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+_PLAIN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+
+
+def _as_number(value: Any) -> Optional[float]:
+    """The value as a number when it is one (a number, or text that is a
+    plain number), else None: the caller then leaves the value to the
+    evaluator's own reading, which names what it cannot read."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str) and _PLAIN_NUMBER.fullmatch(value.strip()):
+        return float(value.strip())
+    return None
+
+
+def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[str]:
+    """Why a supplied value cannot be taken, by the entry's own declaration,
+    or None (owner's policy 12 Dec, P4 and P6). A variable in percent takes
+    5 for 5 percent and refuses a figure below 0. One that also declares
+    ``refuse_fraction`` (its real values are never under 1 percent, such as
+    a compaction or a bitumen content) refuses a figure between 0 and 1 as
+    the fraction convention, with the percent form named; a variable whose
+    real values can fall under 1 percent (a natural moisture of 0.5) does
+    not. A variable declared ``above_zero`` refuses 0 or less."""
+    for name, spec in (entry.get("variables") or {}).items():
+        if name not in values or not isinstance(spec, dict):
+            continue
+        v = _as_number(values[name])
+        if v is None:
+            continue
+        if spec.get("unit") == "percent":
+            if v < 0:
+                return f"{name} is in percent and must be 0 or more (given {v:g})"
+            if spec.get("refuse_fraction") and 0 < v < 1:
+                return (f"{name} {v:g} reads as a fraction, and {name} is in percent: "
+                        f"write {v * 100:g} for {v * 100:g} percent")
+        if spec.get("above_zero") and v <= 0:
+            return f"{name} must be more than 0 (given {v:g})"
+    return None
+
+
+def _zero_divisors(expr: Any, values: Dict[str, Any]) -> List[str]:
+    """The supplied variables, given 0, that the expression divides by."""
+    import sympy
+
+    zeros = {name for name, v in values.items() if _as_number(v) == 0}
+    if not zeros:
+        return []
+    names: List[str] = []
+    for node in sympy.preorder_traversal(expr):
+        if isinstance(node, sympy.Pow) and node.exp.is_number and node.exp < 0:
+            base_syms = {str(x) for x in node.base.free_symbols}
+            subs = {sympy.Symbol(n): v for n, v in values.items()}
+            if base_syms & zeros and node.base.subs(subs).evalf() == 0:
+                names.extend(sorted(base_syms & zeros))
+    return sorted(set(names))
+
+
 def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     """Evaluate a formula entry.
 
@@ -265,6 +324,13 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     # own object, so the stated value is never substituted.
     declared = {name: sympy.Symbol(name) for name in (entry.get("variables") or {})}
     expr = sympy.sympify(expr_str, locals=declared, evaluate=False)
+    refused = _input_refusal(entry, values)
+    if refused:
+        raise ValueError(refused)
+    zero_divisors = _zero_divisors(expr, values)
+    if zero_divisors:
+        names = ", ".join(zero_divisors)
+        raise ValueError(f"{names} must not be 0: the formula divides by it")
     subs = {sympy.Symbol(name): value for name, value in values.items()}
     result = expr.subs(subs).evalf()
     try:

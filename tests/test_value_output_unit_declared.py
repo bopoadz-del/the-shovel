@@ -97,8 +97,11 @@ def _run_value_step(name: str, givens: list, inputs: dict) -> dict:
 def test_sheet_records_concrete_value_in_cubic_metres(dims, expected):
     givens = [{"id": f"g{i}", "what": w, "value": v, "unit": "m", "source": "user"}
               for i, (w, v) in enumerate(zip(("L", "W", "T"), dims), start=1)]
+    # 12 Dec policy: no waste is assumed, so the 5 % is given as waste_percent.
+    givens.append({"id": "g4", "what": "waste", "value": 5, "unit": "%", "source": "user"})
     step = _run_value_step("concrete_volume", givens,
-                           {"length_m": "g1", "width_m": "g2", "thickness_m": "g3"})
+                           {"length_m": "g1", "width_m": "g2", "thickness_m": "g3",
+                            "waste_percent": "g4"})
     assert step["status"] == "done"
     assert step["result"]["value"] == pytest.approx(expected)
     assert step["result"]["unit"] == "m3"

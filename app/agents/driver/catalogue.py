@@ -62,8 +62,9 @@ MAX_LOOKUP = 12
 #: ... and at most this many characters of entries. The whole result (the
 #: entries and the ``not_returned`` / ``unknown`` names on top of them) is
 #: then held to the loop's tool-result limit by ``lookup`` itself, so the
-#: loop never cuts it (app.agents.driver.loop._TOOL_RESULT_CHARS).
-LOOKUP_CHARS = 16000
+#: loop never cuts it (app.agents.driver.loop._TOOL_RESULT_CHARS, 20000,
+#: less the 2000 kept for those names: ``LOOKUP_MARGIN``).
+LOOKUP_CHARS = 18000
 
 #: An index line's ``for`` text is cut to this many characters.
 FOR_CHARS = 160

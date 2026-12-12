@@ -154,12 +154,18 @@ def _read_weights(weights: Any) -> Tuple[Optional[Dict[str, float]], str]:
     if sum(read.values()) <= 0:
         return None, "The weights add up to 0, so no weighted total exists."
     total = sum(read.values())
-    if not (math.isclose(total, 100, rel_tol=1e-9) or math.isclose(total, 1, rel_tol=1e-9)):
-        given = ", ".join(f"{criterion} {raw}" for criterion, raw in weights.items())
+    given = ", ".join(f"{criterion} {raw}" for criterion, raw in weights.items())
+    if math.isclose(total, 1, rel_tol=1e-9):
+        as_percent = ", ".join(f"{criterion} {_shown(w * 100)}" for criterion, w in read.items())
         return None, (
-            f"The weights add to {_shown(total)}, not 100 (or 1 as fractions): "
-            f"{given}. No totals are computed and no weight is rescaled: give "
-            "weights that add to 100, or to 1 as fractions."
+            f"The weights add to 1, so they read as fractions: {given}. The "
+            f"weights are in percent and add to 100: write {as_percent}."
+        )
+    if not math.isclose(total, 100, rel_tol=1e-9):
+        return None, (
+            f"The weights add to {_shown(total)}, not 100: {given}. No totals "
+            "are computed and no weight is rescaled: give weights in percent "
+            "that add to 100."
         )
     return read, ""
 
@@ -186,13 +192,14 @@ def bid_weighted_totals(
     """Weighted total = sum(weight x score) / sum(weights), per bidder.
 
     ``bidders``: one dict per bidder, with ``name`` and a score under each
-    weighted criterion's name. ``weights``: criterion -> weight, as the user
-    or the tender gives them (fractions or percentages alike: dividing by
-    their sum states the total on the scores' own scale).
+    weighted criterion's name. ``weights``: criterion -> weight in percent
+    (45 for 45 percent), adding to 100, as the user or the tender gives
+    them (owner's policy 12 Dec, P4: one unit per field).
 
     Refused in words, with no total: no weights, a weight that is not a
-    number of 0 or more, weights not adding to 100 (or to 1 as fractions;
-    the sum and each weight as given are named, nothing is rescaled), no
+    number of 0 or more, weights adding to 1 (fractions: the percent form
+    is named), weights adding to anything but 100 (the sum and each weight
+    as given are named, nothing is rescaled), no
     bidders, and any bidder
     without a number for a weighted criterion (every such gap is named).
     Equal totals share a rank. Nothing is recommended.

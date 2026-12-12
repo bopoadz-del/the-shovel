@@ -215,7 +215,7 @@ def test_f76_t(n, months, dry, op, rig, f, per, total, mob, demob, grand):
 def test_f76_m_crew_rate(given, missing):
     params = {"num_cranes": 2, "crane_capacity_tons": 50, "duration_months": 6,
               "dry_hire_rate_per_month": 10000, "include_operator": True,
-              "include_riggers": True, **_f76_mob(10000), **given}
+              "include_riggers": True, "remote_area_factor": 1, **_f76_mob(10000), **given}
     _asks(F76, params, missing, ("per_crane_monthly", "total_project_cost", "grand_total"))
 
 
@@ -230,7 +230,7 @@ def test_f76_m_crew_rate(given, missing):
 def test_f76_b_excluded_crew_needs_no_rate(n, months, dry, rig, inc_rig, grand):
     params = {"num_cranes": n, "crane_capacity_tons": 25, "duration_months": months,
               "dry_hire_rate_per_month": dry, "include_operator": False,
-              "include_riggers": inc_rig, **_f76_mob(dry)}
+              "include_riggers": inc_rig, "remote_area_factor": 1, **_f76_mob(dry)}
     if rig is not None:
         params["riggers_rate_per_month"] = rig
     r = _ok(F76, params)
@@ -247,7 +247,7 @@ def test_f76_b_excluded_crew_needs_no_rate(n, months, dry, rig, inc_rig, grand):
 def test_f76_b_refused(bad):
     params = {"num_cranes": 1, "crane_capacity_tons": 50, "duration_months": 6,
               "dry_hire_rate_per_month": 10000, "include_operator": False,
-              "include_riggers": False, **_f76_mob(10000), **bad}
+              "include_riggers": False, "remote_area_factor": 1, **_f76_mob(10000), **bad}
     _refuses(F76, params, ("total_project_cost", "grand_total"))
 
 

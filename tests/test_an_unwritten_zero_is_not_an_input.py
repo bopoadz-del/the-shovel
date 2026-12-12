@@ -13,12 +13,14 @@ import pytest
 
 from app.lib import construction_formulas as cf
 
-# Owner's policy 12 Dec 2026 (P1): whether the crew is included and the quoted
-# mobilisation / demobilisation per crane are the caller's, never assumed.
+# Owner's policy 12 Dec 2026 (P1): whether the crew is included, the quoted
+# mobilisation / demobilisation per crane and the remote-area factor (1 for
+# no uplift) are the caller's, never assumed.
 HIRE = {"crane_capacity_tons": 50, "duration_months": 6, "dry_hire_rate_per_month": 18000,
         "operator_rate_per_month": 3500, "riggers_rate_per_month": 5600,
         "include_operator": True, "include_riggers": True,
-        "mobilization_per_crane": 9000, "demobilization_per_crane": 6750}
+        "mobilization_per_crane": 9000, "demobilization_per_crane": 6750,
+        "remote_area_factor": 1}
 
 
 def _run(ask, name, params):
@@ -38,10 +40,15 @@ def test_a_phantom_required_zero_is_asked_for_not_refused_as_given():
 
 
 def test_a_phantom_optional_zero_takes_the_declared_default():
+    # The remote-area factor no longer has a default (owner's policy 12 Dec):
+    # a zero the user never wrote for it is left out, so it is asked for,
+    # never refused as a 0 the user gave and never replaced by an assumed 1.
     out = _run("2 cranes, 50 t, for 6 months", "crane_cost_estimate",
-               {"num_cranes": 2, "remote_area_factor": 0, **HIRE})
-    assert out["status"] == "success", out
-    assert out["result"]["remote_area_factor"] == 1.0
+               {**HIRE, "num_cranes": 2, "remote_area_factor": 0})
+    assert out["status"] == "needs_input", out
+    assert "remote_area_factor" in (out.get("missing") or []), out
+    assert "given (0)" not in out["error"]
+    assert "result" not in out
 
 
 @pytest.mark.parametrize("ask", ["Crane hire, 0 cranes, 6 months, 50 t", "zero cranes, 50 t, 6 months"])

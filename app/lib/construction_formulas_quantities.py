@@ -210,18 +210,19 @@ def format_concrete_volume_line(inner: dict) -> str:
         return ""
     net = inner.get("net_volume_m3")
     try:
-        waste = float(inner.get("waste_factor") or 0.0)
+        pct = float(inner.get("waste_percent") or 0.0)
     except (TypeError, ValueError):
-        waste = 0.0
+        pct = 0.0
     vol_s = _format_volume_figure(volume)
-    if waste > 0 and net is not None:
-        pct = waste * 100.0
-        factor = 1.0 + waste
+    if pct > 0 and net is not None:
+        factor = 1.0 + pct / 100.0
         net_s = _format_volume_figure(net)
         return (
             f"Concrete volume including documented {pct:g}% waste: "
             f"{vol_s} m³ (net {net_s} × {factor:g})."
         )
+    if inner.get("waste_not_given"):
+        return f"Concrete volume: {vol_s} m³ net (no waste percent was given, and none is assumed)."
     return f"Concrete volume: {vol_s} m³."
 
 def compose_concrete_volume_from_ask(text: str) -> dict | None:
@@ -250,7 +251,7 @@ def compose_concrete_volume_from_ask(text: str) -> dict | None:
     return {
         "volume_m3": volume,
         "net_volume_m3": inner.get("net_volume_m3"),
-        "waste_factor": inner.get("waste_factor"),
+        "waste_percent": inner.get("waste_percent"),
         "note": inner.get("note") or "",
         "line": line,
         "envelope": result,
@@ -438,18 +439,20 @@ def resolve_concrete_volume_calc(
                 out["thickness_m"] = value
                 break
 
-    requested = out.get("waste_factor")
+    # Waste is a percent (owner's policy 12 Dec, C3): "add 7% waste" is
+    # waste_percent 7. A waste_factor supplied is left for the calculator to
+    # refuse by name; it is never converted.
+    requested = out.get("waste_percent")
     stated = waste_factor_from_text(blob)
     if stated is not None:
-        # The operator named a figure. It wins over the documented
-        # default AND over the documented-waste phrase -- a live waste-factor ask was
-        # answered on 5% after being asked for 7%, with nothing in the
-        # answer saying which rate had been used.
-        out["waste_factor"] = stated
+        # The operator named a figure. It wins over the documented-waste
+        # phrase -- a live waste ask was answered on 5% after being asked for
+        # 7%, with nothing in the answer saying which rate had been used.
+        out["waste_percent"] = round(stated * 100.0, 10)
     elif requested in (None, "", 0, 0.0) and _DOCUMENTED_WASTE_ASK_RE.search(blob):
         # K-T5: the ask wants the project's documented waste but no figure
         # was stated or supplied. It is a required input -- do not invent one.
-        out.pop("waste_factor", None)
+        out.pop("waste_percent", None)
 
     # A follow-up that says "that total" often re-calls this calculator with
     # the per-element size and no count. ``quantity`` used to be dropped on

@@ -238,11 +238,12 @@ def test_periods_are_rows_and_their_figures_are_columns():
 
 @pytest.mark.parametrize("calculation,rows,expected", [
     ("concrete_volume",
-     [{"parameter": "waste_factor", "value": 0.05, "label": "waste allowance"},
+     [{"parameter": "waste_percent", "value": 5, "label": "waste allowance"},
+      {"parameter": "waste_factor", "value": 0.05, "label": "waste allowance"},
       {"parameter": "not_an_input", "value": 3},
       {"parameter": "quantity", "value": True},
       {"parameter": "shape", "value": None}],
-     [("waste_factor", "waste allowance", "0.05")]),
+     [("waste_percent", "waste allowance", "5")]),
     ("crane_planning",
      {"utilization_pct": 65.0, "working_days": 26},
      [("utilization_pct", None, "65"), ("working_days", None, "26")]),
@@ -280,10 +281,15 @@ def test_assumed_words_joins_label_and_value(rows, words):
 
 @pytest.mark.parametrize("envelope,line", [
     ({"calculation": "concrete_volume",
+      "result": {"defaults_used": [{"parameter": "waste_percent", "value": 5, "label": "waste allowance"}]}},
+     "Assumed, not given: waste allowance 5."),
+    # 12 Dec policy: waste_factor is no longer a concrete_volume input, so a
+    # row naming it is not told as an assumption.
+    ({"calculation": "concrete_volume",
       "result": {"defaults_used": [{"parameter": "waste_factor", "value": 0.05, "label": "waste allowance"}]}},
-     "Assumed, not given: waste allowance 0.05."),
-    ({"calculation": "backfill_volume", "defaults_used": {"swell_factor": 0.2}},
-     "Assumed, not given: swell factor 0.2."),
+     None),
+    ({"calculation": "backfill_volume", "defaults_used": {"swell_factor": 1.2}},
+     "Assumed, not given: swell factor 1.2."),
     ({"calculation": "backfill_volume", "result": {"defaults_used": []}}, None),
     ({"calculation": "unit_weight_concrete", "result": {"defaults_used": {"reinforced": True}}}, None),
     ({"calculation": "arithmetic_step", "result": {"defaults_used": {"a_unit": "-", "b_unit": "-"}}}, None),
