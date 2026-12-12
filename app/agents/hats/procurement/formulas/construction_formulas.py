@@ -3,7 +3,7 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
-from app.lib.formula_registry import Param, formula, written_in_full
+from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
 from app.agents.hats.procurement.formulas.construction_knowledge import (
     _fraction_scores_refusal,
     _repeated_names_refusal,
@@ -68,8 +68,8 @@ def crane_planning(
     if 0 < float(utilization_pct) < 1:
         u = float(utilization_pct)
         return {"error": (f"utilization_pct {written_in_full(u)} reads as a fraction, and utilization_pct is in "
-                          f"percent: write {written_in_full(round(u * 100, 10))} for "
-                          f"{written_in_full(round(u * 100, 10))} percent.")}
+                          f"percent: write {percent_from_fraction(u)} for "
+                          f"{percent_from_fraction(u)} percent.")}
     lifts_per_hour = 60.0 / cycle_time_minutes
     effective_capacity_per_lift = crane_capacity_tons * (utilization_pct / 100.0)
     daily_lifts_per_crane = lifts_per_hour * hours_per_shift * shifts_per_day

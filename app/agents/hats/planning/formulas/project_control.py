@@ -11,7 +11,7 @@ from app.lib.formula_registry import Constant, Constants
 
 import math
 
-from app.lib.formula_registry import Param, formula, written_in_full
+from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
 
 
 def _series(value) -> list:
@@ -244,8 +244,8 @@ def cash_flow(
     for field, value in (("advance_percent", advance_percent), ("retention_percent", retention_percent)):
         if 0 < float(value) < 1:
             return {"error": (f"{field} {written_in_full(value)} reads as a fraction, and {field} is in "
-                              f"percent: write {written_in_full(round(float(value) * 100, 10))} for "
-                              f"{written_in_full(round(float(value) * 100, 10))} percent.")}
+                              f"percent: write {percent_from_fraction(float(value))} for "
+                              f"{percent_from_fraction(float(value))} percent.")}
     ap, rp = float(advance_percent) / 100.0, float(retention_percent) / 100.0
     lag = math.ceil(float(payment_lag_days) / _CASH_K.days_per_month)
     contract_value = sum(V)

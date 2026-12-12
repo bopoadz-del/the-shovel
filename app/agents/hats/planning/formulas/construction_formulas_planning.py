@@ -464,7 +464,7 @@ def _must_be_positive(field: str, value: float, required: list) -> dict:
     params = formula_registry.parameters(spec) if spec is not None else {}
     label = (params[field].label if field in params and params[field].label else field.replace("_", " "))
     return {
-        "error": f"The {label} must be greater than zero; {value:g} was given, so it cannot be used.",
+        "error": f"The {label} must be greater than zero; {written_in_full(value)} was given, so it cannot be used.",
         "needs_input": [field],
         "required": required,
     }
