@@ -553,12 +553,23 @@ def test_f109_b_refused(params):
 
 
 # ---------------------------------------------------------------- F110 plumbing programme
-# The calculator's declared sequence: submittal 7 d, procurement 21 d,
-# 1st fix ceil(A/40), 2nd fix ceil(A/60), final fix ceil(A/80), water
-# connection 7 d, testing ceil(A/50), handover 3 d, each worked stage at
-# least 1 d; A = floor area x floors. Fixed stages: 7 + 21 + 7 + 3 = 38 d.
+# The sequence: submittal, procurement, 1st fix ceil(A/r1), 2nd fix
+# ceil(A/r2), final fix ceil(A/r3), water connection, testing ceil(A/r4),
+# handover, each worked stage at least 1 d; A = floor area x floors. The
+# stage rates and fixed days are the project's (owner policy 12 Dec, P1):
+# the plan below passes the figures the calculator used to assume --
+# submittal 7 d, procurement 21 d, 1st fix 40, 2nd fix 60, final fix 80,
+# testing 50 m2/d, water connection 7 d, handover 3 d; fixed stages
+# 7 + 21 + 7 + 3 = 38 d.
 F110 = "plumbing_flow_programme"
 _F110_OUT = ("total_days", "stages")
+_F110_PLAN = {
+    "num_floors": 1,
+    "stage_output_rates": {"1st_fix_marking_piping": 40, "2nd_fix_sanitary_fittings": 60,
+                           "final_fix_pumps_tanks": 80, "testing_commissioning": 50},
+    "fixed_stage_days": {"material_submittal": 7, "procurement": 21,
+                         "water_connection": 7, "handover": 3},
+}
 
 
 @pytest.mark.parametrize("params, total", [
@@ -568,7 +579,7 @@ _F110_OUT = ("total_days", "stages")
     ({"floor_area_m2": 300, "num_floors": 3}, 106),
 ])
 def test_f110_t(params, total):
-    r = _ok(F110, params)
+    r = _ok(F110, {**_F110_PLAN, **params})
     assert r["total_days"] == total
     last = list(r["stages"].values())[-1]
     assert last["cumulative_days"] == total
@@ -581,7 +592,7 @@ def test_f110_t(params, total):
     {"floor_area_m2": "0.1114836 ha"},
 ])
 def test_f110_u(params):
-    assert _ok(F110, params)["total_days"] == 122
+    assert _ok(F110, {**_F110_PLAN, **params})["total_days"] == 122
 
 
 @pytest.mark.parametrize("params", [{}, {"num_floors": 4}])
@@ -594,7 +605,7 @@ def test_f110_m(params):
     (41, 43),   # 1st fix past one day's output: ceil(41/40) = 2; 5 + 38
 ])
 def test_f110_b_one_day_step(area, total):
-    assert _ok(F110, {"floor_area_m2": area})["total_days"] == total
+    assert _ok(F110, {**_F110_PLAN, "floor_area_m2": area})["total_days"] == total
 
 
 # No area means no work: a floor area of 0 is refused (owner, 12 Dec), as a
@@ -744,11 +755,16 @@ def test_f112_b_refused(net):
 
 
 # ---------------------------------------------------------------- F113 tender evaluation
-# Weighted total = sum(score_c x weight_c); a missing criterion scores 0.
-# Declared default weights: technical 0.45, commercial 0.45, hse 0.07,
-# local_content 0.03. Highest total ranks first.
+# Weighted total = sum(score_c x weight_c). The weights are the user's or
+# the tender's (owner policy 12 Dec, P1): the cases pass the figures the
+# calculator used to assume -- technical 0.45, commercial 0.45, hse 0.07,
+# local_content 0.03. A missing criterion score is refused, never read as
+# 0, so a 0 is written where a case means 0. Highest total ranks first;
+# equal totals share a rank.
 F113 = "evaluate_tender"
 _F113_OUT = ("ranked_tenderers", "recommended")
+_F113_W = {"technical": 0.45, "commercial": 0.45, "hse": 0.07, "local_content": 0.03}
+_F113_ZERO = {"hse_score": 0, "local_content_score": 0}
 _F113_AB = [
     {"name": "A", "technical_score": 80, "commercial_score": 70, "hse_score": 90,
      "local_content_score": 50},
@@ -756,8 +772,8 @@ _F113_AB = [
      "local_content_score": 100},
 ]
 _F113_CD = [
-    {"name": "C", "technical_score": 90, "commercial_score": 60},
-    {"name": "D", "technical_score": 75, "commercial_score": 80},
+    {"name": "C", "technical_score": 90, "commercial_score": 60, **_F113_ZERO},
+    {"name": "D", "technical_score": 75, "commercial_score": 80, **_F113_ZERO},
 ]
 
 
@@ -767,10 +783,10 @@ def _f113_totals(result: dict) -> dict:
 
 @pytest.mark.parametrize("params, totals, winner", [
     # A: 36 + 31.5 + 6.3 + 1.5 = 75.3; B: 31.5 + 38.25 + 5.6 + 3.0 = 78.35
-    ({"tenderers": _F113_AB}, {"A": 75.3, "B": 78.35}, "B"),
-    # default weights, hse and local content absent (0): C 40.5 + 27 = 67.5;
+    ({"tenderers": _F113_AB, "weights": _F113_W}, {"A": 75.3, "B": 78.35}, "B"),
+    # the same weights, hse and local content scored 0: C 40.5 + 27 = 67.5;
     # D 33.75 + 36 = 69.75
-    ({"tenderers": _F113_CD}, {"C": 67.5, "D": 69.75}, "D"),
+    ({"tenderers": _F113_CD, "weights": _F113_W}, {"C": 67.5, "D": 69.75}, "D"),
     # the user's weights 0.6 / 0.4 flip the ranking: C 54 + 24 = 78; D 45 + 32 = 77
     ({"tenderers": _F113_CD, "weights": {"technical": 0.6, "commercial": 0.4}},
      {"C": 78.0, "D": 77.0}, "C"),
@@ -784,14 +800,16 @@ def test_f113_t(params, totals, winner):
 
 @pytest.mark.parametrize("tenderers", [
     # bare criterion keys, read when <c>_score is absent (the declared fallback)
-    [{"name": "C", "technical": 90, "commercial": 60},
-     {"name": "D", "technical": 75, "commercial": 80}],
+    [{"name": "C", "technical": 90, "commercial": 60, "hse": 0, "local_content": 0},
+     {"name": "D", "technical": 75, "commercial": 80, "hse": 0, "local_content": 0}],
     # scores written as text
-    [{"name": "C", "technical_score": "90", "commercial_score": "60"},
-     {"name": "D", "technical_score": "75", "commercial_score": "80"}],
+    [{"name": "C", "technical_score": "90", "commercial_score": "60",
+      "hse_score": "0", "local_content_score": "0"},
+     {"name": "D", "technical_score": "75", "commercial_score": "80",
+      "hse_score": "0", "local_content_score": "0"}],
 ])
 def test_f113_u_other_forms_same_scores(tenderers):
-    r = _ok(F113, {"tenderers": tenderers})   # same as _F113_CD worked above
+    r = _ok(F113, {"tenderers": tenderers, "weights": _F113_W})   # same as _F113_CD worked above
     assert _f113_totals(r) == pytest.approx({"C": 67.5, "D": 69.75}, abs=0.01)
 
 
@@ -800,15 +818,20 @@ def test_f113_m(params):
     _asks(F113, params, "tenderers", _F113_OUT)
 
 
-@pytest.mark.parametrize("low, high", [
-    (0, 100),     # 0 x 0.45 = 0; 100 x 0.45 = 45.0
-    (0, 0),       # both 0: totals 0 and 0, still ranked 1 and 2
+@pytest.mark.parametrize("low, high, ranks", [
+    (0, 100, [1, 2]),   # 0 x 0.45 = 0; 100 x 0.45 = 45.0
+    (0, 0, [1, 1]),     # both 0: totals 0 and 0 share rank 1
 ])
-def test_f113_b_scale_ends(low, high):
-    r = _ok(F113, {"tenderers": [{"name": "L", "technical_score": low},
-                                 {"name": "H", "technical_score": high}]})
+def test_f113_b_scale_ends(low, high, ranks):
+    others = {"commercial_score": 0, **_F113_ZERO}
+    r = _ok(F113, {"tenderers": [{"name": "L", "technical_score": low, **others},
+                                 {"name": "H", "technical_score": high, **others}],
+                   "weights": _F113_W})
     assert _f113_totals(r) == pytest.approx({"L": low * 0.45, "H": high * 0.45}, abs=0.01)
-    assert sorted(t["rank"] for t in r["ranked_tenderers"]) == [1, 2]
+    assert sorted(t["rank"] for t in r["ranked_tenderers"]) == ranks
+    if low == high:   # a tie at the top recommends nobody
+        assert r["recommended"] is None
+        assert sorted(r["tie_at_top"]) == ["H", "L"]
 
 
 @pytest.mark.parametrize("tenderers", [
@@ -817,19 +840,33 @@ def test_f113_b_scale_ends(low, high):
     [{"name": "X", "price": 5000}, {"name": "Y", "programme_weeks": 40}],
 ])
 def test_f113_b_no_scores_refused(tenderers):
-    _refuses(F113, {"tenderers": tenderers}, _F113_OUT)
+    _refuses(F113, {"tenderers": tenderers, "weights": _F113_W}, _F113_OUT)
+
+
+# A weighted criterion a tenderer was not scored on is asked for by name:
+# a missing score is never counted as 0 (owner policy 12 Dec, P7).
+def test_f113_b_missing_criterion_score_refused():
+    cd = [{k: v for k, v in t.items() if k not in _F113_ZERO} for t in _F113_CD]
+    env = _refuses(F113, {"tenderers": cd, "weights": _F113_W}, _F113_OUT)
+    assert "C has no score for hse" in env["error"]
+    assert "a missing score is not counted as 0" in env["error"]
+
+
+# No weights given: asked for, none assumed.
+def test_f113_b_weights_are_asked_for():
+    _asks(F113, {"tenderers": _F113_AB}, "weights", _F113_OUT)
 
 
 # A single scored submission reaches the kernel as a one-item list (the
 # envelope's binder used to unwrap every one-item list, which refused it).
 @pytest.mark.parametrize("tenderer, total", [
     # 80 x 0.45 + 70 x 0.45 = 67.5
-    ({"name": "X", "technical_score": 80, "commercial_score": 70}, 67.5),
+    ({"name": "X", "technical_score": 80, "commercial_score": 70, **_F113_ZERO}, 67.5),
     # 100 x 0.45 = 45.0
-    ({"name": "Y", "technical_score": 100}, 45.0),
+    ({"name": "Y", "technical_score": 100, "commercial_score": 0, **_F113_ZERO}, 45.0),
 ])
 def test_f113_b_single_submission_scored(tenderer, total):
-    r = _ok(F113, {"tenderers": [tenderer]})
+    r = _ok(F113, {"tenderers": [tenderer], "weights": _F113_W})
     assert r["recommended"]["weighted_total"] == pytest.approx(total, abs=0.01)
 
 
@@ -932,10 +969,9 @@ def test_f114_b_below_range_personnel_refused(people):
     _refuses(F114, {**_F114_A, "num_personnel": people}, _F114_OUT)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "suspected defect: a NUMERIC num_personnel of 0 (below the declared "
-    "1-100000 range) is not refused; through run_calculation it is replaced "
-    "by 100 and priced. The text '0' and -5 are refused"))
+# A numeric 0, below the declared 1-100000 range, is refused like the text
+# '0' and -5 (it used to be replaced by a built-in 100 and priced; no
+# figure is assumed since the owner's 12 Dec policy, P1).
 @pytest.mark.parametrize("people", [0, 0.0])
 def test_f114_b_zero_personnel_refused(people):
     _refuses(F114, {**_F114_A, "num_personnel": people}, _F114_OUT)

@@ -327,14 +327,15 @@ def test_f30_m_bearing_net_pressure_names_the_soil_weight_it_assumed(depth):
 
 
 # ------------------------------------------------------ F31 cut and fill balance
-# balance = cut - fill (bank m3); haul loose = |balance| x (1 + bulking).
+# balance = cut - fill (bank m3); haul loose = |balance| x bulking_factor,
+# the factor being the multiplier (1.25 for +25 percent), a required input.
 
 F31 = "cut_fill_balance"
 
 
 @pytest.mark.parametrize("cut, fill, bulk, bal, status, loose", [
-    (5000, 3000, 0.25, 2000.0, "export_surplus", 2500.0),   # 2000 x 1.25 = 2500
-    (2000, 3500, 0.20, -1500.0, "import_deficit", 1800.0),  # |-1500| x 1.20 = 1800
+    (5000, 3000, 1.25, 2000.0, "export_surplus", 2500.0),   # 2000 x 1.25 = 2500
+    (2000, 3500, 1.20, -1500.0, "import_deficit", 1800.0),  # |-1500| x 1.20 = 1800
 ])
 def test_f31_t_cut_fill_balance_typical(cut, fill, bulk, bal, status, loose):
     r = _ok(F31, {"cut_volume_m3": cut, "fill_volume_m3": fill, "bulking_factor": bulk})
@@ -344,8 +345,8 @@ def test_f31_t_cut_fill_balance_typical(cut, fill, bulk, bal, status, loose):
 
 
 @pytest.mark.parametrize("cut, fill, bulk, bal, loose", [
-    ("1000 yd3", 500, 0.25, 264.555, 330.694),    # 764.554858 - 500 = 264.555; x 1.25 = 330.694
-    (2000, "1000 yd3", 0.30, 1235.445, 1606.079),  # 2000 - 764.554858 = 1235.445; x 1.30 = 1606.079
+    ("1000 yd3", 500, 1.25, 264.555, 330.694),    # 764.554858 - 500 = 264.555; x 1.25 = 330.694
+    (2000, "1000 yd3", 1.30, 1235.445, 1606.079),  # 2000 - 764.554858 = 1235.445; x 1.30 = 1606.079
 ])
 def test_f31_u_cut_fill_balance_in_cubic_yards(cut, fill, bulk, bal, loose):
     r = _ok(F31, {"cut_volume_m3": cut, "fill_volume_m3": fill, "bulking_factor": bulk})
@@ -362,17 +363,18 @@ def test_f31_m_cut_fill_missing_volume_asks(params, missing):
 
 
 @pytest.mark.parametrize("cut, fill", [
-    (5000, 3000),  # bulking omitted: the default used must be named
+    (5000, 3000),  # bulking omitted: it is asked for, no default is used
     (100, 400),
 ])
 def test_f31_m_cut_fill_default_bulking_is_named(cut, fill):
-    _flagged_default(_ok(F31, {"cut_volume_m3": cut, "fill_volume_m3": fill}), "bulking_factor")
+    _asks(F31, {"cut_volume_m3": cut, "fill_volume_m3": fill}, "bulking_factor",
+          ("balance_bank_m3", "haul_loose_m3"))
 
 
 @pytest.mark.parametrize("vol", [0, 2500])
 def test_f31_b_cut_equals_fill_is_balanced(vol):
     # cut = fill: balance 0, nothing to haul either way
-    r = _ok(F31, {"cut_volume_m3": vol, "fill_volume_m3": vol, "bulking_factor": 0.25})
+    r = _ok(F31, {"cut_volume_m3": vol, "fill_volume_m3": vol, "bulking_factor": 1.25})
     assert r["balance_bank_m3"] == 0
     assert r["status"] == "balanced"
     assert r["haul_loose_m3"] == 0

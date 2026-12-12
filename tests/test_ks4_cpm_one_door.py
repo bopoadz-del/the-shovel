@@ -483,8 +483,12 @@ def _link_net(link):
     ({"activities": _link_net({"type": "start-to-start"})}, "activities"),
     ({"activities": _link_net({"lag": "x"})}, "activities"),
     ({"activities": _link_net({"lag": 1.5})}, "activities"),
-    ({"activities": _chain_network(), "project_start": "next monday"}, "project_start"),
-    ({"activities": _chain_network(), "project_start": "2026-13-40"}, "project_start"),
+    # calendar dates need the project's working week (owner's policy 12 Dec
+    # 2026: none is assumed), so these give one (Monday to Friday)
+    ({"activities": _chain_network(), "project_start": "next monday",
+      "calendar": {"work_weekdays": [0, 1, 2, 3, 4]}}, "project_start"),
+    ({"activities": _chain_network(), "project_start": "2026-13-40",
+      "calendar": {"work_weekdays": [0, 1, 2, 3, 4]}}, "project_start"),
     ({"activities": _chain_network(), "calendar": "Sun-Thu"}, "calendar"),
     ({"activities": _chain_network(), "calendar": {"holidays": "Eid"}}, "calendar"),
 ])
@@ -553,10 +557,12 @@ def test_the_smallest_positive_band_is_accepted_by_both(band):
 
 
 @pytest.mark.parametrize("given", [
-    {"project_start": "2026-01-05"},
+    # a start date comes with the project's working week: none is assumed
+    {"project_start": "2026-01-05", "calendar": {"work_weekdays": [0, 1, 2, 3, 4]}},
     {"calendar": {"work_weekdays": [6, 0, 1, 2, 3]}},
     {"near_critical_band_days": 0.5},
-    {"project_start": "2026-01-05", "calendar": {"holidays": ["2026-01-06"]},
+    {"project_start": "2026-01-05",
+     "calendar": {"work_weekdays": [0, 1, 2, 3, 4], "holidays": ["2026-01-06"]},
      "near_critical_band_days": 3},
 ])
 def test_a_readable_setting_is_not_refused(given):

@@ -89,6 +89,8 @@ def _check(result: Dict[str, Any], expect: Dict[str, Any]) -> None:
 
 
 _DEFL = {"ec_mpa": 200000, "i_mm4": 1e8}
+_CRANE_PLAN = {"utilization_pct": 65, "shifts_per_day": 2, "hours_per_shift": 9.5,
+               "cycle_time_minutes": 20, "working_days": 26}
 
 CASES: Dict[str, Case] = {
     # One arithmetic step with units: 2,059,200 currency / 3,000 m2
@@ -180,14 +182,18 @@ CASES: Dict[str, Case] = {
     # Certified = [100-10-5, 100-10-5+10] = [85, 95]; cash in = [0, 85];
     # net = [-80, 5]; running from the advance: 20-80 = -60, -60+5 = -55
     # -> peak funding 60.
+    # The advance, the retention (percents) and the lag are required (owner's
+    # 12 Dec policy, P1/P4): the case passes the figures once assumed.
     "cash_flow": Case(
-        {"monthly_value": [100, 100], "monthly_cost": [80, 80]},
+        {"monthly_value": [100, 100], "monthly_cost": [80, 80],
+         "advance_percent": 10, "retention_percent": 5, "payment_lag_days": 15},
         {"contract_value": 200.0, "advance_payment": 20.0,
          "retention_total": 10.0, "peak_funding_requirement": 60.0},
         "monthly_value",
         # A 6-week lag = 42 days -> ceil(42/30) = 2 months: cash in = [0, 0],
         # net = [-80, -80], running 20-80 = -60, -140 -> peak 140.
         ({"monthly_value": [100, 100], "monthly_cost": [80, 80],
+          "advance_percent": 10, "retention_percent": 5,
           "payment_lag_days": "6 weeks"},
          {"peak_funding_requirement": 140.0})),
     # ACI tied, Ag = 400x400 = 160000 mm2, Ast = 2000, fc 30, fy 420:
@@ -227,17 +233,21 @@ CASES: Dict[str, Case] = {
     # Per m2: shuttering 60/6 uses = 10; scaffolding 2/day * 10 days = 20;
     # material 30; labour 9 h * 10 = 90; crane 300/30 m2/h = 10; direct 130;
     # selling = 130 * 1.18 / (1 - 0.15) = 153.4/0.85 = 180.47; x 100 m2 = 18047.
+    # Uses, cycle, man-hours, crane output, indirect and margin percents are
+    # the project's (owner's 12 Dec policy, P1): passed, at the old figures.
     "cost_buildup_formwork": Case(
-        {"area_m2": 100, "shuttering_supply_per_m2": 60,
-         "scaffolding_per_m2_day": 2, "labour_rate_per_hr": 10,
-         "crane_rate_per_hr": 300},
+        {"area_m2": 100, "shuttering_supply_per_m2": 60, "shuttering_uses": 6,
+         "scaffolding_per_m2_day": 2, "cycle_days": 10, "labour_mhr_m2": 9,
+         "labour_rate_per_hr": 10, "crane_rate_per_hr": 300, "crane_output_m2_hr": 30,
+         "indirect_percent": 18, "margin_percent": 15},
         {"material_per_m2": 30.0, "labour_per_m2": 90.0,
          "selling_price_per_m2": 180.47, "total_for_area": 18047.0},
         "labour_rate_per_hr",
         # 1,000,000 cm2 = 100 m2 -> same total.
-        ({"area_m2": "1000000 cm2", "shuttering_supply_per_m2": 60,
-          "scaffolding_per_m2_day": 2, "labour_rate_per_hr": 10,
-          "crane_rate_per_hr": 300}, {"total_for_area": 18047.0})),
+        ({"area_m2": "1000000 cm2", "shuttering_supply_per_m2": 60, "shuttering_uses": 6,
+          "scaffolding_per_m2_day": 2, "cycle_days": 10, "labour_mhr_m2": 9,
+          "labour_rate_per_hr": 10, "crane_rate_per_hr": 300, "crane_output_m2_hr": 30,
+          "indirect_percent": 18, "margin_percent": 15}, {"total_for_area": 18047.0})),
     # A(3) -> B(2), C(4) -> D(1): paths A-B-D = 6, A-C-D = 8 -> duration 8,
     # critical path A, C, D (B has 2 days of float). Durations are whole
     # working days in a table. The near-critical band is the input with a
@@ -264,19 +274,22 @@ CASES: Dict[str, Case] = {
         {"work_item": "blockwork walls", "quantity": 600, "quantity_unit": "m2"},
         {"duration_crew_days": 50.0, "rate_per_crew_day": 12.0}, "quantity", None),
     # 2 cranes x 6 months; per crane per month 10000 + 2000 + 3000 = 15000;
-    # hire 2*6*15000 = 180000; mobilisation 50 % of one month's dry hire per
-    # crane = 2*5000 = 10000; demobilisation 75 % of that = 7500;
-    # grand total 197500.
+    # hire 2*6*15000 = 180000; mobilisation 5000 per crane (the quoted lump
+    # sum, now an input; the old built-in 50 % of a month's dry hire) =
+    # 2*5000 = 10000; demobilisation 3750 per crane = 7500; grand total 197500.
     "crane_cost_estimate": Case(
         {"num_cranes": 2, "crane_capacity_tons": 50, "duration_months": 6,
          "dry_hire_rate_per_month": 10000, "operator_rate_per_month": 2000,
-         "riggers_rate_per_month": 3000},
+         "riggers_rate_per_month": 3000, "include_operator": True, "include_riggers": True,
+         "mobilization_per_crane": 5000, "demobilization_per_crane": 3750},
         {"per_crane_monthly": 15000.0, "total_project_cost": 180000.0,
          "mobilization": 10000.0, "demobilization": 7500.0,
          "grand_total": 197500.0}, "num_cranes",
         ({"num_cranes": 2, "crane_capacity_tons": "50000 kg",
           "duration_months": 6, "dry_hire_rate_per_month": 10000,
-          "operator_rate_per_month": 2000, "riggers_rate_per_month": 3000},
+          "operator_rate_per_month": 2000, "riggers_rate_per_month": 3000,
+          "include_operator": True, "include_riggers": True,
+          "mobilization_per_crane": 5000, "demobilization_per_crane": 3750},
          {"crane_capacity_tons": 50.0, "grand_total": 197500.0})),
     # Net = 50 - 2 = 48 t; utilisation = 30/48 = 62.5 % (<= 85 % default) -> pass.
     "crane_lift_capacity": Case(
@@ -286,12 +299,13 @@ CASES: Dict[str, Case] = {
         ({"chart_capacity_t": "50000 kg", "deductions_t": 2, "load_t": 30},
          {"net_capacity_t": 48.0, "utilization_percent": 62.5})),
     # 60/20 min = 3 lifts/h; per crane per day 10 t * 0.65 * 3 * 9.5 h * 2 shifts
-    # = 370.5 t; per month * 26 = 9633 t; ceil(10000/9633) = 2 cranes.
+    # = 370.5 t; per month * 26 = 9633 t; ceil(10000/9633) = 2 cranes. The plan
+    # (utilisation percent, shifts, hours, cycle, working days) is required.
     "crane_planning": Case(
-        {"total_lift_demand_tons": 10000, "crane_capacity_tons": 10},
+        {"total_lift_demand_tons": 10000, "crane_capacity_tons": 10, **_CRANE_PLAN},
         {"lifts_per_hour_per_crane": 3.0, "daily_tonnage_per_crane": 370.5,
          "cranes_required": 2}, "total_lift_demand_tons",
-        ({"total_lift_demand_tons": 10000, "crane_capacity_tons": "10000 kg"},
+        ({"total_lift_demand_tons": 10000, "crane_capacity_tons": "10000 kg", **_CRANE_PLAN},
          {"daily_tonnage_per_crane": 370.5, "cranes_required": 2})),
     # Weights .45/.45/.07/.03. X: 36 + 31.5 + 6.3 + 1.5 = 75.3;
     # Y: 31.5 + 40.5 + 5.6 + 1.8 = 79.4 -> Y ranks first. Scores carry no unit.
@@ -313,7 +327,9 @@ CASES: Dict[str, Case] = {
             {"name": "X", "technical": 80, "commercial": 70, "hse": 90,
              "local_content": 50},
             {"name": "Y", "technical": 70, "commercial": 90, "hse": 80,
-             "local_content": 60}]},
+             "local_content": 60}],
+         "weights": {"technical": 0.45, "commercial": 0.45, "hse": 0.07,
+                     "local_content": 0.03}},
         {}, "tenderers", None),
     # F = m g (1 + H/d) = 80 * 9.81 * (1 + 1.8/1.2) = 784.8 * 2.5 = 1962 N
     # = 1.96 kN, within the 8 kN limit. No required input.

@@ -7,7 +7,7 @@ margin is the margin on selling price.
 """
 from __future__ import annotations
 from app.lib.formula_registry import Constant, Constants
-from app.lib.formula_registry import Param, formula
+from app.lib.formula_registry import Param, formula, written_in_full
 from typing import Any, Dict, Optional
 
 
@@ -23,6 +23,17 @@ def _percent_refusal(field: str, value: Any, *, margin: bool = False) -> Optiona
         return ("margin must be less than 100 percent: margin_percent is the margin on "
                 "selling price, so 100 or more leaves no selling price.")
     return None
+
+
+def _positive_refusal(field: str, value: Any, why: str) -> Optional[str]:
+    """Why an input that divides or scales the build-up cannot be 0 or less, or None."""
+    return None if float(value) > 0 else f"{field} must be more than 0 (given {written_in_full(value)}): {why}."
+
+
+def _negative_refusal(field: str, value: Any) -> Optional[str]:
+    """Why a quantity below 0 cannot be priced, or None. A quantity of 0 is
+    priced: the rate stands and the total is 0."""
+    return None if float(value) >= 0 else f"{field} must be 0 or more (given {written_in_full(value)})."
 
 
 def _first_refusal(*checks: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -199,6 +210,7 @@ def cost_buildup_concrete(
     mixing water 160 L/m3 of a normal-weight mix.
     """
     refused = _first_refusal(
+        _negative_refusal("quantity_m3", quantity_m3),
         _percent_refusal("waste_percent", waste_percent),
         _percent_refusal("indirect_percent", indirect_percent),
         _percent_refusal("margin_percent", margin_percent, margin=True),
@@ -360,6 +372,9 @@ def cost_buildup_formwork(
     the margin being the margin on selling price (under 100 percent).
     """
     refused = _first_refusal(
+        _negative_refusal("area_m2", area_m2),
+        _positive_refusal("shuttering_uses", shuttering_uses, "the supply is spread over the uses"),
+        _positive_refusal("crane_output_m2_hr", crane_output_m2_hr, "the crane rate is spread over its output"),
         _percent_refusal("indirect_percent", indirect_percent),
         _percent_refusal("margin_percent", margin_percent, margin=True),
     )

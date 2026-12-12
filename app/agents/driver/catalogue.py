@@ -509,8 +509,10 @@ def kernel_entries() -> List[Dict[str, Any]]:
     for kid in packs:
         out.setdefault(kid, _entry("kernel", kid.split(":", 1)[-1]))
     basis = kernel_packs._entries() if packs else {}
+    # A chain on with a step that is off is held here as on every turn.
+    held = kernel_packs._held(packs, basis) if packs else {}
     for kid, entry in out.items():
-        teaching = kernel_packs.kernel_teaching(packs[kid], basis) if kid in packs else []
+        teaching = kernel_packs.kernel_teaching(packs[kid], basis, held=held.get(kid)) if kid in packs else []
         if teaching:
             entry["teaching"] = teaching
     return sorted(out.values(), key=order)

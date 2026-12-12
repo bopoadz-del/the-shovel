@@ -657,17 +657,8 @@ def _alias_consumption_params(out: dict) -> None:
     if "quantity_of_work" not in out or out.get("quantity_of_work") in (None, ""):
         if out.get("quantity") not in (None, ""):
             out["quantity_of_work"] = out["quantity"]
-    # E4 injects waste_factor=0.05 (a fraction). material_consumption treats
-    # waste_factor as the full multiplier (1.05). Convert fractions.
-    factor = out.get("waste_factor")
-    try:
-        factor_f = float(factor) if factor not in (None, "") else None
-    except (TypeError, ValueError):
-        factor_f = None
-    if factor_f is not None and 0 < factor_f < 1:
-        if out.get("waste_percent") in (None, ""):
-            out["waste_percent"] = factor_f * 100.0
-        out.pop("waste_factor", None)
+    # waste_factor is not converted: waste is a percent (owner, 12 Dec, C3), and
+    # material_consumption refuses waste_factor with waste_percent named.
 
 def _looks_like_mobilization(_params: dict, blob: str) -> bool:
     return bool(_MOBILIZATION_TEXT_RE.search(blob or ""))

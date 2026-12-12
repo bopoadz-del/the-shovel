@@ -134,7 +134,9 @@ def test_count_and_quantity_when_they_differ_is_a_tool_error():
 
 
 def test_rebar_weight_count_matches_quantity():
-    common = {"bar_diameter_mm": 16, "total_length_m": 12.5}
+    # 12.5 m is the length of one bar: the count multiplies length_per_bar_m
+    # (a total_length_m with a number of bars is refused as two readings)
+    common = {"bar_diameter_mm": 16, "length_per_bar_m": 12.5}
     by_quantity = run_calculation("rebar_weight", {**common, "quantity": 8})
     by_count = run_calculation("rebar_weight", {**common, "count": 8})
     by_string = run_calculation("rebar_weight", {**common, "count": "8"})

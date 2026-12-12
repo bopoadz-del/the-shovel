@@ -251,13 +251,15 @@ def test_equivalent_temperature_drop_is_strain_over_alpha(strain, alpha, dt):
     _close(thermal_shrinkage_equivalence(strain, alpha)["equivalent_temp_drop_c"], dt)
 
 
-# --- cost_buildup_rebar: per tonne, material wasted, then x(1+ind)/(1-markup) ---
+# --- cost_buildup_rebar: per tonne, material wasted, then x(1+ind)/(1-margin) ---
+# Owner's policy 12 Dec 2026: every percent is written in percent (10 for 10
+# percent) and the margin is the margin on selling price; same figures as before.
 @pytest.mark.parametrize("kw,mat,lab,eq,sell,total", [
     (dict(quantity_kg=2000, material_price_per_t=3000, labour_mhr_t=90, labour_rate_per_hr=20,
-          crane_hr_t=2, crane_rate_per_hr=200, waste_pct=0.10, indirect_pct=0.18, markup_pct=0.15),
+          crane_hr_t=2, crane_rate_per_hr=200, waste_percent=10, indirect_percent=18, margin_percent=15),
      3300, 1800, 400, 7635, 15270),       # 5500 x 1.18 / 0.85 = 7635.29
     (dict(quantity_kg=500, material_price_per_t=2500, labour_mhr_t=60, labour_rate_per_hr=15,
-          crane_hr_t=1, crane_rate_per_hr=300, waste_pct=0.05, indirect_pct=0.18, markup_pct=0.15),
+          crane_hr_t=1, crane_rate_per_hr=300, waste_percent=5, indirect_percent=18, margin_percent=15),
      2625, 900, 300, 5310, 2655),         # 3825 x 1.18 / 0.85 = 5310.0
 ])
 def test_cost_buildup_rebar(kw, mat, lab, eq, sell, total):
@@ -269,17 +271,24 @@ def test_cost_buildup_rebar(kw, mat, lab, eq, sell, total):
 
 @pytest.mark.parametrize("qty", [0, -100])
 def test_cost_buildup_rebar_refuses_no_quantity(qty):
-    with pytest.raises(ValueError):
-        cost_buildup_rebar(qty, material_price_per_t=3000, labour_rate_per_hr=20, crane_rate_per_hr=200)
+    out = cost_buildup_rebar(qty, material_price_per_t=3000, labour_rate_per_hr=20, crane_rate_per_hr=200,
+                             labour_mhr_t=90, crane_hr_t=2, waste_percent=10, indirect_percent=18,
+                             margin_percent=15)
+    assert "quantity_kg" in out["error"]
+    assert "selling_price_per_t" not in out
 
 
-# --- cost_buildup_formwork: supply / 6 uses + scaffold x cycle + labour + crane/output
+# --- cost_buildup_formwork: supply / uses + scaffold x cycle + labour + crane/output
+# The uses (6), indirect (18 %) and margin (15 %) are the caller's now.
+_FORMWORK_PLAN = dict(shuttering_uses=6, indirect_percent=18, margin_percent=15)
 @pytest.mark.parametrize("kw,shut,scaf,mat,lab,sell,total", [
     (dict(area_m2=100, shuttering_supply_per_m2=120, scaffolding_per_m2_day=2, cycle_days=10,
-          labour_mhr_m2=9, labour_rate_per_hr=20, crane_rate_per_hr=300, crane_output_m2_hr=30),
+          labour_mhr_m2=9, labour_rate_per_hr=20, crane_rate_per_hr=300, crane_output_m2_hr=30,
+          **_FORMWORK_PLAN),
      20.0, 20.0, 40.0, 180.0, 319.29, 31929),     # direct 230 x 1.18 / 0.85
     (dict(area_m2=50, shuttering_supply_per_m2=60, scaffolding_per_m2_day=1.5, cycle_days=8,
-          labour_mhr_m2=5, labour_rate_per_hr=25, crane_rate_per_hr=200, crane_output_m2_hr=40),
+          labour_mhr_m2=5, labour_rate_per_hr=25, crane_rate_per_hr=200, crane_output_m2_hr=40,
+          **_FORMWORK_PLAN),
      10.0, 12.0, 22.0, 125.0, 211.01, 10551),     # direct 152 x 1.18 / 0.85 = 211.012
 ])
 def test_cost_buildup_formwork(kw, shut, scaf, mat, lab, sell, total):
@@ -294,9 +303,14 @@ def test_cost_buildup_formwork(kw, shut, scaf, mat, lab, sell, total):
 
 @pytest.mark.parametrize("area,output", [(-1, 30), (100, 0)])
 def test_cost_buildup_formwork_refuses_degenerate_input(area, output):
-    with pytest.raises(ValueError):
-        cost_buildup_formwork(area, shuttering_supply_per_m2=120, scaffolding_per_m2_day=2,
-                              labour_rate_per_hr=20, crane_rate_per_hr=300, crane_output_m2_hr=output)
+    # The area (0 and up) and crane output (above 0) are held to their
+    # declared ranges on the public route.
+    env = run_calculation("cost_buildup_formwork", dict(
+        area_m2=area, shuttering_supply_per_m2=120, scaffolding_per_m2_day=2, cycle_days=10,
+        labour_mhr_m2=9, labour_rate_per_hr=20, crane_rate_per_hr=300, crane_output_m2_hr=output,
+        **_FORMWORK_PLAN))
+    assert env["status"] != "success", env
+    assert env.get("error") and "result" not in env
 
 
 # --- cost_buildup_concrete: aggregate 1839 kg/m3, water 0.16 m3; waste on material only
@@ -304,12 +318,12 @@ _CONCRETE_A = dict(quantity_m3=10, cement_kg_m3=400, cement_price_per_t=300, agg
                    water_price_per_m3=5, microsilica_kg_m3=12, microsilica_price_per_kg=2,
                    plasticizer_lit_m3=5, plasticizer_price_per_lit=4, plant_cost_per_m3=10,
                    labour_cost_per_m3=30, erection_per_m3=5, power_per_m3=2, indirect_per_m3=8,
-                   indirect_pct=0.18, markup_pct=0.15, waste_pct=0.03)
+                   indirect_percent=18, margin_percent=15, waste_percent=3)
 _CONCRETE_B = dict(quantity_m3=4, cement_kg_m3=350, cement_price_per_t=400, aggregate_price_per_t=40,
                    water_price_per_m3=10, microsilica_kg_m3=0, microsilica_price_per_kg=9,
                    plasticizer_lit_m3=4, plasticizer_price_per_lit=5, plant_cost_per_m3=0,
                    labour_cost_per_m3=20, erection_per_m3=0, power_per_m3=0, indirect_per_m3=0,
-                   indirect_pct=0.10, markup_pct=0.10, waste_pct=0.05)
+                   indirect_percent=10, margin_percent=10, waste_percent=5)
 
 
 @pytest.mark.parametrize("kw,mat,direct,sell,total", [
@@ -328,8 +342,10 @@ def test_cost_buildup_concrete(kw, mat, direct, sell, total):
 
 @pytest.mark.parametrize("qty", [-1, -10])
 def test_cost_buildup_concrete_refuses_a_negative_quantity(qty):
-    with pytest.raises(ValueError):
-        cost_buildup_concrete(**{**_CONCRETE_A, "quantity_m3": qty})
+    # The quantity is held to its declared range (0 and up) on the public route.
+    env = run_calculation("cost_buildup_concrete", {**_CONCRETE_A, "quantity_m3": qty})
+    assert env["status"] != "success", env
+    assert env.get("error") and "result" not in env
 
 
 # --- the public route returns the same hand value --------------------------------

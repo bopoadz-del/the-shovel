@@ -120,7 +120,8 @@ def test_payment_refuses_bad_input(args):
     (0, 25.0),     # lag 0: cum 40-65=-25, -5, 50
 ])
 def test_cash_flow_peak_funding(lag_days, peak):
-    out = cash_flow([100, 200, 100], [150, 150, 50], 0.10, 0.05, lag_days)
+    # advance 10 percent, retention 5 percent: percents, required inputs
+    out = cash_flow([100, 200, 100], [150, 150, 50], 10, 5, lag_days)
     _close(out["contract_value"], 400)
     _close(out["advance_payment"], 40)
     _close(out["retention_total"], 20)
@@ -134,7 +135,7 @@ def test_cash_flow_second_series():
     # V 300, 300; C 100, 400; adv 20%, ret 10%, lag 1 month.
     # certified 210, 210+60 = 270; cash in 0, 210; net -100, -190;
     # cum 120-100 = 20, 20-190 = -170 -> peak 170.
-    out = cash_flow([300, 300], [100, 400], 0.20, 0.10, 20)
+    out = cash_flow([300, 300], [100, 400], 20, 10, 20)
     _close(out["advance_payment"], 120)
     _close(out["check_valuation"], 480)
     _close(out["peak_funding_requirement"], 170)
@@ -142,7 +143,7 @@ def test_cash_flow_second_series():
 
 @pytest.mark.parametrize("value,cost", [([], []), ([100, 200], [50])])
 def test_cash_flow_refuses_empty_or_mismatched_series(value, cost):
-    assert "error" in cash_flow(value, cost)
+    assert "error" in cash_flow(value, cost, 10, 5, 15)
 
 
 # --- check_review_timeline: minimum 7 days, maximum 14 (advisory) --------------
@@ -319,17 +320,24 @@ def test_crane_count_second_case_without_a_rate(args, daily, cranes):
     dict(hours_per_shift=0),
 ])
 def test_crane_planning_refuses_degenerate_input(kw):
-    base = dict(total_lift_demand_tons=1_000, crane_capacity_tons=10)
+    # the plan is the caller's (none is assumed); a degenerate figure is a
+    # named refusal, never a bare division by zero
+    base = dict(total_lift_demand_tons=1_000, crane_capacity_tons=10, utilization_pct=65,
+                shifts_per_day=2, hours_per_shift=9.5, cycle_time_minutes=20, working_days=26)
     base.update(kw)
-    with pytest.raises(ValueError):
-        crane_planning(**base)
+    try:
+        out = crane_planning(**base)
+    except ValueError:
+        return
+    assert _refused(out), out
+    assert "cranes_required" not in out
 
 
 # --- electrical_installation_sequence: days = ceil(area x floors / rate) per stage
 @pytest.mark.parametrize("area,floors,rates,stages,total", [
     (1_200, 5, {"first_fix": 250, "second_fix": 400, "testing": 1_000},
      {"first_fix": 24, "second_fix": 15, "testing": 6}, 45),
-    (850, 3, {"containment": 300, "cabling": 500, "zero_rate": 0},
+    (850, 3, {"containment": 300, "cabling": 500},
      {"containment": 9, "cabling": 6}, 15),            # 2,550/300 = 8.5 -> 9; 5.1 -> 6
 ])
 def test_electrical_stage_days(area, floors, rates, stages, total):
@@ -345,7 +353,16 @@ def test_electrical_has_no_built_in_rates(rates):
     assert out["needs_input"] == ["stage_output_rates"]
 
 
+def test_electrical_refuses_a_zero_rate_stage_by_name():
+    # a stage with a rate of 0 cannot be programmed: refused by name, never dropped
+    out = electrical_installation_sequence(
+        850, 3, stage_output_rates={"containment": 300, "cabling": 500, "zero_rate": 0})
+    assert "zero_rate" in out["error"]
+    assert "total_days" not in out
+
+
 @pytest.mark.parametrize("area,floors", [(0, 2), (1_000, 0)])
 def test_electrical_refuses_degenerate_area(area, floors):
-    with pytest.raises(ValueError):
-        electrical_installation_sequence(area, floors, stage_output_rates={"x": 100})
+    out = electrical_installation_sequence(area, floors, stage_output_rates={"x": 100})
+    assert _refused(out)
+    assert "total_days" not in out

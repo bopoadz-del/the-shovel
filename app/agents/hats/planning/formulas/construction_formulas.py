@@ -21,7 +21,7 @@ from typing import Any, Dict, Optional
         'area_m2': Param('m2', 0, 1e8, label='gross area'),
         'concrete_m3_per_supervisor': Param('m3', 1, 1e8, label='concrete per civil supervisor'),
         'steel_t_per_supervisor': Param('t', 1, 1e6, label='steel per structural supervisor'),
-        'dia_inch_per_supervisor': Param('-', 1, 1e9, label='dia-inch per piping supervisor'),
+        'dia_inch_per_supervisor': Param('in', 1, 1e9, label='dia-inch per piping supervisor'),
         'cable_km_per_supervisor': Param('km', 1, 100000, label='cable per electrical supervisor'),
         'area_m2_per_supervisor': Param('m2', 1, 1e8, label='area per general supervisor'),
         'supervisors_per_hse_officer': Param('count', 1, 1000, label='supervisors per HSE officer'),

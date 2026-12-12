@@ -19,6 +19,19 @@ from tests.example_project_rates import (
     CONCRETE_RATES, ELECTRICAL_STAGE_RATES, FORMWORK_RATES, REBAR_RATES,
 )
 
+# The contents, hours, uses and percentages the cost build-ups no longer
+# assume (owner's policy 12 Dec 2026, P1/P4): the figures the old in-code
+# defaults used, given here as inputs, percents in percent.
+CONCRETE_PLAN = {"cement_kg_m3": 400, "microsilica_kg_m3": 12, "plasticizer_lit_m3": 5,
+                 "indirect_percent": 18, "margin_percent": 15, "waste_percent": 3}
+REBAR_PLAN = {"labour_mhr_t": 90, "crane_hr_t": 2, "waste_percent": 10,
+              "indirect_percent": 18, "margin_percent": 15}
+FORMWORK_PLAN = {"shuttering_uses": 6, "cycle_days": 10, "labour_mhr_m2": 9,
+                 "crane_output_m2_hr": 30, "indirect_percent": 18, "margin_percent": 15}
+# crane_planning's plan inputs, the figures its old defaults used.
+CRANE_PLAN = {"utilization_pct": 65, "shifts_per_day": 2, "hours_per_shift": 9.5,
+              "cycle_time_minutes": 20, "working_days": 26}
+
 # Alphabetical #1–44 of available_calculations() at audit time. The two
 # point-load deflection calculators joined the slice with SET5 E3.
 _AUDIT_A_TO_F = [
@@ -640,13 +653,18 @@ def test_audit_concrete_mix_proportions():
     """
     r = _ok("concrete_mix_proportions", {
         "wet_volume": 10, "cement_parts": 1, "sand_parts": 2, "aggregate_parts": 4,
+        "waste_percent": 0,
     })
     assert r["dry_volume"] == pytest.approx(15.4, abs=1e-6)
     assert r["cement_volume"] == pytest.approx(2.2, abs=1e-6)
     assert r["sand_volume"] == pytest.approx(4.4, abs=1e-6)
     assert r["aggregate_volume"] == pytest.approx(8.8, abs=1e-6)
 
-    _err("concrete_mix_proportions", {"wet_volume": 10})
+    _err("concrete_mix_proportions", {"wet_volume": 10, "waste_percent": 0})
+    # waste is a required percent: not given, it is asked for
+    _err("concrete_mix_proportions", {
+        "wet_volume": 10, "cement_parts": 1, "sand_parts": 2, "aggregate_parts": 4,
+    }, expect="needs_input")
 
 
 def test_audit_concrete_mix_slip_form():
@@ -732,12 +750,13 @@ def test_audit_cost_buildup_concrete():
           sell = 222.459×1.18/0.85 = 308.83 SAR/m³
           ×100 m³ = 30,883.
     """
-    r = _ok("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES})
+    r = _ok("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES, **CONCRETE_PLAN})
     assert r["material_cost_per_m3"] == pytest.approx(160.93, abs=0.01)
     assert r["selling_price_per_m3"] == pytest.approx(308.83, abs=0.1)
     assert r["total_project_value"] == pytest.approx(30883, abs=2)
 
-    _err("cost_buildup_concrete", {"quantity_m3": -1})
+    _err("cost_buildup_concrete", {"quantity_m3": -1, **CONCRETE_RATES, **CONCRETE_PLAN})
+    _err("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES}, expect="needs_input")
 
 
 def test_audit_cost_buildup_formwork():
@@ -748,14 +767,15 @@ def test_audit_cost_buildup_formwork():
           sell = 72.0533 × 1.18 / 0.85 = 100.027 SAR/m²
           ×500 m² = 50,013.5 → 50,013.
     """
-    r = _ok("cost_buildup_formwork", {"area_m2": 500, **FORMWORK_RATES})
+    r = _ok("cost_buildup_formwork", {"area_m2": 500, **FORMWORK_RATES, **FORMWORK_PLAN})
     assert r["shuttering_per_m2"] == pytest.approx(55 / 6, abs=0.01)
     assert r["scaffolding_per_m2"] == pytest.approx(21.50, abs=0.01)
     assert r["labour_per_m2"] == pytest.approx(36.90, abs=0.01)
     assert r["selling_price_per_m2"] == pytest.approx(100.03, abs=0.02)
     assert r["total_for_area"] == pytest.approx(50013, abs=2)
 
-    _err("cost_buildup_formwork", {"area_m2": -1})
+    _err("cost_buildup_formwork", {"area_m2": -1, **FORMWORK_RATES, **FORMWORK_PLAN})
+    _err("cost_buildup_formwork", {"area_m2": 500, **FORMWORK_RATES}, expect="needs_input")
 
 
 def test_audit_cost_buildup_rebar():
@@ -764,15 +784,17 @@ def test_audit_cost_buildup_rebar():
     labour 90×4.1=369; crane 2×134.6=269.2; direct 3498.2
     sell = 3498.2 × 1.18 / 0.85 = 4856 SAR/t.
     """
-    r = _ok("cost_buildup_rebar", {"quantity_kg": 1000, **REBAR_RATES})
+    r = _ok("cost_buildup_rebar", {"quantity_kg": 1000, **REBAR_RATES, **REBAR_PLAN})
     assert r["material_per_t"] == pytest.approx(2860, abs=1)
     assert r["selling_price_per_t"] == pytest.approx(4856, abs=2)
 
     real = _ok("cost_buildup_rebar",
-               {**REBAR_RATES, "quantity_kg": 1000, "material_price_per_t": 3000})
+               {**REBAR_RATES, **REBAR_PLAN, "quantity_kg": 1000, "material_price_per_t": 3000})
     assert real["material_per_t"] == pytest.approx(3300, abs=1)
 
-    _err("cost_buildup_rebar", {"quantity_kg": 0}, expect="needs_input")
+    # a quantity of 0 kg is outside the declared range (more than 0): refused
+    _err("cost_buildup_rebar", {"quantity_kg": 0, **REBAR_RATES, **REBAR_PLAN})
+    _err("cost_buildup_rebar", {"quantity_kg": 1000, **REBAR_RATES}, expect="needs_input")
 
 
 def test_audit_cost_per_area():
@@ -796,13 +818,17 @@ def test_audit_cost_per_area():
 def test_audit_crane_cost_estimate(rates, cur, per, total, mob, demob, grand):
     """Caller-supplied project rates (no built-in table, no currency).
     Hand: per = dry + op + riggers; total = per x 2 cranes x 12 months;
-          mob = 2 x dry x 0.5; demob = 0.75 x mob.
+          mob = 2 x (dry x 0.5) per crane; demob = 2 x (dry x 0.375) per crane
+          (0.75 x mob). The mobilisation and demobilisation lump sums per
+          crane are the caller's (the old 50% / 75% ratios, given as figures).
     """
     dry_r, op_r, rig_r = rates
     base = {"num_cranes": 2, "crane_capacity_tons": 50, "duration_months": 12,
-            "dry_hire_rate_per_month": dry_r, "currency": cur}
+            "dry_hire_rate_per_month": dry_r, "currency": cur,
+            "mobilization_per_crane": dry_r * 0.5, "demobilization_per_crane": dry_r * 0.375}
     r = _ok("crane_cost_estimate",
-            {**base, "operator_rate_per_month": op_r, "riggers_rate_per_month": rig_r})
+            {**base, "include_operator": True, "include_riggers": True,
+             "operator_rate_per_month": op_r, "riggers_rate_per_month": rig_r})
     assert r["dry_hire_per_month"] == dry_r
     assert r["per_crane_monthly"] == pytest.approx(per, abs=0.5)
     assert r["total_project_cost"] == pytest.approx(total, abs=1)
@@ -816,7 +842,8 @@ def test_audit_crane_cost_estimate(rates, cur, per, total, mob, demob, grand):
               {**base, "include_operator": False, "include_riggers": False})
     assert dry["per_crane_monthly"] == pytest.approx(dry_r, abs=0.5)
 
-    _err("crane_cost_estimate", {**base, "num_cranes": -1})
+    _err("crane_cost_estimate", {**base, "include_operator": False, "include_riggers": False,
+                                 "num_cranes": -1})
 
 
 @pytest.mark.parametrize("params", [
@@ -869,7 +896,7 @@ def test_audit_crane_planning(rate, cur):
     Cost only from the caller's rate.
     """
     r = _ok("crane_planning",
-            {"total_lift_demand_tons": 1000, "crane_capacity_tons": 50,
+            {"total_lift_demand_tons": 1000, "crane_capacity_tons": 50, **CRANE_PLAN,
              "dry_hire_rate_per_month": rate, "currency": cur})
     assert r["lifts_per_hour_per_crane"] == pytest.approx(3.0, abs=0.05)
     assert r["daily_tonnage_per_crane"] == pytest.approx(1852.5, abs=0.1)
@@ -879,21 +906,27 @@ def test_audit_crane_planning(rate, cur):
     assert r["currency"] == cur
 
     two = _ok("crane_planning",
-              {"total_lift_demand_tons": 48166, "crane_capacity_tons": 50,
+              {"total_lift_demand_tons": 48166, "crane_capacity_tons": 50, **CRANE_PLAN,
                "dry_hire_rate_per_month": rate})
     assert two["cranes_required"] == 2
     assert two["total_monthly_cost"] == 2 * rate
 
     _err("crane_planning",
          {"total_lift_demand_tons": 1000, "crane_capacity_tons": 50,
-          "cycle_time_minutes": 0})
+          **CRANE_PLAN, "cycle_time_minutes": 0})
+    # the plan is the project's: without it the count is asked for, not assumed
+    _err("crane_planning",
+         {"total_lift_demand_tons": 1000, "crane_capacity_tons": 50,
+          "dry_hire_rate_per_month": rate}, expect="needs_input")
 
 
 @pytest.mark.parametrize("cap", [50, 300])
 def test_crane_planning_without_a_rate_gives_count_and_no_invented_cost(cap):
-    r = _ok("crane_planning", {"total_lift_demand_tons": 1000, "crane_capacity_tons": cap})
+    r = _ok("crane_planning", {"total_lift_demand_tons": 1000, "crane_capacity_tons": cap,
+                               **CRANE_PLAN})
     assert r["cranes_required"] >= 1
     assert r["monthly_rate"] is None and r["total_monthly_cost"] is None
+    assert r["needs_input"] == ["dry_hire_rate_per_month"]
     assert any("rate" in n for n in r["notes"])
 
 
@@ -954,20 +987,26 @@ def test_audit_cut_fill_balance():
     Hand: 5000 − 3500 = +1500 surplus; loose 1500×1.25 = 1875.
     Equal cut/fill → balanced, haul 0. Fill > cut → import_deficit.
     """
-    r = _ok("cut_fill_balance", {"cut_volume_m3": 5000, "fill_volume_m3": 3500})
+    r = _ok("cut_fill_balance", {"cut_volume_m3": 5000, "fill_volume_m3": 3500,
+                                 "bulking_factor": 1.25})
     assert r["balance_bank_m3"] == pytest.approx(1500.0, abs=0.01)
     assert r["status"] == "export_surplus"
     assert r["haul_loose_m3"] == pytest.approx(1875.0, abs=0.01)
 
-    bal = _ok("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1000})
+    bal = _ok("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1000,
+                                   "bulking_factor": 1.25})
     assert bal["status"] == "balanced"
     assert bal["haul_loose_m3"] == pytest.approx(0.0, abs=1e-9)
 
-    deficit = _ok("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1500})
+    deficit = _ok("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1500,
+                                       "bulking_factor": 1.25})
     assert deficit["status"] == "import_deficit"
     assert deficit["balance_bank_m3"] == pytest.approx(-500.0, abs=0.01)
 
-    _err("cut_fill_balance", {"cut_volume_m3": -1, "fill_volume_m3": 10})
+    _err("cut_fill_balance", {"cut_volume_m3": -1, "fill_volume_m3": 10, "bulking_factor": 1.25})
+    # bulking is a factor 1 to 2, required: the old fraction 0.25 is refused
+    _err("cut_fill_balance", {"cut_volume_m3": 5000, "fill_volume_m3": 3500,
+                              "bulking_factor": 0.25})
 
 
 def test_audit_delay_damages_daily():
@@ -1085,9 +1124,11 @@ def test_audit_evaluate_tender():
       A: 85×0.45 + 75×0.45 + 90×0.07 + 60×0.03 = 80.10
       B: 78×0.45 + 82×0.45 + 85×0.07 + 70×0.03 = 80.05
       C: 70×0.45 + 88×0.45 + 80×0.07 + 75×0.03 = 78.95
-    A ranks 1st. Empty tenderer list must error.
+    A ranks 1st. Empty tenderer list must error. The weights are the
+    caller's (none is built in): the old default figures, given as fractions.
     """
-    r = _ok("evaluate_tender", {"tenderers": [
+    weights = {"technical": 0.45, "commercial": 0.45, "hse": 0.07, "local_content": 0.03}
+    r = _ok("evaluate_tender", {"weights": weights, "tenderers": [
         {"name": "Bidder A", "technical_score": 85, "commercial_score": 75,
          "hse_score": 90, "local_content_score": 60},
         {"name": "Bidder B", "technical_score": 78, "commercial_score": 82,
@@ -1102,7 +1143,7 @@ def test_audit_evaluate_tender():
     assert ranked[2]["weighted_total"] == pytest.approx(78.95, abs=0.01)
     assert r["recommended"]["name"] == "Bidder A"
 
-    _err("evaluate_tender", {"tenderers": []})
+    _err("evaluate_tender", {"weights": weights, "tenderers": []})
 
 
 def test_audit_excavation_volume():
@@ -1194,8 +1235,8 @@ def test_audit_cost_plus_additions(cost, rates, basis, want, other):
 # ── cash_flow (project-control A1) ─────────────────────────────────────────
 
 @pytest.mark.parametrize("value,cost,adv,ret,lag,want_cv,want_adv,want_ret,want_peak", [
-    ([100, 100], [90, 90], 0.10, 0.05, 15, 200.0, 20.0, 10.0, 75.0),
-    ([1000], [800], 0.0, 0.0, 0, 1000.0, 0.0, 0.0, 0.0),
+    ([100, 100], [90, 90], 10, 5, 15, 200.0, 20.0, 10.0, 75.0),
+    ([1000], [800], 0, 0, 0, 1000.0, 0.0, 0.0, 0.0),
 ])
 def test_audit_cash_flow(value, cost, adv, ret, lag, want_cv, want_adv, want_ret, want_peak):
     """Contractor cash flow (A1): advance at month 0 recovered pro-rata,
@@ -1210,7 +1251,7 @@ def test_audit_cash_flow(value, cost, adv, ret, lag, want_cv, want_adv, want_ret
     peak 0. A mismatched cost series must error.
     """
     r = _ok("cash_flow", {"monthly_value": value, "monthly_cost": cost,
-                          "advance_pct": adv, "retention_pct": ret,
+                          "advance_percent": adv, "retention_percent": ret,
                           "payment_lag_days": lag})
     assert r["contract_value"] == pytest.approx(want_cv)
     assert r["advance_payment"] == pytest.approx(want_adv)
@@ -1219,7 +1260,13 @@ def test_audit_cash_flow(value, cost, adv, ret, lag, want_cv, want_adv, want_ret
     assert r["check_advance_recovery"] == pytest.approx(-want_adv)
     assert r["check_retention"] == pytest.approx(-want_ret)
 
-    _err("cash_flow", {"monthly_value": [100], "monthly_cost": [90, 90]})
+    _err("cash_flow", {"monthly_value": [100], "monthly_cost": [90, 90],
+                       "advance_percent": adv, "retention_percent": ret, "payment_lag_days": lag})
+    # the old fraction names are refused with the percent form named
+    env = _err("cash_flow", {"monthly_value": value, "monthly_cost": cost,
+                             "advance_pct": 0.10, "retention_percent": ret,
+                             "payment_lag_days": lag}, expect="error")
+    assert "advance_percent" in env["error"]
 
 
 # ── crew_days_from_rate_row (planner template row, unit checked) ───────────
@@ -1261,7 +1308,8 @@ def test_audit_crew_sizing(qty, days, rate, hours, want_crews, want_up, want_cd,
     A non-positive quantity must error.
     """
     r = _ok("crew_sizing", {"quantity": qty, "duration_days": days,
-                            "rate_per_crew_day": rate, "hours_per_day": hours})
+                            "rate_per_crew_day": rate, "hours_per_day": hours,
+                            "crew_size": 1})
     assert r["crews_required"] == pytest.approx(want_crews, abs=0.001)
     assert r["crews_required_rounded_up"] == want_up
     assert r["crew_days"] == pytest.approx(want_cd)

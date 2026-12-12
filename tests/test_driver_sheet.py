@@ -992,25 +992,45 @@ def test_a_default_input_written_in_the_plan_is_not_assumed(waste):
     assert "waste_factor" not in {r["parameter"] for r in step.get("defaults_used") or []}
 
 
-@pytest.mark.parametrize("lifts,tons,capacity", [(400, 2.5, 10.0), (900, 4.0, 25.0)])
-def test_a_planning_chain_states_the_default_utilisation_beside_the_crane_count(lifts, tons, capacity):
+_CRANE_PLAN = dict(utilization_pct=65, shifts_per_day=2, hours_per_shift=9.5,
+                   cycle_time_minutes=20, working_days=26)
+
+
+def _crane_chain(lifts, tons, capacity, plan):
     s = _sheet_with([{"id": "g1", "value": lifts, "unit": "-"}, {"id": "g2", "value": tons, "unit": "-"},
                      {"id": "g3", "value": capacity, "unit": "-"}],
                     [{"id": "s1", "entry": "formula:arithmetic_step",
                       "inputs": {"operator": "multiply", "a": "g1", "b": "g2"}},
                      {"id": "s2", "entry": "formula:crane_planning",
-                      "inputs": {"total_lift_demand_tons": "s1", "crane_capacity_tons": "g3"},
+                      "inputs": {"total_lift_demand_tons": "s1", "crane_capacity_tons": "g3", **plan},
                       "output": "cranes_required"}])
-    s = ws.run_step(ws.run_step(s, "s1", "c1"), "s2", "c2")
+    return ws.run_step(ws.run_step(s, "s1", "c1"), "s2", "c2")
+
+
+# Owner's policy 12 Dec 2026 (P1): the crane plan (utilisation, shifts, hours,
+# cycle time, working days) is the project's, never a built-in default. A chain
+# without it waits for it by name and assumes nothing; with it, the count
+# stands on the given plan alone.
+@pytest.mark.parametrize("lifts,tons,capacity", [(400, 2.5, 10.0), (900, 4.0, 25.0)])
+def test_a_planning_chain_states_the_default_utilisation_beside_the_crane_count(lifts, tons, capacity):
+    s = _crane_chain(lifts, tons, capacity, {})
     steps = _steps(s)
     assert steps["s1"]["result"]["value"] == pytest.approx(lifts * tons)
+    assert steps["s2"]["status"] == "waiting_input"
+    assert "result" not in steps["s2"] and not steps["s2"].get("defaults_used")
+    assert {"crane utilisation, percent", "shifts per day", "hours per shift", "lift cycle time",
+            "working days per month"} <= set(steps["s2"]["needs"])
+    assert ws.assumed_lines(s) == []
+
+    s = _crane_chain(lifts, tons, capacity, _CRANE_PLAN)
+    steps = _steps(s)
     assert "defaults_used" not in steps["s1"] and "rests_on_defaults" not in steps["s2"]
-    taken = {r["parameter"]: r["value"] for r in steps["s2"]["defaults_used"]}
-    assert taken["utilization_pct"] == 65.0 and taken["working_days"] == 26
-    assert "dry_hire_rate_per_month" not in taken and "currency" not in taken  # None / "" defaults
-    line, = ws.assumed_lines(s)
-    assert line.startswith("Assumed, not given, for the cranes required:")
-    assert "65" in line and "26" in line and "carried into" not in line
+    assert steps["s2"]["status"] == "done"
+    # 60/20 lifts/h x 9.5 h x 2 shifts = 57 lifts; x capacity x 0.65 x 26 days
+    # = 9,633 t (10 t) or 24,082.5 t (25 t) a month, so one crane either way.
+    assert steps["s2"]["result"]["value"] == 1
+    assert not steps["s2"].get("defaults_used")
+    assert ws.assumed_lines(s) == []
 
 
 @pytest.mark.parametrize("weight", [1000.0, 5200.0])

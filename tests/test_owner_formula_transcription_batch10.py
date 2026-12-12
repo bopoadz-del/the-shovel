@@ -7,14 +7,11 @@ its named constants, table or procedure record. Every expected value below is
 a hand calculation from that stated form, written as a literal; none is
 obtained by running the calculator. All inputs are invented.
 
-One DIFFERENCE between the stated form and the code is recorded here and NOT
-fixed (the owner rules on it):
-
-* material_consumption -- the docstring says to pass ``waste_factor`` as the
-  multiplier ("e.g. 1.05"). The declared input range is 0 to 1, so on the
-  public calculation route the multiplier 1.05 is refused. A value below 1 is
-  read as a fraction (0.05 -> x1.05), and a waste factor of 0 gives a material
-  quantity of 0. A direct call still reads 0.05 as the multiplier itself.
+Under the owner's 12 Dec policy (P1, P4, C3) material_consumption takes waste
+as a required percent, ``waste_percent`` (5 = 5 percent, x1.05); a fraction
+under it is refused, and ``waste_factor`` is refused by name. On the public
+calculation route ``waste_factor`` is refused too, whatever its value (0.05,
+1.05 or 0), with the right form named: waste_percent, 5 for 5 percent.
 
 The tests below pin the code as it is, so a change is seen.
 """
@@ -78,10 +75,10 @@ def _procedure(kind):
 
 # --- material_consumption: Q / output per unit (x waste factor) --------------
 @pytest.mark.parametrize("q,out_u,kw,base,want", [
-    (90, 4, {}, 22.5, 22.5),                               # no waste given
+    (90, 4, {"waste_percent": 0}, 22.5, 22.5),             # no waste, stated as 0
     (120, 8, {"waste_percent": 5}, 15.0, 15.75),           # 1 + 5/100 = 1.05
     (300, 12, {"waste_percent": 10}, 25.0, 27.5),          # 1 + 10/100 = 1.10
-    (120, 8, {"waste_factor": 1.05}, 15.0, 15.75),         # direct call: the multiplier
+    (120, 8, {"waste_percent": 5.0}, 15.0, 15.75),         # the same percent as a float
 ])
 def test_material_consumption_direct(q, out_u, kw, base, want):
     out = material_consumption(q, out_u, **kw)
@@ -89,46 +86,63 @@ def test_material_consumption_direct(q, out_u, kw, base, want):
     _close(out["material_required"], want)
 
 
+def test_material_consumption_direct_call_needs_waste_in_percent():
+    # waste is a required percent: no waste_percent, or the old waste_factor
+    # name, is not taken; a fraction under waste_percent is refused by name
+    with pytest.raises(TypeError):
+        material_consumption(120, 8)
+    with pytest.raises(TypeError):
+        material_consumption(120, 8, waste_factor=1.05)
+    out = material_consumption(120, 8, waste_percent=0.05)
+    assert "error" in out and "waste_percent" in out["error"]
+
+
 @pytest.mark.parametrize("kw", [
     {"quantity_of_work": 100},
     {"output_per_unit": 5},
 ])
 def test_material_consumption_refuses_a_missing_input(kw):
-    assert "error" in material_consumption(**kw)
+    assert "error" in material_consumption(**kw, waste_percent=0)
 
 
 @pytest.mark.parametrize("out_u", [0, -2])
 def test_material_consumption_refuses_a_non_positive_output(out_u):
-    assert "error" in material_consumption(50, out_u)
+    assert "error" in material_consumption(50, out_u, waste_percent=0)
 
 
-# DIFFERENCE (recorded, not fixed): on the public route waste_factor is
-# declared 0..1. The docstring's multiplier 1.05 is refused; a value below 1 is
-# read as a fraction; 0 gives zero material.
-@pytest.mark.parametrize("factor", [1.05, 1.1])
-def test_material_consumption_difference_public_route_refuses_the_multiplier(factor):
+# Public route: waste_factor is refused whatever its value, with
+# waste_percent named; the same waste as a percent gives the quantity.
+@pytest.mark.parametrize("factor", [0.05, 0.1, 1.05, 1.1])
+def test_material_consumption_difference_public_route_refuses_waste_factor(factor):
     out = run_calculation("material_consumption",
                           {"quantity_of_work": 120, "output_per_unit": 8, "waste_factor": factor})
     assert out["status"] == "error"
     assert out["rejected"][0]["parameter"] == "waste_factor"
+    assert "waste_percent" in out["error"]
 
 
-@pytest.mark.parametrize("factor,want", [(0.05, 15.75), (0.1, 16.5)])
-def test_material_consumption_difference_public_route_reads_a_fraction(factor, want):
+@pytest.mark.parametrize("pct,want", [(5, 15.75), (10, 16.5)])
+def test_material_consumption_difference_public_route_takes_a_percent(pct, want):
     out = run_calculation("material_consumption",
-                          {"quantity_of_work": 120, "output_per_unit": 8, "waste_factor": factor})
+                          {"quantity_of_work": 120, "output_per_unit": 8, "waste_percent": pct})
     assert out["status"] == "success"
     _close(out["result"]["material_required"], want)
-    # the same value through a direct call is the multiplier itself
-    _close(material_consumption(120, 8, waste_factor=factor)["material_required"], 15.0 * factor)
+    _close(material_consumption(120, 8, waste_percent=pct)["material_required"], want)
 
 
 @pytest.mark.parametrize("q,out_u", [(120, 8), (60, 3)])
 def test_material_consumption_difference_zero_waste_factor_gives_zero(q, out_u):
+    # a waste_factor of 0 is refused by name (it no longer gives zero
+    # material); no waste is stated as waste_percent 0
     out = run_calculation("material_consumption",
                           {"quantity_of_work": q, "output_per_unit": out_u, "waste_factor": 0})
+    assert out["status"] == "error"
+    assert out["rejected"][0]["parameter"] == "waste_factor"
+    assert "waste_percent" in out["error"]
+    out = run_calculation("material_consumption",
+                          {"quantity_of_work": q, "output_per_unit": out_u, "waste_percent": 0})
     assert out["status"] == "success"
-    assert out["result"]["material_required"] == 0.0
+    assert out["result"]["material_required"] == q / out_u
     assert out["result"]["base_without_waste"] == q / out_u
 
 
@@ -250,7 +264,12 @@ def test_unit_convert_refuses_an_unsupported_or_missing_unit(src, dst):
     (2000, 1, 50, 34, 25, 40, 187),       # ceil(2000/60)=34
 ])
 def test_plumbing_programme(area, floors, first, second, final, testing, total):
-    out = plumbing_flow_programme(area, floors)
+    out = plumbing_flow_programme(
+        area, floors,
+        stage_output_rates={"1st_fix_marking_piping": 40, "2nd_fix_sanitary_fittings": 60,
+                            "final_fix_pumps_tanks": 80, "testing_commissioning": 50},
+        fixed_stage_days={"material_submittal": 7, "procurement": 21,
+                          "water_connection": 7, "handover": 3})
     st = out["stages"]
     assert st["1st_fix_marking_piping"]["days"] == first
     assert st["2nd_fix_sanitary_fittings"]["days"] == second
@@ -310,7 +329,8 @@ def test_benchmark_has_no_rate_for_an_unlisted_item(item):
     (240, 16, 350, 12.5, 0.25, 15.0, 5250.0, 1312.5, 9562.5),
 ])
 def test_resource_line_with_material(q, out_d, rate, mat, plant, days, lab, pl, total):
-    out = resource_line_cost(q, out_d, rate, mat, plant)
+    out = resource_line_cost(q, out_d, rate, plant_fraction_of_labour=plant,
+                             material_rate_per_unit=mat)
     _close(out["crew_days"], days)
     _close(out["labour_cost"], lab)
     _close(out["plant_cost"], pl)
@@ -323,7 +343,7 @@ def test_resource_line_with_material(q, out_d, rate, mat, plant, days, lab, pl, 
     (100, 5, 200, 4000.0),      # 100/5 x 200
 ])
 def test_resource_line_without_material_is_partial(q, out_d, rate, total):
-    out = resource_line_cost(q, out_d, rate)
+    out = resource_line_cost(q, out_d, rate, plant_fraction_of_labour=0)
     assert out["material_cost"] == "NO SOURCED RATE"
     assert out["total_is_partial"] is True
     _close(out["total_cost"], total)
@@ -331,7 +351,7 @@ def test_resource_line_without_material_is_partial(q, out_d, rate, total):
 
 @pytest.mark.parametrize("out_d,rate", [(0, 400), (20, 0)])
 def test_resource_line_refuses_a_missing_output_or_rate(out_d, rate):
-    assert resource_line_cost(100, out_d, rate)["status"] == "error"
+    assert resource_line_cost(100, out_d, rate, plant_fraction_of_labour=0)["status"] == "error"
 
 
 # --- score_risk: P x I, bands from the risk procedure ------------------------
@@ -380,13 +400,16 @@ def test_risk_refuses_a_rating_outside_1_to_5(p, i):
     # ceil(900/400)=3 ; HSE ceil(3/7)=1 ; DC ceil(3/2)=2 ; 6
     ({"structural_steel_t": 900, "steel_t_per_supervisor": 400,
       "supervisors_per_hse_officer": 7, "staff_per_document_controller": 2},
-     {"structural_supervisors": 3, "civil_supervisors": 0, "total_supervisors": 3,
+     {"structural_supervisors": 3, "total_supervisors": 3,
       "hse_officers": 1, "document_controllers": 2, "total_supervision_staff": 6}),
 ])
 def test_supervision_staff(kw, want):
     out = supervision_ratio(**kw)
     for key, value in want.items():
         assert out[key] == value, key
+    # a discipline whose quantity is not given is left out, never reported as 0
+    if "concrete_m3" not in kw:
+        assert "civil_supervisors" not in out
 
 
 @pytest.mark.parametrize("kw,missing", [
@@ -399,9 +422,14 @@ def test_supervision_refuses_a_missing_ratio(kw, missing):
     assert missing in out["needs_input"]
 
 
-@pytest.mark.parametrize("kw", [{}, {"concrete_m3": 0, "area_m2": 0}])
-def test_supervision_nothing_given_is_zero(kw):
-    out = supervision_ratio(**kw)
+def test_supervision_no_quantity_given_is_asked_for():
+    out = supervision_ratio()
+    assert "error" in out and "total_supervision_staff" not in out
+    assert out["needs_input"]
+
+
+def test_supervision_zero_quantities_given_is_zero():
+    out = supervision_ratio(concrete_m3=0, area_m2=0)
     assert out["total_supervision_staff"] == 0
 
 

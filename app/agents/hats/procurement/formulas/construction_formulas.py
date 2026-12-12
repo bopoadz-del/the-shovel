@@ -3,7 +3,7 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
-from app.lib.formula_registry import Param, formula
+from app.lib.formula_registry import Param, formula, written_in_full
 from app.agents.hats.procurement.formulas.construction_knowledge import _score_number
 import math
 from typing import Any, Dict, List, Optional, Tuple
@@ -56,6 +56,11 @@ def crane_planning(
     """
     if total_lift_demand_tons < 0:
         return {"error": "total_lift_demand_tons must be >= 0"}
+    for name, value in (("crane_capacity_tons", crane_capacity_tons), ("utilization_pct", utilization_pct),
+                        ("shifts_per_day", shifts_per_day), ("hours_per_shift", hours_per_shift),
+                        ("cycle_time_minutes", cycle_time_minutes), ("working_days", working_days)):
+        if float(value) <= 0:
+            return {"error": f"{name} must be more than 0 (given {written_in_full(value)}); a crane plan with 0 there lifts nothing"}
     if 0 < float(utilization_pct) < 1:
         u = float(utilization_pct)
         return {"error": (f"utilization_pct {u:g} reads as a fraction, and utilization_pct is in "

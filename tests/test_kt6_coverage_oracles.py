@@ -67,9 +67,17 @@ def test_unit_weight_concrete_kg_m3(reinforced, expected):
 
 
 # --- plumbing flow programme: 8 fixed stages + area-scaled durations ---
+# The project's stage rates (m2/day) and fixed-stage days are required (none is
+# built in); these are the figures the calculator used to assume.
+_PLUMBING_RATES = {"1st_fix_marking_piping": 40, "2nd_fix_sanitary_fittings": 60,
+                   "final_fix_pumps_tanks": 80, "testing_commissioning": 50}
+_PLUMBING_DAYS = {"material_submittal": 7, "procurement": 21, "water_connection": 7, "handover": 3}
+
+
 @pytest.mark.parametrize("area,floors,total_days", [(400, 1, 68), (1200, 1, 127)])
 def test_plumbing_flow_programme_total_days(area, floors, total_days):
-    r = plumbing_flow_programme(area, floors)
+    r = plumbing_flow_programme(area, floors, stage_output_rates=_PLUMBING_RATES,
+                                fixed_stage_days=_PLUMBING_DAYS)
     assert len(r["stages"]) == 8
     assert r["total_days"] == total_days
 
@@ -103,5 +111,6 @@ def test_interior_finishes_takeoff_quantities(
 
 @pytest.mark.parametrize("h", [0.0, -1.0])
 def test_interior_finishes_requires_floor_to_ceiling(h):
-    r = interior_finishes_takeoff(100, 40, 4, h)
+    r = interior_finishes_takeoff(100, 40, 4, h, doors_per_room=0, shared_wall_fraction=0.5,
+                                  window_deduction_m2=0)
     assert r.get("status") == "error"

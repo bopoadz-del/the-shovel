@@ -180,6 +180,14 @@ def test_f75_b_area_quadruples_when_diameter_doubles(d1, d2):
 F76 = "crane_cost_estimate"
 
 
+def _f76_mob(dry):
+    """The quoted mobilisation and demobilisation lump sums per crane: the
+    caller's inputs since the owner's 12 Dec policy (P1). The cases pass the
+    figures the old built-in ratio gave -- mobilisation half a month's dry
+    hire, demobilisation 75 percent of that -- so the stored totals hold."""
+    return {"mobilization_per_crane": 0.5 * dry, "demobilization_per_crane": 0.375 * dry}
+
+
 @pytest.mark.parametrize("n, months, dry, op, rig, f, per, total, mob, demob, grand", [
     # (10000 + 4000 + 3000) x 1.2 = 20400; x 2 x 6 = 244800;
     # mob 2 x 10000 x 0.5 = 10000; demob 7500; grand 262300
@@ -191,7 +199,8 @@ F76 = "crane_cost_estimate"
 def test_f76_t(n, months, dry, op, rig, f, per, total, mob, demob, grand):
     r = _ok(F76, {"num_cranes": n, "crane_capacity_tons": 50, "duration_months": months,
                   "dry_hire_rate_per_month": dry, "operator_rate_per_month": op,
-                  "riggers_rate_per_month": rig, "remote_area_factor": f})
+                  "riggers_rate_per_month": rig, "remote_area_factor": f,
+                  "include_operator": True, "include_riggers": True, **_f76_mob(dry)})
     assert r["per_crane_monthly"] == pytest.approx(per, rel=_REL)
     assert r["total_project_cost"] == pytest.approx(total, rel=_REL)
     assert r["mobilization"] == pytest.approx(mob, rel=_REL)
@@ -205,7 +214,8 @@ def test_f76_t(n, months, dry, op, rig, f, per, total, mob, demob, grand):
 ])
 def test_f76_m_crew_rate(given, missing):
     params = {"num_cranes": 2, "crane_capacity_tons": 50, "duration_months": 6,
-              "dry_hire_rate_per_month": 10000, **given}
+              "dry_hire_rate_per_month": 10000, "include_operator": True,
+              "include_riggers": True, **_f76_mob(10000), **given}
     _asks(F76, params, missing, ("per_crane_monthly", "total_project_cost", "grand_total"))
 
 
@@ -220,7 +230,7 @@ def test_f76_m_crew_rate(given, missing):
 def test_f76_b_excluded_crew_needs_no_rate(n, months, dry, rig, inc_rig, grand):
     params = {"num_cranes": n, "crane_capacity_tons": 25, "duration_months": months,
               "dry_hire_rate_per_month": dry, "include_operator": False,
-              "include_riggers": inc_rig}
+              "include_riggers": inc_rig, **_f76_mob(dry)}
     if rig is not None:
         params["riggers_rate_per_month"] = rig
     r = _ok(F76, params)
@@ -237,7 +247,7 @@ def test_f76_b_excluded_crew_needs_no_rate(n, months, dry, rig, inc_rig, grand):
 def test_f76_b_refused(bad):
     params = {"num_cranes": 1, "crane_capacity_tons": 50, "duration_months": 6,
               "dry_hire_rate_per_month": 10000, "include_operator": False,
-              "include_riggers": False, **bad}
+              "include_riggers": False, **_f76_mob(10000), **bad}
     _refuses(F76, params, ("total_project_cost", "grand_total"))
 
 
@@ -346,11 +356,13 @@ F79 = "cost_buildup_concrete"
 #   water 0.16 x 5 = 0.80; microsilica 12 x 2 = 24; plasticizer 5 x 4 = 20
 #   material = 201.58; x 1.03 = 207.6274; + 10 + 30 + 5 + 2 + 3 = 257.6274
 #   sell = 257.6274 x 1.18 / 0.85 = 357.6474 -> 357.65; x 100 m3 = 35765
+#   (percents are percents and the margin is on selling price, owner's
+#   12 Dec policy P4/C1: indirect 18, margin 15, waste 3)
 _A = {"cement_kg_m3": 400, "cement_price_per_t": 300, "aggregate_price_per_t": 20,
       "water_price_per_m3": 5, "microsilica_kg_m3": 12, "microsilica_price_per_kg": 2,
       "plasticizer_lit_m3": 5, "plasticizer_price_per_lit": 4, "plant_cost_per_m3": 10,
       "labour_cost_per_m3": 30, "erection_per_m3": 5, "power_per_m3": 2,
-      "indirect_per_m3": 3, "indirect_pct": 0.18, "markup_pct": 0.15, "waste_pct": 0.03}
+      "indirect_per_m3": 3, "indirect_percent": 18, "margin_percent": 15, "waste_percent": 3}
 # Case B: cement 350 x 400/t = 140; aggregate 1.839 x 10 = 18.39;
 #   water 0.16 x 10 = 1.60; microsilica 0 kg = 0; plasticizer 4 x 5 = 20
 #   material = 179.99; x 1.05 = 188.9895; + 20 + 40 + 0 + 5 + 15 = 268.9895
@@ -359,7 +371,7 @@ _B = {"cement_kg_m3": 350, "cement_price_per_t": 400, "aggregate_price_per_t": 1
       "water_price_per_m3": 10, "microsilica_kg_m3": 0, "microsilica_price_per_kg": 3,
       "plasticizer_lit_m3": 4, "plasticizer_price_per_lit": 5, "plant_cost_per_m3": 20,
       "labour_cost_per_m3": 40, "erection_per_m3": 0, "power_per_m3": 5,
-      "indirect_per_m3": 15, "indirect_pct": 0.10, "markup_pct": 0.20, "waste_pct": 0.05}
+      "indirect_per_m3": 15, "indirect_percent": 10, "margin_percent": 20, "waste_percent": 5}
 
 
 @pytest.mark.parametrize("rates, qty, material, direct, sell, total", [
@@ -395,11 +407,11 @@ def test_f79_m(drop, missing):
 
 
 @pytest.mark.parametrize("rates, sell", [
-    (_A, 304.00),   # markup 0: 257.6274 x 1.18 = 304.0003
-    (_B, 295.89),   # markup 0: 268.9895 x 1.10 = 295.8885
+    (_A, 304.00),   # margin 0: 257.6274 x 1.18 = 304.0003
+    (_B, 295.89),   # margin 0: 268.9895 x 1.10 = 295.8885
 ])
 def test_f79_b_markup_zero(rates, sell):
-    r = _ok(F79, {"quantity_m3": 10, **{**rates, "markup_pct": 0}})
+    r = _ok(F79, {"quantity_m3": 10, **{**rates, "margin_percent": 0}})
     assert r["selling_price_per_m3"] == pytest.approx(sell, rel=_REL)
 
 
@@ -407,6 +419,23 @@ def test_f79_b_markup_zero(rates, sell):
 def test_f79_b_zero_quantity_zero_total(rates):
     r = _ok(F79, {"quantity_m3": 0, **rates})
     assert r["total_project_value"] == 0
+
+
+# The old fraction names and a fraction under a percent name are refused,
+# naming the right form (owner's 12 Dec policy P4).
+@pytest.mark.parametrize("swap", [
+    {"markup_pct": 0.15},
+    {"waste_pct": 0.03},
+    {"margin_percent": 0.15},
+])
+def test_f79_b_wrong_convention_refused(swap):
+    params = {"quantity_m3": 100, **_A, **swap}
+    if "markup_pct" in swap:
+        params.pop("margin_percent")
+    if "waste_pct" in swap:
+        params.pop("waste_percent")
+    env = _refuses(F79, params, ("selling_price_per_m3", "total_project_value"))
+    assert "percent" in str(env.get("error") or env.get("question") or env)
 
 
 @pytest.mark.parametrize("qty", [-5, -0.5])
