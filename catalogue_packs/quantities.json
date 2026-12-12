@@ -4,8 +4,8 @@
   "formulas": [
     {
       "id": "formula:concrete_mix_proportions",
-      "fingerprint": "sha256:96e4a101cb491aed",
-      "approved": true,
+      "fingerprint": "sha256:bc3836d904cd5157",
+      "approved": false,
       "purpose": "Cement, sand and aggregate volumes for a wet concrete volume, from the caller's own mix parts and a waste percent (5 for 5 percent, 0 for none). The wet volume becomes dry volume through the dry-volume factor 1.54, a physical constant (the voids a dry mix fills) used when no other factor is given and listed under the defaults used.",
       "not_to_be_confused_with": [
         {
@@ -29,8 +29,8 @@
     },
     {
       "id": "formula:cost_buildup_concrete",
-      "fingerprint": "sha256:97f6c51af09cfba4",
-      "approved": true,
+      "fingerprint": "sha256:4a5d460374e279a5",
+      "approved": false,
       "purpose": "Selling price per cubic metre of concrete and the value of a given volume, from the caller's cement, microsilica and plasticiser contents and material prices, per-m3 plant, labour, erection, power and indirect lines, a waste percent on the materials only, an indirect percent and a margin percent. The margin is margin on selling price: selling = direct x (1 + indirect/100) / (1 - margin/100). Each percent is written as a percent (15 for 15 percent). Aggregate 1839 kg and water 160 litres per cubic metre are physical constants of the mix, listed under the constants used when not given; the caller can pass aggregate_kg_m3 and water_l_m3 for another mix.",
       "not_to_be_confused_with": [
         {
@@ -102,8 +102,8 @@
     },
     {
       "id": "formula:crane_cost_estimate",
-      "fingerprint": "sha256:90fc4c1a1730d5bd",
-      "approved": true,
+      "fingerprint": "sha256:a8f54057b0e847f1",
+      "approved": false,
       "purpose": "Hire cost of a number of cranes over a number of months: dry hire, the operator and riggers at their monthly rates when included, a remote-area factor the caller gives (1 for no uplift; when it is not given it is refused and named, never assumed), plus mobilisation and demobilisation as the caller's quoted lump sum per crane. The crane capacity, when given, is recorded only.",
       "not_to_be_confused_with": [
         {
@@ -121,8 +121,8 @@
     },
     {
       "id": "formula:cut_fill_balance",
-      "fingerprint": "sha256:747a1068dc175e20",
-      "approved": true,
+      "fingerprint": "sha256:e5986ae23367eb38",
+      "approved": false,
       "purpose": "Bank-volume balance of cut against fill (positive is surplus to export, negative is deficit to import) and the loose volume to haul: the balance times the bulking factor (1.25 for 25 percent bulking).",
       "not_to_be_confused_with": [
         {
@@ -196,8 +196,8 @@
     },
     {
       "id": "formula:mobilization_cost_estimate",
-      "fingerprint": "sha256:712e21ee4584a974",
-      "approved": true,
+      "fingerprint": "sha256:cbf351c9461d64bf",
+      "approved": false,
       "purpose": "Site set-up cost from the personnel count and months: monthly per-person rates for offices, camp, transport, safety and IT, one-off set-up costs, warehouse equipment and demobilisation, at the project's rates, for the items the caller includes (each is included unless switched off). The remote-area factor is the caller's (1 for no uplift): when it is not given it is refused and named, never assumed.",
       "not_to_be_confused_with": [
         {

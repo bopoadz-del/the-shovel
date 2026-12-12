@@ -80,7 +80,7 @@ def material_consumption(
         'cement_parts': Param('ratio', 0, 20, above_lo=True, label='cement parts'),
         'sand_parts': Param('ratio', 0, 20, label='sand parts'),
         'aggregate_parts': Param('ratio', 0, 20, label='aggregate parts'),
-        'dry_volume_factor': Param('ratio', 1, 2, label='dry volume factor'),
+        'dry_volume_factor': Param('factor', 1, 2, label='dry volume factor'),
         'waste_percent': Param('%', 0, 100, label='waste, percent'),
     },
     outputs={'wet_volume': '-', 'dry_volume': '-', 'dry_volume_factor': '-', 'proportions': '-', 'cement_volume': '-', 'sand_volume': '-', 'aggregate_volume': '-'},

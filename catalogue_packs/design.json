@@ -260,7 +260,7 @@
     },
     {
       "id": "formula:precast_beam_erection_check",
-      "fingerprint": "sha256:846e4e586a199cbf",
+      "fingerprint": "sha256:dd5462f5fe8ac903",
       "approved": false,
       "purpose": "Erection demand of a precast member against the allowable pick weight at the radius: (member weight plus rigging) times the dynamic allowance, as a percentage of that allowable, to 1 decimal; safe up to and including 100. Without rigging and allowance it takes 0.5 t and 1.25: a 20 t member on a 40 t allowable is 25.62 t and 64.1 per cent, 31.5 t is 40.0 t and 100.0 (safe), and 31.6 t is 100.3 (not safe); with 1 t of rigging and 1.1, 20 t is 23.1 t and 57.8. An allowance below 1 is refused. Pass the allowable pick weight at the pick radius from the load chart, above 0: at 0 the formula fails on a division by zero instead of asking. The member length and the radius are taken but do not change the result.",
       "not_to_be_confused_with": [

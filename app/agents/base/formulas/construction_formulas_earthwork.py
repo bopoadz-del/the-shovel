@@ -16,7 +16,7 @@ from app.lib.formula_registry import Param, formula, written_in_full
         'length_m': Param('m', 0, 10000, label='length'),
         'width_m': Param('m', 0, 10000, label='width'),
         'depth_m': Param('m', 0, 500, label='depth'),
-        'bulking_factor': Param('ratio', 1, 2, label='bulking factor (1.25 for +25 percent)'),
+        'bulking_factor': Param('factor', 1, 2, label='bulking factor (1.25 for +25 percent)'),
     },
     outputs={'bank_volume_m3': 'm3', 'loose_volume_m3': 'm3', 'bulked_volume_m3': 'm3', 'bulking_factor': '-', 'loose_volume_not_given': '-'},
     refuses={
@@ -80,7 +80,7 @@ def excavation_volume(
     inputs={
         'excavation_bank_m3': Param('m3', 0, 1e8, label='excavated bank volume'),
         'structure_volume_m3': Param('m3', 0, 1e8, label='structure volume'),
-        'swell_factor': Param('ratio', 1, 2, label='swell factor (1.15 for +15 percent)'),
+        'swell_factor': Param('factor', 1, 2, label='swell factor (1.15 for +15 percent)'),
     },
     outputs={'void_volume_m3': 'm3', 'loose_backfill_needed_m3': 'm3', 'swell_factor': '-', 'loose_backfill_not_given': '-'},
     refuses={

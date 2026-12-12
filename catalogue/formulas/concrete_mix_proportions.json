@@ -60,7 +60,7 @@
         "name": "dry_volume_factor",
         "label": "dry volume factor",
         "type": "number",
-        "unit": "ratio",
+        "unit": "factor",
         "range": [
           1,
           2

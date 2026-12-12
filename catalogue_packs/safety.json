@@ -17,7 +17,7 @@
     },
     {
       "id": "formula:crane_lift_capacity",
-      "fingerprint": "sha256:c6fbe8a870337f5e",
+      "fingerprint": "sha256:dba706a8113343ae",
       "approved": false,
       "purpose": "One lift against one crane: the net capacity (the chart capacity less the rigging, block and jib deductions, in tonnes) and the utilisation (the load over the net capacity, in per cent). The lift passes when the utilisation is within the limit given, or within 85% as a labelled default when no limit is given; a load above the net capacity fails with the reason. The chart capacity is taken as given for the lift's radius and boom; no chart is read.",
       "not_to_be_confused_with": [

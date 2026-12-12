@@ -34,7 +34,7 @@
         "name": "swell_factor",
         "label": "swell factor (1.15 for +15 percent)",
         "type": "number",
-        "unit": "ratio",
+        "unit": "factor",
         "range": [
           1,
           2

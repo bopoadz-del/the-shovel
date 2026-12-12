@@ -70,7 +70,7 @@
         "name": "dynamic_factor",
         "label": "dynamic allowance",
         "type": "number",
-        "unit": "ratio",
+        "unit": "factor",
         "range": [
           1,
           3

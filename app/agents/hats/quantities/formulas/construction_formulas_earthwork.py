@@ -13,7 +13,7 @@ from app.lib.formula_registry import Param, formula
     inputs={
         'cut_volume_m3': Param('m3', 0, 1e8, label='cut volume'),
         'fill_volume_m3': Param('m3', 0, 1e8, label='fill volume'),
-        'bulking_factor': Param('ratio', 1, 2, label='bulking factor (1.25 for +25 percent)'),
+        'bulking_factor': Param('factor', 1, 2, label='bulking factor (1.25 for +25 percent)'),
     },
     outputs={'balance_bank_m3': 'm3', 'haul_loose_m3': 'm3'},
     refuses={

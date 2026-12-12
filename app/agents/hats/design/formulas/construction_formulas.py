@@ -613,7 +613,7 @@ def foundation_bearing_pressure(
         'crane_capacity_t': Param('t', 0, 10000, label='allowable pick weight'),
         'lift_radius_m': Param('m', 0, 200, label='pick radius'),
         'rigging_weight_t': Param('t', 0, 500, label='rigging weight'),
-        'dynamic_factor': Param('ratio', 1, 3, label='dynamic allowance'),
+        'dynamic_factor': Param('factor', 1, 3, label='dynamic allowance'),
     },
     outputs={'effective_lift_weight_t': 't', 'utilization_pct': '%', 'is_safe': '-'},
 )
