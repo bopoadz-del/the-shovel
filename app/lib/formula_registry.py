@@ -793,24 +793,24 @@ _SI_UNIT_RE = re.compile(r"^(G|M|k|c|m|)(m|N|Pa|g)([1-4])?$")
 
 
 def percent_reading(spec: ParamSpec) -> Optional[str]:
-    """How a percentage reads on this input, from the formula's declared data
-    alone -- its declared unit and declared range, never its name, label or
-    wording: "factor" for a ratio whose declared range starts at 1 (a
-    multiplier: 1 for none, 1.25 for a quarter more); "share" for a declared
-    fraction, or a ratio whose declared range lies within 0 to 1; None for
-    anything else."""
+    """How a percentage reads on this input, from the formula's declared unit
+    alone, never its name, label, wording or range: "factor" for an input
+    declared in the unit ``factor`` (a multiplier, 1 for none: 25% is 1.25);
+    "share" for a declared fraction, or a ratio declared within 0 to 1 (25%
+    is 0.25, as main already read it); None for anything else, where a
+    percentage is not read as a factor (a safety factor, a slenderness limit
+    or any other ratio is never 1 plus a share)."""
     from app.agents.base.formulas.construction_formulas_planning import parse_unit
 
     declared = parse_unit(spec.unit or "")
     if declared is None:
         return None
+    if declared.dimension == "factor":
+        return "factor"
     if declared.dimension == "fraction":
         return "share"
-    if declared.dimension != "ratio":
-        return None
-    if spec.lo is not None and spec.lo >= 1 and not spec.above_lo:
-        return "factor"
-    if spec.hi is not None and spec.hi <= 1 and (spec.lo is None or spec.lo >= 0):
+    if (declared.dimension == "ratio" and spec.hi is not None and spec.hi <= 1
+            and (spec.lo is None or spec.lo >= 0)):
         return "share"
     return None
 
@@ -1048,7 +1048,7 @@ def _unit_rejection(spec: ParamSpec, value: Any, reason: str, **extra: Any) -> D
 
 
 # Declared units that carry no dimension: a figure in them is a plain number.
-_DIMENSIONLESS = frozenset({"count", "ratio"})
+_DIMENSIONLESS = frozenset({"count", "ratio", "factor"})
 
 #: Dimensions that measure an amount of work/material. A "count" input here
 #: means "units of work, as per the rate" (m2 of blockwork, m3 of concrete),
@@ -1120,6 +1120,12 @@ def convert_figure(spec: ParamSpec, number: float, unit: str,
                     "conversion": {"parameter": spec.name, "value_in": number, "from_unit": unit,
                                    "to_unit": "factor", "value_out": factor,
                                    "note": "a percentage on a factor is 1 plus that share"}}
+        if written is not None and written.dimension == "fraction":
+            # A percentage on an input that is neither a share nor declared
+            # a factor (a safety factor, a slenderness limit, a count): it has
+            # no reading here, so it is refused by name, never read as the
+            # bare number or as 1 plus a share.
+            return {"rejection": _unit_rejection(spec, shown, "percent_not_read")}
         return {"value": number}
     if written is None:
         if declared.dimension == "currency" or unit.strip().lower() == spec.unit.strip().lower():
@@ -1781,7 +1787,7 @@ def bind_declared(name: str, params: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-_AMOUNT_UNITS = frozenset({"", "-", "currency", "count", "ratio", "no", "nr"})
+_AMOUNT_UNITS = frozenset({"", "-", "currency", "count", "ratio", "factor", "no", "nr"})
 
 
 def _norm_unit(unit: str) -> str:

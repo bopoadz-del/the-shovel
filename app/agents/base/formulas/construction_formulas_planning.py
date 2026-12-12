@@ -102,6 +102,10 @@ _FAMILIES: Dict[str, Dict[str, Any]] = {
     "count": {"nr": 1.0, "count": 1.0},
     # A pure number whose dimension is named by another input.
     "ratio": {"ratio": 1.0},
+    # A multiplier on a base amount, 1 for none: 1.25 is a quarter more. Only
+    # an input declared in this unit reads a percentage written with its %
+    # sign as 1 plus that share (formula_registry.percent_reading).
+    "factor": {"factor": 1.0},
     "labour effort": {
         "man-hour": 1.0, "man-hours": 1.0, "manhour": 1.0, "manhours": 1.0,
         "mh": 1.0, "mhr": 1.0, "mhrs": 1.0, "man-hr": 1.0, "man-hrs": 1.0,
@@ -343,7 +347,7 @@ def text_unit_tokens() -> List[str]:
     are also ordinary words or abbreviations ("in", "d", "s", "l", "mo",
     "c", "cc", "md", "mh", "sf", "cf") are left out: in prose they are not units."""
     skip = {"in", "d", "s", "l", "mo", "c", "cc", "md", "mh", "sf", "cf", "n", "g", "pct",
-            "fraction", "count", "ratio", "hr", "sec", "min", "mins", "second", "seconds",
+            "fraction", "count", "ratio", "factor", "hr", "sec", "min", "mins", "second", "seconds",
             "minute", "minutes"}
     tokens = [raw for _f, table in _FAMILIES.items() for raw in table if unit_key(raw) not in skip]
     tokens += ["°c", "°f", "degc", "degf", "min", "hr"]

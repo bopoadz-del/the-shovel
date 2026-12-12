@@ -79,7 +79,7 @@
         "name": "remote_area_factor",
         "label": "remote area factor",
         "type": "number",
-        "unit": "ratio",
+        "unit": "factor",
         "range": [
           1,
           3

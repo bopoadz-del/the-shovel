@@ -91,11 +91,13 @@ def test_the_sheet_names_why_a_percentage_of_a_hundred_or_more_is_refused(writte
 # --- factor or share comes from the declared data, never the name ---------------
 
 @pytest.mark.parametrize("unit,lo,hi,reads", [
-    ("ratio", 1, 3, "factor"), ("ratio", 1, 2, "factor"),
+    ("factor", 1, 3, "factor"), ("factor", 1, 2, "factor"),
+    # a ratio whose range starts at 1 is not a factor: only the declared unit says so
+    ("ratio", 1, 3, None), ("ratio", 1, 200, None),
     ("ratio", 0, 1, "share"), ("fraction", 0, 1, "share"),
     ("ratio", 0, 5, None), ("m", 1, 3, None),
 ])
-def test_factor_or_share_comes_from_the_declared_unit_and_range(unit, lo, hi, reads):
+def test_factor_or_share_comes_from_the_declared_unit(unit, lo, hi, reads):
     _name, p = _factor_input()
     declared = dataclasses.replace(p, unit=unit, lo=lo, hi=hi)
     assert fr.percent_reading(declared) == reads
@@ -103,6 +105,45 @@ def test_factor_or_share_comes_from_the_declared_unit_and_range(unit, lo, hi, re
     for name, label in [("bulking_factor", "bulking factor (1.25 for +25 percent)"),
                         ("share_pct", "share in percent"), ("x", "")]:
         assert fr.percent_reading(dataclasses.replace(declared, name=name, label=label)) == reads
+
+
+def _declared(formula, key):
+    return formula, fr.parameters(fr.get(formula))[key]
+
+
+@pytest.mark.parametrize("formula,key,written", [
+    ("scaffold_load_capacity", "safety_factor", "50%"),
+    ("column_axial_capacity", "slenderness_limit", "25%"),
+])
+def test_a_percentage_on_a_ratio_that_is_not_declared_a_factor_is_refused(formula, key, written):
+    name, p = _declared(formula, key)
+    assert fr.percent_reading(p) is None
+    value, refusals = _read(name, key, written)
+    assert value is None and refusals
+    assert "percent" not in refusals[0]
+
+
+@pytest.mark.parametrize("written", ["50%", "8 %"])
+def test_the_refusal_says_the_input_is_not_a_percentage(written):
+    name, p = _declared("scaffold_load_capacity", "safety_factor")
+    _value, refusals = _read(name, p.name, written)
+    assert refusals[0]["reason"] == "percent_not_read"
+    question = source_labels.input_question(name, refusals)
+    assert "not a percentage" in question and "not read" in question
+
+
+@pytest.mark.parametrize("formula,key,bare", [
+    ("scaffold_load_capacity", "safety_factor", 50),
+    ("column_axial_capacity", "slenderness_limit", 250),
+])
+def test_a_bare_figure_on_a_ratio_names_no_percent_form(formula, key, bare):
+    name, p = _declared(formula, key)
+    assert fr.factor_hint(p, bare) is None
+
+
+@pytest.mark.parametrize("formula", ["crane_cost_estimate", "mobilization_cost_estimate"])
+def test_the_remote_area_factor_is_declared_a_factor_in_the_data(formula):
+    assert fr.parameters(fr.get(formula))["remote_area_factor"].unit == "factor"
 
 
 def test_a_bare_share_below_one_on_a_factor_gets_no_percent_hint():
