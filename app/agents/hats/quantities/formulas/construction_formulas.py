@@ -150,6 +150,36 @@ _CONCRETE_K = Constants(
 )
 
 
+#: The batch contents a real concrete mix can take, per cubic metre, each
+#: in the unit its input is named for, with the unit a figure a thousand
+#: times smaller is written in (owner's policy 12 Dec, P4). Cement: 50 kg
+#: (lean or roller-compacted mass concrete) to 1000 kg (ultra-high
+#: performance binder). Combined aggregate: 300 kg (lightweight) to 4000 kg
+#: (heavyweight, barite or magnetite). Mixing water: 50 litres (roller-
+#: compacted) to 400 litres.
+_MIX_CONTENT_BOUNDS = {
+    "cement_kg_m3": (50.0, 1000.0, "kg", "t", "cement content"),
+    "aggregate_kg_m3": (300.0, 4000.0, "kg", "t", "combined aggregate"),
+    "water_l_m3": (50.0, 400.0, "litres", "m3", "mixing water"),
+}
+
+
+def _mix_content_refusal(field: str, value: Any) -> Optional[str]:
+    """Why a batch content per m3 is not one a real mix takes, or None. A
+    figure a thousand times too small is a tonne or cubic-metre figure in a
+    kg or litre field, and the refusal names the figure it would be."""
+    lo, hi, unit, other, what = _MIX_CONTENT_BOUNDS[field]
+    v = float(value)
+    if lo <= v <= hi:
+        return None
+    text = (f"{field} {written_in_full(v)} is outside what a real mix takes: {what} is in {unit} "
+            f"per m3 of concrete, {written_in_full(lo)} to {written_in_full(hi)}.")
+    if lo <= v * 1000 <= hi:
+        text += (f" If that figure is in {other} per m3, it is {written_in_full(v * 1000)} "
+                 f"{unit} per m3.")
+    return text
+
+
 @formula(
     owner='quantities',
     display_name='Concrete cost build-up',
@@ -216,10 +246,17 @@ def cost_buildup_concrete(
     so a margin of 100 percent or more is refused. Physical constants,
     used when not given and then listed with the result: combined
     aggregate 1839 kg/m3 (aggregate_kg_m3) and mixing water 160 L/m3
-    (water_l_m3) of a normal-weight mix.
+    (water_l_m3) of a normal-weight mix. A batch content outside what a
+    real mix takes is refused naming its unit and range (cement 50 to 1000
+    kg, aggregate 300 to 4000 kg, water 50 to 400 litres per m3), and a
+    figure a thousand times smaller, written in t or m3, is named in kg or
+    litres.
     """
     refused = _first_refusal(
         _negative_refusal("quantity_m3", quantity_m3),
+        _mix_content_refusal("cement_kg_m3", cement_kg_m3),
+        _mix_content_refusal("aggregate_kg_m3", aggregate_kg_m3),
+        _mix_content_refusal("water_l_m3", water_l_m3),
         _percent_refusal("waste_percent", waste_percent),
         _percent_refusal("indirect_percent", indirect_percent),
         _percent_refusal("margin_percent", margin_percent, margin=True),

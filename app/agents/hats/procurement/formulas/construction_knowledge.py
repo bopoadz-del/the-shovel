@@ -107,24 +107,35 @@ def _fraction_weights(weights: Dict) -> tuple:
 
 
 def _fraction_scores_refusal(given: List[tuple]) -> Optional[str]:
-    """The refusal when the given scores read as fractions, else None.
+    """The refusal when given scores read as fractions, else None.
 
     ``given``: (name, criterion, score) for every score the caller gave.
     Scores are out of 100 (owner's policy 12 Dec, P4: one convention per
     quantity). When every given score is between 0 and 1 and at least one
     is above 0, they read as fractions (0.8 for 80) and are refused with
-    the out-of-100 form named. A single low score among scores out of 100
-    (0.7 next to 80) is a score, and stands.
+    the out-of-100 form named. A bidder whose every score is between 0 and
+    1, at least one above 0, next to bidders scored out of 100 is the
+    fraction convention too, and is refused by name: ranked, it would come
+    last without a word. A single low score among a bidder's own scores
+    out of 100 (0.7 next to 80) is a score, and stands.
     """
-    if not given or not all(0 <= score <= 1 for _, _, score in given):
+    by_name: Dict[str, List[float]] = {}
+    for name, _, score in given:
+        by_name.setdefault(name, []).append(score)
+    fractional = [name for name, scores in by_name.items()
+                  if all(0 <= score <= 1 for score in scores) and any(score > 0 for score in scores)]
+    if not fractional:
         return None
-    if not any(score > 0 for _, _, score in given):
-        return None
-    as_given = ", ".join(f"{name} {criterion} {written_in_full(score)}" for name, criterion, score in given)
+    rows = [(name, criterion, score) for name, criterion, score in given if name in fractional]
+    as_given = ", ".join(f"{name} {criterion} {written_in_full(score)}" for name, criterion, score in rows)
     as_percent = ", ".join(f"{name} {criterion} {written_in_full(round(score * 100, 10))}"
-                           for name, criterion, score in given)
-    return (f"the scores read as fractions: every score given is between 0 and 1 ({as_given}). "
-            f"Scores are out of 100: write {as_percent}.")
+                           for name, criterion, score in rows)
+    if all(0 <= score <= 1 for _, _, score in given):
+        return (f"the scores read as fractions: every score given is between 0 and 1 ({as_given}). "
+                f"Scores are out of 100: write {as_percent}.")
+    names = fractional[0] if len(fractional) == 1 else ", ".join(fractional[:-1]) + " and " + fractional[-1]
+    return (f"the scores of {names} read as fractions: each is between 0 and 1 ({as_given}), "
+            f"while the others are scored out of 100. Scores are out of 100: write {as_percent}.")
 
 
 def _criterion_score(tenderer: Dict, criterion: str) -> Optional[float]:
@@ -165,7 +176,10 @@ def evaluate_tender(
     ``<c>_score`` or, when that key is absent, from ``c``; a score is 0 to
     100. A score outside 0 to 100 is refused by name; scores that are all
     between 0 and 1 (at least one above 0) read as fractions and are
-    refused with the out-of-100 form named (0.8 is written 80).
+    refused with the out-of-100 form named (0.8 is written 80), for every
+    tenderer or for one tenderer next to tenderers scored out of 100 (that
+    tenderer is named). One low score among a tenderer's scores out of 100
+    stands.
 
     weights: required, the user's or the tender's, by criterion name, in
     percent adding to 100. No weights are built in. Weights adding to 1
