@@ -45,11 +45,46 @@ SCHEMA_NAME = "kernel-pack/1"
 SCHEMA_FILE = "schema.json"
 DIR_NAME = "catalogue_packs"
 
-#: The pack's parts that hold one line per catalogue id, and the field of
-#: that id. A chain's fingerprint covers every formula among its steps.
-LINE_PARTS = ("formulas", "knowledge", "skills")
+#: The fields every line of a line-holding part carries, by the schema.
+LINE_REQUIRES = ("id", "fingerprint", "approved", "purpose")
 
-#: The catalogue kind each part's lines are about. A line's neighbours
+
+def schema_line_parts(schema: Dict[str, Any]) -> Tuple[str, ...]:
+    """The pack's parts that hold one line per catalogue id, read from the
+    schema, in its declared order: every top-level array whose items are
+    required to carry ``LINE_REQUIRES`` and whose ``id`` is a catalogue id
+    (``#/definitions/id``). A chain's id is its own name, not a catalogue
+    id, so chains are not a line part (a chain's fingerprint covers every
+    formula among its steps); a part whose items carry no fingerprint (craft)
+    is not one either. A line part the schema declares later is one without
+    a code edit."""
+    out = []
+    for name, prop in (schema.get("properties") or {}).items():
+        if prop.get("type") != "array":
+            continue
+        items = prop.get("items") or {}
+        ref = items.get("$ref", "")
+        if ref.startswith("#/definitions/"):
+            items = schema["definitions"][ref.split("/")[-1]]
+        id_prop = (items.get("properties") or {}).get("id") or {}
+        if set(LINE_REQUIRES) <= set(items.get("required") or ()) \
+                and id_prop.get("$ref") == "#/definitions/id":
+            out.append(name)
+    return tuple(out)
+
+
+def _shipped_schema() -> Dict[str, Any]:
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    with open(os.path.join(root, DIR_NAME, SCHEMA_FILE), encoding="utf-8") as f:
+        return json.load(f)
+
+
+#: The pack's parts that hold one line per catalogue id (``schema_line_parts``
+#: of the shipped schema).
+LINE_PARTS = schema_line_parts(_shipped_schema())
+
+#: The catalogue kind each part's lines are about; a line part not named
+#: here takes a catalogue entry of any kind. A line's neighbours
 #: ("not to be confused with") may be of any kind: a formula can be confused
 #: with a skill that does the same job by procedure, so a neighbour need only
 #: be a catalogue entry that exists and is not the line itself.
@@ -330,14 +365,16 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
         return [f"kernel: {pack['kernel']!r} is not a discipline kernel"]
     kind_of = KIND_OF
     for part in LINE_PARTS:
-        ids = [line["id"] for line in pack[part]]
+        lines = pack.get(part) or []
+        ids = [line["id"] for line in lines]
         dupes = sorted({i for i in ids if ids.count(i) > 1})
         if dupes:
             found.append(f"{part}: more than one line for {', '.join(dupes)}")
         for i in ids:
             entry = entries.get(i)
-            if entry is None or entry["kind"] != kind_of[part]:
-                found.append(f"{part}/{i}: not a catalogue {kind_of[part]}")
+            kind = kind_of.get(part)
+            if entry is None or (kind is not None and entry["kind"] != kind):
+                found.append(f"{part}/{i}: not a catalogue {kind or 'entry'}")
         if part in owned:
             missing = [i for i in owned[part] if i not in ids]
             extra = [i for i in ids if i not in owned[part]]
@@ -345,7 +382,7 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
                 found.append(f"{part}: no line for {', '.join(missing)}, which the kernel owns")
             if extra:
                 found.append(f"{part}: a line for {', '.join(extra)}, which the kernel does not own")
-        for line in pack[part]:
+        for line in lines:
             for neighbour in line.get("not_to_be_confused_with") or []:
                 other = entries.get(neighbour["id"])
                 if neighbour["id"] == line["id"]:
