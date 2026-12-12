@@ -291,8 +291,6 @@ def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[
     the compacted density of the same material, so a swelling factor is never
     under 1). A bound is checked only when every input it reads is given as
     a number; the refusal names the variable, the bound and both figures."""
-    from app.lib.formula_registry import written_in_full
-
     import sympy
 
     variables = entry.get("variables") or {}
@@ -305,14 +303,16 @@ def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[
         form = f": {spec['form']}" if spec.get("form") else ""
         for bound in bounds:
             expr = sympy.sympify(bound, locals=symbols)
-            given = {str(s): _as_number(values.get(str(s))) for s in expr.free_symbols}
-            if any(x is None for x in given.values()):
+            given = {str(s): values.get(str(s)) for s in expr.free_symbols}
+            if any(_as_number(x) is None for x in given.values()):
                 continue
-            # Worked out from the decimals as typed, never from a rounded
-            # float, so the refusal shows the very bound the figure breaks.
+            # Worked out from the figures exactly as given, the same figures
+            # the result is worked from, so the refusal shows the very bound
+            # the figure breaks and a figure at its bound is taken.
             limit = expr.subs({sympy.Symbol(k): _exact_figure(x) for k, x in given.items()})
-            if _exact_figure(v) > limit:
-                return (f"{name} must be at most {bound} (given {name} {written_in_full(v)}, "
+            typed = _exact_figure(values.get(name))
+            if typed > limit:
+                return (f"{name} must be at most {bound} (given {name} {_exact_shown(typed)}, "
                         f"{bound} {_exact_shown(limit)}){form}")
     return None
 
@@ -323,7 +323,7 @@ def _exact_figure(value: Any) -> Any:
     from its own digits ("1.0000000000000000001"), a float from its shortest
     repr (0.1 is one tenth, not the nearest float). A value that is not a
     finite number is passed on as given, for the refusals to name."""
-    from decimal import Decimal
+    from decimal import Decimal, InvalidOperation
 
     import sympy
 
@@ -333,10 +333,13 @@ def _exact_figure(value: Any) -> Any:
     if isinstance(value, numbers.Rational):
         return sympy.Rational(int(value.numerator), int(value.denominator))
     if isinstance(value, str):
-        typed = Decimal(value.strip())
+        try:
+            typed = Decimal(value.strip())
+        except InvalidOperation:
+            typed = None  # an exponent past what Decimal holds: read as the float
         # Text whose digits or exponent run past what any figure needs is
         # read at float precision, so no figure builds a huge integer.
-        if len(typed.as_tuple().digits) <= 400 and abs(typed.adjusted()) <= 400:
+        if typed is not None and len(typed.as_tuple().digits) <= 400 and abs(typed.adjusted()) <= 400:
             numerator, denominator = typed.as_integer_ratio()
             return sympy.Rational(numerator, denominator)
     return sympy.Rational(repr(number))
@@ -380,8 +383,6 @@ def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[st
     words ("in metres: 0.25 for 250 mm"), which every refusal of that
     variable names so a figure in the wrong convention is told the right
     one."""
-    from app.lib.formula_registry import percent_from_fraction, written_in_full
-
     variables = entry.get("variables") or {}
     for name, spec in variables.items():
         if name not in values:
@@ -391,19 +392,24 @@ def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[st
         form = f": {spec['form']}" if spec.get("form") else ""
         if v is None:
             return f"{name} needs a number, not {_not_a_number_words(values[name])}{form}"
+        # Checked on the figure exactly as given, the same figure the result
+        # is worked from: a figure a hair past a limit is never read as on it.
+        x = _exact_figure(values[name])
+        given = _exact_shown(x)
         if spec.get("unit") == "percent":
-            if v < 0:
-                return f"{name} is in percent and must be 0 or more (given {written_in_full(v)}){form}"
-            if spec.get("refuse_fraction") and 0 < v < 1:
-                return (f"{name} {written_in_full(v)} reads as a fraction, and {name} is in percent: "
-                        f"write {percent_from_fraction(v)} for {percent_from_fraction(v)} percent")
-        if spec.get("above_zero") and v <= 0:
-            return f"{name} must be more than 0 (given {written_in_full(v)}){form}"
-        low, high = _as_number(spec.get("min")), _as_number(spec.get("max"))
-        if low is not None and v < low:
-            return f"{name} must be at least {_shown(low)} (given {written_in_full(v)}){form}"
-        if high is not None and v > high:
-            return f"{name} must be at most {_shown(high)} (given {written_in_full(v)}){form}"
+            if x < 0:
+                return f"{name} is in percent and must be 0 or more (given {given}){form}"
+            if spec.get("refuse_fraction") and 0 < x < 1:
+                percent = _exact_shown(x * 100)
+                return (f"{name} {given} reads as a fraction, and {name} is in percent: "
+                        f"write {percent} for {percent} percent")
+        if spec.get("above_zero") and x <= 0:
+            return f"{name} must be more than 0 (given {given}){form}"
+        low, high = spec.get("min"), spec.get("max")
+        if _as_number(low) is not None and x < _exact_figure(low):
+            return f"{name} must be at least {_exact_shown(_exact_figure(low))} (given {given}){form}"
+        if _as_number(high) is not None and x > _exact_figure(high):
+            return f"{name} must be at most {_exact_shown(_exact_figure(high))} (given {given}){form}"
     return _bound_by_others(entry, values)
 
 

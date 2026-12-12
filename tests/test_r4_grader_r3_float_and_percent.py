@@ -250,3 +250,43 @@ def test_machines_required_from_figures_as_given(rate, per_machine, machines, un
 @pytest.mark.parametrize("given", ["320 t/h", "abc", None])
 def test_exact_figure_passes_a_non_number_on_as_given(given):
     assert _knowledge._exact_figure(given) == given
+
+
+# Tester r13 (12 Dec 2026): text with an exponent past what Decimal holds is
+# read as its float, and the limit and range checks use the figures exactly
+# as given, the same figures the result is worked from.
+@pytest.mark.parametrize("given, value", [
+    ("0e1000000000000000000", 0.0),
+    ("1e-10000000000000000000", 0.0),
+])
+def test_exact_figure_reads_a_giant_exponent_as_its_float(given, value):
+    assert float(_knowledge._exact_figure(given)) == value
+
+
+@pytest.mark.parametrize("a, b, c, shown", [
+    (2.18, "2.18000000000000021", 100, "given B 2.18000000000000021, A 2.18"),
+    (Fraction(1, 2), "0.5000000000000000001", 100, "given B 0.5000000000000000001, A 0.5"),
+])
+def test_bound_check_uses_the_figure_as_given(a, b, c, shown):
+    with pytest.raises(Exception) as refused:
+        _knowledge.evaluate("earthworks.swelling_factor", A=a, B=b, C=c)
+    assert shown in str(refused.value)
+
+
+@pytest.mark.parametrize("a, b, c, d", [
+    (Fraction(2, 3), Fraction(16, 25), 96, 1.0),
+    ("2.18", "2.18", "100", 1.0),
+])
+def test_bound_at_its_exact_limit_is_taken(a, b, c, d):
+    assert _knowledge.evaluate("earthworks.swelling_factor", A=a, B=b, C=c)["result"] == d
+
+
+@pytest.mark.parametrize("c, shown", [
+    ("110.0000000000000000001", "C must be at most 110 (given 110.0000000000000000001)"),
+    (Fraction(220001, 2000), "C must be at most 110 (given 110.0005)"),
+])
+def test_range_check_uses_the_figure_as_given(c, shown):
+    with pytest.raises(Exception) as refused:
+        _knowledge.evaluate("earthworks.swelling_factor", A=2.18, B=1.6, C=c)
+    assert shown in str(refused.value)
+    assert _knowledge._input_refusal is not None
