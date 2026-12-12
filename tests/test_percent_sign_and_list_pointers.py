@@ -11,10 +11,13 @@
   still the model's own.
 
 Every figure below is invented for the test."""
+import dataclasses
+
 import pytest
 
 from app.agents.driver import sheet as ws
 from app.lib import formula_registry as fr
+from app.lib import source_labels
 
 
 def _factor_input():
@@ -57,12 +60,48 @@ def test_a_bare_figure_on_a_factor_is_refused_and_the_percent_form_is_named(bare
                                       "reads": "factor"}
 
 
-@pytest.mark.parametrize("written", ["100%", "150%", "250%"])
-def test_a_percentage_of_a_hundred_or_more_on_a_factor_is_not_read(written):
-    # 100% or more says either the uplift or the whole; it is not guessed.
+@pytest.mark.parametrize("written", ["100%", "150%", "250 %"])
+def test_a_percentage_of_a_hundred_or_more_on_a_factor_is_refused_by_name(written):
+    # 100% or more says either the uplift or the whole: refused with that
+    # reason named, never dropped and never read either way.
     name, p = _factor_input()
     value, refusals = _read(name, p.name, written)
-    assert value is None and refusals
+    assert value is None
+    assert [r["reason"] for r in refusals] == ["percent_whole_or_more"]
+    question = source_labels.input_question(name, refusals)
+    assert "that much more or that much of the whole" in question
+    assert "not read" in question
+
+
+@pytest.mark.parametrize("written", ["100%", "180%"])
+def test_the_sheet_names_why_a_percentage_of_a_hundred_or_more_is_refused(written):
+    s = ws.new_sheet("t-1", "q")
+    s, problems = ws.apply_update(s, {
+        "givens": [{"id": "g1", "value": float(written.rstrip("%")), "unit": "%"}],
+        "plan": [{"id": "s1", "entry": "formula:mobilization_cost_estimate",
+                  "inputs": {"remote_area_factor": "g1"}}]})
+    assert problems == []
+    step = ws.run_step(s, "s1", "c1")["steps"][0]
+    assert step["status"] == "failed"
+    assert "percent_whole_or_more" in step["error"]
+    assert "that much more or that much of the whole" in step["error"]
+
+
+# --- factor or share comes from the declared data, never the name ---------------
+
+@pytest.mark.parametrize("unit,lo,hi,reads", [
+    ("ratio", 1, 3, "factor"), ("ratio", 1, 2, "factor"),
+    ("ratio", 0, 1, "share"), ("fraction", 0, 1, "share"),
+    ("ratio", 0, 5, None), ("m", 1, 3, None),
+])
+def test_factor_or_share_comes_from_the_declared_unit_and_range(unit, lo, hi, reads):
+    _name, p = _factor_input()
+    declared = dataclasses.replace(p, unit=unit, lo=lo, hi=hi)
+    assert fr.percent_reading(declared) == reads
+    # The same declared data under any name or label reads the same way.
+    for name, label in [("bulking_factor", "bulking factor (1.25 for +25 percent)"),
+                        ("share_pct", "share in percent"), ("x", "")]:
+        assert fr.percent_reading(dataclasses.replace(declared, name=name, label=label)) == reads
 
 
 def test_a_bare_share_below_one_on_a_factor_gets_no_percent_hint():

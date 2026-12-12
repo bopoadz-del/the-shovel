@@ -270,6 +270,11 @@ def input_question(calculation: str, rejected: List[Dict[str, Any]],
                                  f"({percent['written']}), which reads as the "
                                  f"{percent.get('reads', 'factor')} "
                                  f"{_fmt_value(percent['factor'])}.")
+        elif reason == "percent_whole_or_more":
+            sentences.append(f"The {label} is a factor (1 for none), and {value} can mean either "
+                             f"that much more or that much of the whole, so it is not read "
+                             f"either way; the factor itself is needed (for 200%: 3 if it is "
+                             f"200% more, 2 if it is 200% of).")
         elif reason == "not_whole":
             sentences.append(f"The {label} needs a whole number, not {_fmt_value(value)}.")
         elif reason == "empty":

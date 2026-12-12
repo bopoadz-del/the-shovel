@@ -792,18 +792,39 @@ _SI_PREFIX = {"G": 1e9, "M": 1e6, "k": 1e3, "": 1.0, "c": 1e-2, "m": 1e-3}
 _SI_UNIT_RE = re.compile(r"^(G|M|k|c|m|)(m|N|Pa|g)([1-4])?$")
 
 
+def percent_reading(spec: ParamSpec) -> Optional[str]:
+    """How a percentage reads on this input, from the formula's declared data
+    alone -- its declared unit and declared range, never its name, label or
+    wording: "factor" for a ratio whose declared range starts at 1 (a
+    multiplier: 1 for none, 1.25 for a quarter more); "share" for a declared
+    fraction, or a ratio whose declared range lies within 0 to 1; None for
+    anything else."""
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+
+    declared = parse_unit(spec.unit or "")
+    if declared is None:
+        return None
+    if declared.dimension == "fraction":
+        return "share"
+    if declared.dimension != "ratio":
+        return None
+    if spec.lo is not None and spec.lo >= 1 and not spec.above_lo:
+        return "factor"
+    if spec.hi is not None and spec.hi <= 1 and (spec.lo is None or spec.lo >= 0):
+        return "share"
+    return None
+
+
 def _is_factor(spec: ParamSpec) -> bool:
-    """A dimensionless input whose range starts at 1: a factor applied as a
-    multiplier (1 for none, 1.25 for a quarter more)."""
-    return ((spec.unit or "-").strip().lower() == "ratio" and spec.lo is not None
-            and spec.lo >= 1 and not spec.above_lo)
+    """An input a percentage reads on as 1 plus that share (``percent_reading``)."""
+    return percent_reading(spec) == "factor"
 
 
 def percent_as_factor(spec: ParamSpec, number: float, written: Any) -> Optional[float]:
     """The factor a percentage written with its sign stands for on a factor
-    input (``_is_factor``): 25% is 1.25. A share of 100% or more says either
-    the uplift or the whole, so it is not read; None then, and for any figure
-    not written as a percentage."""
+    input (``_is_factor``): 25% is 1.25. None for any figure not written as a
+    percentage, and for a share of 100% or more, which is refused by name
+    (``percent_whole_or_more``)."""
     if written is None or getattr(written, "dimension", "") != "fraction" or not _is_factor(spec):
         return None
     share = number * written.scale
@@ -812,20 +833,30 @@ def percent_as_factor(spec: ParamSpec, number: float, written: Any) -> Optional[
     return round(1 + share, 12)
 
 
+def percent_whole_or_more(spec: ParamSpec, number: float, written: Any) -> bool:
+    """A percentage written with its sign on a factor input that is 100% or
+    more: it can say the uplift (200% more, a factor of 3) or the whole
+    (200% of, a factor of 2), so it is refused with that reason named and
+    never read either way."""
+    if written is None or getattr(written, "dimension", "") != "fraction" or not _is_factor(spec):
+        return False
+    return number * written.scale >= 1
+
+
 def factor_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
-    """For a bare figure refused on a factor input (``_is_factor``) or on a
-    share input (a range within 0 to 1): the form that reads it as a
+    """For a bare figure refused on a factor or a share input
+    (``percent_reading``, from the declared unit and range): the form that reads it as a
     percentage, the figure with its % sign, and the value that gives (25% is
     the factor 1.25, or the share 0.25), when that value is in range. None
     otherwise. The figure itself is never read this way: only the refusal
     names the form."""
     # A figure below 1 is not written as a percentage (0.15 is not 0.15%),
     # so it gets no hint: the refusal names the range alone.
-    if _is_factor(spec) and 1 <= number < 100:
-        value, reads = round(1 + number / 100, 12), "factor"
-    elif (spec.hi is not None and spec.hi <= 1 and (spec.lo is None or spec.lo >= 0)
-          and 1 < number <= 100):
-        value, reads = round(number / 100, 12), "share"
+    reads = percent_reading(spec)
+    if reads == "factor" and 1 <= number < 100:
+        value = round(1 + number / 100, 12)
+    elif reads == "share" and 1 < number <= 100:
+        value = round(number / 100, 12)
     else:
         return None
     if not _in_range(spec, value):
@@ -1082,6 +1113,8 @@ def convert_figure(spec: ParamSpec, number: float, unit: str,
             return {"value": value,
                     "conversion": {"parameter": spec.name, "value_in": number, "from_unit": unit,
                                    "to_unit": "fraction", "value_out": value, "note": ""}}
+        if percent_whole_or_more(spec, number, written):
+            return {"rejection": _unit_rejection(spec, shown, "percent_whole_or_more")}
         factor = percent_as_factor(spec, number, written)
         if factor is not None:
             # A percentage written with its sign on a factor of 1 or more (a

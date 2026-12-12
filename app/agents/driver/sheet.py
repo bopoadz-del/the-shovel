@@ -810,7 +810,10 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
             f"{r.get('label') or r.get('parameter')}: {r.get('reason')}" + (
                 f" (a percentage is written with its % sign: {r['percent']['written']} reads as "
                 f"the {r['percent'].get('reads', 'factor')} {r['percent']['factor']:g})"
-                if r.get("percent") else "")
+                if r.get("percent") else "") + (
+                f" ({r.get('value')} on a factor can mean that much more or that much of the "
+                f"whole, so it is not read; write the factor itself, 1 for none)"
+                if r.get("reason") == "percent_whole_or_more" else "")
             for r in rejected),
             refused=[{"input": r.get("parameter"), "reason": r.get("reason")} for r in rejected])
     absent = [p for k, p in params.items() if p.required and k not in supplied]
