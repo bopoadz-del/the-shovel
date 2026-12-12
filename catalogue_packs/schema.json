@@ -62,7 +62,9 @@
         "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
         "validated": {"type": "boolean"}, "validated_by": {"type": ["string", "null"]},
         "validated_on": {"type": ["string", "null"]}, "stage": {"$ref": "#/definitions/stage"},
-        "approved": {"type": "boolean"}
+        "approved": {"type": "boolean"},
+        "verified_by": {"x-label": "verified by", "enum": ["run", "read"],
+                        "description": "run: the worked case was run through the calculator; read: the entry was read against its source"}
       }
     },
     "value": {

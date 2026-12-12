@@ -43,6 +43,7 @@ def _err(name, params):
 def test_backfill_volume_canonical_and_aliases():
     canonical = _ok("backfill_volume", {
         "excavation_bank_m3": 600, "structure_volume_m3": 200,
+        "swell_factor": 1.2,
     })
     assert canonical["void_volume_m3"] == pytest.approx(400.0)
     assert canonical["loose_backfill_needed_m3"] == pytest.approx(480.0)

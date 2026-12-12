@@ -148,6 +148,7 @@ def test_material_consumption_difference_zero_waste_factor_gives_zero(q, out_u):
 
 # --- mobilization_cost_estimate: the project's own rates ---------------------
 _MOB_FULL = {
+    "remote_area_factor": 1,
     "office_rate_per_person_month": 100, "camp_rate_per_person_month": 300,
     "transport_rate_per_person_month": 50, "safety_medical_rate_per_person_month": 20,
     "it_rate_per_person_month": 10, "office_setup_cost": 20000, "camp_setup_cost": 80000,
@@ -157,6 +158,7 @@ _MOB_FULL = {
 
 _MOB_OFFICES_ONLY = {
     "include_camp": False, "include_transport": False, "include_safety_medical": False,
+    "remote_area_factor": 1,
     "office_rate_per_person_month": 150, "it_rate_per_person_month": 25,
     "office_setup_cost": 10000, "warehouse_equipment_cost": 4000, "demobilization_cost": 3000,
 }

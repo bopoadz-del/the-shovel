@@ -78,7 +78,7 @@ def test_concrete_volume_does_not_drop_a_passed_quantity_of_24():
             "length_m": 2.5,
             "width_m": 2.5,
             "thickness_m": 1.2,
-            "waste_factor": 0.07,
+            "waste_percent": 7,
             "quantity": 24,
             "text": FOLLOW,
         },
@@ -102,7 +102,7 @@ def test_follow_up_calc_keeps_the_count_from_the_prior_turn():
             "length_m": 2.5,
             "width_m": 2.5,
             "thickness_m": 1.2,
-            "waste_factor": 0.07,
+            "waste_percent": 7,
             "text": FOLLOW,
             "prior_text": SEED,
         },
@@ -111,9 +111,9 @@ def test_follow_up_calc_keeps_the_count_from_the_prior_turn():
     inner = result["result"]
     assert inner["net_volume_m3"] == pytest.approx(NET)
     assert inner["volume_m3"] == pytest.approx(WITH_WASTE)
-    assert inner["waste_factor"] == pytest.approx(0.07)
+    assert inner["waste_percent"] == pytest.approx(7)
     assert inner["volume_m3"] != pytest.approx(ONE_UNIT)
-    # 180 x 1.05 = 189 is the documented default. The follow-up said 7%.
+    # 180 x 1.05 = 189 was the old 5% default (none is assumed now). The follow-up said 7%.
     assert inner["volume_m3"] != pytest.approx(NET * 1.05)
 
 
@@ -143,7 +143,7 @@ def test_handoff_injects_the_prior_count_before_the_calc_runs():
             "length_m": 2.5,
             "width_m": 2.5,
             "thickness_m": 1.2,
-            "waste_factor": 0.07,
+            "waste_percent": 7,
         },
         FOLLOW,
         history=[{"role": "user", "content": SEED}],
@@ -168,7 +168,7 @@ def test_a_single_pile_cap_is_not_multiplied_up_to_24():
             "length_m": 2.5,
             "width_m": 2.5,
             "thickness_m": 1.2,
-            "waste_factor": 0.07,
+            "waste_percent": 7,
             "text": FOLLOW,
             "prior_text": (
                 "How much concrete for a pile cap, 2.5 m by 2.5 m by 1.2 m deep?"

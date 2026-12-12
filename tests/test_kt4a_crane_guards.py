@@ -15,7 +15,7 @@ def _refused(name, kw):
     _, rejected = check_inputs(name, kw)
     return {r["parameter"]: r["reason"] for r in rejected}
 
-BASE = dict(num_cranes=2, crane_capacity_tons=10, duration_months=3)
+BASE = dict(num_cranes=2, crane_capacity_tons=10, duration_months=3, remote_area_factor=1)
 
 
 def _mob(rate):

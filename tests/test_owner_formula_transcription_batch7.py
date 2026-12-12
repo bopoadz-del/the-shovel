@@ -119,7 +119,7 @@ def test_mix_design_refuses_degenerate_input(kw):
           mobilization_per_crane=15000, demobilization_per_crane=11250),
      48400, 580800, 30000, 22500, 633300),
     (dict(num_cranes=1, crane_capacity_tons=25, duration_months=3, dry_hire_rate_per_month=20000,
-          include_operator=False, include_riggers=False,
+          include_operator=False, include_riggers=False, remote_area_factor=1,
           mobilization_per_crane=10000, demobilization_per_crane=7500),
      20000, 60000, 10000, 7500, 77500),
 ])
@@ -135,7 +135,8 @@ def test_crane_cost(kw, per, total, mob, demob, grand):
      ["operator_rate_per_month", "riggers_rate_per_month"]),
 ])
 def test_crane_cost_asks_for_a_missing_crew_rate(kw, missing):
-    out = crane_cost_estimate(1, 2, 15000, True, True, 7500, 5625, crane_capacity_tons=40, **kw)
+    out = crane_cost_estimate(1, 2, 15000, True, True, 7500, 5625, crane_capacity_tons=40,
+                              remote_area_factor=1, **kw)
     assert out["needs_input"] == missing
 
 

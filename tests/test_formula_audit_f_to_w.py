@@ -1339,7 +1339,11 @@ class TestResolveFwNamePin:
         )
         assert env["status"] == "success", env
         assert env["calculation"] == "concrete_volume"
-        assert env["result"]["volume_m3"] == pytest.approx(945.0, abs=0.01)
+        # 12 Dec policy: the text names no waste figure, so none is assumed:
+        # the net 30 x 20 x 1.5 = 900 m3, with no volume with waste.
+        assert env["result"]["volume_m3"] == pytest.approx(900.0, abs=0.01)
+        assert "volume_with_waste_m3" not in env["result"]
+        assert "waste_not_given" in env["result"]
 
 
 class TestFwIntentMapForcesConstructionCalc:

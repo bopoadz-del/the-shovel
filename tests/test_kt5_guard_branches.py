@@ -77,9 +77,9 @@ def test_an_unnumbered_row_is_not_the_clause_row(text, expected):
 ])
 def test_documented_waste_with_no_figure_is_a_missing_input(text, has_key):
     _calc, out = q.resolve_concrete_volume_calc(
-        "concrete_volume", {"length_m": 30, "width_m": 20, "depth_m": 1.5, "waste_factor": 0}, text,
+        "concrete_volume", {"length_m": 30, "width_m": 20, "depth_m": 1.5, "waste_percent": 0}, text,
     )
-    assert ("waste_factor" in out) is has_key
+    assert ("waste_percent" in out) is has_key
 
 
 # H5 -- scan_hardwiring.py :217 *_RATE_PERCENT name and :232 the bool exclusion.

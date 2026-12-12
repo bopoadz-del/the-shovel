@@ -86,7 +86,7 @@ def crane_cost_estimate(
     demobilization_per_crane: float,
     operator_rate_per_month: Optional[float] = None,
     riggers_rate_per_month: Optional[float] = None,
-    remote_area_factor: float = 1.0,
+    remote_area_factor: Optional[float] = None,
     crane_capacity_tons: Optional[float] = None,
     currency: str = "",
 ) -> Dict[str, Any]:
@@ -100,10 +100,14 @@ def crane_cost_estimate(
     per_crane_monthly = (dry hire + operator + riggers) x remote_area_factor;
     total = per_crane_monthly x cranes x months; mobilisation and
     demobilisation = the quoted lump sum per crane x cranes. The remote area
-    factor is 1 (no uplift) unless the caller states one, and the result
-    lists it under the defaults used. The crane capacity is recorded with
+    factor is the caller's (1 for no uplift); it is a commercial choice, so
+    it is required and never assumed. The crane capacity is recorded with
     the estimate; it does not enter the cost.
     """
+    if remote_area_factor in (None, ""):
+        return {"error": "remote_area_factor not given: give 1 for no remote-area uplift",
+                "needs_input": ["remote_area_factor"]}
+    remote_area_factor = float(remote_area_factor)
     missing = []
     if include_operator and operator_rate_per_month in (None, ""):
         missing.append("operator_rate_per_month")
@@ -141,7 +145,7 @@ def crane_cost_estimate(
 _CONCRETE_K = Constants(
     aggregate_kg_m3=Constant(1839.0, "kg/m3", "combined aggregate in one cubic metre of concrete",
                              source="physical constant (batch mass of a normal-weight mix)"),
-    water_l_m3=Constant(160.0, "l/m3", "mixing water in one cubic metre of concrete",
+    water_l_m3=Constant(160.0, "L/m3", "mixing water in one cubic metre of concrete",
                         source="physical constant (batch water of a normal-weight mix)"),
 )
 
@@ -168,6 +172,8 @@ _CONCRETE_K = Constants(
         'indirect_percent': Param('%', 0, 100, label='indirect share on direct cost, percent'),
         'margin_percent': Param('%', 0, 100, label='margin on selling price, percent'),
         'waste_percent': Param('%', 0, 100, label='material waste, percent'),
+        'aggregate_kg_m3': Param('kg/m3', 0, 3000, above_lo=True, label='combined aggregate per m3 (physical constant 1839)'),
+        'water_l_m3': Param('L/m3', 0, 1000, above_lo=True, label='mixing water per m3 (physical constant 160)'),
         'currency': Param('-', label='currency of the rates'),
     },
     outputs={'material_cost_per_m3': 'currency/m3', 'direct_cost_per_m3': 'currency/m3', 'selling_price_per_m3': 'currency/m3', 'total_project_value': 'currency'},
@@ -193,6 +199,8 @@ def cost_buildup_concrete(
     indirect_percent: float,
     margin_percent: float,
     waste_percent: float,
+    aggregate_kg_m3: float = _CONCRETE_K.aggregate_kg_m3,
+    water_l_m3: float = _CONCRETE_K.water_l_m3,
     currency: str = "",
 ) -> Dict[str, Any]:
     """Full concrete cost build-up per m3, from the project's own rates,
@@ -205,9 +213,10 @@ def cost_buildup_concrete(
 
         selling = direct × (1 + indirect_percent/100) / (1 − margin_percent/100)
 
-    so a margin of 100 percent or more is refused. Physical constants
-    applied (listed with the result): combined aggregate 1839 kg/m3 and
-    mixing water 160 L/m3 of a normal-weight mix.
+    so a margin of 100 percent or more is refused. Physical constants,
+    used when not given and then listed with the result: combined
+    aggregate 1839 kg/m3 (aggregate_kg_m3) and mixing water 160 L/m3
+    (water_l_m3) of a normal-weight mix.
     """
     refused = _first_refusal(
         _negative_refusal("quantity_m3", quantity_m3),
@@ -221,8 +230,8 @@ def cost_buildup_concrete(
     indirect = float(indirect_percent) / 100.0
     margin = float(margin_percent) / 100.0
     cement_cost = (cement_kg_m3 / 1000) * cement_price_per_t
-    aggregate_cost = (_CONCRETE_K.aggregate_kg_m3 / 1000) * aggregate_price_per_t
-    water_cost = (_CONCRETE_K.water_l_m3 / 1000) * water_price_per_m3
+    aggregate_cost = (float(aggregate_kg_m3) / 1000) * aggregate_price_per_t
+    water_cost = (float(water_l_m3) / 1000) * water_price_per_m3
     material_cost = (
         cement_cost
         + aggregate_cost
@@ -439,7 +448,7 @@ def mobilization_cost_estimate(
     include_it: bool = True,
     include_warehouse_equipment: bool = True,
     include_demobilization: bool = True,
-    remote_area_factor: float = 1.0,
+    remote_area_factor: Optional[float] = None,
     office_rate_per_person_month: Optional[float] = None,
     camp_rate_per_person_month: Optional[float] = None,
     transport_rate_per_person_month: Optional[float] = None,
@@ -461,11 +470,16 @@ def mobilization_cost_estimate(
     a required input for each item that is included; every item is
     included unless the caller switches it off, and an item switched off
     asks for nothing. ``camp_type`` is a label only. ``remote_area_factor``
-    multiplies all lines; it is 1 (no uplift) unless the caller states one,
-    and the result lists it under the defaults used.
+    multiplies all lines; it is a commercial choice, so it is required and
+    never assumed (1 for no uplift).
     """
     def _v(x):
         return float(x)
+
+    if remote_area_factor in (None, ""):
+        return {"error": "remote_area_factor not given: give 1 for no remote-area uplift",
+                "needs_input": ["remote_area_factor"]}
+    remote_area_factor = float(remote_area_factor)
 
     need = {
         "office_rate_per_person_month": include_offices,

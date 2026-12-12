@@ -2138,6 +2138,22 @@ def _bind_label_word_before_figure(
         consumed.append(span)
 
 
+def _series_inputs(fn: Any, spec: Any) -> set:
+    """The inputs that take a series: a ``list`` in the signature, or a
+    declared label that says so ("monthly cost (series)")."""
+    names = set()
+    try:
+        for name, prm in _inspect.signature(fn).parameters.items():
+            if prm.annotation in (list, "list"):
+                names.add(name)
+    except (TypeError, ValueError):
+        pass
+    for name, param in (getattr(spec, "params", None) or {}).items():
+        if "(series" in str(getattr(param, "label", "") or ""):
+            names.add(name)
+    return names
+
+
 def extract_calculation_params_from_text(
     fn: Any,
     text: str,
@@ -2170,6 +2186,7 @@ def extract_calculation_params_from_text(
     consumed.extend(g[0] for g in grades)
     spec = _formula_spec(fn)
     declared_units = dict(spec.inputs or {}) if spec else {}
+    series_inputs = _series_inputs(fn, spec)
 
     for label, dest in sorted(labels.items(), key=lambda kv: len(kv[0]), reverse=True):
         if dest in found:
@@ -2212,7 +2229,26 @@ def extract_calculation_params_from_text(
             continue
         found[dest] = _to_param_unit(num, match.group(2) if match.lastindex and match.lastindex >= 2 else None,
                                      dest, declared_units.get(dest, ""))
-        consumed.append(match.span())
+        span = match.span()
+        if dest in series_inputs:
+            # A series input takes every figure of its list ("monthly value
+            # 100000, 200000, 200000"), never only the first (owner's policy
+            # 12 Dec, P6: a cut series is a wrong figure, not a fill).
+            figures, end = [found[dest]], span[1]
+            nxt = re.compile(rf"\s*(?:,|;?\s*and)\s*({_TEXT_NUM_RE})(?![\dA-Za-z%])", re.IGNORECASE)
+            while True:
+                more = nxt.match(raw, end)
+                if more is None:
+                    break
+                value = _bound_figure(more, 1, raw)
+                if value is None:
+                    break
+                figures.append(_to_param_unit(value, None, dest, declared_units.get(dest, "")))
+                end = more.end()
+            if len(figures) > 1:
+                found[dest] = figures
+                span = (span[0], end)
+        consumed.append(span)
 
     # A period or a comma-space is punctuation. A comma that is followed by
     # a digit is still this number (a thousands group). Digits glued to a

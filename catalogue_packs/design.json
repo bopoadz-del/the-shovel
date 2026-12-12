@@ -210,7 +210,7 @@
     },
     {
       "id": "formula:carbon_footprint_concrete",
-      "fingerprint": "sha256:52d6d7e736ee3add",
+      "fingerprint": "sha256:64eb655b238c422d",
       "approved": false,
       "purpose": "Embodied carbon of a concrete volume: the volume in m3 times a factor in kgCO2e/m3, given in kgCO2e and in tCO2e. The factor is the supplier's EPD figure when passed, otherwise an indicative table by grade: c20 260, c25 290, c30 320 (used when no grade is passed), c35 350 and c40 390. 50 m3 gives 16000.0 kgCO2e (16.0 t) with no grade, 19500.0 at C40 and 13000.0 at c20; at C45 with 410 passed, 20500.0. Another grade without a factor is refused naming the known ones; a written C32/40 is read as C32 and refused. A volume of 0 gives 0.",
       "not_to_be_confused_with": [
@@ -1059,7 +1059,7 @@
     },
     {
       "id": "poured_volume_to_embodied_carbon",
-      "fingerprint": "sha256:c50842ed2f209f78",
+      "fingerprint": "sha256:f5a8431a5544c476",
       "approved": false,
       "purpose": "Embodied carbon of a rectangular pour: the volume with its waste allowance (the concrete bought, not only the concrete left in place) times the grade's indicative factor. The factor table is indicative; a supplier's EPD figure replaces it when passed.",
       "steps": [
@@ -1068,7 +1068,10 @@
           "inputs": {
             "length_m": 20,
             "width_m": 10,
-            "depth_m": 0.25
+            "depth_m": 0.25,
+            "shape": "rectangular",
+            "quantity": 1,
+            "waste_percent": 5
           }
         },
         {

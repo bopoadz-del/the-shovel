@@ -111,7 +111,7 @@ def test_m09_missing_input_mid_chain_is_named_not_defaulted(given, missing):
 
 
 # ------------------ M10 (CI part) M01 rerun after each correction of input
-# net = L x W x t; order = net x 1.05; cost = order x rate.
+# net = L x W x t; order = net x 1.05 (waste_percent 5); cost = order x rate.
 
 @pytest.mark.parametrize("thick, rate, net, order, cost", [
     (0.30, 310, 86.4, 90.72, 28_123.20),  # 24*12*0.30 = 86.4; *1.05 = 90.72; *310 = 28,123.20
@@ -119,7 +119,7 @@ def test_m09_missing_input_mid_chain_is_named_not_defaulted(given, missing):
 ])
 def test_m10_corrected_inputs_recompute_every_downstream_figure(thick, rate, net, order, cost):
     vol = _ok("concrete_volume", {"length_m": 24, "width_m": 12, "thickness_m": thick,
-                                  "waste_factor": 0.05})
+                                  "waste_percent": 5})
     assert vol["net_volume_m3"] == pytest.approx(net, rel=_REL)
     assert vol["volume_with_waste_m3"] == pytest.approx(order, rel=_REL)
     priced = _ok("unit_cost_total", {"quantity": vol["volume_with_waste_m3"], "unit_rate": rate})
@@ -163,9 +163,11 @@ def test_m15_erection_then_lift_capacity_then_crane_hire(beam_t, rig_t, dyn, cha
         "dry_hire_rate_per_month": dry, "operator_rate_per_month": op,
         "riggers_rate_per_month": rig_rate,
         # stated by the caller, never assumed (owner's policy 12 Dec 2026): the
-        # crew is included, and the mobilisation lump sums are the old ratios
+        # crew is included, the mobilisation lump sums are the old ratios, and
+        # the remote area factor is 1 (no uplift)
         "include_operator": True, "include_riggers": True,
-        "mobilization_per_crane": dry * 0.5, "demobilization_per_crane": dry * 0.375})
+        "mobilization_per_crane": dry * 0.5, "demobilization_per_crane": dry * 0.375,
+        "remote_area_factor": 1})
     assert hire["per_crane_monthly"] == pytest.approx(monthly, rel=_REL)
     assert hire["total_project_cost"] == pytest.approx(total, rel=_REL)
 

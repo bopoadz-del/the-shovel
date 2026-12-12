@@ -212,6 +212,32 @@
         "basis": ""
       },
       {
+        "name": "aggregate_kg_m3",
+        "label": "combined aggregate per m3 (physical constant 1839)",
+        "type": "number",
+        "unit": "kg/m3",
+        "range": [
+          0,
+          3000
+        ],
+        "required": false,
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
+        "name": "water_l_m3",
+        "label": "mixing water per m3 (physical constant 160)",
+        "type": "number",
+        "unit": "L/m3",
+        "range": [
+          0,
+          1000
+        ],
+        "required": false,
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
         "name": "currency",
         "label": "currency of the rates",
         "type": "text",

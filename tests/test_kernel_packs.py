@@ -276,7 +276,7 @@ def test_linked_units_that_disagree_are_refused(pack, entries, chain_id, step, n
 
 @pytest.mark.parametrize("chain_id,step,name,output", [
     ("slab_rebar_to_price", 2, "quantity_kg", "quantity"),                 # output with no unit
-    ("slab_concrete_to_price", 1, "quantity_m3", "waste_factor"),          # output with no unit
+    ("slab_concrete_to_price", 1, "quantity_m3", "waste_not_given"),       # output with no unit
 ])
 def test_a_link_with_an_undeclared_unit_cannot_be_checked(pack, entries, chain_id, step, name, output):
     chain = _chain(pack, chain_id)
@@ -353,7 +353,7 @@ def test_a_changed_input_changes_the_figures(pack, entries, chain_id, figure, fa
     chain = _chain(pack, chain_id)
     first = chain["steps"][0]["inputs"]
     key = next(k for k, v in first.items() if isinstance(v, (int, float)) and not isinstance(v, bool)
-               and k not in ("waste_factor", "bar_diameter_mm"))
+               and k not in ("waste_percent", "bar_diameter_mm"))
     first[key] = first[key] * factor
     found = kp.example_problems(chain, entries)
     assert any(f"step {chain['example'][figure]['step']} {chain['example'][figure]['output']}" in p
@@ -2446,14 +2446,21 @@ def test_procurement_tender_weights_are_given_never_built_in(procurement, order)
 
 
 @pytest.mark.parametrize("score", [80, 60])
-def test_procurement_tender_weights_add_to_100_or_1_and_are_never_rescaled(procurement, score):
+def test_procurement_tender_weights_add_to_exactly_100_and_are_never_rescaled(procurement, score):
     words = _purpose(procurement, "formula:evaluate_tender")
-    assert "Weights adding to 100 (within 0.5) are percents and weights adding to 1 are fractions" in words
-    assert "any other sum is refused and none is rescaled" in words
-    status, result = _tender([{"name": "A", "technical": score, "commercial": 50}], {"technical": 60, "commercial": 39.5})
-    assert status == "success" and _totals(result) == [("A", round(score * 0.6 + 50 * 0.395, 2))]
-    status, result = _tender([{"name": "A", "technical": score, "commercial": 50}], {"technical": 0.6, "commercial": 0.4})
+    assert "Weights are percents and must add to exactly 100" in words
+    assert "weights adding to 1 are refused as fractions, with the percent form named" in words
+    assert "any other sum is refused, and none is rescaled" in words
+    status, result = _tender([{"name": "A", "technical": score, "commercial": 50}], {"technical": 60, "commercial": 40})
     assert status == "success" and _totals(result) == [("A", round(score * 0.6 + 50 * 0.4, 2))]
+    # 99.5 was once taken as 100 within a tolerance: it is refused, never rescaled
+    status, _ = _tender([{"name": "A", "technical": score, "commercial": 50}], {"technical": 60, "commercial": 39.5})
+    assert status == "error"
+    # fractions adding to 1 are refused, and the refusal names the percent form
+    from app.lib.construction_formulas import run_calculation
+    envelope = run_calculation("evaluate_tender", {"tenderers": [{"name": "A", "technical": score, "commercial": 50}],
+                                                   "weights": {"technical": 0.6, "commercial": 0.4}})
+    assert envelope["status"] == "error" and "technical 60, commercial 40" in str(envelope)
     status, _ = _tender([{"name": "A", "technical": score, "commercial": 50}], {"technical": 60, "commercial": 39.4})
     assert status == "error"
 
@@ -2495,10 +2502,10 @@ def test_procurement_tender_missing_score_range_and_ties_are_as_the_words_say(pr
                                                                 {"name": "B", "commercial": 90}],
                                                   "weights": {"technical": 50, "commercial": 50}})
     assert envelope["status"] == "error" and "commercial" in envelope["error"] and "A" in envelope["error"]
-    status, _ = _tender([{"name": "A", "technical": 150}], {"technical": 1})
+    status, _ = _tender([{"name": "A", "technical": 150}], {"technical": 100})
     assert status == "error"
     second = "B" if first == "A" else "A"
-    status, result = _tender([{"name": first, "technical": 80}, {"name": second, "technical": 80}], {"technical": 1})
+    status, result = _tender([{"name": first, "technical": 80}, {"name": second, "technical": 80}], {"technical": 100})
     assert [t["rank"] for t in result["ranked_tenderers"]] == [1, 1]
     assert result["recommended"] is None and result.get("tie_at_top")
 
@@ -3129,16 +3136,17 @@ _POLICY_KERNELS = ("kernel:quantities", "kernel:planning", "kernel:procurement")
 @pytest.mark.parametrize("kernel", _POLICY_KERNELS)
 def test_every_switched_on_line_says_how_it_was_verified(shipped, kernel):
     # P9: each switched-on line carries verified_by, run or read; a chain is
-    # always run, and so is a formula whose example says it was run.
+    # always run, and so is a line whose example says it was run. A craft
+    # item taught on the sheet is a line too.
     pack = shipped[kernel]
-    for part in ("formulas", "knowledge", "skills", "chains"):
+    for part in ("formulas", "knowledge", "skills", "chains", "craft"):
         for line in pack.get(part) or []:
             if not line["approved"]:
                 continue
             assert line.get("verified_by") in ("run", "read"), (kernel, line["id"])
             example = line.get("example")
             result = str(example.get("result", "")) if isinstance(example, dict) else ""
-            if part == "chains" or "(calculator run)" in result:
+            if part == "chains" or "(calculator run)" in result or "evaluator run)" in result:
                 assert line["verified_by"] == "run", (kernel, line["id"])
 
 

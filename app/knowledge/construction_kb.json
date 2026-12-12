@@ -43,20 +43,24 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Earthworks swelling factor from Proctor density and compaction",
-      "statement": "Swelling factor = (Proctor density A x Compaction C / 100) / Loose density B, with C in percent as the source table gives it (96 for 96 percent). Reference table sub-base row: A=2.18, B=1.6, C=96 gives D=1.308, the published 1.31. C is always a percent; a fraction such as 0.96 is the wrong convention and gives 0.013.",
+      "statement": "Swelling factor = (Proctor density A x Compaction C / 100) / Loose density B, with C in percent as the source table gives it (96 for 96 percent). Reference table sub-base row: A=2.18, B=1.6, C=96 gives D=1.308, the published 1.31. C is always a percent; a fraction such as 0.96 is the wrong convention and is refused, and so is a value of 0 or less.",
       "expression": "(A * C) / (100 * B)",
       "variables": {
         "A": {
           "unit": "ton/meter**3",
-          "desc": "Modified Proctor density"
+          "desc": "Modified Proctor density",
+          "above_zero": true
         },
         "B": {
           "unit": "ton/meter**3",
-          "desc": "Loose density"
+          "desc": "Loose density",
+          "above_zero": true
         },
         "C": {
           "unit": "percent",
-          "desc": "Compaction, percent (96 for 96 percent)"
+          "desc": "Compaction, percent (96 for 96 percent)",
+          "above_zero": true,
+          "refuse_fraction": true
         }
       },
       "thresholds": {
@@ -1931,7 +1935,7 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Theoretical bitumen consumption of laid asphalt",
-      "statement": "Theoretical bitumen (t) = tonnage of asphalt laid x the course's bitumen content (% by mass of mix) / 100, per course layer. The bitumen content is an input (the course's sheet notes base 3.6 %, binder 4.15 %, wearing 4.45 %; see asphalt.bitumen_content). The monthly material sheet sets this against the bitumen actually consumed and the budget. Site-practice knowledge from course material; not a code or standard requirement.",
+      "statement": "Theoretical bitumen (t) = tonnage of asphalt laid x the course's bitumen content (% by mass of mix) / 100, per course layer. The bitumen content is an input (the course's sheet notes base 3.6 %, binder 4.15 %, wearing 4.45 %; see asphalt.bitumen_content). The monthly material sheet sets this against the bitumen actually consumed and the budget. The bitumen content is in percent (4.45 for 4.45 %); a fraction such as 0.0445 is refused. Site-practice knowledge from course material; not a code or standard requirement.",
       "expression": "tonnage_laid * bitumen_content / 100",
       "variables": {
         "tonnage_laid": {
@@ -1940,7 +1944,8 @@
         },
         "bitumen_content": {
           "unit": "percent",
-          "desc": "Bitumen content of that course, % by mass of total mix"
+          "desc": "Bitumen content of that course, % by mass of total mix",
+          "refuse_fraction": true
         }
       },
       "thresholds": {
@@ -1970,7 +1975,7 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Budgeted bitumen for laid asphalt",
-      "statement": "Budget bitumen (t) = tonnage of asphalt laid x the budget allowance (%) / 100. The allowance is an input and depends on the bitumen grade (the course's sheet notes 4.5 % for 60/70 and 4.8 % for 40/50). The material sheet sets the budget against theoretical and actual consumption. Site-practice knowledge from course material; not a code or standard requirement.",
+      "statement": "Budget bitumen (t) = tonnage of asphalt laid x the budget allowance (%) / 100. The allowance is an input and depends on the bitumen grade (the course's sheet notes 4.5 % for 60/70 and 4.8 % for 40/50). The material sheet sets the budget against theoretical and actual consumption. The allowance is in percent (4.5 for 4.5 %); a fraction such as 0.045 is refused. Site-practice knowledge from course material; not a code or standard requirement.",
       "expression": "tonnage_laid * budget_allowance / 100",
       "variables": {
         "tonnage_laid": {
@@ -1979,7 +1984,8 @@
         },
         "budget_allowance": {
           "unit": "percent",
-          "desc": "Budget bitumen allowance for the grade used, % of mix"
+          "desc": "Budget bitumen allowance for the grade used, % of mix",
+          "refuse_fraction": true
         }
       },
       "thresholds": {
@@ -2165,16 +2171,18 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Paver hours to lay an asphalt quantity",
-      "statement": "Paving time (hr) = asphalt tonnage to lay / paver production rate (t/hr). The rate is an input taken from the cited production norm for the layer (the course's paver norms: stabilized sub-base 280, asphalt base course 320, wearing course 240 t/hr); truck numbers follow from plant and paver capacity, paver speed and the haul distance. Site-practice knowledge from course material; not a code or standard requirement.",
+      "statement": "Paving time (hr) = asphalt tonnage to lay / paver production rate (t/hr). The rate is an input taken from the cited production norm for the layer (the course's paver norms: stabilized sub-base 280, asphalt base course 320, wearing course 240 t/hr); truck numbers follow from plant and paver capacity, paver speed and the haul distance. A tonnage or a paver rate of 0 or less is refused by name. Site-practice knowledge from course material; not a code or standard requirement.",
       "expression": "tonnage_to_lay / paver_rate",
       "variables": {
         "tonnage_to_lay": {
           "unit": "tonne",
-          "desc": "Asphalt (or stabilized material) to be laid"
+          "desc": "Asphalt (or stabilized material) to be laid",
+          "above_zero": true
         },
         "paver_rate": {
           "unit": "tonne/hour",
-          "desc": "Paver production rate for the layer"
+          "desc": "Paver production rate for the layer",
+          "above_zero": true
         }
       },
       "thresholds": {
@@ -2996,7 +3004,7 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Water to add for compaction per day",
-      "statement": "Water to add (t/day) = daily fill quantity x material density x (optimum moisture - natural moisture) / 100, moisture in percent. A negative result means the fill is wetter than optimum: no water is added and the fill needs drying out, which this formula does not size. Water per hour = daily water / working hours; tankers = water per hour / (tanker load x trips per hour) rounded up (equipment.cycle_production then equipment.machines_required, with the tanker load in t). Site-practice knowledge from course material; not a code or standard requirement.",
+      "statement": "Water to add (t/day) = daily fill quantity x material density x (optimum moisture - natural moisture) / 100, moisture in percent. A negative result means the fill is wetter than optimum: no water is added and the fill needs drying out, which this formula does not size. Water per hour = daily water / working hours; tankers = water per hour / (tanker load x trips per hour) rounded up (equipment.cycle_production then equipment.machines_required, with the tanker load in t). The optimum moisture is in percent (8 for 8 %); a fraction such as 0.08 is refused, and so is a negative moisture. Site-practice knowledge from course material; not a code or standard requirement.",
       "expression": "daily_quantity * density * (optimum_moisture - natural_moisture) / 100",
       "variables": {
         "daily_quantity": {
@@ -3009,7 +3017,8 @@
         },
         "optimum_moisture": {
           "unit": "percent",
-          "desc": "Optimum moisture content (laboratory)"
+          "desc": "Optimum moisture content (laboratory)",
+          "refuse_fraction": true
         },
         "natural_moisture": {
           "unit": "percent",

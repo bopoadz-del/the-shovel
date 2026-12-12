@@ -60,14 +60,18 @@ from app.lib import formula_registry
 #: document; a long document read from its start only; a bill or sheet row found
 #: by a word its own cell prints). Their pins were recomputed with the new words
 #: in and are PENDING the owner's read-back, listed in the PR body.
+#: concrete_volume, excavation_volume and backfill_volume were re-worded on
+#: 12 Dec under the owner's standing policy (call C3: waste_percent, bulking_factor
+#: and swell_factor, none assumed when not given); their pins were recomputed with
+#: the new purposes in, which match the base pack lines word for word.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
     "formula:cpm_network": "6c11e2e07af0fee94d6f1ec9a8ae237dd6da4aa27b77d5229db8dfc6eafde159",
     "formula:critical_path_float": "0393ef16fe0bbfab28015bc20a1f4ae8e05e350b348ec239edb6563a5e1c750c",
-    "formula:concrete_volume": "9b78eea37c1842d7b8f7e53bbe023204a3fae6556968f64d08cb319b39c5d5bf",
-    "formula:excavation_volume": "a7b1313e280bb860090a334096e27fed547524635069b6f9293d1daa2ac3def7",
-    "formula:backfill_volume": "8fbf52d91cb8644a9f25232ca98f99d419957e7da6d23c7f71a111a6cdc5774f",
+    "formula:concrete_volume": "1da6d1c7814c345d11a34a6c0ad15fd816aac9c557a6738492cc20ce65a0f3e2",
+    "formula:excavation_volume": "0499d6a457fb956932890f52cd61a2064852ceb79a8185755284816e9d682b42",
+    "formula:backfill_volume": "51a99ee90aef1fe3bbe91ab9dca7d76a6f6579eefa73df0f04adc88e97ea3157",
     "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",
     "formula:calculate_payment": "0821e6a5527cbd615641f99f1828a88b08cbc58ff6630f1b7a8fc6b83383ef03",
     "formula:progress_quantity": "e2fdbe7c0323e614775496be10522a9ccbc49a2339e7c02255aee147f26a9bb1",

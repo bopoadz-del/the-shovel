@@ -169,7 +169,8 @@ def test_dewatering_uplift_check_construction_calc_alias_shapes():
 
 # ── excavation_volume (wrong_number 1-of-2) ────────────────────────────────
 
-# Gated oracle: 20×10×3 m, 25% bulk → bank 600, loose 750.
+# Gated oracle: 20×10×3 m, bulking factor 1.25 (+25%) → bank 600, loose 750.
+# The bulking factor is given, never assumed (owner's policy 12 Dec, C3).
 # Leftover L6: 14.5×3.2×1.75 → bank 81.2.
 
 
@@ -179,7 +180,7 @@ def test_excavation_volume_harness_20x10x3_is_600_bank_750_loose():
     assert expected_bank == pytest.approx(600.0)
     assert expected_loose == pytest.approx(750.0)
     inner = _ok("excavation_volume", {
-        "length_m": 20, "width_m": 10, "depth_m": 3,
+        "length_m": 20, "width_m": 10, "depth_m": 3, "bulking_factor": 1.25,
     })
     assert inner["bank_volume_m3"] == pytest.approx(expected_bank, abs=0.01)
     assert inner["loose_volume_m3"] == pytest.approx(expected_loose, abs=0.01)
@@ -187,11 +188,11 @@ def test_excavation_volume_harness_20x10x3_is_600_bank_750_loose():
 
 def test_excavation_volume_lwd_and_height_aliases():
     for params in (
-        {"l": 20, "w": 10, "d": 3},
-        {"length": 20, "width": 10, "height": 3},
-        {"length_m": 20, "width_m": 10, "height_m": 3},
-        {"L": 20, "B": 10, "depth": 3},
-        {"input": {"l": 20, "w": 10, "d": 3}},
+        {"l": 20, "w": 10, "d": 3, "bulking_factor": 1.25},
+        {"length": 20, "width": 10, "height": 3, "bulking_factor": 1.25},
+        {"length_m": 20, "width_m": 10, "height_m": 3, "bulking_factor": 1.25},
+        {"L": 20, "B": 10, "depth": 3, "bulking_factor": 1.25},
+        {"input": {"l": 20, "w": 10, "d": 3, "bulking_factor": 1.25}},
     ):
         inner = _ok("excavation_volume", params)
         assert inner["bank_volume_m3"] == pytest.approx(600.0, abs=0.01), params
@@ -201,15 +202,16 @@ def test_excavation_volume_lwd_and_height_aliases():
 def test_excavation_volume_leftover_l6_is_81_2_bank():
     expected = 14.5 * 3.2 * 1.75
     assert expected == pytest.approx(81.2, abs=0.01)
-    inner = _ok("excavation_volume", {
-        "text": (
-            "Bank volume of a rectangular trench 14.5 m long by "
-            "3.2 m wide by 1.75 m deep."
-        ),
-    })
+    text = ("Bank volume of a rectangular trench 14.5 m long by "
+            "3.2 m wide by 1.75 m deep.")
+    inner = _ok("excavation_volume", {"text": text})
     assert inner["bank_volume_m3"] == pytest.approx(81.2, abs=0.05)
-    # Default 25% bulking is the gated factor, not a second formula.
-    assert inner["loose_volume_m3"] == pytest.approx(81.2 * 1.25, abs=0.05)
+    # No bulking factor is assumed: without one the loose volume is not given.
+    assert "loose_volume_m3" not in inner and "loose_volume_not_given" in inner
+    # The given factor (1.25 for +25%) is the gated factor, not a second formula.
+    bulked = _ok("excavation_volume", {"text": text, "bulking_factor": 1.25})
+    assert bulked["bank_volume_m3"] == pytest.approx(81.2, abs=0.05)
+    assert bulked["loose_volume_m3"] == pytest.approx(81.2 * 1.25, abs=0.05)
 
 
 def test_excavation_volume_lwt_chain_in_text():
@@ -272,27 +274,33 @@ def test_live_probe_dewatering_assignment_string_binds():
 
 
 def test_live_probe_concrete_volume_includes_net_15_and_waste_15_75():
-    """length=10,width=5,thickness=0.3 → net 15.0 and with-waste 15.75."""
-    inner = _ok("concrete_volume", "length=10,width=5,thickness=0.3")
+    """length=10,width=5,thickness=0.3,waste_percent=5 → net 15.0 and
+    with-waste 15.75. Without waste_percent: net 15.0, none assumed."""
+    inner = _ok("concrete_volume", "length=10,width=5,thickness=0.3,waste_percent=5")
     assert inner["net_volume_m3"] == pytest.approx(15.0, abs=0.001)
     assert inner["volume_m3"] == pytest.approx(15.75, abs=0.001)
     assert inner["volume_with_waste_m3"] == pytest.approx(15.75, abs=0.001)
-    assert inner["waste_factor"] == pytest.approx(0.05, abs=1e-9)
+    assert inner["waste_percent"] == pytest.approx(5.0, abs=1e-9)
     env = run_calculation("concrete_volume", "length=10, width=5, thickness=0.3")
     assert env.get("status") == "success", env
+    assert env["result"]["volume_m3"] == pytest.approx(15.0, abs=0.001)
+    assert "volume_with_waste_m3" not in env["result"] and "waste_not_given" in env["result"]
 
 
 def test_live_probe_excavation_keeps_bank_600_and_bulked_750():
-    """length=20,width=10,depth=3. Ask-2 wrong_number was bulking 25 vs 0.25."""
-    inner = _ok("excavation_volume", "length=20,width=10,depth=3")
+    """length=20,width=10,depth=3,bulking_factor=1.25. Ask-2 wrong_number was
+    bulking 25 vs 0.25: the bulking factor is now the multiplier (1.25 for
+    +25%), so a bulking of 25 is refused, never read as a percent."""
+    inner = _ok("excavation_volume", "length=20,width=10,depth=3,bulking_factor=1.25")
     assert inner["bank_volume_m3"] == pytest.approx(600.0, abs=0.01)
     assert inner["loose_volume_m3"] == pytest.approx(750.0, abs=0.01)
     assert inner["bulked_volume_m3"] == pytest.approx(750.0, abs=0.01)
-    percent = _ok("excavation_volume", {
+    percent = run_calculation("excavation_volume", {
         "length": 20, "width": 10, "depth": 3, "bulking": 25,
     })
-    assert percent["bank_volume_m3"] == pytest.approx(600.0, abs=0.01)
-    assert percent["loose_volume_m3"] == pytest.approx(750.0, abs=0.01)
+    assert percent.get("status") != "success", percent
+    assert "bulking factor" in percent["error"] and "(25)" in percent["error"]
+    assert "result" not in percent
 
 
 def test_json_string_params_nest_binds():
@@ -372,7 +380,7 @@ def test_concrete_mix_design_sg_wc_aliases():
 
 
 def test_concrete_volume_t_and_lwt_aliases():
-    inner = _ok("concrete_volume", {"l": 10, "w": 5, "t": 0.3})
+    inner = _ok("concrete_volume", {"l": 10, "w": 5, "t": 0.3, "waste_percent": 5})
     assert inner["net_volume_m3"] == pytest.approx(15.0, abs=0.001)
     assert inner["volume_m3"] == pytest.approx(15.75, abs=0.001)
     cyl = _ok("concrete_volume", {

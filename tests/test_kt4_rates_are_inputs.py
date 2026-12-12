@@ -54,12 +54,14 @@ def test_concrete_without_prices_asks():
 def test_mobilization_uses_given_rates(office):
     kw = dict(num_personnel=10, duration_months=2, include_camp=False, include_transport=False,
               include_safety_medical=False, office_rate_per_person_month=office, office_setup_cost=0,
-              it_rate_per_person_month=0, warehouse_equipment_cost=0, demobilization_cost=0)
+              it_rate_per_person_month=0, warehouse_equipment_cost=0, demobilization_cost=0,
+              remote_area_factor=1)
     assert mobilization_cost_estimate(**kw)["grand_total"] == office * 10 * 2
 
 
 def test_mobilization_asks_only_for_included_items():
-    out = mobilization_cost_estimate(num_personnel=10, duration_months=2, include_camp=False)
+    out = mobilization_cost_estimate(num_personnel=10, duration_months=2, include_camp=False,
+                                     remote_area_factor=1)
     assert "camp_rate_per_person_month" not in out["needs_input"]
     assert "office_rate_per_person_month" in out["needs_input"]
 

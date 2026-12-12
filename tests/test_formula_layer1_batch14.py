@@ -757,13 +757,13 @@ def test_f112_b_refused(net):
 # ---------------------------------------------------------------- F113 tender evaluation
 # Weighted total = sum(score_c x weight_c). The weights are the user's or
 # the tender's (owner policy 12 Dec, P1): the cases pass the figures the
-# calculator used to assume -- technical 0.45, commercial 0.45, hse 0.07,
-# local_content 0.03. A missing criterion score is refused, never read as
+# calculator used to assume -- technical 45, commercial 45, hse 7,
+# local_content 3, in percent adding to 100 (owner policy 12 Dec, P4). A missing criterion score is refused, never read as
 # 0, so a 0 is written where a case means 0. Highest total ranks first;
 # equal totals share a rank.
 F113 = "evaluate_tender"
 _F113_OUT = ("ranked_tenderers", "recommended")
-_F113_W = {"technical": 0.45, "commercial": 0.45, "hse": 0.07, "local_content": 0.03}
+_F113_W = {"technical": 45, "commercial": 45, "hse": 7, "local_content": 3}
 _F113_ZERO = {"hse_score": 0, "local_content_score": 0}
 _F113_AB = [
     {"name": "A", "technical_score": 80, "commercial_score": 70, "hse_score": 90,
@@ -787,8 +787,8 @@ def _f113_totals(result: dict) -> dict:
     # the same weights, hse and local content scored 0: C 40.5 + 27 = 67.5;
     # D 33.75 + 36 = 69.75
     ({"tenderers": _F113_CD, "weights": _F113_W}, {"C": 67.5, "D": 69.75}, "D"),
-    # the user's weights 0.6 / 0.4 flip the ranking: C 54 + 24 = 78; D 45 + 32 = 77
-    ({"tenderers": _F113_CD, "weights": {"technical": 0.6, "commercial": 0.4}},
+    # the user's weights 60 / 40 flip the ranking: C 54 + 24 = 78; D 45 + 32 = 77
+    ({"tenderers": _F113_CD, "weights": {"technical": 60, "commercial": 40}},
      {"C": 78.0, "D": 77.0}, "C"),
 ])
 def test_f113_t(params, totals, winner):
@@ -813,7 +813,7 @@ def test_f113_u_other_forms_same_scores(tenderers):
     assert _f113_totals(r) == pytest.approx({"C": 67.5, "D": 69.75}, abs=0.01)
 
 
-@pytest.mark.parametrize("params", [{}, {"weights": {"technical": 0.5, "commercial": 0.5}}])
+@pytest.mark.parametrize("params", [{}, {"weights": {"technical": 50, "commercial": 50}}])
 def test_f113_m(params):
     _asks(F113, params, "tenderers", _F113_OUT)
 
@@ -880,7 +880,7 @@ def test_f113_b_single_submission_scored(tenderer, total):
 F114 = "mobilization_cost_estimate"
 _F114_OUT = ("grand_total", "total_recurring", "total_fixed")
 _F114_A = {
-    "num_personnel": 50, "duration_months": 12,
+    "num_personnel": 50, "duration_months": 12, "remote_area_factor": 1,
     "office_rate_per_person_month": 100, "camp_rate_per_person_month": 300,
     "transport_rate_per_person_month": 80, "safety_medical_rate_per_person_month": 20,
     "it_rate_per_person_month": 15, "office_setup_cost": 20000, "camp_setup_cost": 50000,

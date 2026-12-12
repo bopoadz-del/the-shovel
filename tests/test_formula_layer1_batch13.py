@@ -725,12 +725,14 @@ def test_f91_b_unequal_series_refused(comp, tot, wt):
     _refuses(F91, {"completed_units": comp, "total_units": tot, "weights": wt}, _F91_OUT)
 
 
+# Weights adding to 0 give no weighted figure: the call is refused and
+# names the weights (owner policy 12 Dec, P6), never a success with null.
 @pytest.mark.parametrize("wt", [[0, 0], [0]])
 def test_f91_b_zero_weights_give_no_weighted_figure(wt):
     n = len(wt)
-    r = _ok(F91, {"completed_units": [1] * n, "total_units": [2] * n, "weights": wt})
-    assert r["weighted_progress"] is None
-    assert r["element_progress"] == [0.5] * n
+    env = _refuses(F91, {"completed_units": [1] * n, "total_units": [2] * n, "weights": wt},
+                   _F91_OUT)
+    assert "weights add to 0" in env["error"], env
 
 
 # ---------------------------------------------------------------- F92 interior finishes

@@ -115,9 +115,12 @@ def test_earthworks_physical_worked_example():
 
 
 def test_earthworks_fraction_is_the_wrong_convention():
-    """C=0.96 is a fraction, not the declared percent; it no longer gives 1.31."""
-    out = kb.evaluate("earthworks.swelling_factor", A=2.18, B=1.6, C=0.96)
-    assert out["result"] == pytest.approx(0.01308, abs=0.0001)
+    """C=0.96 is a fraction, not the declared percent: it is refused with the
+    percent form named (owner's policy 12 Dec, P4), and so is C=0."""
+    with pytest.raises(ValueError, match="write 96 for 96 percent"):
+        kb.evaluate("earthworks.swelling_factor", A=2.18, B=1.6, C=0.96)
+    with pytest.raises(ValueError, match="C must be more than 0"):
+        kb.evaluate("earthworks.swelling_factor", A=2.18, B=1.6, C=0)
 
 
 def test_earthworks_operational_envelope():

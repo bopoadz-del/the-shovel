@@ -17,9 +17,9 @@
     },
     {
       "id": "formula:backfill_volume",
-      "fingerprint": "sha256:d67bcd4fbe0cbe55",
+      "fingerprint": "sha256:474487148ffd3bea",
       "approved": true,
-      "purpose": "Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for.",
+      "purpose": "Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for (void times swell_factor, 1.15 for 15 percent). The swell factor is never assumed: without it the void is given and the loose volume is not, and the result says the factor is needed; a figure below 1 is refused with the factor form named.",
       "not_to_be_confused_with": [
         {
           "id": "formula:excavation_volume",
@@ -38,9 +38,9 @@
     },
     {
       "id": "formula:concrete_volume",
-      "fingerprint": "sha256:47c53a6bd113ba55",
+      "fingerprint": "sha256:cbe3aeae995f7d95",
       "approved": true,
-      "purpose": "Volume of concrete in a rectangular element, a cylinder or a trapezoidal section, times the number of elements, with an optional waste allowance on top of the net volume.",
+      "purpose": "Volume of concrete in a rectangular element, a cylinder or a trapezoidal section, times the number of elements, with waste on top given as waste_percent (5 for 5 percent; 0 for none). Waste is never assumed: without it only the net volume is given and the result says the waste percent is needed; a fraction such as 0.05, or a waste_factor, is refused with the percent form named.",
       "not_to_be_confused_with": [
         {
           "id": "formula:excavation_volume",
@@ -68,22 +68,22 @@
     },
     {
       "id": "formula:diaphragm_wall_panel_volume",
-      "fingerprint": "sha256:a048d00c62b1c1ec",
+      "fingerprint": "sha256:62748f7ebbdbb0bd",
       "approved": true,
       "purpose": "Concrete volume of diaphragm wall panels: panel length x wall thickness x excavation depth per panel, times the number of panels, and that total with a fixed 1.10 tremie allowance.",
       "not_to_be_confused_with": [
         {
           "id": "formula:concrete_volume",
-          "difference": "concrete_volume's waste share is an input (0.05 when not given); diaphragm_wall_panel_volume's allowance is a fixed 1.10 on the neat volume, not an input."
+          "difference": "concrete_volume's waste is an input in percent (5 for 5 percent) and is never assumed; diaphragm_wall_panel_volume's allowance is a fixed 1.10 on the neat volume, not an input."
         }
       ],
       "stage": 50
     },
     {
       "id": "formula:excavation_volume",
-      "fingerprint": "sha256:cbe71c8935e0f68f",
+      "fingerprint": "sha256:ac19a4871fb2f1ea",
       "approved": true,
-      "purpose": "In-situ (bank) volume of soil dug from a rectangular pit or trench, and the loose volume after bulking, for haulage and disposal.",
+      "purpose": "In-situ (bank) volume of soil dug from a rectangular pit or trench, and the loose volume after bulking (bank times bulking_factor, 1.25 for 25 percent), for haulage and disposal. The factor is never assumed: without it only the bank volume is given and the result says the factor is needed; a figure below 1, or a bulking_percent, is refused with the factor form named.",
       "not_to_be_confused_with": [
         {
           "id": "formula:backfill_volume",
@@ -175,7 +175,7 @@
   "chains": [
     {
       "id": "pit_dig_place_backfill",
-      "fingerprint": "sha256:9794138febba044a",
+      "fingerprint": "sha256:f2b81f97a1804a91",
       "approved": true,
       "purpose": "Earthwork round a footing: the bank volume dug from the pit, the footing's own concrete, and the backfill left once the footing is in, with the loose volume to bring in. The footing's net volume, not its volume with waste, is what takes up the pit.",
       "steps": [
@@ -185,7 +185,7 @@
             "length_m": 6,
             "width_m": 4,
             "depth_m": 1.5,
-            "bulking_factor": 0.25
+            "bulking_factor": 1.25
           }
         },
         {
@@ -194,7 +194,9 @@
             "length_m": 5,
             "width_m": 3,
             "thickness_m": 0.6,
-            "waste_factor": 0.05
+            "waste_percent": 5,
+            "shape": "rectangular",
+            "quantity": 1
           }
         },
         {
@@ -212,7 +214,7 @@
                 "output": "net_volume_m3"
               }
             },
-            "swell_factor": 0.15
+            "swell_factor": 1.15
           }
         }
       ],

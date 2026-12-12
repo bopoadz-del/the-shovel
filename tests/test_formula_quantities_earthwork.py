@@ -11,7 +11,7 @@ from app.lib.construction_formulas import CALCULATORS
 
 def test_concrete_volume_rectangular():
     # 10*5*0.3 = 15 m3; +5% = 15.75.
-    r = CALCULATORS["concrete_volume"](length_m=10, width_m=5, thickness_m=0.3)
+    r = CALCULATORS["concrete_volume"](length_m=10, width_m=5, thickness_m=0.3, waste_percent=5)
     assert r["net_volume_m3"] == pytest.approx(15.0, abs=0.001)
     assert r["volume_with_waste_m3"] == pytest.approx(15.75, abs=0.001)
 
@@ -25,7 +25,8 @@ def test_concrete_volume_cylinder():
 def test_concrete_volume_trapezoidal():
     # ((2+4)/2*1.5)*10 = 4.5*10 = 45 m3; +5% = 47.25.
     r = CALCULATORS["concrete_volume"](shape="trapezoidal", top_width_m=2,
-                                       bottom_width_m=4, depth_m=1.5, length_m=10)
+                                       bottom_width_m=4, depth_m=1.5, length_m=10,
+                                       waste_percent=5)
     assert r["net_volume_m3"] == pytest.approx(45.0, abs=0.001)
     assert r["volume_with_waste_m3"] == pytest.approx(47.25, abs=0.001)
 
@@ -65,14 +66,15 @@ def test_rebar_by_area_one_way():
 
 def test_excavation_volume():
     # 20*10*3 = 600 bank; *1.25 = 750 loose.
-    r = CALCULATORS["excavation_volume"](length_m=20, width_m=10, depth_m=3)
+    r = CALCULATORS["excavation_volume"](length_m=20, width_m=10, depth_m=3, bulking_factor=1.25)
     assert r["bank_volume_m3"] == pytest.approx(600.0, abs=0.01)
     assert r["loose_volume_m3"] == pytest.approx(750.0, abs=0.01)
 
 
 def test_backfill_volume():
     # void = 600 - 200 = 400; *1.20 = 480 loose.
-    r = CALCULATORS["backfill_volume"](excavation_bank_m3=600, structure_volume_m3=200)
+    r = CALCULATORS["backfill_volume"](excavation_bank_m3=600, structure_volume_m3=200,
+                                       swell_factor=1.2)
     assert r["void_volume_m3"] == pytest.approx(400.0, abs=0.01)
     assert r["loose_backfill_needed_m3"] == pytest.approx(480.0, abs=0.01)
 
