@@ -168,26 +168,32 @@ _MIX = dict(quantity_m3=18.9, cement_kg_m3=400, cement_price_per_t=300, aggregat
             waste_percent=3, indirect_percent=18, margin_percent=15)
 
 
-@pytest.mark.parametrize("field, value, refusal", [
+@pytest.mark.parametrize("field, value, refusal, accepts", [
     ("aggregate_kg_m3", 1.839,
      "aggregate_kg_m3 1.839 is outside what a real mix takes: combined aggregate is in kg per m3 "
-     "of concrete, 300 to 4000. If that figure is in t per m3, it is 1839 kg per m3."),
+     "of concrete, 300 to 4000. If that figure is in t per m3, it is 1839 kg per m3.",
+     "(300 kg/m³ to 4,000 kg/m³)"),
     ("water_l_m3", 0.16,
      "water_l_m3 0.16 is outside what a real mix takes: mixing water is in litres per m3 of "
-     "concrete, 50 to 400. If that figure is in m3 per m3, it is 160 litres per m3."),
+     "concrete, 50 to 400. If that figure is in m3 per m3, it is 160 litres per m3.",
+     "(50 L/m³ to 400 L/m³)"),
     ("cement_kg_m3", 0.4,
      "cement_kg_m3 0.4 is outside what a real mix takes: cement content is in kg per m3 of "
-     "concrete, 50 to 1000. If that figure is in t per m3, it is 400 kg per m3."),
+     "concrete, 50 to 1000. If that figure is in t per m3, it is 400 kg per m3.",
+     "(50 kg/m³ to 1,000 kg/m³)"),
     ("cement_kg_m3", 20,
      "cement_kg_m3 20 is outside what a real mix takes: cement content is in kg per m3 of "
-     "concrete, 50 to 1000."),
+     "concrete, 50 to 1000.",
+     "(50 kg/m³ to 1,000 kg/m³)"),
 ])
-def test_wrong_unit_batch_content_is_refused(field, value, refusal):
+def test_wrong_unit_batch_content_is_refused(field, value, refusal, accepts):
     assert _mix_content_refusal(field, value) == refusal
     assert cost_buildup_concrete(**{**_MIX, field: value}) == {"error": refusal}
+    # Through the calculator the field's declared range, the same bounds as
+    # the words above, refuses it first and names that one range.
     env = run_calculation("cost_buildup_concrete", {**_MIX, field: value})
     assert env["status"] != "success"
-    assert refusal in env["error"]
+    assert accepts in env["error"]
 
 
 @pytest.mark.parametrize("given, selling, value", [

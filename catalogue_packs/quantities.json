@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:concrete_mix_proportions",
-      "fingerprint": "sha256:a7fdcdd4ffa1dafe",
+      "fingerprint": "sha256:96e4a101cb491aed",
       "approved": true,
       "purpose": "Cement, sand and aggregate volumes for a wet concrete volume, from the caller's own mix parts and a waste percent (5 for 5 percent, 0 for none). The wet volume becomes dry volume through the dry-volume factor 1.54, a physical constant (the voids a dry mix fills) used when no other factor is given and listed under the defaults used.",
       "not_to_be_confused_with": [
@@ -29,7 +29,7 @@
     },
     {
       "id": "formula:cost_buildup_concrete",
-      "fingerprint": "sha256:12a0222c0fa6d5be",
+      "fingerprint": "sha256:97f6c51af09cfba4",
       "approved": true,
       "purpose": "Selling price per cubic metre of concrete and the value of a given volume, from the caller's cement, microsilica and plasticiser contents and material prices, per-m3 plant, labour, erection, power and indirect lines, a waste percent on the materials only, an indirect percent and a margin percent. The margin is margin on selling price: selling = direct x (1 + indirect/100) / (1 - margin/100). Each percent is written as a percent (15 for 15 percent). Aggregate 1839 kg and water 160 litres per cubic metre are physical constants of the mix, listed under the constants used when not given; the caller can pass aggregate_kg_m3 and water_l_m3 for another mix.",
       "not_to_be_confused_with": [
@@ -58,7 +58,7 @@
     },
     {
       "id": "formula:cost_buildup_formwork",
-      "fingerprint": "sha256:2ff58ed52f547519",
+      "fingerprint": "sha256:8290321bdf50146d",
       "approved": true,
       "purpose": "Selling price per square metre of formwork and the value of a given area: the shuttering supply price written off over the caller's number of uses, scaffold hire over the cycle days, labour hours per m2 at the labour rate, crane time at the caller's crane output per hour, then an indirect percent and a margin percent (margin on selling price, both written as percents, 15 for 15 percent).",
       "not_to_be_confused_with": [
@@ -698,7 +698,7 @@
   "chains": [
     {
       "id": "slab_concrete_to_price",
-      "fingerprint": "sha256:ce00d60816f10ed6",
+      "fingerprint": "sha256:9c8cca6e4a434ed0",
       "approved": true,
       "purpose": "Price the concrete of a rectangular slab with both waste allowances: measure the volume with its measuring waste (5 percent in the example), then build up the price of that volume, which adds the build-up's own batching waste on the materials (3 percent in the example). The two allowances compound, so this is the contractor's cost price of the slab, not what a certificate pays for it.",
       "steps": [
@@ -844,7 +844,7 @@
     },
     {
       "id": "slab_concrete_to_certificate_due",
-      "fingerprint": "sha256:11d2ff231dcd9a20",
+      "fingerprint": "sha256:36b4bfdfbca5aa98",
       "approved": true,
       "purpose": "From a measured slab to what one certificate is due: measure the net volume (a certificate pays the measured quantity; waste is the contractor's cost, not the employer's), build up the price of that measured volume, then take retention on the work at the contract rate up to its limit, add the materials on site, deduct what earlier certificates certified, and finally deduct the advance repayment recovered with this certificate. Where the bill of quantities states a rate for the item, that rate values the measured quantity and no rate is built up; the build-up step is how a rate is derived only when the documents state none.",
       "when_not": "When the bill of quantities states a rate for the item: that rate values the measured quantity and no rate is built up. When the price with waste is wanted (slab_concrete_to_price): a certificate pays the net measured volume.",
