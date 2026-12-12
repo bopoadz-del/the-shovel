@@ -161,3 +161,14 @@ def test_a_rag_line_reaches_only_when_approved(monkeypatch, shipped, approved):
     head = kp.line_text(line).splitlines()[0]
     assert (head in system) is approved
     assert (json.dumps(line["purpose"])[1:-1] in looked) is approved
+
+
+@pytest.mark.parametrize("broken", ["rag line with no id", "pack with no kernel"])
+def test_problems_gives_the_schema_faults_of_a_broken_pack_and_stops(shipped, broken):
+    pack = _pack_with_rag(shipped)
+    if broken == "pack with no kernel":
+        del pack["kernel"]
+    else:
+        del pack["rag"][0]["id"]
+    found = kp.problems(pack)
+    assert found and found == kp.schema_problems(pack)
