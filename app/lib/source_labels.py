@@ -28,7 +28,7 @@ _LOG = logging.getLogger(__name__)
 CALCULATOR_SUFFIX = "platform calculator"
 
 #: Units that carry no reading of their own after a number.
-_UNITLESS = frozenset({"", "-", "currency", "ratio", "count", "no", "nr", "fraction"})
+_UNITLESS = frozenset({"", "-", "currency", "ratio", "factor", "count", "no", "nr", "fraction"})
 
 
 def _norm(unit: str) -> str:
@@ -186,7 +186,7 @@ def _shown_quantity(value: Any, row: Dict[str, Any]) -> str:
 
 
 # Unitless kinds of input a range still names, so "0 to 1" reads as a ratio.
-_NAMED_KINDS = frozenset({"ratio", "count", "fraction"})
+_NAMED_KINDS = frozenset({"ratio", "factor", "count", "fraction"})
 
 
 def _accepted_range(row: Dict[str, Any]) -> str:
@@ -264,6 +264,20 @@ def input_question(calculation: str, rejected: List[Dict[str, Any]],
                 step = (f"multiply by 1e{exponent}" if exponent > 0 else f"divide by 1e{-exponent}")
                 sentences.append(f"If that figure is in {scale['unit']}, it is "
                                  f"{_shown_quantity(_rounded(scale['value']), row)} ({step}).")
+            percent = row.get("percent")
+            if percent:
+                sentences.append(f"If that figure is a percentage, it is written with its % sign "
+                                 f"({percent['written']}), which reads as the "
+                                 f"{percent.get('reads', 'factor')} "
+                                 f"{_fmt_value(percent['factor'])}.")
+        elif reason == "percent_whole_or_more":
+            sentences.append(f"The {label} is a factor (1 for none), and {value} can mean either "
+                             f"that much more or that much of the whole, so it is not read "
+                             f"either way; the factor itself is needed (for 200%: 3 if it is "
+                             f"200% more, 2 if it is 200% of).")
+        elif reason == "percent_not_read":
+            sentences.append(f"The {label} is not a percentage, so {value} is not read; the "
+                             f"{label} itself is needed as a plain number.")
         elif reason == "not_whole":
             sentences.append(f"The {label} needs a whole number, not {_fmt_value(value)}.")
         elif reason == "empty":

@@ -792,6 +792,74 @@ _SI_PREFIX = {"G": 1e9, "M": 1e6, "k": 1e3, "": 1.0, "c": 1e-2, "m": 1e-3}
 _SI_UNIT_RE = re.compile(r"^(G|M|k|c|m|)(m|N|Pa|g)([1-4])?$")
 
 
+def percent_reading(spec: ParamSpec) -> Optional[str]:
+    """How a percentage reads on this input, from the formula's declared unit
+    alone, never its name, label, wording or range: "factor" for an input
+    declared in the unit ``factor`` (a multiplier, 1 for none: 25% is 1.25);
+    "share" for a declared fraction, or a ratio declared within 0 to 1 (25%
+    is 0.25, as main already read it); None for anything else, where a
+    percentage is not read as a factor (a safety factor, a slenderness limit
+    or any other ratio is never 1 plus a share)."""
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+
+    declared = parse_unit(spec.unit or "")
+    if declared is None:
+        return None
+    if declared.dimension == "factor":
+        return "factor"
+    if declared.dimension == "fraction":
+        return "share"
+    if (declared.dimension == "ratio" and spec.hi is not None and spec.hi <= 1
+            and (spec.lo is None or spec.lo >= 0)):
+        return "share"
+    return None
+
+
+def _is_factor(spec: ParamSpec) -> bool:
+    """An input a percentage reads on as 1 plus that share (``percent_reading``)."""
+    return percent_reading(spec) == "factor"
+
+
+def percent_as_factor(spec: ParamSpec, number: float, written: Any) -> Optional[float]:
+    """The factor a percentage written with its sign stands for on a factor
+    input (``_is_factor``): 25% is 1.25. None for any figure not written as a
+    percentage, and for a share of 100% or more, which is refused by name
+    (``percent_whole_or_more``)."""
+    if written is None or getattr(written, "dimension", "") != "fraction" or not _is_factor(spec):
+        return None
+    share = number * written.scale
+    if not 0 <= share < 1:
+        return None
+    return round(1 + share, 12)
+
+
+def percent_whole_or_more(spec: ParamSpec, number: float, written: Any) -> bool:
+    """A percentage written with its sign on a factor input that is 100% or
+    more: it can say the uplift (200% more, a factor of 3) or the whole
+    (200% of, a factor of 2), so it is refused with that reason named and
+    never read either way."""
+    if written is None or getattr(written, "dimension", "") != "fraction" or not _is_factor(spec):
+        return False
+    return number * written.scale >= 1
+
+
+def factor_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
+    """For a bare figure refused on a factor input (``percent_reading``, from
+    the declared unit and range): the form that reads it as a percentage, the
+    figure with its % sign, and the factor that gives (25% is 1.25), when that
+    factor is in range. None otherwise, a share input included: a share
+    refusal names its range alone. The figure itself is never read this way:
+    only the refusal names the form."""
+    # A figure below 1 is not written as a percentage (0.15 is not 0.15%),
+    # so it gets no hint: the refusal names the range alone.
+    if percent_reading(spec) != "factor" or not 1 <= number < 100:
+        return None
+    value = round(1 + number / 100, 12)
+    if not _in_range(spec, value):
+        return None
+    return {"written": f"{written_number(number)}%", "factor": value, "reads": "factor"}
+
+
 def scale_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
     """The other prefix of the declared SI unit under which an out-of-range
     figure lands in range -- the one nearest the middle of the range when
@@ -980,7 +1048,7 @@ def _unit_rejection(spec: ParamSpec, value: Any, reason: str, **extra: Any) -> D
 
 
 # Declared units that carry no dimension: a figure in them is a plain number.
-_DIMENSIONLESS = frozenset({"count", "ratio"})
+_DIMENSIONLESS = frozenset({"count", "ratio", "factor"})
 
 #: Dimensions that measure an amount of work/material. A "count" input here
 #: means "units of work, as per the rate" (m2 of blockwork, m3 of concrete),
@@ -1041,6 +1109,23 @@ def convert_figure(spec: ParamSpec, number: float, unit: str,
             return {"value": value,
                     "conversion": {"parameter": spec.name, "value_in": number, "from_unit": unit,
                                    "to_unit": "fraction", "value_out": value, "note": ""}}
+        if percent_whole_or_more(spec, number, written):
+            return {"rejection": _unit_rejection(spec, shown, "percent_whole_or_more")}
+        factor = percent_as_factor(spec, number, written)
+        if factor is not None:
+            # A percentage written with its sign on a factor of 1 or more (a
+            # bulking or an uplift): 1 plus that share. Only the written sign
+            # makes it a percentage; a bare number is held to the range as it is.
+            return {"value": factor,
+                    "conversion": {"parameter": spec.name, "value_in": number, "from_unit": unit,
+                                   "to_unit": "factor", "value_out": factor,
+                                   "note": "a percentage on a factor is 1 plus that share"}}
+        if written is not None and written.dimension == "fraction":
+            # A percentage on an input that is neither a share nor declared
+            # a factor (a safety factor, a slenderness limit, a count): it has
+            # no reading here, so it is refused by name, never read as the
+            # bare number or as 1 plus a share.
+            return {"rejection": _unit_rejection(spec, shown, "percent_not_read")}
         return {"value": number}
     if written is None:
         if declared.dimension == "currency" or unit.strip().lower() == spec.unit.strip().lower():
@@ -1233,6 +1318,9 @@ def check_inputs(name: str, values: Dict[str, Any]) -> Tuple[Dict[str, Any], Lis
             hint = scale_hint(p, number)
             if hint:
                 row["scale"] = hint
+            percent = factor_hint(p, number)
+            if percent:
+                row["percent"] = percent
             rejected.append(row)
     return out, rejected
 
@@ -1699,7 +1787,7 @@ def bind_declared(name: str, params: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-_AMOUNT_UNITS = frozenset({"", "-", "currency", "count", "ratio", "no", "nr"})
+_AMOUNT_UNITS = frozenset({"", "-", "currency", "count", "ratio", "factor", "no", "nr"})
 
 
 def _norm_unit(unit: str) -> str:
