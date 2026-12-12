@@ -164,6 +164,11 @@ class FormulaSpec:
     when_to_use: str = ""
     when_not: str = ""
     examples: Tuple[Dict[str, Any], ...] = ()
+    #: Input names in a convention this formula does not take (an old name,
+    #: or a fraction where the formula takes a percent): name -> the message
+    #: that names the form it does take. A call that passes one is refused
+    #: with that message, never read in another unit.
+    refuses: Dict[str, str] = field(default_factory=dict)
 
 
 _REGISTRY: Dict[str, FormulaSpec] = {}
@@ -212,6 +217,7 @@ def formula(
     when_to_use: str = "",
     when_not: str = "",
     examples: Tuple[Dict[str, Any], ...] = (),
+    refuses: Optional[Dict[str, str]] = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Declare a formula. Raises at import on an unknown owner, an empty
     description, an empty display name or a duplicate name -- a formula
@@ -225,6 +231,11 @@ def formula(
         raise ValueError("a formula needs a display_name")
     if main_output and main_output not in outputs:
         raise ValueError(f"main_output {main_output!r} is not one of the declared outputs")
+    for old, message in (refuses or {}).items():
+        if old in inputs:
+            raise ValueError(f"refused input {old!r} is also a declared input")
+        if not (message or "").strip():
+            raise ValueError(f"refused input {old!r} needs the message that names the right form")
 
     def _register(fn: Callable[..., Any]) -> Callable[..., Any]:
         key = name or fn.__name__
@@ -240,7 +251,7 @@ def formula(
                                      tuple(tuple(g) for g in required_groups),
                                      (standard or "").strip(),
                                      (when_to_use or "").strip(), (when_not or "").strip(),
-                                     shown)
+                                     shown, {k: v.strip() for k, v in (refuses or {}).items()})
         fn.__formula__ = _REGISTRY[key]  # type: ignore[attr-defined]
         return fn
 
@@ -1502,6 +1513,16 @@ def _figures_written_as_text(params: Dict[str, ParamSpec], values: Dict[str, Any
 _WHOLE_FIGURE_RE = re.compile(rf"^\s*{SIGNED_NUMBER}\s*$")
 
 
+def wrong_convention(name: str, key: str, value: Any) -> Dict[str, Any]:
+    """The refusal row for ``key``, an input name in a convention formula
+    ``name`` does not take: the formula's own message names the right form."""
+    spec = get(name)
+    message = spec.refuses.get(key, "") if spec is not None else ""
+    return {"parameter": key, "label": key.replace("_", " "), "unit": "", "value": value,
+            "reason": "wrong_convention", "lo": None, "hi": None, "kind": "",
+            "above_lo": False, "message": message, "supplied": value}
+
+
 def normalise_inputs(name: str, values: Dict[str, Any],
                      context: Optional[Dict[str, Any]] = None,
                      after_units: Any = None) -> Inputs:
@@ -1530,6 +1551,9 @@ def normalise_inputs(name: str, values: Dict[str, Any],
     work: Dict[str, Any] = {}
     refused: Dict[str, Refused] = {}
     for key, value in values.items():
+        if key in spec.refuses:
+            refused[key] = Refused("wrong_convention", wrong_convention(name, key, value))
+            continue
         tagged = tagged_value(value)
         p = params.get(key)
         if tagged is None:

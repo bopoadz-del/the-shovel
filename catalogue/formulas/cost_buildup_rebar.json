@@ -16,7 +16,8 @@
           100000000.0
         ],
         "required": true,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "material_price_per_t",
@@ -39,7 +40,7 @@
           0,
           10000
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -63,7 +64,7 @@
           0,
           1000
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -79,39 +80,39 @@
         "basis": ""
       },
       {
-        "name": "waste_pct",
-        "label": "waste allowance",
+        "name": "waste_percent",
+        "label": "material waste, percent",
         "type": "number",
-        "unit": "fraction",
+        "unit": "%",
         "range": [
           0,
-          1
+          100
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
-        "name": "indirect_pct",
-        "label": "indirect cost share",
+        "name": "indirect_percent",
+        "label": "indirect share on direct cost, percent",
         "type": "number",
-        "unit": "fraction",
+        "unit": "%",
         "range": [
           0,
-          1
+          100
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
-        "name": "markup_pct",
-        "label": "markup",
+        "name": "margin_percent",
+        "label": "margin on selling price, percent",
         "type": "number",
-        "unit": "fraction",
+        "unit": "%",
         "range": [
           0,
-          1
+          100
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {

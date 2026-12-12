@@ -223,7 +223,7 @@
   "chains": [
     {
       "id": "monthly_values_to_delay_damages",
-      "fingerprint": "sha256:cb2e3996a426a652",
+      "fingerprint": "sha256:7b9ea335e3e24b88",
       "approved": false,
       "purpose": "Delay damages at the contract's rate where the contract amount is the sum of the monthly work values forecast: the contractor cash flow gives that contract value, which is the contract amount of the daily delay damages, totalled over the days of delay. No cap is applied.",
       "steps": [
@@ -231,7 +231,10 @@
           "formula": "formula:cash_flow",
           "inputs": {
             "monthly_value": "400000, 600000, 500000",
-            "monthly_cost": "380000, 560000, 470000"
+            "monthly_cost": "380000, 560000, 470000",
+            "advance_percent": 10,
+            "retention_percent": 5,
+            "payment_lag_days": 15
           }
         },
         {

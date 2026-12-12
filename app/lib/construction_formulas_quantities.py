@@ -27,7 +27,6 @@ from app.agents.base.formulas.construction_formulas_quantities import (  # noqa:
 from app.agents.hats.quantities.formulas.construction_formulas_quantities import (  # noqa: F401 -- moved
     _STEEL_DENSITY,
     _WEIGHT_TO_LENGTH_MODES,
-    _rebar_mass_kg,
     interior_finishes_takeoff,
     rebar_by_area,
     rebar_weight,
@@ -567,12 +566,6 @@ _MOB_MONTHS_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Documented GCC example (audit oracle) — used only when the ask names
-# mobilization but supplies no headcount / duration.
-_MOB_DEFAULT_PERSONNEL = 100
-
-_MOB_DEFAULT_MONTHS = 18
-
 _PRESENT = (None, "", 0, 0.0)
 
 # construction_calc presentation for the four live leftovers whose result
@@ -688,18 +681,23 @@ def _int_from_match(match: re.Match[str] | None) -> int | None:
     return int(raw)
 
 def _alias_mobilization_params(out: dict, blob: str = "") -> None:
-    """Fill headcount / duration so construction_calc always returns a SAR figure."""
+    """Read the headcount and duration from the ask's own words when the call
+    left them out. Nothing is ever filled in: a headcount or duration the ask
+    does not state stays missing and is asked for, and a 0 the caller gave
+    reaches the calculator's own range check."""
     search = " ".join(
         str(x) for x in (
             blob, out.get("text"), out.get("formula"), out.get("query"),
         ) if x
     )
-    if not _param_present(out, "num_personnel"):
+    if out.get("num_personnel") in (None, ""):
         parsed = _int_from_match(_MOB_PERSONNEL_RE.search(search))
-        out["num_personnel"] = parsed if parsed is not None else _MOB_DEFAULT_PERSONNEL
-    if not _param_present(out, "duration_months"):
+        if parsed is not None:
+            out["num_personnel"] = parsed
+    if out.get("duration_months") in (None, ""):
         parsed = _int_from_match(_MOB_MONTHS_RE.search(search))
-        out["duration_months"] = parsed if parsed is not None else _MOB_DEFAULT_MONTHS
+        if parsed is not None:
+            out["duration_months"] = parsed
 
 def _fw_presentation_note(unit: str, value: object, existing: object) -> str:
     if isinstance(existing, list):

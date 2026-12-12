@@ -52,7 +52,8 @@
           24
         ],
         "required": false,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "crew_size",

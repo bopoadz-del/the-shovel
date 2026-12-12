@@ -43,8 +43,8 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Earthworks swelling factor from Proctor density and compaction",
-      "statement": "Swelling factor = (Proctor density A x Compaction factor C) / Loose density B. Reference table sub-base row: A=2.18, B=1.6, C=96, expected D=1.31. Unit convention note: the source table treats C as a percentage (96 means 96%); applying the formula with raw C=96 reproduces 130.8 rather than 1.31. To match the published 1.31 use C as a decimal (0.96). The loader returns the raw formula result; the caller picks the convention.",
-      "expression": "(A * C) / B",
+      "statement": "Swelling factor = (Proctor density A x Compaction C / 100) / Loose density B, with C in percent as the source table gives it (96 for 96 percent). Reference table sub-base row: A=2.18, B=1.6, C=96 gives D=1.308, the published 1.31. C is always a percent; a fraction such as 0.96 is the wrong convention and gives 0.013.",
+      "expression": "(A * C) / (100 * B)",
       "variables": {
         "A": {
           "unit": "ton/meter**3",
@@ -55,8 +55,8 @@
           "desc": "Loose density"
         },
         "C": {
-          "unit": "dimensionless",
-          "desc": "Compaction factor (percent, 0-100 scale used as raw number)"
+          "unit": "percent",
+          "desc": "Compaction, percent (96 for 96 percent)"
         }
       },
       "thresholds": {
@@ -1254,7 +1254,7 @@
       "domain": "construction.roads",
       "type": "reference_design",
       "title": "Earthworks material properties reference table (Appendix V)",
-      "statement": "Reference properties per material layer. Columns: A = Modified Proctor density (t/m3), B = Loose density (t/m3), C = Compaction (%), D = Swelling factor, E = Tipper loose quantity, F = Tipper compacted quantity. Rows -- Embankment: A=1.843, B=1.235, C=91, D=1.35, E=18, F=13.3. Sub-grade: A=1.893, B=1.301, C=93, D=1.35, E=18, F=13.3. Sub-base: A=2.18, B=1.6, C=96, D=1.31, E=18, F=13.7. (F derived as E/D, see earthworks.compacted_material; D derived as (A*C)/B with C as decimal, see earthworks.swelling_factor.)",
+      "statement": "Reference properties per material layer. Columns: A = Modified Proctor density (t/m3), B = Loose density (t/m3), C = Compaction (%), D = Swelling factor, E = Tipper loose quantity, F = Tipper compacted quantity. Rows -- Embankment: A=1.843, B=1.235, C=91, D=1.35, E=18, F=13.3. Sub-grade: A=1.893, B=1.301, C=93, D=1.35, E=18, F=13.3. Sub-base: A=2.18, B=1.6, C=96, D=1.31, E=18, F=13.7. (F derived as E/D, see earthworks.compacted_material; D derived as (A*C)/B with C in percent divided by 100, see earthworks.swelling_factor.)",
       "expression": null,
       "variables": {},
       "thresholds": {
@@ -2996,7 +2996,7 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Water to add for compaction per day",
-      "statement": "Water to add (t/day) = daily fill quantity x material density x (optimum moisture - natural moisture) / 100, moisture in percent. Water per hour = daily water / working hours; tankers = water per hour / (tanker load x trips per hour) rounded up (equipment.cycle_production then equipment.machines_required, with the tanker load in t). Site-practice knowledge from course material; not a code or standard requirement.",
+      "statement": "Water to add (t/day) = daily fill quantity x material density x (optimum moisture - natural moisture) / 100, moisture in percent. A negative result means the fill is wetter than optimum: no water is added and the fill needs drying out, which this formula does not size. Water per hour = daily water / working hours; tankers = water per hour / (tanker load x trips per hour) rounded up (equipment.cycle_production then equipment.machines_required, with the tanker load in t). Site-practice knowledge from course material; not a code or standard requirement.",
       "expression": "daily_quantity * density * (optimum_moisture - natural_moisture) / 100",
       "variables": {
         "daily_quantity": {

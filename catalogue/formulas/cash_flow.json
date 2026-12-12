@@ -31,39 +31,39 @@
         "basis": ""
       },
       {
-        "name": "advance_pct",
-        "label": "advance % (suggested 10%)",
+        "name": "advance_percent",
+        "label": "advance, percent of the contract value",
         "type": "number",
-        "unit": "ratio",
+        "unit": "%",
         "range": [
           0,
-          1
+          100
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
-        "name": "retention_pct",
-        "label": "retention % (suggested 5%)",
+        "name": "retention_percent",
+        "label": "retention, percent of each valuation",
         "type": "number",
-        "unit": "ratio",
+        "unit": "%",
         "range": [
           0,
-          1
+          100
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
         "name": "payment_lag_days",
-        "label": "payment lag days (suggested 15)",
+        "label": "payment lag, days",
         "type": "number",
         "unit": "days",
         "range": [
           0,
           365
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       }
     ],

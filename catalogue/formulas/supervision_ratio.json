@@ -69,7 +69,7 @@
       {
         "name": "concrete_m3_per_supervisor",
         "label": "concrete per civil supervisor",
-        "type": "text",
+        "type": "number",
         "unit": "m3",
         "range": [
           1,
@@ -81,7 +81,7 @@
       {
         "name": "steel_t_per_supervisor",
         "label": "steel per structural supervisor",
-        "type": "text",
+        "type": "number",
         "unit": "t",
         "range": [
           1,
@@ -93,7 +93,7 @@
       {
         "name": "dia_inch_per_supervisor",
         "label": "dia-inch per piping supervisor",
-        "type": "text",
+        "type": "number",
         "unit": "",
         "range": [
           1,
@@ -105,7 +105,7 @@
       {
         "name": "cable_km_per_supervisor",
         "label": "cable per electrical supervisor",
-        "type": "text",
+        "type": "number",
         "unit": "km",
         "range": [
           1,
@@ -117,7 +117,7 @@
       {
         "name": "area_m2_per_supervisor",
         "label": "area per general supervisor",
-        "type": "text",
+        "type": "number",
         "unit": "m2",
         "range": [
           1,
@@ -129,7 +129,7 @@
       {
         "name": "supervisors_per_hse_officer",
         "label": "supervisors per HSE officer",
-        "type": "text",
+        "type": "number",
         "unit": "count",
         "range": [
           1,
@@ -141,7 +141,7 @@
       {
         "name": "staff_per_document_controller",
         "label": "supervisors per document controller",
-        "type": "text",
+        "type": "number",
         "unit": "count",
         "range": [
           1,

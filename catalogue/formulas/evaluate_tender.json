@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Tender evaluation",
-    "described_as": "Scores and ranks tender submissions on weighted technical and commercial criteria.",
+    "described_as": "Scores and ranks tender submissions on the weighted criteria the user or the tender gives.",
     "inputs": [
       {
         "name": "tenderers",
@@ -21,7 +21,7 @@
         "type": "table",
         "unit": "",
         "range": null,
-        "required": false,
+        "required": true,
         "basis": ""
       }
     ],

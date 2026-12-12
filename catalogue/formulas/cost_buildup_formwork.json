@@ -31,6 +31,18 @@
         "basis": ""
       },
       {
+        "name": "shuttering_uses",
+        "label": "uses of one shuttering set before it is written off",
+        "type": "integer",
+        "unit": "count",
+        "range": [
+          1,
+          1000
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
         "name": "scaffolding_per_m2_day",
         "label": "scaffolding cost",
         "type": "number",
@@ -51,7 +63,7 @@
           1,
           365
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -63,7 +75,7 @@
           0,
           1000
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -99,31 +111,32 @@
           0,
           100000
         ],
-        "required": false,
+        "required": true,
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
+        "name": "indirect_percent",
+        "label": "indirect share on direct cost, percent",
+        "type": "number",
+        "unit": "%",
+        "range": [
+          0,
+          100
+        ],
+        "required": true,
         "basis": ""
       },
       {
-        "name": "indirect_pct",
-        "label": "indirect cost share",
+        "name": "margin_percent",
+        "label": "margin on selling price, percent",
         "type": "number",
-        "unit": "fraction",
+        "unit": "%",
         "range": [
           0,
-          1
+          100
         ],
-        "required": false,
-        "basis": ""
-      },
-      {
-        "name": "markup_pct",
-        "label": "markup",
-        "type": "number",
-        "unit": "fraction",
-        "range": [
-          0,
-          1
-        ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
