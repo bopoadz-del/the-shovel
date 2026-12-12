@@ -4,7 +4,7 @@
   "kind": "knowledge",
   "facts": {
     "name": "Water to add for compaction per day",
-    "described_as": "Water to add (t/day) = daily fill quantity x material density x (optimum moisture - natural moisture) / 100, moisture in percent. Water per hour = daily water…",
+    "described_as": "Water to add (t/day) = daily fill quantity x material density x (optimum moisture - natural moisture) / 100, moisture in percent. A negative result means the f…",
     "inputs": [
       {
         "name": "daily_quantity",

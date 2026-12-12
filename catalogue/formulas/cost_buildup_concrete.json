@@ -24,10 +24,10 @@
         "type": "number",
         "unit": "kg/m3",
         "range": [
-          0,
+          50,
           1000
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -68,14 +68,14 @@
       },
       {
         "name": "microsilica_kg_m3",
-        "label": "microsilica content",
+        "label": "microsilica content (0 when none)",
         "type": "number",
         "unit": "kg/m3",
         "range": [
           0,
           200
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -92,14 +92,14 @@
       },
       {
         "name": "plasticizer_lit_m3",
-        "label": "plasticizer dose per m3",
+        "label": "plasticizer dose per m3 (0 when none)",
         "type": "number",
         "unit": "l/m3",
         "range": [
           0,
           100
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -175,37 +175,61 @@
         "basis": ""
       },
       {
-        "name": "indirect_pct",
-        "label": "indirect cost share",
+        "name": "indirect_percent",
+        "label": "indirect share on direct cost, percent",
         "type": "number",
-        "unit": "fraction",
+        "unit": "%",
         "range": [
           0,
-          1
+          100
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "margin_percent",
+        "label": "margin on selling price, percent",
+        "type": "number",
+        "unit": "%",
+        "range": [
+          0,
+          100
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "waste_percent",
+        "label": "material waste, percent",
+        "type": "number",
+        "unit": "%",
+        "range": [
+          0,
+          100
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "aggregate_kg_m3",
+        "label": "combined aggregate per m3 (physical constant 1839)",
+        "type": "number",
+        "unit": "kg/m3",
+        "range": [
+          300,
+          4000
         ],
         "required": false,
         "basis": ""
       },
       {
-        "name": "markup_pct",
-        "label": "markup",
+        "name": "water_l_m3",
+        "label": "mixing water per m3 (physical constant 160)",
         "type": "number",
-        "unit": "fraction",
+        "unit": "L/m3",
         "range": [
-          0,
-          1
-        ],
-        "required": false,
-        "basis": ""
-      },
-      {
-        "name": "waste_pct",
-        "label": "waste allowance",
-        "type": "number",
-        "unit": "fraction",
-        "range": [
-          0,
-          1
+          50,
+          400
         ],
         "required": false,
         "basis": ""

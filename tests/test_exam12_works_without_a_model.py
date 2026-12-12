@@ -10,7 +10,8 @@ Three things are examined, each through a whole POST /v1/chat/stream turn:
 
 Rules of the exam plan applied here:
   * Expected figures are hand calculations written in this file
-    (length x width x depth; the concrete calculator's documented 5% waste),
+    (length x width x depth; the 5% waste each concrete ask states: waste is
+    never assumed, owner's policy 12 Dec 2026, P1),
     never copied from the product's output.
   * Each grader names the STAGE that failed, so a red run says where.
   * The graders are themselves tested: one invented turn that must pass and
@@ -109,8 +110,8 @@ def test_the_honest_grader_passes_good_and_fails_bad_at_its_stage(shown, errors,
 @pytest.mark.parametrize("message,figure", [
     ("Calculate the excavation volume for a trench 7 m long, 2.5 m wide and 1.2 m deep.",
      f"{7 * 2.5 * 1.2:.2f}"),
-    # The concrete calculator documents a 5% waste allowance.
-    ("Calculate the concrete volume for a slab 9 m long, 4 m wide and 0.3 m thick.",
+    # The ask states its 5% waste allowance (none is assumed).
+    ("Calculate the concrete volume for a slab 9 m long, 4 m wide and 0.3 m thick, with 5% waste.",
      f"{9 * 4 * 0.3 * 1.05:g}"),
 ], ids=["A-excavation", "A-concrete"])
 def test_exam12_a_registered_formula_answers_with_no_model(no_model, message, figure):  # noqa: F811
@@ -126,7 +127,7 @@ def test_exam12_a_registered_formula_answers_with_no_model(no_model, message, fi
      "Calculate the excavation volume for a trench 6 m long, 2 m wide and 1.5 m deep.",
      f"{6 * 2 * 1.5:.2f}"),
     ("timeout", "402",
-     "Calculate the concrete volume for a slab 8 m long, 5 m wide and 0.15 m thick.",
+     "Calculate the concrete volume for a slab 8 m long, 5 m wide and 0.15 m thick, with 5% waste.",
      f"{8 * 5 * 0.15 * 1.05:g}"),
 ], ids=["B-refused+500/excavation", "B-timeout+402/concrete"])
 def test_exam12_a_calculator_result_survives_any_provider_failure(

@@ -43,9 +43,9 @@ def _bidder(name: str, marks: dict) -> dict:
 @pytest.mark.parametrize("weights, marks_a, marks_b, want_a, want_b, gap", [
     # A: technical (70 + 90) / 2 = 80, commercial (60 + 80) / 2 = 70
     # B: technical (50 + 70) / 2 = 60, commercial (100 + 80) / 2 = 90
-    # A = (0.6 x 80 + 0.4 x 70) / 1 = 76; B = (0.6 x 60 + 0.4 x 90) / 1 = 72
+    # A = (60 x 80 + 40 x 70) / 100 = 76; B = (60 x 60 + 40 x 90) / 100 = 72
     # gap = 76 - 72 = 4
-    ({"technical": 0.6, "commercial": 0.4},
+    ({"technical": 60, "commercial": 40},
      {"technical": (70, 90), "commercial": (60, 80)},
      {"technical": (50, 70), "commercial": (100, 80)}, 76.0, 72.0, 4.0),
     # A: technical (40 + 60) / 2 = 50, commercial (85 + 95) / 2 = 90
@@ -71,22 +71,33 @@ def test_panel_marks_into_totals_into_the_gap(weights, marks_a, marks_b, want_a,
     assert "recommended" not in got
 
 
-# ------------------- the weights as fractions or as percentages: same totals
-@pytest.mark.parametrize("fractions, percents, marks, want", [
-    # (0.3 x 50 + 0.7 x 90) / 1 = 78 = (30 x 50 + 70 x 90) / 100
-    ({"t": 0.3, "c": 0.7}, {"t": 30, "c": 70}, {"t": (50, 50), "c": (80, 100)}, 78.0),
-    # (0.25 x 40 + 0.75 x 80) / 1 = 70 = (25 x 40 + 75 x 80) / 100
-    ({"t": 0.25, "c": 0.75}, {"t": 25, "c": 75}, {"t": (30, 50), "c": (80, 80)}, 70.0),
+# ------- weights as fractions are refused naming the percent form; the
+# percent form (each fraction x 100, worked with arithmetic_step) totals.
+# Weights are in percent only (owner's policy 12 Dec, P4).
+@pytest.mark.parametrize("fractions, percents, said, marks, want", [
+    # 0.3 x 100 = 30, 0.7 x 100 = 70; (30 x 50 + 70 x 90) / 100 = 78
+    ({"t": 0.3, "c": 0.7}, {"t": 30, "c": 70},
+     "The weights add to 1, so they read as fractions: t 0.3, c 0.7. The weights "
+     "are in percent and add to 100: write t 30, c 70.",
+     {"t": (50, 50), "c": (80, 100)}, 78.0),
+    # 0.25 x 100 = 25, 0.75 x 100 = 75; (25 x 40 + 75 x 80) / 100 = 70
+    ({"t": 0.25, "c": 0.75}, {"t": 25, "c": 75},
+     "The weights add to 1, so they read as fractions: t 0.25, c 0.75. The weights "
+     "are in percent and add to 100: write t 25, c 75.",
+     {"t": (30, 50), "c": (80, 80)}, 70.0),
 ])
-def test_fractions_and_percents_give_one_total(fractions, percents, marks, want):
+def test_fractions_refused_naming_percents_and_percents_total(fractions, percents, said, marks, want):
     bidders = [_bidder("A", marks)]
-    a = _ok(_TOTALS, {"bidders": bidders, "weights": fractions})
+    env = run_calculation(_TOTALS, {"bidders": bidders, "weights": fractions})
+    assert env["status"] == "error", env
+    assert env["error"] == said
+    assert not (env.get("result") or {}).get("totals")
+    as_percent = {c: _ok("arithmetic_step", {"operator": "multiply", "a": w, "b": 100})["result"]
+                  for c, w in fractions.items()}
+    assert as_percent == {c: pytest.approx(w) for c, w in percents.items()}
     b = _ok(_TOTALS, {"bidders": bidders, "weights": percents})
-    assert a["totals"][0]["weighted_total"] == pytest.approx(want)
     assert b["totals"][0]["weighted_total"] == pytest.approx(want)
-    ratio = _ok("arithmetic_step", {"operator": "divide", "a": b["weight_sum"],
-                                    "b": a["weight_sum"]})
-    assert ratio["result"] == pytest.approx(100)
+    assert b["weight_sum"] == pytest.approx(100)
 
 
 # ------------------------------------ the shown working adds up, ties share
@@ -126,13 +137,13 @@ def test_working_and_ranks(weights, bidders, rows):
     ({"weights": {"t": 1, "c": 2}}, "needs_input", "bidders"),
     # a missing score is named, never counted as 0
     ({"bidders": [{"name": "A", "t": 80, "c": 70}, {"name": "B", "c": 95}],
-      "weights": {"t": 0.6, "c": 0.4}}, "error", "B has no score for t"),
+      "weights": {"t": 60, "c": 40}}, "error", "B has no score for t"),
     ({"bidders": [{"name": "P", "t": 1, "c": ""}, {"name": "Q", "t": 2, "c": None}],
       "weights": {"t": 50, "c": 50}}, "error", "P has no score for c; Q has no score for c"),
     # a score that is not a number is named as such
-    ({"bidders": [{"name": "A", "t": float("nan")}], "weights": {"t": 1}}, "error",
+    ({"bidders": [{"name": "A", "t": float("nan")}], "weights": {"t": 100}}, "error",
      "A's score for t is not a number (nan)"),
-    ({"bidders": [{"name": "B", "t": "high"}], "weights": {"t": 1}}, "error",
+    ({"bidders": [{"name": "B", "t": "high"}], "weights": {"t": 100}}, "error",
      "B's score for t is not a number (high)"),
     # weights below 0, adding to 0, too large, or not a table of weights
     ({"bidders": [{"name": "A", "t": 1, "c": 1}], "weights": {"t": -1, "c": 2}}, "error",
@@ -144,11 +155,29 @@ def test_working_and_ranks(weights, bidders, rows):
     ({"bidders": [{"name": "A", "t": 1}], "weights": [0.6, 0.4]}, "error",
      "No weights are assumed"),
     # bidders that are not a list, or not sets of scores
-    ({"bidders": {"name": "A", "t": 1}, "weights": {"t": 1}}, "error", "must be a list"),
-    ({"bidders": ["A", "B"], "weights": {"t": 1}}, "error", "bidder 2 is not a set of scores"),
-    # a total too large for a float
+    ({"bidders": {"name": "A", "t": 1}, "weights": {"t": 100}}, "error", "must be a list"),
+    ({"bidders": ["A", "B"], "weights": {"t": 100}}, "error", "bidder 2 is not a set of scores"),
+    # a score outside 0 to 100 is refused, naming the bidder and the criterion
+    # (D14: 101 gave 88.4 and -1 gave 47.6); a score of 1e308 can no longer
+    # make a total too large to state, it is refused here first
     ({"bidders": [{"name": "Z", "t": 1e308, "c": 1e308}], "weights": {"t": 50, "c": 50}},
-     "error", "total for Z is too large"),
+     "error", "Z's t score 1e+308 is outside 0 to 100; Z's c score 1e+308 is outside 0 to 100"),
+    ({"bidders": [{"name": "A", "t": 101, "c": 70}, {"name": "B", "t": 60, "c": 90}],
+      "weights": {"t": 60, "c": 40}}, "error", "A's t score 101 is outside 0 to 100"),
+    ({"bidders": [{"name": "A", "t": -1, "c": 70}, {"name": "B", "t": 60, "c": 90}],
+      "weights": {"t": 60, "c": 40}}, "error", "A's t score -1 is outside 0 to 100"),
+    # scores all between 0 and 1 read as fractions (D15: they gave 0.76 and
+    # 0.72 with no word): refused, with the out-of-100 form named
+    ({"bidders": [{"name": "A", "t": 0.8, "c": 0.7}, {"name": "B", "t": 0.6, "c": 0.9}],
+      "weights": {"t": 60, "c": 40}}, "error",
+     "the scores read as fractions: every score given is between 0 and 1 "
+     "(A t 0.8, A c 0.7, B t 0.6, B c 0.9). Scores are out of 100: write "
+     "A t 80, A c 70, B t 60, B c 90."),
+    # fraction weights are refused with the percent form named (D10)
+    ({"bidders": [{"name": "A", "t": 80, "c": 70}, {"name": "B", "t": 60, "c": 90}],
+      "weights": {"t": 0.6, "c": 0.4}}, "error",
+     "The weights add to 1, so they read as fractions: t 0.6, c 0.4. The weights "
+     "are in percent and add to 100: write t 60, c 40."),
 ])
 def test_refusals_name_the_gap(params, status, words):
     env = run_calculation(_TOTALS, params)
@@ -160,15 +189,15 @@ def test_refusals_name_the_gap(params, status, words):
 
 # --------------------------------- edges that must NOT be refused
 @pytest.mark.parametrize("weights, bidders, want", [
-    # a zero weight leaves that criterion out: (0 x 10 + 1 x 70) / 1 = 70
-    ({"t": 0, "c": 1}, [{"name": "A", "t": 10, "c": 70}], [70.0]),
+    # a zero weight leaves that criterion out: (0 x 10 + 100 x 70) / 100 = 70
+    ({"t": 0, "c": 100}, [{"name": "A", "t": 10, "c": 70}], [70.0]),
     # a score of "0" as text is a score of 0, not a missing one:
-    # (0.5 x 0 + 0.5 x 90) / 1 = 45
-    ({"t": 0.5, "c": 0.5}, [{"name": "A", "t": "0", "c": 90}], [45.0]),
-    # one bidder alone is totalled: (0.5 x 40 + 0.5 x 60) / 1 = 50
-    ({"t": 0.5, "c": 0.5}, [{"name": "A", "t": 40, "c": 60}], [50.0]),
-    # an unnamed bidder is named by its place: (1 x 30) / 1 = 30, (1 x 20) / 1 = 20
-    ({"t": 1}, [{"t": 30}, {"t": 20}], [30.0, 20.0]),
+    # (50 x 0 + 50 x 90) / 100 = 45
+    ({"t": 50, "c": 50}, [{"name": "A", "t": "0", "c": 90}], [45.0]),
+    # one bidder alone is totalled: (50 x 40 + 50 x 60) / 100 = 50
+    ({"t": 50, "c": 50}, [{"name": "A", "t": 40, "c": 60}], [50.0]),
+    # an unnamed bidder is named by its place: (100 x 30) / 100 = 30, (100 x 20) / 100 = 20
+    ({"t": 100}, [{"t": 30}, {"t": 20}], [30.0, 20.0]),
 ])
 def test_edges_still_total(weights, bidders, want):
     got = _ok(_TOTALS, {"bidders": bidders, "weights": weights})
@@ -179,10 +208,11 @@ def test_edges_still_total(weights, bidders, want):
     assert both["result"] == pytest.approx(want[0] + want[-1])
 
 
-# ------ weights not adding to 100 (or 1): refused naming the sum and each
-# weight as given; the corrected weight (worked with arithmetic_step) totals
+# ------ weights not adding to 100: refused naming the sum and each weight
+# as given; the corrected weight (worked with arithmetic_step) totals.
+# Weights are in percent only (owner's policy 12 Dec, P4).
 _SUM_TAIL = ("No totals are computed and no weight is rescaled: give weights "
-             "that add to 100, or to 1 as fractions.")
+             "in percent that add to 100.")
 
 
 @pytest.mark.parametrize("weights, fix, said, want_a, want_b", [
@@ -190,13 +220,13 @@ _SUM_TAIL = ("No totals are computed and no weight is rescaled: give weights "
     # A = (60 x 80 + 30 x 70 + 10 x 90) / 100 = (4,800 + 2,100 + 900) / 100 = 78
     # B = (60 x 75 + 30 x 85 + 10 x 70) / 100 = (4,500 + 2,550 + 700) / 100 = 77.5
     ({"p": 60, "g": 30, "s": 20}, ("s", 20, 10),
-     "The weights add to 110, not 100 (or 1 as fractions): p 60, g 30, s 20. ",
+     "The weights add to 110, not 100: p 60, g 30, s 20. ",
      78.0, 77.5),
-    # 0.5 + 0.3 + 0.3 = 1.1 as fractions; g corrected 0.3 - 0.1 = 0.2:
-    # A = (0.5 x 80 + 0.2 x 70 + 0.3 x 90) / 1 = 40 + 14 + 27 = 81
-    # B = (0.5 x 75 + 0.2 x 85 + 0.3 x 70) / 1 = 37.5 + 17 + 21 = 75.5
-    ({"p": 0.5, "g": 0.3, "s": "0.3"}, ("g", 0.3, 0.1),
-     "The weights add to 1.1, not 100 (or 1 as fractions): p 0.5, g 0.3, s 0.3. ",
+    # 50 + 30 + 30 = 110 (the old 0.5 + 0.3 + 0.3 in percent); g corrected 30 - 10 = 20:
+    # A = (50 x 80 + 20 x 70 + 30 x 90) / 100 = (4,000 + 1,400 + 2,700) / 100 = 81
+    # B = (50 x 75 + 20 x 85 + 30 x 70) / 100 = (3,750 + 1,700 + 2,100) / 100 = 75.5
+    ({"p": 50, "g": 30, "s": "30"}, ("g", 30, 10),
+     "The weights add to 110, not 100: p 50, g 30, s 30. ",
      81.0, 75.5),
 ])
 def test_weights_off_100_refused_naming_sum_then_corrected(weights, fix, said, want_a, want_b):
@@ -221,14 +251,15 @@ def test_sums_near_and_relative_are_refused(weights, total):
     bidders = [_bidder("A", {"t": (80, 80), "c": (60, 60)})]
     env = run_calculation(_TOTALS, {"bidders": bidders, "weights": weights})
     assert env["status"] == "error", env
-    assert env["error"].startswith(f"The weights add to {total}, not 100 (or 1 as fractions): ")
+    assert env["error"].startswith(f"The weights add to {total}, not 100: ")
 
 
 @pytest.mark.parametrize("scores_a, scores_b, want", [
-    # ten weights of 0.1 add to 0.9999999999999999 in floating point: taken as 1.
-    # (0.1 x 50 x 10) / 1 = 50; (0.1 x 90 x 10) / 1 = 90
+    # ten weights of 0.1 add to 0.9999999999999999 in floating point: still read
+    # as fractions (1) and refused naming the percent form, 10 each.
+    # (10 x 50 x 10) / 100 = 50; (10 x 90 x 10) / 100 = 90
     ([50] * 10, [90] * 10, [50.0, 90.0]),
-    # 0.1 x (10 + 20 + ... + 100) = 55; 0.1 x (100 x 5 + 0 x 5) = 50
+    # 10 x (10 + 20 + ... + 100) / 100 = 55; 10 x (100 x 5 + 0 x 5) / 100 = 50
     ([10 * k for k in range(1, 11)], [100] * 5 + [0] * 5, [55.0, 50.0]),
 ])
 def test_float_sum_of_fractions_is_one(scores_a, scores_b, want):
@@ -237,7 +268,15 @@ def test_float_sum_of_fractions_is_one(scores_a, scores_b, want):
     assert sum(weights.values()) != 1  # the case: not exactly 1 as a float
     bidders = [{"name": "A", **dict(zip(names, scores_a))},
                {"name": "B", **dict(zip(names, scores_b))}]
-    got = _ok(_TOTALS, {"bidders": bidders, "weights": weights})
+    env = run_calculation(_TOTALS, {"bidders": bidders, "weights": weights})
+    assert env["status"] == "error", env
+    assert env["error"] == (
+        "The weights add to 1, so they read as fractions: "
+        + ", ".join(f"{n} 0.1" for n in names)
+        + ". The weights are in percent and add to 100: write "
+        + ", ".join(f"{n} 10" for n in names) + ".")
+    tenth = _ok("arithmetic_step", {"operator": "multiply", "a": 0.1, "b": 100})["result"]
+    got = _ok(_TOTALS, {"bidders": bidders, "weights": {n: tenth for n in names}})
     assert [t["weighted_total"] for t in got["totals"]] == want
     gap = _ok("arithmetic_step", {"operator": "subtract", "a": want[0], "b": want[1]})
     assert gap["result"] == pytest.approx(want[0] - want[1])
@@ -265,7 +304,7 @@ def _shape_sentence() -> str:
     {"bidders": [{"name": "A", "t": 80}], "weights": [["t", 60], ["c", 40]]},
     {"bidders": [{"name": "A", "t": 80}], "weights": [0.6, 0.4]},
     {"bidders": {"A": {"t": 80}}, "weights": {"t": 100}},
-    {"bidders": "A 80", "weights": {"t": 1}},
+    {"bidders": "A 80", "weights": {"t": 100}},
 ])
 def test_unread_shape_ends_with_one_sentence(params):
     env = run_calculation(_TOTALS, params)
@@ -276,7 +315,7 @@ def test_unread_shape_ends_with_one_sentence(params):
 
 @pytest.mark.parametrize("params", [
     # a readable shape with a bad value is not told about shapes
-    {"bidders": [{"name": "A", "t": "high"}], "weights": {"t": 1}},
+    {"bidders": [{"name": "A", "t": "high"}], "weights": {"t": 100}},
     {"bidders": [{"name": "A", "t": 1}], "weights": {"t": 60, "c": 30}},
 ])
 def test_shape_sentence_uses_declared_labels_and_readable_shapes_do_not_get_it(params):
@@ -339,8 +378,8 @@ def test_sum_tolerance_is_float_noise_only(weight, refused):
 
 # ------ each weight is named as the user wrote it, not as it was read
 @pytest.mark.parametrize("weights, said", [
-    ({"p": "1,000", "g": 30, "s": 10}, "The weights add to 1,040, not 100 (or 1 as fractions): p 1,000, g 30, s 10. "),
-    ({"p": "60.0", "g": " 30", "s": 20}, "The weights add to 110, not 100 (or 1 as fractions): p 60.0, g  30, s 20. "),
+    ({"p": "1,000", "g": 30, "s": 10}, "The weights add to 1,040, not 100: p 1,000, g 30, s 10. "),
+    ({"p": "60.0", "g": " 30", "s": 20}, "The weights add to 110, not 100: p 60.0, g  30, s 20. "),
 ])
 def test_sum_refusal_names_weights_as_written(weights, said):
     env = run_calculation(_TOTALS, {"bidders": [_bidder("A", {"p": (1, 1), "g": (1, 1), "s": (1, 1)})],
@@ -350,8 +389,35 @@ def test_sum_refusal_names_weights_as_written(weights, said):
 
 
 # ------ an empty bidders list is readable: refused in words, no shape sentence
-@pytest.mark.parametrize("weights", [{"t": 100}, {"t": 0.4, "c": 0.6}])
+@pytest.mark.parametrize("weights", [{"t": 100}, {"t": 40, "c": 60}])
 def test_empty_bidders_refused_without_shape_sentence(weights):
     env = run_calculation(_TOTALS, {"bidders": [], "weights": weights})
     assert env["status"] == "error", env
     assert env["error"] == "No bidders were given, so there is nothing to total."
+
+
+# ---------------------------- one low score among scores out of 100 stands
+@pytest.mark.parametrize("low,expected_a", [
+    # (60 x 0.7 + 40 x 80) / 100 = (42 + 3,200) / 100 = 32.42
+    (0.7, 32.42),
+    # (60 x 0.5 + 40 x 80) / 100 = (30 + 3,200) / 100 = 32.3
+    (0.5, 32.3),
+])
+def test_one_low_score_among_scores_out_of_100_is_a_score(low, expected_a):
+    # (60 x 60 + 40 x 90) / 100 = 72: not every score is between 0 and 1,
+    # so the low one is a score out of 100, not a fraction
+    got = _ok(_TOTALS, {"bidders": [{"name": "A", "t": low, "c": 80},
+                                    {"name": "B", "t": 60, "c": 90}],
+                        "weights": {"t": 60, "c": 40}})
+    assert [(t["name"], t["weighted_total"], t["rank"]) for t in got["totals"]] == [
+        ("A", expected_a, 2), ("B", 72.0, 1)]
+
+
+@pytest.mark.parametrize("t,c,expected", [
+    (0, 100, 40.0),   # (60 x 0 + 40 x 100) / 100 = 40
+    (100, 0, 60.0),   # (60 x 100 + 40 x 0) / 100 = 60
+    (0, 0, 0.0),      # all scores 0 gives 0, not a fraction refusal
+])
+def test_scores_of_0_and_100_are_taken_and_all_zero_is_not_a_fraction(t, c, expected):
+    got = _ok(_TOTALS, {"bidders": [{"name": "A", "t": t, "c": c}], "weights": {"t": 60, "c": 40}})
+    assert got["totals"][0]["weighted_total"] == expected

@@ -16,7 +16,8 @@
           10000000.0
         ],
         "required": false,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "cement_parts",
@@ -28,7 +29,8 @@
           20
         ],
         "required": false,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "sand_parts",
@@ -67,15 +69,15 @@
         "basis": ""
       },
       {
-        "name": "waste_factor",
-        "label": "waste allowance",
+        "name": "waste_percent",
+        "label": "waste, percent",
         "type": "number",
-        "unit": "fraction",
+        "unit": "%",
         "range": [
           0,
-          1
+          100
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       }
     ],

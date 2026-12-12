@@ -302,13 +302,16 @@ def test_f14_b_compaction_on_the_limit_passes(field, mdd):
 
 # ------------------------------------------------------------ F15 rebar weight
 # unit mass = pi/4 x d^2 x 7,850 kg/m3; mass = unit mass x length x bars.
+# A length per bar goes with a number of bars as length_per_bar_m; a
+# total_length_m is the whole run and is not multiplied (12 Dec policy P4:
+# one reading per field).
 
 @pytest.mark.parametrize("d, length, qty, kg", [
     (16, 100, 1, 157.83),  # pi/4 x 0.016^2 x 7850 = 1.578336 kg/m; x 100 = 157.83 kg (plan L2-10)
     (25, 12, 10, 462.40),  # pi/4 x 0.025^2 x 7850 = 3.853360 kg/m; x 12 x 10 = 462.40 kg
 ])
 def test_f15_t_rebar_weight_typical(d, length, qty, kg):
-    r = _ok("rebar_weight", {"bar_diameter_mm": d, "total_length_m": length, "quantity": qty})
+    r = _ok("rebar_weight", {"bar_diameter_mm": d, "length_per_bar_m": length, "quantity": qty})
     assert r["total_mass_kg"] == pytest.approx(kg, rel=_REL)
 
 

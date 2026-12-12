@@ -23,7 +23,7 @@ def _mobilization(personnel, currency):
                 office_setup_cost=10000, camp_rate_per_person_month=300, camp_setup_cost=20000,
                 transport_rate_per_person_month=100, safety_medical_rate_per_person_month=50,
                 safety_setup_cost=5000, it_rate_per_person_month=20, warehouse_equipment_cost=7000,
-                demobilization_cost=3000, currency=currency)
+                demobilization_cost=3000, remote_area_factor=1, currency=currency)
 
 
 @pytest.mark.parametrize("personnel,currency,total", [(50, "SAR", "447,000"), (20, "AED", "205,800")])
@@ -53,7 +53,7 @@ def test_a_rate_result_does_not_list_its_stamped_units_or_its_repeated_value(qua
 
 @pytest.mark.parametrize("dims,volume", [((10, 5, 2), "105"), ((4, 3, 1), "12.6")])
 def test_a_volume_result_does_not_repeat_its_figure_as_value(dims, volume):
-    inputs = dict(length=dims[0], width=dims[1], depth=dims[2])
+    inputs = dict(length=dims[0], width=dims[1], depth=dims[2], waste_percent=5)
     env = run_calculation("concrete_volume", dict(inputs))
     line = _result_line(env, inputs)
     assert f"volume {volume} m³" in line
@@ -97,7 +97,11 @@ def test_a_value_equal_only_to_an_input_echo_is_kept(factor):
     env = run_calculation("mobilization_cost_estimate", dict(inputs))
     result = dict(env["result"])
     result.update(remote_area_factor=factor, value=factor)
-    line = _result_line({**env, "result": result}, inputs)
+    # remote_area_factor is no longer defaulted, so the run is given it; the
+    # line is drawn against inputs that do not name it, so the result's
+    # remote_area_factor stays an echo printed as a figure of its own.
+    shown = {k: v for k, v in inputs.items() if k != "remote_area_factor"}
+    line = _result_line({**env, "result": result}, shown)
     assert f"remote area factor {factor:g}" in line
     assert f"value {factor:g}" in line
 

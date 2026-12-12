@@ -33,16 +33,17 @@ def _ok(name: str, params: dict) -> dict:
 
 
 # ------------------------------------------------- M01 slab -> order -> cost
-# net = L x W x t; order = net x (1 + waste); cost = order x rate.
+# net = L x W x t; order = net x (1 + waste percent / 100); cost = order x rate.
+# Waste is a percent (owner's 12 Dec policy): 5 for 5 percent.
 
 @pytest.mark.parametrize("dims, waste, rate, net, order, cost", [
-    ((24, 12, 0.25), 0.05, 310, 72.0, 75.6, 23_436.00),  # 72; 72 x 1.05 = 75.6; 75.6 x 310 = 23,436
-    ((10, 8, 0.2), 0.10, 280, 16.0, 17.6, 4_928.00),     # 16; 16 x 1.10 = 17.6; 17.6 x 280 = 4,928
+    ((24, 12, 0.25), 5, 310, 72.0, 75.6, 23_436.00),   # 72; 72 x 1.05 = 75.6; 75.6 x 310 = 23,436
+    ((10, 8, 0.2), 10, 280, 16.0, 17.6, 4_928.00),     # 16; 16 x 1.10 = 17.6; 17.6 x 280 = 4,928
 ])
 def test_m01_slab_order_with_waste_then_cost(dims, waste, rate, net, order, cost):
     length, width, thick = dims
     vol = _ok("concrete_volume", {"length_m": length, "width_m": width, "thickness_m": thick,
-                                  "waste_factor": waste})
+                                  "waste_percent": waste})
     assert vol["net_volume_m3"] == pytest.approx(net, rel=_REL)
     assert vol["volume_with_waste_m3"] == pytest.approx(order, rel=_REL)
     priced = _ok("unit_cost_total", {"quantity": vol["volume_with_waste_m3"], "unit_rate": rate})
@@ -56,7 +57,7 @@ def test_m01_slab_order_with_waste_then_cost(dims, waste, rate, net, order, cost
 def test_m01_twin_zero_waste_orders_the_net_volume(dims, rate, net, cost):
     length, width, thick = dims
     vol = _ok("concrete_volume", {"length_m": length, "width_m": width, "thickness_m": thick,
-                                  "waste_factor": 0})
+                                  "waste_percent": 0})
     assert vol["volume_with_waste_m3"] == pytest.approx(net, rel=_REL)
     priced = _ok("unit_cost_total", {"quantity": vol["volume_with_waste_m3"], "unit_rate": rate})
     assert priced["total_cost"] == pytest.approx(cost, rel=_REL)
@@ -84,12 +85,13 @@ def test_m02_mesh_mass_converted_to_tonnes_then_priced(area, spacing, d, rate, l
 
 # ------------------------------- M08 imperial trench -> backfill -> cost
 # bank = L x W x D (ft3 x 0.0283168 = m3); void = bank - structure;
-# loose backfill = void x (1 + swell); cost = loose x rate; 1 yd3 = 0.764555 m3.
+# loose backfill = void x swell factor (1.30 for +30 percent, owner's 12 Dec
+# policy); cost = loose x rate; 1 yd3 = 0.764555 m3.
 
 @pytest.mark.parametrize("dims, structure, swell, rate, bank, void, loose, cost, yd3", [
-    (("150 ft", "3 ft", "6 ft"), 12, 0.30, 18,
+    (("150 ft", "3 ft", "6 ft"), 12, 1.30, 18,
      76.455, 64.455, 83.792, 1_508.26, 100.0),   # 2,700 ft3 = 76.455 m3; -12; x 1.30; x 18; = 100 yd3
-    (("100 ft", "2 ft", "5 ft"), 5, 0.25, 20,
+    (("100 ft", "2 ft", "5 ft"), 5, 1.25, 20,
      28.317, 23.317, 29.146, 582.92, 37.037),    # 1,000 ft3 = 28.317 m3; -5; x 1.25; x 20; = 37.04 yd3
 ])
 def test_m08_imperial_trench_backfill_import_cost(dims, structure, swell, rate,
@@ -150,7 +152,7 @@ def test_m14_failed_compaction_prices_the_rework(field, mdd, pct, dims, output, 
     assert test["passed"] is False
     length, width, layer = dims
     dig = _ok("excavation_volume", {"length_m": length, "width_m": width, "depth_m": layer,
-                                    "bulking_factor": 0})
+                                    "bulking_factor": 1.0})  # multiplier 1: no bulking
     assert dig["bank_volume_m3"] == pytest.approx(vol, rel=_REL)
     cost = _ok("resource_line_cost", {"quantity": dig["bank_volume_m3"], "daily_output": output,
                                       "day_rate": day_rate, "plant_fraction_of_labour": plant_f})
@@ -181,7 +183,7 @@ def test_m14_twin_passed_compaction_needs_no_rework(field, mdd, pct):
 def test_m24_slab_quantity_to_seismic_base_shear(floors, dims, gamma, sds, r_, ie, vol, weight, cs, v):
     length, width, thick = dims
     slab = _ok("concrete_volume", {"length_m": length, "width_m": width, "thickness_m": thick,
-                                   "waste_factor": 0})
+                                   "waste_percent": 0})
     assert slab["net_volume_m3"] == pytest.approx(vol, rel=_REL)
     w = slab["net_volume_m3"] * gamma * floors  # arithmetic step of the chain
     assert w == pytest.approx(weight, rel=_REL)
@@ -192,12 +194,13 @@ def test_m24_slab_quantity_to_seismic_base_shear(floors, dims, gamma, sds, r_, i
 
 # ------------------------------- M04 footing -> pit excavation -> haul cost
 # q = P / (B x L); FoS = allowable / q; pit = (B + 2 x 0.5) x (L + 2 x 0.5) x depth;
-# loose = bank x (1 + bulking); haul priced on LOOSE volume.
+# loose = bank x bulking factor (1.25 for +25 percent, owner's 12 Dec policy);
+# haul priced on LOOSE volume.
 
 @pytest.mark.parametrize("b, load, allow, pit, depth, bulk, rate, q, fos, bank, loose, cost", [
-    (2.5, 1_500, 250, 3.5, 1.5, 0.25, 12,
+    (2.5, 1_500, 250, 3.5, 1.5, 1.25, 12,
      240.0, 1.042, 18.375, 22.969, 275.63),  # 1500/6.25; 250/240; 3.5 x 3.5 x 1.5; x 1.25; x 12
-    (2.0, 800, 220, 3.0, 1.2, 0.20, 15,
+    (2.0, 800, 220, 3.0, 1.2, 1.20, 15,
      200.0, 1.100, 10.800, 12.960, 194.40),  # 800/4; 220/200; 3 x 3 x 1.2; x 1.20; x 15
 ])
 def test_m04_footing_check_then_pit_and_haul(b, load, allow, pit, depth, bulk, rate,
@@ -235,11 +238,12 @@ def test_m04_depth_without_soil_weight_does_not_invent_overburden(b, load, allow
 
 
 # ------------------------------- M11 cut / fill -> truck loads -> haul cost
-# balance = cut - fill (bank); loose = balance x (1 + bulking); loads = ceil(loose / 12).
+# balance = cut - fill (bank); loose = balance x bulking factor (1.20 for +20
+# percent, owner's 12 Dec policy C3); loads = ceil(loose / 12).
 
 @pytest.mark.parametrize("cut, fill, bulk, truck, per_load, bal, loose, loads, cost", [
-    (4_200, 3_000, 0.20, 12, 45, 1_200, 1_440, 120, 5_400),  # 1,440 / 12 = 120 exact; x 45
-    (2_500, 1_800, 0.25, 12, 50, 700, 875, 73, 3_650),       # 875 / 12 = 72.92 -> 73 loads (UP); x 50
+    (4_200, 3_000, 1.20, 12, 45, 1_200, 1_440, 120, 5_400),  # 1,440 / 12 = 120 exact; x 45
+    (2_500, 1_800, 1.25, 12, 50, 700, 875, 73, 3_650),       # 875 / 12 = 72.92 -> 73 loads (UP); x 50
 ])
 def test_m11_cut_fill_surplus_to_truck_loads(cut, fill, bulk, truck, per_load, bal, loose, loads, cost):
     ear = _ok("cut_fill_balance", {"cut_volume_m3": cut, "fill_volume_m3": fill,

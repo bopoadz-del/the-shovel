@@ -210,7 +210,9 @@ def test_tender_recommendation_matches_actual_winner():
         {"name": "Bidder A", "technical_score": 85, "commercial_score": 75, "hse_score": 90, "local_content_score": 60},
         {"name": "Bidder B", "technical_score": 78, "commercial_score": 82, "hse_score": 85, "local_content_score": 70},
         {"name": "Bidder C", "technical_score": 70, "commercial_score": 88, "hse_score": 80, "local_content_score": 75},
-    ])
+    ], {"technical": 45, "commercial": 45, "hse": 7, "local_content": 3})
+    # Owner's policy 12 Dec 2026 (P1): the criterion weights are given, never
+    # built in; these are the weights the generator's panels are scored on.
     assert result["recommended"]["name"] in three_bidder["response"]
 
 

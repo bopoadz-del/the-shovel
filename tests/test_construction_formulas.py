@@ -15,6 +15,19 @@ import pytest
 
 from app.lib import construction_formulas as cf
 
+# Owner's policy 12 Dec 2026 (P1/P4): contents, plan figures and percentages
+# are required inputs, each percent in percent (15 for 15 percent). These are
+# the figures the old built-in defaults used, so every hand-computed value
+# below still holds.
+CONCRETE_PLAN = dict(cement_kg_m3=400, microsilica_kg_m3=12, plasticizer_lit_m3=5,
+                     indirect_percent=18, margin_percent=15, waste_percent=3)
+REBAR_PLAN = dict(labour_mhr_t=90, crane_hr_t=2, waste_percent=10,
+                  indirect_percent=18, margin_percent=15)
+FORMWORK_PLAN = dict(shuttering_uses=6, cycle_days=10, labour_mhr_m2=9, crane_output_m2_hr=30,
+                     indirect_percent=18, margin_percent=15)
+CRANE_PLAN = dict(utilization_pct=65, shifts_per_day=2, hours_per_shift=9.5,
+                  cycle_time_minutes=20, working_days=26)
+
 
 def test_dewatering_uplift_check_cannot_stop():
     # uplift = 23; counter = 2.0*2.5 + 5*0.3*2.5 = 5.0 + 3.75 = 8.75; FOS = 0.380
@@ -50,7 +63,7 @@ def test_fineness_modulus():
 
 def test_cost_buildup_concrete_arithmetic():
     # material = 0.4*190 + 1.839*29 + 0.16*10 + 12*1.5 + 5*2.4 = 160.93
-    r = cf.cost_buildup_concrete(quantity_m3=100, **CONCRETE_RATES)
+    r = cf.cost_buildup_concrete(quantity_m3=100, **CONCRETE_RATES, **CONCRETE_PLAN)
     assert r["material_cost_per_m3"] == pytest.approx(160.93, abs=0.01)
     # waste on material only: 160.931*1.03 + 39.2+8+3+2.5+4 = 222.459
     # *1.18 indirect / 0.85 markup = 308.83 SAR/m3; ×100 = 30883
@@ -59,7 +72,7 @@ def test_cost_buildup_concrete_arithmetic():
 
 
 def test_cost_buildup_rebar_arithmetic():
-    r = cf.cost_buildup_rebar(quantity_kg=1000, **REBAR_RATES)
+    r = cf.cost_buildup_rebar(quantity_kg=1000, **REBAR_RATES, **REBAR_PLAN)
     # material = 1t * 2600 * 1.10 = 2860
     assert r["material_per_t"] == 2860
     # (2860 + 90*4.1 + 2*134.6) * 1.18 / 0.85 = 4856
@@ -68,8 +81,9 @@ def test_cost_buildup_rebar_arithmetic():
 
 def test_rates_are_parameters_not_hardcoded():
     # The RAG-grounding contract: a real rate passed in flows through the maths.
-    base = cf.cost_buildup_rebar(quantity_kg=1000, **REBAR_RATES)
-    with_real_rate = cf.cost_buildup_rebar(quantity_kg=1000, **{**REBAR_RATES, "material_price_per_t": 3000})
+    base = cf.cost_buildup_rebar(quantity_kg=1000, **REBAR_RATES, **REBAR_PLAN)
+    with_real_rate = cf.cost_buildup_rebar(quantity_kg=1000, **{**REBAR_RATES, "material_price_per_t": 3000},
+                                           **REBAR_PLAN)
     assert with_real_rate["material_per_t"] == 3300  # 1t * 3000 * 1.10
     assert with_real_rate["material_per_t"] != base["material_per_t"]
 
@@ -109,13 +123,17 @@ _SMOKE_INPUTS = {
     "concrete_mix_slip_form": dict(),
     "tolerance_check": dict(measured=10.2, specified=10.0, tolerance_plus=0.5),
     "concrete_thermal_cracking_check": dict(core_temp_c=60, surface_temp_c=40),
-    "cost_buildup_concrete": dict(quantity_m3=100, **CONCRETE_RATES),
-    "cost_buildup_formwork": dict(area_m2=500, **FORMWORK_RATES),
-    "cost_buildup_rebar": dict(quantity_kg=1000, **REBAR_RATES),
-    "crane_cost_estimate": dict(num_cranes=2, crane_capacity_tons=50, duration_months=12,
+    "cost_buildup_concrete": dict(quantity_m3=100, **CONCRETE_RATES, **CONCRETE_PLAN),
+    "cost_buildup_formwork": dict(area_m2=500, **FORMWORK_RATES, **FORMWORK_PLAN),
+    "cost_buildup_rebar": dict(quantity_kg=1000, **REBAR_RATES, **REBAR_PLAN),
+    # Mobilisation / demobilisation are quoted lump sums per crane now (the
+    # old 50 % of a month's dry hire and 75 % of that).
+    "crane_cost_estimate": dict(remote_area_factor=1, num_cranes=2, crane_capacity_tons=50, duration_months=12,
                                 dry_hire_rate_per_month=18000, operator_rate_per_month=3500,
-                                riggers_rate_per_month=5600),
-    "crane_planning": dict(total_lift_demand_tons=1000, crane_capacity_tons=50),
+                                riggers_rate_per_month=5600, include_operator=True,
+                                include_riggers=True, mobilization_per_crane=9000,
+                                demobilization_per_crane=6750),
+    "crane_planning": dict(total_lift_demand_tons=1000, crane_capacity_tons=50, **CRANE_PLAN),
     "bid_weighted_totals": dict(
         bidders=[{"name": "A", "technical": 80}, {"name": "B", "technical": 60}],
         weights={"technical": 1}),
@@ -131,7 +149,12 @@ _SMOKE_INPUTS = {
     "mobilization_cost_estimate": dict(num_personnel=100, duration_months=18, **MOBILIZATION_RATES),
     "modulus_of_elasticity_concrete": dict(fck_n_mm2=40),
     "modulus_of_rupture": dict(fck_n_mm2=40),
-    "plumbing_flow_programme": dict(floor_area_m2=1000, num_floors=3),
+    "plumbing_flow_programme": dict(
+        floor_area_m2=1000, num_floors=3,
+        stage_output_rates={"1st_fix_marking_piping": 40, "2nd_fix_sanitary_fittings": 60,
+                            "final_fix_pumps_tanks": 80, "testing_commissioning": 50},
+        fixed_stage_days={"material_submittal": 7, "procurement": 21,
+                          "water_connection": 7, "handover": 3}),
     "post_tensioning_force": dict(span_m=8, slab_thickness_m=0.25, live_load_kn_m2=5),
     "precast_beam_erection_check": dict(beam_weight_t=20, beam_length_m=15,
                                         crane_capacity_t=50, lift_radius_m=12),
@@ -147,7 +170,8 @@ _SMOKE_INPUTS = {
                               retention_rate=0.05),
     "evaluate_tender": dict(tenderers=[
         {"name": "A", "technical_score": 80, "commercial_score": 70,
-         "hse_score": 90, "local_content_score": 50}]),
+         "hse_score": 90, "local_content_score": 50}],
+        weights={"technical": 45, "commercial": 45, "hse": 7, "local_content": 3}),
     "score_risk": dict(probability=4, impact=5),
     # Referenced from construction_formulas_additions (post-live-chat Q2/Q12).
     "guardrail_top_rail_height": dict(),
@@ -171,17 +195,18 @@ _SMOKE_INPUTS = {
     # Additive discipline library — quantities (geometry).
     "concrete_volume": dict(length_m=10, width_m=5, thickness_m=0.3),
     "rebar_weight": dict(bar_diameter_mm=16, total_length_m=12, quantity=50),
-    "rebar_by_area": dict(area_m2=20, spacing_mm=200, bar_diameter_mm=12),
+    "rebar_by_area": dict(area_m2=20, spacing_mm=200, bar_diameter_mm=12, both_ways=False),
     "interior_finishes_takeoff": dict(
         floor_area_m2=100, perimeter_m=90, room_count=8, floor_to_ceiling_m=2.7,
-        door_width_m=0.9, door_height_m=2.1, doors_per_room=1),
+        door_width_m=0.9, door_height_m=2.1, doors_per_room=1,
+        shared_wall_fraction=0.5, window_deduction_m2=0),
     "resource_line_cost": dict(
         quantity=100, daily_output=10, day_rate=280,
         material_rate_per_unit=50, plant_fraction_of_labour=0.03),
     # Additive discipline library — earthwork/geotech.
     "excavation_volume": dict(length_m=20, width_m=10, depth_m=3),
     "backfill_volume": dict(excavation_bank_m3=600, structure_volume_m3=200),
-    "cut_fill_balance": dict(cut_volume_m3=5000, fill_volume_m3=3500),
+    "cut_fill_balance": dict(cut_volume_m3=5000, fill_volume_m3=3500, bulking_factor=1.25),
     "compaction_control": dict(field_dry_density=1.90, max_dry_density=2.00),
     "slope_fos_simple": dict(friction_angle_deg=30, slope_angle_deg=20),
     # Additive discipline library — beam analysis (statics).
@@ -224,7 +249,7 @@ _SMOKE_INPUTS = {
     "pe_unit_convert": dict(value=10, from_unit="m", to_unit="ft"),
     "material_consumption": dict(quantity_of_work=100, output_per_unit=10, waste_percent=5),
     "concrete_mix_proportions": dict(
-        wet_volume=10, cement_parts=1, sand_parts=2, aggregate_parts=4,
+        wet_volume=10, cement_parts=1, sand_parts=2, aggregate_parts=4, waste_percent=0,
     ),
     # Additive discipline library — safety.
     "scaffold_load_capacity": dict(platform_area_m2=10, duty="medium"),
@@ -244,7 +269,7 @@ _SMOKE_INPUTS = {
                                   height_mm=3000, thickness_mm=190, code="aci"),
     # Planning hat — project-control formulas (SPEC_09NOV_PROJECT_CONTROL_FORMULAS_AND_RATES).
     "cash_flow": dict(monthly_value=[100, 100], monthly_cost=[90, 90],
-                       advance_pct=0.10, retention_pct=0.05, payment_lag_days=15),
+                       advance_percent=10, retention_percent=5, payment_lag_days=15),
     "progress_kpi": dict(planned_cum=60, actual_cum=45, planned_total=100),
     "manhours_scurve": dict(planned_mh=[100, 100], actual_mh=[80, 80]),
     "crew_sizing": dict(quantity=3000, duration_days=15, rate_per_crew_day=12),

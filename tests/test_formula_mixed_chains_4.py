@@ -76,7 +76,9 @@ def test_m06_cash_flow_peak_funding(value, cost_ratio, adv, ret, lag_days, advan
                                     retention, valuation, peak, needs_funding):
     cost = [round(v * cost_ratio, 6) for v in value]
     cf = _ok("cash_flow", {"monthly_value": value, "monthly_cost": cost,
-                           "advance_pct": adv, "retention_pct": ret,
+                           # percents in percent (owner's 12 Dec policy, P4)
+                           "advance_percent": round(adv * 100, 6),
+                           "retention_percent": round(ret * 100, 6),
                            "payment_lag_days": lag_days})
     assert cf["contract_value"] == pytest.approx(sum(value), rel=_REL)
     assert cf["advance_payment"] == pytest.approx(advance, rel=_REL)
@@ -138,22 +140,23 @@ def test_m07_m32_interim_payment_with_advance_recovery(ret_rate, previous, plann
 
 # ------------------------- M18 tender evaluation -> award -> first payment
 # price score = lowest price / price x 100 (the request's rule, typed in);
-# total = w_price x price score + w_tech x technical; pay x % of the winner's
+# total = (w_price x price score + w_tech x technical) / 100, weights in
+# percent adding to 100; pay x % of the winner's
 # price, less retention.
 
 @pytest.mark.parametrize(
     "tenders, w_price, price_scores, totals, order, pay_pct, ret_pct, gross, "
     "retention, net, lowest_wins", [
         # plan: lowest 4.50; A 4.5/4.8 = 93.75, B 100, C 4.5/5.1 = 88.24
-        # A 0.7*93.75+0.3*80 = 89.63; B 70+21 = 91.00; C 61.76+27 = 88.76 -> B, A, C
+        # weights 70/30: A 0.7*93.75+0.3*80 = 89.63; B 70+21 = 91.00; C 61.76+27 = 88.76 -> B, A, C
         # 20 % of 4.5 M = 900,000; 5 % = 45,000; net 855,000
-        ({"A": (4_800_000, 80), "B": (4_500_000, 70), "C": (5_100_000, 90)}, 0.7,
+        ({"A": (4_800_000, 80), "B": (4_500_000, 70), "C": (5_100_000, 90)}, 70,
          {"A": 93.75, "B": 100.0, "C": 88.24}, {"A": 89.63, "B": 91.0, "C": 88.76},
          ["B", "A", "C"], 0.20, 5, 900_000, 45_000, 855_000, True),
         # invented: lowest 2.0; P 100, Q 2.0/2.5 = 80; weights 50/50:
         # P 50+30 = 80.0; Q 40+47.5 = 87.5 -> Q, P (not the lowest price)
         # 10 % of 2.5 M = 250,000; 10 % = 25,000; net 225,000
-        ({"P": (2_000_000, 60), "Q": (2_500_000, 95)}, 0.5,
+        ({"P": (2_000_000, 60), "Q": (2_500_000, 95)}, 50,
          {"P": 100.0, "Q": 80.0}, {"P": 80.0, "Q": 87.5},
          ["Q", "P"], 0.10, 10, 250_000, 25_000, 225_000, False),
     ])
@@ -168,7 +171,7 @@ def test_m18_tender_award_then_first_payment(tenders, w_price, price_scores, tot
         rows.append({"name": name, "commercial": score, "technical": tech})
     ev = _ok("evaluate_tender", {"tenderers": rows,
                                  "weights": {"commercial": w_price,
-                                             "technical": round(1 - w_price, 6)}})
+                                             "technical": 100 - w_price}})
     ranked = ev["ranked_tenderers"]
     assert [r["name"] for r in ranked] == order
     for r in ranked:
@@ -209,7 +212,9 @@ def test_m27_finishes_then_painting_duration_and_crew(floor, perimeter, rooms, h
     take = _ok("interior_finishes_takeoff", {
         "floor_area_m2": floor, "perimeter_m": perimeter, "room_count": rooms,
         "floor_to_ceiling_m": height, "door_width_m": door_w, "door_height_m": door_h,
-        "doors_per_room": 1})
+        "doors_per_room": 1,
+        # stated, not assumed (owner's 12 Dec policy, P1): the old figures
+        "shared_wall_fraction": 0.5, "window_deduction_m2": 0})
     assert take["wall_paint_m2"] == pytest.approx(paint, rel=_REL)
     assert take["floor_tiling_m2"] == pytest.approx(floor, rel=_REL)
     assert take["skirting_m"] == pytest.approx(skirting, rel=_REL)

@@ -27,7 +27,6 @@ from app.agents.base.formulas.construction_formulas_quantities import (  # noqa:
 from app.agents.hats.quantities.formulas.construction_formulas_quantities import (  # noqa: F401 -- moved
     _STEEL_DENSITY,
     _WEIGHT_TO_LENGTH_MODES,
-    _rebar_mass_kg,
     interior_finishes_takeoff,
     rebar_by_area,
     rebar_weight,
@@ -211,18 +210,19 @@ def format_concrete_volume_line(inner: dict) -> str:
         return ""
     net = inner.get("net_volume_m3")
     try:
-        waste = float(inner.get("waste_factor") or 0.0)
+        pct = float(inner.get("waste_percent") or 0.0)
     except (TypeError, ValueError):
-        waste = 0.0
+        pct = 0.0
     vol_s = _format_volume_figure(volume)
-    if waste > 0 and net is not None:
-        pct = waste * 100.0
-        factor = 1.0 + waste
+    if pct > 0 and net is not None:
+        factor = 1.0 + pct / 100.0
         net_s = _format_volume_figure(net)
         return (
             f"Concrete volume including documented {pct:g}% waste: "
             f"{vol_s} m³ (net {net_s} × {factor:g})."
         )
+    if inner.get("waste_not_given"):
+        return f"Concrete volume: {vol_s} m³ net (no waste percent was given, and none is assumed)."
     return f"Concrete volume: {vol_s} m³."
 
 def compose_concrete_volume_from_ask(text: str) -> dict | None:
@@ -251,7 +251,7 @@ def compose_concrete_volume_from_ask(text: str) -> dict | None:
     return {
         "volume_m3": volume,
         "net_volume_m3": inner.get("net_volume_m3"),
-        "waste_factor": inner.get("waste_factor"),
+        "waste_percent": inner.get("waste_percent"),
         "note": inner.get("note") or "",
         "line": line,
         "envelope": result,
@@ -439,18 +439,20 @@ def resolve_concrete_volume_calc(
                 out["thickness_m"] = value
                 break
 
-    requested = out.get("waste_factor")
+    # Waste is a percent (owner's policy 12 Dec, C3): "add 7% waste" is
+    # waste_percent 7. A waste_factor supplied is left for the calculator to
+    # refuse by name; it is never converted.
+    requested = out.get("waste_percent")
     stated = waste_factor_from_text(blob)
     if stated is not None:
-        # The operator named a figure. It wins over the documented
-        # default AND over the documented-waste phrase -- a live waste-factor ask was
-        # answered on 5% after being asked for 7%, with nothing in the
-        # answer saying which rate had been used.
-        out["waste_factor"] = stated
+        # The operator named a figure. It wins over the documented-waste
+        # phrase -- a live waste ask was answered on 5% after being asked for
+        # 7%, with nothing in the answer saying which rate had been used.
+        out["waste_percent"] = round(stated * 100.0, 10)
     elif requested in (None, "", 0, 0.0) and _DOCUMENTED_WASTE_ASK_RE.search(blob):
         # K-T5: the ask wants the project's documented waste but no figure
         # was stated or supplied. It is a required input -- do not invent one.
-        out.pop("waste_factor", None)
+        out.pop("waste_percent", None)
 
     # A follow-up that says "that total" often re-calls this calculator with
     # the per-element size and no count. ``quantity`` used to be dropped on
@@ -567,12 +569,6 @@ _MOB_MONTHS_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Documented GCC example (audit oracle) — used only when the ask names
-# mobilization but supplies no headcount / duration.
-_MOB_DEFAULT_PERSONNEL = 100
-
-_MOB_DEFAULT_MONTHS = 18
-
 _PRESENT = (None, "", 0, 0.0)
 
 # construction_calc presentation for the four live leftovers whose result
@@ -664,17 +660,8 @@ def _alias_consumption_params(out: dict) -> None:
     if "quantity_of_work" not in out or out.get("quantity_of_work") in (None, ""):
         if out.get("quantity") not in (None, ""):
             out["quantity_of_work"] = out["quantity"]
-    # E4 injects waste_factor=0.05 (a fraction). material_consumption treats
-    # waste_factor as the full multiplier (1.05). Convert fractions.
-    factor = out.get("waste_factor")
-    try:
-        factor_f = float(factor) if factor not in (None, "") else None
-    except (TypeError, ValueError):
-        factor_f = None
-    if factor_f is not None and 0 < factor_f < 1:
-        if out.get("waste_percent") in (None, ""):
-            out["waste_percent"] = factor_f * 100.0
-        out.pop("waste_factor", None)
+    # waste_factor is not converted: waste is a percent (owner, 12 Dec, C3), and
+    # material_consumption refuses waste_factor with waste_percent named.
 
 def _looks_like_mobilization(_params: dict, blob: str) -> bool:
     return bool(_MOBILIZATION_TEXT_RE.search(blob or ""))
@@ -688,18 +675,23 @@ def _int_from_match(match: re.Match[str] | None) -> int | None:
     return int(raw)
 
 def _alias_mobilization_params(out: dict, blob: str = "") -> None:
-    """Fill headcount / duration so construction_calc always returns a SAR figure."""
+    """Read the headcount and duration from the ask's own words when the call
+    left them out. Nothing is ever filled in: a headcount or duration the ask
+    does not state stays missing and is asked for, and a 0 the caller gave
+    reaches the calculator's own range check."""
     search = " ".join(
         str(x) for x in (
             blob, out.get("text"), out.get("formula"), out.get("query"),
         ) if x
     )
-    if not _param_present(out, "num_personnel"):
+    if out.get("num_personnel") in (None, ""):
         parsed = _int_from_match(_MOB_PERSONNEL_RE.search(search))
-        out["num_personnel"] = parsed if parsed is not None else _MOB_DEFAULT_PERSONNEL
-    if not _param_present(out, "duration_months"):
+        if parsed is not None:
+            out["num_personnel"] = parsed
+    if out.get("duration_months") in (None, ""):
         parsed = _int_from_match(_MOB_MONTHS_RE.search(search))
-        out["duration_months"] = parsed if parsed is not None else _MOB_DEFAULT_MONTHS
+        if parsed is not None:
+            out["duration_months"] = parsed
 
 def _fw_presentation_note(unit: str, value: object, existing: object) -> str:
     if isinstance(existing, list):

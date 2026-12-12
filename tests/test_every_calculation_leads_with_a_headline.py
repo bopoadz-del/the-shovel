@@ -41,12 +41,21 @@ def test_a_declared_main_output_is_the_headline():
     rate with a volume / mass / area unit -- on concrete, rebar, formwork and
     mobilisation. A formula now declares the output its answer leads with,
     and its rate outputs carry their real units."""
+    # Owner's policy 12 Dec 2026 (P1/P4): contents, hours, uses and percents
+    # are required inputs, in percent; these are the old built-in figures.
+    concrete = dict(cement_kg_m3=400, microsilica_kg_m3=12, plasticizer_lit_m3=5,
+                    indirect_percent=18, margin_percent=15, waste_percent=3)
+    rebar = dict(labour_mhr_t=90, crane_hr_t=2, waste_percent=10, indirect_percent=18, margin_percent=15)
+    formwork = dict(shuttering_uses=6, cycle_days=10, labour_mhr_m2=9, crane_output_m2_hr=30,
+                    indirect_percent=18, margin_percent=15)
     cases = {
-        "cost_buildup_concrete": ({"quantity_m3": 100, **CONCRETE_RATES}, "Headline: Selling price is 308.83 SAR/m3."),
+        "cost_buildup_concrete": ({"quantity_m3": 100, **CONCRETE_RATES, **concrete},
+                                  "Headline: Selling price is 308.83 SAR/m3."),
         # LANE3: the formula takes quantity_kg (20 t), not quantity_t.
-        "cost_buildup_rebar": ({"quantity_kg": 20000, **REBAR_RATES}, "Headline: Selling price is 4,856 SAR/t."),
+        "cost_buildup_rebar": ({"quantity_kg": 20000, **REBAR_RATES, **rebar}, "Headline: Selling price is 4,856 SAR/t."),
         # LANE3: formwork had no headline test.
-        "cost_buildup_formwork": ({"area_m2": 500, **FORMWORK_RATES}, "Headline: Selling price is 100.03 SAR/m2."),
+        "cost_buildup_formwork": ({"area_m2": 500, **FORMWORK_RATES, **formwork},
+                                  "Headline: Selling price is 100.03 SAR/m2."),
         "mobilization_cost_estimate": ({"num_personnel": 50, "duration_months": 6, **MOBILIZATION_RATES}, "Headline: Grand total is 2,627,775 SAR."),
     }
     for name, (params, expected) in cases.items():

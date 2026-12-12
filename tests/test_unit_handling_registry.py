@@ -227,16 +227,27 @@ def test_the_same_figure_in_another_unit_gives_the_same_result(formula, name):
     spec = formula_registry.get(formula)
     base = _baseline(spec)
     p = _param(formula, name)
+    # A whole-number input (days of a cycle, working days) is written in the
+    # other unit to full precision, so it converts back to the whole number
+    # it stands for; three significant figures would give a part day, which
+    # such an input refuses.
+    digits = ".12g" if p.kind == "integer" else ".3g"
     for unit in _alternates(p.unit):
         there = _convert_units(base[name], p.unit, unit, **_CONTEXT)
-        figure = float(f"{there['value_out']:.3g}")
+        figure = float(f"{there['value_out']:{digits}}")
         same = _convert_units(figure, unit, p.unit, **_CONTEXT)["value_out"]
         if not p.lo <= same <= p.hi:
             continue
         expected = cf.run_calculation(formula, {**base, name: same})
-        typed = f"{figure:g} {unit}"
+        typed = f"{figure:.12g} {unit}" if p.kind == "integer" else f"{figure:g} {unit}"
         out = cf.run_calculation(formula, {**base, name: typed, **_context_for(formula)})
-        assert out.get("status") == expected.get("status") == "success", (typed, out, expected)
+        assert out.get("status") == expected.get("status"), (typed, out, expected)
+        if expected.get("status") != "success":
+            # The rounded figure is itself refused by the formula (e.g. it puts a
+            # structure past the excavation it stands in): typed in another unit
+            # it is refused the same way, and there is no result to compare.
+            assert out.get("error") == expected.get("error"), (typed, out, expected)
+            continue
         assert _same(out["result"], expected["result"]), (typed, out["result"], expected["result"])
         assert [c["parameter"] for c in out.get("conversions", [])] == [name], (typed, out)
 

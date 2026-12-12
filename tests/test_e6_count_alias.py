@@ -3,7 +3,7 @@
 Live construction_calc call (figures only)::
 
     calculation=concrete_volume
-    length=2.5, width=2.5, depth=1.2, thickness=1.2, count=24, waste_factor=0.07
+    length=2.5, width=2.5, depth=1.2, thickness=1.2, count=24, waste_percent=7
 
 One element is 2.5 x 2.5 x 1.2 = 7.5 m3, x 1.07 = 8.025 m3.
 Twenty-four elements are 180.0 m3 net, 192.6 m3 with 7% waste.
@@ -30,7 +30,8 @@ _L = 2.5
 _W = 2.5
 _T = 1.2
 _N = 24
-_WASTE = 0.07
+_WASTE_PERCENT = 7  # waste is a percent (owner's policy 12 Dec): 7 for 7 percent
+_WASTE = _WASTE_PERCENT / 100.0
 _RATE = 420
 _NET = _L * _W * _T * _N  # 180
 _WITH_WASTE = _NET * (1.0 + _WASTE)  # 192.6
@@ -61,7 +62,7 @@ def test_count_24_with_depth_and_thickness_is_twenty_four_elements():
         "depth": _T,
         "thickness": _T,
         "count": _N,
-        "waste_factor": _WASTE,
+        "waste_percent": _WASTE_PERCENT,
     })
     _assert_twenty_four(inner)
 
@@ -72,7 +73,7 @@ def test_count_24_without_the_redundant_depth_is_the_same_total():
         "width": _W,
         "thickness": _T,
         "count": _N,
-        "waste_factor": _WASTE,
+        "waste_percent": _WASTE_PERCENT,
     })
     _assert_twenty_four(inner)
     depth_only = _volume({
@@ -80,7 +81,7 @@ def test_count_24_without_the_redundant_depth_is_the_same_total():
         "width": _W,
         "depth": _T,
         "count": _N,
-        "waste_factor": _WASTE,
+        "waste_percent": _WASTE_PERCENT,
     })
     _assert_twenty_four(depth_only)
 
@@ -91,7 +92,7 @@ def test_count_as_numeric_string_matches_the_integer_count():
         "width": _W,
         "thickness": _T,
         "count": "24",
-        "waste_factor": _WASTE,
+        "waste_percent": _WASTE_PERCENT,
     })
     _assert_twenty_four(inner)
 
@@ -104,7 +105,7 @@ def test_count_and_quantity_when_equal_are_not_doubled():
         "thickness": _T,
         "count": _N,
         "quantity": _N,
-        "waste_factor": _WASTE,
+        "waste_percent": _WASTE_PERCENT,
     })
     _assert_twenty_four(inner)
 
@@ -116,7 +117,7 @@ def test_count_and_quantity_when_they_differ_is_a_tool_error():
         "thickness": _T,
         "count": 24,
         "quantity": 12,
-        "waste_factor": _WASTE,
+        "waste_percent": _WASTE_PERCENT,
     }
     env = run_calculation("concrete_volume", params)
     assert env.get("status") == "error", env
@@ -134,7 +135,9 @@ def test_count_and_quantity_when_they_differ_is_a_tool_error():
 
 
 def test_rebar_weight_count_matches_quantity():
-    common = {"bar_diameter_mm": 16, "total_length_m": 12.5}
+    # 12.5 m is the length of one bar: the count multiplies length_per_bar_m
+    # (a total_length_m with a number of bars is refused as two readings)
+    common = {"bar_diameter_mm": 16, "length_per_bar_m": 12.5}
     by_quantity = run_calculation("rebar_weight", {**common, "quantity": 8})
     by_count = run_calculation("rebar_weight", {**common, "count": 8})
     by_string = run_calculation("rebar_weight", {**common, "count": "8"})
@@ -154,7 +157,7 @@ def test_unknown_argument_is_a_retryable_tool_error():
         "width": _W,
         "thickness": _T,
         "quantity": 1,
-        "waste_factor": _WASTE,
+        "waste_percent": _WASTE_PERCENT,
         "bogus_param": 1,
     }
     env = run_calculation("concrete_volume", params)
@@ -194,7 +197,7 @@ def test_platform_context_keys_are_not_unknown_arguments():
         "width": _W,
         "thickness": _T,
         "count": _N,
-        "waste_factor": _WASTE,
+        "waste_percent": _WASTE_PERCENT,
         "text": "2.5 x 2.5 x 1.2",
         "prior_text": "no element count here",
         "formula": "L*W*T",

@@ -239,7 +239,7 @@ def test_when_both_fail_the_user_gets_one_plain_message(providers, primary, fall
      "Calculate the excavation volume for a trench 8 m long, 1.5 m wide and 2 m deep.",
      f"{8 * 1.5 * 2:.2f}"),
     ("timeout", "500",
-     "Calculate the concrete volume for a slab 12 m long, 5 m wide and 0.2 m thick.",
+     "Calculate the concrete volume for a slab 12 m long, 5 m wide and 0.2 m thick, with 5% waste.",
      f"{12 * 5 * 0.2 * 1.05:g}"),
 ], ids=["refused+balance/excavation", "timeout+500/concrete"])
 def test_a_computed_figure_survives_when_both_providers_fail(

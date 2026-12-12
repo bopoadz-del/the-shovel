@@ -31,7 +31,9 @@
         "done_when": {"x-label": "done when", "$ref": "#/definitions/text"},
         "refusals": {"x-label": "refuses", "type": "array", "items": {"$ref": "#/definitions/text"}},
         "example": {"x-label": "example", "type": "object", "additionalProperties": false, "required": ["given", "result"],
-                    "properties": {"given": {"$ref": "#/definitions/text"}, "result": {"$ref": "#/definitions/text"}}}
+                    "properties": {"given": {"$ref": "#/definitions/text"}, "result": {"$ref": "#/definitions/text"}}},
+        "verified_by": {"x-label": "verified by", "enum": ["run", "read"],
+                        "description": "run: the example was run through the calculator; read: the line was read against its source"}
       }
     },
     "stage": {"enum": [10, 50, 100]},
@@ -60,7 +62,9 @@
         "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
         "validated": {"type": "boolean"}, "validated_by": {"type": ["string", "null"]},
         "validated_on": {"type": ["string", "null"]}, "stage": {"$ref": "#/definitions/stage"},
-        "approved": {"type": "boolean"}
+        "approved": {"type": "boolean"},
+        "verified_by": {"x-label": "verified by", "enum": ["run", "read"],
+                        "description": "run: the worked case was run through the calculator; read: the entry was read against its source"}
       }
     },
     "value": {
@@ -70,7 +74,10 @@
          "properties": {"from": {"type": "object", "additionalProperties": false,
                                  "required": ["step", "output"],
                                  "properties": {"step": {"type": "integer", "minimum": 0},
-                                                "output": {"$ref": "#/definitions/text"}}}}}
+                                                "output": {"$ref": "#/definitions/text"}}}}},
+        {"type": "object", "minProperties": 1, "not": {"required": ["from"]},
+         "propertyNames": {"pattern": "^[a-z0-9_]+$"}, "additionalProperties": {"type": "number"},
+         "description": "a table of named figures, such as an output rate per stage"}
       ]
     },
     "chain": {
@@ -81,6 +88,8 @@
         "fingerprint": {"$ref": "#/definitions/fingerprint"},
         "approved": {"type": "boolean"},
         "purpose": {"$ref": "#/definitions/text"},
+        "when_not": {"x-label": "not for", "$ref": "#/definitions/text"},
+        "verified_by": {"x-label": "verified by", "enum": ["run", "read"]},
         "steps": {
           "type": "array", "minItems": 2,
           "items": {"type": "object", "additionalProperties": false, "required": ["formula", "inputs"],

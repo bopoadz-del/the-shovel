@@ -76,6 +76,33 @@
         "basis": ""
       },
       {
+        "name": "include_it",
+        "label": "include IT",
+        "type": "flag",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "include_warehouse_equipment",
+        "label": "include warehouse equipment",
+        "type": "flag",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "include_demobilization",
+        "label": "include demobilisation",
+        "type": "flag",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
+      },
+      {
         "name": "remote_area_factor",
         "label": "remote area factor",
         "type": "number",
@@ -90,7 +117,7 @@
       {
         "name": "office_rate_per_person_month",
         "label": "office cost per person per month",
-        "type": "text",
+        "type": "number",
         "unit": "currency/month",
         "range": [
           0,
@@ -102,7 +129,7 @@
       {
         "name": "camp_rate_per_person_month",
         "label": "camp cost per person per month",
-        "type": "text",
+        "type": "number",
         "unit": "currency/month",
         "range": [
           0,
@@ -114,7 +141,7 @@
       {
         "name": "transport_rate_per_person_month",
         "label": "transport cost per person per month",
-        "type": "text",
+        "type": "number",
         "unit": "currency/month",
         "range": [
           0,
@@ -126,7 +153,7 @@
       {
         "name": "safety_medical_rate_per_person_month",
         "label": "safety and medical cost per person per month",
-        "type": "text",
+        "type": "number",
         "unit": "currency/month",
         "range": [
           0,
@@ -138,7 +165,7 @@
       {
         "name": "it_rate_per_person_month",
         "label": "IT cost per person per month",
-        "type": "text",
+        "type": "number",
         "unit": "currency/month",
         "range": [
           0,
@@ -150,7 +177,7 @@
       {
         "name": "office_setup_cost",
         "label": "office set-up cost",
-        "type": "text",
+        "type": "number",
         "unit": "currency",
         "range": [
           0,
@@ -162,7 +189,7 @@
       {
         "name": "camp_setup_cost",
         "label": "camp set-up cost",
-        "type": "text",
+        "type": "number",
         "unit": "currency",
         "range": [
           0,
@@ -174,7 +201,7 @@
       {
         "name": "safety_setup_cost",
         "label": "safety set-up cost",
-        "type": "text",
+        "type": "number",
         "unit": "currency",
         "range": [
           0,
@@ -186,7 +213,7 @@
       {
         "name": "warehouse_equipment_cost",
         "label": "warehouse equipment cost",
-        "type": "text",
+        "type": "number",
         "unit": "currency",
         "range": [
           0,
@@ -198,7 +225,7 @@
       {
         "name": "demobilization_cost",
         "label": "demobilisation cost",
-        "type": "text",
+        "type": "number",
         "unit": "currency",
         "range": [
           0,

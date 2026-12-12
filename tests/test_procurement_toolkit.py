@@ -298,14 +298,21 @@ def test_synthetic_tool_refuses_without_construction_block():
 # ── Tender evaluation keys ──────────────────────────────────────────────────
 
 
+#: A tender's own criterion weights (percent adding to 100): evaluate_tender
+#: has none built in.
+_TENDER_WEIGHTS = {"technical": 45, "commercial": 45, "hse": 7, "local_content": 3}
+
+
 def test_evaluate_tender_reads_bare_criterion_keys():
     from app.agents.hats.procurement.formulas.construction_knowledge import (
         evaluate_tender,
     )
+    # the weights are the tender's (none is built in); every weighted
+    # criterion is scored (a missing score is refused, never read as 0)
     r = evaluate_tender([
-        {"name": "A", "technical": 80, "commercial": 70, "hse": 90},
-        {"name": "B", "technical": 70, "commercial": 85, "hse": 80},
-    ])
+        {"name": "A", "technical": 80, "commercial": 70, "hse": 90, "local_content": 0},
+        {"name": "B", "technical": 70, "commercial": 85, "hse": 80, "local_content": 0},
+    ], weights=_TENDER_WEIGHTS)
     assert r["recommended"]["name"] == "B"
     assert [t["weighted_total"] for t in r["ranked_tenderers"]] == [75.35, 73.8]
 
@@ -314,7 +321,7 @@ def test_evaluate_tender_refuses_when_no_criterion_scored():
     from app.agents.hats.procurement.formulas.construction_knowledge import (
         evaluate_tender,
     )
-    r = evaluate_tender([{"name": "A"}, {"name": "B"}])
+    r = evaluate_tender([{"name": "A"}, {"name": "B"}], weights=_TENDER_WEIGHTS)
     assert "error" in r
     assert "ranked_tenderers" not in r
 
@@ -324,25 +331,39 @@ def test_evaluate_tender_one_rule_for_every_weight():
 
     A suffixed key wins when both forms are present. A criterion the weights
     do not name is ignored. An explicit zero is a score, so the panel is ranked.
+    A missing score is refused by name, never counted as 0.
     """
     from app.agents.hats.procurement.formulas.construction_knowledge import (
         evaluate_tender,
     )
+    # "programme" names no tender sum, so its bare key is read as a score
     r = evaluate_tender(
         [
-            {"name": "A", "quality_score": 40, "quality": 99, "price": 80},
-            {"name": "B", "quality": 90, "price_score": 70, "ignored": 100},
+            {"name": "A", "quality_score": 40, "quality": 99, "programme": 80},
+            {"name": "B", "quality": 90, "programme_score": 70, "ignored": 100},
         ],
-        weights={"quality": 0.5, "price": 0.5},
+        weights={"quality": 50, "programme": 50},
     )
     assert r["recommended"]["name"] == "B"
     assert [t["weighted_total"] for t in r["ranked_tenderers"]] == [80.0, 60.0]
 
+    # a price column given as an amount for one tenderer and a score for
+    # another is refused: every tenderer gives the amount, or every one a score
+    mixed = evaluate_tender(
+        [
+            {"name": "A", "quality_score": 40, "price": 80},
+            {"name": "B", "quality": 90, "price_score": 70},
+        ],
+        weights={"quality": 50, "price": 50},
+    )
+    assert "error" in mixed and "ranked_tenderers" not in mixed
+
     zeros = evaluate_tender([
-        {"name": "A", "technical": 0, "commercial": 0, "hse": 0},
-    ])
+        {"name": "A", "technical": 0, "commercial": 0, "hse": 0, "local_content": 0},
+    ], weights=_TENDER_WEIGHTS)
     assert "ranked_tenderers" in zeros
     assert zeros["ranked_tenderers"][0]["weighted_total"] == 0.0
 
-    only_local = evaluate_tender([{"name": "A", "local_content": 100}])
-    assert only_local["ranked_tenderers"][0]["weighted_total"] == 3.0
+    only_local = evaluate_tender([{"name": "A", "local_content": 100}], weights=_TENDER_WEIGHTS)
+    assert "ranked_tenderers" not in only_local
+    assert "A has no score for technical" in only_local["error"]

@@ -20,7 +20,7 @@
       },
       {
         "name": "total_length_m",
-        "label": "total length",
+        "label": "total length of all the bars",
         "type": "number",
         "unit": "m",
         "range": [
@@ -28,7 +28,21 @@
           100000000.0
         ],
         "required": false,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
+        "name": "length_per_bar_m",
+        "label": "length of one bar",
+        "type": "number",
+        "unit": "m",
+        "range": [
+          0,
+          100000.0
+        ],
+        "required": false,
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "quantity",
@@ -64,7 +78,8 @@
           100000000.0
         ],
         "required": false,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "total_mass_kg",
@@ -76,7 +91,8 @@
           100000000.0
         ],
         "required": false,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "total_mass_t",
@@ -88,7 +104,8 @@
           100000
         ],
         "required": false,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "mode",
@@ -118,6 +135,11 @@
       },
       {
         "name": "total_length_m",
+        "unit": "m",
+        "main": false
+      },
+      {
+        "name": "length_per_bar_m",
         "unit": "m",
         "main": false
       },

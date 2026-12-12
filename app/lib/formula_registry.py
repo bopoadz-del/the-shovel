@@ -164,6 +164,11 @@ class FormulaSpec:
     when_to_use: str = ""
     when_not: str = ""
     examples: Tuple[Dict[str, Any], ...] = ()
+    #: Input names in a convention this formula does not take (an old name,
+    #: or a fraction where the formula takes a percent): name -> the message
+    #: that names the form it does take. A call that passes one is refused
+    #: with that message, never read in another unit.
+    refuses: Dict[str, str] = field(default_factory=dict)
 
 
 _REGISTRY: Dict[str, FormulaSpec] = {}
@@ -212,6 +217,7 @@ def formula(
     when_to_use: str = "",
     when_not: str = "",
     examples: Tuple[Dict[str, Any], ...] = (),
+    refuses: Optional[Dict[str, str]] = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Declare a formula. Raises at import on an unknown owner, an empty
     description, an empty display name or a duplicate name -- a formula
@@ -225,6 +231,11 @@ def formula(
         raise ValueError("a formula needs a display_name")
     if main_output and main_output not in outputs:
         raise ValueError(f"main_output {main_output!r} is not one of the declared outputs")
+    for old, message in (refuses or {}).items():
+        if old in inputs:
+            raise ValueError(f"refused input {old!r} is also a declared input")
+        if not (message or "").strip():
+            raise ValueError(f"refused input {old!r} needs the message that names the right form")
 
     def _register(fn: Callable[..., Any]) -> Callable[..., Any]:
         key = name or fn.__name__
@@ -240,7 +251,7 @@ def formula(
                                      tuple(tuple(g) for g in required_groups),
                                      (standard or "").strip(),
                                      (when_to_use or "").strip(), (when_not or "").strip(),
-                                     shown)
+                                     shown, {k: v.strip() for k, v in (refuses or {}).items()})
         fn.__formula__ = _REGISTRY[key]  # type: ignore[attr-defined]
         return fn
 
@@ -792,10 +803,30 @@ _SI_PREFIX = {"G": 1e9, "M": 1e6, "k": 1e3, "": 1.0, "c": 1e-2, "m": 1e-3}
 _SI_UNIT_RE = re.compile(r"^(G|M|k|c|m|)(m|N|Pa|g)([1-4])?$")
 
 
+#: A content per unit volume whose amount is often written in the larger unit
+#: (a mix content of 1.839 t per m3 for 1839 kg per m3): the declared unit,
+#: the other unit it is written in, and how many declared units one of that
+#: unit is. Owner's policy 12 Dec, P4: the figure is refused in the declared
+#: unit and the refusal names what it would be.
+_PER_VOLUME_SCALES = {
+    "kg/m3": ("t/m3", 1000.0),
+    "L/m3": ("m3/m3", 1000.0),
+    "l/m3": ("m3/m3", 1000.0),
+}
+
+
 def scale_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
     """The other prefix of the declared SI unit under which an out-of-range
     figure lands in range -- the one nearest the middle of the range when
-    several do -- or None."""
+    several do -- or None. A content per m3 (kg/m3, L/m3) is also read in
+    its larger unit (t/m3, m3/m3) when that puts it in range."""
+    per_volume = _PER_VOLUME_SCALES.get(spec.unit or "")
+    if per_volume is not None:
+        other, factor = per_volume
+        converted = number * factor
+        if number > 0 and _in_range(spec, converted):
+            return {"unit": other, "value": converted, "exponent": round(math.log10(factor))}
+        return None
     m = _SI_UNIT_RE.match(spec.unit or "")
     if not m or number <= 0 or spec.lo is None or spec.hi is None or spec.hi <= 0:
         return None
@@ -961,6 +992,18 @@ def written_in_full(number: Any) -> str:
     if value.is_integer():
         return str(int(value))
     return format(Decimal(repr(value)), "f")
+
+
+def percent_from_fraction(fraction: Any) -> str:
+    """The percent a fraction stands for, written out in full from the exact
+    decimal the reader typed ("0.15" -> "15", "1e-13" -> "0.00000000001",
+    "0.123456789012345" -> "12.3456789012345"): no float noise, no rounding
+    away, never an exponent. Used where a fraction typed into a percent field
+    is refused with the figure to write instead."""
+    from decimal import Decimal
+
+    shown = Decimal(repr(float(fraction))) * 100
+    return format(shown.normalize(), "f")
 
 
 def written_number(number: float) -> str:
@@ -1502,6 +1545,16 @@ def _figures_written_as_text(params: Dict[str, ParamSpec], values: Dict[str, Any
 _WHOLE_FIGURE_RE = re.compile(rf"^\s*{SIGNED_NUMBER}\s*$")
 
 
+def wrong_convention(name: str, key: str, value: Any) -> Dict[str, Any]:
+    """The refusal row for ``key``, an input name in a convention formula
+    ``name`` does not take: the formula's own message names the right form."""
+    spec = get(name)
+    message = spec.refuses.get(key, "") if spec is not None else ""
+    return {"parameter": key, "label": key.replace("_", " "), "unit": "", "value": value,
+            "reason": "wrong_convention", "lo": None, "hi": None, "kind": "",
+            "above_lo": False, "message": message, "supplied": value}
+
+
 def normalise_inputs(name: str, values: Dict[str, Any],
                      context: Optional[Dict[str, Any]] = None,
                      after_units: Any = None) -> Inputs:
@@ -1530,6 +1583,9 @@ def normalise_inputs(name: str, values: Dict[str, Any],
     work: Dict[str, Any] = {}
     refused: Dict[str, Refused] = {}
     for key, value in values.items():
+        if key in spec.refuses:
+            refused[key] = Refused("wrong_convention", wrong_convention(name, key, value))
+            continue
         tagged = tagged_value(value)
         p = params.get(key)
         if tagged is None:

@@ -52,10 +52,15 @@ def test_every_listed_calculator_marks_its_optional_inputs():
 @pytest.mark.parametrize("given", [False, True])
 def test_the_concrete_build_up_asks_for_prices_it_has_no_standard_for(given):
     """No built-in price table: a 'standard rates' ask gets the question for
-    the project's prices; with them given, the hand figure."""
+    the project's prices; with them given, the hand figure. Under the owner's
+    12 Dec policy (P1) the contents and percents have no standard either: they
+    are asked for with the prices, and given (the old figures) they give the
+    same hand figure."""
+    plan = dict(cement_kg_m3=400, microsilica_kg_m3=12, plasticizer_lit_m3=5,
+                indirect_percent=18, margin_percent=15, waste_percent=3)
     token = cf.set_current_ask("Build up a selling rate for 100 m3 of concrete using your standard rates.")
     try:
-        params = {"quantity_m3": 100, **(CONCRETE_RATES if given else {})}
+        params = {"quantity_m3": 100, **({**CONCRETE_RATES, **plan} if given else {})}
         out = cf.run_calculation("cost_buildup_concrete", params)
     finally:
         cf._CURRENT_ASK.reset(token)
@@ -65,3 +70,4 @@ def test_the_concrete_build_up_asks_for_prices_it_has_no_standard_for(given):
     else:
         assert out["status"] == "needs_input"
         assert "cement_price_per_t" in out["missing"]
+        assert set(plan) <= set(out["missing"])

@@ -26,7 +26,7 @@
       },
       {
         "name": "layer_thickness",
-        "label": "Compacted layer thickness",
+        "label": "Compacted layer thickness in metres (0.25 for 250 mm)",
         "type": "number",
         "unit": "meter",
         "range": null,

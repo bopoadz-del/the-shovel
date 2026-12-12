@@ -11,7 +11,7 @@ from app.lib.formula_registry import Constant, Constants
 
 import math
 
-from app.lib.formula_registry import Param, formula
+from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
 
 
 def _series(value) -> list:
@@ -33,7 +33,7 @@ def _series(value) -> list:
         "quantity": Param("count", 0, 1e12, label="quantity"),
         "duration_days": Param("days", 0, 1e9, label="duration in working days"),
         "rate_per_crew_day": Param("count/d", 0, 1e9, label="rate (units per crew-day)"),
-        "hours_per_day": Param("h/d", 0, 24, label="working hours per day"),
+        "hours_per_day": Param("h/d", 0, 24, above_lo=True, label="working hours per day"),
         "crew_size": Param("count", 0, 1e6, label=CONVERSION_CONTEXT["crew_size"]),
         "crews": Param("count", 1, 1e6, label="number of crews"),
     },
@@ -50,7 +50,7 @@ def crew_sizing(
     quantity: float,
     duration_days: float,
     rate_per_crew_day: float,
-    hours_per_day: float = 10.0,
+    hours_per_day: float | None = None,
     crew_size: float | None = None,
     crews: int | None = None,
 ) -> dict:
@@ -58,8 +58,11 @@ def crew_sizing(
 
     crews_required = Q / (D * R); crew_days = Q / R;
     man_hours = crew_days * h * N, where N is the number of persons in one
-    crew (1 when ``crew_size`` is absent). A crew-day is one crew of N persons
-    working h hours, so h alone is one person's hours, not the crew's.
+    crew and h the working hours per day. A crew-day is one crew of N persons
+    working h hours, so h alone is one person's hours, not the crew's. Both
+    are the caller's: without either, man-hours are not computed, the result
+    is flagged partial and names what is missing (no crew size or working
+    day is assumed).
     Fractional crews are reported rounded UP with the rounding shown, and the
     identity crews * D * R = Q is checked.
 
@@ -67,41 +70,51 @@ def crew_sizing(
     ``crews`` states a number of crews to field: duration_for_crews is then
     crew_days / ``crews``. Without it, the duration is that of the whole
     number of crews the stated duration needs (crews_required_rounded_up).
-    R, D and h are inputs with no rate baked in; the template's 10-hour day
-    is only a suggested default.
+    R, D, h and N are inputs with no figure baked in.
     """
-    q, d, r, h = float(quantity), float(duration_days), float(rate_per_crew_day), float(hours_per_day)
-    if min(q, d, r, h) <= 0:
-        return {"error": "quantity, duration_days, rate_per_crew_day and hours_per_day must all be > 0."}
+    q, d, r = float(quantity), float(duration_days), float(rate_per_crew_day)
+    if min(q, d, r) <= 0:
+        return {"error": "quantity, duration_days and rate_per_crew_day must all be > 0."}
     if crews is not None and (float(crews) <= 0 or not float(crews).is_integer()):
         return {"error": "crews must be a whole number > 0 when given."}
-    persons = float(crew_size) if crew_size is not None and float(crew_size) > 0 else 1.0
+    if crew_size is not None and float(crew_size) <= 0:
+        return {"error": "crew_size, the persons in one crew, must be > 0 when given."}
+    not_given = [k for k, v in (("hours_per_day", hours_per_day), ("crew_size", crew_size)) if v is None]
     crews_needed = q / (d * r)
     crews_up = math.ceil(crews_needed)
     crew_days = q / r
-    man_hours = crew_days * persons * h
     fielded = int(crews) if crews is not None else crews_up
     duration = crew_days / fielded
-    crew_term = f" x {persons:g} persons" if persons != 1.0 else ""
     fielded_term = (f"the {fielded} crews stated" if crews is not None
                     else f"the {crews_up} whole crews the stated duration needs")
+    if not_given:
+        man_hours = None
+        man_hours_note = (f"man-hours not computed: {' and '.join(not_given)} not given, "
+                          f"and none is assumed. ")
+    else:
+        persons, h = float(crew_size), float(hours_per_day)
+        man_hours = crew_days * persons * h
+        man_hours_note = f"man-hours = crew-days x {persons:g} persons x {h:g} h = {man_hours:.1f}. "
     note = (
         f"crews = {q} / ({d} x {r}) = {crews_needed:.3f}; rounded UP to {crews_up}. "
         f"crew-days = {q} / {r} = {crew_days:.2f}; "
-        f"man-hours = crew-days{crew_term} x {h} h = {man_hours:.1f}. "
+        + man_hours_note +
         f"duration for {fielded_term} = {crew_days:.2f} / {fielded} = {duration:.2f} d. "
         f"Identity check: {crews_up} x {d} x {r} = {crews_up * d * r:.2f} (stated Q = {q})."
     )
-    return {
+    out = {
         "crews_required": round(crews_needed, 3),
         "crews_required_rounded_up": crews_up,
         "crew_days": round(crew_days, 2),
-        "man_hours": round(man_hours, 1),
+        "man_hours": round(man_hours, 1) if man_hours is not None else None,
         "duration_for_crews": round(duration, 2),
         "identity_check": round(crews_up * d * r, 2),
         "standard": "owner-supplied project-control template, 09 Nov 2026; standard planner practice",
         "note": note,
     }
+    if not_given:
+        out["needs_input"] = not_given
+    return out
 
 
 @formula(
@@ -173,7 +186,8 @@ def progress_kpi(
 
 #: Declared constants of cash_flow (D1 rule C).
 _CASH_K = Constants(
-    days_per_month=Constant(30.0, "d", "days in a month when a payment lag in days is turned into months"),
+    days_per_month=Constant(30.0, "d", "days in a month when a payment lag in days is turned into months",
+                            source="calendar convention (30-day month)"),
 )
 
 
@@ -187,9 +201,9 @@ _CASH_K = Constants(
     inputs={
         "monthly_value": Param("currency", 0, 1e12, label="projected monthly work value (series)"),
         "monthly_cost": Param("currency", 0, 1e12, label="monthly cost (series)"),
-        "advance_pct": Param("ratio", 0, 1, label="advance % (suggested 10%)"),
-        "retention_pct": Param("ratio", 0, 1, label="retention % (suggested 5%)"),
-        "payment_lag_days": Param("days", 0, 365, label="payment lag days (suggested 15)"),
+        "advance_percent": Param("%", 0, 100, label="advance, percent of the contract value"),
+        "retention_percent": Param("%", 0, 100, label="retention, percent of each valuation"),
+        "payment_lag_days": Param("days", 0, 365, label="payment lag, days"),
     },
     outputs={
         "contract_value": "currency",
@@ -200,20 +214,26 @@ _CASH_K = Constants(
         "check_retention": "currency",
         "check_valuation": "currency",
     },
+    refuses={
+        "advance_pct": "advance_pct is not taken: give advance_percent in percent (10 for 10 percent).",
+        "retention_pct": "retention_pct is not taken: give retention_percent in percent (5 for 5 percent).",
+    },
 )
 def cash_flow(
     monthly_value: list,
     monthly_cost: list,
-    advance_pct: float = 0.10,
-    retention_pct: float = 0.05,
-    payment_lag_days: float = 15.0,
+    advance_percent: float,
+    retention_percent: float,
+    payment_lag_days: float,
 ) -> dict:
     """Contractor cash flow.
 
     advance paid at month 0, recovered pro-rata; retention deducted monthly
     and released in full at completion (last month); payments arrive lagged by
-    ceil(payment_lag_days / 30) months. advance_pct / retention_pct / lag are
-    inputs (10% / 5% / 15 days are only suggested defaults).
+    ceil(payment_lag_days / 30) months, so the certificates of the last that
+    many months fall after the series and are not counted. The advance, the retention (each in
+    percent: 10 for 10 percent) and the lag are required: none is assumed.
+    A 30-day month is the calendar convention that turns the lag into months.
     """
     V = [float(v) for v in _series(monthly_value)]
     C = [float(c) for c in _series(monthly_cost)]
@@ -221,7 +241,12 @@ def cash_flow(
         return {"error": "monthly_value must be a non-empty series."}
     if len(C) != len(V):
         return {"error": "monthly_cost must match monthly_value length."}
-    ap, rp = float(advance_pct), float(retention_pct)
+    for field, value in (("advance_percent", advance_percent), ("retention_percent", retention_percent)):
+        if 0 < float(value) < 1:
+            return {"error": (f"{field} {written_in_full(value)} reads as a fraction, and {field} is in "
+                              f"percent: write {percent_from_fraction(float(value))} for "
+                              f"{percent_from_fraction(float(value))} percent.")}
+    ap, rp = float(advance_percent) / 100.0, float(retention_percent) / 100.0
     lag = math.ceil(float(payment_lag_days) / _CASH_K.days_per_month)
     contract_value = sum(V)
     advance_payment = ap * contract_value
@@ -251,10 +276,13 @@ def cash_flow(
         "check_valuation": round(sum(certified), 2),
         "standard": "owner-supplied project-control template, 09 Nov 2026; standard planner practice",
         "note": (
-            f"contract value = {contract_value:,.2f}; advance {ap:.0%} = "
-            f"{advance_payment:,.2f} at month 0; retention {rp:.0%} = "
-            f"{retention_total:,.2f} released at completion; payment lag "
-            f"{lag} month(s); peak funding = {peak:,.2f}."
+            f"contract value = {contract_value:,.2f}; advance {ap * 100:g}% = "
+            f"{advance_payment:,.2f} at month 0, recovered pro rata from each "
+            f"valuation; retention {rp * 100:g}% = {retention_total:,.2f} held "
+            f"from each valuation and released in the last month; payment lag "
+            f"{lag} month(s), so the certificates of the last {min(lag, len(V))} "
+            f"month(s) are paid after the series ends and are not counted; "
+            f"peak funding = {peak:,.2f}."
         ),
     }
 
@@ -329,18 +357,29 @@ def floor_cycle_progress(
 ) -> dict:
     """Floor-cycle weighting. element_progress = completed/total per element;
     weighted_progress = SUM(element_progress * weight) / SUM(weight). Weights are
-    inputs (the template used ~0.9 of an activity complete at a stage)."""
+    inputs (the template used ~0.9 of an activity complete at a stage).
+    Completed units above an element's total, or below 0, are refused,
+    naming the element by its position."""
     comp = [float(x) for x in _series(completed_units)]
     tot = [float(x) for x in _series(total_units)]
     wt = [float(x) for x in _series(weights)]
     if not (len(comp) == len(tot) == len(wt)) or not comp:
         return {"error": "completed_units, total_units and weights must be non-empty and equal length."}
+    if sum(wt) <= 0:
+        return {"error": (f"weights add to {sum(wt):g}: give at least one weight of more than 0, "
+                          "or no weighted progress exists.")}
     elements = []
     num = 0.0
     den = 0.0
-    for c, t, w in zip(comp, tot, wt):
+    for position, (c, t, w) in enumerate(zip(comp, tot, wt), start=1):
         if t <= 0:
             return {"error": "total_units must be > 0 for every element."}
+        if c < 0 or c > t:
+            # An element cannot be more than complete, or less than not
+            # started: progress above 1 is refused by name (P6), not reported.
+            fault = f"more than its total units {written_in_full(t)}" if c > t else "below 0"
+            return {"error": (f"element {position}: completed units {written_in_full(c)} are {fault}; "
+                              "completed units run from 0 to the element's total units.")}
         p = c / t
         elements.append(round(p, 3))
         num += p * w

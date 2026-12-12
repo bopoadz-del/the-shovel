@@ -28,6 +28,9 @@ from __future__ import annotations
 import ast
 import json
 import logging
+import math
+import sys
+import numbers
 import os
 import re
 import threading
@@ -237,6 +240,222 @@ def evaluation_refusal(entry: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+_PLAIN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+
+
+def _as_number(value: Any) -> Optional[float]:
+    """The value as a finite number when it is one (a real number, or text
+    that is a plain number such as "4.45"), else None. None for a bool, for
+    text that is not a plain number ("1,000", "320 t/h"), and for a figure
+    with no finite size (nan, inf, a whole number past what a float holds):
+    the caller refuses such a value by name (owner's policy 12 Dec, P6)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, numbers.Real):
+        number: Any = value
+    elif isinstance(value, str) and _PLAIN_NUMBER.fullmatch(value.strip()):
+        number = value.strip()
+    else:
+        return None
+    if isinstance(number, numbers.Rational) and abs(number) > sys.float_info.max:
+        return None  # a whole number past what a float holds has no finite size
+    figure = float(number)
+    return figure if math.isfinite(figure) else None
+
+
+def _shown(value: float) -> str:
+    """A figure in a refusal, written in full (to 9 decimals, so 0.96 x 100
+    reads 96, not 96.00000000000001)."""
+    from app.lib.formula_registry import written_in_full
+
+    return written_in_full(round(value, 9))
+
+
+def _not_a_number_words(value: Any) -> str:
+    """How a value that is not a number is named in its refusal: text as the
+    user wrote it, in quotes; a number with no finite size in the formula
+    lines' own words; anything else by its kind."""
+    if isinstance(value, str):
+        return f"\u201c{value}\u201d"
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
+        return "a value with no finite size"
+    if value is None:
+        return "an empty value"
+    return f"a {type(value).__name__}"
+
+
+def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[str]:
+    """Why a supplied value is refused by a bound that other inputs set, or
+    None. A variable may declare ``at_most``: expressions in the entry's
+    other variables that it can never exceed (a loose density is never above
+    the compacted density of the same material, so a swelling factor is never
+    under 1). A bound is checked only when every input it reads is given as
+    a number; the refusal names the variable, the bound and both figures."""
+    import sympy
+
+    variables = entry.get("variables") or {}
+    symbols = {name: sympy.Symbol(name) for name in variables}
+    for name, spec in variables.items():
+        v = _as_number(values.get(name))
+        bounds = spec.get("at_most") if isinstance(spec, dict) else None
+        if v is None or not bounds:
+            continue
+        form = f": {spec['form']}" if spec.get("form") else ""
+        for bound in bounds:
+            expr = sympy.sympify(bound, locals=symbols)
+            given = {str(s): values.get(str(s)) for s in expr.free_symbols}
+            if any(_as_number(x) is None for x in given.values()):
+                continue
+            # Worked out from the figures exactly as given, the same figures
+            # the result is worked from, so the refusal shows the very bound
+            # the figure breaks and a figure at its bound is taken.
+            limit = expr.subs({sympy.Symbol(k): _exact_figure(x) for k, x in given.items()})
+            typed = _exact_figure(values.get(name))
+            if typed > limit:
+                return (f"{name} must be at most {bound} (given {name} {_exact_shown(typed)}, "
+                        f"{bound} {_exact_shown(limit)}){form}")
+    return None
+
+
+def _exact_figure(value: Any) -> Any:
+    """A figure exactly as given, as a sympy Rational: a whole number or a
+    fraction from its own numerator and denominator (past 2**53 too), text
+    from its own digits ("1.0000000000000000001"), a float from its shortest
+    repr (0.1 is one tenth, not the nearest float). A value that is not a
+    finite number is passed on as given, for the refusals to name."""
+    from decimal import Decimal, InvalidOperation
+
+    import sympy
+
+    number = _as_number(value)
+    if number is None:
+        return value
+    if isinstance(value, numbers.Rational):
+        return sympy.Rational(int(value.numerator), int(value.denominator))
+    if isinstance(value, str):
+        try:
+            typed = Decimal(value.strip())
+        except InvalidOperation:
+            typed = None  # an exponent past what Decimal holds: read as the float
+        # Text whose digits or exponent run past what any figure needs is
+        # read at float precision, so no figure builds a huge integer.
+        if typed is not None and len(typed.as_tuple().digits) <= 400 and abs(typed.adjusted()) <= 400:
+            numerator, denominator = typed.as_integer_ratio()
+            return sympy.Rational(numerator, denominator)
+    return sympy.Rational(repr(number))
+
+
+def _exact_shown(value: Any) -> str:
+    """An exact bound written as a decimal: in full, every digit, when it
+    ends (a product or quotient of typed decimals by 100 always does); else
+    to 28 significant figures, rounded down so it never reads above the
+    true bound."""
+    from decimal import ROUND_FLOOR, Decimal, localcontext
+
+    p, q = int(value.p), int(value.q)
+    rest = q
+    for factor in (2, 5):
+        while rest % factor == 0:
+            rest //= factor
+    with localcontext() as context:
+        context.rounding = ROUND_FLOOR
+        # A quotient that ends has at most len(p) + 4 x len(q) digits.
+        context.prec = 28 if rest != 1 else len(str(abs(p))) + 4 * len(str(q)) + 2
+        shown = (Decimal(p) / Decimal(q)).normalize()
+    return format(shown, "f")
+
+
+def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[str]:
+    """Why a supplied value cannot be taken, by the entry's own declaration,
+    or None (owner's policy 12 Dec, P4 and P6). A value that is not a finite
+    number (text such as "1,000" or "320 t/h", nan, inf) is refused by name.
+    A variable in percent takes 5 for 5 percent and refuses a figure below
+    0. One that also declares ``refuse_fraction`` (its real values are never
+    under 1 percent, such as a compaction or a bitumen content) refuses a
+    figure between 0 and 1 as the fraction convention, with the percent form
+    named; a variable whose real values can fall under 1 percent (a natural
+    moisture of 0.5) does not. A variable declared ``above_zero`` refuses 0
+    or less. A variable may also declare ``min`` and ``max`` (inclusive
+    bounds of what the real quantity can be: a percent of a whole is at most
+    100, a distance or a quantity is never under 0, a soil density in t/m3
+    is never above 3), ``at_most`` (bounds other inputs set, see
+    :func:`_bound_by_others`) and ``form``, the right form of the figure in
+    words ("in metres: 0.25 for 250 mm"), which every refusal of that
+    variable names so a figure in the wrong convention is told the right
+    one."""
+    variables = entry.get("variables") or {}
+    for name, spec in variables.items():
+        if name not in values:
+            continue
+        v = _as_number(values[name])
+        spec = spec if isinstance(spec, dict) else {}
+        form = f": {spec['form']}" if spec.get("form") else ""
+        if v is None:
+            return f"{name} needs a number, not {_not_a_number_words(values[name])}{form}"
+        # Checked on the figure exactly as given, the same figure the result
+        # is worked from: a figure a hair past a limit is never read as on it.
+        x = _exact_figure(values[name])
+        given = _exact_shown(x)
+        if spec.get("unit") == "percent":
+            if x < 0:
+                return f"{name} is in percent and must be 0 or more (given {given}){form}"
+            if spec.get("refuse_fraction") and 0 < x < 1:
+                percent = _exact_shown(x * 100)
+                return (f"{name} {given} reads as a fraction, and {name} is in percent: "
+                        f"write {percent} for {percent} percent")
+        if spec.get("above_zero") and x <= 0:
+            return f"{name} must be more than 0 (given {given}){form}"
+        low, high = spec.get("min"), spec.get("max")
+        if _as_number(low) is not None and x < _exact_figure(low):
+            return f"{name} must be at least {_exact_shown(_exact_figure(low))} (given {given}){form}"
+        if _as_number(high) is not None and x > _exact_figure(high):
+            return f"{name} must be at most {_exact_shown(_exact_figure(high))} (given {given}){form}"
+    return _bound_by_others(entry, values)
+
+
+def _missing_inputs(expr: Any, values: Dict[str, Any]) -> List[str]:
+    """The expression's variables the caller did not give (owner's policy
+    12 Dec, P6 and P7): a missing input is named, never left as a symbol.
+    A variable given as None (null) is not given."""
+    return sorted(str(s) for s in expr.free_symbols if values.get(str(s)) is None)
+
+
+def _zero_divisors(expr: Any, values: Dict[str, Any]) -> List[str]:
+    """The supplied variables, given 0, that the expression divides by: the
+    base of a negative power that comes to 0 with the given values."""
+    import sympy
+
+    numbers_given = {name: _as_number(v) for name, v in values.items()}
+    zeros = {name for name, x in numbers_given.items() if x == 0}
+    subs = {sympy.Symbol(n): x for n, x in numbers_given.items() if x is not None}
+    names: List[str] = []
+    for node in sympy.preorder_traversal(expr):
+        if isinstance(node, sympy.Pow) and node.exp.is_number and node.exp < 0:
+            base_zeros = {str(x) for x in node.base.free_symbols} & zeros
+            if base_zeros and node.base.subs(subs).evalf() == 0:
+                names.extend(sorted(base_zeros))
+    return sorted(set(names))
+
+
+def _extreme_shown(value: float) -> str:
+    """A figure that may be far outside everyday sizes: written in full when
+    it is, else in powers of ten (1e-320 written in full is 320 digits long,
+    and rounded to 9 decimals it would read 0)."""
+    if value == 0 or 1e-6 <= abs(value) < 1e15:
+        return _shown(value)
+    return repr(value)
+
+
+def _no_finite_result(expr: Any, values: Dict[str, Any]) -> str:
+    """The refusal when every input is a finite number but the result is not
+    (a divisor so small, or factors so large, that the figure has no finite
+    size): the inputs it was worked from are named with their figures."""
+    used = sorted(symbol.name for symbol in expr.free_symbols if symbol.name in values)
+    figures = ", ".join(f"{name} {_extreme_shown(float(values[name]))}" for name in used)
+    return (f"the result has no finite size from {figures}: "
+            "check each figure is in the unit the line asks for")
+
+
 def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     """Evaluate a formula entry.
 
@@ -265,14 +484,33 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     # own object, so the stated value is never substituted.
     declared = {name: sympy.Symbol(name) for name in (entry.get("variables") or {})}
     expr = sympy.sympify(expr_str, locals=declared, evaluate=False)
-    subs = {sympy.Symbol(name): value for name, value in values.items()}
-    result = expr.subs(subs).evalf()
+    missing = _missing_inputs(expr, values)
+    if missing:
+        raise ValueError(f"{', '.join(missing)} not given")
+    refused = _input_refusal(entry, values)
+    if refused:
+        raise ValueError(refused)
+    zero_divisors = _zero_divisors(expr, values)
+    if zero_divisors:
+        names = ", ".join(zero_divisors)
+        raise ValueError(f"{names} must not be 0: the formula divides by it")
+    # Only the line's own inputs are substituted: a key the line does not
+    # read (a "unit": None sent alongside) is not one of its figures.
+    # Each figure goes in as the exact decimal typed and the result is
+    # rounded once, at the end: the same exact figures the bounds are checked
+    # with, so a B exactly at its bound gives a swelling factor of exactly 1,
+    # never 0.9999999999999999.
+    subs = {symbol: _exact_figure(values[symbol.name])
+            for symbol in expr.free_symbols if symbol.name in values}
+    result = expr.subs(subs)
     try:
         result_f = float(result)
     except (TypeError, ValueError) as exc:
         raise ValueError(
-            f"formula did not reduce to a scalar — missing variables? got {result!r}"
+            f"formula did not reduce to a number (got {result!r}): a value given is not a number"
         ) from exc
+    if not math.isfinite(result_f):
+        raise ValueError(_no_finite_result(expr, values))
 
     out = {
         "rule_id": rule_id,
@@ -287,7 +525,7 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     # expression's own structure: one ceiling() node, its argument evaluated.
     ceilings = [n for n in sympy.preorder_traversal(expr) if isinstance(n, sympy.ceiling)]
     if len(ceilings) == 1:
-        out["unrounded"] = float(ceilings[0].args[0].subs(subs).evalf())
+        out["unrounded"] = float(ceilings[0].args[0].subs(subs))
     return out
 
 

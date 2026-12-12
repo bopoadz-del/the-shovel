@@ -17,7 +17,8 @@ from app.lib import construction_formulas as cf
     (350.0, 10.0, 20.0, 8.0, 1.75, 2, 17.5, 140.0),
 ])
 def test_crew_sizing_agrees(qty, days, rate, hours, want_crews, up, crew_days, mh):
-    out = crew_sizing(qty, days, rate, hours)
+    # man-hours need the crew size: one person per crew, stated (none is assumed)
+    out = crew_sizing(qty, days, rate, hours, crew_size=1)
     assert out["crews_required"] == pytest.approx(want_crews, abs=0.001)
     assert out["crews_required_rounded_up"] == up
     assert out["crew_days"] == pytest.approx(crew_days)
@@ -141,8 +142,8 @@ from app.agents.hats.planning.formulas.project_control import cash_flow
 
 
 @pytest.mark.parametrize("value,cost,adv,ret,lag,want_cv,want_adv,want_ret,want_peak", [
-    # 2 months, 10% advance, 5% retention, 15-day lag (1 month)
-    ([100.0, 100.0], [90.0, 90.0], 0.10, 0.05, 15.0, 200.0, 20.0, 10.0, 75.0),
+    # 2 months, 10% advance, 5% retention (percents), 15-day lag (1 month)
+    ([100.0, 100.0], [90.0, 90.0], 10.0, 5.0, 15.0, 200.0, 20.0, 10.0, 75.0),
     # 1 month, no advance/retention, no lag
     ([1000.0], [800.0], 0.0, 0.0, 0.0, 1000.0, 0.0, 0.0, 0.0),
 ])
@@ -204,7 +205,7 @@ def test_progress_kpi_refuses_non_positive_total(planned, actual, total):
     ([100.0], []),
 ])
 def test_cash_flow_refuses_bad_series(value, cost):
-    assert "error" in cash_flow(value, cost)
+    assert "error" in cash_flow(value, cost, 10.0, 5.0, 15.0)
 
 
 @pytest.mark.parametrize("planned,actual", [
@@ -221,6 +222,27 @@ def test_manhours_scurve_refuses_zero_total(planned, actual):
 ])
 def test_floor_cycle_refuses_bad_input(comp, tot, wt):
     assert "error" in floor_cycle_progress(comp, tot, wt)
+
+
+@pytest.mark.parametrize("comp,tot,wt,said", [
+    # D17: 12 of 10 used to give element progress 1.2 and success
+    ([12.0], [10.0], [1.0],
+     "element 1: completed units 12 are more than its total units 10; "
+     "completed units run from 0 to the element's total units."),
+    ([8.0, 11.0], [10.0, 10.0], [2.0, 1.0],
+     "element 2: completed units 11 are more than its total units 10"),
+    ([-1.0, 5.0], [10.0, 10.0], [1.0, 1.0], "element 1: completed units -1 are below 0"),
+])
+def test_floor_cycle_refuses_completed_outside_0_to_total_naming_the_element(comp, tot, wt, said):
+    out = floor_cycle_progress(comp, tot, wt)
+    assert said in out["error"], out
+    assert "weighted_progress" not in out and "element_progress" not in out
+
+
+def test_floor_cycle_takes_an_element_complete_to_its_total():
+    # 10 of 10 = 1.0 and 0 of 10 = 0.0; (1.0 x 1 + 0.0 x 1) / 2 = 0.5
+    out = floor_cycle_progress([10.0, 0.0], [10.0, 10.0], [1.0, 1.0])
+    assert out["element_progress"] == [1.0, 0.0] and out["weighted_progress"] == 0.5
 
 
 # ── 1b(a): a rate declared count-per-time carries its unit-per-unit ─────────
@@ -282,7 +304,7 @@ def test_a_working_days_duration_needs_no_hours_per_day(qty, days, rate, want_cr
     assert out["status"] == "success", out
     assert out["result"]["crews_required"] == pytest.approx(want_crews, abs=0.001)
     # the run is not an ask for hours-per-day: it succeeds and reports no
-    # question (the unused hours_per_day default is disclosed, not requested)
+    # question (the man-hours left uncomputed are reported, not requested)
     assert "question" not in out and "rejected" not in out, out
 
 
@@ -299,7 +321,7 @@ def test_an_hours_per_day_input_takes_a_time_per_time_ratio(hours, want_mh):
     time-per-time spelling is that same quantity, never "does not convert"."""
     out = cf.run_calculation("crew_sizing", {
         "quantity": "2,400 m2", "duration_days": 20, "rate_per_crew_day": "10 m2/crew-day",
-        "hours_per_day": hours,
+        "hours_per_day": hours, "crew_size": 1,
     })
     assert out["status"] == "success", out
     assert out["result"]["man_hours"] == pytest.approx(want_mh)

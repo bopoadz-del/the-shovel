@@ -208,11 +208,11 @@ def test_f3_b2_crew_sizing_zero_quantity_is_refused(rate, days):
 
 
 # -------------------------------------------------------- F4 excavation volume
-# bank = L x W x D; loose = bank x (1 + bulking).
+# bank = L x W x D; loose = bank x bulking_factor (1.25 for +25 percent).
 
 @pytest.mark.parametrize("dims, bulk, bank, loose", [
-    ((10, 6, 3), 0.25, 180.0, 225.0),  # 10 x 6 x 3 = 180; 180 x 1.25 = 225
-    ((5, 4, 2), 0.30, 40.0, 52.0),     # 5 x 4 x 2 = 40; 40 x 1.30 = 52
+    ((10, 6, 3), 1.25, 180.0, 225.0),  # 10 x 6 x 3 = 180; 180 x 1.25 = 225
+    ((5, 4, 2), 1.30, 40.0, 52.0),     # 5 x 4 x 2 = 40; 40 x 1.30 = 52
 ])
 def test_f4_t_excavation_typical(dims, bulk, bank, loose):
     length, width, depth = dims
@@ -223,8 +223,8 @@ def test_f4_t_excavation_typical(dims, bulk, bank, loose):
 
 
 @pytest.mark.parametrize("dims, bulk, bank, loose", [
-    (("30 ft", "20 ft", "10 ft"), 0.25, 169.901, 212.376),  # 6,000 ft3 x 0.0283168 = 169.901; x 1.25
-    (("10 ft", "10 ft", "10 ft"), 0.20, 28.317, 33.980),    # 1,000 ft3 x 0.0283168 = 28.3168; x 1.20
+    (("30 ft", "20 ft", "10 ft"), 1.25, 169.901, 212.376),  # 6,000 ft3 x 0.0283168 = 169.901; x 1.25
+    (("10 ft", "10 ft", "10 ft"), 1.20, 28.317, 33.980),    # 1,000 ft3 x 0.0283168 = 28.3168; x 1.20
 ])
 def test_f4_u_excavation_in_feet(dims, bulk, bank, loose):
     length, width, depth = dims
@@ -236,30 +236,32 @@ def test_f4_u_excavation_in_feet(dims, bulk, bank, loose):
 
 @pytest.mark.parametrize("length, width", [(10, 6), (5, 4)])
 def test_f4_m_excavation_missing_depth_asks(length, width):
-    _asks("excavation_volume", {"length_m": length, "width_m": width, "bulking_factor": 0.25},
+    _asks("excavation_volume", {"length_m": length, "width_m": width, "bulking_factor": 1.25},
           "depth", ("bank_volume_m3", "loose_volume_m3"))
 
 
 @pytest.mark.parametrize("length, width", [(10, 6), (5, 4)])
 def test_f4_b_excavation_zero_depth(length, width):
-    # L x W x 0 = 0 m3 bank, and 0 x (1 + bulking) = 0 m3 loose
-    r = _ok("excavation_volume", {"length_m": length, "width_m": width, "depth_m": 0,
-                                  "bulking_factor": 0.25})
-    assert r["bank_volume_m3"] == 0
-    assert r["loose_volume_m3"] == 0
+    # A depth of 0 is refused by name (owner's policy 12 Dec, P6 and P7),
+    # never computed as a bank and a loose volume of 0 m3.
+    env = _asks("excavation_volume", {"length_m": length, "width_m": width, "depth_m": 0,
+                                      "bulking_factor": 1.25},
+                "depth_m is 0: an excavation needs length_m, width_m and depth_m, each more than 0",
+                ("bank_volume_m3", "loose_volume_m3"))
+    assert env["status"] == "error"
 
 
 # ---------------------------------------------------------- F5 concrete volume
-# rectangular: V = L x W x t; with waste V x (1 + w).
+# rectangular: V = L x W x t; with waste V x (1 + waste_percent / 100).
 
 @pytest.mark.parametrize("dims, waste, net, gross", [
-    ((12, 5, 0.25), 0.05, 15.0, 15.75),  # 12 x 5 x 0.25 = 15; 15 x 1.05 = 15.75
-    ((8, 4, 0.2), 0.10, 6.4, 7.04),      # 8 x 4 x 0.2 = 6.4; 6.4 x 1.10 = 7.04
+    ((12, 5, 0.25), 5, 15.0, 15.75),  # 12 x 5 x 0.25 = 15; 15 x 1.05 = 15.75
+    ((8, 4, 0.2), 10, 6.4, 7.04),     # 8 x 4 x 0.2 = 6.4; 6.4 x 1.10 = 7.04
 ])
 def test_f5_t_concrete_typical(dims, waste, net, gross):
     length, width, thick = dims
     r = _ok("concrete_volume", {"length_m": length, "width_m": width, "thickness_m": thick,
-                                "waste_factor": waste})
+                                "waste_percent": waste})
     assert r["net_volume_m3"] == pytest.approx(net, rel=_REL)
     assert r["volume_with_waste_m3"] == pytest.approx(gross, rel=_REL)
 
@@ -271,15 +273,17 @@ def test_f5_t_concrete_typical(dims, waste, net, gross):
 def test_f5_u_concrete_feet_and_inches(dims, net):
     length, width, thick = dims
     r = _ok("concrete_volume", {"length_m": length, "width_m": width, "thickness_m": thick,
-                                "waste_factor": 0})
+                                "waste_percent": 0})
     assert r["net_volume_m3"] == pytest.approx(net, rel=_REL)
 
 
-@pytest.mark.xfail(strict=True, reason="suspected defect: missing thickness_m silently defaults to 0 and returns 0 m3 instead of asking")
 @pytest.mark.parametrize("length, width", [(12, 5), (8, 4)])
 def test_f5_m_concrete_missing_thickness_asks(length, width):
-    _asks("concrete_volume", {"length_m": length, "width_m": width, "waste_factor": 0.05},
-          "thickness", ("net_volume_m3", "volume_with_waste_m3", "volume_m3"))
+    # D11: a missing thickness used to default to 0 and return 0 m3; it is
+    # now refused by name.
+    _asks("concrete_volume", {"length_m": length, "width_m": width, "waste_percent": 5},
+          "thickness_m not given: a rectangular element needs length_m, width_m and thickness_m",
+          ("net_volume_m3", "volume_with_waste_m3", "volume_m3"))
 
 
 @pytest.mark.parametrize("dims, net", [
@@ -289,7 +293,7 @@ def test_f5_m_concrete_missing_thickness_asks(length, width):
 def test_f5_b_concrete_zero_waste(dims, net):
     length, width, thick = dims
     r = _ok("concrete_volume", {"length_m": length, "width_m": width, "thickness_m": thick,
-                                "waste_factor": 0})
+                                "waste_percent": 0})
     assert r["net_volume_m3"] == pytest.approx(net, rel=_REL)
     assert r["volume_with_waste_m3"] == pytest.approx(net, rel=_REL)
 
@@ -298,7 +302,7 @@ def test_f5_b_concrete_zero_waste(dims, net):
 def test_f5_b2_concrete_zero_thickness(length, width):
     # thickness stated as 0: L x W x 0 = 0, or a refusal; never a positive figure
     env = run_calculation("concrete_volume", {"length_m": length, "width_m": width,
-                                              "thickness_m": 0, "waste_factor": 0.05})
+                                              "thickness_m": 0, "waste_percent": 5})
     if env.get("status") == "success":
         assert env["result"]["net_volume_m3"] == 0
     else:
@@ -441,7 +445,7 @@ def test_f8_b_float_zero_is_critical(es, ef):
     assert r["is_critical"] is True
 
 
-@pytest.mark.xfail(strict=True, reason="suspected defect: a set with LF-EF != LS-ES is reported, not flagged as inconsistent (plan F8-B)")
+# Fixed 12 Dec 2026 (grader r3): a set with LF-EF != LS-ES is refused by name.
 @pytest.mark.parametrize("es, ef, ls, lf", [
     (5, 12, 8, 14),  # LS - ES = 3 but LF - EF = 2
     (0, 10, 4, 13),  # LS - ES = 4 but LF - EF = 3

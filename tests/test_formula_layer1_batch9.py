@@ -155,9 +155,9 @@ def test_f57_t(A, s, d, both, bars, length, mass):
 
 @pytest.mark.parametrize("params", [
     # 50 m2 written in ft2 (50/0.09290304 = 538.1955 ft2) -> 221.954 kg
-    {"area_m2": "538.1955208 ft2", "spacing_mm": 200, "bar_diameter_mm": 12},
+    {"area_m2": "538.1955208 ft2", "spacing_mm": 200, "bar_diameter_mm": 12, "both_ways": False},
     # 200 mm written in inches (200/25.4 = 7.874016 in) -> 221.954 kg
-    {"area_m2": 50, "spacing_mm": "7.874015748 in", "bar_diameter_mm": 12},
+    {"area_m2": 50, "spacing_mm": "7.874015748 in", "bar_diameter_mm": 12, "both_ways": False},
 ])
 def test_f57_u(params):
     assert _ok(F57, params)[_M] == pytest.approx(221.954, rel=_REL)
@@ -173,7 +173,7 @@ def test_f57_m(params, missing):
 
 @pytest.mark.parametrize("d", [10, 25])
 def test_f57_b_zero_area(d):
-    r = _ok(F57, {"area_m2": 0, "spacing_mm": 200, "bar_diameter_mm": d})
+    r = _ok(F57, {"area_m2": 0, "spacing_mm": 200, "bar_diameter_mm": d, "both_ways": False})
     assert r[_M] == pytest.approx(0.0, abs=1e-9)
 
 
@@ -184,7 +184,9 @@ def test_f57_b_zero_area(d):
     (12, 124.294),
 ])
 def test_f57_b_both_ways_doubles(d, one_way):
-    one = _ok(F57, {"area_m2": 35, "spacing_mm": 250, "bar_diameter_mm": d})[_M]
+    # one way or both is the caller's statement (both_ways is required)
+    one = _ok(F57, {"area_m2": 35, "spacing_mm": 250, "bar_diameter_mm": d,
+                    "both_ways": False})[_M]
     two = _ok(F57, {"area_m2": 35, "spacing_mm": 250, "bar_diameter_mm": d,
                     "both_ways": True})[_M]
     assert one == pytest.approx(one_way, rel=_REL)

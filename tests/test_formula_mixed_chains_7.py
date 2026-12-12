@@ -24,7 +24,8 @@ Conventions, read from each docstring before writing the test (plan rule for
 a flagged convention):
 - M11 ``cut_fill_balance``: balance = cut - fill in bank m3, positive is a
   surplus to export, negative a deficit to import; the loose volume to haul
-  is |balance| x (1 + bulking), as a fraction. Truck loads are the plan's
+  is |balance| x bulking_factor, the multiplier (1.25 for +25 percent).
+  Truck loads are the plan's
   arithmetic step (loose / truck size, rounded up), then ``unit_cost_total``.
 - M16 ``wind_load_on_formwork``: q = 0.613 V^2 (the plan accepts it: 245.2 Pa
   against 0.5 x 1.225 x V^2 = 245.0 Pa, inside tolerance), F = q x A x shape
@@ -53,17 +54,18 @@ def _ok(name: str, params: dict) -> dict:
 
 
 # ------------------------------------------- M11 cut and fill -> loads -> haul cost
-# balance = cut - fill; loose = |balance| x (1 + b); loads = ceil(loose / truck);
+# balance = cut - fill; loose = |balance| x bulking_factor (the multiplier,
+# 1.2 for +20 percent); loads = ceil(loose / truck);
 # cost = loads x rate per load.
 
 @pytest.mark.parametrize(
     "cut, fill, bulking, truck, rate, balance, status, loose, loads, cost", [
         # plan: 4,200 - 3,000 = 1,200 surplus; 1,200 x 1.2 = 1,440 loose;
         # 1,440 / 12 = 120 loads (exact); 120 x 45 = 5,400
-        (4_200, 3_000, 0.20, 12, 45, 1_200, "export_surplus", 1_440, 120, 5_400),
+        (4_200, 3_000, 1.20, 12, 45, 1_200, "export_surplus", 1_440, 120, 5_400),
         # invented: 2,500 - 3,100 = -600 deficit; 600 x 1.25 = 750 loose;
         # 750 / 12 = 62.5 -> 63 loads (rounded up); 63 x 50 = 3,150
-        (2_500, 3_100, 0.25, 12, 50, -600, "import_deficit", 750, 63, 3_150),
+        (2_500, 3_100, 1.25, 12, 50, -600, "import_deficit", 750, 63, 3_150),
     ])
 def test_m11_cut_fill_balance_then_loads_then_haul_cost(cut, fill, bulking, truck, rate,
                                                         balance, status, loose, loads, cost):
@@ -84,7 +86,7 @@ def test_m11_cut_fill_balance_then_loads_then_haul_cost(cut, fill, bulking, truc
 ])
 def test_m11_balanced_site_hauls_nothing(cut, fill, status, loose):
     bal = _ok("cut_fill_balance", {"cut_volume_m3": cut, "fill_volume_m3": fill,
-                                   "bulking_factor": 0.20})
+                                   "bulking_factor": 1.20})
     assert bal["status"] == status
     assert bal["haul_loose_m3"] == pytest.approx(loose, abs=1e-6)
 

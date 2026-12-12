@@ -39,7 +39,7 @@ import hashlib
 import json
 import math
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 SCHEMA_NAME = "kernel-pack/1"
 SCHEMA_FILE = "schema.json"
@@ -261,7 +261,7 @@ def _chain_problems(chain: Dict[str, Any], entries: Dict[str, Dict[str, Any]]) -
             if unit_in is None:
                 out.append(f"{where}/steps/{n}: {step['formula']} takes no input {name!r}")
                 continue
-            if not isinstance(value, dict):
+            if not (isinstance(value, dict) and isinstance(value.get("from"), dict)):
                 continue
             src, output = value["from"]["step"], value["from"]["output"]
             if not 0 <= src < n:
@@ -390,6 +390,38 @@ def approved_lines(pack: Dict[str, Any],
             if line["approved"] and f"{part}/{line['id']}" not in gone]
 
 
+def chains_off_steps(packs: Dict[str, Dict[str, Any]],
+                     entries: Optional[Dict[str, Dict[str, Any]]] = None
+                     ) -> Dict[Tuple[str, str], List[str]]:
+    """Every switched-on chain (approved, not stale, its example figures
+    still what the formulas give) that has a step whose formula line is
+    not switched on in the pack that holds it, as ``(kernel, chain id)``
+    to the off steps (``step N formula:id``). A chain is on only when
+    every step is on: such a chain is held, not taught, and ``check``
+    reports it."""
+    entries = entries if entries is not None else _entries()
+    let = {kid: set(approved_lines(pack, entries)) for kid, pack in packs.items()}
+    # The packs that hold each formula line; a step is on when any of them
+    # switches it on (a shipped formula has one home pack).
+    home: Dict[str, List[str]] = {}
+    for kid, pack in packs.items():
+        for line in pack.get("formulas") or []:
+            home.setdefault(line["id"], []).append(kid)
+    out: Dict[Tuple[str, str], List[str]] = {}
+    for kid, pack in packs.items():
+        for chain in pack.get("chains") or []:
+            if f"chains/{chain['id']}" not in let[kid]:
+                continue
+            # A step whose formula no loaded pack holds is not judged here (a
+            # root with some packs only); every shipped formula has a pack line.
+            off = [f"step {n} {step['formula']}" for n, step in enumerate(chain["steps"])
+                   if step["formula"] in home
+                   and not any(f"formulas/{step['formula']}" in let[h] for h in home[step["formula"]])]
+            if off:
+                out[(kid, chain["id"])] = off
+    return out
+
+
 # -- running a chain ----------------------------------------------------------------
 
 def run_chain(chain: Dict[str, Any],
@@ -409,7 +441,7 @@ def run_chain(chain: Dict[str, Any],
             raise KernelPackError(f"chains/{chain['id']}/steps/{n}: {step['formula']!r} is not a catalogue formula")
         params = {}
         for name, value in step["inputs"].items():
-            if isinstance(value, dict):
+            if isinstance(value, dict) and isinstance(value.get("from"), dict):
                 src = value["from"]
                 if not 0 <= src["step"] < n or src["output"] not in results[src["step"]]:
                     raise KernelPackError(f"chains/{chain['id']}/steps/{n}/{name}: "
@@ -538,6 +570,9 @@ def check(root: Optional[str] = None) -> List[str]:
             found += [f"{line}: stale (its words or the code facts it names changed since it was stamped; read it again and re-stamp)"
                       for line in stale(pack, entries)]
         out.extend(f"{kernel}: {p}" for p in found)
+    out.extend(f"{kernel}: chains/{cid}: switched on with a step that is off ({', '.join(off)}); "
+               f"a chain is on only when every step is on"
+               for (kernel, cid), off in sorted(chains_off_steps(packs, entries).items()))
     return out
 
 
@@ -577,12 +612,16 @@ def chain_text(chain: Dict[str, Any]) -> str:
     step's formula and inputs (a linked input names the step and output it
     takes), and the figures the formulas give for the example."""
     lines = [f"- {chain['id']}: {chain['purpose']}"]
+    if chain.get("when_not"):
+        lines.append(f"  not for: {chain['when_not']}")
     for n, step in enumerate(chain["steps"]):
         inputs = ", ".join(f"{k}={_input_text(v)}" for k, v in step["inputs"].items())
         lines.append(f"  step {n}: {step['formula']}({inputs})")
     if chain.get("example"):
         lines.append("  gives: " + "; ".join(
             f"step {f['step']} {f['output']} = {f['value']}" for f in chain["example"]))
+    if chain.get("verified_by"):
+        lines.append(f"  verified by: {chain['verified_by']}")
     return "\n".join(lines)
 
 
@@ -708,7 +747,8 @@ def craft_text(entry: Dict[str, Any]) -> str:
 def kernel_teaching(pack: Dict[str, Any],
                     entries: Optional[Dict[str, Dict[str, Any]]] = None,
                     only: Optional[str] = None,
-                    layout: Optional[Dict[str, Any]] = None) -> List[str]:
+                    layout: Optional[Dict[str, Any]] = None,
+                    held: Optional[Set[str]] = None) -> List[str]:
     """One pack's switched-on teaching, item by item, as a turn carries it
     under the pack's kernel id: each approved, non-stale formula / knowledge
     / skill line (``line_text``), then each approved chain (``chain_text``),
@@ -719,11 +759,12 @@ def kernel_teaching(pack: Dict[str, Any],
     ``only`` splits it by the sheet layout (``app.agents.driver.sheets``):
     ``"every_turn"`` keeps the items every turn carries, ``"sheet"`` the
     items that reach on the kernel's sheet; ``None`` keeps both (what a
-    lookup of the kernel id returns)."""
+    lookup of the kernel id returns). ``held`` names chains of this pack
+    that are not taught because a step is off (``chains_off_steps``)."""
     from app.agents.driver import sheets
 
     entries = entries if entries is not None else _entries()
-    let = set(approved_lines(pack, entries))
+    let = set(approved_lines(pack, entries)) - {f"chains/{c}" for c in held or ()}
     layout = layout if layout is not None else sheets.load()
 
     def keep(item: Dict[str, Any]) -> bool:
@@ -736,6 +777,15 @@ def kernel_teaching(pack: Dict[str, Any],
     body += [chain_text(c) for c in pack.get("chains") or [] if f"chains/{c['id']}" in let and keep(c)]
     body += [craft_text(e) for e in pack.get("craft") or [] if e.get("approved") is True and keep(e)]
     return body
+
+
+def _held(packs: Dict[str, Dict[str, Any]],
+          entries: Dict[str, Dict[str, Any]]) -> Dict[str, Set[str]]:
+    """Chain ids held back per kernel: on, but with a step that is off."""
+    out: Dict[str, Set[str]] = {}
+    for kid, cid in chains_off_steps(packs, entries):
+        out.setdefault(kid, set()).add(cid)
+    return out
 
 
 def sheet_teaching(sheet: Dict[str, Any],
@@ -751,11 +801,12 @@ def sheet_teaching(sheet: Dict[str, Any],
     packs = packs if packs is not None else load()
     entries = entries if entries is not None else _entries()
     layout = layout if layout is not None else sheets.load()
+    held = _held(packs, entries)
     out: List[str] = []
     for kid in sheet["kernels"]:
         if kid not in packs:
             continue
-        body = kernel_teaching(packs[kid], entries, "sheet", layout)
+        body = kernel_teaching(packs[kid], entries, "sheet", layout, held.get(kid))
         if body:
             out.append(f"{kid}\n" + "\n".join(body))
     return out
@@ -790,14 +841,15 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
     entries = entries if entries is not None else _entries()
     layout = sheets.load()
     base = base_kernel_id()
+    held = _held(packs, entries)
     groups = []
     for kid in sorted(packs, key=lambda k: (k != base, k)):
-        body = kernel_teaching(packs[kid], entries, "every_turn", layout)
+        body = kernel_teaching(packs[kid], entries, "every_turn", layout, held.get(kid))
         if body:
             groups.append(f"{kid}\n" + "\n".join(body))
     named = []
     for sheet in layout.get("sheets") or []:
-        count = sum(len(kernel_teaching(packs[k], entries, "sheet", layout))
+        count = sum(len(kernel_teaching(packs[k], entries, "sheet", layout, held.get(k)))
                     for k in sheet["kernels"] if k in packs)
         if count:
             named.append(f"- {sheet['id']} ({sheet['title']}): {', '.join(sheet['kernels'])}; "

@@ -48,7 +48,7 @@
         "type": "flag",
         "unit": "",
         "range": null,
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {

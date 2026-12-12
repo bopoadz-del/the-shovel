@@ -3,8 +3,12 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
-from app.lib.formula_registry import Param, formula
-from app.agents.hats.procurement.formulas.construction_knowledge import _score_number
+from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
+from app.agents.hats.procurement.formulas.construction_knowledge import (
+    _fraction_scores_refusal,
+    _repeated_names_refusal,
+    _score_number,
+)
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -12,11 +16,11 @@ from typing import Any, Dict, List, Optional, Tuple
 @formula(
     owner='procurement',
     display_name='Number of cranes needed',
-    description='Number of cranes needed for a lifting demand and crane cycle capacity.',
+    description='Number of cranes needed to lift one month\'s tonnage at the crane\'s cycle capacity.',
     inputs={
-        'total_lift_demand_tons': Param('t', 0, 1e8, label='total lift demand'),
-        'crane_capacity_tons': Param('t', 0, 10000, label='crane capacity'),
-        'utilization_pct': Param('%', 0, 100, label='crane utilisation'),
+        'total_lift_demand_tons': Param('t', 0, 1e8, label='tonnage to lift in one month'),
+        'crane_capacity_tons': Param('t', 0, 10000, above_lo=True, label='crane capacity'),
+        'utilization_pct': Param('%', 0, 100, above_lo=True, label='crane utilisation, percent'),
         'shifts_per_day': Param('count', 1, 24, label='shifts per day'),
         'hours_per_shift': Param('h', 1, 24, label='hours per shift'),
         'cycle_time_minutes': Param('min', 1, 600, label='lift cycle time'),
@@ -29,53 +33,50 @@ from typing import Any, Dict, List, Optional, Tuple
 def crane_planning(
     total_lift_demand_tons: float,
     crane_capacity_tons: float,
-    utilization_pct: float = 65.0,
-    shifts_per_day: int = 2,
-    hours_per_shift: float = 9.5,
-    cycle_time_minutes: float = 20.0,
-    working_days: int = 26,
-    dry_hire_rate_per_month: Any = None,
+    utilization_pct: float,
+    shifts_per_day: int,
+    hours_per_shift: float,
+    cycle_time_minutes: float,
+    working_days: int,
+    dry_hire_rate_per_month: Optional[float] = None,
     currency: str = "",
 ) -> Dict[str, Any]:
     """
-    Determine number of cranes needed to service construction lifting demand.
+    Number of cranes needed to lift one month's tonnage.
 
     Formula:
         lifts_per_hour = 60 / cycle_time
         daily_capacity_per_crane = capacity x (util/100) x lifts_per_hour x hours x shifts
-        num_cranes = ceil(total_demand / (daily_capacity x working_days))
+        num_cranes = ceil(monthly demand / (daily_capacity x working days in the month))
+
+    The demand is the tonnage to be lifted in ONE month: a total for a
+    longer period must be split by month first. Utilisation (percent, 65
+    for 65 percent), shifts, hours per shift, cycle time and working days
+    are the project's plan, required inputs: none is assumed.
 
     Cost: only from the caller's ``dry_hire_rate_per_month`` (the project's
     rate). No rate table is built in; without a rate the crane count is
     returned and the cost lines are omitted with a note.
-
-    Args:
-        total_lift_demand_tons: Total tonnage to be lifted over the period
-        crane_capacity_tons: Single crane rated capacity (MT)
-        utilization_pct: Effective utilization (default 65%)
-        shifts_per_day: Number of shifts (default 2)
-        hours_per_shift: Hours per shift (default 9.5)
-        cycle_time_minutes: Average cycle time per lift (default 20 min)
-        working_days: Working days per month (default 26)
-
-    Returns:
-        Dict with crane count, monthly cost, and capacity analysis
     """
     if total_lift_demand_tons < 0:
-        raise ValueError("total_lift_demand_tons must be >= 0")
-    if crane_capacity_tons <= 0 or cycle_time_minutes <= 0 or working_days <= 0:
-        raise ValueError("crane_capacity_tons, cycle_time_minutes and working_days must be > 0")
-    if hours_per_shift <= 0 or shifts_per_day <= 0:
-        raise ValueError("hours_per_shift and shifts_per_day must be > 0")
+        return {"error": "total_lift_demand_tons must be >= 0"}
+    for name, value in (("crane_capacity_tons", crane_capacity_tons), ("utilization_pct", utilization_pct),
+                        ("shifts_per_day", shifts_per_day), ("hours_per_shift", hours_per_shift),
+                        ("cycle_time_minutes", cycle_time_minutes), ("working_days", working_days)):
+        if float(value) <= 0:
+            return {"error": f"{name} must be more than 0 (given {written_in_full(value)}); a crane plan with 0 there lifts nothing"}
+    if 0 < float(utilization_pct) < 1:
+        u = float(utilization_pct)
+        return {"error": (f"utilization_pct {written_in_full(u)} reads as a fraction, and utilization_pct is in "
+                          f"percent: write {percent_from_fraction(u)} for "
+                          f"{percent_from_fraction(u)} percent.")}
     lifts_per_hour = 60.0 / cycle_time_minutes
     effective_capacity_per_lift = crane_capacity_tons * (utilization_pct / 100.0)
     daily_lifts_per_crane = lifts_per_hour * hours_per_shift * shifts_per_day
     daily_tonnage_per_crane = effective_capacity_per_lift * daily_lifts_per_crane
+    monthly_capacity_per_crane = daily_tonnage_per_crane * working_days
 
-    total_working_days = working_days  # Assume 1 month period; scale for longer
-    total_capacity_per_crane = daily_tonnage_per_crane * total_working_days
-
-    num_cranes = math.ceil(total_lift_demand_tons / total_capacity_per_crane) if total_capacity_per_crane > 0 else 0
+    num_cranes = math.ceil(total_lift_demand_tons / monthly_capacity_per_crane)
 
     monthly_rate = None if dry_hire_rate_per_month in (None, "") else float(dry_hire_rate_per_month)
     total_monthly_cost = None if monthly_rate is None else num_cranes * monthly_rate
@@ -90,7 +91,7 @@ def crane_planning(
         notes.append(f"Require {num_cranes} crane(s) @ {monthly_rate:,.0f}{cur}/month each")
         notes.append(f"Total crane cost: {total_monthly_cost:,.0f}{cur}/month")
 
-    return {
+    out = {
         "total_lift_demand_tons": total_lift_demand_tons,
         "crane_capacity_tons": crane_capacity_tons,
         "utilization_pct": utilization_pct,
@@ -105,6 +106,11 @@ def crane_planning(
         "currency": currency,
         "notes": notes,
     }
+    if monthly_rate is None:
+        out["needs_input"] = ["dry_hire_rate_per_month"]
+        out["not_computed"] = ("Crane cost not computed without the project's dry hire rate per month: "
+                               "it was not given, and no rate is assumed.")
+    return out
 
 
 def _weight_or_score(value: object) -> Optional[float]:
@@ -153,12 +159,18 @@ def _read_weights(weights: Any) -> Tuple[Optional[Dict[str, float]], str]:
     if sum(read.values()) <= 0:
         return None, "The weights add up to 0, so no weighted total exists."
     total = sum(read.values())
-    if not (math.isclose(total, 100, rel_tol=1e-9) or math.isclose(total, 1, rel_tol=1e-9)):
-        given = ", ".join(f"{criterion} {raw}" for criterion, raw in weights.items())
+    given = ", ".join(f"{criterion} {raw}" for criterion, raw in weights.items())
+    if math.isclose(total, 1, rel_tol=1e-9):
+        as_percent = ", ".join(f"{criterion} {_shown(w * 100)}" for criterion, w in read.items())
         return None, (
-            f"The weights add to {_shown(total)}, not 100 (or 1 as fractions): "
-            f"{given}. No totals are computed and no weight is rescaled: give "
-            "weights that add to 100, or to 1 as fractions."
+            f"The weights add to 1, so they read as fractions: {given}. The "
+            f"weights are in percent and add to 100: write {as_percent}."
+        )
+    if not math.isclose(total, 100, rel_tol=1e-9):
+        return None, (
+            f"The weights add to {_shown(total)}, not 100: {given}. No totals "
+            "are computed and no weight is rescaled: give weights in percent "
+            "that add to 100."
         )
     return read, ""
 
@@ -185,15 +197,22 @@ def bid_weighted_totals(
     """Weighted total = sum(weight x score) / sum(weights), per bidder.
 
     ``bidders``: one dict per bidder, with ``name`` and a score under each
-    weighted criterion's name. ``weights``: criterion -> weight, as the user
-    or the tender gives them (fractions or percentages alike: dividing by
-    their sum states the total on the scores' own scale).
+    weighted criterion's name. ``weights``: criterion -> weight in percent
+    (45 for 45 percent), adding to 100, as the user or the tender gives
+    them (owner's policy 12 Dec, P4: one unit per field).
 
     Refused in words, with no total: no weights, a weight that is not a
-    number of 0 or more, weights not adding to 100 (or to 1 as fractions;
-    the sum and each weight as given are named, nothing is rescaled), no
-    bidders, and any bidder
-    without a number for a weighted criterion (every such gap is named).
+    number of 0 or more, weights adding to 1 (fractions: the percent form
+    is named), weights adding to anything but 100 (the sum and each weight
+    as given are named, nothing is rescaled), no
+    bidders, any bidder
+    without a number for a weighted criterion (every such gap is named),
+    a score outside 0 to 100 (bidder and criterion named), and scores that
+    are all between 0 and 1 with one above 0, which read as fractions (the
+    out-of-100 form is named: 0.8 is 80), for every bidder or for one
+    bidder next to bidders scored out of 100 (that bidder is named). One
+    low score among a bidder's scores out of 100 stands. Scores are out of
+    100.
     Equal totals share a rank. Nothing is recommended.
     """
     read, reason = _read_weights(weights)
@@ -229,6 +248,26 @@ def bid_weighted_totals(
                 "out of the weights for every bidder."
             ),
         }
+    outside = [
+        f"{name}'s {criterion} score {_shown(score)} is outside 0 to 100"
+        for name, scores in rows for criterion, score in scores.items()
+        if not 0 <= score <= 100
+    ]
+    if outside:
+        return {
+            "error": (
+                "No totals are computed: " + "; ".join(outside) + ". Scores "
+                "are out of 100."
+            ),
+        }
+    repeated = _repeated_names_refusal([name for name, _ in rows])
+    if repeated:
+        return {"error": "No totals are computed: " + repeated}
+    fractions = _fraction_scores_refusal(
+        [(name, criterion, score) for name, scores in rows for criterion, score in scores.items()]
+    )
+    if fractions:
+        return {"error": "No totals are computed: " + fractions}
     weight_sum = sum(read.values())
     totals = []
     for name, scores in rows:

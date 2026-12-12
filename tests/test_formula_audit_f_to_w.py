@@ -235,7 +235,7 @@ class TestInteriorFinishesTakeoff:
             "interior_finishes_takeoff",
             floor_area_m2=100, perimeter_m=90, room_count=8,
             floor_to_ceiling_m=2.7, door_width_m=0.9, door_height_m=2.1,
-            doors_per_room=1,
+            doors_per_room=1, shared_wall_fraction=0.5, window_deduction_m2=0,
         )
         assert r["floor_screed_m2"] == pytest.approx(100.0, abs=0.01)
         assert r["ceiling_finish_m2"] == pytest.approx(100.0, abs=0.01)
@@ -249,7 +249,8 @@ class TestInteriorFinishesTakeoff:
         env = _err(
             "interior_finishes_takeoff",
             floor_area_m2=100, perimeter_m=90, room_count=8,
-            floor_to_ceiling_m=0,
+            floor_to_ceiling_m=0, doors_per_room=0, shared_wall_fraction=0.5,
+            window_deduction_m2=0,
         )
         assert "floor_to_ceiling" in env["error"]
 
@@ -319,14 +320,23 @@ class TestModulusOfElasticityConcrete:
         assert "characteristic concrete strength" in z["question"]
 
 
+# The project's plumbing stage rates (m2/day) and fixed-stage days: none is
+# built in, so the figures the calculator used to assume are passed.
+_PLUMBING_RATES = {"1st_fix_marking_piping": 40, "2nd_fix_sanitary_fittings": 60,
+                   "final_fix_pumps_tanks": 80, "testing_commissioning": 50}
+_PLUMBING_DAYS = {"material_submittal": 7, "procurement": 21, "water_connection": 7, "handover": 3}
+
+
 class TestPlumbingFlowProgramme:
     """Staged programme: fixed 7+21+7+3 days plus area-rate stages
-    ceil(A/40)+ceil(A/60)+ceil(A/80)+ceil(A/50). Rates are unsourced.
+    ceil(A/40)+ceil(A/60)+ceil(A/80)+ceil(A/50), all at the caller's own
+    stage rates and days.
     """
 
     def test_3000m2_three_floors(self):
         # A=1000×3=3000. 75+50+38+60 + 7+21+7+3 = 261.
-        r = _ok("plumbing_flow_programme", floor_area_m2=1000, num_floors=3)
+        r = _ok("plumbing_flow_programme", floor_area_m2=1000, num_floors=3,
+                stage_output_rates=_PLUMBING_RATES, fixed_stage_days=_PLUMBING_DAYS)
         assert r["stages"]["1st_fix_marking_piping"]["days"] == 75
         assert r["stages"]["2nd_fix_sanitary_fittings"]["days"] == 50
         assert r["stages"]["final_fix_pumps_tanks"]["days"] == 38
@@ -429,7 +439,8 @@ class TestResourceLineCost:
         assert r["total_cost"] == pytest.approx(7884.0, abs=0.01)
 
     def test_zero_output_is_error(self):
-        env = _err("resource_line_cost", quantity=100, daily_output=0, day_rate=280)
+        env = _err("resource_line_cost", quantity=100, daily_output=0, day_rate=280,
+                   plant_fraction_of_labour=0)
         assert "daily_output" in env["error"]
 
 
@@ -897,8 +908,10 @@ class TestMaterialConsumption:
         assert r["material_required"] == pytest.approx(10.5, abs=1e-6)
 
     def test_zero_output_and_missing_args(self):
-        _err("material_consumption", quantity_of_work=100, output_per_unit=0)
-        _err("material_consumption")
+        # waste_percent is required (0 for no waste); the refusal under test
+        # is the output / missing-argument one
+        _err("material_consumption", quantity_of_work=100, output_per_unit=0, waste_percent=0)
+        _err("material_consumption", waste_percent=0)
 
 
 class TestModulusOfRupture:
@@ -1079,7 +1092,7 @@ class TestRebarByArea:
 
     def test_t12_at_200_one_way(self):
         # unit=0.8878 kg/m; 5 bars/m ×20 m²=100 m; 88.78 kg.
-        r = _ok("rebar_by_area", area_m2=20, spacing_mm=200, bar_diameter_mm=12)
+        r = _ok("rebar_by_area", area_m2=20, spacing_mm=200, bar_diameter_mm=12, both_ways=False)
         assert r["bars_per_m"] == pytest.approx(5.0, abs=0.001)
         assert r["total_mass_kg"] == pytest.approx(
             100.0 * (math.pi / 4.0) * (0.012 ** 2) * 7850.0, abs=0.05,
@@ -1094,7 +1107,8 @@ class TestRebarWeight:
 
     def test_t16_12m_x50(self):
         unit = (math.pi / 4.0) * (0.016 ** 2) * 7850.0
-        r = _ok("rebar_weight", bar_diameter_mm=16, total_length_m=12, quantity=50)
+        # 50 bars of 12 m: the length of one bar with the number of bars
+        r = _ok("rebar_weight", bar_diameter_mm=16, length_per_bar_m=12, quantity=50)
         assert r["unit_mass_kg_m"] == pytest.approx(unit, abs=0.0002)
         assert r["total_mass_kg"] == pytest.approx(unit * 12 * 50, abs=0.05)
 
@@ -1197,7 +1211,8 @@ class TestResolveFwResourceLine:
         assert params["day_rate"] == 280
         env = run_calculation(
             "unit_cost_total",
-            {"quantity": 100, "unit_rate": 280, "daily_output": 10},
+            {"quantity": 100, "unit_rate": 280, "daily_output": 10,
+             "plant_fraction_of_labour": 0},
         )
         assert env["status"] == "success", env
         assert env["calculation"] == "resource_line_cost"
@@ -1248,21 +1263,27 @@ class TestResolveFwMaterialConsumption:
         assert env["calculation"] == "material_consumption"
         assert env["result"]["material_required"] == pytest.approx(10.5, abs=1e-6)
 
-    def test_e4_injected_waste_fraction_becomes_percent(self):
-        """E4 writes waste_factor=0.05; consumption treats that as ×0.05."""
+    @pytest.mark.parametrize("fraction", [0.05, 0.1])
+    def test_e4_injected_waste_fraction_is_refused_by_name(self, fraction):
+        """E4 writes waste_factor=0.05. Under the owner's 12 Dec policy (C3)
+        waste is a percent: waste_factor is not rewritten, the calculation
+        refuses it and names waste_percent."""
         name, params = resolve_fw_calc(
             "concrete_volume",
             {
                 "quantity_of_work": 100,
                 "output_per_unit": 10,
-                "waste_factor": 0.05,
+                "waste_factor": fraction,
                 "text": "material consumption",
             },
             original_name="concrete_mix_proportions",
         )
         assert name == "material_consumption"
-        assert params.get("waste_percent") == pytest.approx(5.0)
-        assert "waste_factor" not in params or params.get("waste_factor") is None
+        assert "waste_percent" not in params
+        env = run_calculation(name, params)
+        assert env["status"] == "error"
+        assert env["rejected"][0]["parameter"] == "waste_factor"
+        assert "waste_percent" in env["error"]
 
     def test_true_1_2_4_mix_is_not_stolen(self):
         env = run_calculation(
@@ -1272,6 +1293,7 @@ class TestResolveFwMaterialConsumption:
                 "cement_parts": 1,
                 "sand_parts": 2,
                 "aggregate_parts": 4,
+                "waste_percent": 0,
             },
         )
         assert env["status"] == "success", env
@@ -1318,7 +1340,11 @@ class TestResolveFwNamePin:
         )
         assert env["status"] == "success", env
         assert env["calculation"] == "concrete_volume"
-        assert env["result"]["volume_m3"] == pytest.approx(945.0, abs=0.01)
+        # 12 Dec policy: the text names no waste figure, so none is assumed:
+        # the net 30 x 20 x 1.5 = 900 m3, with no volume with waste.
+        assert env["result"]["volume_m3"] == pytest.approx(900.0, abs=0.01)
+        assert "volume_with_waste_m3" not in env["result"]
+        assert "waste_not_given" in env["result"]
 
 
 class TestFwIntentMapForcesConstructionCalc:
@@ -1398,8 +1424,9 @@ class TestFwLeftoverUnitPresentation:
 
 
 class TestFwMobilizationFlake:
-    """A plain mobilisation ask reaches the calculator; with no project
-    rates it asks for them (no built-in prices), never a made-up figure."""
+    """A plain mobilisation ask reaches the calculator; with no headcount,
+    duration or project rates it asks for them (none is filled in), never a
+    made-up figure."""
 
     @pytest.mark.parametrize("ask", ["What is the site mobilisation cost?",
                                      "What is the site mobilization cost?"])
@@ -1410,7 +1437,10 @@ class TestFwMobilizationFlake:
         )
         assert env["calculation"] == "mobilization_cost_estimate"
         assert env["status"] == "needs_input" and env.get("needs_input")
-        assert "office_rate_per_person_month" in env["missing"]
+        # the ask states no headcount or duration: neither is filled in
+        assert "num_personnel" in env["missing"]
+        assert "duration_months" in env["missing"]
+        assert env.get("result") is None
 
     def test_staff_and_months_are_read_from_the_ask(self):
         name, params = resolve_fw_calc(
@@ -1452,6 +1482,7 @@ async def test_container_construction_calc_remaps_resource_line():
             "quantity": 100,
             "unit_rate": 280,
             "daily_output": 10,
+            "plant_fraction_of_labour": 0,
         },
     )
     assert r.get("status") == "success", r

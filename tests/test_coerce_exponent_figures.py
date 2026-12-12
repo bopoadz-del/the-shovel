@@ -20,7 +20,7 @@ def _result(name, params):
 @pytest.mark.parametrize("length, expected", [("3e1", 6.0), ("1.2E+2", 24.0)])
 def test_concrete_volume_reads_an_exponent_length_whole(length, expected):
     out = _result("concrete_volume", {"length_m": length, "width_m": "2",
-                                      "thickness_m": "0.1", "waste_factor": 0})
+                                      "thickness_m": "0.1", "waste_percent": 0})
     assert math.isclose(out["net_volume_m3"], expected)
 
 
@@ -33,7 +33,7 @@ def test_excavation_volume_reads_an_exponent_depth_whole(depth, expected_bank):
 @pytest.mark.parametrize("thickness, expected", [("1e-1", 6.0), ("2.5E-1", 15.0)])
 def test_a_negative_exponent_makes_the_figure_smaller(thickness, expected):
     out = _result("concrete_volume", {"length_m": "30", "width_m": "2",
-                                      "thickness_m": thickness, "waste_factor": 0})
+                                      "thickness_m": thickness, "waste_percent": 0})
     assert math.isclose(out["net_volume_m3"], expected)
 
 
@@ -88,7 +88,7 @@ def test_a_refused_text_input_still_fails_the_calculation():
 @pytest.mark.parametrize("length", ["1e400", "-1e400"])
 def test_an_exponent_past_float_range_is_refused_naming_the_input(length):
     env = cf.run_calculation("concrete_volume", {"length_m": length, "width_m": "2",
-                                                 "thickness_m": "0.1", "waste_factor": 0})
+                                                 "thickness_m": "0.1", "waste_percent": 0})
     assert env.get("status") != "success", env
     assert "length" in str(env.get("error") or env).lower()
 
@@ -131,15 +131,15 @@ def test_leading_zero_figure_in_ask_text_is_computed(pad, volume):
     from app.lib.construction_formulas import run_calculation
     out = run_calculation(
         "concrete_volume",
-        {"text": "0" * pad + "2 m long 2 m wide 0.1 m thick"},
+        {"text": "0" * pad + "2 m long 2 m wide 0.1 m thick, add 5% waste"},
     )
     assert out["status"] == "success"
     assert out["result"]["volume_m3"] == volume
 
 
 @pytest.mark.parametrize("dims, volume", [
-    ("0" * 5000 + "3 m long 2 m wide 0.5 m thick", 3.15),
-    ("0" * 5000 + "4 m long 1 m wide 0.25 m thick", 1.05),
+    ("0" * 5000 + "3 m long 2 m wide 0.5 m thick, add 5% waste", 3.15),
+    ("0" * 5000 + "4 m long 1 m wide 0.25 m thick, add 5% waste", 1.05),
 ])
 def test_leading_zero_length_changes_the_volume(dims, volume):
     from app.lib.construction_formulas import run_calculation

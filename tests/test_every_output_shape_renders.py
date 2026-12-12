@@ -33,19 +33,25 @@ def test_a_list_of_records_renders_as_one_table_with_the_same_columns():
     assert "| Bidder B | 1 |  |" in table
 
 
+# The number of floors is required now (no planning figure is assumed); the
+# steel density, a named physical constant, is still applied when not given
+# and is the default these two tests disclose.
+_REBAR_AREA = {"area_m2": 20, "spacing_mm": 200, "bar_diameter_mm": 12, "both_ways": False}
+
+
 def test_an_input_taken_from_its_default_is_disclosed():
-    env = cf.run_calculation("electrical_installation_sequence", {"floor_area_m2": 2000, **ELECTRICAL_STAGE_RATES})
+    env = cf.run_calculation("rebar_by_area", dict(_REBAR_AREA))
     rows = env["result"]["defaults_used"]
     assert rows and all(set(row) >= {"parameter", "value", "label"} for row in rows)
-    assert "Assumed, not given:" in render.render_calculation(env, {"floor_area_m2": 2000, **ELECTRICAL_STAGE_RATES})
+    assert "Assumed, not given:" in render.render_calculation(env, dict(_REBAR_AREA))
 
 
 def test_an_input_is_called_a_default_only_when_it_was_not_given():
     """A pair, so neither half can pass by the field simply being absent."""
-    missing = cf.run_calculation("electrical_installation_sequence", {"floor_area_m2": 2000, **ELECTRICAL_STAGE_RATES})
-    given = cf.run_calculation("electrical_installation_sequence", {"floor_area_m2": 2000, "num_floors": 3, **ELECTRICAL_STAGE_RATES})
-    assert "num_floors" in {row["parameter"] for row in missing["result"]["defaults_used"]}
-    assert "num_floors" not in {row["parameter"] for row in given["result"].get("defaults_used", [])}
+    missing = cf.run_calculation("rebar_by_area", dict(_REBAR_AREA))
+    given = cf.run_calculation("rebar_by_area", {**_REBAR_AREA, "density_kg_m3": 7850})
+    assert "density_kg_m3" in {row["parameter"] for row in missing["result"]["defaults_used"]}
+    assert "density_kg_m3" not in {row["parameter"] for row in given["result"].get("defaults_used") or []}
 
 
 def test_a_capped_list_says_how_many_rows_it_left_out():

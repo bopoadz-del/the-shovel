@@ -80,7 +80,7 @@ def test_a_call_that_loses_per_figure_units_still_computes_in_them(units):
     units win and the result is in the unit the calculator reports."""
     text = f"What is the concrete volume of a slab {_chain(_FIGURES, units, ' by ')}?"
     call = {"length": _FIGURES[0], "width": _FIGURES[1], "thickness": _FIGURES[2],
-            "unit": units[0], "text": text, "waste_factor": 0}
+            "unit": units[0], "text": text, "waste_percent": 0}
     out = cf.run_calculation("concrete_volume", call)
     assert out["status"] == "success", out
     want = math.prod(_metres(f, u) for f, u in zip(_FIGURES, units))

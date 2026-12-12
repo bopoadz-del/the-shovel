@@ -70,6 +70,22 @@ def _marker(key):
     return f"- {key.split('/', 1)[1]}:"
 
 
+def _with_steps(shipped, keys):
+    """``keys`` plus the formula line of every step of each chain in it. A
+    chain is on only when every step is on (owner's policy 12 Dec 2026, P8):
+    a switched-on chain with an off step is held, not taught."""
+    out = set(keys)
+    for pack in shipped.values():
+        for chain in pack.get("chains") or []:
+            if f"chains/{chain['id']}" in keys:
+                out |= {f"formulas/{step['formula']}" for step in chain["steps"]}
+    return out
+
+
+def _steps_of(shipped, *chain_keys):
+    return _with_steps(shipped, set(chain_keys)) - set(chain_keys)
+
+
 @pytest.mark.parametrize("which", [0, 1])
 def test_line_text_is_the_pack_words_in_full(shipped, which):
     lines = [x for pack in shipped.values() for p in kp.LINE_PARTS for x in pack.get(p) or []
@@ -105,20 +121,27 @@ def test_chain_text_names_steps_links_and_figures(shipped, entries, which):
         assert f"step {fig['step']} {fig['output']} = {fig['value']}" in text
     bare = dict(chain, example=[])
     assert "gives:" not in kp.chain_text(bare)
-    assert kp.chain_text(bare) == text.split("\n  gives:")[0]
+    # the verified-by line follows the figures, so the bare chain keeps it last
+    verified = f"\n  verified by: {chain['verified_by']}" if chain.get("verified_by") else ""
+    assert kp.chain_text(bare) == text.split("\n  gives:")[0] + verified
     words = {"steps": [dict(chain["steps"][0], inputs={"basis": f"as {chain['id']}", "rate": [1, 2]})]}
     assert f'basis="as {chain["id"]}", rate=[1, 2])' in kp.chain_text(dict(bare, **words))
 
 
 def test_only_approved_lines_and_chains_are_sent_each_way(shipped, entries):
     (k1, p1, l1, c1), (k2, p2, l2, c2) = _two_packs(shipped, entries)
+    # the two lines checked are not steps of the chains, whose steps are on
+    # whenever the chain is (a chain with an off step is held)
+    assert not {l1, l2} & _steps_of(shipped, c1, c2)
     for on in ({l1, c2}, {c1, l2}):
-        block = kp.teaching_block({k1: _fresh(p1, entries, on), k2: _fresh(p2, entries, on)}, entries)
+        with_steps = _with_steps(shipped, on)
+        block = kp.teaching_block({k1: _fresh(p1, entries, with_steps),
+                                   k2: _fresh(p2, entries, with_steps)}, entries)
         for key in (l1, c1, l2, c2):
             assert (_marker(key) in block) is (key in on), key
-    every = {l1, c1, l2, c2}
+    every = _with_steps(shipped, {l1, c1, l2, c2})
     block = kp.teaching_block({k1: _fresh(p1, entries, every), k2: _fresh(p2, entries, every)}, entries)
-    assert all(_marker(k) in block for k in every)
+    assert all(_marker(k) in block for k in (l1, c1, l2, c2))
     # Grouped under the kernel id: each pack's lines come after its own heading.
     assert block.index(f"\n{k1}\n") < block.index(_marker(l1))
     assert block.index(f"\n{k2}\n") < block.index(_marker(l2))
@@ -149,8 +172,9 @@ def test_the_base_pack_comes_first(shipped, entries, ahead):
 
 def test_stale_approved_line_is_not_sent(shipped, entries):
     (k1, p1, l1, c1), _ = _two_packs(shipped, entries)
+    assert l1 not in _steps_of(shipped, c1)
     for target, other in ((l1, c1), (c1, l1)):
-        pack = _fresh(p1, entries, {l1, c1})
+        pack = _fresh(p1, entries, _with_steps(shipped, {l1, c1}))
         part, lid = target.split("/", 1)
         line = next(x for x in pack[part] if x["id"] == lid)
         line["purpose"] += " Reworded without a new stamp."
@@ -168,7 +192,8 @@ def _two_hats():
 def test_every_turn_carries_the_same_teaching_hat_or_no_hat(monkeypatch, shipped, entries):
     (k1, p1, l1, c1), (k2, p2, l2, c2) = _two_packs(shipped, entries)
     every = {l1, c1, l2, c2}
-    packs = {k1: _fresh(p1, entries, every), k2: _fresh(p2, entries, every)}
+    on = _with_steps(shipped, every)  # a chain is taught only with its steps on
+    packs = {k1: _fresh(p1, entries, on), k2: _fresh(p2, entries, on)}
     monkeypatch.setattr(kp, "load", lambda root=None: packs)
     a, b = _two_hats()
     teaching = kp.teaching_block(packs, entries)
@@ -245,7 +270,9 @@ def test_lookup_of_a_kernel_id_returns_its_teaching_whole(monkeypatch, shipped, 
     pair = _two_packs(shipped, entries)
     (k1, p1, l1, c1), (k2, p2, l2, c2) = pair if which == 0 else pair[::-1]
     own = f"kernel:invented-{which}"  # a pack whose kernel is no discipline's
-    packs = {k1: _fresh(p1, entries, {l1, c1}), k2: _fresh(p2, entries, {c2}),
+    # A chain is taught only with every step on (P8), so the steps go on too.
+    steps = _steps_of(shipped, c1, c2)
+    packs = {k1: _fresh(p1, entries, {l1, c1} | steps), k2: _fresh(p2, entries, {c2} | steps),
              own: _fresh(p1, entries, {c1})}
     monkeypatch.setattr(kp, "load", lambda *a, **k: packs)
     catalogue._CACHE.clear()
@@ -262,7 +289,9 @@ def test_lookup_of_a_kernel_id_returns_its_teaching_whole(monkeypatch, shipped, 
         assert all(t in block for t in entry["teaching"])  # word for word as the turn says it
         assert kp.chain_text(_chain(p2, c2)) not in entry["teaching"]
         [second] = catalogue.lookup([k2])["entries"]
-        assert second["teaching"] == [kp.chain_text(_chain(p2, c2))]  # l2 is not switched on
+        assert second["teaching"] == kp.kernel_teaching(packs[k2], entries)
+        assert kp.chain_text(_chain(p2, c2)) in second["teaching"]
+        assert not any(t.startswith(_marker(l2)) for t in second["teaching"])  # l2 is not switched on
         # A kernel id is a lookup door, not an index line.
         assert not any(line.startswith(f"{k1} |") for line in catalogue.index_lines())
         # Asked beside an index id, both come back, in the order asked.

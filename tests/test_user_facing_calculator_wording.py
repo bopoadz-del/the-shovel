@@ -28,9 +28,11 @@ DELAY_USD = (
     "Calculate delay damages per day in USD: contract amount 50,000,000, "
     "rate 0.1% per day."
 )
+# The waste is stated: it is never assumed (owner's policy 12 Dec 2026, P1),
+# so 20 x 10 x 0.25 = 50 m3 net x 1.05 = 52.5 m3 rests on the ask's 5%.
 SLAB = (
     "Calculate the volume of concrete for a slab 20 m long, 10 m wide "
-    "and 0.25 m thick."
+    "and 0.25 m thick, with 5% waste."
 )
 NOTE = "Please confirm the following note."
 RETRIEVAL = "Curing notes. Keep the surface damp."

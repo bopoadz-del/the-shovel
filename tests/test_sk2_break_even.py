@@ -548,10 +548,11 @@ def test_a_loss_below_half_a_cent_prints_as_zero_not_minus_zero(fixed):
     # profit = 1,500 x 30 - 60,000 = -15,000
     ("break_even_point", {"fixed_costs": 60000, "price_per_unit": 50, "variable_cost_per_unit": 20,
                           "expected_units": 1500}, "Break-even point", "Expect losses of 15,000 at that volume."),
-    # balance = 1,000 - 1,500 = -500 m3: another calculator, same check
-    ("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1500}, "Cut and fill balance",
+    # balance = 1,000 - 1,500 = -500 m3: another calculator, same check (the
+    # bulking factor is required since the owner's 12 Dec policy; 1.25 stated)
+    ("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1500, "bulking_factor": 1.25}, "Cut and fill balance",
      "You are short 500 m3 of fill."),
-    ("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1500}, "Cut and fill balance",
+    ("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1500, "bulking_factor": 1.25}, "Cut and fill balance",
      "There is a deficit of 500 m3."),
 ])
 def test_a_negative_result_keeps_its_source_line_however_the_answer_words_it(calc, inputs, name, answer):
@@ -561,7 +562,7 @@ def test_a_negative_result_keeps_its_source_line_however_the_answer_words_it(cal
 
 @pytest.mark.parametrize("calc,inputs,name,answer", [
     # a result of exactly zero is a figure like any other
-    ("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1000}, "Cut and fill balance", "The net is 0 m3."),
+    ("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1000, "bulking_factor": 1.25}, "Cut and fill balance", "The net is 0 m3."),
     ("break_even_point", {"fixed_costs": 600, "price_per_unit": 10, "variable_cost_per_unit": 4,
                           "expected_units": 100}, "Break-even point", "At 100 units the profit is 0.00."),
 ])
@@ -574,7 +575,7 @@ def test_a_result_of_zero_keeps_its_source_line(calc, inputs, name, answer):
     # -5 and -500 are the results: a different size is not the calculator's figure
     ("break_even_point", {"fixed_costs": 10000, "price_per_unit": 40, "variable_cost_per_unit": 45},
      "Break-even point", "Each unit sold loses 6."),
-    ("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1500}, "Cut and fill balance",
+    ("cut_fill_balance", {"cut_volume_m3": 1000, "fill_volume_m3": 1500, "bulking_factor": 1.25}, "Cut and fill balance",
      "You are short 480 m3 of fill."),
 ])
 def test_a_size_the_calculator_did_not_return_gets_no_source_line(calc, inputs, name, answer):
