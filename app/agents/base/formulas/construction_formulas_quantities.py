@@ -4,7 +4,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from typing import Optional
-from app.lib.formula_registry import Param, formula, written_in_full
+from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
 import logging
 import math
 
@@ -182,7 +182,7 @@ def concrete_volume(
         return {"error": "waste_percent must be 0 or more."}
     if waste is not None and 0 < waste < 1:
         return {"error": (f"waste_percent {written_in_full(waste)} reads as a fraction, and waste_percent is "
-                          f"in percent: write {written_in_full(round(waste * 100, 10))} for {written_in_full(round(waste * 100, 10))} percent.")}
+                          f"in percent: write {percent_from_fraction(waste)} for {percent_from_fraction(waste)} percent.")}
     s, refusal = _concrete_shape(shape, given)
     if refusal:
         return {"error": refusal}

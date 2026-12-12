@@ -7,7 +7,7 @@ margin is the margin on selling price.
 """
 from __future__ import annotations
 from app.lib.formula_registry import Constant, Constants
-from app.lib.formula_registry import Param, formula, written_in_full
+from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
 from typing import Any, Dict, Optional
 
 
@@ -18,7 +18,7 @@ def _percent_refusal(field: str, value: Any, *, margin: bool = False) -> Optiona
     v = float(value)
     if 0 < v < 1:
         return (f"{field} {written_in_full(v)} reads as a fraction, and {field} is in percent: "
-                f"write {written_in_full(round(v * 100, 10))} for {written_in_full(round(v * 100, 10))} percent.")
+                f"write {percent_from_fraction(v)} for {percent_from_fraction(v)} percent.")
     if margin and v >= 100:
         return ("margin must be less than 100 percent: margin_percent is the margin on "
                 "selling price, so 100 or more leaves no selling price.")

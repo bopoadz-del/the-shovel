@@ -5,7 +5,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 from __future__ import annotations
 import math
 import re
-from app.lib.formula_registry import Param, formula, written_in_full
+from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
 from typing import Dict, List, Optional
 
 
@@ -97,12 +97,12 @@ def _fraction_weights(weights: Dict) -> tuple:
     if math.isclose(total, 100.0, rel_tol=1e-9):
         return {name: n / 100.0 for name, n in numbers.items()}, True, None
     if math.isclose(total, 1.0, rel_tol=1e-9):
-        as_percent = ", ".join(f"{name} {written_in_full(round(n * 100, 10))}" for name, n in numbers.items())
+        as_percent = ", ".join(f"{name} {percent_from_fraction(n)}" for name, n in numbers.items())
         return weights, False, (
             f"the weights add to 1, so they read as fractions; the weights are in percent "
             f"and add to 100: write {as_percent}")
     return weights, False, (
-        f"the weights add to {total:g}: give weights in percent that add to 100; "
+        f"the weights add to {written_in_full(total)}: give weights in percent that add to 100; "
         f"none is rescaled")
 
 
@@ -142,7 +142,7 @@ def _fraction_scores_refusal(given: List[tuple]) -> Optional[str]:
         return None
     rows = [(name, criterion, score) for name, criterion, score in given if name in fractional]
     as_given = ", ".join(f"{name} {criterion} {written_in_full(score)}" for name, criterion, score in rows)
-    as_percent = ", ".join(f"{name} {criterion} {written_in_full(round(score * 100, 10))}"
+    as_percent = ", ".join(f"{name} {criterion} {percent_from_fraction(score)}"
                            for name, criterion, score in rows)
     if all(0 <= score <= 1 for _, _, score in given):
         return (f"the scores read as fractions: every score given is between 0 and 1 ({as_given}). "

@@ -62,3 +62,41 @@ def test_critical_path_float_refuses_a_finish_before_its_start(es, ef, ls, lf):
     out = planning.critical_path_float(early_start=es, early_finish=ef,
                                        late_start=ls, late_finish=lf)
     assert out == {"error": "finish dates must be >= the matching start dates."}
+
+
+# Tester r8 (12 Dec 2026): the percent is written from the exact decimal typed,
+# and the tender-weights refusal shows the sum in full.
+from app.lib import formula_registry as registry  # noqa: E402
+from app.agents.hats.procurement.formulas import construction_knowledge as tender  # noqa: E402
+
+
+@pytest.mark.parametrize("fraction, written", [
+    (0.15, "15"),
+    (1e-13, "0.00000000001"),
+    (0.123456789012345, "12.3456789012345"),
+    (0.9999999999, "99.99999999"),
+    (0.5, "50"),
+])
+def test_percent_from_fraction_writes_the_exact_percent(fraction, written):
+    assert registry.percent_from_fraction(fraction) == written
+
+
+@pytest.mark.parametrize("weights, total", [
+    ({"price": 49.99999, "technical": 50}, "99.99999"),
+    ({"price": 0.4999999, "technical": 0.5}, "0.9999998999999999"),
+    ({"price": 30, "technical": 30}, "60"),
+])
+def test_tender_weights_refusal_shows_the_sum_in_full(weights, total):
+    _, ok, why = tender._fraction_weights(weights)
+    assert ok is False
+    assert why.startswith(f"the weights add to {total}: give weights in percent")
+
+
+@pytest.mark.parametrize("weights, written", [
+    ({"price": 1 - 1e-13, "commercial": 1e-13}, "commercial 0.00000000001"),
+    ({"price": 0.6, "commercial": 0.4}, "price 60, commercial 40"),
+])
+def test_tender_weights_as_fractions_are_written_in_percent(weights, written):
+    _, ok, why = tender._fraction_weights(weights)
+    assert ok is False
+    assert written in why

@@ -3,7 +3,7 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
-from app.lib.formula_registry import Param, formula, written_in_full
+from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
 from typing import Optional
 
 
@@ -52,8 +52,8 @@ def material_consumption(
         w = float(waste_percent)
         if 0 < w < 1:
             return {"error": (f"waste_percent {written_in_full(w)} reads as a fraction, and waste_percent is in "
-                              f"percent: write {written_in_full(round(w * 100, 10))} for "
-                              f"{written_in_full(round(w * 100, 10))} percent.")}
+                              f"percent: write {percent_from_fraction(w)} for "
+                              f"{percent_from_fraction(w)} percent.")}
         factor = 1.0 + w / 100.0
     base = qty / out_u
     material = base * factor if factor is not None else base
@@ -139,8 +139,8 @@ def concrete_mix_proportions(
     if waste_percent is not None and 0 < float(waste_percent) < 1:
         w = float(waste_percent)
         return {"error": (f"waste_percent {written_in_full(w)} reads as a fraction, and waste_percent is in "
-                          f"percent: write {written_in_full(round(w * 100, 10))} for "
-                          f"{written_in_full(round(w * 100, 10))} percent.")}
+                          f"percent: write {percent_from_fraction(w)} for "
+                          f"{percent_from_fraction(w)} percent.")}
     dry = wet * float(dry_volume_factor)
     if waste_percent is not None:
         dry = dry * (1.0 + float(waste_percent) / 100.0)

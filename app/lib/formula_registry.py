@@ -994,6 +994,18 @@ def written_in_full(number: Any) -> str:
     return format(Decimal(repr(value)), "f")
 
 
+def percent_from_fraction(fraction: Any) -> str:
+    """The percent a fraction stands for, written out in full from the exact
+    decimal the reader typed ("0.15" -> "15", "1e-13" -> "0.00000000001",
+    "0.123456789012345" -> "12.3456789012345"): no float noise, no rounding
+    away, never an exponent. Used where a fraction typed into a percent field
+    is refused with the figure to write instead."""
+    from decimal import Decimal
+
+    shown = Decimal(repr(float(fraction))) * 100
+    return format(shown.normalize(), "f")
+
+
 def written_number(number: float) -> str:
     """``number`` as a person writes it: "3,200,000", "0.00001", "6.3"."""
     if float(number).is_integer() and abs(number) < 1e15:
