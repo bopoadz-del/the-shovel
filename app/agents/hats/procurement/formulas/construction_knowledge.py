@@ -74,24 +74,31 @@ def _amount_scores(tenderers: List[Dict], criterion: str) -> Optional[Dict[int, 
 
 
 def _fraction_weights(weights: Dict) -> tuple:
-    """Weights written as percentages (summing to 100) as fractions.
+    """Weights as fractions, with how they were written.
 
-    Returns (weights, read_as_percent). Any other set is returned unchanged.
+    Returns (weights, read_as_percent, refusal). Weights adding to 100
+    (within 0.5) are percents and are divided by 100; weights adding to 1
+    (within 0.005) are fractions and are used as written. Any other sum is
+    refused, and no weight is rescaled.
     """
-    numbers = []
+    numbers = {}
     for name, value in weights.items():
         if not isinstance(name, str):
             continue
         number = _score_number(value)
-        if number is None:
-            return weights, False
-        numbers.append(number)
-    if numbers and abs(sum(numbers) - 100.0) <= 0.5:
-        return {
-            name: float(_score_number(value)) / 100.0
-            for name, value in weights.items() if isinstance(name, str)
-        }, True
-    return weights, False
+        if number is None or number < 0:
+            return weights, False, f"weight for {name} is not a number of 0 or more: {value!r}"
+        numbers[name] = number
+    if not numbers:
+        return weights, False, "no criterion weights given"
+    total = sum(numbers.values())
+    if abs(total - 100.0) <= 0.5:
+        return {name: n / 100.0 for name, n in numbers.items()}, True, None
+    if abs(total - 1.0) <= 0.005:
+        return dict(numbers), False, None
+    return weights, False, (
+        f"the weights add to {total:g}: give weights that add to 100 (percent) or to 1 "
+        f"(fractions); none is rescaled")
 
 
 def _criterion_score(tenderer: Dict, criterion: str) -> Optional[float]:
@@ -114,7 +121,7 @@ def _criterion_score(tenderer: Dict, criterion: str) -> Optional[float]:
 @formula(
     owner='procurement',
     display_name='Tender evaluation',
-    description='Scores and ranks tender submissions on weighted technical and commercial criteria.',
+    description='Scores and ranks tender submissions on the weighted criteria the user or the tender gives.',
     inputs={
         'tenderers': Param(label='tender submissions'),
         'weights': Param(label='criterion weights'),
@@ -123,29 +130,37 @@ def _criterion_score(tenderer: Dict, criterion: str) -> Optional[float]:
 )
 def evaluate_tender(
     tenderers: List[Dict],
-    weights: Optional[Dict] = None,
+    weights: Dict,
 ) -> Dict:
     """
     Score and rank tender submissions per the tender analysis procedure.
 
     tenderers: list of dicts. Each weighted criterion ``c`` is read from
-    ``<c>_score`` or, when that key is absent, from ``c``. Default criteria
-    are technical, commercial, hse and local_content, each 0-100.
+    ``<c>_score`` or, when that key is absent, from ``c``; a score is 0 to
+    100.
 
-    weights: optional dict overriding defaults:
-        {"technical": 0.45, "commercial": 0.45, "hse": 0.07, "local_content": 0.03}
-    Weights that sum to 100 are percentages and are read as fractions.
+    weights: required, the user's or the tender's, by criterion name. No
+    weights are built in. Weights that add to 100 are percents, weights
+    that add to 1 are fractions; any other sum is refused.
 
     A weighted criterion whose name says it is a tender sum (price, cost,
-    sum, amount) and whose tenderers carry the amount itself, not a
+    sum, amount) and whose tenderers all carry the amount itself, not a
     ``<c>_score``, is scored lowest / amount x 100. The rule and the
-    derived scores are returned in ``derived_scores``.
+    derived scores are returned in ``derived_scores``. Every tenderer
+    gives the amount, or every tenderer gives the score: a mix is refused.
+
+    A tenderer with no score for a weighted criterion is refused by name:
+    a missing score is never counted as 0. Equal totals share a rank, and
+    when the top total is shared no tenderer is recommended.
     """
     if not tenderers:
         return {"error": "evaluate_tender requires at least one tenderer."}
-    if weights is None:
-        weights = {"technical": 0.45, "commercial": 0.45, "hse": 0.07, "local_content": 0.03}
-    weights, read_as_percent = _fraction_weights(weights)
+    if not isinstance(weights, dict) or not weights:
+        return {"error": "evaluate_tender needs the criterion weights the user or the tender gives; "
+                         "none are assumed.", "needs_input": ["weights"]}
+    weights, read_as_percent, refusal = _fraction_weights(weights)
+    if refusal:
+        return {"error": refusal}
 
     criteria = [name for name in weights if isinstance(name, str)]
     derived: Dict[str, Dict] = {}
@@ -154,6 +169,14 @@ def evaluate_tender(
     for criterion in criteria:
         if not _names_an_amount(criterion):
             continue
+        with_score = [i for i, t in enumerate(rows)
+                      if isinstance(t, dict) and _score_number(t.get(f"{criterion}_score")) is not None]
+        with_amount = [i for i, t in enumerate(rows)
+                       if isinstance(t, dict) and criterion in t and i not in with_score]
+        if with_score and with_amount:
+            return {"error": (f"{criterion} is given as a score for some tenderers and as an amount for "
+                              f"others: give every tenderer its amount, or every tenderer a "
+                              f"{criterion}_score.")}
         scores = _amount_scores(rows, criterion)
         if scores is None:
             continue
@@ -163,7 +186,7 @@ def evaluate_tender(
         derived[criterion] = {
             "rule": _PRICE_SCORE_RULE,
             "scores": {
-                str(rows[i].get("name", i + 1)): round(s, 2) for i, s in scores.items()
+                str(rows[i].get("name", i + 1)): round(sc, 2) for i, sc in scores.items()
             },
         }
     tenderers = rows
@@ -174,6 +197,23 @@ def evaluate_tender(
     ):
         return {"error": _NO_CRITERION_SCORES}
 
+    missing = []
+    out_of_range = []
+    for index, t in enumerate(tenderers):
+        name = str(t.get("name", index + 1)) if isinstance(t, dict) else str(index + 1)
+        for criterion in criteria:
+            score = amount_scores.get(criterion, {}).get(index)
+            if score is None:
+                score = _criterion_score(t, criterion)
+            if score is None:
+                missing.append(f"{name} has no score for {criterion}")
+            elif not 0 <= score <= 100:
+                out_of_range.append(f"{name}'s {criterion} score {score:g} is outside 0 to 100")
+    if missing or out_of_range:
+        return {"error": "; ".join(missing + out_of_range)
+                + ("; a missing score is not counted as 0" if missing else ""),
+                "needs_input": bool(missing)}
+
     scored = []
     for index, t in enumerate(tenderers):
         total = 0.0
@@ -181,19 +221,23 @@ def evaluate_tender(
             score = amount_scores.get(criterion, {}).get(index)
             if score is None:
                 score = _criterion_score(t, criterion)
-            total += (0.0 if score is None else score) * float(weights[criterion])
+            total += score * float(weights[criterion])
         scored.append({**t, "weighted_total": round(total, 2)})
 
     ranked = sorted(scored, key=lambda x: x["weighted_total"], reverse=True)
     for i, r in enumerate(ranked):
-        r["rank"] = i + 1
+        r["rank"] = 1 + sum(1 for o in ranked if o["weighted_total"] > r["weighted_total"])
 
+    top = [r for r in ranked if r["rank"] == 1]
     result = {
         "ranked_tenderers": ranked,
-        "recommended": ranked[0] if ranked else None,
+        "recommended": top[0] if len(top) == 1 else None,
         "weights_applied": weights,
         "procedure": "tender_analysis",
     }
+    if len(top) > 1:
+        result["tie_at_top"] = [str(r.get("name", "")) for r in top]
+        result["note"] = "The top total is shared, so no tenderer is recommended."
     if read_as_percent:
         result["weights_read_as_percent"] = True
     if derived:

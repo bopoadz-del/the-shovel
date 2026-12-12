@@ -635,8 +635,7 @@ _BIND_SEMANTIC_ALIASES: Dict[str, Tuple[str, ...]] = {
     "steel_price": ("material_price_per_t",),
     "rebar_price": ("material_price_per_t",),
     "unit_rate": ("material_price_per_t", "day_rate"),
-    "waste": ("waste_pct",),
-    "waste_percent": ("waste_pct",),
+    "waste": ("waste_percent",),
     "bidders": ("tenderers",),
     "bids": ("tenderers",),
     "suppliers": ("tenderers",),
@@ -1788,7 +1787,12 @@ def _coerce_bound_values(fn: Any, bound: Dict[str, Any], converted: frozenset = 
         # (waste_pct, markup_pct) reads a bare 10 as 10% the same way.
         if key in converted:
             continue
-        if key in {"bulking_factor", "swell_factor"} or _percent_named_fraction(key, declared.get(key)):
+        # Only an input declared as a fraction is read this way: a bulking
+        # factor declared as the multiplier (1.25 = +25%) takes the figure
+        # as written and holds it to its own range.
+        fraction_declared = str(declared.get(key) or "").strip().lower() == "fraction"
+        if (key in {"bulking_factor", "swell_factor"} and fraction_declared) \
+                or _percent_named_fraction(key, declared.get(key)):
             number = out[key]
             # A figure already inside the input's declared range is taken as
             # given (150% bound as 1.5 on a 0..2 fraction is not divided again).
@@ -3691,6 +3695,18 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
     from app.lib import formula_registry
     context = _pop_conversion_context(fn, params)
     params = _drop_unwritten_zeros(str(name), fn, params, _CURRENT_ASK.get())
+    # An input named in a convention this calculator does not take (a
+    # fraction where it takes a percent, an old name) is refused with the
+    # form it does take: never read in another unit, never dropped unread.
+    refused_spec = formula_registry.get(str(name))
+    wrong = [key for key in params if refused_spec is not None and key in refused_spec.refuses]
+    if wrong:
+        messages = [refused_spec.refuses[key] for key in wrong]
+        return {"status": "error", "calculation": str(name), "needs_input": True,
+                "error": " ".join(messages), "question": " ".join(messages),
+                "rejected": [formula_registry.wrong_convention(str(name), key, params[key])
+                             for key in wrong],
+                "missing": []}
     params, unknown = _partition_bound_params(fn, params)
     # An argument read out of the ask's words that this calculator does not
     # take is dropped, not an error: only an argument the caller sent can be
@@ -3874,9 +3890,9 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         "calculation": name,
         "result": result,
         "note": (
-            "Deterministic engineering calculation. Any cost figure uses the unit "
-            "rates provided (or indicative GCC defaults if none were given) — for a "
-            "firm cost, supply the project's priced-BOQ / rate-schedule rates."
+            "Deterministic engineering calculation. Any cost figure uses only the "
+            "rates given; a rate that was not given is asked for or reported "
+            "missing, never assumed."
         ),
     }
     if conversions:

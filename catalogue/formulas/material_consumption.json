@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Material consumption",
-    "described_as": "Material required for a quantity of work from the output per unit and an optional waste factor.",
+    "described_as": "Material required for a quantity of work from the output per unit and an optional waste percent.",
     "inputs": [
       {
         "name": "quantity_of_work",
@@ -28,30 +28,19 @@
           1000000000000.0
         ],
         "required": false,
-        "basis": ""
-      },
-      {
-        "name": "waste_factor",
-        "label": "waste allowance",
-        "type": "number",
-        "unit": "ratio",
-        "range": [
-          0,
-          1
-        ],
-        "required": false,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "waste_percent",
-        "label": "waste allowance",
+        "label": "waste, percent",
         "type": "number",
         "unit": "%",
         "range": [
           0,
           100
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       }
     ],

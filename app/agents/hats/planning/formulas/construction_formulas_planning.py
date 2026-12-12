@@ -182,8 +182,8 @@ def cpm_network(activities: List[Dict], project_start: Optional[str] = None,
     late finish is the project finish). Durations are taken as given: no
     crashing is applied. Calendar dates are given only when the caller
     states a ``project_start`` (an ISO date), on the caller's ``calendar``
-    (``work_weekdays`` Monday=0, ``holidays``; Monday to Friday when none is
-    given); near-critical activities are named only inside a band the caller
+    (``work_weekdays`` Monday=0, ``holidays``), which is then required: no
+    working week is assumed; near-critical activities are named only inside a band the caller
     chose. A refusal names its kind in ``error_type`` (a loop in the network
     is ``CircularDependencyError``) so a caller never reads the prose."""
     import json
@@ -223,6 +223,12 @@ def cpm_network(activities: List[Dict], project_start: Optional[str] = None,
 
     settings: Dict[str, Any] = {"activities": rows}
     if project_start not in (None, ""):
+        work_days = calendar.get("work_weekdays") if isinstance(calendar, dict) else None
+        if work_days in (None, "", []):
+            return {"error": ("calendar dates need the project's working week: give calendar "
+                              "work_weekdays (Monday=0, so a Sunday to Thursday week is 6, 0, 1, 2, 3); "
+                              "no working week is assumed."),
+                    "needs_input": ["calendar"]}
         settings["project_start"] = project_start
     if calendar not in (None, "", {}):
         settings["calendar"] = calendar

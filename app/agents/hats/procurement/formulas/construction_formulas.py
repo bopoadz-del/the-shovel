@@ -12,11 +12,11 @@ from typing import Any, Dict, List, Optional, Tuple
 @formula(
     owner='procurement',
     display_name='Number of cranes needed',
-    description='Number of cranes needed for a lifting demand and crane cycle capacity.',
+    description='Number of cranes needed to lift one month\'s tonnage at the crane\'s cycle capacity.',
     inputs={
-        'total_lift_demand_tons': Param('t', 0, 1e8, label='total lift demand'),
-        'crane_capacity_tons': Param('t', 0, 10000, label='crane capacity'),
-        'utilization_pct': Param('%', 0, 100, label='crane utilisation'),
+        'total_lift_demand_tons': Param('t', 0, 1e8, label='tonnage to lift in one month'),
+        'crane_capacity_tons': Param('t', 0, 10000, above_lo=True, label='crane capacity'),
+        'utilization_pct': Param('%', 0, 100, above_lo=True, label='crane utilisation, percent'),
         'shifts_per_day': Param('count', 1, 24, label='shifts per day'),
         'hours_per_shift': Param('h', 1, 24, label='hours per shift'),
         'cycle_time_minutes': Param('min', 1, 600, label='lift cycle time'),
@@ -29,53 +29,44 @@ from typing import Any, Dict, List, Optional, Tuple
 def crane_planning(
     total_lift_demand_tons: float,
     crane_capacity_tons: float,
-    utilization_pct: float = 65.0,
-    shifts_per_day: int = 2,
-    hours_per_shift: float = 9.5,
-    cycle_time_minutes: float = 20.0,
-    working_days: int = 26,
-    dry_hire_rate_per_month: Any = None,
+    utilization_pct: float,
+    shifts_per_day: int,
+    hours_per_shift: float,
+    cycle_time_minutes: float,
+    working_days: int,
+    dry_hire_rate_per_month: Optional[float] = None,
     currency: str = "",
 ) -> Dict[str, Any]:
     """
-    Determine number of cranes needed to service construction lifting demand.
+    Number of cranes needed to lift one month's tonnage.
 
     Formula:
         lifts_per_hour = 60 / cycle_time
         daily_capacity_per_crane = capacity x (util/100) x lifts_per_hour x hours x shifts
-        num_cranes = ceil(total_demand / (daily_capacity x working_days))
+        num_cranes = ceil(monthly demand / (daily_capacity x working days in the month))
+
+    The demand is the tonnage to be lifted in ONE month: a total for a
+    longer period must be split by month first. Utilisation (percent, 65
+    for 65 percent), shifts, hours per shift, cycle time and working days
+    are the project's plan, required inputs: none is assumed.
 
     Cost: only from the caller's ``dry_hire_rate_per_month`` (the project's
     rate). No rate table is built in; without a rate the crane count is
     returned and the cost lines are omitted with a note.
-
-    Args:
-        total_lift_demand_tons: Total tonnage to be lifted over the period
-        crane_capacity_tons: Single crane rated capacity (MT)
-        utilization_pct: Effective utilization (default 65%)
-        shifts_per_day: Number of shifts (default 2)
-        hours_per_shift: Hours per shift (default 9.5)
-        cycle_time_minutes: Average cycle time per lift (default 20 min)
-        working_days: Working days per month (default 26)
-
-    Returns:
-        Dict with crane count, monthly cost, and capacity analysis
     """
     if total_lift_demand_tons < 0:
-        raise ValueError("total_lift_demand_tons must be >= 0")
-    if crane_capacity_tons <= 0 or cycle_time_minutes <= 0 or working_days <= 0:
-        raise ValueError("crane_capacity_tons, cycle_time_minutes and working_days must be > 0")
-    if hours_per_shift <= 0 or shifts_per_day <= 0:
-        raise ValueError("hours_per_shift and shifts_per_day must be > 0")
+        return {"error": "total_lift_demand_tons must be >= 0"}
+    if 0 < float(utilization_pct) < 1:
+        u = float(utilization_pct)
+        return {"error": (f"utilization_pct {u:g} reads as a fraction, and utilization_pct is in "
+                          f"percent: write {u * 100:g} for {u * 100:g} percent.")}
     lifts_per_hour = 60.0 / cycle_time_minutes
     effective_capacity_per_lift = crane_capacity_tons * (utilization_pct / 100.0)
     daily_lifts_per_crane = lifts_per_hour * hours_per_shift * shifts_per_day
     daily_tonnage_per_crane = effective_capacity_per_lift * daily_lifts_per_crane
+    monthly_capacity_per_crane = daily_tonnage_per_crane * working_days
 
-    total_working_days = working_days  # Assume 1 month period; scale for longer
-    total_capacity_per_crane = daily_tonnage_per_crane * total_working_days
-
-    num_cranes = math.ceil(total_lift_demand_tons / total_capacity_per_crane) if total_capacity_per_crane > 0 else 0
+    num_cranes = math.ceil(total_lift_demand_tons / monthly_capacity_per_crane)
 
     monthly_rate = None if dry_hire_rate_per_month in (None, "") else float(dry_hire_rate_per_month)
     total_monthly_cost = None if monthly_rate is None else num_cranes * monthly_rate
@@ -90,7 +81,7 @@ def crane_planning(
         notes.append(f"Require {num_cranes} crane(s) @ {monthly_rate:,.0f}{cur}/month each")
         notes.append(f"Total crane cost: {total_monthly_cost:,.0f}{cur}/month")
 
-    return {
+    out = {
         "total_lift_demand_tons": total_lift_demand_tons,
         "crane_capacity_tons": crane_capacity_tons,
         "utilization_pct": utilization_pct,
@@ -105,6 +96,11 @@ def crane_planning(
         "currency": currency,
         "notes": notes,
     }
+    if monthly_rate is None:
+        out["needs_input"] = ["dry_hire_rate_per_month"]
+        out["not_computed"] = ("Crane cost not computed without the project's dry hire rate per month: "
+                               "it was not given, and no rate is assumed.")
+    return out
 
 
 def _weight_or_score(value: object) -> Optional[float]:

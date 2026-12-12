@@ -17,7 +17,7 @@
     },
     {
       "id": "formula:crane_lift_capacity",
-      "fingerprint": "sha256:52f2e8834334a7a4",
+      "fingerprint": "sha256:c6fbe8a870337f5e",
       "approved": false,
       "purpose": "One lift against one crane: the net capacity (the chart capacity less the rigging, block and jib deductions, in tonnes) and the utilisation (the load over the net capacity, in per cent). The lift passes when the utilisation is within the limit given, or within 85% as a labelled default when no limit is given; a load above the net capacity fails with the reason. The chart capacity is taken as given for the lift's radius and boom; no chart is read.",
       "not_to_be_confused_with": [
@@ -311,7 +311,7 @@
   "chains": [
     {
       "id": "rebar_bundle_to_crane_lift",
-      "fingerprint": "sha256:a530d14882e83318",
+      "fingerprint": "sha256:68d0917f2467ecf5",
       "approved": false,
       "purpose": "Lift of a bundle of reinforcing bars: the bundle's mass from the bar diameter, length and count, then that mass as the load against the crane's net capacity and utilisation limit.",
       "steps": [
@@ -319,8 +319,8 @@
           "formula": "formula:rebar_weight",
           "inputs": {
             "bar_diameter_mm": 25,
-            "total_length_m": 12,
-            "quantity": 100
+            "quantity": 100,
+            "length_per_bar_m": 12
           }
         },
         {
@@ -357,7 +357,7 @@
     },
     {
       "id": "ceiling_works_scaffold",
-      "fingerprint": "sha256:7591bc56d8cca127",
+      "fingerprint": "sha256:e9dbfa4a1edb07cf",
       "approved": false,
       "purpose": "Scaffold for ceiling finishing: the ceiling area of the rooms from the take-off, then that area as the scaffold platform for its intended load and the capacity it must be built to support.",
       "steps": [
@@ -367,7 +367,10 @@
             "floor_area_m2": 120,
             "perimeter_m": 46,
             "room_count": 4,
-            "floor_to_ceiling_m": 3.0
+            "floor_to_ceiling_m": 3.0,
+            "doors_per_room": 0,
+            "shared_wall_fraction": 0.5,
+            "window_deduction_m2": 0
           }
         },
         {

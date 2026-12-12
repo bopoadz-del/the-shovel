@@ -108,10 +108,11 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 #: How many switched-on items each shipped sheet holds: sheet 1's commercial and
 #: contracts formula, knowledge and skill lines on money and contract, and the two
 #: formulas they wait on, on the sheets of their own kernels; sheet 2's 19 ready
-#: formula, knowledge and skill lines on time and supply. The base lines, the
-#: chains and the craft (no stage) teach every turn.
-_SHIPPED_ON_SHEET = {"sheet:money_and_contract": 21, "sheet:time_and_supply": 20,
-                     "sheet:measurement": 0, "sheet:design": 0, "sheet:site_quality_and_safety": 1}
+#: formula, knowledge and skill lines on time and supply, with crane_planning
+#: under the 12 Dec policy; sheet 3's 33 formula, knowledge and skill lines on
+#: measurement. The base lines, the chains and the craft (no stage) teach every turn.
+_SHIPPED_ON_SHEET = {"sheet:money_and_contract": 21, "sheet:time_and_supply": 21,
+                     "sheet:measurement": 33, "sheet:design": 0, "sheet:site_quality_and_safety": 1}
 
 
 def _held(sheet, packs, basis, layout):

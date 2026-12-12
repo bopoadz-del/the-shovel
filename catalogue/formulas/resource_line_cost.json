@@ -56,14 +56,14 @@
       },
       {
         "name": "plant_fraction_of_labour",
-        "label": "plant cost as a fraction of labour",
+        "label": "plant cost as a fraction of labour (0 when none)",
         "type": "number",
         "unit": "ratio",
         "range": [
           0,
           10
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       }
     ],

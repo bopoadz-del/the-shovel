@@ -32,14 +32,14 @@
       },
       {
         "name": "bulking_factor",
-        "label": "bulking",
+        "label": "bulking factor (1.25 for +25 percent)",
         "type": "number",
-        "unit": "fraction",
+        "unit": "ratio",
         "range": [
-          0,
-          1
+          1,
+          2
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       }
     ],
