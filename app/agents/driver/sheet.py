@@ -147,12 +147,24 @@ def _plan_problems(step: Any, known: set) -> List[str]:
             # them: the sheet goes to the model and to the browser as JSON.
             problems.append(f"plan step {sid} input {name} holds a number that is not finite "
                             "(NaN or infinity); write the figure itself")
-        if isinstance(ref, str) and (_GIVEN_ID.match(ref) or _STEP_ID.match(ref)):
-            if ref not in known:
-                problems.append(f"plan step {sid} input {name} refers to {ref}, which is not on the sheet")
-            elif ref == sid:
+        for item in _refs(ref):
+            if item not in known:
+                problems.append(f"plan step {sid} input {name} refers to {item}, which is not on the sheet")
+            elif item == sid:
                 problems.append(f"plan step {sid} input {name} refers to itself")
     return problems
+
+
+def _refs(value: Any) -> List[str]:
+    """The pointers (given or step ids) an input holds: the input itself when
+    it is one, or each pointer among a list's items. A list input names its
+    numbers by pointer as a single input does, so a correction, the check
+    for an unknown id and the trace of what a step rests on follow both."""
+    if isinstance(value, str):
+        return [value] if (_GIVEN_ID.match(value) or _STEP_ID.match(value)) else []
+    if isinstance(value, list):
+        return [item for item in value if _pointer(item)]
+    return []
 
 
 def _holds_non_finite(value: Any) -> bool:
@@ -271,7 +283,7 @@ def dependents(sheet: Dict[str, Any], ids: Any) -> set:
     while frontier:
         nxt = {p["id"] for p in sheet.get("plan") or []
                if p["id"] not in found
-               and any(isinstance(r, str) and r in frontier for r in (p.get("inputs") or {}).values())}
+               and any(r in frontier for v in (p.get("inputs") or {}).values() for r in _refs(v))}
         found |= nxt
         frontier = nxt
     return found
@@ -886,10 +898,11 @@ def _upstream(sheet: Dict[str, Any], step_id: str) -> List[str]:
     frontier = [step_id]
     while frontier:
         sid = frontier.pop(0)
-        for ref in ((plan.get(sid) or {}).get("inputs") or {}).values():
-            if isinstance(ref, str) and ref in plan and ref != step_id and ref not in seen:
-                seen.append(ref)
-                frontier.append(ref)
+        for value in ((plan.get(sid) or {}).get("inputs") or {}).values():
+            for ref in _refs(value):
+                if ref in plan and ref != step_id and ref not in seen:
+                    seen.append(ref)
+                    frontier.append(ref)
     return seen
 
 

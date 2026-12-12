@@ -254,18 +254,82 @@ def test_a_number_typed_into_a_list_stays_the_models_own(typed):
     assert [n for n, _u in ws.rests_quantities(s, "s1")] == [typed]
 
 
-@pytest.mark.parametrize("low,named", [(["g1", "g9"], ("low item 2", "g9")),
-                                       (["s7", "g2"], ("low item 1", "s7"))])
-def test_a_list_pointer_to_nothing_fails_the_step_and_says_which(low, named):
+@pytest.mark.parametrize("low,named", [(["g1", "g9"], ("low", "g9")),
+                                       (["s7", "g2"], ("low", "s7"))])
+def test_a_list_pointer_to_nothing_is_refused_with_the_plan_and_says_which(low, named):
+    # As a single input that names an id not on the sheet, the plan is refused
+    # and the input and the id are named.
     s = ws.new_sheet("t-1", "q")
-    s, _problems = ws.apply_update(s, {"givens": [
+    s, problems = ws.apply_update(s, {"givens": [
         {"id": f"g{i}", "value": v, "unit": "days"}
         for i, v in enumerate([10, 20, 12, 25, 18, 35], start=1)], "plan": [
         {"id": "s1", "entry": "formula:monte_carlo_percentiles", "output": "p80",
          "inputs": {"low": low, "most_likely": ["g3", "g4"], "high": ["g5", "g6"]}}]})
-    step = ws.run_step(s, "s1", "c1")["steps"][0]
-    assert step["status"] == "failed"
-    assert all(word in step["error"] for word in named)
+    assert len(problems) == 1
+    assert all(word in problems[0] for word in named) and "not on the sheet" in problems[0]
+    assert not s.get("plan")
+
+
+@pytest.mark.parametrize("name,inputs", [
+    ("low", {"low": ["g1", "s1"], "most_likely": ["g1"], "high": ["g1"]}),
+    ("high", {"low": ["g1"], "most_likely": ["g1"], "high": ["s1", "g1"]}),
+])
+def test_a_list_pointer_to_its_own_step_is_refused(name, inputs):
+    s = ws.new_sheet("t-1", "q")
+    _s, problems = ws.apply_update(s, {"givens": [{"id": "g1", "value": 10, "unit": "days"}], "plan": [
+        {"id": "s1", "entry": "formula:monte_carlo_percentiles", "output": "p80", "inputs": inputs}]})
+    assert problems == [f"plan step s1 input {name} refers to itself"]
+
+
+@pytest.mark.parametrize("figures,item,new", [(_DURATIONS[0], 2, 22), (_DURATIONS[1], 1, 3)])
+def test_correcting_a_given_inside_a_list_reopens_the_step(figures, item, new):
+    s = ws.run_step(_durations_sheet(["g1", "g2"], ["g3", "g4"], ["g5", "g6"], figures=figures),
+                    "s1", "c1")
+    before = s["steps"][0]
+    assert before["status"] == "done"
+    s, problems = ws.apply_update(s, {"givens": [{"id": f"g{item}", "value": new, "unit": "days"}]})
+    assert problems == []
+    # the step that read the corrected number is no longer done on the old one
+    assert [st["id"] for st in s["steps"]] == [] and not s["done"]
+    again = ws.run_step(s, "s1", "c1")["steps"][0]
+    assert again["status"] == "done"
+    assert again["inputs"]["low"][item - 1] == float(new)
+    assert again["result"] != before["result"]
+
+
+def test_correcting_a_given_leaves_a_list_step_that_does_not_name_it():
+    s = ws.run_step(_durations_sheet(["g1", "g2"], ["g3", "g4"], ["g5", "g6"]), "s1", "c1")
+    s, problems = ws.apply_update(s, {"givens": [{"id": "g9", "value": 3, "unit": "days"}]})
+    assert problems == [] and [st["id"] for st in s["steps"]] == ["s1"]
+
+
+@pytest.mark.parametrize("items", [["g2", "s1"], ["s1", 7, "g2"]])
+def test_a_step_named_in_a_list_is_traced_both_ways(items):
+    plan = {"plan": [
+        {"id": "s1", "entry": "formula:a", "output": "x", "inputs": {"a": "g1"}},
+        {"id": "s2", "entry": "formula:b", "output": "y", "inputs": {"items": items}},
+        {"id": "s3", "entry": "formula:c", "output": "z", "inputs": {"b": "s2"}}]}
+    # what a step rests on (the defaults it carries) and what a correction reopens
+    assert ws._upstream(plan, "s3") == ["s2", "s1"]
+    assert ws._upstream(plan, "s2") == ["s1"]
+    assert ws.dependents(plan, ["g1"]) == {"s1", "s2", "s3"}
+    assert ws.dependents(plan, ["g2"]) == {"s2", "s3"}
+
+
+@pytest.mark.parametrize("written", ["-5%", "-150%"])
+def test_a_negative_percentage_on_a_factor_is_refused_by_its_range(written):
+    name, p = _factor_input()
+    value, refusals = _read(name, p.name, written)
+    assert value is None
+    assert [r["reason"] for r in refusals] == ["out_of_range"]
+
+
+@pytest.mark.parametrize("bare,written,factor", [(12.3456789, "12.3456789%", 1.123456789),
+                                                 (25.000001, "25.000001%", 1.25000001)])
+def test_the_percent_hint_keeps_every_digit_of_the_figure(bare, written, factor):
+    _name, p = _factor_input()
+    hint = fr.factor_hint(p, bare)
+    assert hint["written"] == written and hint["factor"] == pytest.approx(factor, abs=1e-12)
 
 
 @pytest.mark.parametrize("figures", _DURATIONS)

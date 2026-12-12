@@ -828,8 +828,11 @@ def percent_as_factor(spec: ParamSpec, number: float, written: Any) -> Optional[
     if written is None or getattr(written, "dimension", "") != "fraction" or not _is_factor(spec):
         return None
     share = number * written.scale
-    if not 0 <= share < 1:
+    if share >= 1:
         return None
+    # A negative percentage is 1 less that share (-5% is 0.95): it is read so
+    # that the declared range, not a wrong reason, refuses it where 1 is the
+    # least the factor can be.
     return round(1 + share, 12)
 
 
@@ -857,7 +860,7 @@ def factor_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
     value = round(1 + number / 100, 12)
     if not _in_range(spec, value):
         return None
-    return {"written": f"{written_number(number)}%", "factor": value, "reads": "factor"}
+    return {"written": f"{written_in_full(number)}%", "factor": value, "reads": "factor"}
 
 
 def scale_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
