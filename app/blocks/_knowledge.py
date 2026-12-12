@@ -308,11 +308,25 @@ def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[
             given = {str(s): _as_number(values.get(str(s))) for s in expr.free_symbols}
             if any(x is None for x in given.values()):
                 continue
-            limit = float(expr.subs({sympy.Symbol(k): x for k, x in given.items()}))
-            if v > limit:
+            # Worked out from the decimals as typed, never from a rounded
+            # float, so the refusal shows the very bound the figure breaks.
+            limit = expr.subs({sympy.Symbol(k): sympy.Rational(repr(float(x)))
+                               for k, x in given.items()})
+            if sympy.Rational(repr(float(v))) > limit:
                 return (f"{name} must be at most {bound} (given {name} {written_in_full(v)}, "
-                        f"{bound} {_shown(limit)}){form}")
+                        f"{bound} {_exact_shown(limit)}){form}")
     return None
+
+
+def _exact_shown(value: Any) -> str:
+    """An exact bound written as a decimal: in full when it ends (2.18,
+    0.0000000000001), else to 28 significant figures."""
+    from decimal import Decimal, localcontext
+
+    with localcontext() as context:
+        context.prec = 28
+        shown = Decimal(int(value.p)) / Decimal(int(value.q))
+    return format(shown.normalize(), "f")
 
 
 def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[str]:

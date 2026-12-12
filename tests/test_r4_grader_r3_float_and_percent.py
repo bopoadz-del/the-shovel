@@ -150,3 +150,23 @@ def test_knowledge_fraction_refusal_shows_the_figure_typed(value, given, written
     text = str(refused.value)
     assert f"budget_allowance {given} reads as a fraction" in text
     assert f"write {written} for {written} percent" in text
+
+
+# Tester r10 (12 Dec 2026): a bound set by other inputs (swelling B at most A,
+# and at most A * C / 100) is worked out and shown from the figures typed.
+@pytest.mark.parametrize("a, b, c, shown", [
+    (2.1799999999996, 2.1799999999997, 100, "given B 2.1799999999997, A 2.1799999999996"),
+    (1e-13, 1.6, 96, "given B 1.6, A 0.0000000000001"),
+    (2.18, 2.1799999999997, 99.99999999998, "given B 2.1799999999997, A * C / 100 2.179999999999564"),
+    (1e-11, 1e-11, 50, "A * C / 100 0.000000000005"),
+])
+def test_swelling_bound_refusal_shows_the_bound_typed(a, b, c, shown):
+    with pytest.raises(Exception) as refused:
+        _knowledge.evaluate("earthworks.swelling_factor", A=a, B=b, C=c)
+    assert shown in str(refused.value)
+
+
+@pytest.mark.parametrize("a, b, c", [(2.18, 1.6, 96), (2.0, 1.92, 96)])
+def test_swelling_within_its_bounds_is_worked_out(a, b, c):
+    result = _knowledge.evaluate("earthworks.swelling_factor", A=a, B=b, C=c)
+    assert result is not None
