@@ -347,6 +347,21 @@ def owned_ids(kernel_id: str, entries: Dict[str, Dict[str, Any]]) -> Optional[Di
             "skills": []}
 
 
+def declared_ids(entries: Dict[str, Dict[str, Any]]) -> set:
+    """Every id a line may name: every catalogue entry this profile loads,
+    and every workflow the workflow catalogue declares
+    (``routes.cards()``, config/workflow_cards.yaml). A workflow runs on a
+    domain kit; a profile that does not load the kit does not list it among
+    its entries, yet it is still a workflow of the platform (the card test
+    holds every card to a workflow that exists). Its line is valid in every
+    profile; where the kit is not loaded its facts are not there, so the
+    line is stale there and does not reach."""
+    from app.agents.driver import catalogue, routes
+
+    declared = {catalogue._entry("workflow", name)["id"] for name in routes.cards()}
+    return set(entries) | declared
+
+
 def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[str]:
     """Why ``pack`` is not a valid pack of its kernel, each as ``where:
     what``; empty when it is valid. The schema first; then: the kernel is a
@@ -364,6 +379,7 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
     if owned is None:
         return [f"kernel: {pack['kernel']!r} is not a discipline kernel"]
     kind_of = KIND_OF
+    declared = declared_ids(entries)
     for part in LINE_PARTS:
         lines = pack.get(part) or []
         ids = [line["id"] for line in lines]
@@ -373,7 +389,8 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
         for i in ids:
             entry = entries.get(i)
             kind = kind_of.get(part)
-            if entry is None or (kind is not None and entry["kind"] != kind):
+            if (entry is None and (kind is not None or i not in declared)) \
+                    or (entry is not None and kind is not None and entry["kind"] != kind):
                 found.append(f"{part}/{i}: not a catalogue {kind or 'entry'}")
         if part in owned:
             missing = [i for i in owned[part] if i not in ids]
@@ -384,10 +401,9 @@ def problems(pack: Any, entries: Optional[Dict[str, Dict[str, Any]]] = None) -> 
                 found.append(f"{part}: a line for {', '.join(extra)}, which the kernel does not own")
         for line in lines:
             for neighbour in line.get("not_to_be_confused_with") or []:
-                other = entries.get(neighbour["id"])
                 if neighbour["id"] == line["id"]:
                     found.append(f"{part}/{line['id']}: names itself as a neighbour")
-                elif other is None:
+                elif neighbour["id"] not in declared:
                     found.append(f"{part}/{line['id']}: neighbour {neighbour['id']!r} "
                                  f"is not a catalogue entry")
     chain_ids = [c["id"] for c in pack["chains"]]
@@ -402,13 +418,33 @@ def stale(pack: Dict[str, Any], entries: Optional[Dict[str, Dict[str, Any]]] = N
     """The lines whose fingerprint is not that of their words and named
     code facts now (the line was edited, or an id it names changed its
     facts in code, since it was stamped), each as ``part/id``. A line
-    naming an id the code no longer has is stale. A stale line counts as
-    not approved."""
+    naming an id the code no longer has is stale. A line ``not_loaded``
+    here is not judged here (its facts are not here) and is not listed. A
+    stale line counts as not approved."""
     entries = entries if entries is not None else _entries()
+    away = set(not_loaded(pack, entries))
     out = []
     for part, line in _lines(pack):
+        if f"{part}/{line['id']}" in away:
+            continue
         ids = _line_ids(part, line)
         if any(i not in entries for i in ids) or line["fingerprint"] != line_fingerprint(entries, part, line):
+            out.append(f"{part}/{line['id']}")
+    return out
+
+
+def not_loaded(pack: Dict[str, Any], entries: Optional[Dict[str, Dict[str, Any]]] = None) -> List[str]:
+    """``part/id`` of the lines that name an id a registry declares but this
+    profile does not load (``declared_ids``: a workflow whose domain kit is
+    off), and no id the code does not have at all. Its facts are not here,
+    so it is neither stamped nor judged stale here, and it never reaches
+    the model here; the profile that loads the kit judges it."""
+    entries = entries if entries is not None else _entries()
+    declared = declared_ids(entries)
+    out = []
+    for part, line in _lines(pack):
+        absent = [i for i in _line_ids(part, line) if i not in entries]
+        if absent and all(i in declared for i in absent):
             out.append(f"{part}/{line['id']}")
     return out
 
@@ -420,7 +456,7 @@ def approved_lines(pack: Dict[str, Any],
     chain's fingerprint covers the formulas' facts, not what their
     calculations return, so a changed calculation is caught here)."""
     entries = entries if entries is not None else _entries()
-    gone = set(stale(pack, entries))
+    gone = set(stale(pack, entries)) | set(not_loaded(pack, entries))
     gone.update(f"chains/{chain['id']}" for chain in pack.get("chains") or []
                 if example_problems(chain, entries))
     return [f"{part}/{line['id']}" for part, line in _lines(pack)
@@ -591,7 +627,10 @@ def stamp(pack: Dict[str, Any], entries: Optional[Dict[str, Dict[str, Any]]] = N
     if found:
         raise KernelPackError("\n".join(found))
     changed = []
+    away = set(not_loaded(pack, entries))
     for part, line in _lines(pack):
+        if f"{part}/{line['id']}" in away:
+            continue
         now = line_fingerprint(entries, part, line)
         if line["fingerprint"] != now:
             line["fingerprint"] = now

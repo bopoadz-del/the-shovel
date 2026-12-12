@@ -102,8 +102,11 @@ def test_the_loader_reads_nothing_of_the_new_parts(shipped, entries, kernel):
     plain = _pack(shipped, kernel)
     full = _pack(shipped, kernel)
     full["schema"] = "kernel-pack/2"
+    # A part the schema declares as a line part (rag) is read by design:
+    # test_rag_part_reaches holds it. This test holds every other new part.
     for part, good, _bad in NEW_PARTS[::2]:
-        full[part] = good
+        if part not in kp.LINE_PARTS:
+            full[part] = good
     assert kp.problems(full, entries) == kp.problems(plain, entries) == []
     assert kp.approved_lines(full, entries) == kp.approved_lines(plain, entries)
     assert kp.stale(full, entries) == kp.stale(plain, entries)

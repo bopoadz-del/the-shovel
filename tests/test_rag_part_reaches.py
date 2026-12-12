@@ -118,10 +118,15 @@ def test_problems_takes_a_pack_with_or_without_a_rag_part(shipped, drop):
 
 
 def _a_rag_line(shipped):
+    """The first shipped rag line whose named ids this profile loads (a line
+    naming a workflow of a kit the profile does not load cannot reach here;
+    see ``kp.not_loaded``)."""
+    entries = kp._entries()
     for kid in sorted(shipped):
         for line in shipped[kid].get("rag") or []:
-            return kid, line["id"]
-    pytest.skip("no shipped pack has a rag line")
+            if all(i in entries for i in kp._line_ids("rag", line)):
+                return kid, line["id"]
+    pytest.skip("no shipped rag line this profile loads")
 
 
 def _packs_with(shipped, kid, line_id, approved):
@@ -172,3 +177,51 @@ def test_problems_gives_the_schema_faults_of_a_broken_pack_and_stops(shipped, br
         del pack["rag"][0]["id"]
     found = kp.problems(pack)
     assert found and found == kp.schema_problems(pack)
+
+
+# -- a rag line names a declared workflow, loaded or not -----------------------------
+
+def _rag_pack(shipped):
+    """A shipped pack with a rag part and the line of its first workflow."""
+    for pack in shipped.values():
+        for line in pack.get("rag") or []:
+            if line["id"].startswith("workflow:"):
+                return copy.deepcopy(pack), line["id"]
+    pytest.skip("no shipped rag line names a workflow")
+
+
+@pytest.mark.parametrize("pick", [0, -1])
+def test_a_declared_workflow_a_profile_does_not_load_is_still_a_rag_line_id(shipped, pick):
+    """A profile without the workflow's kit has no entry for it; the line is
+    still valid, because the workflow catalogue declares it."""
+    from app.agents.driver import routes
+
+    pack, _ = _rag_pack(shipped)
+    name = sorted(routes.cards())[pick]
+    wid = catalogue._entry("workflow", name)["id"]
+    line = dict(pack["rag"][0], id=wid, not_to_be_confused_with=[])
+    pack["rag"] = [line]
+    entries = {i: e for i, e in kp._entries().items() if e["kind"] != "workflow"}
+    assert wid not in entries and wid in kp.declared_ids(entries)
+    assert not [p for p in kp.problems(pack, entries) if p.startswith("rag/")]
+    # Its facts are not loaded here: not judged stale here, never approved here.
+    assert f"rag/{wid}" not in kp.stale(pack, entries)
+    assert kp.not_loaded(pack, entries) == [f"rag/{wid}"]
+    line["approved"] = True
+    assert f"rag/{wid}" not in kp.approved_lines(pack, entries)
+    assert kp.stamp(pack, entries) == [] and line["approved"] is True
+
+
+@pytest.mark.parametrize("suffix", ["_undeclared", "_nowhere"])
+def test_a_workflow_no_card_declares_is_not_a_rag_line_id(shipped, suffix):
+    from app.agents.driver import routes
+
+    pack, wid = _rag_pack(shipped)
+    bad = wid + suffix
+    assert bad.split(":", 1)[1] not in routes.cards()
+    pack["rag"] = [dict(pack["rag"][0], id=bad, not_to_be_confused_with=[])]
+    found = kp.problems(pack, kp._entries())
+    assert f"rag/{bad}: not a catalogue entry" in found, found
+    pack["rag"] = [dict(pack["rag"][0], id=wid, not_to_be_confused_with=[{"id": bad, "difference": "d"}])]
+    found = kp.problems(pack, kp._entries())
+    assert any(f"neighbour {bad!r}" in p for p in found), found
