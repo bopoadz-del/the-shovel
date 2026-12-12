@@ -318,13 +318,28 @@ def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[
 
 
 def _exact_figure(value: Any) -> Any:
-    """A figure as the exact decimal typed (sympy Rational of its shortest
-    repr), so 0.1 is one tenth and not the nearest float; a value that is not
-    a finite number is passed on as given."""
+    """A figure exactly as given, as a sympy Rational: a whole number or a
+    fraction from its own numerator and denominator (past 2**53 too), text
+    from its own digits ("1.0000000000000000001"), a float from its shortest
+    repr (0.1 is one tenth, not the nearest float). A value that is not a
+    finite number is passed on as given, for the refusals to name."""
+    from decimal import Decimal
+
     import sympy
 
     number = _as_number(value)
-    return value if number is None else sympy.Rational(repr(number))
+    if number is None:
+        return value
+    if isinstance(value, numbers.Rational):
+        return sympy.Rational(int(value.numerator), int(value.denominator))
+    if isinstance(value, str):
+        typed = Decimal(value.strip())
+        # Text whose digits or exponent run past what any figure needs is
+        # read at float precision, so no figure builds a huge integer.
+        if len(typed.as_tuple().digits) <= 400 and abs(typed.adjusted()) <= 400:
+            numerator, denominator = typed.as_integer_ratio()
+            return sympy.Rational(numerator, denominator)
+    return sympy.Rational(repr(number))
 
 
 def _exact_shown(value: Any) -> str:

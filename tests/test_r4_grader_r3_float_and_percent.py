@@ -108,6 +108,7 @@ def test_tender_weights_as_fractions_are_written_in_percent(weights, written):
 # knowledge lines' fraction refusal show the figure exactly as typed.
 from app.lib.construction_formulas import run_calculation  # noqa: E402
 from app.blocks import _knowledge  # noqa: E402
+from fractions import Fraction  # noqa: E402
 
 
 def _error(env):
@@ -206,3 +207,46 @@ def test_tender_weights_sum_keeps_every_digit(weights, total):
     _, ok, why = tender._fraction_weights(weights)
     assert ok is False
     assert why.startswith(f"the weights add to {total}: give weights in percent")
+
+
+# Tester r12 (12 Dec 2026): a figure is taken exactly as given, whole number,
+# fraction or text, before it is worked out.
+@pytest.mark.parametrize("given, exact", [
+    (9007199254740995, (9007199254740995, 1)),
+    ("9007199254740995", (9007199254740995, 1)),
+    ("1.0000000000000000001", (10000000000000000001, 10000000000000000000)),
+    (0.1, (1, 10)),
+    ("2.5e3", (2500, 1)),
+])
+def test_exact_figure_takes_the_figure_as_given(given, exact):
+    from fractions import Fraction
+    figure = _knowledge._exact_figure(given)
+    assert (int(figure.p), int(figure.q)) == exact
+    assert _knowledge._exact_figure(Fraction(1, 3)) == registry_rational(1, 3)
+
+
+def registry_rational(p, q):
+    import sympy
+    return sympy.Rational(p, q)
+
+
+@pytest.mark.parametrize("given", ["1e-999999999", "1" * 450 + "e-300"])
+def test_exact_figure_reads_overlong_text_at_float_precision(given):
+    figure = _knowledge._exact_figure(given)
+    assert float(figure) == float(given)
+
+
+@pytest.mark.parametrize("rate, per_machine, machines, unrounded", [
+    (3, Fraction(1, 3), 9, 9.0),
+    ("9007199254740995", 5, 1801439850948199, 1801439850948199.0),
+])
+def test_machines_required_from_figures_as_given(rate, per_machine, machines, unrounded):
+    out = _knowledge.evaluate("equipment.machines_required",
+                              required_rate=rate, production_per_machine=per_machine)
+    assert out["result"] == machines
+    assert out["unrounded"] == unrounded
+
+
+@pytest.mark.parametrize("given", ["320 t/h", "abc", None])
+def test_exact_figure_passes_a_non_number_on_as_given(given):
+    assert _knowledge._exact_figure(given) == given
