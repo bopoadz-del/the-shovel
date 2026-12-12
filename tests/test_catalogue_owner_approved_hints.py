@@ -67,6 +67,9 @@ from app.lib import formula_registry
 #: concrete_volume was re-worded again on 12 Dec (P3, P6, P7: each shape's own
 #: sizes required, the rectangular shape and count of 1 taken when not given
 #: stated); its pin was recomputed with that purpose in.
+#: backfill_volume was re-worded again on 12 Dec (P6, P7: a structure larger
+#: than the excavation is refused by name); its pin was recomputed with that
+#: purpose in.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
@@ -74,7 +77,7 @@ APPROVED_HINT_SHA256 = {
     "formula:critical_path_float": "0393ef16fe0bbfab28015bc20a1f4ae8e05e350b348ec239edb6563a5e1c750c",
     "formula:concrete_volume": "adabbce7e7ec091c5f151cbcd0c706360e67e5bdce78a7f95842699194079c07",
     "formula:excavation_volume": "0499d6a457fb956932890f52cd61a2064852ceb79a8185755284816e9d682b42",
-    "formula:backfill_volume": "51a99ee90aef1fe3bbe91ab9dca7d76a6f6579eefa73df0f04adc88e97ea3157",
+    "formula:backfill_volume": "4f1471ac28478bdb17f1e267fa9d465f4ff688fadce88f04f0297f464432beae",
     "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",
     "formula:calculate_payment": "0821e6a5527cbd615641f99f1828a88b08cbc58ff6630f1b7a8fc6b83383ef03",
     "formula:progress_quantity": "e2fdbe7c0323e614775496be10522a9ccbc49a2339e7c02255aee147f26a9bb1",

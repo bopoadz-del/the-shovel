@@ -29,6 +29,7 @@ import ast
 import json
 import logging
 import math
+import sys
 import numbers
 import os
 import re
@@ -256,10 +257,9 @@ def _as_number(value: Any) -> Optional[float]:
         number = value.strip()
     else:
         return None
-    try:
-        figure = float(number)
-    except OverflowError:
-        return None
+    if isinstance(number, numbers.Rational) and abs(number) > sys.float_info.max:
+        return None  # a whole number past what a float holds has no finite size
+    figure = float(number)
     return figure if math.isfinite(figure) else None
 
 

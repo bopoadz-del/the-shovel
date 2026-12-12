@@ -241,7 +241,13 @@ def test_the_same_figure_in_another_unit_gives_the_same_result(formula, name):
         expected = cf.run_calculation(formula, {**base, name: same})
         typed = f"{figure:.12g} {unit}" if p.kind == "integer" else f"{figure:g} {unit}"
         out = cf.run_calculation(formula, {**base, name: typed, **_context_for(formula)})
-        assert out.get("status") == expected.get("status") == "success", (typed, out, expected)
+        assert out.get("status") == expected.get("status"), (typed, out, expected)
+        if expected.get("status") != "success":
+            # The rounded figure is itself refused by the formula (e.g. it puts a
+            # structure past the excavation it stands in): typed in another unit
+            # it is refused the same way, and there is no result to compare.
+            assert out.get("error") == expected.get("error"), (typed, out, expected)
+            continue
         assert _same(out["result"], expected["result"]), (typed, out["result"], expected["result"])
         assert [c["parameter"] for c in out.get("conversions", [])] == [name], (typed, out)
 
