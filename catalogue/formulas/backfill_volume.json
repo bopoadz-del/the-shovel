@@ -87,7 +87,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for (void times swell_factor, 1.15 for 15 percent). The swell factor is never assumed: without it the void is given and the loose volume is not, and the result says the factor is needed; a figure below 1 is refused with the factor form named.",
+    "purpose": "Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for (void times swell_factor, 1.15 for 15 percent). The swell factor is never assumed: without it the void is given and the loose volume is not. A factor below 1, or a structure larger than the excavation, is refused by name.",
     "not_to_be_confused_with": [
       {
         "id": "formula:excavation_volume",

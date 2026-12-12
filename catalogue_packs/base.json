@@ -18,9 +18,9 @@
     },
     {
       "id": "formula:backfill_volume",
-      "fingerprint": "sha256:e4c0afcf0bcc7be7",
+      "fingerprint": "sha256:3b4a92b2a92bb299",
       "approved": true,
-      "purpose": "Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for (void times swell_factor, 1.15 for 15 percent). The swell factor is never assumed: without it the void is given and the loose volume is not, and the result says the factor is needed; a figure below 1 is refused with the factor form named.",
+      "purpose": "Backfill needed around a structure: the excavated volume less the structure's volume, and the loose volume to bring in once swell is allowed for (void times swell_factor, 1.15 for 15 percent). The swell factor is never assumed: without it the void is given and the loose volume is not. A factor below 1, or a structure larger than the excavation, is refused by name.",
       "not_to_be_confused_with": [
         {
           "id": "formula:excavation_volume",
@@ -41,7 +41,7 @@
     },
     {
       "id": "formula:concrete_volume",
-      "fingerprint": "sha256:1344236ad16f1878",
+      "fingerprint": "sha256:d1778f923d1c1201",
       "approved": true,
       "purpose": "Concrete volume of a rectangular element (length, width, thickness), a cylinder (diameter, height) or a trapezoid (top and bottom width, depth, length), times the count (1 if not given), plus waste_percent (5 for 5 percent). No shape named: rectangular, unless the sizes are another shape's. A needed size missing or 0 is refused by name. Waste is never assumed; 0.05 or waste_factor is refused.",
       "not_to_be_confused_with": [
@@ -87,7 +87,7 @@
     },
     {
       "id": "formula:excavation_volume",
-      "fingerprint": "sha256:b22d1392d534daa2",
+      "fingerprint": "sha256:7aa81fb03fc4c44d",
       "approved": true,
       "purpose": "In-situ (bank) volume of soil dug from a rectangular pit or trench, and the loose volume after bulking (bank times bulking_factor, 1.25 for 25 percent), for haulage and disposal. The factor is never assumed: without it only the bank volume is given and the result says the factor is needed; a figure below 1, or a bulking_percent, is refused with the factor form named.",
       "not_to_be_confused_with": [
@@ -188,7 +188,7 @@
   "chains": [
     {
       "id": "pit_dig_place_backfill",
-      "fingerprint": "sha256:0f12a5c48fbb494b",
+      "fingerprint": "sha256:950fa9503b7c35e2",
       "approved": true,
       "purpose": "Earthwork round a footing: the bank volume dug from the pit, the footing's own concrete, and the backfill left once the footing is in, with the loose volume to bring in. The footing's net volume, not its volume with waste, is what takes up the pit.",
       "steps": [
