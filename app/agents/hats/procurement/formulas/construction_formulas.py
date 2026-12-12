@@ -6,6 +6,7 @@ from __future__ import annotations
 from app.lib.formula_registry import Param, formula, written_in_full
 from app.agents.hats.procurement.formulas.construction_knowledge import (
     _fraction_scores_refusal,
+    _repeated_names_refusal,
     _score_number,
 )
 import math
@@ -258,6 +259,9 @@ def bid_weighted_totals(
                 "are out of 100."
             ),
         }
+    repeated = _repeated_names_refusal([name for name, _ in rows])
+    if repeated:
+        return {"error": "No totals are computed: " + repeated}
     fractions = _fraction_scores_refusal(
         [(name, criterion, score) for name, scores in rows for criterion, score in scores.items()]
     )

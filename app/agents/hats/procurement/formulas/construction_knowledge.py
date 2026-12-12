@@ -106,6 +106,20 @@ def _fraction_weights(weights: Dict) -> tuple:
         f"none is rescaled")
 
 
+def _repeated_names_refusal(names: List[str]) -> Optional[str]:
+    """The refusal when two bidders carry the same name, else None. Totals,
+    ranks and any per-bidder check are read by name, so two bidders under one
+    name could not be told apart in the answer (owner's policy 12 Dec, P6)."""
+    seen: Dict[str, int] = {}
+    for name in names:
+        seen[name] = seen.get(name, 0) + 1
+    repeated = [name for name, count in seen.items() if count > 1]
+    if not repeated:
+        return None
+    listed = ", ".join(f"{name} ({seen[name]} times)" for name in repeated)
+    return f"two or more bidders have the same name: {listed}. Give each bidder its own name."
+
+
 def _fraction_scores_refusal(given: List[tuple]) -> Optional[str]:
     """The refusal when given scores read as fractions, else None.
 
@@ -268,6 +282,12 @@ def evaluate_tender(
         return {"error": "; ".join(missing + out_of_range)
                 + ("; a missing score is not counted as 0" if missing else ""),
                 "needs_input": bool(missing)}
+    repeated = _repeated_names_refusal(
+        [str(t.get("name", index + 1)) if isinstance(t, dict) else str(index + 1)
+         for index, t in enumerate(tenderers)]
+    )
+    if repeated:
+        return {"error": repeated}
     fractions = _fraction_scores_refusal(given)
     if fractions:
         return {"error": fractions}

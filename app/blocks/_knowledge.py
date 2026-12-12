@@ -380,6 +380,25 @@ def _zero_divisors(expr: Any, values: Dict[str, Any]) -> List[str]:
     return sorted(set(names))
 
 
+def _extreme_shown(value: float) -> str:
+    """A figure that may be far outside everyday sizes: written in full when
+    it is, else in powers of ten (1e-320 written in full is 320 digits long,
+    and rounded to 9 decimals it would read 0)."""
+    if value == 0 or 1e-6 <= abs(value) < 1e15:
+        return _shown(value)
+    return repr(value)
+
+
+def _no_finite_result(expr: Any, values: Dict[str, Any]) -> str:
+    """The refusal when every input is a finite number but the result is not
+    (a divisor so small, or factors so large, that the figure has no finite
+    size): the inputs it was worked from are named with their figures."""
+    used = sorted(symbol.name for symbol in expr.free_symbols if symbol.name in values)
+    figures = ", ".join(f"{name} {_extreme_shown(float(values[name]))}" for name in used)
+    return (f"the result has no finite size from {figures}: "
+            "check each figure is in the unit the line asks for")
+
+
 def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     """Evaluate a formula entry.
 
@@ -418,7 +437,9 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     if zero_divisors:
         names = ", ".join(zero_divisors)
         raise ValueError(f"{names} must not be 0: the formula divides by it")
-    subs = {sympy.Symbol(name): value for name, value in values.items()}
+    # Only the line's own inputs are substituted: a key the line does not
+    # read (a "unit": None sent alongside) is not one of its figures.
+    subs = {symbol: values[symbol.name] for symbol in expr.free_symbols if symbol.name in values}
     result = expr.subs(subs).evalf()
     try:
         result_f = float(result)
@@ -426,6 +447,8 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
         raise ValueError(
             f"formula did not reduce to a number (got {result!r}): a value given is not a number"
         ) from exc
+    if not math.isfinite(result_f):
+        raise ValueError(_no_finite_result(expr, values))
 
     out = {
         "rule_id": rule_id,
