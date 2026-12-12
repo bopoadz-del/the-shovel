@@ -5,7 +5,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 from __future__ import annotations
 import math
 import re
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
 from typing import Dict, List, Optional
 
@@ -95,7 +95,10 @@ def _fraction_weights(weights: Dict) -> tuple:
     if not numbers:
         return weights, False, "no criterion weights given"
     total = sum(numbers.values())
-    exact_total = sum(Decimal(repr(float(n))) for n in numbers.values())
+    with localcontext() as context:
+        # Wide enough that the sum of any finite floats typed is exact.
+        context.prec = 1300
+        exact_total = sum(Decimal(repr(float(n))) for n in numbers.values()).normalize()
     if math.isclose(total, 100.0, rel_tol=1e-9):
         return {name: n / 100.0 for name, n in numbers.items()}, True, None
     if math.isclose(total, 1.0, rel_tol=1e-9):
@@ -104,7 +107,7 @@ def _fraction_weights(weights: Dict) -> tuple:
             f"the weights add to 1, so they read as fractions; the weights are in percent "
             f"and add to 100: write {as_percent}")
     return weights, False, (
-        f"the weights add to {format(exact_total.normalize(), 'f')}: give weights in percent that add to 100; "
+        f"the weights add to {format(exact_total, 'f')}: give weights in percent that add to 100; "
         f"none is rescaled")
 
 
