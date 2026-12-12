@@ -844,24 +844,20 @@ def percent_whole_or_more(spec: ParamSpec, number: float, written: Any) -> bool:
 
 
 def factor_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
-    """For a bare figure refused on a factor or a share input
-    (``percent_reading``, from the declared unit and range): the form that reads it as a
-    percentage, the figure with its % sign, and the value that gives (25% is
-    the factor 1.25, or the share 0.25), when that value is in range. None
-    otherwise. The figure itself is never read this way: only the refusal
-    names the form."""
+    """For a bare figure refused on a factor input (``percent_reading``, from
+    the declared unit and range): the form that reads it as a percentage, the
+    figure with its % sign, and the factor that gives (25% is 1.25), when that
+    factor is in range. None otherwise, a share input included: a share
+    refusal names its range alone. The figure itself is never read this way:
+    only the refusal names the form."""
     # A figure below 1 is not written as a percentage (0.15 is not 0.15%),
     # so it gets no hint: the refusal names the range alone.
-    reads = percent_reading(spec)
-    if reads == "factor" and 1 <= number < 100:
-        value = round(1 + number / 100, 12)
-    elif reads == "share" and 1 < number <= 100:
-        value = round(number / 100, 12)
-    else:
+    if percent_reading(spec) != "factor" or not 1 <= number < 100:
         return None
+    value = round(1 + number / 100, 12)
     if not _in_range(spec, value):
         return None
-    return {"written": f"{written_number(number)}%", "factor": value, "reads": reads}
+    return {"written": f"{written_number(number)}%", "factor": value, "reads": "factor"}
 
 
 def scale_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:

@@ -4,7 +4,8 @@
   read as 1 plus that share only when the % sign is written: "25%" is 1.25.
   A bare 25 is still refused, and the refusal names the form that would be
   read (25% reads as the factor 1.25). A share input (a range within 0 to 1)
-  keeps reading "25%" as 0.25, and its bare 25 is refused naming 25%.
+  keeps reading "25%" as 0.25; its bare 25 is refused by its range alone,
+  with no percent form named (the existing share wording stands).
 - A list input on the working sheet names the user's numbers by pointer
   (given ids, earlier step ids); code fetches each number from the sheet,
   and the exit check follows each pointer. A number typed into the list is
@@ -125,19 +126,18 @@ def test_a_percentage_on_a_share_input_still_reads_as_the_share():
     assert refusals == [] and value == pytest.approx(0.25)
 
 
-@pytest.mark.parametrize("bare,share", [(25, 0.25), (12.5, 0.125)])
-def test_a_bare_figure_on_a_share_input_is_refused_and_the_percent_form_is_named(bare, share):
+@pytest.mark.parametrize("bare", [25, 12.5])
+def test_a_bare_figure_on_a_share_input_is_refused_by_its_range_alone(bare):
     name, p = _share_input()
     value, refusals = _read(name, p.name, bare)
     assert value is None
     assert refusals[0]["reason"] == "out_of_range"
-    assert refusals[0]["percent"] == {"written": f"{bare:g}%", "factor": pytest.approx(share),
-                                      "reads": "share"}
+    assert "percent" not in refusals[0]
+    assert fr.factor_hint(p, bare) is None
 
 
-@pytest.mark.parametrize("bulking,named", [(25, "25% reads as the share 0.25"),
-                                           (30, "30% reads as the share 0.3")])
-def test_the_sheet_refusal_names_the_percent_form(bulking, named):
+@pytest.mark.parametrize("bulking", [25, 30])
+def test_the_sheet_refusal_on_a_share_names_no_percent_form(bulking):
     s = ws.new_sheet("t-1", "q")
     s, problems = ws.apply_update(s, {
         "givens": [{"id": "g1", "value": 14500, "unit": "m3"},
@@ -149,7 +149,23 @@ def test_the_sheet_refusal_names_the_percent_form(bulking, named):
     assert problems == []
     step = ws.run_step(s, "s1", "c1")["steps"][0]
     assert step["status"] == "failed"
-    assert named in step["error"]
+    assert "bulking" in step["error"].lower() and "reads as" not in step["error"]
+
+
+# --- the two input boundaries, read directly ------------------------------------
+
+@pytest.mark.parametrize("values", [{"a": 1}, {"x": "15%", "y": [1, 2]}])
+def test_an_unknown_formula_hands_its_values_back_unrefused(values):
+    assert fr.check_inputs("no_such_formula_anywhere", values) == (values, [])
+
+
+@pytest.mark.parametrize("items,figures", [
+    ([{"value": 3, "unit": "-"}, {"value": 5, "unit": "-"}], [3, 5]),
+    ([{"value": 2.5, "unit": "-"}, 7], [2.5, 7]),
+])
+def test_a_fetched_list_goes_to_the_boundary_as_its_figures(items, figures):
+    spec = fr.get("mobilization_cost_estimate")
+    assert ws._formula_values(spec, {"durations": items}) == {"durations": figures}
 
 
 # --- lists name the user's numbers by pointer -----------------------------------
