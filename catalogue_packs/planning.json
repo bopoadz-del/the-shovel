@@ -66,7 +66,7 @@
     },
     {
       "id": "formula:critical_path_float",
-      "fingerprint": "sha256:5ffcd0d146369894",
+      "fingerprint": "sha256:58438b97d66cd0a3",
       "approved": true,
       "purpose": "Total float of one activity from its early and late start and finish, and whether it is critical (zero or negative float). Free float is not computed here.",
       "not_to_be_confused_with": [
@@ -76,7 +76,7 @@
         }
       ],
       "stage": 50,
-      "when_not": "When the early and late dates are not yet known: they come from the network. Free float is not computed here.",
+      "when_not": "When the early and late dates are not yet known: they come from the network. Free float is not computed here. When the start float (LS - ES) and the finish float (LF - EF) disagree: the dates are refused as inconsistent, with both floats shown.",
       "fed_by": [
         {
           "id": "formula:cpm_network",
