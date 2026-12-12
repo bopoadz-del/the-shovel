@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:break_even_point",
-      "fingerprint": "sha256:d88b363d38ac2a4e",
+      "fingerprint": "sha256:68b2dccaa0808210",
       "approved": true,
       "purpose": "Break-even quantity and revenue: fixed costs divided by the contribution per unit (price less variable cost per unit), with the smallest whole quantity that covers the fixed costs; when the price is not above the variable cost there is no break-even and it says so.",
       "not_to_be_confused_with": [
@@ -13,11 +13,12 @@
           "difference": "roi_calculator gives the return of one gain against one cost; break_even_point gives the quantity at which income covers the fixed costs."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "formula:calculate_evm",
-      "fingerprint": "sha256:3e307d4929be5c30",
+      "fingerprint": "sha256:dc0288ea08bf53e8",
       "approved": true,
       "purpose": "Earned value measures from planned value, earned value and actual cost: cost and schedule variance, CPI and SPI; with a budget at completion also the estimate at completion (budget over CPI), the estimate to complete and the variance at completion.",
       "not_to_be_confused_with": [
@@ -25,11 +26,12 @@
           "id": "formula:progress_kpi",
           "difference": "progress_kpi takes planned and actual cumulative progress quantities and gives a progress-based SPI, and with the planned total also the planned, actual and variance percent complete; calculate_evm takes money values (planned value, earned value, actual cost) and also gives the cost measures."
         }
-      ]
+      ],
+      "verified_by": "read"
     },
     {
       "id": "formula:calculate_interim_payment",
-      "fingerprint": "sha256:350eae365562286a",
+      "fingerprint": "sha256:0235f9133dcd0635",
       "approved": true,
       "purpose": "Net payment from one gross valuation less a retention percentage; gives the retention amount and the net.",
       "not_to_be_confused_with": [
@@ -41,11 +43,12 @@
           "id": "formula:calculate_payment",
           "difference": "calculate_payment separates the claimed from the certified amount and can carry a cumulative certified total."
         }
-      ]
+      ],
+      "verified_by": "read"
     },
     {
       "id": "formula:calculate_payment",
-      "fingerprint": "sha256:1bb470160c479849",
+      "fingerprint": "sha256:0ca1d11d7a9da451",
       "approved": true,
       "purpose": "Net payment due for one period: this period's certified amount less retention on it, with the disputed part (claimed less certified) and the cumulative certified when earlier certificates are given.",
       "not_to_be_confused_with": [
@@ -57,11 +60,12 @@
           "id": "formula:calculate_interim_payment",
           "difference": "calculate_interim_payment has no claimed-versus-certified split and no cumulative; it only takes retention off one gross valuation."
         }
-      ]
+      ],
+      "verified_by": "read"
     },
     {
       "id": "formula:cost_plus_additions",
-      "fingerprint": "sha256:8b16c3c4f69aa0a7",
+      "fingerprint": "sha256:46a6b669796f4bc4",
       "approved": true,
       "purpose": "Selling price from a cost plus the percentage additions a tender states (overheads, profit, risk), on_cost (each rate a share of the cost) or compounding (each rate a share of the running total), with the price on the other basis and the margin on the selling price; the rates and the basis are supplied, never assumed.",
       "not_to_be_confused_with": [
@@ -70,11 +74,12 @@
           "difference": "roi_calculator gives the return of one gain against one cost; cost_plus_additions builds a selling price from a cost and stated percentage additions."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "formula:interim_payment_to_date",
-      "fingerprint": "sha256:e7f0d8a36c56c6f6",
+      "fingerprint": "sha256:06617bb6bb0dc657",
       "approved": true,
       "purpose": "Amount due on an interim payment certificate measured to date: work done to date plus materials on site, less retention at the contract rate up to its limit, less what earlier certificates already certified.",
       "not_to_be_confused_with": [
@@ -86,18 +91,20 @@
           "id": "formula:calculate_interim_payment",
           "difference": "calculate_interim_payment has no materials on site, no retention limit and no deduction of earlier certificates."
         }
-      ]
+      ],
+      "verified_by": "read"
     },
     {
       "id": "formula:leed_points_estimate",
-      "fingerprint": "sha256:9b918c38e1f38d0a",
+      "fingerprint": "sha256:2bf6d03cd3708393",
       "approved": false,
       "purpose": "The certification level of a LEED v4 BD+C point total: Certified from 40 points, Silver from 50, Gold from 60, Platinum from 80, not certified below 40.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "verified_by": "read"
     },
     {
       "id": "formula:roi_calculator",
-      "fingerprint": "sha256:a73d939f3f241f24",
+      "fingerprint": "sha256:97fced2f39f8e834",
       "approved": true,
       "purpose": "Return on investment as a percentage of cost, (gain less cost) over cost, with the net profit; the gain is the whole amount returned, not the profit. A zero cost is refused.",
       "not_to_be_confused_with": [
@@ -106,37 +113,41 @@
           "difference": "break_even_point gives the quantity at which income covers fixed costs; roi_calculator gives the return of one gain against one cost."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:evm_thresholds_and_traffic_lights",
-      "fingerprint": "sha256:f6828edb5a14ebce",
+      "fingerprint": "sha256:dcd390afc22db66e",
       "approved": true,
       "purpose": "How to read CPI and SPI: their definitions, the traffic-light bands, TCPI and forecasting, to read after a performance index has been computed.",
       "not_to_be_confused_with": [],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:procurement.interim_payment_flow",
-      "fingerprint": "sha256:bd225f7c09b076f3",
+      "fingerprint": "sha256:89d265044bc870a1",
       "approved": true,
       "purpose": "The steps an interim payment passes through, from the registered payment request to the cost consultant's recommendation, the payment-certificate checklist and the payment advice; no payment advice is issued before the checklist has passed.",
       "not_to_be_confused_with": [],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:boq_rate_card_reference",
-      "fingerprint": "sha256:e88d80231d950cc3",
+      "fingerprint": "sha256:c9001dde2740130c",
       "approved": false,
       "purpose": "The platform's rate card: observed unit rates from priced bills by trade category, asset type and currency, with the median, interquartile range and number of lines. Indicative, to read for an estimate when the project has no priced bill of its own; a project's own priced bill comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:construction_catalog_rates_ksa_2025",
-      "fingerprint": "sha256:1f307fc2a05c7161",
+      "fingerprint": "sha256:d49f946bd5716471",
       "approved": false,
       "purpose": "Indicative Saudi material supply, labour day and equipment dry-hire rates for 2025, in riyals, to read as the general reference when the project has no priced bill of its own. The project's own rates come first, a supplier quote gives the firm price, and the source and year are cited.",
       "not_to_be_confused_with": [
@@ -145,11 +156,12 @@
           "difference": "construction_rates_gulf_ksa_2025 holds build costs per square metre by asset type, Gulf labour comparisons, market indicators and lead times; this one holds supply, labour and dry-hire rates per unit."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:construction_rates_gulf_ksa_2025",
-      "fingerprint": "sha256:80f1f6b3a49244bd",
+      "fingerprint": "sha256:ee1a3d753815d58c",
       "approved": false,
       "purpose": "Sourced 2025 cost benchmarks for Saudi Arabia and the Gulf: build cost per square metre by asset type, material prices, residential costs, labour rates across Gulf cities, market indicators and procurement lead times. To read when the project has no priced bill of its own; the figures are indicative, cited with source and year, and a supply rate is never added to an all-in build cost.",
       "not_to_be_confused_with": [
@@ -158,13 +170,14 @@
           "difference": "construction_catalog_rates_ksa_2025 holds material supply, labour day and dry-hire rates per unit; this one holds build costs per square metre and regional benchmarks."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     }
   ],
   "skills": [
     {
       "id": "skill:commercial.q1",
-      "fingerprint": "sha256:b4bf5aabd8d3685d",
+      "fingerprint": "sha256:04cbd572bfcfe9c4",
       "approved": true,
       "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it; internal consistency only, it says nothing of what the market pays and supplies no rate.",
       "not_to_be_confused_with": [
@@ -173,18 +186,20 @@
           "difference": "q4 explains how a change is priced, from numbers given with their sources; q1 checks whether supplied rates and quantities hang together before a bid."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "skill:commercial.q3",
-      "fingerprint": "sha256:e4a31e8f898ced62",
+      "fingerprint": "sha256:f52dd58af1038a0f",
       "approved": true,
       "purpose": "Payment applications and interim certificates: retention, advance repayment, and reconciliation.",
-      "not_to_be_confused_with": []
+      "not_to_be_confused_with": [],
+      "verified_by": "read"
     },
     {
       "id": "skill:commercial.q4",
-      "fingerprint": "sha256:19559869086a75a9",
+      "fingerprint": "sha256:e442115bf869bfbf",
       "approved": true,
       "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line; it proposes no rate or markup.",
       "not_to_be_confused_with": [
@@ -193,13 +208,14 @@
           "difference": "q1 checks whether supplied rates and quantities hang together before a bid; q4 explains how a change is priced, from numbers given with their sources."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     }
   ],
   "chains": [
     {
       "id": "measured_work_to_certificate",
-      "fingerprint": "sha256:73e79528f0566724",
+      "fingerprint": "sha256:ee1a53e86faf7b31",
       "approved": true,
       "purpose": "Amount due on a certificate from a measured item: value the quantity done to date at its unit rate, then add the materials on site, take retention on the work at the contract rate up to its limit, and deduct what earlier certificates certified; when they certified more than is now due the amount due is negative.",
       "steps": [
@@ -252,11 +268,12 @@
           "output": "amount_due",
           "value": 27125.0
         }
-      ]
+      ],
+      "verified_by": "run"
     },
     {
       "id": "risk_cost_to_return",
-      "fingerprint": "sha256:95cc24e27362193f",
+      "fingerprint": "sha256:ba5fdf1d53fc7d97",
       "approved": true,
       "purpose": "Return on an investment at a risk-adjusted cost: the cost is the 80th percentile of a three-point cost estimate, not its most likely value, and the gain is the whole amount returned, not the profit.",
       "steps": [
@@ -299,11 +316,12 @@
           "output": "roi_percent",
           "value": 6.6
         }
-      ]
+      ],
+      "verified_by": "run"
     },
     {
       "id": "measured_work_to_payment_due",
-      "fingerprint": "sha256:17a636cd24fe7222",
+      "fingerprint": "sha256:41e7d488c03af02f",
       "approved": true,
       "purpose": "Payment due on a period claim from measured work: value the quantity done in the period at its unit rate to get the amount claimed, then take retention at the contract rate on the amount the certifier accepted (not on the claim), and deduct nothing for earlier certificates - what was certified before only adds to the cumulative certified, so the claim figures are this period's, not a to-date total. The gap between claimed and certified is the disputed amount.",
       "steps": [
@@ -356,7 +374,8 @@
           "output": "cumulative_certified",
           "value": 141700.0
         }
-      ]
+      ],
+      "verified_by": "run"
     }
   ],
   "point_of_view": {

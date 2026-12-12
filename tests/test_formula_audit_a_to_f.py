@@ -1164,7 +1164,8 @@ def test_audit_excavation_volume():
     """Geometry + bulking: bank = L×W×D; loose = bank × bulking_factor 1.25.
     Hand: 20×10×3 = 600 bank; ×1.25 = 750 loose.
     No bulking factor given: bank only, none assumed (policy 12 Dec, C3).
-    Zero depth → 0 bank (valid empty trench). Negative dim must error.
+    Zero depth is refused by name, never a 0 m3 bank (owner's policy 12 Dec,
+    P6 and P7). Negative dim must error.
     """
     r = _ok("excavation_volume",
             {"length_m": 20, "width_m": 10, "depth_m": 3, "bulking_factor": 1.25})
@@ -1176,9 +1177,10 @@ def test_audit_excavation_volume():
     assert bare["bank_volume_m3"] == pytest.approx(600.0, abs=0.01)
     assert "loose_volume_m3" not in bare and "loose_volume_not_given" in bare
 
-    z = _ok("excavation_volume",
-            {"length_m": 20, "width_m": 10, "depth_m": 0})
-    assert z["bank_volume_m3"] == pytest.approx(0.0, abs=1e-9)
+    z = _err("excavation_volume",
+             {"length_m": 20, "width_m": 10, "depth_m": 0})
+    assert "depth_m is 0" in str(z.get("error")), z
+    assert not (z.get("result") or {}).get("bank_volume_m3")
 
     _err("excavation_volume",
          {"length_m": 20, "width_m": 10, "depth_m": -1})

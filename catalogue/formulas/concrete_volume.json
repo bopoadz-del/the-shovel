@@ -208,7 +208,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Volume of concrete in a rectangular element, a cylinder or a trapezoidal section, times the number of elements, with waste on top given as waste_percent (5 for 5 percent; 0 for none). Waste is never assumed: without it only the net volume is given and the result says the waste percent is needed; a fraction such as 0.05, or a waste_factor, is refused with the percent form named.",
+    "purpose": "Concrete volume of a rectangular element (length, width, thickness), a cylinder (diameter, height) or a trapezoid (top and bottom width, depth, length), times the count (1 if not given), plus waste_percent (5 for 5 percent). No shape named: rectangular, unless the sizes are another shape's. A needed size missing or 0 is refused by name. Waste is never assumed; 0.05 or waste_factor is refused.",
     "not_to_be_confused_with": [
       {
         "id": "formula:excavation_volume",

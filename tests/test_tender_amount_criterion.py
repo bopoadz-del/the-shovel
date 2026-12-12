@@ -193,3 +193,58 @@ def test_no_tenderers_is_named_as_such(tenderers, weights):
     """No tenderers is its own error, not a missing-score question."""
     result = evaluate_tender(tenderers, weights)
     assert result == {"error": "evaluate_tender requires at least one tenderer."}
+
+
+# D14/D15: scores are out of 100, one convention (owner's policy 12 Dec, P4).
+@pytest.mark.parametrize("a,b,named", [
+    # 0.8/0.7 and 0.6/0.9 used to total 0.76 and 0.72 with no word.
+    ((0.8, 0.7), (0.6, 0.9),
+     "(A technical 0.8, A commercial 0.7, B technical 0.6, B commercial 0.9). "
+     "Scores are out of 100: write A technical 80, A commercial 70, B technical 60, "
+     "B commercial 90."),
+    ((0.5, 1), (0.25, 0.75),
+     "(A technical 0.5, A commercial 1, B technical 0.25, B commercial 0.75). "
+     "Scores are out of 100: write A technical 50, A commercial 100, B technical 25, "
+     "B commercial 75."),
+])
+def test_scores_all_between_0_and_1_are_refused_as_fractions(a, b, named):
+    result = evaluate_tender(
+        [{"name": "A", "technical": a[0], "commercial": a[1]},
+         {"name": "B", "technical": b[0], "commercial": b[1]}],
+        {"technical": 60, "commercial": 40})
+    assert result == {"error": (
+        "the scores read as fractions: every score given is between 0 and 1 " + named)}
+
+
+@pytest.mark.parametrize("low,expected_a", [
+    (0.7, 32.42),   # 0.6 x 0.7 + 0.4 x 80 = 0.42 + 32 = 32.42
+    (0.5, 32.3),    # 0.6 x 0.5 + 0.4 x 80 = 0.3 + 32 = 32.3
+])
+def test_one_low_score_among_scores_out_of_100_stands(low, expected_a):
+    # 0.6 x 60 + 0.4 x 90 = 36 + 36 = 72
+    result = evaluate_tender(
+        [{"name": "A", "technical": low, "commercial": 80},
+         {"name": "B", "technical": 60, "commercial": 90}],
+        {"technical": 60, "commercial": 40})
+    assert [(r["name"], r["weighted_total"], r["rank"]) for r in result["ranked_tenderers"]] == [
+        ("B", 72.0, 1), ("A", expected_a, 2)]
+
+
+def test_fraction_scores_beside_a_price_amount_are_refused():
+    # The price amounts are scored lowest / amount x 100 by the platform; the
+    # scores the caller gave (technical) are all fractions, and are refused.
+    result = evaluate_tender(
+        [{"name": "A", "price": 1000000, "technical": 0.8},
+         {"name": "B", "price": 800000, "technical": 0.6}],
+        {"price": 40, "technical": 60})
+    assert "the scores read as fractions" in result["error"]
+    assert "write A technical 80, B technical 60" in result["error"]
+
+
+@pytest.mark.parametrize("score", [101, -1])
+def test_score_outside_0_to_100_is_refused_by_name(score):
+    result = evaluate_tender(
+        [{"name": "A", "technical": score, "commercial": 70},
+         {"name": "B", "technical": 60, "commercial": 90}],
+        {"technical": 60, "commercial": 40})
+    assert result["error"] == f"A's technical score {score} is outside 0 to 100"

@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:delay_damages_daily",
-      "fingerprint": "sha256:4dcfde05cfe84847",
+      "fingerprint": "sha256:f67e53f085b79119",
       "approved": true,
       "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8.",
       "not_to_be_confused_with": [
@@ -17,11 +17,12 @@
           "difference": "That one does one step on two values, such as taking the damages total off an amount due; this one gives the damages. This one applies no limit: its total is the daily amount times the days, so compare it with the limit of delay damages the contract states before using it."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "formula:enforce_critical_rules",
-      "fingerprint": "sha256:0f965f6989d3dd6d",
+      "fingerprint": "sha256:994865cdcf646d81",
       "approved": true,
       "purpose": "Checks document text for one critical rule, an approval word (approve, approves, approved, approval) in the same text as a design word (design, drawing, package, review, consultant, architect, engineer, document), and gives the words to use instead (accepted, for comment, buy-off); the other critical rules are not checked and nothing is rewritten.",
       "not_to_be_confused_with": [
@@ -30,27 +31,30 @@
           "difference": "validate_design_status checks one status word written on a design document against the allowed and forbidden statuses; enforce_critical_rules scans free text for the word approved in a design context."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "formula:generate_doc_number",
-      "fingerprint": "sha256:be8f32dcaedbed0d",
+      "fingerprint": "sha256:a7b146eab7ae5415",
       "approved": true,
       "purpose": "The register number of a project document from its type and sequence number, by a fixed template per type: RFI, IR, JR, PR and WP with 4 digits; VO, RFM and DD with 3; NCR and PDN with 3 and the year when one is given; a type outside the list still gives a number, and it reads no register.",
       "not_to_be_confused_with": [],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "formula:next_ncr_status",
-      "fingerprint": "sha256:aad2964c29db3f7c",
+      "fingerprint": "sha256:5f838c4b904f37dd",
       "approved": true,
       "purpose": "The next step of the non-conformance (NCR) workflow after a given status, in the fixed sequence RAISED, ACKNOWLEDGED, DISPOSITION_PROPOSED, DISPOSITION_REVIEWED, APPROVED, IMPLEMENTING, VERIFYING, CLOSED; after CLOSED there is no next step. It moves no status and knows the NCR sequence only.",
       "not_to_be_confused_with": [],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "formula:score_risk",
-      "fingerprint": "sha256:97e685467b6daaf5",
+      "fingerprint": "sha256:24e3d7a27792af85",
       "approved": true,
       "purpose": "Risk score as probability times impact, each a whole-number rating from 1 to 5, out of 25, with its band: GREEN up to 4, AMBER 5 to 9, RED 10 and above; a rating, not money or time, and a rating off the 1 to 5 scale is refused.",
       "not_to_be_confused_with": [
@@ -63,29 +67,32 @@
           "difference": "c6 builds the risk register and rates on the project's own scales, or marks a risk UNRATED; score_risk only multiplies two 1 to 5 ratings already given, and serves a register only where the project's scales are 1 to 5."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:fidic_2017_administration",
-      "fingerprint": "sha256:eb9dccc24403b62a",
+      "fingerprint": "sha256:9449af251b0fbca0",
       "approved": true,
       "purpose": "FIDIC 2017 contract administration in practice: document precedence, the Engineer's determinations, time and EOT grounds, taking-over and defects, measurement and payment, securities, suspension and termination, the Clause 20 claims time-bars (notice within 28 days and fully detailed claim within 84 days, both from awareness) and the DAAB. Delay damages are at a pre-agreed rate capped in the Contract Data. The contract governs.",
       "not_to_be_confused_with": [],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:procurement.change_management",
-      "fingerprint": "sha256:5e97ba155b21f2fb",
+      "fingerprint": "sha256:b1a00311f829dff4",
       "approved": true,
       "purpose": "The change-management cycle as states: Request for Modification raised, internal Back-up Sheet, Variation Settlement Recommendation, Employer's Instruction. The recommendation cannot proceed until the Back-up Sheet is attached with its cost, quality and schedule impacts assessed, and the instruction follows only an approved recommendation; approval roles Contract Administrator and Project Director. A general procurement pattern, not checked against a standard.",
       "not_to_be_confused_with": [],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:fidic_contracts_red_white",
-      "fingerprint": "sha256:27f8a789ef4cf4ab",
+      "fingerprint": "sha256:1d0641dd8be52444",
       "approved": false,
       "purpose": "The FIDIC forms at structure and mechanism level: choosing the right book of the suite, the Red Book for construction and the White Book for consultant services, their party roles, clause structure and key mechanisms, and how the two interlock. Not the contract text; the published books hold the wording.",
       "not_to_be_confused_with": [
@@ -94,53 +101,59 @@
           "difference": "fidic_2017_administration is the practice of administering a 2017 contract (notices, claims, payment, disputes); this one is the structure of the Red and White Books and how to pick a book."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:fidic_golden_principles",
-      "fingerprint": "sha256:222ec2e31c2ea64c",
+      "fingerprint": "sha256:1d5da19ae7b01c54",
       "approved": false,
       "purpose": "FIDIC's five Golden Principles, paraphrased, and how to use them as a review lens to judge whether amended Particular Conditions still give a genuine FIDIC contract. To read when amendments to a FIDIC form are reviewed; the official wording is in the published booklet.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:ksa_construction_authorities",
-      "fingerprint": "sha256:11baedaeb1af6a12",
+      "fingerprint": "sha256:d8c442cc50cfa8c3",
       "approved": false,
       "purpose": "The Saudi authorities that govern construction and the permits, connections and no-objection certificates a building project obtains across its lifecycle, with the usual approval sequence. An orientation note; fees, processing times and formats are confirmed on the relevant government platform.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:supervision_proposal_structure",
-      "fingerprint": "sha256:2a1961ed86b7f70d",
+      "fingerprint": "sha256:8124a78eb969c59a",
       "approved": false,
       "purpose": "How a supervision consultant's technical proposal for a site-supervision tender is structured: its standard contents and the rules that make a submission compliant. To read when such a proposal is drafted or checked; the tender's own structure governs, and every company fact traces to a real document.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:uae_authority_noc_workflow",
-      "fingerprint": "sha256:84511c17c2a4ebe4",
+      "fingerprint": "sha256:7d13ce1d9e6216d4",
       "approved": false,
       "purpose": "How authority clearances and no-objection certificates are coordinated in Dubai and Abu Dhabi, with the roles of the authorities involved and a recommended coordination register. To read when approvals are planned or tracked; procedures vary by emirate, authority, use and work category, and a clearance is not a building permit or permission to occupy.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:wbdg_operations_maintenance",
-      "fingerprint": "sha256:7780cdb3748586bb",
+      "fingerprint": "sha256:3291872d1125e8d7",
       "approved": false,
       "purpose": "Facility operations and maintenance and the handover from construction to operations: maintenance strategies, the handover sequence, what the systems or O&M manual holds and structured data handover. General guidance; the client's facility-management procedures and the project's O&M specification govern.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     }
   ],
   "skills": [
     {
       "id": "skill:contracts.c1",
-      "fingerprint": "sha256:9e7000191f1b712d",
+      "fingerprint": "sha256:e391e05ec63419b6",
       "approved": true,
       "purpose": "Variation or extension-of-time notice in four lanes kept apart (fact chronology, entitlement, time, money), ending on the hold-point line; it invents no clause, date or amount and asserts no entitlement.",
       "not_to_be_confused_with": [
@@ -149,11 +162,12 @@
           "difference": "c2 is the short notice letter under one named clause that reserves the position; c1 lays out the whole variation or delay case in four lanes."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "skill:contracts.c2",
-      "fingerprint": "sha256:de0ecaba424da689",
+      "fingerprint": "sha256:975a7e119dfbf5e4",
       "approved": true,
       "purpose": "Contract notice letter under a named clause and its time limit: the evidenced facts with dates, what is reserved and what the recipient is asked to do, neutral and under 400 words; it asserts no entitlement and invents no date.",
       "not_to_be_confused_with": [
@@ -162,19 +176,21 @@
           "difference": "c1 lays out the whole variation or delay case in four lanes; c2 is the short notice that reserves the position under one clause."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "skill:contracts.c3",
-      "fingerprint": "sha256:287f43edd2786a36",
+      "fingerprint": "sha256:85d372e68b539adc",
       "approved": true,
       "purpose": "Request for information: one question to the designer or engineer, with the documents and revisions cited, a proposed interpretation and the required-by date or UNKNOWN; never more than one question, never a design solution as if agreed.",
       "not_to_be_confused_with": [],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "skill:contracts.c4",
-      "fingerprint": "sha256:390a6d7e7e1381a2",
+      "fingerprint": "sha256:c7eb55470d76daa0",
       "approved": true,
       "purpose": "Change-event timeline: every dated event from the documents named, each with its source and marked trigger, response, background or consequence, in date order, with gaps flagged; no date is invented or inferred.",
       "not_to_be_confused_with": [
@@ -183,11 +199,12 @@
           "difference": "c5 grades each statement's evidence before a conclusion; c4 puts the dated events in order."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "skill:contracts.c5",
-      "fingerprint": "sha256:c1f2f70167a0eccd",
+      "fingerprint": "sha256:fd99d142b6801bd0",
       "approved": true,
       "purpose": "Evidence ledger: the statements offered split into single items, each typed (fact, document, inference, assumption, hearsay, missing) and rated for strength, each key gap a check with an owner; it does not conclude when the ledger says not yet.",
       "not_to_be_confused_with": [
@@ -196,11 +213,12 @@
           "difference": "c4 puts the dated events in order; c5 grades each statement's evidence before a conclusion."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "skill:contracts.c6",
-      "fingerprint": "sha256:e499b6a44e6c2885",
+      "fingerprint": "sha256:d9f57a645830acc1",
       "approved": true,
       "purpose": "Risk register with controls: each risk as event, cause and consequence, rated on the project's own scales or marked UNRATED, with a response, owner and due date; no numeric score where the project has not defined its scales.",
       "not_to_be_confused_with": [
@@ -209,21 +227,23 @@
           "difference": "score_risk gives a 1 to 25 score from two 1 to 5 ratings supplied; c6 builds the register and gives no score where the project's scales are not defined."
         }
       ],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     },
     {
       "id": "skill:contracts.c7",
-      "fingerprint": "sha256:47cde271ef296569",
+      "fingerprint": "sha256:486474b89dc970a0",
       "approved": true,
       "purpose": "Contract clause map: the indexed contract searched by category (payment, variations, time, notices, disputes, insurance, warranty and defects, indemnity, liquidated damages, taking over), each hit with document, page and the clause's own heading, every category with no hit marked NOT FOUND; no clause number outside the index and no legal conclusion.",
       "not_to_be_confused_with": [],
-      "stage": 50
+      "stage": 50,
+      "verified_by": "read"
     }
   ],
   "chains": [
     {
       "id": "monthly_values_to_delay_damages",
-      "fingerprint": "sha256:7b9ea335e3e24b88",
+      "fingerprint": "sha256:61dd1e0248d5a5e8",
       "approved": false,
       "purpose": "Delay damages at the contract's rate where the contract amount is the sum of the monthly work values forecast: the contractor cash flow gives that contract value, which is the contract amount of the daily delay damages, totalled over the days of delay. No cap is applied.",
       "steps": [
@@ -267,11 +287,12 @@
           "output": "total_amount",
           "value": 30000.0
         }
-      ]
+      ],
+      "verified_by": "run"
     },
     {
       "id": "delay_range_to_damages_exposure",
-      "fingerprint": "sha256:85ac9ea031adf3d8",
+      "fingerprint": "sha256:361652d283528911",
       "approved": true,
       "purpose": "Delay-damages exposure as a cost risk: the total at an optimistic, a most likely and a pessimistic number of days of delay, each by the same flat daily amount, then those three totals as one item's three-point range in a cost Monte Carlo, giving the mean and the P80 exposure. No cap is applied.",
       "steps": [
@@ -346,7 +367,8 @@
           "output": "p80",
           "value": 207094.8305
         }
-      ]
+      ],
+      "verified_by": "run"
     }
   ],
   "rag": [

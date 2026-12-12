@@ -224,6 +224,27 @@ def test_floor_cycle_refuses_bad_input(comp, tot, wt):
     assert "error" in floor_cycle_progress(comp, tot, wt)
 
 
+@pytest.mark.parametrize("comp,tot,wt,said", [
+    # D17: 12 of 10 used to give element progress 1.2 and success
+    ([12.0], [10.0], [1.0],
+     "element 1: completed units 12 are more than its total units 10; "
+     "completed units run from 0 to the element's total units."),
+    ([8.0, 11.0], [10.0, 10.0], [2.0, 1.0],
+     "element 2: completed units 11 are more than its total units 10"),
+    ([-1.0, 5.0], [10.0, 10.0], [1.0, 1.0], "element 1: completed units -1 are below 0"),
+])
+def test_floor_cycle_refuses_completed_outside_0_to_total_naming_the_element(comp, tot, wt, said):
+    out = floor_cycle_progress(comp, tot, wt)
+    assert said in out["error"], out
+    assert "weighted_progress" not in out and "element_progress" not in out
+
+
+def test_floor_cycle_takes_an_element_complete_to_its_total():
+    # 10 of 10 = 1.0 and 0 of 10 = 0.0; (1.0 x 1 + 0.0 x 1) / 2 = 0.5
+    out = floor_cycle_progress([10.0, 0.0], [10.0, 10.0], [1.0, 1.0])
+    assert out["element_progress"] == [1.0, 0.0] and out["weighted_progress"] == 0.5
+
+
 # ── 1b(a): a rate declared count-per-time carries its unit-per-unit ─────────
 
 @pytest.mark.parametrize("rate", [

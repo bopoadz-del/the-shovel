@@ -35,9 +35,18 @@ def excavation_volume(
     the soil dug (1.25 for +25 percent, owner's policy 12 Dec, C3). It is
     never assumed: without it the bank volume is given and the loose volume
     is not, and the result says the factor is needed for it. A figure below
-    1 is refused."""
+    1 is refused. Length, width and depth are required; one of 0 is
+    refused by name, never computed as 0 m3."""
     if min(float(length_m), float(width_m), float(depth_m)) < 0:
         return {"error": "excavation length_m, width_m and depth_m must be >= 0."}
+    zero = [key for key, value in (("length_m", length_m), ("width_m", width_m), ("depth_m", depth_m))
+            if float(value) == 0]
+    if zero:
+        # A dimension of 0 is refused by name, never computed as 0 m3
+        # (owner's policy 12 Dec, P6 and P7).
+        names = zero[0] if len(zero) == 1 else ", ".join(zero[:-1]) + " and " + zero[-1]
+        return {"error": (f"{names} {'is' if len(zero) == 1 else 'are'} 0: an excavation needs "
+                          "length_m, width_m and depth_m, each more than 0.")}
     bank = float(length_m) * float(width_m) * float(depth_m)
     if bulking_factor in (None, ""):
         return {
@@ -90,9 +99,17 @@ def backfill_volume(
     percent, as bulking is under the owner's policy of 12 Dec, C3). It is
     never assumed: without it the void is given and the loose volume to
     import is not, and the result says the factor is needed for it. A
-    figure below 1 is refused."""
+    figure below 1 is refused. Both volumes are required; an excavated
+    bank volume of 0 is refused by name, and a structure volume of 0 means
+    the whole excavation is refilled."""
     if float(excavation_bank_m3) < 0 or float(structure_volume_m3) < 0:
         return {"error": "excavation_bank_m3 and structure_volume_m3 must be >= 0."}
+    if float(excavation_bank_m3) == 0:
+        # An excavation of 0 is refused by name, never a void of 0 m3
+        # (owner's policy 12 Dec, P6 and P7). A structure volume of 0 is a
+        # value: nothing is built in the excavation, so all of it is refilled.
+        return {"error": ("excavation_bank_m3 is 0: backfill needs the excavated bank volume, "
+                          "more than 0, and the structure volume.")}
     if swell_factor in (None, ""):
         difference = float(excavation_bank_m3) - float(structure_volume_m3)
         void = max(difference, 0.0)

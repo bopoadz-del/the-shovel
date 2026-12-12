@@ -3861,6 +3861,11 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         # default: the result says so, so the answer can disclose it (LANE2:
         # a tender ranked on default weights nobody stated).
         defaulted = _defaults_taken(fn, params, str(name))
+        # A default the formula did not keep (it read another value from the
+        # inputs, as a shape read from the sizes) is not what the run used:
+        # the result's own field for that input says what was.
+        defaulted = [row for row in defaulted
+                     if row["parameter"] not in result or result[row["parameter"]] == row["value"]]
         if defaulted:
             result = {**result, "defaults_used": defaulted}
     if not _result_is_failure(result) and constants_read.rows:

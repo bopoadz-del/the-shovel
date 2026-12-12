@@ -29,7 +29,7 @@
     },
     {
       "id": "formula:cost_buildup_concrete",
-      "fingerprint": "sha256:d8790d037f5551f4",
+      "fingerprint": "sha256:81538bf3cfe67cd7",
       "approved": true,
       "purpose": "Selling price per cubic metre of concrete and the value of a given volume, from the caller's cement, microsilica and plasticiser contents and material prices, per-m3 plant, labour, erection, power and indirect lines, a waste percent on the materials only, an indirect percent and a margin percent. The margin is margin on selling price: selling = direct x (1 + indirect/100) / (1 - margin/100). Each percent is written as a percent (15 for 15 percent). Aggregate 1839 kg and water 160 litres per cubic metre are physical constants of the mix, listed under the constants used when not given; the caller can pass aggregate_kg_m3 and water_l_m3 for another mix.",
       "not_to_be_confused_with": [
@@ -567,7 +567,7 @@
     },
     {
       "id": "knowledge:earthworks.compacted_material",
-      "fingerprint": "sha256:12861da07fa6ef99",
+      "fingerprint": "sha256:0f4bf7718db3339b",
       "approved": true,
       "purpose": "The compacted quantity that a loose quantity makes, by dividing it by the swelling factor.",
       "not_to_be_confused_with": [
@@ -596,7 +596,7 @@
     },
     {
       "id": "knowledge:earthworks.fill_layers",
-      "fingerprint": "sha256:db53283b381e510f",
+      "fingerprint": "sha256:e81cfd264a58dad7",
       "approved": true,
       "purpose": "The number of compacted layers in a fill and the total area to spread and compact, from volume, plan area and layer thickness.",
       "not_to_be_confused_with": [
@@ -615,7 +615,7 @@
     },
     {
       "id": "knowledge:earthworks.compaction_water",
-      "fingerprint": "sha256:30f9b399c5ee226f",
+      "fingerprint": "sha256:2034a00be3d6dcb4",
       "approved": true,
       "purpose": "The water to add each day to bring fill from its natural moisture to the optimum, and what that means in tankers.",
       "not_to_be_confused_with": [
@@ -698,7 +698,7 @@
   "chains": [
     {
       "id": "slab_concrete_to_price",
-      "fingerprint": "sha256:c978d8613dbc213a",
+      "fingerprint": "sha256:5deceea334f78a7b",
       "approved": true,
       "purpose": "Price the concrete of a rectangular slab with both waste allowances: measure the volume with its measuring waste (5 percent in the example), then build up the price of that volume, which adds the build-up's own batching waste on the materials (3 percent in the example). The two allowances compound, so this is the contractor's cost price of the slab, not what a certificate pays for it.",
       "steps": [
@@ -844,7 +844,7 @@
     },
     {
       "id": "slab_concrete_to_certificate_due",
-      "fingerprint": "sha256:f653b896e6eadad6",
+      "fingerprint": "sha256:1440167668eb37ac",
       "approved": true,
       "purpose": "From a measured slab to what one certificate is due: measure the net volume (a certificate pays the measured quantity; waste is the contractor's cost, not the employer's), build up the price of that measured volume, then take retention on the work at the contract rate up to its limit, add the materials on site, deduct what earlier certificates certified, and finally deduct the advance repayment recovered with this certificate. Where the bill of quantities states a rate for the item, that rate values the measured quantity and no rate is built up; the build-up step is how a rate is derived only when the documents state none.",
       "when_not": "When the bill of quantities states a rate for the item: that rate values the measured quantity and no rate is built up. When the price with waste is wanted (slab_concrete_to_price): a certificate pays the net measured volume.",

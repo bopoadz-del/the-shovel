@@ -221,8 +221,12 @@ def test_tender_refuses_no_tenderers(tenderers):
     assert "error" in evaluate_tender(tenderers, _TENDER_W)
 
 
-def test_tender_without_weights_asks_for_them():
-    out = evaluate_tender([{"name": "A", "technical": 80}], {})
+@pytest.mark.parametrize("tenderers, weights", [
+    ([{"name": "A", "technical": 80}], {}),
+    ([{"name": "A", "technical": 70, "commercial": 90}, {"name": "B", "technical": 85, "commercial": 75}], None),
+])
+def test_tender_without_weights_asks_for_them(tenderers, weights):
+    out = evaluate_tender(tenderers, weights)
     assert out["needs_input"] == ["weights"]
 
 

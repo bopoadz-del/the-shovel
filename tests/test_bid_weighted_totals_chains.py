@@ -157,9 +157,27 @@ def test_working_and_ranks(weights, bidders, rows):
     # bidders that are not a list, or not sets of scores
     ({"bidders": {"name": "A", "t": 1}, "weights": {"t": 100}}, "error", "must be a list"),
     ({"bidders": ["A", "B"], "weights": {"t": 100}}, "error", "bidder 2 is not a set of scores"),
-    # a total too large for a float
+    # a score outside 0 to 100 is refused, naming the bidder and the criterion
+    # (D14: 101 gave 88.4 and -1 gave 47.6); a score of 1e308 can no longer
+    # make a total too large to state, it is refused here first
     ({"bidders": [{"name": "Z", "t": 1e308, "c": 1e308}], "weights": {"t": 50, "c": 50}},
-     "error", "total for Z is too large"),
+     "error", "Z's t score 1e+308 is outside 0 to 100; Z's c score 1e+308 is outside 0 to 100"),
+    ({"bidders": [{"name": "A", "t": 101, "c": 70}, {"name": "B", "t": 60, "c": 90}],
+      "weights": {"t": 60, "c": 40}}, "error", "A's t score 101 is outside 0 to 100"),
+    ({"bidders": [{"name": "A", "t": -1, "c": 70}, {"name": "B", "t": 60, "c": 90}],
+      "weights": {"t": 60, "c": 40}}, "error", "A's t score -1 is outside 0 to 100"),
+    # scores all between 0 and 1 read as fractions (D15: they gave 0.76 and
+    # 0.72 with no word): refused, with the out-of-100 form named
+    ({"bidders": [{"name": "A", "t": 0.8, "c": 0.7}, {"name": "B", "t": 0.6, "c": 0.9}],
+      "weights": {"t": 60, "c": 40}}, "error",
+     "the scores read as fractions: every score given is between 0 and 1 "
+     "(A t 0.8, A c 0.7, B t 0.6, B c 0.9). Scores are out of 100: write "
+     "A t 80, A c 70, B t 60, B c 90."),
+    # fraction weights are refused with the percent form named (D10)
+    ({"bidders": [{"name": "A", "t": 80, "c": 70}, {"name": "B", "t": 60, "c": 90}],
+      "weights": {"t": 0.6, "c": 0.4}}, "error",
+     "The weights add to 1, so they read as fractions: t 0.6, c 0.4. The weights "
+     "are in percent and add to 100: write t 60, c 40."),
 ])
 def test_refusals_name_the_gap(params, status, words):
     env = run_calculation(_TOTALS, params)
@@ -376,3 +394,30 @@ def test_empty_bidders_refused_without_shape_sentence(weights):
     env = run_calculation(_TOTALS, {"bidders": [], "weights": weights})
     assert env["status"] == "error", env
     assert env["error"] == "No bidders were given, so there is nothing to total."
+
+
+# ---------------------------- one low score among scores out of 100 stands
+@pytest.mark.parametrize("low,expected_a", [
+    # (60 x 0.7 + 40 x 80) / 100 = (42 + 3,200) / 100 = 32.42
+    (0.7, 32.42),
+    # (60 x 0.5 + 40 x 80) / 100 = (30 + 3,200) / 100 = 32.3
+    (0.5, 32.3),
+])
+def test_one_low_score_among_scores_out_of_100_is_a_score(low, expected_a):
+    # (60 x 60 + 40 x 90) / 100 = 72: not every score is between 0 and 1,
+    # so the low one is a score out of 100, not a fraction
+    got = _ok(_TOTALS, {"bidders": [{"name": "A", "t": low, "c": 80},
+                                    {"name": "B", "t": 60, "c": 90}],
+                        "weights": {"t": 60, "c": 40}})
+    assert [(t["name"], t["weighted_total"], t["rank"]) for t in got["totals"]] == [
+        ("A", expected_a, 2), ("B", 72.0, 1)]
+
+
+@pytest.mark.parametrize("t,c,expected", [
+    (0, 100, 40.0),   # (60 x 0 + 40 x 100) / 100 = 40
+    (100, 0, 60.0),   # (60 x 100 + 40 x 0) / 100 = 60
+    (0, 0, 0.0),      # all scores 0 gives 0, not a fraction refusal
+])
+def test_scores_of_0_and_100_are_taken_and_all_zero_is_not_a_fraction(t, c, expected):
+    got = _ok(_TOTALS, {"bidders": [{"name": "A", "t": t, "c": c}], "weights": {"t": 60, "c": 40}})
+    assert got["totals"][0]["weighted_total"] == expected

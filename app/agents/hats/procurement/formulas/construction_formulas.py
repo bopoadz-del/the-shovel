@@ -4,7 +4,10 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula, written_in_full
-from app.agents.hats.procurement.formulas.construction_knowledge import _score_number
+from app.agents.hats.procurement.formulas.construction_knowledge import (
+    _fraction_scores_refusal,
+    _score_number,
+)
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -200,8 +203,11 @@ def bid_weighted_totals(
     number of 0 or more, weights adding to 1 (fractions: the percent form
     is named), weights adding to anything but 100 (the sum and each weight
     as given are named, nothing is rescaled), no
-    bidders, and any bidder
-    without a number for a weighted criterion (every such gap is named).
+    bidders, any bidder
+    without a number for a weighted criterion (every such gap is named),
+    a score outside 0 to 100 (bidder and criterion named), and scores that
+    are all between 0 and 1 with one above 0, which read as fractions (the
+    out-of-100 form is named: 0.8 is 80). Scores are out of 100.
     Equal totals share a rank. Nothing is recommended.
     """
     read, reason = _read_weights(weights)
@@ -237,6 +243,23 @@ def bid_weighted_totals(
                 "out of the weights for every bidder."
             ),
         }
+    outside = [
+        f"{name}'s {criterion} score {_shown(score)} is outside 0 to 100"
+        for name, scores in rows for criterion, score in scores.items()
+        if not 0 <= score <= 100
+    ]
+    if outside:
+        return {
+            "error": (
+                "No totals are computed: " + "; ".join(outside) + ". Scores "
+                "are out of 100."
+            ),
+        }
+    fractions = _fraction_scores_refusal(
+        [(name, criterion, score) for name, scores in rows for criterion, score in scores.items()]
+    )
+    if fractions:
+        return {"error": "No totals are computed: " + fractions}
     weight_sum = sum(read.values())
     totals = []
     for name, scores in rows:

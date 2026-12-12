@@ -1263,7 +1263,8 @@ class TestResolveFwMaterialConsumption:
         assert env["calculation"] == "material_consumption"
         assert env["result"]["material_required"] == pytest.approx(10.5, abs=1e-6)
 
-    def test_e4_injected_waste_fraction_is_refused_by_name(self):
+    @pytest.mark.parametrize("fraction", [0.05, 0.1])
+    def test_e4_injected_waste_fraction_is_refused_by_name(self, fraction):
         """E4 writes waste_factor=0.05. Under the owner's 12 Dec policy (C3)
         waste is a percent: waste_factor is not rewritten, the calculation
         refuses it and names waste_percent."""
@@ -1272,7 +1273,7 @@ class TestResolveFwMaterialConsumption:
             {
                 "quantity_of_work": 100,
                 "output_per_unit": 10,
-                "waste_factor": 0.05,
+                "waste_factor": fraction,
                 "text": "material consumption",
             },
             original_name="concrete_mix_proportions",

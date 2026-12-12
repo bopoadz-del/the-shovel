@@ -121,7 +121,9 @@ def test_chain_text_names_steps_links_and_figures(shipped, entries, which):
         assert f"step {fig['step']} {fig['output']} = {fig['value']}" in text
     bare = dict(chain, example=[])
     assert "gives:" not in kp.chain_text(bare)
-    assert kp.chain_text(bare) == text.split("\n  gives:")[0]
+    # the verified-by line follows the figures, so the bare chain keeps it last
+    verified = f"\n  verified by: {chain['verified_by']}" if chain.get("verified_by") else ""
+    assert kp.chain_text(bare) == text.split("\n  gives:")[0] + verified
     words = {"steps": [dict(chain["steps"][0], inputs={"basis": f"as {chain['id']}", "rate": [1, 2]})]}
     assert f'basis="as {chain["id"]}", rate=[1, 2])' in kp.chain_text(dict(bare, **words))
 

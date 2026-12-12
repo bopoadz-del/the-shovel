@@ -11,7 +11,7 @@ from app.lib.formula_registry import Constant, Constants
 
 import math
 
-from app.lib.formula_registry import Param, formula
+from app.lib.formula_registry import Param, formula, written_in_full
 
 
 def _series(value) -> list:
@@ -356,7 +356,9 @@ def floor_cycle_progress(
 ) -> dict:
     """Floor-cycle weighting. element_progress = completed/total per element;
     weighted_progress = SUM(element_progress * weight) / SUM(weight). Weights are
-    inputs (the template used ~0.9 of an activity complete at a stage)."""
+    inputs (the template used ~0.9 of an activity complete at a stage).
+    Completed units above an element's total, or below 0, are refused,
+    naming the element by its position."""
     comp = [float(x) for x in _series(completed_units)]
     tot = [float(x) for x in _series(total_units)]
     wt = [float(x) for x in _series(weights)]
@@ -368,9 +370,15 @@ def floor_cycle_progress(
     elements = []
     num = 0.0
     den = 0.0
-    for c, t, w in zip(comp, tot, wt):
+    for position, (c, t, w) in enumerate(zip(comp, tot, wt), start=1):
         if t <= 0:
             return {"error": "total_units must be > 0 for every element."}
+        if c < 0 or c > t:
+            # An element cannot be more than complete, or less than not
+            # started: progress above 1 is refused by name (P6), not reported.
+            fault = f"more than its total units {written_in_full(t)}" if c > t else "below 0"
+            return {"error": (f"element {position}: completed units {written_in_full(c)} are {fault}; "
+                              "completed units run from 0 to the element's total units.")}
         p = c / t
         elements.append(round(p, 3))
         num += p * w

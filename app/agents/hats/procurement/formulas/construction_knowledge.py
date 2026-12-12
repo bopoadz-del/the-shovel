@@ -5,7 +5,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 from __future__ import annotations
 import math
 import re
-from app.lib.formula_registry import Param, formula
+from app.lib.formula_registry import Param, formula, written_in_full
 from typing import Dict, List, Optional
 
 
@@ -106,6 +106,27 @@ def _fraction_weights(weights: Dict) -> tuple:
         f"none is rescaled")
 
 
+def _fraction_scores_refusal(given: List[tuple]) -> Optional[str]:
+    """The refusal when the given scores read as fractions, else None.
+
+    ``given``: (name, criterion, score) for every score the caller gave.
+    Scores are out of 100 (owner's policy 12 Dec, P4: one convention per
+    quantity). When every given score is between 0 and 1 and at least one
+    is above 0, they read as fractions (0.8 for 80) and are refused with
+    the out-of-100 form named. A single low score among scores out of 100
+    (0.7 next to 80) is a score, and stands.
+    """
+    if not given or not all(0 <= score <= 1 for _, _, score in given):
+        return None
+    if not any(score > 0 for _, _, score in given):
+        return None
+    as_given = ", ".join(f"{name} {criterion} {written_in_full(score)}" for name, criterion, score in given)
+    as_percent = ", ".join(f"{name} {criterion} {written_in_full(round(score * 100, 10))}"
+                           for name, criterion, score in given)
+    return (f"the scores read as fractions: every score given is between 0 and 1 ({as_given}). "
+            f"Scores are out of 100: write {as_percent}.")
+
+
 def _criterion_score(tenderer: Dict, criterion: str) -> Optional[float]:
     """Read weighted criterion ``c`` from ``<c>_score`` or bare ``<c>``.
 
@@ -142,7 +163,9 @@ def evaluate_tender(
 
     tenderers: list of dicts. Each weighted criterion ``c`` is read from
     ``<c>_score`` or, when that key is absent, from ``c``; a score is 0 to
-    100.
+    100. A score outside 0 to 100 is refused by name; scores that are all
+    between 0 and 1 (at least one above 0) read as fractions and are
+    refused with the out-of-100 form named (0.8 is written 80).
 
     weights: required, the user's or the tender's, by criterion name, in
     percent adding to 100. No weights are built in. Weights adding to 1
@@ -214,12 +237,15 @@ def evaluate_tender(
 
     missing = []
     out_of_range = []
+    given = []
     for index, t in enumerate(tenderers):
         name = str(t.get("name", index + 1)) if isinstance(t, dict) else str(index + 1)
         for criterion in criteria:
             score = amount_scores.get(criterion, {}).get(index)
             if score is None:
                 score = _criterion_score(t, criterion)
+                if score is not None:
+                    given.append((name, criterion, score))
             if score is None:
                 missing.append(f"{name} has no score for {criterion}")
             elif not 0 <= score <= 100:
@@ -228,6 +254,9 @@ def evaluate_tender(
         return {"error": "; ".join(missing + out_of_range)
                 + ("; a missing score is not counted as 0" if missing else ""),
                 "needs_input": bool(missing)}
+    fractions = _fraction_scores_refusal(given)
+    if fractions:
+        return {"error": fractions}
 
     scored = []
     for index, t in enumerate(tenderers):

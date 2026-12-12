@@ -3155,31 +3155,51 @@ def test_verified_by_is_shown_on_the_sheet(shipped, entries):
     assert "  verified by: run" in text and "  verified by: read" in text
 
 
-def test_no_shipped_chain_is_on_with_a_step_that_is_off(shipped, entries):
-    assert kp.chains_off_steps(shipped, entries) == {}
+#: Every shipped kernel pack; each is checked with all packs loaded, so a step
+#: whose formula lives in another pack is still judged.
+_SHIPPED_KERNELS = ["kernel:base", "kernel:commercial", "kernel:contracts", "kernel:design", "kernel:planning",
+                    "kernel:procurement", "kernel:qaqc", "kernel:quantities", "kernel:safety"]
 
 
-def test_a_chain_with_a_step_that_is_off_is_held_and_reported(tmp_path, shipped, entries):
+@pytest.mark.parametrize("kernel", _SHIPPED_KERNELS)
+def test_no_shipped_chain_is_on_with_a_step_that_is_off(shipped, entries, kernel):
+    assert set(shipped) <= set(_SHIPPED_KERNELS), sorted(shipped)
+    held = kp.chains_off_steps(shipped, entries)
+    assert {key: off for key, off in held.items() if key[0] == kernel} == {}
+
+
+@pytest.mark.parametrize("formula, chain_id, off_step, also_held, kept", [
+    # cost_buildup_concrete is step 1 of both concrete chains
+    ("formula:cost_buildup_concrete", "slab_concrete_to_certificate_due", "step 1 formula:cost_buildup_concrete",
+     ("slab_concrete_to_price",), "slab_rebar_to_price"),
+    # cost_buildup_rebar is step 2 of the rebar chain only
+    ("formula:cost_buildup_rebar", "slab_rebar_to_price", "step 2 formula:cost_buildup_rebar",
+     (), "slab_concrete_to_price"),
+])
+def test_a_chain_with_a_step_that_is_off_is_held_and_reported(tmp_path, shipped, entries,
+                                                               formula, chain_id, off_step, also_held, kept):
     # P8: switching a step off holds every chain that runs it, by name, and the
     # check says so; the chain is not taught while it is held.
     packs = copy.deepcopy(shipped)
     for line in packs["kernel:quantities"]["formulas"]:
-        if line["id"] == "formula:cost_buildup_concrete":
+        if line["id"] == formula:
             line["approved"] = False
     held = kp.chains_off_steps(packs, entries)
-    assert held[("kernel:quantities", "slab_concrete_to_certificate_due")] == ["step 1 formula:cost_buildup_concrete"]
-    assert ("kernel:quantities", "slab_concrete_to_price") in held
+    assert held[("kernel:quantities", chain_id)] == [off_step]
+    for other in also_held:
+        assert ("kernel:quantities", other) in held
     found = kp.check(_write_root(tmp_path, list(packs.values())))
-    assert any(p.startswith("kernel:quantities: chains/slab_concrete_to_certificate_due: switched on with a step "
-                            "that is off (step 1 formula:cost_buildup_concrete)") for p in found), found
+    assert any(p.startswith(f"kernel:quantities: chains/{chain_id}: switched on with a step "
+                            f"that is off ({off_step})") for p in found), found
     teaching = "\n".join(kp.kernel_teaching(packs["kernel:quantities"], entries,
-                                            held={"slab_concrete_to_certificate_due", "slab_concrete_to_price"}))
-    assert "slab_concrete_to_certificate_due" not in teaching
-    assert "slab_rebar_to_price" in teaching
+                                            held={chain_id, *also_held}))
+    assert chain_id not in teaching
+    assert kept in teaching
 
 
-def test_a_chain_input_may_be_a_table_of_numbers(planning):
+@pytest.mark.parametrize("stage, word", [("first_fix", "forty"), ("testing_commissioning", "fifty")])
+def test_a_chain_input_may_be_a_table_of_numbers(planning, stage, word):
     chain = _chain(planning, "programme_to_crew_productivity")
     assert kp.problems(planning) == []
-    chain["steps"][0]["inputs"]["stage_output_rates"]["first_fix"] = "forty"
+    chain["steps"][0]["inputs"]["stage_output_rates"][stage] = word
     assert any("stage_output_rates" in p for p in kp.problems(planning))
