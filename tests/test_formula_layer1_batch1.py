@@ -445,7 +445,7 @@ def test_f8_b_float_zero_is_critical(es, ef):
     assert r["is_critical"] is True
 
 
-@pytest.mark.xfail(strict=True, reason="suspected defect: a set with LF-EF != LS-ES is reported, not flagged as inconsistent (plan F8-B)")
+# Fixed 12 Dec 2026 (grader r3): a set with LF-EF != LS-ES is refused by name.
 @pytest.mark.parametrize("es, ef, ls, lf", [
     (5, 12, 8, 14),  # LS - ES = 3 but LF - EF = 2
     (0, 10, 4, 13),  # LS - ES = 4 but LF - EF = 3

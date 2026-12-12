@@ -17,8 +17,8 @@ def _percent_refusal(field: str, value: Any, *, margin: bool = False) -> Optiona
     multiplied by 100. A margin of 100 percent or more has no selling price."""
     v = float(value)
     if 0 < v < 1:
-        return (f"{field} {v:g} reads as a fraction, and {field} is in percent: "
-                f"write {v * 100:g} for {v * 100:g} percent.")
+        return (f"{field} {written_in_full(v)} reads as a fraction, and {field} is in percent: "
+                f"write {written_in_full(round(v * 100, 10))} for {written_in_full(round(v * 100, 10))} percent.")
     if margin and v >= 100:
         return ("margin must be less than 100 percent: margin_percent is the margin on "
                 "selling price, so 100 or more leaves no selling price.")

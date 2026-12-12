@@ -97,7 +97,7 @@ def _fraction_weights(weights: Dict) -> tuple:
     if math.isclose(total, 100.0, rel_tol=1e-9):
         return {name: n / 100.0 for name, n in numbers.items()}, True, None
     if math.isclose(total, 1.0, rel_tol=1e-9):
-        as_percent = ", ".join(f"{name} {n * 100:g}" for name, n in numbers.items())
+        as_percent = ", ".join(f"{name} {written_in_full(round(n * 100, 10))}" for name, n in numbers.items())
         return weights, False, (
             f"the weights add to 1, so they read as fractions; the weights are in percent "
             f"and add to 100: write {as_percent}")

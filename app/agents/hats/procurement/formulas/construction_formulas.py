@@ -67,8 +67,9 @@ def crane_planning(
             return {"error": f"{name} must be more than 0 (given {written_in_full(value)}); a crane plan with 0 there lifts nothing"}
     if 0 < float(utilization_pct) < 1:
         u = float(utilization_pct)
-        return {"error": (f"utilization_pct {u:g} reads as a fraction, and utilization_pct is in "
-                          f"percent: write {u * 100:g} for {u * 100:g} percent.")}
+        return {"error": (f"utilization_pct {written_in_full(u)} reads as a fraction, and utilization_pct is in "
+                          f"percent: write {written_in_full(round(u * 100, 10))} for "
+                          f"{written_in_full(round(u * 100, 10))} percent.")}
     lifts_per_hour = 60.0 / cycle_time_minutes
     effective_capacity_per_lift = crane_capacity_tons * (utilization_pct / 100.0)
     daily_lifts_per_crane = lifts_per_hour * hours_per_shift * shifts_per_day

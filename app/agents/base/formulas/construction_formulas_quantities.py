@@ -182,7 +182,7 @@ def concrete_volume(
         return {"error": "waste_percent must be 0 or more."}
     if waste is not None and 0 < waste < 1:
         return {"error": (f"waste_percent {written_in_full(waste)} reads as a fraction, and waste_percent is "
-                          f"in percent: write {written_in_full(waste * 100)} for {written_in_full(waste * 100)} percent.")}
+                          f"in percent: write {written_in_full(round(waste * 100, 10))} for {written_in_full(round(waste * 100, 10))} percent.")}
     s, refusal = _concrete_shape(shape, given)
     if refusal:
         return {"error": refusal}

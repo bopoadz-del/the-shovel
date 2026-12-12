@@ -3,7 +3,7 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
-from app.lib.formula_registry import Param, formula
+from app.lib.formula_registry import Param, formula, written_in_full
 import logging
 import math
 import random
@@ -39,13 +39,26 @@ def critical_path_float(
     dates) that the old `TF == 0` test reported as NOT critical. On a live
     schedule, negative-float activities are exactly the ones driving the
     forecast delay; a planner asking "is this critical?" must never be told
-    no about one of them."""
+    no about one of them.
+
+    The start float (LS - ES) and the finish float (LF - EF) are the same
+    float of one activity, so dates where they disagree are refused by name
+    with both floats shown: no float is picked from them (owner's standing
+    policy, 12 Dec 2026, P6 and P10)."""
     if float(early_finish) < float(early_start) or float(late_finish) < float(late_start):
         return {"error": "finish dates must be >= the matching start dates."}
     es, ef = float(early_start), float(early_finish)
     ls, lf = float(late_start), float(late_finish)
     tf = ls - es
     tf_check = lf - ef
+    if abs(tf - tf_check) > 1e-9 * max(1.0, abs(ls), abs(lf)):
+        return {"error": (
+            f"the dates are inconsistent: the start float LS - ES = {written_in_full(ls)} - "
+            f"{written_in_full(es)} = {written_in_full(round(tf, 10))} but the finish float "
+            f"LF - EF = {written_in_full(lf)} - {written_in_full(ef)} = "
+            f"{written_in_full(round(tf_check, 10))}. One activity has one total float, so "
+            f"the early duration (EF - ES) and the late duration (LF - LS) must be equal; "
+            f"check the four dates.")}
     on_critical = tf < 1e-9
     behind = tf < -1e-9
     return {

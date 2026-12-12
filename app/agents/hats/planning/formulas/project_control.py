@@ -243,8 +243,9 @@ def cash_flow(
         return {"error": "monthly_cost must match monthly_value length."}
     for field, value in (("advance_percent", advance_percent), ("retention_percent", retention_percent)):
         if 0 < float(value) < 1:
-            return {"error": (f"{field} {float(value):g} reads as a fraction, and {field} is in "
-                              f"percent: write {float(value) * 100:g} for {float(value) * 100:g} percent.")}
+            return {"error": (f"{field} {written_in_full(value)} reads as a fraction, and {field} is in "
+                              f"percent: write {written_in_full(round(float(value) * 100, 10))} for "
+                              f"{written_in_full(round(float(value) * 100, 10))} percent.")}
     ap, rp = float(advance_percent) / 100.0, float(retention_percent) / 100.0
     lag = math.ceil(float(payment_lag_days) / _CASH_K.days_per_month)
     contract_value = sum(V)
