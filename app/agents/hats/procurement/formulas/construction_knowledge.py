@@ -5,6 +5,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 from __future__ import annotations
 import math
 import re
+from decimal import Decimal
 from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
 from typing import Dict, List, Optional
 
@@ -94,6 +95,7 @@ def _fraction_weights(weights: Dict) -> tuple:
     if not numbers:
         return weights, False, "no criterion weights given"
     total = sum(numbers.values())
+    exact_total = sum(Decimal(repr(float(n))) for n in numbers.values())
     if math.isclose(total, 100.0, rel_tol=1e-9):
         return {name: n / 100.0 for name, n in numbers.items()}, True, None
     if math.isclose(total, 1.0, rel_tol=1e-9):
@@ -102,7 +104,7 @@ def _fraction_weights(weights: Dict) -> tuple:
             f"the weights add to 1, so they read as fractions; the weights are in percent "
             f"and add to 100: write {as_percent}")
     return weights, False, (
-        f"the weights add to {written_in_full(total)}: give weights in percent that add to 100; "
+        f"the weights add to {format(exact_total.normalize(), 'f')}: give weights in percent that add to 100; "
         f"none is rescaled")
 
 
@@ -239,7 +241,7 @@ def evaluate_tender(
             for i in with_amount:
                 number = _score_number(rows[i][criterion])
                 if number is not None and number <= 0:
-                    bad.append(f"{rows[i].get('name', i + 1)}'s {criterion} is {number:g}")
+                    bad.append(f"{rows[i].get('name', i + 1)}'s {criterion} is {written_in_full(number)}")
             if bad:
                 return {"error": ("; ".join(bad) + f": a {criterion} must be an amount of more than 0, "
                                   f"or give every tenderer a {criterion}_score.")}
@@ -277,7 +279,7 @@ def evaluate_tender(
             if score is None:
                 missing.append(f"{name} has no score for {criterion}")
             elif not 0 <= score <= 100:
-                out_of_range.append(f"{name}'s {criterion} score {score:g} is outside 0 to 100")
+                out_of_range.append(f"{name}'s {criterion} score {written_in_full(score)} is outside 0 to 100")
     if missing or out_of_range:
         return {"error": "; ".join(missing + out_of_range)
                 + ("; a missing score is not counted as 0" if missing else ""),
