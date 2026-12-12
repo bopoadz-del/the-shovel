@@ -254,7 +254,9 @@ def sheet_schemas() -> List[Dict[str, Any]]:
         "entry": {"type": "string", "description": "formula:<calculation name>, e.g. formula:arithmetic_step"},
         "inputs": {"type": "object", "additionalProperties": True,
                    "description": "each input of the formula: a given id (g1), an earlier step id (s1), "
-                                  "or a literal option such as an operator"},
+                                  "or a literal option such as an operator; a list input "
+                                  "names each of its figures the same way, as given or step "
+                                  "ids ([\"g1\", \"g2\", \"g3\"])"},
         "output": {"type": "string", "description": "which output of the formula this step keeps, "
                                                     "by its name after 'Gives' in the calculator list: "
                                                     "name it when the formula gives several figures "

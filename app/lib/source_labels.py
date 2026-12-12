@@ -264,6 +264,12 @@ def input_question(calculation: str, rejected: List[Dict[str, Any]],
                 step = (f"multiply by 1e{exponent}" if exponent > 0 else f"divide by 1e{-exponent}")
                 sentences.append(f"If that figure is in {scale['unit']}, it is "
                                  f"{_shown_quantity(_rounded(scale['value']), row)} ({step}).")
+            percent = row.get("percent")
+            if percent:
+                sentences.append(f"If that figure is a percentage, it is written with its % sign "
+                                 f"({percent['written']}), which reads as the "
+                                 f"{percent.get('reads', 'factor')} "
+                                 f"{_fmt_value(percent['factor'])}.")
         elif reason == "not_whole":
             sentences.append(f"The {label} needs a whole number, not {_fmt_value(value)}.")
         elif reason == "empty":

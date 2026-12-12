@@ -792,6 +792,47 @@ _SI_PREFIX = {"G": 1e9, "M": 1e6, "k": 1e3, "": 1.0, "c": 1e-2, "m": 1e-3}
 _SI_UNIT_RE = re.compile(r"^(G|M|k|c|m|)(m|N|Pa|g)([1-4])?$")
 
 
+def _is_factor(spec: ParamSpec) -> bool:
+    """A dimensionless input whose range starts at 1: a factor applied as a
+    multiplier (1 for none, 1.25 for a quarter more)."""
+    return ((spec.unit or "-").strip().lower() == "ratio" and spec.lo is not None
+            and spec.lo >= 1 and not spec.above_lo)
+
+
+def percent_as_factor(spec: ParamSpec, number: float, written: Any) -> Optional[float]:
+    """The factor a percentage written with its sign stands for on a factor
+    input (``_is_factor``): 25% is 1.25. A share of 100% or more says either
+    the uplift or the whole, so it is not read; None then, and for any figure
+    not written as a percentage."""
+    if written is None or getattr(written, "dimension", "") != "fraction" or not _is_factor(spec):
+        return None
+    share = number * written.scale
+    if not 0 <= share < 1:
+        return None
+    return round(1 + share, 12)
+
+
+def factor_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
+    """For a bare figure refused on a factor input (``_is_factor``) or on a
+    share input (a range within 0 to 1): the form that reads it as a
+    percentage, the figure with its % sign, and the value that gives (25% is
+    the factor 1.25, or the share 0.25), when that value is in range. None
+    otherwise. The figure itself is never read this way: only the refusal
+    names the form."""
+    # A figure below 1 is not written as a percentage (0.15 is not 0.15%),
+    # so it gets no hint: the refusal names the range alone.
+    if _is_factor(spec) and 1 <= number < 100:
+        value, reads = round(1 + number / 100, 12), "factor"
+    elif (spec.hi is not None and spec.hi <= 1 and (spec.lo is None or spec.lo >= 0)
+          and 1 < number <= 100):
+        value, reads = round(number / 100, 12), "share"
+    else:
+        return None
+    if not _in_range(spec, value):
+        return None
+    return {"written": f"{written_number(number)}%", "factor": value, "reads": reads}
+
+
 def scale_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
     """The other prefix of the declared SI unit under which an out-of-range
     figure lands in range -- the one nearest the middle of the range when
@@ -1041,6 +1082,15 @@ def convert_figure(spec: ParamSpec, number: float, unit: str,
             return {"value": value,
                     "conversion": {"parameter": spec.name, "value_in": number, "from_unit": unit,
                                    "to_unit": "fraction", "value_out": value, "note": ""}}
+        factor = percent_as_factor(spec, number, written)
+        if factor is not None:
+            # A percentage written with its sign on a factor of 1 or more (a
+            # bulking or an uplift): 1 plus that share. Only the written sign
+            # makes it a percentage; a bare number is held to the range as it is.
+            return {"value": factor,
+                    "conversion": {"parameter": spec.name, "value_in": number, "from_unit": unit,
+                                   "to_unit": "factor", "value_out": factor,
+                                   "note": "a percentage on a factor is 1 plus that share"}}
         return {"value": number}
     if written is None:
         if declared.dimension == "currency" or unit.strip().lower() == spec.unit.strip().lower():
@@ -1233,6 +1283,9 @@ def check_inputs(name: str, values: Dict[str, Any]) -> Tuple[Dict[str, Any], Lis
             hint = scale_hint(p, number)
             if hint:
                 row["scale"] = hint
+            percent = factor_hint(p, number)
+            if percent:
+                row["percent"] = percent
             rejected.append(row)
     return out, rejected
 

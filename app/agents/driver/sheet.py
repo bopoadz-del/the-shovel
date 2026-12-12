@@ -314,9 +314,40 @@ def resolve_inputs(sheet: Dict[str, Any], step_id: str) -> Tuple[Dict[str, Any],
                 continue
             result = step["result"]
             values[name] = _held(result)
+        elif isinstance(ref, list) and any(_pointer(item) for item in ref):
+            # A list input (low, likely and high durations) names its numbers
+            # one by one, as givens or earlier steps: each is fetched from the
+            # sheet by its pointer, as a single input is.
+            items: List[Any] = []
+            for i, item in enumerate(ref):
+                if not _pointer(item):
+                    items.append(item)
+                    continue
+                held, problem = _fetch(sheet, givens, item)
+                if problem:
+                    problems.append(f"{name} item {i + 1}: {problem}")
+                    continue
+                items.append(held)
+            values[name] = items
         else:
             values[name] = ref
     return values, problems
+
+
+def _pointer(item: Any) -> bool:
+    """A given id (g1) or a step id (s1) written as a list's item."""
+    return isinstance(item, str) and bool(_GIVEN_ID.match(item) or _STEP_ID.match(item))
+
+
+def _fetch(sheet: Dict[str, Any], givens: Dict[str, Any], ref: str) -> Tuple[Any, str]:
+    """What a pointer holds, or the problem that it holds nothing yet."""
+    if _GIVEN_ID.match(ref):
+        given = givens.get(ref)
+        return (None, f"given {ref} is not on the sheet") if given is None else (_held(given), "")
+    step = _step(sheet, ref)
+    if step is None or step.get("status") != "done" or not step.get("result"):
+        return None, f"step {ref} has no result yet"
+    return _held(step["result"]), ""
 
 
 def record_result(sheet: Dict[str, Any], step_id: str, call_id: str,
@@ -511,6 +542,21 @@ def rests_quantities(sheet: Dict[str, Any], step_id: str) -> List[Tuple[float, s
             continue
         seen.add(sid)
         for name, ref in ((plan.get(sid) or {}).get("inputs") or {}).items():
+            if isinstance(ref, list) and any(_pointer(item) for item in ref):
+                # A list that names its numbers: each pointer is followed as a
+                # single input is; a number typed in the list is the model's
+                # own and is read as written.
+                for item in ref:
+                    if isinstance(item, str) and _STEP_ID.match(item):
+                        frontier.append(item)
+                    elif isinstance(item, str) and _GIVEN_ID.match(item):
+                        given = givens.get(item) or {}
+                        number = _figure(given)
+                        if number is not None and not given.get("checked"):
+                            found.append((number, str(given.get("unit") or "")))
+                    else:
+                        found.extend(written_quantities(item) if written_numbers(item) else [])
+                continue
             if isinstance(ref, str) and _STEP_ID.match(ref):
                 frontier.append(ref)
             elif isinstance(ref, str) and _GIVEN_ID.match(ref):
@@ -638,6 +684,12 @@ def _formula_values(spec: Any, values: Dict[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     carried: Dict[str, Any] = {}
     for name, value in values.items():
+        if isinstance(value, list):
+            # A list's fetched items go each as its figure: the number, with
+            # its unit written beside it when it has one, for the registry to
+            # convert item by item.
+            out[name] = [_item_figure(v) for v in value]
+            continue
         if not (isinstance(value, dict) and "value" in value) or value.get("kind"):
             out[name] = value  # a literal, or a tagged date: read at the input boundary
             continue
@@ -655,6 +707,15 @@ def _formula_values(spec: Any, values: Dict[str, Any]) -> Dict[str, Any]:
             out[name] = _written_figure(number, unit)
     out.update(carried)
     return out
+
+
+def _item_figure(item: Any) -> Any:
+    """One list item as the input boundary reads it: a fetched figure as its
+    number (and unit), anything else as written."""
+    if not (isinstance(item, dict) and "value" in item) or item.get("kind"):
+        return item
+    unit = str(item.get("unit") or "-").strip() or "-"
+    return item["value"] if unit == "-" else _written_figure(item["value"], unit)
 
 
 def _own_results(spec: Any, result: Any, supplied: Any) -> List[str]:
@@ -746,7 +807,11 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     supplied, rejected = read.values(), read.refusals()
     if rejected:
         return _end(status="failed", error="; ".join(
-            f"{r.get('label') or r.get('parameter')}: {r.get('reason')}" for r in rejected),
+            f"{r.get('label') or r.get('parameter')}: {r.get('reason')}" + (
+                f" (a percentage is written with its % sign: {r['percent']['written']} reads as "
+                f"the {r['percent'].get('reads', 'factor')} {r['percent']['factor']:g})"
+                if r.get("percent") else "")
+            for r in rejected),
             refused=[{"input": r.get("parameter"), "reason": r.get("reason")} for r in rejected])
     absent = [p for k, p in params.items() if p.required and k not in supplied]
     if absent:
