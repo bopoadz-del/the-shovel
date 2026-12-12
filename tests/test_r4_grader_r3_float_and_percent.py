@@ -83,7 +83,9 @@ def test_percent_from_fraction_writes_the_exact_percent(fraction, written):
 
 @pytest.mark.parametrize("weights, total", [
     ({"price": 49.99999, "technical": 50}, "99.99999"),
-    ({"price": 0.4999999, "technical": 0.5}, "0.9999998999999999"),
+    ({"price": 0.4999999, "technical": 0.5}, "0.9999999"),
+    ({"price": 0.6, "technical": 0.3}, "0.9"),
+    ({"price": 10.1, "technical": 20.2, "time": 30.3}, "60.6"),
     ({"price": 30, "technical": 30}, "60"),
 ])
 def test_tender_weights_refusal_shows_the_sum_in_full(weights, total):
@@ -100,3 +102,51 @@ def test_tender_weights_as_fractions_are_written_in_percent(weights, written):
     _, ok, why = tender._fraction_weights(weights)
     assert ok is False
     assert written in why
+
+
+# Tester r9 (12 Dec 2026): evaluate_tender's score and amount refusals and the
+# knowledge lines' fraction refusal show the figure exactly as typed.
+from app.lib.construction_formulas import run_calculation  # noqa: E402
+from app.blocks import _knowledge  # noqa: E402
+
+
+def _error(env):
+    return env.get("error") or (env.get("result") or {}).get("error") or ""
+
+
+@pytest.mark.parametrize("score, shown", [
+    (100.0000001, "100.0000001"),
+    (-0.0000001234567, "-0.0000001234567"),
+])
+def test_tender_score_out_of_range_shows_the_score_typed(score, shown):
+    bidders = [{"name": "A", "technical_score": score, "commercial_score": 70},
+               {"name": "B", "technical_score": 70, "commercial_score": 90}]
+    env = run_calculation("evaluate_tender", {"tenderers": bidders,
+                                              "weights": {"technical": 50, "commercial": 50}})
+    assert f"A's technical score {shown} is outside 0 to 100" in _error(env)
+    assert tender.evaluate_tender is not None
+
+
+@pytest.mark.parametrize("amount, shown", [
+    (-123456.789, "-123456.789"),
+    (-1234567.891, "-1234567.891"),
+])
+def test_tender_amount_refusal_shows_the_amount_typed(amount, shown):
+    bidders = [{"name": "A", "technical_score": 80, "price": amount},
+               {"name": "B", "technical_score": 70, "price": 1000}]
+    env = run_calculation("evaluate_tender", {"tenderers": bidders,
+                                              "weights": {"technical": 50, "price": 50}})
+    assert f"A's price is {shown}" in _error(env)
+
+
+@pytest.mark.parametrize("value, given, written", [
+    (1e-13, "0.0000000000001", "0.00000000001"),
+    (0.0000000016, "0.0000000016", "0.00000016"),
+    (0.15, "0.15", "15"),
+])
+def test_knowledge_fraction_refusal_shows_the_figure_typed(value, given, written):
+    with pytest.raises(Exception) as refused:
+        _knowledge.evaluate("asphalt.bitumen_budget", tonnage_laid=1000, budget_allowance=value)
+    text = str(refused.value)
+    assert f"budget_allowance {given} reads as a fraction" in text
+    assert f"write {written} for {written} percent" in text

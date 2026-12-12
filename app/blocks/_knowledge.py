@@ -291,6 +291,8 @@ def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[
     the compacted density of the same material, so a swelling factor is never
     under 1). A bound is checked only when every input it reads is given as
     a number; the refusal names the variable, the bound and both figures."""
+    from app.lib.formula_registry import written_in_full
+
     import sympy
 
     variables = entry.get("variables") or {}
@@ -308,7 +310,7 @@ def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[
                 continue
             limit = float(expr.subs({sympy.Symbol(k): x for k, x in given.items()}))
             if v > limit:
-                return (f"{name} must be at most {bound} (given {name} {_shown(v)}, "
+                return (f"{name} must be at most {bound} (given {name} {written_in_full(v)}, "
                         f"{bound} {_shown(limit)}){form}")
     return None
 
@@ -331,6 +333,8 @@ def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[st
     words ("in metres: 0.25 for 250 mm"), which every refusal of that
     variable names so a figure in the wrong convention is told the right
     one."""
+    from app.lib.formula_registry import percent_from_fraction, written_in_full
+
     variables = entry.get("variables") or {}
     for name, spec in variables.items():
         if name not in values:
@@ -342,17 +346,17 @@ def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[st
             return f"{name} needs a number, not {_not_a_number_words(values[name])}{form}"
         if spec.get("unit") == "percent":
             if v < 0:
-                return f"{name} is in percent and must be 0 or more (given {_shown(v)}){form}"
+                return f"{name} is in percent and must be 0 or more (given {written_in_full(v)}){form}"
             if spec.get("refuse_fraction") and 0 < v < 1:
-                return (f"{name} {_shown(v)} reads as a fraction, and {name} is in percent: "
-                        f"write {_shown(v * 100)} for {_shown(v * 100)} percent")
+                return (f"{name} {written_in_full(v)} reads as a fraction, and {name} is in percent: "
+                        f"write {percent_from_fraction(v)} for {percent_from_fraction(v)} percent")
         if spec.get("above_zero") and v <= 0:
-            return f"{name} must be more than 0 (given {_shown(v)}){form}"
+            return f"{name} must be more than 0 (given {written_in_full(v)}){form}"
         low, high = _as_number(spec.get("min")), _as_number(spec.get("max"))
         if low is not None and v < low:
-            return f"{name} must be at least {_shown(low)} (given {_shown(v)}){form}"
+            return f"{name} must be at least {_shown(low)} (given {written_in_full(v)}){form}"
         if high is not None and v > high:
-            return f"{name} must be at most {_shown(high)} (given {_shown(v)}){form}"
+            return f"{name} must be at most {_shown(high)} (given {written_in_full(v)}){form}"
     return _bound_by_others(entry, values)
 
 
