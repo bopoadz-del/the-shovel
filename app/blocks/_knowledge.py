@@ -310,23 +310,41 @@ def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[
                 continue
             # Worked out from the decimals as typed, never from a rounded
             # float, so the refusal shows the very bound the figure breaks.
-            limit = expr.subs({sympy.Symbol(k): sympy.Rational(repr(float(x)))
-                               for k, x in given.items()})
-            if sympy.Rational(repr(float(v))) > limit:
+            limit = expr.subs({sympy.Symbol(k): _exact_figure(x) for k, x in given.items()})
+            if _exact_figure(v) > limit:
                 return (f"{name} must be at most {bound} (given {name} {written_in_full(v)}, "
                         f"{bound} {_exact_shown(limit)}){form}")
     return None
 
 
-def _exact_shown(value: Any) -> str:
-    """An exact bound written as a decimal: in full when it ends (2.18,
-    0.0000000000001), else to 28 significant figures."""
-    from decimal import Decimal, localcontext
+def _exact_figure(value: Any) -> Any:
+    """A figure as the exact decimal typed (sympy Rational of its shortest
+    repr), so 0.1 is one tenth and not the nearest float; a value that is not
+    a finite number is passed on as given."""
+    import sympy
 
+    number = _as_number(value)
+    return value if number is None else sympy.Rational(repr(number))
+
+
+def _exact_shown(value: Any) -> str:
+    """An exact bound written as a decimal: in full, every digit, when it
+    ends (a product or quotient of typed decimals by 100 always does); else
+    to 28 significant figures, rounded down so it never reads above the
+    true bound."""
+    from decimal import ROUND_FLOOR, Decimal, localcontext
+
+    p, q = int(value.p), int(value.q)
+    rest = q
+    for factor in (2, 5):
+        while rest % factor == 0:
+            rest //= factor
     with localcontext() as context:
-        context.prec = 28
-        shown = Decimal(int(value.p)) / Decimal(int(value.q))
-    return format(shown.normalize(), "f")
+        context.rounding = ROUND_FLOOR
+        # A quotient that ends has at most len(p) + 4 x len(q) digits.
+        context.prec = 28 if rest != 1 else len(str(abs(p))) + 4 * len(str(q)) + 2
+        shown = (Decimal(p) / Decimal(q)).normalize()
+    return format(shown, "f")
 
 
 def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[str]:
@@ -457,8 +475,13 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
         raise ValueError(f"{names} must not be 0: the formula divides by it")
     # Only the line's own inputs are substituted: a key the line does not
     # read (a "unit": None sent alongside) is not one of its figures.
-    subs = {symbol: values[symbol.name] for symbol in expr.free_symbols if symbol.name in values}
-    result = expr.subs(subs).evalf()
+    # Each figure goes in as the exact decimal typed and the result is
+    # rounded once, at the end: the same exact figures the bounds are checked
+    # with, so a B exactly at its bound gives a swelling factor of exactly 1,
+    # never 0.9999999999999999.
+    subs = {symbol: _exact_figure(values[symbol.name])
+            for symbol in expr.free_symbols if symbol.name in values}
+    result = expr.subs(subs)
     try:
         result_f = float(result)
     except (TypeError, ValueError) as exc:
@@ -481,7 +504,7 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     # expression's own structure: one ceiling() node, its argument evaluated.
     ceilings = [n for n in sympy.preorder_traversal(expr) if isinstance(n, sympy.ceiling)]
     if len(ceilings) == 1:
-        out["unrounded"] = float(ceilings[0].args[0].subs(subs).evalf())
+        out["unrounded"] = float(ceilings[0].args[0].subs(subs))
     return out
 
 

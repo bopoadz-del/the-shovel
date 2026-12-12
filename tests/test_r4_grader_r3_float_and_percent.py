@@ -170,3 +170,39 @@ def test_swelling_bound_refusal_shows_the_bound_typed(a, b, c, shown):
 def test_swelling_within_its_bounds_is_worked_out(a, b, c):
     result = _knowledge.evaluate("earthworks.swelling_factor", A=a, B=b, C=c)
     assert result is not None
+
+
+# Tester r11 (12 Dec 2026): the bound is written with every digit, and the
+# result is worked out from the same exact figures, so a B at its bound gives 1.
+@pytest.mark.parametrize("a, b, c", [
+    (2.180000000000001, 2.179999999999347, 99.99999999997),
+    (2.1999999999999, 2.1999999999, 99.99999999),
+])
+def test_swelling_bound_is_written_with_every_digit(a, b, c):
+    from fractions import Fraction
+    exact = Fraction(repr(a)) * Fraction(repr(c)) / 100
+    with pytest.raises(Exception) as refused:
+        _knowledge.evaluate("earthworks.swelling_factor", A=a, B=b, C=c)
+    text = str(refused.value)
+    shown = text.split("A * C / 100 ")[-1].split(")")[0]
+    assert Fraction(shown) == exact
+    assert shown != repr(b)
+
+
+@pytest.mark.parametrize("a, b, c, d", [
+    (2.5, 2.45, 98, 1.0),
+    (2.18, 2.18, 100, 1.0),
+    (2.0, 1.0, 100, 2.0),
+])
+def test_swelling_factor_from_exact_figures(a, b, c, d):
+    assert _knowledge.evaluate("earthworks.swelling_factor", A=a, B=b, C=c)["result"] == d
+
+
+@pytest.mark.parametrize("weights, total", [
+    ({"price": 99, "technical": 1e-30}, "99.000000000000000000000000000001"),
+    ({"price": 1e20, "technical": 0.5}, "100000000000000000000.5"),
+])
+def test_tender_weights_sum_keeps_every_digit(weights, total):
+    _, ok, why = tender._fraction_weights(weights)
+    assert ok is False
+    assert why.startswith(f"the weights add to {total}: give weights in percent")
