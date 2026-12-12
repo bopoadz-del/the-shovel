@@ -165,3 +165,33 @@ def test_a_negative_natural_moisture_is_refused_by_name(natural):
         evaluate("earthworks.compaction_water", daily_quantity=1000, density=2,
                  optimum_moisture=8, natural_moisture=natural)
     assert str(caught.value).startswith("natural_moisture is in percent and must be 0 or more") == True  # noqa: E712
+
+
+# ── D29: the t/m3 hint on the calculator's own refusal ──────────────────────
+@pytest.mark.parametrize(
+    "unit,lo,hi,number,expected",
+    [
+        ("kg/m3", 300, 4000, 1.839, {"unit": "t/m3", "value": 1839.0, "exponent": 3}),
+        ("L/m3", 50, 400, 0.16, {"unit": "m3/m3", "value": 160.0, "exponent": 3}),
+        ("kg/m3", 50, 1000, 20, None),  # 20000 is out of range too: no hint
+        ("kg/m3", 50, 1000, -0.4, None),
+        ("mm", 6, 50, 0.012, {"unit": "m", "value": 12.0, "exponent": 3}),
+    ],
+)
+def test_scale_hint_reads_a_content_per_m3_in_its_larger_unit(unit, lo, hi, number, expected):
+    from app.lib.formula_registry import Param, scale_hint
+
+    hint = scale_hint(Param(unit, lo, hi), number)
+    if hint is not None:
+        hint = {**hint, "value": round(hint["value"], 9)}
+    assert hint == expected
+
+
+@pytest.mark.parametrize(
+    "value,hint",
+    [(1.839, "If that figure is in t/m3, it is 1,839 kg/m³ (multiply by 1e3)."),
+     (0.3, "If that figure is in t/m3, it is 300 kg/m³ (multiply by 1e3).")],
+)
+def test_the_calculator_names_the_kg_figure_of_a_tonne_aggregate(value, hint):
+    out = cf.run_calculation("cost_buildup_concrete", {**_MIX, "aggregate_kg_m3": value})
+    assert (hint in out["error"]) == True, out  # noqa: E712

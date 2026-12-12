@@ -803,10 +803,30 @@ _SI_PREFIX = {"G": 1e9, "M": 1e6, "k": 1e3, "": 1.0, "c": 1e-2, "m": 1e-3}
 _SI_UNIT_RE = re.compile(r"^(G|M|k|c|m|)(m|N|Pa|g)([1-4])?$")
 
 
+#: A content per unit volume whose amount is often written in the larger unit
+#: (a mix content of 1.839 t per m3 for 1839 kg per m3): the declared unit,
+#: the other unit it is written in, and how many declared units one of that
+#: unit is. Owner's policy 12 Dec, P4: the figure is refused in the declared
+#: unit and the refusal names what it would be.
+_PER_VOLUME_SCALES = {
+    "kg/m3": ("t/m3", 1000.0),
+    "L/m3": ("m3/m3", 1000.0),
+    "l/m3": ("m3/m3", 1000.0),
+}
+
+
 def scale_hint(spec: ParamSpec, number: float) -> Optional[Dict[str, Any]]:
     """The other prefix of the declared SI unit under which an out-of-range
     figure lands in range -- the one nearest the middle of the range when
-    several do -- or None."""
+    several do -- or None. A content per m3 (kg/m3, L/m3) is also read in
+    its larger unit (t/m3, m3/m3) when that puts it in range."""
+    per_volume = _PER_VOLUME_SCALES.get(spec.unit or "")
+    if per_volume is not None:
+        other, factor = per_volume
+        converted = number * factor
+        if number > 0 and _in_range(spec, converted):
+            return {"unit": other, "value": converted, "exponent": round(math.log10(factor))}
+        return None
     m = _SI_UNIT_RE.match(spec.unit or "")
     if not m or number <= 0 or spec.lo is None or spec.hi is None or spec.hi <= 0:
         return None
