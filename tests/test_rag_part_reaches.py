@@ -34,22 +34,87 @@ def _schema():
         return json.load(f)
 
 
-def test_line_parts_are_what_the_schema_declares():
-    schema = _schema()
-    assert kp.LINE_PARTS == kp.schema_line_parts(schema)
-    assert "rag" in kp.LINE_PARTS
-    assert "chains" not in kp.LINE_PARTS and "craft" not in kp.LINE_PARTS
+@pytest.mark.parametrize("read", [kp._shipped_schema, _schema])
+def test_line_parts_are_what_the_shipped_schema_declares(read):
+    schema = read()
+    assert schema == _schema()
+    assert kp.LINE_PARTS == kp.schema_line_parts(schema) == ("formulas", "knowledge", "skills", "rag")
 
 
-def test_a_part_the_schema_declares_later_is_a_line_part_without_a_code_edit():
+LINE = {"required": list(kp.LINE_REQUIRES), "properties": {"id": {"$ref": "#/definitions/id"}}}
+
+
+def _mini(**items):
+    """A schema with one part per keyword: an array of the given items
+    (inline or a definition reference), or a plain string part for None."""
+    defs = {"id": {"type": "string"},
+            "named": {"type": "object", "required": list(kp.LINE_REQUIRES),
+                      "properties": {"id": {"$ref": "#/definitions/id"}}}}
+    return {"definitions": defs,
+            "properties": {name: ({"type": "array", "items": it} if it is not None else {"type": "string"})
+                           for name, it in items.items()}}
+
+
+@pytest.mark.parametrize("schema,parts", [
+    (_mini(a=LINE, b={"$ref": "#/definitions/named"}), ("a", "b")),
+    (_mini(b={"$ref": "#/definitions/named"}, a=LINE), ("b", "a")),
+    # an own-name id (a chain's) is not a catalogue id
+    (_mini(a=LINE, c={"required": list(kp.LINE_REQUIRES), "properties": {"id": {"type": "string"}}}), ("a",)),
+    # items with no fingerprint (craft) hold no stamped line
+    (_mini(a=LINE, c={"required": ["id", "approved", "purpose"],
+                      "properties": {"id": {"$ref": "#/definitions/id"}}}), ("a",)),
+    # a part that is not an array holds no lines
+    (_mini(a=LINE, s=None), ("a",)),
+    (_mini(), ()),
+])
+def test_schema_line_parts_reads_each_rule(schema, parts):
+    assert kp.schema_line_parts(schema) == parts
+
+
+@pytest.mark.parametrize("kind", ["object", "string"])
+def test_schema_line_parts_needs_an_array_not_just_line_shaped_items(kind):
+    schema = _mini(a=LINE)
+    schema["properties"]["o"] = {"type": kind, "items": LINE}
+    assert kp.schema_line_parts(schema) == ("a",)
+    schema["properties"]["o"]["type"] = "array"
+    assert kp.schema_line_parts(schema) == ("a", "o")
+
+
+@pytest.mark.parametrize("first", [0, 1])
+def test_a_part_the_schema_declares_later_is_a_line_part_without_a_code_edit(first):
     schema = _schema()
-    first = kp.LINE_PARTS[0]
+    model = kp.LINE_PARTS[first]
     grown = copy.deepcopy(schema)
-    grown["properties"]["later_part"] = copy.deepcopy(schema["properties"][first])
+    grown["properties"]["later_part"] = copy.deepcopy(schema["properties"][model])
     assert kp.schema_line_parts(grown) == kp.LINE_PARTS + ("later_part",)
     no_print = copy.deepcopy(grown)
     no_print["properties"]["later_part"] = {"type": "array", "items": {"$ref": "#/definitions/craft_entry"}}
     assert kp.schema_line_parts(no_print) == kp.LINE_PARTS
+
+
+def _pack_with_rag(shipped):
+    for kid in sorted(shipped):
+        if shipped[kid].get("rag"):
+            return copy.deepcopy(shipped[kid])
+    pytest.skip("no shipped pack has a rag line")
+
+
+@pytest.mark.parametrize("bad_id", ["tool:no_such_tool_here", "workflow:no_such_workflow_here"])
+def test_problems_checks_rag_ids_against_the_catalogue(shipped, bad_id):
+    pack = _pack_with_rag(shipped)
+    assert kp.problems(pack) == []
+    pack["rag"][0] = dict(pack["rag"][0], id=bad_id)
+    assert f"rag/{bad_id}: not a catalogue entry" in kp.problems(pack)
+    pack["rag"].append(copy.deepcopy(pack["rag"][0]))
+    assert any(p.startswith("rag: more than one line for") for p in kp.problems(pack))
+
+
+@pytest.mark.parametrize("drop", [True, False])
+def test_problems_takes_a_pack_with_or_without_a_rag_part(shipped, drop):
+    pack = _pack_with_rag(shipped)
+    if drop:
+        del pack["rag"]
+    assert kp.problems(pack) == []
 
 
 def _a_rag_line(shipped):
