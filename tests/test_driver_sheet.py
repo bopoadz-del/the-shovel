@@ -1021,13 +1021,14 @@ def test_a_waste_input_written_in_the_plan_is_not_assumed(waste):
     assert "waste_percent" not in {r["parameter"] for r in step.get("defaults_used") or []}
 
 
-def test_a_waste_factor_written_in_the_plan_is_refused_not_converted():
+@pytest.mark.parametrize("fraction", [0.05, 0.1])
+def test_a_waste_factor_written_in_the_plan_is_refused_not_converted(fraction):
     """waste_factor is refused by name (policy C3): the step does not run on
     it and nothing is assumed in its place."""
     s = _sheet_with([{"id": "g1", "value": 2.0, "unit": "m"}, {"id": "g2", "value": 3.0, "unit": "m"},
                      {"id": "g3", "value": 0.5, "unit": "m"}],
                     [{"id": "s1", "entry": "formula:concrete_volume",
-                      "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3", "waste_factor": 0.05},
+                      "inputs": {"length_m": "g1", "width_m": "g2", "thickness_m": "g3", "waste_factor": fraction},
                       "output": "volume_m3"}])
     s = ws.run_step(s, "s1", "c1")
     step = _steps(s)["s1"]

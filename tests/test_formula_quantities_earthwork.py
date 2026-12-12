@@ -31,6 +31,74 @@ def test_concrete_volume_trapezoidal():
     assert r["volume_with_waste_m3"] == pytest.approx(47.25, abs=0.001)
 
 
+@pytest.mark.parametrize("given, said", [
+    # D11 / D1: a missing or 0 dimension of the shape used to give 0.0 m3.
+    ({"length_m": 10}, "width_m and thickness_m not given: a rectangular element needs "
+                       "length_m, width_m and thickness_m."),
+    ({"length_m": 10, "width_m": 5}, "thickness_m not given: a rectangular element needs "
+                                     "length_m, width_m and thickness_m."),
+    ({"length_m": 10, "width_m": 5, "thickness_m": 0}, "thickness_m is 0: a rectangular element "
+                                                       "needs length_m, width_m and thickness_m, each more than 0."),
+    ({"shape": "cylinder", "diameter_m": 0.6}, "height_m not given: a cylinder needs diameter_m and height_m."),
+    ({"diameter_m": 0.6}, "height_m not given: a cylinder needs diameter_m and height_m."),
+    ({"shape": "cylinder", "height_m": 3}, "diameter_m not given: a cylinder needs diameter_m and height_m."),
+    ({"shape": "trapezoidal", "top_width_m": 2, "depth_m": 1.5, "length_m": 10},
+     "bottom_width_m not given: a trapezoidal section needs top_width_m, bottom_width_m, depth_m and length_m."),
+    ({"shape": "trapezoidal", "top_width_m": 0, "bottom_width_m": 0, "depth_m": 1.5, "length_m": 10},
+     "top_width_m and bottom_width_m are 0: a trapezoidal section needs"),
+])
+def test_concrete_volume_refuses_a_missing_or_zero_dimension_of_its_shape(given, said):
+    r = CALCULATORS["concrete_volume"](**given)
+    assert said in r["error"], r
+    assert "volume_m3" not in r and "net_volume_m3" not in r
+
+
+def test_concrete_volume_shape_picked_by_the_dimensions_given():
+    # pi*(0.6/2)^2*3 = 0.848 m3 a pile; x 4 = 3.393. No shape named, no width:
+    # a diameter makes it a cylinder.
+    r = CALCULATORS["concrete_volume"](diameter_m=0.6, height_m=3, quantity=4)
+    assert r["shape"] == "cylinder" and r["net_volume_m3"] == pytest.approx(3.393, abs=0.001)
+    # ((1+0)/2*0.8)*10 = 4 m3: one width of 0 is a triangular section, taken.
+    r = CALCULATORS["concrete_volume"](top_width_m=1, bottom_width_m=0, depth_m=0.8, length_m=10)
+    assert r["shape"] == "trapezoidal" and r["net_volume_m3"] == pytest.approx(4.0, abs=0.001)
+
+
+@pytest.mark.parametrize("inputs,shape,volume,taken_defaults", [
+    ({"length_m": 10, "width_m": 5, "thickness_m": 0.2}, "rectangular", 10.0, ["shape", "quantity"]),  # 10 x 5 x 0.2
+    # the shape read from the sizes is not the default rectangular, so it is not listed as one
+    ({"diameter_m": 1, "height_m": 2}, "cylinder", 1.571, ["quantity"]),                               # pi x 0.5^2 x 2
+])
+def test_concrete_volume_lists_no_dimension_of_another_shape_as_a_default(inputs, shape, volume, taken_defaults):
+    from app.lib.construction_formulas import run_calculation
+
+    env = run_calculation("concrete_volume", inputs)
+    assert env["status"] == "success" and env["result"]["shape"] == shape
+    assert env["result"]["volume_m3"] == pytest.approx(volume, abs=0.001)
+    taken = [row["parameter"] for row in env["result"].get("defaults_used") or []]
+    assert taken == taken_defaults, taken
+
+
+@pytest.mark.parametrize("given, said", [
+    ({"length_m": 20, "width_m": 10, "depth_m": 0}, "depth_m is 0"),
+    ({"length_m": 0, "width_m": 10, "depth_m": 3}, "length_m is 0"),
+    ({"length_m": 20, "width_m": 0, "depth_m": 0}, "width_m and depth_m are 0"),
+])
+def test_excavation_volume_refuses_a_zero_dimension(given, said):
+    r = CALCULATORS["excavation_volume"](**given)
+    assert r["error"].startswith(said + ": an excavation needs length_m, width_m and depth_m"), r
+    assert "bank_volume_m3" not in r
+
+
+@pytest.mark.parametrize("bank", [600, 250])
+def test_backfill_volume_refuses_an_excavation_of_0_and_takes_a_structure_of_0(bank):
+    r = CALCULATORS["backfill_volume"](excavation_bank_m3=0, structure_volume_m3=0)
+    assert r["error"].startswith("excavation_bank_m3 is 0"), r
+    assert "void_volume_m3" not in r
+    # bank - 0 = bank m3 void: nothing built, the whole excavation is refilled.
+    r = CALCULATORS["backfill_volume"](excavation_bank_m3=bank, structure_volume_m3=0)
+    assert r["void_volume_m3"] == pytest.approx(float(bank))
+
+
 # ── rebar_weight / rebar_by_area ───────────────────────────────────────────
 
 def test_rebar_weight_16mm():

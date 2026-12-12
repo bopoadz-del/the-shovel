@@ -17,7 +17,7 @@
       },
       {
         "name": "D",
-        "label": "Swelling factor (table column D)",
+        "label": "Swelling factor (table column D), a factor of 1 or more: 1.31 for 31 percent swell",
         "type": "number",
         "unit": "dimensionless",
         "range": null,

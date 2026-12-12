@@ -133,9 +133,9 @@
     },
     {
       "id": "formula:floor_cycle_progress",
-      "fingerprint": "sha256:55f60091f2bb6f59",
+      "fingerprint": "sha256:e5ad8184cf46b434",
       "approved": true,
-      "purpose": "Weighted progress across floor or zone elements: completed over total units per element, and the sum of each element's progress times its weight over the sum of the weights.",
+      "purpose": "Weighted progress across floor or zone elements: completed over total units per element, and the sum of each element's progress times its weight over the sum of the weights. Completed units above an element's total units, or below 0, are refused, naming the element by its position.",
       "not_to_be_confused_with": [
         {
           "id": "formula:progress_quantity",
@@ -368,7 +368,7 @@
     },
     {
       "id": "knowledge:earthworks.grader_volume_rate",
-      "fingerprint": "sha256:5bd7d499b1367bed",
+      "fingerprint": "sha256:e0e4522447d5ed4a",
       "approved": false,
       "purpose": "A grader's output in volume from its area rate and the compacted layer thickness, to size graders against a volume target. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],

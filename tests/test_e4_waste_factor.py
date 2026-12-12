@@ -152,31 +152,35 @@ def test_lwt_chain_parses_e4_dims(text, want):
 # ── the calculator ──────────────────────────────────────────────────────────
 
 
-def test_named_concrete_volume_applies_the_waste_given():
+# net 900 m3 with 5% waste is 945 (900 x 1.05); with 10% it is 990 (900 x 1.10).
+@pytest.mark.parametrize("waste, with_waste", [(5, 945.0), (10, 990.0)])
+def test_named_concrete_volume_applies_the_waste_given(waste, with_waste):
     r = _cf.run_calculation(
         "concrete_volume",
-        {"length_m": 30, "width_m": 20, "thickness_m": 1.5, "waste_percent": 5},
+        {"length_m": 30, "width_m": 20, "thickness_m": 1.5, "waste_percent": waste},
     )
     assert r.get("status") == "success", r
     assert r["calculation"] == "concrete_volume"
     assert _net(r) == pytest.approx(900.0)
-    assert _volume(r) == pytest.approx(945.0)
+    assert _volume(r) == pytest.approx(with_waste)
     # K-T5: the percent is what the envelope says it applied, and the
     # with-waste volume is net x (1 + that percent / 100) -- structure, not a pin.
     wp = r["result"]["waste_percent"]
     assert _volume(r) == pytest.approx(_net(r) * (1 + wp / 100))
 
 
-def test_named_concrete_volume_assumes_no_waste():
+# 30 x 20 x 1.5 = 900 m3; 20 x 10 x 0.5 = 100 m3.
+@pytest.mark.parametrize("length, width, thickness, net", [(30, 20, 1.5, 900.0), (20, 10, 0.5, 100.0)])
+def test_named_concrete_volume_assumes_no_waste(length, width, thickness, net):
     """No waste percent given: the net volume, no with-waste volume, and the
     result says the waste percent is needed for it (policy P1)."""
     r = _cf.run_calculation(
         "concrete_volume",
-        {"length_m": 30, "width_m": 20, "thickness_m": 1.5},
+        {"length_m": length, "width_m": width, "thickness_m": thickness},
     )
     assert r.get("status") == "success", r
-    assert _net(r) == pytest.approx(900.0)
-    assert _volume(r) == pytest.approx(900.0)
+    assert _net(r) == pytest.approx(net)
+    assert _volume(r) == pytest.approx(net)
     assert _with_waste(r) is None
     assert "waste_percent" in r["result"]["waste_not_given"]
     assert "waste_percent" not in r["result"]
@@ -355,26 +359,37 @@ def test_e4_validate_preamble_is_not_an_answer(text):
     assert _text_needs_tool_recovery(text)
 
 
-def test_compose_from_the_ask_is_945_when_the_waste_is_stated():
-    composed = compose_concrete_volume_from_ask(E4_STATED_UNICODE)
+# net 900 m3: 5% stated -> 945 (900 x 1.05); 10% stated -> 990 (900 x 1.10).
+@pytest.mark.parametrize("ask, waste, volume, shown", [
+    (E4_STATED_UNICODE, 5.0, 945.0, "945"),
+    (E4_ASK_UNICODE.replace("waste factor.", "waste factor of 10%."), 10.0, 990.0, "990"),
+])
+def test_compose_from_the_ask_is_945_when_the_waste_is_stated(ask, waste, volume, shown):
+    composed = compose_concrete_volume_from_ask(ask)
     assert composed is not None
-    assert composed["volume_m3"] == pytest.approx(945.0)
+    assert composed["volume_m3"] == pytest.approx(volume)
     assert composed["net_volume_m3"] == pytest.approx(900.0)
-    assert composed["waste_percent"] == pytest.approx(5.0)
-    assert "945" in composed["line"]
+    assert composed["waste_percent"] == pytest.approx(waste)
+    assert shown in composed["line"]
     assert "waste" in composed["line"].lower()
-    assert answer_states_volume(composed["line"], 945.0)
+    assert answer_states_volume(composed["line"], volume)
 
 
-def test_compose_from_the_frozen_ask_is_net_900_and_says_no_waste_assumed():
-    composed = compose_concrete_volume_from_ask(E4_ASK_UNICODE)
+# No figure stated: the net only. 30 x 20 x 1.5 = 900 (945 would be +5%);
+# 20 x 10 x 0.5 = 100 (105 would be +5%).
+@pytest.mark.parametrize("ask, net, absent", [
+    (E4_ASK_UNICODE, 900.0, "945"),
+    (E4_ASK_UNICODE.replace("30×20×1.5", "20×10×0.5"), 100.0, "105"),
+])
+def test_compose_from_the_frozen_ask_is_net_900_and_says_no_waste_assumed(ask, net, absent):
+    composed = compose_concrete_volume_from_ask(ask)
     assert composed is not None
-    assert composed["volume_m3"] == pytest.approx(900.0)
-    assert composed["net_volume_m3"] == pytest.approx(900.0)
+    assert composed["volume_m3"] == pytest.approx(net)
+    assert composed["net_volume_m3"] == pytest.approx(net)
     assert composed["waste_percent"] is None
-    assert "945" not in composed["line"]
+    assert absent not in composed["line"]
     assert "none is assumed" in composed["line"]
-    assert answer_states_volume(composed["line"], 900.0)
+    assert answer_states_volume(composed["line"], net)
 
 
 @pytest.mark.parametrize("ask, want, absent", [

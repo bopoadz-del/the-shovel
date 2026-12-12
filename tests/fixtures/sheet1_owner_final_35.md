@@ -1,6 +1,6 @@
 # Sheet 1, the owner's final text, 10 Dec 2026 (verbatim as he sent it)
 
-> **12 Dec 2026:** five lines below were changed to follow the owner's standing policy of 12 Dec (call C3: bulking_factor 1.25 and swell_factor 1.15 as multipliers, waste_percent 5 for 5 percent, and none of them assumed when not given). The rest is the 10 Dec text, unchanged. Changed: formula:backfill_volume, formula:concrete_volume, formula:diaphragm_wall_panel_volume, formula:excavation_volume, pit_dig_place_backfill.
+> **12 Dec 2026:** five lines below were changed to follow the owner's standing policy of 12 Dec (call C3: bulking_factor 1.25 and swell_factor 1.15 as multipliers, waste_percent 5 for 5 percent, and none of them assumed when not given). The rest is the 10 Dec text, unchanged. Changed: formula:backfill_volume, formula:concrete_volume, formula:diaphragm_wall_panel_volume, formula:excavation_volume, pit_dig_place_backfill. formula:concrete_volume was changed again the same day (P3, P6, P7): each shape's own sizes are required and a missing or 0 one is refused by name, and the rectangular shape and count of 1 taken when not given are stated.
 
 **Final sheet 1: 35 items (19 formulas, 4 knowledge, 9 skills, 3 chains). 31 are final as written; 4 are marked because their wording depends on the calculator.** This is edited from the text only; I did not open the code, so nothing here has been run through the calculators.
 
@@ -115,7 +115,7 @@
 
 - formula:calendar_date_step: Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.
 
-- formula:concrete_volume: Volume of concrete in a rectangular element, a cylinder or a trapezoidal section, times the number of elements, with waste on top given as waste_percent (5 for 5 percent; 0 for none). Waste is never assumed: without it only the net volume is given and the result says the waste percent is needed; a fraction such as 0.05, or a waste_factor, is refused with the percent form named.
+- formula:concrete_volume: Concrete volume of a rectangular element (length, width, thickness), a cylinder (diameter, height) or a trapezoid (top and bottom width, depth, length), times the count (1 if not given), plus waste_percent (5 for 5 percent). No shape named: rectangular, unless the sizes are another shape's. A needed size missing or 0 is refused by name. Waste is never assumed; 0.05 or waste_factor is refused.
   not to be confused with formula:excavation_volume: excavation_volume is the soil dug out of a pit or trench, with bulking to loose volume; concrete_volume is the concrete placed in an element.
   not to be confused with formula:backfill_volume: backfill_volume is the void left around a structure after it is built; concrete_volume is the structure's own concrete.
 

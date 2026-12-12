@@ -64,12 +64,15 @@ from app.lib import formula_registry
 #: 12 Dec under the owner's standing policy (call C3: waste_percent, bulking_factor
 #: and swell_factor, none assumed when not given); their pins were recomputed with
 #: the new purposes in, which match the base pack lines word for word.
+#: concrete_volume was re-worded again on 12 Dec (P3, P6, P7: each shape's own
+#: sizes required, the rectangular shape and count of 1 taken when not given
+#: stated); its pin was recomputed with that purpose in.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
     "formula:cpm_network": "6c11e2e07af0fee94d6f1ec9a8ae237dd6da4aa27b77d5229db8dfc6eafde159",
     "formula:critical_path_float": "0393ef16fe0bbfab28015bc20a1f4ae8e05e350b348ec239edb6563a5e1c750c",
-    "formula:concrete_volume": "1da6d1c7814c345d11a34a6c0ad15fd816aac9c557a6738492cc20ce65a0f3e2",
+    "formula:concrete_volume": "adabbce7e7ec091c5f151cbcd0c706360e67e5bdce78a7f95842699194079c07",
     "formula:excavation_volume": "0499d6a457fb956932890f52cd61a2064852ceb79a8185755284816e9d682b42",
     "formula:backfill_volume": "51a99ee90aef1fe3bbe91ab9dca7d76a6f6579eefa73df0f04adc88e97ea3157",
     "formula:unit_cost_total": "e466d8c98b6042415b247ca7f959bd9e562a1594c3884343c021cc4de56ea495",

@@ -242,11 +242,13 @@ def test_f4_m_excavation_missing_depth_asks(length, width):
 
 @pytest.mark.parametrize("length, width", [(10, 6), (5, 4)])
 def test_f4_b_excavation_zero_depth(length, width):
-    # L x W x 0 = 0 m3 bank, and 0 x bulking_factor = 0 m3 loose
-    r = _ok("excavation_volume", {"length_m": length, "width_m": width, "depth_m": 0,
-                                  "bulking_factor": 1.25})
-    assert r["bank_volume_m3"] == 0
-    assert r["loose_volume_m3"] == 0
+    # A depth of 0 is refused by name (owner's policy 12 Dec, P6 and P7),
+    # never computed as a bank and a loose volume of 0 m3.
+    env = _asks("excavation_volume", {"length_m": length, "width_m": width, "depth_m": 0,
+                                      "bulking_factor": 1.25},
+                "depth_m is 0: an excavation needs length_m, width_m and depth_m, each more than 0",
+                ("bank_volume_m3", "loose_volume_m3"))
+    assert env["status"] == "error"
 
 
 # ---------------------------------------------------------- F5 concrete volume
@@ -275,11 +277,13 @@ def test_f5_u_concrete_feet_and_inches(dims, net):
     assert r["net_volume_m3"] == pytest.approx(net, rel=_REL)
 
 
-@pytest.mark.xfail(strict=True, reason="suspected defect: missing thickness_m silently defaults to 0 and returns 0 m3 instead of asking")
 @pytest.mark.parametrize("length, width", [(12, 5), (8, 4)])
 def test_f5_m_concrete_missing_thickness_asks(length, width):
+    # D11: a missing thickness used to default to 0 and return 0 m3; it is
+    # now refused by name.
     _asks("concrete_volume", {"length_m": length, "width_m": width, "waste_percent": 5},
-          "thickness", ("net_volume_m3", "volume_with_waste_m3", "volume_m3"))
+          "thickness_m not given: a rectangular element needs length_m, width_m and thickness_m",
+          ("net_volume_m3", "volume_with_waste_m3", "volume_m3"))
 
 
 @pytest.mark.parametrize("dims, net", [

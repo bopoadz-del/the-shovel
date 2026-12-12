@@ -1815,6 +1815,9 @@ def test_a_sheet_turn_says_what_was_assumed_whatever_figures_the_answer_shows(mo
     # its numbers (the 3 of "m3" counted). The line no longer depends on it.
     _seen, text = _footing_turn(monkeypatch, length, answer)
     assert "Assumed, not given, for the volume:" in text and _ASSUMED_WORDS in text
+    line = text.split("Assumed, not given, for the volume:", 1)[1].split("\n", 1)[0]
+    for other_shape in ("diameter", "height", "depth", "top width", "bottom width"):
+        assert other_shape not in line, line
     assert "Assumed, not given, for the loose backfill needed" not in text
 
 
@@ -1883,7 +1886,8 @@ _FOOTING_STEP = {"id": "s1", "entry": "formula:concrete_volume",
 _PANEL_STEP = {"id": "s2", "entry": "formula:diaphragm_wall_panel_volume",
                "inputs": {"panel_length": "g4", "wall_thickness": "g5", "excavation_depth": "g6"},
                "output": "total_volume_m3"}
-_ASSUMED_WORDS = "depth 0; number of elements 1"  # the end of the footing's line
+_ASSUMED_WORDS = "shape rectangular; number of elements 1"  # the footing's line: no dimension of
+# another shape (diameter, height, depth, top or bottom width) is a default (D1, 12 Dec)
 _ROWS_TOOL = "bill_rows_aggregate"  # offered on the sheet path, and not a retrieval or navigation tool
 
 
@@ -1932,9 +1936,9 @@ def _steps_rows_turn(monkeypatch, steps, answer, *, length=5.0, panel=(6.0, 0.8,
 
 @pytest.mark.parametrize("length", [5.0, 4.0])
 def test_a_default_step_beside_a_tools_rows_gets_the_table_and_the_line(monkeypatch, length):
-    # The rows' figures (0, 1) are the footing's own defaults (depth 0, number
-    # of elements 1): the line that states those defaults is not the answer
-    # carrying the rows one by one.
+    # The rows' figure 1 is the footing's own default (number of elements 1):
+    # the line that states those defaults is not the answer carrying the rows
+    # one by one.
     volume = length * 2.5 * 0.6
     rows = [{"zone": "Zone A", "depth": 0, "floors": 1}, {"zone": "Zone B", "depth": 0, "floors": 1}]
     text, _end = _steps_rows_turn(

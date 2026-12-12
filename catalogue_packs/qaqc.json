@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:bim_clash_tolerance",
-      "fingerprint": "sha256:d019a2807c0c6653",
+      "fingerprint": "sha256:99b840f1a430532c",
       "approved": false,
       "purpose": "Typical hard-clash tolerance for a model's level of development, from a fixed table (200: 50 mm, 300: 25 mm, 350: 12 mm, 400: 6 mm, 500: 3 mm; 100: none defined). Level 350 is the labelled default; pass a level from the table: 250 is refused, 600 is refused with a question, and 350.7 is asked for again as a whole number. A BIM execution plan convention, not a standard: the project's plan governs.",
       "not_to_be_confused_with": [],
@@ -13,11 +13,12 @@
       "example": {
         "given": "lod 350",
         "result": "clash_tolerance_mm 12.0 (calculator run)"
-      }
+      },
+      "verified_by": "run"
     },
     {
       "id": "formula:check_review_timeline",
-      "fingerprint": "sha256:0decd1daffcd5ae2",
+      "fingerprint": "sha256:1b3a4e196c705919",
       "approved": false,
       "purpose": "Calendar days between a design review package's distribution and the review workshop (write each date as a calendar date, 2026-11-01; 20261101 and the week date 2026-W44-7 are read as the same day, and a week with no day, 2026-W44, is read as the Monday of that week; pass no other form: some are refused, such as 2026-305 and 01/11/2026, and some are read with no warning as a date the user did not write, such as 2026110199, which is read as 2026-11-01), and whether the design review procedure's 7-day minimum is met: 6 days is not met, and 7 days is met. A period above the 14-day recommended maximum is still compliant; the message advises issuing closer to the workshop at 15 days, and not at 14 days.",
       "not_to_be_confused_with": [
@@ -31,11 +32,12 @@
       "example": {
         "given": "distribution_date 2026-11-01, workshop_date 2026-11-05",
         "result": "distribution_period_days 4, compliant False (calculator run); 2026-11-01 and 2026-11-08 give 7 days, compliant True (calculator run)"
-      }
+      },
+      "verified_by": "run"
     },
     {
       "id": "formula:compaction_control",
-      "fingerprint": "sha256:9f6235efbaf9e5d3",
+      "fingerprint": "sha256:142eaa15aa9d2c12",
       "approved": false,
       "purpose": "Field compaction as a percentage of the laboratory maximum dry density (field dry density over maximum dry density times 100), passed when it is at or above the required percentage, 95% as a labelled default when none is given; the percentage is compared before it is rounded: with 90% required, 1.8 over 2.0 passes, and 1.98 over 2.2, shown as 90.0%, fails. The densities are as given; no test is read.",
       "not_to_be_confused_with": [],
@@ -50,11 +52,12 @@
           "id": "knowledge:compaction.acceptance",
           "what": "supplies the required compaction percentage"
         }
-      ]
+      ],
+      "verified_by": "run"
     },
     {
       "id": "formula:concrete_curing_time",
-      "fingerprint": "sha256:72a7496293950c85",
+      "fingerprint": "sha256:e17f7b070a9cd4e5",
       "approved": false,
       "purpose": "Days for concrete to reach a fraction of its 28-day strength by the ACI 209 strength-gain curve, t = a times the fraction over (1 - b times the fraction); fraction 0.70, a 4 and b 0.85 are labelled defaults. Pass a fraction from 0 to 1 (0% to 100%): -0.1 and 1.01 are refused with a question, and a fraction of exactly 0 is refused; a fraction of 1 gives 26.67 days with the default constants, and with b given as 1, a fraction of 1 is refused as unreachable. No temperature is taken: it assumes standard moist curing.",
       "not_to_be_confused_with": [
@@ -68,11 +71,12 @@
       "example": {
         "given": "target_strength_fraction 0.7, defaults for the constants",
         "result": "days_to_target 6.91 (calculator run)"
-      }
+      },
+      "verified_by": "run"
     },
     {
       "id": "formula:concrete_cylinders",
-      "fingerprint": "sha256:2c7a94c6d9da7f75",
+      "fingerprint": "sha256:62297f070148e781",
       "approved": false,
       "purpose": "Compressive strength from a cylinder test: the failure load over the cylinder's cross-section, pi/4 times the diameter squared, in MPa, with the area in mm2. Diameter 150 mm is the labelled default; pass a diameter from 100 to 300 mm, both ends accepted: 100 and 300 mm give a strength, and 99.9 and 300.1 mm are refused with a question. No cube or core conversion is applied.",
       "not_to_be_confused_with": [],
@@ -81,11 +85,12 @@
       "example": {
         "given": "failure_load_kn 700, cylinder_diameter_mm 150",
         "result": "compressive_strength_mpa 39.61, cylinder_area_mm2 17671.5 (calculator run)"
-      }
+      },
+      "verified_by": "run"
     },
     {
       "id": "formula:concrete_maturity_strength",
-      "fingerprint": "sha256:79fc2278840805cf",
+      "fingerprint": "sha256:b96a15c573d24a6a",
       "approved": false,
       "purpose": "Strength reached from a recorded temperature history by the Nurse-Saul maturity method: the maturity index is the sum of (temperature less the datum, taken as 0 below the datum, so a temperature at the datum adds 0) times each interval; the equivalent age is that index over (reference less datum) in days; the strength is the 28-day strength times age over (a + b times age), capped at 100%: with the defaults, 20 degC for 640 h (an equivalent age of 26.667 days) gives exactly the 28-day strength, and 20 degC for 700 h is capped at it. Defaults, each labelled: datum -10 degC, reference 20 degC, 28-day strength 40 N/mm2, a 4, b 0.85. Pass one interval for each temperature, each above 0: two temperatures with one interval, or an interval of 0 h, is refused, and an interval of -1 h is refused with a question.",
       "not_to_be_confused_with": [
@@ -109,11 +114,12 @@
           "id": "formula:modulus_of_rupture",
           "what": "its predicted strength can be the characteristic strength taken for the flexural strength (fck_n_mm2)"
         }
-      ]
+      ],
+      "verified_by": "run"
     },
     {
       "id": "formula:concrete_shrinkage",
-      "fingerprint": "sha256:905c4e6a969ebe94",
+      "fingerprint": "sha256:d1a6566092910477",
       "approved": false,
       "purpose": "Drying shrinkage strain at an age by the ACI 209 hyperbolic curve: age over (time constant + age) times the ultimate shrinkage, in microstrain and as a strain, with the fraction of the ultimate. Ultimate 780 microstrain and time constant 35 days are labelled defaults; no correction for humidity or member size is applied.",
       "not_to_be_confused_with": [
@@ -127,11 +133,12 @@
       "example": {
         "given": "time_days 35",
         "result": "shrinkage_microstrain 390.0 (calculator run)"
-      }
+      },
+      "verified_by": "run"
     },
     {
       "id": "formula:concrete_thermal_cracking_check",
-      "fingerprint": "sha256:a89e7548b0ddc62b",
+      "fingerprint": "sha256:f6d665aa03b382ff",
       "approved": false,
       "purpose": "Mass-concrete check of two readings: the core temperature against a 70 degC limit and the core-to-surface difference against a 20 degC limit, with a thermal cracking risk flagged when either is above its limit: a core of exactly 70 degC is not flagged and 70.01 degC is; readings of 60 and 40 degC are not flagged, and 45.7 and 25.7 degC, shown as a difference of 20.0 degC, are flagged, because the difference is compared before it is rounded. The limits are fixed in the code and are not inputs: core_limit_c passed in is refused as an unknown argument.",
       "not_to_be_confused_with": [],
@@ -140,11 +147,12 @@
       "example": {
         "given": "core_temp_c 60, surface_temp_c 40",
         "result": "delta_t_c 20, thermal_cracking_risk False (calculator run); 45.7 and 25.7 give delta_t_c 20.0, thermal_cracking_risk True (calculator run)"
-      }
+      },
+      "verified_by": "run"
     },
     {
       "id": "formula:fineness_modulus",
-      "fingerprint": "sha256:a78263b782a7f619",
+      "fingerprint": "sha256:680f641bba5d0715",
       "approved": false,
       "purpose": "Fineness modulus of an aggregate: the sum of the cumulative percentages retained over 100. Pass each percentage from 0 to 100, both ends accepted: 0 and 100 give a modulus, and 100.5 and -0.1 are refused with a question; an empty list is asked for. It does not check that the sieves are the standard set.",
       "not_to_be_confused_with": [],
@@ -153,11 +161,12 @@
       "example": {
         "given": "sieve_retained_percentages [0, 5, 20, 45, 70, 90, 98]",
         "result": "fineness modulus 3.28 (calculator run)"
-      }
+      },
+      "verified_by": "run"
     },
     {
       "id": "formula:formwork_striking_time",
-      "fingerprint": "sha256:ae4a7a26633e8a17",
+      "fingerprint": "sha256:d31bc66e47411e54",
       "approved": false,
       "purpose": "Formwork striking from a strength at striking (7 N/mm2 as a labelled default when none is given): when that strength is at or above both the CIRIA surface minimum (3 N/mm2 by default) and the design required strength (0.332 N/mm2 by default), the proposed time stands (8 h by default), so 3 N/mm2 meets the CIRIA minimum and 2.99 does not; when it is below either, the figure is the proposed time or the BS 8110 minimum (12 h by default), whichever is longer, with a verdict that the formwork stays. It does not estimate when the strength will be reached.",
       "not_to_be_confused_with": [],
@@ -172,11 +181,12 @@
           "id": "formula:concrete_maturity_strength",
           "what": "gives the predicted strength used as the strength at striking"
         }
-      ]
+      ],
+      "verified_by": "run"
     },
     {
       "id": "formula:grout_pressure_calc",
-      "fingerprint": "sha256:97878d224d68c0f0",
+      "fingerprint": "sha256:efbd5f03adc7863b",
       "approved": false,
       "purpose": "Post-tensioning duct grout figures: the duct area (pi times the diameter squared over 4, mm2), the grout volume per metre (L/m) and the grout pressure (0.5 N/mm2 as a labelled default) restated in kgf/cm2 and psi through the platform's unit table. The 28-day and 7-day strengths and the mixing time are returned as given or as their labelled defaults (35 N/mm2, 20 N/mm2, 2 min); nothing is checked against them.",
       "not_to_be_confused_with": [],
@@ -185,11 +195,12 @@
       "example": {
         "given": "tendon_duct_diameter_mm 70",
         "result": "duct_area_mm2 3848.45, grout_volume_l_m 3.848, pressure_kg_cm2 5.1, pressure_psi 72.5 (calculator run)"
-      }
+      },
+      "verified_by": "run"
     },
     {
       "id": "formula:laser_scan_accuracy",
-      "fingerprint": "sha256:30a2314cf9d43e5c",
+      "fingerprint": "sha256:99b1e7150bc3ea3c",
       "approved": false,
       "purpose": "A scanner's stated accuracy at 10 m (2 mm as a labelled default) scaled in straight proportion to a working range, in mm. The figure belongs to the instrument's datasheet; the formula takes no tolerance and makes no comparison.",
       "not_to_be_confused_with": [],
@@ -198,11 +209,12 @@
       "example": {
         "given": "range_m 20",
         "result": "estimated_accuracy_mm 4.0 at the default 2 mm at 10 m (calculator run)"
-      }
+      },
+      "verified_by": "run"
     },
     {
       "id": "formula:modulus_of_rupture",
-      "fingerprint": "sha256:497c16be06b29b9e",
+      "fingerprint": "sha256:bf240ff44c2e6ba8",
       "approved": false,
       "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (in MPa, taking 1 N/mm2 as 10 kg/cm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; ACI 318-19 and aci318 give ACI 318-19 0.62 times the square root of f'c in MPa; write the code in one of those two forms: per ACI 318-19 and American Concrete Institute give the default form, and Acidic gives the ACI form. The default form is labelled when no code is given.",
       "not_to_be_confused_with": [
@@ -222,11 +234,12 @@
           "id": "formula:concrete_maturity_strength",
           "what": "gives the predicted strength taken as the characteristic strength"
         }
-      ]
+      ],
+      "verified_by": "run"
     },
     {
       "id": "formula:validate_design_status",
-      "fingerprint": "sha256:36c9da6edcf9b759",
+      "fingerprint": "sha256:006bf09995341af1",
       "approved": true,
       "purpose": "Whether a status may be written on a design document under the design review procedure: FOR_COMMENT, ACCEPTANCE, BUY_OFF, PENDING_DEBRIEF and SUPERSEDED are valid (for comment and For-Comment are read as FOR_COMMENT); APPROVED, APPROVAL and SIGN_OFF are forbidden; pass a status named here: REVIEWED is not valid, and pendıng_debrıef, written with a dotless ı, is read as PENDING_DEBRIEF and is valid. An empty status is asked for.",
       "not_to_be_confused_with": [
@@ -240,75 +253,83 @@
       "example": {
         "given": "design_status FOR_COMMENT",
         "result": "valid True (calculator run); APPROVED gives valid False, forbidden (calculator run)"
-      }
+      },
+      "verified_by": "run"
     }
   ],
   "knowledge": [
     {
       "id": "knowledge:compaction.acceptance",
-      "fingerprint": "sha256:17ec1f572efed364",
+      "fingerprint": "sha256:fc06fc0258249e58",
       "approved": false,
       "purpose": "Minimum field compaction, as a percentage of the Modified Proctor maximum dry density: general backfill 90% (95% where the specification is stricter), subgrade 95% (98%). A site-experience reference; the project specification governs. To read before compaction_control, whose required percentage it supplies.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "When the project specification gives a different percentage: the specification governs, this is site experience. When a field result is to be tested: use compaction_control, this only supplies the required percentage."
+      "when_not": "When the project specification gives a different percentage: the specification governs, this is site experience. When a field result is to be tested: use compaction_control, this only supplies the required percentage.",
+      "verified_by": "read"
     },
     {
       "id": "knowledge:compaction.field_density",
-      "fingerprint": "sha256:34a1dd4a76eab063",
+      "fingerprint": "sha256:217c4a9e33fa1d26",
       "approved": false,
       "purpose": "Field compaction percentage from a sand-cone test: the field dry density over the laboratory maximum dry density times 100, with the hole volume from the sand poured and its calibrated density. The same quotient compaction_control computes.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "When a density from a nuclear gauge or other method is held: this is the sand-cone route only. When only the quotient is wanted: compaction_control computes the same one."
+      "when_not": "When a density from a nuclear gauge or other method is held: this is the sand-cone route only. When only the quotient is wanted: compaction_control computes the same one.",
+      "verified_by": "read"
     },
     {
       "id": "knowledge:thermal.core_temp_limit",
-      "fingerprint": "sha256:81f2fa8e6b251071",
+      "fingerprint": "sha256:65a46e78d39b653c",
       "approved": false,
       "purpose": "Mass-concrete peak core temperature at or below 70 degC, against delayed ettringite formation and thermal cracking (a site-experience reference). The core limit concrete_thermal_cracking_check applies.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "When the check of two readings is wanted: that is concrete_thermal_cracking_check, this is the limit it applies. When the pour is not mass concrete: the limit is not meant for it."
+      "when_not": "When the check of two readings is wanted: that is concrete_thermal_cracking_check, this is the limit it applies. When the pour is not mass concrete: the limit is not meant for it.",
+      "verified_by": "read"
     },
     {
       "id": "knowledge:thermal.gradient_limit",
-      "fingerprint": "sha256:f836b2e7f05d8da1",
+      "fingerprint": "sha256:804d9876f9243f94",
       "approved": false,
       "purpose": "Mass-concrete core-to-surface temperature difference at or below 20 degC, against thermal-gradient cracking (a site-experience reference). The difference limit concrete_thermal_cracking_check applies.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "When the core temperature alone is to be limited: that is thermal.core_temp_limit. When the pour is not mass concrete: the limit is not meant for it."
+      "when_not": "When the core temperature alone is to be limited: that is thermal.core_temp_limit. When the pour is not mass concrete: the limit is not meant for it.",
+      "verified_by": "read"
     },
     {
       "id": "knowledge:thermal.monitoring_protocol",
-      "fingerprint": "sha256:fc772f416cfb2c0d",
+      "fingerprint": "sha256:0b7736940c9cfd7f",
       "approved": false,
       "purpose": "Thermocouple monitoring of a mass-concrete pour: 300 mm spacing in three directions, hourly readings for at least 7 days, to enforce the core and difference limits. The readings are what concrete_thermal_cracking_check and concrete_maturity_strength take.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "When the limits themselves are wanted: see thermal.core_temp_limit and thermal.gradient_limit. When the spacing or duration is set by the project plan: the plan governs, this is site experience."
+      "when_not": "When the limits themselves are wanted: see thermal.core_temp_limit and thermal.gradient_limit. When the spacing or duration is set by the project plan: the plan governs, this is site experience.",
+      "verified_by": "read"
     },
     {
       "id": "knowledge:design_review_procedure",
-      "fingerprint": "sha256:b9dc8064979bdac5",
+      "fingerprint": "sha256:d4fda0ab72c23fc8",
       "approved": false,
       "purpose": "The design review and acceptance procedure: the valid and forbidden statuses on design documents, why APPROVED is forbidden, and the distribution period (at least 7 calendar days before the workshop, 14 recommended at most). The rules validate_design_status and check_review_timeline apply.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "When a status or a period is to be checked against it: use validate_design_status or check_review_timeline, this states the procedure only. When the project has its own review procedure: that governs."
+      "when_not": "When a status or a period is to be checked against it: use validate_design_status or check_review_timeline, this states the procedure only. When the project has its own review procedure: that governs.",
+      "verified_by": "read"
     },
     {
       "id": "knowledge:compaction.aashto_t180_ref",
-      "fingerprint": "sha256:85791cc29dfc59df",
+      "fingerprint": "sha256:d911c198b9c0b317",
       "approved": false,
       "purpose": "The Modified Proctor laboratory test that gives the maximum dry density and optimum moisture content, with its apparatus and methods. The laboratory reference that field compaction percentages and acceptance criteria are measured against.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:concrete.modulus_of_rupture_beam",
-      "fingerprint": "sha256:db409171831cab3c",
+      "fingerprint": "sha256:645316e2304191d1",
       "approved": false,
       "purpose": "Flexural tensile strength from a centre-point beam test: the failure moment over the section modulus. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
@@ -317,11 +338,12 @@
           "difference": "modulus_of_rupture gives the flexural tensile strength from the compressive strength to a selected code; this one works it out from a beam test's failure load, span and section."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:concrete.split_cylinder_tensile",
-      "fingerprint": "sha256:84f6f39aafc45a57",
+      "fingerprint": "sha256:a372854fe7c8a7e1",
       "approved": false,
       "purpose": "Splitting tensile strength of a concrete cylinder from its failure load, diameter and length. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
@@ -330,131 +352,147 @@
           "difference": "modulus_of_rupture estimates tensile strengths from the compressive strength; this one works the splitting strength out from a cylinder test's failure load."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:concrete.target_mean_strength",
-      "fingerprint": "sha256:967e3b6beeac955c",
+      "fingerprint": "sha256:f4cc5ff646442c91",
       "approved": false,
       "purpose": "Target mean strength of a concrete mix: the characteristic strength plus a margin of a multiple of the standard deviation of the test results. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:concrete.workability_water",
-      "fingerprint": "sha256:bd6d52e4caff70c1",
+      "fingerprint": "sha256:d13aa50722077b84",
       "approved": false,
       "purpose": "The water in a mix beyond what hydration needs: mix water from the water/cement ratio less the hydration water, the hydration fraction being an input. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.dry_density",
-      "fingerprint": "sha256:cc1c40fa68351aa3",
+      "fingerprint": "sha256:b71f5e34a10cf85f",
       "approved": false,
       "purpose": "Dry density from the wet density and the moisture content, a step of the laboratory compaction and field density tests. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.moisture_content",
-      "fingerprint": "sha256:adb4ad411d062940",
+      "fingerprint": "sha256:6ccd54094b6d1626",
       "approved": false,
       "purpose": "Moisture content from the weighings of a container with wet soil, with oven-dry soil and empty, as used by the laboratory compaction and field density tests. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.sand_bulk_density",
-      "fingerprint": "sha256:bbdabf4eeb96b205",
+      "fingerprint": "sha256:de2e343536c64337",
       "approved": false,
       "purpose": "The calibrated bulk density of the sand used in the sand-cone field density test, from the sand filling a container of known volume; it feeds the test-hole volume. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.sand_cone_hole_volume",
-      "fingerprint": "sha256:214f9aa468d15573",
+      "fingerprint": "sha256:6c43ef10784f0b73",
       "approved": false,
       "purpose": "Volume of the test hole in the sand-replacement test, from the sand used and its calibrated density; it leads to the in-place wet and dry density and the compaction percentage. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.wet_density",
-      "fingerprint": "sha256:fda05b25f0e77fd6",
+      "fingerprint": "sha256:a6c92961031a2d13",
       "approved": false,
       "purpose": "Wet (bulk) density from a weighed soil sample of known volume, in the laboratory mould or from a field test hole. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:iso_protective_coatings_corrosion",
-      "fingerprint": "sha256:7abd151792909bde",
+      "fingerprint": "sha256:a10465a95e884c48",
       "approved": false,
       "purpose": "Citation-only pointers to the ISO standards for paint protection of structural steel and the related inspection methods. It reproduces no exposure categories, thicknesses, preparation grades or acceptance values.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:posttension.storage_checklist",
-      "fingerprint": "sha256:370a2adf6bfb67e4",
+      "fingerprint": "sha256:9b93438a849dc90f",
       "approved": false,
       "purpose": "A storage and handling checklist for post-tensioning components before stressing. A site-experience reference.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:rcc.compaction_95spd",
-      "fingerprint": "sha256:0591033695fdd349",
+      "fingerprint": "sha256:b83f88a29c2f95a8",
       "approved": false,
       "purpose": "The minimum compaction of roller-compacted concrete as a percentage of Standard Proctor Density, checked by field density tests on each layer, with the rework of layers below it. A site-experience reference.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:rcc.mix_design",
-      "fingerprint": "sha256:5cc970a246ef858a",
+      "fingerprint": "sha256:cbb5e7850bfd34be",
       "approved": false,
       "purpose": "A reference roller-compacted concrete mix and placement envelope: aggregate grading, cement and water contents, a typical blend, transport time, layer thickness and curing. Starting points to be confirmed by trial mix and field density; a site-experience reference.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:thermal.equilibrium_time",
-      "fingerprint": "sha256:ca8c712c7f291430",
+      "fingerprint": "sha256:2d31758679f702a4",
       "approved": false,
       "purpose": "Time for a mass concrete pour to reach thermal equilibrium with ambient, from its full thickness. A site-experience reference.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:thermal.ice_cost_coeff",
-      "fingerprint": "sha256:34664915bba2f0ad",
+      "fingerprint": "sha256:e22aa3478dcdf24b",
       "approved": false,
       "purpose": "A screening cost coefficient for lowering fresh-concrete placing temperature, to compare supplementary cementitious materials with flaked ice. An order-of-magnitude project observation; current batching-plant rates give a real comparison.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:thermal.mass_pour_mockup_peak_temperatures",
-      "fingerprint": "sha256:e2768b74b3f9ebbf",
+      "fingerprint": "sha256:3f39045c4103f0ab",
       "approved": false,
       "purpose": "One recorded mass-concrete mock-up: the peak temperature and its time per embedded logger across the pour. To read what a pour of this kind did, not what a project pour must do; course material, not a limit.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:us_astm_construction_standards",
-      "fingerprint": "sha256:5f06f6fe206d3fb8",
+      "fingerprint": "sha256:5e13c513bccb58e9",
       "approved": false,
       "purpose": "Choosing the exact ASTM standard for a construction specification, practice or test: concrete supply against specimen preparation and testing, steel grades, and fire tests that answer different questions. The edition, units and purpose are stated; a catalogue record does not change the edition a code or specification invokes.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:wbdg_building_commissioning",
-      "fingerprint": "sha256:a9b5f5d7d6568d1b",
+      "fingerprint": "sha256:6722b2a3e420a87f",
       "approved": false,
       "purpose": "The building commissioning process as a quality-assurance process: its phases, the document chain from owner's requirements to systems manual, the types of commissioning and the roles. General guidance; the project's commissioning plan and specification govern its scope.",
       "not_to_be_confused_with": [
@@ -463,13 +501,14 @@
           "difference": "mep.commissioning_sequence orders MEP commissioning by activity-interface charts between trades; this one is the whole commissioning process, its documents and roles."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     }
   ],
   "skills": [
     {
       "id": "skill:qaqc.s1",
-      "fingerprint": "sha256:dbd4cc5f58ff565a",
+      "fingerprint": "sha256:64717891a7c9e203",
       "approved": false,
       "purpose": "Inspection and test plan hold-point check: for an activity, each hold and witness point in sequence with its acceptance criterion quoted with its citation or UNKNOWN, the witnessing party, the record and the notice period where the specification states it; it never invents an acceptance value or passes a point whose criterion is UNKNOWN.",
       "not_to_be_confused_with": [],
@@ -485,11 +524,12 @@
       "refusals": [
         "inventing an acceptance value.",
         "passing a point whose criterion is UNKNOWN."
-      ]
+      ],
+      "verified_by": "read"
     },
     {
       "id": "skill:qaqc.s2",
-      "fingerprint": "sha256:c5579cf32043f58e",
+      "fingerprint": "sha256:c996c5e340060a71",
       "approved": false,
       "purpose": "Non-conformance and punch item record: location, the requirement quoted, the observation dated, the evidence, the disposition options (rework, repair, use as is, reject) with who approves each, and the status from open to closed with verification; it states no cause or responsible party as fact and closes nothing without the verification record.",
       "not_to_be_confused_with": [
@@ -512,11 +552,12 @@
       "refusals": [
         "stating a cause or a responsible party as fact.",
         "closing an item without the verification record."
-      ]
+      ],
+      "verified_by": "read"
     },
     {
       "id": "skill:qaqc.s3",
-      "fingerprint": "sha256:7f90b2b0bfbd9099",
+      "fingerprint": "sha256:971735357fb24cbf",
       "approved": false,
       "purpose": "Daily site diary: the day's notes under fixed headings (weather, labour and plant, activities, deliveries, instructions, visitors, delays, incidents), every number as given or UNKNOWN, delays as the stated cause with who stated it, and a to-confirm list; it fills no count that was not given.",
       "not_to_be_confused_with": [],
@@ -532,13 +573,14 @@
       "refusals": [
         "filling a count that was not given.",
         "stating a cause of delay as the writer's own."
-      ]
+      ],
+      "verified_by": "read"
     }
   ],
   "chains": [
     {
       "id": "maturity_strength_to_striking",
-      "fingerprint": "sha256:c817e1d56ee59c4e",
+      "fingerprint": "sha256:9a2f93acea5b119a",
       "approved": false,
       "purpose": "Striking formwork on the in-place strength: the strength reached from the temperatures recorded since the pour by the maturity method, then that strength as the strength at striking against the CIRIA and design minima for the proposed striking time.",
       "steps": [
@@ -585,11 +627,12 @@
           "output": "recommended_hours",
           "value": 36
         }
-      ]
+      ],
+      "verified_by": "run"
     },
     {
       "id": "maturity_strength_to_early_flexural",
-      "fingerprint": "sha256:d551c0c61df417cc",
+      "fingerprint": "sha256:b1f51f8a21bf054b",
       "approved": false,
       "purpose": "Early-age flexural tensile strength of a pour: the strength reached from the temperatures recorded since the pour by the maturity method, then that strength taken as f'c for the modulus of rupture by ACI 318-19.",
       "steps": [
@@ -630,7 +673,8 @@
           "output": "modulus_of_rupture_n_mm2",
           "value": 2.652
         }
-      ]
+      ],
+      "verified_by": "run"
     }
   ],
   "rag": [

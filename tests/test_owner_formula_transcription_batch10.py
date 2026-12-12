@@ -430,8 +430,12 @@ def test_supervision_no_quantity_given_is_asked_for():
     assert out["needs_input"]
 
 
-def test_supervision_zero_quantities_given_is_zero():
-    out = supervision_ratio(concrete_m3=0, area_m2=0)
+@pytest.mark.parametrize("kw", [
+    {"concrete_m3": 0, "area_m2": 0},
+    {"structural_steel_t": 0, "electrical_cable_km": 0},
+])
+def test_supervision_zero_quantities_given_is_zero(kw):
+    out = supervision_ratio(**kw)
     assert out["total_supervision_staff"] == 0
 
 

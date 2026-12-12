@@ -253,6 +253,14 @@ def _as_number(value: Any) -> Optional[float]:
     return None
 
 
+def _shown(value: float) -> str:
+    """A figure in a refusal, written in full (to 9 decimals, so 0.96 x 100
+    reads 96, not 96.00000000000001)."""
+    from app.lib.formula_registry import written_in_full
+
+    return written_in_full(round(value, 9))
+
+
 def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[str]:
     """Why a supplied value cannot be taken, by the entry's own declaration,
     or None (owner's policy 12 Dec, P4 and P6). A variable in percent takes
@@ -261,22 +269,40 @@ def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[st
     a compaction or a bitumen content) refuses a figure between 0 and 1 as
     the fraction convention, with the percent form named; a variable whose
     real values can fall under 1 percent (a natural moisture of 0.5) does
-    not. A variable declared ``above_zero`` refuses 0 or less."""
+    not. A variable declared ``above_zero`` refuses 0 or less. A variable
+    may also declare ``min`` and ``max`` (inclusive bounds of what the real
+    quantity can be: a percent of a whole is at most 100, a distance or a
+    quantity is never under 0) and ``form``, the right form of the figure
+    in words ("in metres: 0.25 for 250 mm"), which every refusal of that
+    variable names so a figure in the wrong convention is told the right
+    one."""
     for name, spec in (entry.get("variables") or {}).items():
         if name not in values or not isinstance(spec, dict):
             continue
         v = _as_number(values[name])
         if v is None:
             continue
+        form = f": {spec['form']}" if spec.get("form") else ""
         if spec.get("unit") == "percent":
             if v < 0:
-                return f"{name} is in percent and must be 0 or more (given {v:g})"
+                return f"{name} is in percent and must be 0 or more (given {_shown(v)}){form}"
             if spec.get("refuse_fraction") and 0 < v < 1:
-                return (f"{name} {v:g} reads as a fraction, and {name} is in percent: "
-                        f"write {v * 100:g} for {v * 100:g} percent")
+                return (f"{name} {_shown(v)} reads as a fraction, and {name} is in percent: "
+                        f"write {_shown(v * 100)} for {_shown(v * 100)} percent")
         if spec.get("above_zero") and v <= 0:
-            return f"{name} must be more than 0 (given {v:g})"
+            return f"{name} must be more than 0 (given {_shown(v)}){form}"
+        low, high = _as_number(spec.get("min")), _as_number(spec.get("max"))
+        if low is not None and v < low:
+            return f"{name} must be at least {_shown(low)} (given {_shown(v)}){form}"
+        if high is not None and v > high:
+            return f"{name} must be at most {_shown(high)} (given {_shown(v)}){form}"
     return None
+
+
+def _missing_inputs(expr: Any, values: Dict[str, Any]) -> List[str]:
+    """The expression's variables the caller did not give (owner's policy
+    12 Dec, P6 and P7): a missing input is named, never left as a symbol."""
+    return sorted(str(s) for s in expr.free_symbols if str(s) not in values)
 
 
 def _zero_divisors(expr: Any, values: Dict[str, Any]) -> List[str]:
@@ -324,6 +350,9 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     # own object, so the stated value is never substituted.
     declared = {name: sympy.Symbol(name) for name in (entry.get("variables") or {})}
     expr = sympy.sympify(expr_str, locals=declared, evaluate=False)
+    missing = _missing_inputs(expr, values)
+    if missing:
+        raise ValueError(f"{', '.join(missing)} not given")
     refused = _input_refusal(entry, values)
     if refused:
         raise ValueError(refused)
@@ -337,7 +366,7 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
         result_f = float(result)
     except (TypeError, ValueError) as exc:
         raise ValueError(
-            f"formula did not reduce to a scalar — missing variables? got {result!r}"
+            f"formula did not reduce to a number (got {result!r}): a value given is not a number"
         ) from exc
 
     out = {

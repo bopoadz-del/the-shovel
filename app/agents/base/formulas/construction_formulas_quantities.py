@@ -24,6 +24,43 @@ def _concrete_quantity(quantity: float) -> float | None:
         return None
     return qty
 
+# Each shape's own dimensions, in the order the refusal names them.
+_CONCRETE_SHAPE_DIMENSIONS = {
+    "rectangular": ("length_m", "width_m", "thickness_m"),
+    "cylinder": ("diameter_m", "height_m"),
+    "trapezoidal": ("top_width_m", "bottom_width_m", "depth_m", "length_m"),
+}
+
+_CONCRETE_SHAPE_WORDS = {
+    "rectangular": "a rectangular element",
+    "cylinder": "a cylinder",
+    "trapezoidal": "a trapezoidal section",
+}
+
+
+def _and(names) -> str:
+    names = list(names)
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _concrete_dimension_refusal(shape: str, needs, given: dict) -> Optional[str]:
+    """The named refusal when one of the shape's own dimensions is missing
+    or 0, else None. A trapezoidal section may have one width of 0 (a
+    triangle), not both."""
+    missing = [key for key in needs if given[key] is None]
+    widths = ("top_width_m", "bottom_width_m")
+    zero = [key for key in needs if given[key] == 0
+            and not (shape == "trapezoidal" and key in widths
+                     and any(given[w] for w in widths))]
+    what = f"{_CONCRETE_SHAPE_WORDS[shape]} needs {_and(needs)}"
+    if missing:
+        return f"{_and(missing)} not given: {what}."
+    if zero:
+        verb = "is" if len(zero) == 1 else "are"
+        return f"{_and(zero)} {verb} 0: {what}, each more than 0."
+    return None
+
+
 @formula(
     owner='base',
     display_name='Concrete volume',
@@ -49,15 +86,15 @@ def _concrete_quantity(quantity: float) -> float | None:
     },
 )
 def concrete_volume(
-    length_m: float = 0.0,
-    width_m: float = 0.0,
-    thickness_m: float = 0.0,
+    length_m: Optional[float] = None,
+    width_m: Optional[float] = None,
+    thickness_m: Optional[float] = None,
     shape: str = "rectangular",
-    diameter_m: float = 0.0,
-    height_m: float = 0.0,
-    top_width_m: float = 0.0,
-    bottom_width_m: float = 0.0,
-    depth_m: float = 0.0,
+    diameter_m: Optional[float] = None,
+    height_m: Optional[float] = None,
+    top_width_m: Optional[float] = None,
+    bottom_width_m: Optional[float] = None,
+    depth_m: Optional[float] = None,
     *,
     waste_percent: Optional[float] = None,
     quantity: float = 1,
@@ -76,13 +113,21 @@ def concrete_volume(
     volume, no with-waste volume is given, and the result says the waste
     percent is needed for it. A figure between 0 and 1 is refused as a
     fraction, and waste_factor is refused by name (owner's policy 12 Dec,
-    P1 and C3). With no shape named the dimensions given pick it
-    (length, width and thickness: rectangular); quantity is 1 when not given.
+    P1 and C3). With no shape named the shape is rectangular, unless no
+    width is given and a diameter (cylinder) or a top or bottom width
+    (trapezoidal section) is;
+    quantity is 1 when not given. The shape's own dimensions are required:
+    one missing or 0 is refused by name, never computed as 0 m3 (a
+    trapezoidal section may have one width of 0). A dimension of another
+    shape is not used and is not a default.
     """
-    if min(float(length_m), float(width_m), float(thickness_m),
-           float(diameter_m), float(height_m), float(top_width_m),
-           float(bottom_width_m), float(depth_m)) < 0:
-        return {"error": "concrete_volume dimensions must be >= 0."}
+    given = {key: (None if value in (None, "") else float(value)) for key, value in (
+        ("length_m", length_m), ("width_m", width_m), ("thickness_m", thickness_m),
+        ("diameter_m", diameter_m), ("height_m", height_m), ("top_width_m", top_width_m),
+        ("bottom_width_m", bottom_width_m), ("depth_m", depth_m))}
+    negative = [key for key, value in given.items() if value is not None and value < 0]
+    if negative:
+        return {"error": f"concrete_volume dimensions must be >= 0: {', '.join(negative)} below 0."}
     qty = _concrete_quantity(quantity)
     if qty is None:
         return {"error": "concrete_volume quantity must be > 0."}
@@ -93,22 +138,31 @@ def concrete_volume(
         return {"error": (f"waste_percent {written_in_full(waste)} reads as a fraction, and waste_percent is "
                           f"in percent: write {written_in_full(waste * 100)} for {written_in_full(waste * 100)} percent.")}
     s = (shape or "rectangular").strip().lower()
-    if s == "rectangular" and not float(length_m):
-        # No shape named: the dimensions given say which one it is.
-        if float(diameter_m) and float(height_m):
+    if s == "rectangular" and given["width_m"] is None:
+        # No shape named and no width (every rectangular element has one):
+        # a diameter or a top or bottom width says which shape it is. A
+        # thickness is not looked at: a height or depth may be copied into it.
+        if given["diameter_m"] is not None:
             s = "cylinder"
-        elif (float(top_width_m) or float(bottom_width_m)) and float(depth_m):
+        elif given["top_width_m"] is not None or given["bottom_width_m"] is not None:
             s = "trapezoidal"
+    if s not in ("cylinder", "trapezoidal"):
+        s = "rectangular"
+    # The shape's own dimensions are required: a missing or 0 one is refused
+    # by name, never computed as 0 m3 (owner's policy 12 Dec, P6 and P7).
+    needs = _CONCRETE_SHAPE_DIMENSIONS[s]
+    refusal = _concrete_dimension_refusal(s, needs, given)
+    if refusal:
+        return {"error": refusal}
     if s == "cylinder":
-        unit = math.pi * (diameter_m / 2.0) ** 2 * height_m
+        unit = math.pi * (given["diameter_m"] / 2.0) ** 2 * given["height_m"]
         expr = f"pi*({diameter_m}/2)^2*{height_m}"
     elif s == "trapezoidal":
-        area = (top_width_m + bottom_width_m) / 2.0 * depth_m
-        unit = area * length_m
+        area = (given["top_width_m"] + given["bottom_width_m"]) / 2.0 * given["depth_m"]
+        unit = area * given["length_m"]
         expr = f"(({top_width_m}+{bottom_width_m})/2*{depth_m})*{length_m}"
     else:
-        s = "rectangular"
-        unit = length_m * width_m * thickness_m
+        unit = given["length_m"] * given["width_m"] * given["thickness_m"]
         expr = f"{length_m}*{width_m}*{thickness_m}"
     if qty != 1:
         expr = f"{qty:g}*({expr})"
