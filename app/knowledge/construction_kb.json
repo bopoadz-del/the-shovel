@@ -43,20 +43,26 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Earthworks swelling factor from Proctor density and compaction",
-      "statement": "Swelling factor = (Proctor density A x Compaction C / 100) / Loose density B, with C in percent as the source table gives it (96 for 96 percent). Reference table sub-base row: A=2.18, B=1.6, C=96 gives D=1.308, the published 1.31. C is always a percent; a fraction such as 0.96 is the wrong convention and is refused, and so is a value of 0 or less or above 110 (field compaction does not reach 110 percent of the modified Proctor density). A and B are densities in t/m3 and are refused at 0 or less.",
+      "statement": "Swelling factor = (Proctor density A x Compaction C / 100) / Loose density B, with C in percent as the source table gives it (96 for 96 percent). Reference table sub-base row: A=2.18, B=1.6, C=96 gives D=1.308, the published 1.31. C is always a percent; a fraction such as 0.96 is the wrong convention and is refused, and so is a value of 0 or less or above 110 (field compaction does not reach 110 percent of the modified Proctor density). A and B are densities in t/m3 and are refused at 0 or less or above 3 (a kg/m3 figure such as 2180 is refused naming t/m3: no soil is denser than 3 t/m3). B above A, or above the compacted density A x C / 100, is refused: loose material is lighter than the same material compacted, so the swelling factor D is never under 1 (earthworks.compacted_material refuses a D under 1).",
       "expression": "(A * C) / (100 * B)",
       "variables": {
         "A": {
           "unit": "ton/meter**3",
           "desc": "Modified Proctor density",
           "above_zero": true,
-          "form": "a density in t/m3"
+          "form": "a density in t/m3, 2.18 for 2,180 kg/m3; no soil is denser than 3 t/m3 (its mineral grains are about 2.65 t/m3)",
+          "max": 3
         },
         "B": {
           "unit": "ton/meter**3",
           "desc": "Loose density",
           "above_zero": true,
-          "form": "a density in t/m3"
+          "form": "a loose density in t/m3, 1.6 for 1,600 kg/m3; loose material is lighter than the same material at its modified Proctor density A or compacted in the field (A x C / 100), so the swelling factor is never under 1",
+          "max": 3,
+          "at_most": [
+            "A",
+            "A * C / 100"
+          ]
         },
         "C": {
           "unit": "percent",
@@ -1948,7 +1954,7 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Theoretical bitumen consumption of laid asphalt",
-      "statement": "Theoretical bitumen (t) = tonnage of asphalt laid x the course's bitumen content (% by mass of mix) / 100, per course layer. The bitumen content is an input (the course's sheet notes base 3.6 %, binder 4.15 %, wearing 4.45 %; see asphalt.bitumen_content). The monthly material sheet sets this against the bitumen actually consumed and the budget. The bitumen content is in percent (4.45 for 4.45 %); a fraction such as 0.0445 is refused. Site-practice knowledge from course material; not a code or standard requirement. Refused: a bitumen content above 100 (a part of the mix cannot exceed the whole mix) or below 0, and a negative tonnage laid; 0 t laid is a real period figure and gives 0 t.",
+      "statement": "Theoretical bitumen (t) = tonnage of asphalt laid x the course's bitumen content (% by mass of mix) / 100, per course layer. The bitumen content is an input (the course's sheet notes base 3.6 %, binder 4.15 %, wearing 4.45 %; see asphalt.bitumen_content). The monthly material sheet sets this against the bitumen actually consumed and the budget. The bitumen content is in percent (4.45 for 4.45 %); a fraction such as 0.0445 is refused. Site-practice knowledge from course material; not a code or standard requirement. Refused: a bitumen content above 100 (a part of the mix cannot exceed the whole mix) or of 0 or less (asphalt is bound by its bitumen, so the content is more than 0), and a negative tonnage laid; 0 t laid is a real period figure and gives 0 t.",
       "expression": "tonnage_laid * bitumen_content / 100",
       "variables": {
         "tonnage_laid": {
@@ -1962,7 +1968,8 @@
           "desc": "Bitumen content of that course, % by mass of total mix",
           "refuse_fraction": true,
           "max": 100,
-          "form": "a percent by mass of the mix, 4.45 for 4.45 percent"
+          "form": "a percent by mass of the mix, 4.45 for 4.45 percent",
+          "above_zero": true
         }
       },
       "thresholds": {
@@ -1992,7 +1999,7 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Budgeted bitumen for laid asphalt",
-      "statement": "Budget bitumen (t) = tonnage of asphalt laid x the budget allowance (%) / 100. The allowance is an input and depends on the bitumen grade (the course's sheet notes 4.5 % for 60/70 and 4.8 % for 40/50). The material sheet sets the budget against theoretical and actual consumption. The allowance is in percent (4.5 for 4.5 %); a fraction such as 0.045 is refused. Site-practice knowledge from course material; not a code or standard requirement. Refused: an allowance above 100 (a part of the mix cannot exceed the whole mix) or below 0, and a negative tonnage laid; 0 t laid is a real period figure and gives 0 t.",
+      "statement": "Budget bitumen (t) = tonnage of asphalt laid x the budget allowance (%) / 100. The allowance is an input and depends on the bitumen grade (the course's sheet notes 4.5 % for 60/70 and 4.8 % for 40/50). The material sheet sets the budget against theoretical and actual consumption. The allowance is in percent (4.5 for 4.5 %); a fraction such as 0.045 is refused. Site-practice knowledge from course material; not a code or standard requirement. Refused: an allowance above 100 (a part of the mix cannot exceed the whole mix) or of 0 or less (a budget for an asphalt mix allows for its bitumen, so the allowance is more than 0), and a negative tonnage laid; 0 t laid is a real period figure and gives 0 t.",
       "expression": "tonnage_laid * budget_allowance / 100",
       "variables": {
         "tonnage_laid": {
@@ -2006,7 +2013,8 @@
           "desc": "Budget bitumen allowance for the grade used, % of mix",
           "refuse_fraction": true,
           "max": 100,
-          "form": "a percent of the mix, 4.5 for 4.5 percent"
+          "form": "a percent of the mix, 4.5 for 4.5 percent",
+          "above_zero": true
         }
       },
       "thresholds": {
@@ -2165,7 +2173,7 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Marshall stiffness of an asphalt mix",
-      "statement": "Marshall stiffness (kg/mm) = Marshall stability (kg) / Marshall flow (mm), the quotient behind the course's mix requirement of at least 500 kg/mm for base, binder and wearing courses (with stability at least 1000 kg and flow 2-4 mm). The course's mix design result, stability 1633 kg at flow 2.6 mm, gives about 628 kg/mm. Site-practice knowledge from course material; not a code or standard requirement. Refused: a stability or a flow of 0 or less (both are measured positive at failure).",
+      "statement": "Marshall stiffness (kg/mm) = Marshall stability (kg) / Marshall flow (mm), the quotient behind the course's mix requirement of at least 500 kg/mm for base, binder and wearing courses (with stability at least 1000 kg and flow 2-4 mm). The course's mix design result, stability 1633 kg at flow 2.6 mm, gives about 628 kg/mm. Site-practice knowledge from course material; not a code or standard requirement. Refused: a stability or a flow of 0 or less (both are measured positive at failure), and a flow above 8 mm, twice the top of the 2-4 mm range (a figure such as 150 is a reading in another unit, not millimetres).",
       "expression": "marshall_stability / marshall_flow",
       "variables": {
         "marshall_stability": {
@@ -2178,7 +2186,8 @@
           "unit": "millimeter",
           "desc": "Marshall flow at failure",
           "above_zero": true,
-          "form": "a flow in mm"
+          "form": "a flow in mm; the course requires 2 to 4 mm, and a flow above 8 mm, twice the top of that range, is a figure in another unit (such as a dial reading in 0.01 inch or 0.1 mm divisions)",
+          "max": 8
         }
       },
       "thresholds": {
@@ -3048,7 +3057,7 @@
       "domain": "construction.roads",
       "type": "formula",
       "title": "Water to add for compaction per day",
-      "statement": "Water to add (t/day) = daily fill quantity x material density x (optimum moisture - natural moisture) / 100, moisture in percent. A negative result means the fill is wetter than optimum: no water is added and the fill needs drying out, which this formula does not size. Water per hour = daily water / working hours; tankers = water per hour / (tanker load x trips per hour) rounded up (equipment.cycle_production then equipment.machines_required, with the tanker load in t). The optimum moisture is in percent (8 for 8 %); a fraction such as 0.08 is refused, and so is a negative moisture and an optimum moisture above 100 (more water than dry soil by mass is not a compactable fill). The natural moisture has no upper bound: a wet clay or peat can hold more than 100 percent. A daily quantity or density of 0 or less is refused. Site-practice knowledge from course material; not a code or standard requirement.",
+      "statement": "Water to add (t/day) = daily fill quantity x material density x (optimum moisture - natural moisture) / 100, moisture in percent. A negative result means the fill is wetter than optimum: no water is added and the fill needs drying out, which this formula does not size. Water per hour = daily water / working hours; tankers = water per hour / (tanker load x trips per hour) rounded up (equipment.cycle_production then equipment.machines_required, with the tanker load in t). The optimum moisture is in percent (8 for 8 %); a fraction such as 0.08 is refused, and so is a negative moisture, an optimum moisture of 0 (a soil compacts best with some water, so its laboratory optimum is more than 0) and an optimum moisture above 100 (more water than dry soil by mass is not a compactable fill). The natural moisture has no upper bound: a wet clay or peat can hold more than 100 percent. A daily quantity or density of 0 or less is refused, and so is a density above 3 t/m3 (a kg/m3 figure such as 2000 is refused naming t/m3). Site-practice knowledge from course material; not a code or standard requirement.",
       "expression": "daily_quantity * density * (optimum_moisture - natural_moisture) / 100",
       "variables": {
         "daily_quantity": {
@@ -3061,14 +3070,16 @@
           "unit": "tonne/meter**3",
           "desc": "Material density the daily quantity is measured at",
           "above_zero": true,
-          "form": "a density in t/m3, 2 for 2 t/m3"
+          "form": "a density in t/m3, 2 for 2,000 kg/m3; no soil or fill is denser than 3 t/m3",
+          "max": 3
         },
         "optimum_moisture": {
           "unit": "percent",
           "desc": "Optimum moisture content (laboratory)",
           "refuse_fraction": true,
           "max": 100,
-          "form": "a percent of dry mass, 8 for 8 percent"
+          "form": "a percent of dry mass, 8 for 8 percent",
+          "above_zero": true
         },
         "natural_moisture": {
           "unit": "percent",
