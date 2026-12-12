@@ -67,8 +67,9 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
 #: Pack lines the owner approved, per pack and part: stage 1 (5 Dec), and
 #: the 35 lines of sheet 1 (tests/fixtures/sheet1_owner_final_35.md) with the
 #: two formulas they wait on, monte_carlo_cost_percentiles and
-#: validate_design_status (owner, 11 Dec). A line not listed here is not
-#: approved.
+#: validate_design_status (owner, 11 Dec), and sheet 2's 20 ready lines in the
+#: planning and procurement packs (owner, 12 Dec rulings). A line not listed
+#: here is not approved.
 APPROVED_LINES = {
     "kernel:base": {
         "formulas": {"formula:arithmetic_step", "formula:backfill_volume", "formula:calendar_date_step",
@@ -106,16 +107,34 @@ APPROVED_LINES = {
     "kernel:planning": {
         "formulas": {"formula:crew_sizing", "formula:productivity_manpower_duration",
                      "formula:progress_kpi", "formula:progress_quantity",
-                     "formula:monte_carlo_cost_percentiles"},
-        "knowledge": set(),
+                     "formula:monte_carlo_cost_percentiles",
+                     # sheet 2 (owner, 12 Dec)
+                     "formula:cash_flow", "formula:cpm_network", "formula:critical_path_float",
+                     "formula:crew_days_from_rate_row",
+                     "formula:electrical_installation_sequence", "formula:floor_cycle_progress",
+                     "formula:manhours_scurve", "formula:monte_carlo_percentiles",
+                     "formula:plumbing_flow_programme", "formula:productivity_benchmark",
+                     "formula:supervision_ratio"},
+        "knowledge": {"knowledge:productivity_norms_planning_defaults"},
         # l2 and l3: approved 5 Dec, and approved again under the hat's
         # rewritten rule lines (owner, 10 Dec: "the planning rules, they are
         # approved"); their fingerprints cover the hat's rules. l2 keeps its
         # own words as on main (owner, 10 Dec: "for critical path it stays");
         # it is re-stamped only because the hat's rules line it is written
         # against changed.
-        "skills": {"skill:planning.l2", "skill:planning.l3"},
-        "chains": {"crew_plan_to_productivity", "programme_to_crew_productivity"},
+        # l1, l4 and l5: sheet 2 (owner, 12 Dec), their words now carrying
+        # the stored procedures' steps and refusals.
+        "skills": {"skill:planning.l1", "skill:planning.l2", "skill:planning.l3",
+                   "skill:planning.l4", "skill:planning.l5"},
+        # benchmark_rate_to_crews: sheet 2 (owner, 12 Dec), whole now that
+        # its step 0 productivity_benchmark is on.
+        "chains": {"benchmark_rate_to_crews", "crew_plan_to_productivity",
+                   "programme_to_crew_productivity"},
+    },
+    "kernel:procurement": {
+        "formulas": {"formula:bid_weighted_totals", "formula:evaluate_tender"},
+        "knowledge": {"knowledge:procurement.tender_lifecycle", "knowledge:roads.heavy_lift_feasibility"},
+        "skills": set(), "chains": set(),
     },
     # Chains approved before stage 1; every line of these two packs not listed
     # above stays as it was.

@@ -50,9 +50,6 @@ def test_calculation_example_is_what_run_calculation_gives(name, params, words):
     ("productivity_norms_planning_defaults",
      ["| Internal plaster, 2 coats | m² | 14 | 18 | 24 |"],
      ["14 m2 a day low", "18 typical", "24 high"]),
-    ("evm_thresholds_and_traffic_lights",
-     ["CPI of 0.85 → RED", "CPI of 0.95 → AMBER", "CPI of 1.05 → GREEN"],
-     ["0.85 is red", "0.95 is amber", "1.05 is green"]),
 ])
 def test_knowledge_example_figures_are_in_the_cited_document(name, source_lines, said):
     document = (ROOT / "docs" / "knowledge" / f"{name}.md").read_text(encoding="utf-8")

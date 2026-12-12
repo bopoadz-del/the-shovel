@@ -120,7 +120,7 @@ _PLUMBING_K = Constants(
     display_name='Plumbing installation programme',
     description='Plumbing installation programme: stage durations from submittal to handover.',
     inputs={
-        'floor_area_m2': Param('m2', 0, 1e8, label='floor area'),
+        'floor_area_m2': Param('m2', 0, 1e8, label='floor area', above_lo=True),
         'num_floors': Param('count', 1, 300, label='number of floors'),
     },
     outputs={'stages': '-', 'cumulative_days': 'days', 'total_days': 'days'},

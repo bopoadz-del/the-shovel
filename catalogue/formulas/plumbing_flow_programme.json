@@ -16,7 +16,8 @@
           100000000.0
         ],
         "required": true,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "num_floors",
