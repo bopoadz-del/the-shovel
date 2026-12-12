@@ -24,12 +24,11 @@
         "type": "number",
         "unit": "kg/m3",
         "range": [
-          0,
+          50,
           1000
         ],
         "required": true,
-        "basis": "",
-        "lower_bound_excluded": true
+        "basis": ""
       },
       {
         "name": "cement_price_per_t",
@@ -217,12 +216,11 @@
         "type": "number",
         "unit": "kg/m3",
         "range": [
-          0,
+          300,
           4000
         ],
         "required": false,
-        "basis": "",
-        "lower_bound_excluded": true
+        "basis": ""
       },
       {
         "name": "water_l_m3",
@@ -230,12 +228,11 @@
         "type": "number",
         "unit": "L/m3",
         "range": [
-          0,
+          50,
           400
         ],
         "required": false,
-        "basis": "",
-        "lower_bound_excluded": true
+        "basis": ""
       },
       {
         "name": "currency",

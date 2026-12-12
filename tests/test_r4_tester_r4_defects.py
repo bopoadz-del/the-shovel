@@ -141,3 +141,27 @@ def test_a_mix_content_above_the_stated_range_names_the_same_top(field, value, l
     out = cf.run_calculation("cost_buildup_concrete", {**_MIX, field: value})
     assert out.get("status") != "success"
     assert (limit in out["error"]) == True, out  # noqa: E712
+
+
+# ── natural moisture: one stated convention ────────────────────────────────
+@pytest.mark.parametrize(
+    "natural,expected",
+    [
+        # 1000 m3 x 2 t/m3 x (8 - 0.5) / 100 = 150 t: under 1 is under 1 percent
+        (0.5, 150.0),
+        # 1000 x 2 x (8 - 3) / 100 = 100 t
+        (3, 100.0),
+    ],
+)
+def test_natural_moisture_is_a_percent_including_under_one(natural, expected):
+    out = evaluate("earthworks.compaction_water", daily_quantity=1000, density=2,
+                   optimum_moisture=8, natural_moisture=natural)
+    assert out["result"] == expected
+
+
+@pytest.mark.parametrize("natural", [-1, -0.5])
+def test_a_negative_natural_moisture_is_refused_by_name(natural):
+    with pytest.raises(ValueError) as caught:
+        evaluate("earthworks.compaction_water", daily_quantity=1000, density=2,
+                 optimum_moisture=8, natural_moisture=natural)
+    assert str(caught.value).startswith("natural_moisture is in percent and must be 0 or more") == True  # noqa: E712
