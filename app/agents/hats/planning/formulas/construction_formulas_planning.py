@@ -225,10 +225,18 @@ def cpm_network(activities: List[Dict], project_start: Optional[str] = None,
     if project_start not in (None, ""):
         work_days = calendar.get("work_weekdays") if isinstance(calendar, dict) else None
         if work_days in (None, "", []):
+            import datetime as _dt
+            try:
+                _dt.date.fromisoformat(str(project_start).strip())
+                bad_start = []
+            except ValueError:
+                bad_start = ["project_start"]
+            start_note = (f" The project start {project_start!r} is not a date: give it as YYYY-MM-DD."
+                          if bad_start else "")
             return {"error": ("calendar dates need the project's working week: give calendar "
                               "work_weekdays (Monday=0, so a Sunday to Thursday week is 6, 0, 1, 2, 3); "
-                              "no working week is assumed."),
-                    "needs_input": ["calendar"]}
+                              "no working week is assumed." + start_note),
+                    "needs_input": bad_start + ["calendar"]}
         settings["project_start"] = project_start
     if calendar not in (None, "", {}):
         settings["calendar"] = calendar

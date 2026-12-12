@@ -310,7 +310,8 @@ def test_finishes_floored_working_still_multiplies_out(window):
 def test_finishes_without_a_height_is_refused_with_no_working(height):
     r = interior_finishes_takeoff(
         floor_area_m2=80.0, perimeter_m=36.4, room_count=3,
-        floor_to_ceiling_m=height,
+        floor_to_ceiling_m=height, doors_per_room=0,
+        shared_wall_fraction=0.5, window_deduction_m2=0,
     )
     assert r.get("status") == "error" and "floor_to_ceiling_m" in r["error"], r
     assert "basis" not in r and "wall_paint_m2" not in r, r

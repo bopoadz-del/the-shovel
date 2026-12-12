@@ -137,7 +137,12 @@ def test_critical_rules_refuses_empty_text(body):
     assert "error" in enforce_critical_rules(body)
 
 
-# --- evaluate_tender: weighted sum, default 0.45/0.45/0.07/0.03 ---------------
+# --- evaluate_tender: weighted sum of the given weights -----------------------
+# The weights are the user's or the tender's (owner's 12 Dec policy, P1):
+# these cases pass the figures the calculator used to assume.
+_TENDER_W = {"technical": 0.45, "commercial": 0.45, "hse": 0.07, "local_content": 0.03}
+
+
 @pytest.mark.parametrize("rows,order,totals", [
     # A: 80x.45 + 70x.45 + 90x.07 + 50x.03 = 36 + 31.5 + 6.3 + 1.5 = 75.3
     # B: 70x.45 + 90x.45 + 60x.07 + 100x.03 = 31.5 + 40.5 + 4.2 + 3 = 79.2
@@ -151,7 +156,7 @@ def test_critical_rules_refuses_empty_text(body):
      ["D", "C"], {"C": 61.0, "D": 67.1}),
 ])
 def test_tender_default_weights_rank_by_weighted_total(rows, order, totals):
-    out = evaluate_tender(rows)
+    out = evaluate_tender(rows, _TENDER_W)
     ranked = out["ranked_tenderers"]
     assert [r["name"] for r in ranked] == order
     for r in ranked:
@@ -202,11 +207,16 @@ def test_tender_suffixed_score_wins_over_bare_value():
 
 @pytest.mark.parametrize("tenderers", [[], None])
 def test_tender_refuses_no_tenderers(tenderers):
-    assert "error" in evaluate_tender(tenderers)
+    assert "error" in evaluate_tender(tenderers, _TENDER_W)
+
+
+def test_tender_without_weights_asks_for_them():
+    out = evaluate_tender([{"name": "A", "technical": 80}], {})
+    assert out["needs_input"] == ["weights"]
 
 
 def test_tender_refuses_tenderers_without_any_criterion_score():
-    out = evaluate_tender([{"name": "A", "colour": "red"}, {"name": "B"}])
+    out = evaluate_tender([{"name": "A", "colour": "red"}, {"name": "B"}], _TENDER_W)
     assert "error" in out
 
 
@@ -303,7 +313,7 @@ def test_guardrail_heights_convert_from_the_stated_inches(part, inches, mm, m):
     # blockwork x 0.25 = 24; skirting 40 - 6 = 34
     (dict(floor_area_m2=72.5, perimeter_m=40, room_count=3, floor_to_ceiling_m=2.7,
           door_width_m=1.0, door_height_m=2.0, doors_per_room=2,
-          shared_wall_fraction=0.25),
+          shared_wall_fraction=0.25, window_deduction_m2=0),
      dict(floor_screed_m2=72.5, ceiling_finish_m2=72.5, gross_wall_face_m2=108,
           door_deduction_m2=12, wall_paint_m2=96, blockwork_m2=24, skirting_m=34)),
 ])
@@ -316,10 +326,12 @@ def test_interior_finishes_takeoff(kw, want):
 @pytest.mark.parametrize("kw", [
     # 4 x 1 = 4 m2 of wall; deductions 4.5 x 1 + 5 > 4; skirting 4 - 4.5 < 0
     dict(floor_area_m2=1, perimeter_m=4, room_count=1, floor_to_ceiling_m=1,
-         door_width_m=4.5, door_height_m=1, doors_per_room=1, window_deduction_m2=5),
+         door_width_m=4.5, door_height_m=1, doors_per_room=1, window_deduction_m2=5,
+         shared_wall_fraction=0.5),
     # 6 x 1 = 6 m2; 2 rooms x 3.5 x 1 = 7 > 6; skirting 6 - 7 < 0
     dict(floor_area_m2=2, perimeter_m=6, room_count=2, floor_to_ceiling_m=1,
-         door_width_m=3.5, door_height_m=1, doors_per_room=1),
+         door_width_m=3.5, door_height_m=1, doors_per_room=1,
+         shared_wall_fraction=0.5, window_deduction_m2=0),
 ])
 def test_interior_finishes_deductions_never_go_below_zero(kw):
     out = interior_finishes_takeoff(**kw)
@@ -331,7 +343,8 @@ def test_interior_finishes_deductions_never_go_below_zero(kw):
 @pytest.mark.parametrize("height", [0, -2.5])
 def test_interior_finishes_refuses_a_missing_height(height):
     out = interior_finishes_takeoff(floor_area_m2=10, perimeter_m=12, room_count=1,
-                                    floor_to_ceiling_m=height)
+                                    floor_to_ceiling_m=height, doors_per_room=0,
+                                    shared_wall_fraction=0.5, window_deduction_m2=0)
     assert "error" in out
 
 
@@ -399,7 +412,8 @@ def test_manhours_scurve_refuses_a_zero_plan(planned):
     ("interior_finishes_takeoff", {"floor_area_m2": 72.5, "perimeter_m": 40, "room_count": 3,
                                    "floor_to_ceiling_m": 2.7, "door_width_m": 1.0,
                                    "door_height_m": 2.0, "doors_per_room": 2,
-                                   "shared_wall_fraction": 0.25}, "wall_paint_m2", 96.0),
+                                   "shared_wall_fraction": 0.25, "window_deduction_m2": 0},
+     "wall_paint_m2", 96.0),
     ("manhours_scurve", {"planned_mh": [100, 200, 300, 400], "actual_mh": [120, 250]},
      "productivity_index", 0.811),
 ])

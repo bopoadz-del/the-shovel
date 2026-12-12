@@ -161,7 +161,11 @@ def test_m15_erection_then_lift_capacity_then_crane_hire(beam_t, rig_t, dyn, cha
     hire = _ok("crane_cost_estimate", {
         "num_cranes": 1, "crane_capacity_tons": chart_t, "duration_months": months,
         "dry_hire_rate_per_month": dry, "operator_rate_per_month": op,
-        "riggers_rate_per_month": rig_rate})
+        "riggers_rate_per_month": rig_rate,
+        # stated by the caller, never assumed (owner's policy 12 Dec 2026): the
+        # crew is included, and the mobilisation lump sums are the old ratios
+        "include_operator": True, "include_riggers": True,
+        "mobilization_per_crane": dry * 0.5, "demobilization_per_crane": dry * 0.375})
     assert hire["per_crane_monthly"] == pytest.approx(monthly, rel=_REL)
     assert hire["total_project_cost"] == pytest.approx(total, rel=_REL)
 

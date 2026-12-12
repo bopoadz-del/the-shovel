@@ -43,7 +43,13 @@ _TOTAL_SAR_100 = 30883.0
 
 def test_cost_buildup_concrete_waste_is_on_material_only():
     """Plant, labour, power and the indirect line are not wasted."""
-    r = run_calculation("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES})
+    # The contents and percentages are required inputs (owner's policy 12 Dec
+    # 2026): the figures the old defaults used, percents in percent.
+    r = run_calculation("cost_buildup_concrete", {
+        "quantity_m3": 100, **CONCRETE_RATES,
+        "cement_kg_m3": 400, "microsilica_kg_m3": 12, "plasticizer_lit_m3": 5,
+        "indirect_percent": 18, "margin_percent": 15, "waste_percent": 3,
+    })
     assert r["status"] == "success", r
     inner = r["result"]
     assert inner["material_cost_per_m3"] == pytest.approx(160.93, abs=0.01)

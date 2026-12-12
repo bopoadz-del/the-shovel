@@ -401,7 +401,12 @@ def chains_off_steps(packs: Dict[str, Dict[str, Any]],
     reports it."""
     entries = entries if entries is not None else _entries()
     let = {kid: set(approved_lines(pack, entries)) for kid, pack in packs.items()}
-    home = {line["id"]: kid for kid, pack in packs.items() for line in pack.get("formulas") or []}
+    # The packs that hold each formula line; a step is on when any of them
+    # switches it on (a shipped formula has one home pack).
+    home: Dict[str, List[str]] = {}
+    for kid, pack in packs.items():
+        for line in pack.get("formulas") or []:
+            home.setdefault(line["id"], []).append(kid)
     out: Dict[Tuple[str, str], List[str]] = {}
     for kid, pack in packs.items():
         for chain in pack.get("chains") or []:
@@ -410,7 +415,8 @@ def chains_off_steps(packs: Dict[str, Dict[str, Any]],
             # A step whose formula no loaded pack holds is not judged here (a
             # root with some packs only); every shipped formula has a pack line.
             off = [f"step {n} {step['formula']}" for n, step in enumerate(chain["steps"])
-                   if step["formula"] in home and f"formulas/{step['formula']}" not in let[home[step["formula"]]]]
+                   if step["formula"] in home
+                   and not any(f"formulas/{step['formula']}" in let[h] for h in home[step["formula"]])]
             if off:
                 out[(kid, chain["id"])] = off
     return out

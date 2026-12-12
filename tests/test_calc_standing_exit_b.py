@@ -40,6 +40,12 @@ from tests.example_project_rates import (  # noqa: F401
     CONCRETE_RATES, ELECTRICAL_STAGE_RATES, FORMWORK_RATES, MOBILIZATION_RATES, REBAR_RATES,
 )
 
+
+# Contents and percents of the concrete build-up are the project's (owner's
+# 12 Dec policy, P1/P4): the figures the calculator used to assume.
+_CONCRETE_PLAN = {"cement_kg_m3": 400, "microsilica_kg_m3": 12, "plasticizer_lit_m3": 5,
+                  "indirect_percent": 18, "margin_percent": 15, "waste_percent": 3}
+
 _SHEAR_REQUIRED = (
     ("udl_w_kn_m", "kN/m"),
     ("span_m", "m"),
@@ -291,7 +297,7 @@ def test_live_probe_excavation_keeps_bank_600_and_bulked_750():
 
 def test_json_string_params_nest_binds():
     inner = _ok("cost_buildup_concrete", {
-        "params": json.dumps({"quantity_m3": 100, **CONCRETE_RATES}),
+        "params": json.dumps({"quantity_m3": 100, **CONCRETE_RATES, **_CONCRETE_PLAN}),
     })
     assert inner["total_project_value"] == pytest.approx(30883, abs=2)
 
@@ -376,9 +382,9 @@ def test_concrete_volume_t_and_lwt_aliases():
 
 
 def test_cost_buildup_concrete_qty_and_volume_aliases():
-    inner = _ok("cost_buildup_concrete", {"qty": 100, **CONCRETE_RATES})
+    inner = _ok("cost_buildup_concrete", {"qty": 100, **CONCRETE_RATES, **_CONCRETE_PLAN})
     assert inner["total_project_value"] == pytest.approx(30883, abs=2)
-    via_vol = _ok("cost_buildup_concrete", {"volume": 100, **CONCRETE_RATES})
+    via_vol = _ok("cost_buildup_concrete", {"volume": 100, **CONCRETE_RATES, **_CONCRETE_PLAN})
     assert via_vol["total_project_value"] == pytest.approx(30883, abs=2)
 
 

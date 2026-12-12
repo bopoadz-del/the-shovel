@@ -235,11 +235,12 @@ def test_m04_depth_without_soil_weight_does_not_invent_overburden(b, load, allow
 
 
 # ------------------------------- M11 cut / fill -> truck loads -> haul cost
-# balance = cut - fill (bank); loose = balance x (1 + bulking); loads = ceil(loose / 12).
+# balance = cut - fill (bank); loose = balance x bulking factor (1.20 for +20
+# percent, owner's 12 Dec policy C3); loads = ceil(loose / 12).
 
 @pytest.mark.parametrize("cut, fill, bulk, truck, per_load, bal, loose, loads, cost", [
-    (4_200, 3_000, 0.20, 12, 45, 1_200, 1_440, 120, 5_400),  # 1,440 / 12 = 120 exact; x 45
-    (2_500, 1_800, 0.25, 12, 50, 700, 875, 73, 3_650),       # 875 / 12 = 72.92 -> 73 loads (UP); x 50
+    (4_200, 3_000, 1.20, 12, 45, 1_200, 1_440, 120, 5_400),  # 1,440 / 12 = 120 exact; x 45
+    (2_500, 1_800, 1.25, 12, 50, 700, 875, 73, 3_650),       # 875 / 12 = 72.92 -> 73 loads (UP); x 50
 ])
 def test_m11_cut_fill_surplus_to_truck_loads(cut, fill, bulk, truck, per_load, bal, loose, loads, cost):
     ear = _ok("cut_fill_balance", {"cut_volume_m3": cut, "fill_volume_m3": fill,

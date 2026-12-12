@@ -298,7 +298,7 @@
     },
     {
       "id": "formula:supervision_ratio",
-      "fingerprint": "sha256:9d0307fd9c50ac32",
+      "fingerprint": "sha256:ca30851a8a4a467c",
       "approved": true,
       "purpose": "Supervisors per discipline and in total, HSE officers and document controllers for the quantities of concrete, steel, piping, cable and area the caller gives, at the quantity per supervisor the caller gives. Only the disciplines with a quantity are reported, and with no quantity at all it refuses. Each discipline's supervisors, the HSE officers and the document controllers are each rounded up to whole persons.",
       "not_to_be_confused_with": [

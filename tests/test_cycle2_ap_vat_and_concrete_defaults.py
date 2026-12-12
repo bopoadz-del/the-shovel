@@ -18,6 +18,14 @@ from __future__ import annotations
 from tests.example_project_rates import CONCRETE_RATES, REBAR_RATES  # noqa: F401
 import json
 
+# Contents, waste, indirect and margin are the project's (owner's 12 Dec
+# policy, P1/P4: percents in percent, margin on selling price): the figures
+# the calculators used to assume, passed as inputs.
+_CONCRETE_PLAN = {"cement_kg_m3": 400, "microsilica_kg_m3": 12, "plasticizer_lit_m3": 5,
+                  "indirect_percent": 18, "margin_percent": 15, "waste_percent": 3}
+_REBAR_PLAN = {"labour_mhr_t": 90, "crane_hr_t": 2, "waste_percent": 10,
+               "indirect_percent": 18, "margin_percent": 15}
+
 import pytest
 
 from app.agents.runtime import (
@@ -207,7 +215,7 @@ def _doc_rag() -> dict:
 
 @pytest.mark.parametrize("ask", CONCRETE_ASKS)
 def test_concrete_default_rates_state_the_calculator_not_a_document_total(ask):
-    env, tool = _calc_tool("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES})
+    env, tool = _calc_tool("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES, **_CONCRETE_PLAN})
     selling = env["result"]["selling_price_per_m3"]
     total = env["result"]["total_project_value"]
     reply = (
@@ -225,7 +233,7 @@ def test_concrete_default_rates_state_the_calculator_not_a_document_total(ask):
 def test_concrete_default_rates_refusal_does_not_replace_the_tool_result():
     """The tool ran. The no-rate refusal must not be the answer."""
     ask = CONCRETE_ASKS[1]
-    env, tool = _calc_tool("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES})
+    env, tool = _calc_tool("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES, **_CONCRETE_PLAN})
     out = _postprocess_answer(
         _CG_REFUSAL, _doc_rag(),
         [{"role": "user", "content": ask}, tool],
@@ -236,7 +244,7 @@ def test_concrete_default_rates_refusal_does_not_replace_the_tool_result():
 def test_cost_gate_does_not_refuse_a_successful_concrete_cost_calc():
     """Guard path: an ungrounded document total must not wipe the tool."""
     ask = CONCRETE_ASKS[2]
-    env, tool = _calc_tool("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES})
+    env, tool = _calc_tool("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES, **_CONCRETE_PLAN})
     selling = env["result"]["selling_price_per_m3"]
     total = env["result"]["total_project_value"]
     reply = (
@@ -252,7 +260,7 @@ def test_cost_gate_does_not_refuse_a_successful_concrete_cost_calc():
 
 def test_rebar_default_rates_sibling_keeps_the_calculator():
     """Same shape for another deterministic cost calculator."""
-    env, tool = _calc_tool("cost_buildup_rebar", {"quantity_kg": 1000, **REBAR_RATES})
+    env, tool = _calc_tool("cost_buildup_rebar", {"quantity_kg": 1000, **REBAR_RATES, **_REBAR_PLAN})
     selling = env["result"]["selling_price_per_t"]
     total = env["result"]["total_project_value"]
     injected = (

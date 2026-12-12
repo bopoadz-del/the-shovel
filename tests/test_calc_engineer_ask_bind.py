@@ -216,8 +216,11 @@ def test_modulus_of_rupture_engineer_ask_binds():
 
 
 def test_rebar_by_area_engineer_ask_binds():
+    # one way or both is the caller's statement (required, never assumed): it
+    # comes as an argument; the figures are bound from the ask's words
     inner = _ok("rebar_by_area", {
         "text": "rebar_by_area 20 m2, spacing 200 mm, d12",
+        "both_ways": False,
     })
     assert inner["total_mass_kg"] == pytest.approx(88.8, abs=0.2)
 
@@ -253,7 +256,8 @@ def test_progress_quantity_engineer_ask_binds():
 
 def test_resource_line_cost_engineer_ask_binds():
     inner = _ok("resource_line_cost", {
-        "text": "resource_line_cost quantity 100, daily_output 10, day_rate 280",
+        "text": ("resource_line_cost quantity 100, daily_output 10, day_rate 280, "
+                 "plant_fraction_of_labour 0"),
     })
     assert inner["labour_cost"] == pytest.approx(2800.0, abs=0.05)
 

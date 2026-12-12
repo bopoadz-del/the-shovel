@@ -37,7 +37,9 @@ def _full(tag):
                  steps=[f"invented step one {tag}", f"invented step two {tag}"],
                  done_when=f"invented done {tag}",
                  refusals=[f"invented refusal {tag}"],
-                 example={"given": f"invented given {tag}", "result": f"invented result {tag}"})
+                 example={"given": f"invented given {tag}", "result": f"invented result {tag}"},
+                 # P9 (12 Dec policy): every line says how it was verified.
+                 verified_by="read" if tag in ("b", "e") else "run")
 
 
 # -- the schema is the one list of what is sent ------------------------------------
@@ -116,6 +118,7 @@ def test_each_field_is_under_its_schema_label(tag):
     assert f"  refuses: invented refusal {tag}" in text
     assert f"  example given: invented given {tag}" in text
     assert f"  example result: invented result {tag}" in text
+    assert f"  verified by: {'read' if tag == 'b' else 'run'}" in text
 
 
 @pytest.mark.parametrize("stage", [10, 100])

@@ -94,7 +94,7 @@
         "name": "dia_inch_per_supervisor",
         "label": "dia-inch per piping supervisor",
         "type": "number",
-        "unit": "",
+        "unit": "in",
         "range": [
           1,
           1000000000.0

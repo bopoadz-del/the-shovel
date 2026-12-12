@@ -107,13 +107,20 @@ def test_mix_design_refuses_degenerate_input(kw):
         concrete_mix_design_sg(**kw)
 
 
-# --- crane_cost_estimate: (dry + op + rig) x factor x n x months; mob 0.5, demob 0.75
+# --- crane_cost_estimate: (dry + op + rig) x factor x n x months; mob / demob per crane x n
+# Owner's policy 12 Dec 2026: mobilisation and demobilisation are the quoted
+# lump sums per crane, and whether the crew is included is stated, never
+# assumed. The lump sums below are the figures the old ratios gave (half a
+# month's dry hire, and 75 % of that), so the hand totals are unchanged.
 @pytest.mark.parametrize("kw,per,total,mob,demob,grand", [
     (dict(num_cranes=2, crane_capacity_tons=50, duration_months=6, dry_hire_rate_per_month=30000,
-          operator_rate_per_month=8000, riggers_rate_per_month=6000, remote_area_factor=1.1),
+          include_operator=True, include_riggers=True,
+          operator_rate_per_month=8000, riggers_rate_per_month=6000, remote_area_factor=1.1,
+          mobilization_per_crane=15000, demobilization_per_crane=11250),
      48400, 580800, 30000, 22500, 633300),
     (dict(num_cranes=1, crane_capacity_tons=25, duration_months=3, dry_hire_rate_per_month=20000,
-          include_operator=False, include_riggers=False),
+          include_operator=False, include_riggers=False,
+          mobilization_per_crane=10000, demobilization_per_crane=7500),
      20000, 60000, 10000, 7500, 77500),
 ])
 def test_crane_cost(kw, per, total, mob, demob, grand):
@@ -128,15 +135,21 @@ def test_crane_cost(kw, per, total, mob, demob, grand):
      ["operator_rate_per_month", "riggers_rate_per_month"]),
 ])
 def test_crane_cost_asks_for_a_missing_crew_rate(kw, missing):
-    out = crane_cost_estimate(1, 40, 2, 15000, **kw)
+    out = crane_cost_estimate(1, 2, 15000, True, True, 7500, 5625, crane_capacity_tons=40, **kw)
     assert out["needs_input"] == missing
 
 
 @pytest.mark.parametrize("n,cap,months,dry,raf", [(-1, 40, 2, 1, 1), (1, 0, 2, 1, 1), (1, 40, 2, -1, 1), (1, 40, 2, 1, -0.1)])
 def test_crane_cost_refuses_degenerate_input(n, cap, months, dry, raf):
-    with pytest.raises(ValueError):
-        crane_cost_estimate(n, cap, months, dry, include_operator=False, include_riggers=False,
-                            remote_area_factor=raf)
+    # Each figure is held to its declared range on the public route.
+    from app.lib.construction_formulas import run_calculation
+
+    env = run_calculation("crane_cost_estimate", dict(
+        num_cranes=n, crane_capacity_tons=cap, duration_months=months, dry_hire_rate_per_month=dry,
+        include_operator=False, include_riggers=False, mobilization_per_crane=0,
+        demobilization_per_crane=0, remote_area_factor=raf))
+    assert env["status"] != "success", env
+    assert env.get("error") and "result" not in env
 
 
 # --- roi_calculator: (gain - cost) / cost x 100 --------------------------------

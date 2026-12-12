@@ -251,7 +251,8 @@ def test_pe_unit_convert_m3_ft3_and_day_hour():
 
 
 def test_material_consumption_refuses_without_inputs():
-    r = material_consumption(quantity_of_work=100)
+    # waste_percent is required (policy 12 Dec, P1): 0 states no waste.
+    r = material_consumption(quantity_of_work=100, waste_percent=0)
     assert isinstance(r.get("error"), str)
 
 
@@ -262,14 +263,14 @@ def test_material_consumption_with_waste():
 
 
 def test_concrete_mix_refuses_without_ratios():
-    r = concrete_mix_proportions(wet_volume=10)
+    r = concrete_mix_proportions(wet_volume=10, waste_percent=0)
     assert isinstance(r.get("error"), str)
     assert "refuse" in r["error"].lower() or "requires" in r["error"].lower()
 
 
 def test_concrete_mix_1_2_4():
     r = concrete_mix_proportions(
-        wet_volume=10, cement_parts=1, sand_parts=2, aggregate_parts=4,
+        wet_volume=10, cement_parts=1, sand_parts=2, aggregate_parts=4, waste_percent=0,
     )
     assert r["dry_volume"] == pytest.approx(15.4)
     assert r["cement_volume"] == pytest.approx(15.4 / 7)

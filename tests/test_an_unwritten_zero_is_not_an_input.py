@@ -13,8 +13,12 @@ import pytest
 
 from app.lib import construction_formulas as cf
 
+# Owner's policy 12 Dec 2026 (P1): whether the crew is included and the quoted
+# mobilisation / demobilisation per crane are the caller's, never assumed.
 HIRE = {"crane_capacity_tons": 50, "duration_months": 6, "dry_hire_rate_per_month": 18000,
-        "operator_rate_per_month": 3500, "riggers_rate_per_month": 5600}
+        "operator_rate_per_month": 3500, "riggers_rate_per_month": 5600,
+        "include_operator": True, "include_riggers": True,
+        "mobilization_per_crane": 9000, "demobilization_per_crane": 6750}
 
 
 def _run(ask, name, params):
@@ -48,7 +52,7 @@ def test_a_zero_the_user_wrote_is_kept_and_judged(ask):
 
 def test_a_switch_keeps_zero_as_off():
     out = _run("2 cranes, 50 t, 6 months, operator only", "crane_cost_estimate",
-               {"num_cranes": 2, "include_riggers": 0, **HIRE})
+               {**HIRE, "num_cranes": 2, "include_riggers": 0})
     assert out["status"] == "success", out
     assert out["result"]["riggers_per_month"] == 0
 

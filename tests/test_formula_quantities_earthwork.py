@@ -34,10 +34,12 @@ def test_concrete_volume_trapezoidal():
 
 def test_rebar_weight_16mm():
     # unit mass = (pi/4)*(0.016)^2*7850 = 1.578 kg/m (matches BS 8666 table);
-    # x12m x50 = 947.0 kg.
-    r = CALCULATORS["rebar_weight"](bar_diameter_mm=16, total_length_m=12, quantity=50)
+    # x12m x50 = 947.0 kg. 12 m is the length of one bar: a total length with
+    # a number of bars is refused as two readings of one figure.
+    r = CALCULATORS["rebar_weight"](bar_diameter_mm=16, length_per_bar_m=12, quantity=50)
     assert r["unit_mass_kg_m"] == pytest.approx(1.578, abs=0.002)
     assert r["total_mass_kg"] == pytest.approx(947.0, abs=0.5)
+    assert "error" in CALCULATORS["rebar_weight"](bar_diameter_mm=16, total_length_m=12, quantity=50)
 
 
 def test_rebar_weight_to_length_12_tonnes_y16():
@@ -53,7 +55,8 @@ def test_rebar_weight_to_length_12_tonnes_y16():
 
 def test_rebar_by_area_one_way():
     # d=12 -> unit mass 0.888 kg/m; 1000/200 = 5 bars/m; 5*20*1 = 100 m; *0.888 = 88.8 kg.
-    r = CALCULATORS["rebar_by_area"](area_m2=20, spacing_mm=200, bar_diameter_mm=12)
+    r = CALCULATORS["rebar_by_area"](area_m2=20, spacing_mm=200, bar_diameter_mm=12,
+                                     both_ways=False)
     assert r["bars_per_m"] == pytest.approx(5.0, abs=0.001)
     assert r["total_mass_kg"] == pytest.approx(88.8, abs=0.3)
 
@@ -76,7 +79,8 @@ def test_backfill_volume():
 
 def test_cut_fill_balance_surplus():
     # 5000 - 3500 = 1500 surplus; loose 1500*1.25 = 1875.
-    r = CALCULATORS["cut_fill_balance"](cut_volume_m3=5000, fill_volume_m3=3500)
+    r = CALCULATORS["cut_fill_balance"](cut_volume_m3=5000, fill_volume_m3=3500,
+                                        bulking_factor=1.25)
     assert r["balance_bank_m3"] == pytest.approx(1500.0, abs=0.01)
     assert r["status"] == "export_surplus"
     assert r["haul_loose_m3"] == pytest.approx(1875.0, abs=0.01)

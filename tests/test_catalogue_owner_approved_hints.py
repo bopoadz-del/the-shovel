@@ -141,6 +141,21 @@ def _packed_ids():
             for key in kernel_packs.approved_lines(pack, basis)}
 
 
+def _pack_purpose(entry_id):
+    """The purpose of the switched-on pack line stamped against ``entry_id``,
+    or None when no such line is on."""
+    from app.agents.driver import kernel_packs
+
+    basis = kernel_packs._entries()
+    for pack in kernel_packs.load().values():
+        on = set(kernel_packs.approved_lines(pack, basis))
+        for part in kernel_packs.LINE_PARTS:
+            for line in pack.get(part) or []:
+                if line["id"] == entry_id and f"{part}/{entry_id}" in on:
+                    return line["purpose"]
+    return None
+
+
 @pytest.mark.parametrize("flag", [True, False])
 def test_exactly_the_pinned_files_are_approved(shipped, flag):
     having = sorted(i for i, doc in shipped.items() if doc["hints"]["approved"] is flag)
@@ -245,8 +260,11 @@ def test_a_lookup_hands_the_model_the_approved_hints(shipped, ids):
         declared_use, declared_not, _ = _declared(entry_id)
         assert found[entry_id]["when_to_use"] == (declared_use or use)
         assert found[entry_id]["when_not"] == (declared_not or avoid)
-        # The approved purpose is the line the index shows.
-        assert found[entry_id]["for"] == catalogue._one_line(shipped[entry_id]["hints"]["purpose"])
+        # The approved purpose is the line the index shows; an entry whose
+        # pack line is switched on shows that line's purpose instead
+        # (``catalogue_files.apply_pack_lines``).
+        purpose = _pack_purpose(entry_id) or shipped[entry_id]["hints"]["purpose"]
+        assert found[entry_id]["for"] == catalogue._one_line(purpose)
 
 
 def _unapproved_with_a_purpose(shipped, count):

@@ -56,10 +56,15 @@ def test_electrical_non_mapping_rates_ask_instead_of_crashing(rates):
 
 
 @pytest.mark.parametrize("area,days", [(1000, 10), (2050, 21)])
-def test_electrical_zero_rate_stage_is_skipped(area, days):
+def test_electrical_zero_rate_stage_is_refused_by_name(area, days):
+    # Policy 12 Dec (P6/P7): a stage given a rate of 0 is refused by name,
+    # never dropped silently.
     out = electrical_installation_sequence(area, 1, stage_output_rates={"rough_in": 100, "testing": 0})
-    assert out["stages"] == {"rough_in": days}
-    assert out["total_days"] == days
+    assert "stages" not in out
+    assert "testing" in out["error"] and "rough_in" not in out["error"]
+    ok = electrical_installation_sequence(area, 1, stage_output_rates={"rough_in": 100})
+    assert ok["stages"] == {"rough_in": days}
+    assert ok["total_days"] == days
 
 
 # --- render ---------------------------------------------------------------
@@ -148,9 +153,13 @@ def test_an_excluded_item_costs_nothing_even_with_its_rate_given(flag, line, n):
 
 
 # --- cost_buildup_concrete / rebar -----------------------------------------
+# Policy 12 Dec (P1/P4): contents and percentages are required inputs, in
+# percent; these are the figures the old built-in defaults used.
 CONC = dict(cement_price_per_t=300, aggregate_price_per_t=50, water_price_per_m3=5,
             microsilica_price_per_kg=2, plasticizer_price_per_lit=3, plant_cost_per_m3=20,
-            labour_cost_per_m3=30, erection_per_m3=10, power_per_m3=5, indirect_per_m3=5)
+            labour_cost_per_m3=30, erection_per_m3=10, power_per_m3=5, indirect_per_m3=5,
+            cement_kg_m3=400, microsilica_kg_m3=12, plasticizer_lit_m3=5,
+            indirect_percent=18, margin_percent=15, waste_percent=3)
 
 
 @pytest.mark.parametrize("cur,pat", [("", r"total \d+ for "), ("USD", r"total \d+ USD for ")])
@@ -162,7 +171,8 @@ def test_concrete_note_names_currency_only_when_given(cur, pat):
 @pytest.mark.parametrize("kg", [500, 2000])
 def test_rebar_total_is_rate_times_quantity(kg):
     out = cost_buildup_rebar(quantity_kg=kg, material_price_per_t=1000, labour_rate_per_hr=0,
-                             crane_rate_per_hr=0, waste_pct=0, indirect_pct=0, markup_pct=0)
+                             crane_rate_per_hr=0, labour_mhr_t=90, crane_hr_t=2,
+                             waste_percent=0, indirect_percent=0, margin_percent=0)
     assert out["material_per_t"] == 1000
     assert out["total_project_value"] == 1000 * kg / 1000
 
@@ -188,26 +198,42 @@ def test_declared_money_unit_wins_over_name_suffix(name, fn, key, unit):
 
 
 # --- each changed function's own first guard ---------------------------------
-REBAR = dict(material_price_per_t=1000, labour_rate_per_hr=10, crane_rate_per_hr=100)
-FORM = dict(shuttering_supply_per_m2=40, scaffolding_per_m2_day=1, labour_rate_per_hr=10, crane_rate_per_hr=100)
+REBAR = dict(material_price_per_t=1000, labour_rate_per_hr=10, crane_rate_per_hr=100,
+             labour_mhr_t=90, crane_hr_t=2, waste_percent=10, indirect_percent=18, margin_percent=15)
+FORM = dict(shuttering_supply_per_m2=40, scaffolding_per_m2_day=1, labour_rate_per_hr=10, crane_rate_per_hr=100,
+            shuttering_uses=6, cycle_days=10, labour_mhr_m2=9, crane_output_m2_hr=30,
+            indirect_percent=18, margin_percent=15)
 
 
+def _refused(out):
+    """A refusal is loud and named (policy 12 Dec P6/P7): an error, no figure."""
+    assert isinstance(out, dict) and out.get("error"), out
+    assert out.get("status") != "success", out
+    return True
+
+
+def _route(name, params):
+    from app.lib.construction_formulas import run_calculation
+    return run_calculation(name, params)
+
+
+# The concrete and formwork quantities are held to their declared range on the
+# public route (0 and up); rebar and electrical refuse in their own body.
 @pytest.mark.parametrize("call", [
-    lambda q: cost_buildup_concrete(quantity_m3=q, **CONC),
+    lambda q: _route("cost_buildup_concrete", dict(CONC, quantity_m3=q)),
     lambda q: cost_buildup_rebar(quantity_kg=q, **REBAR),
-    lambda q: cost_buildup_formwork(area_m2=q, **FORM),
+    lambda q: _route("cost_buildup_formwork", dict(FORM, area_m2=q)),
     lambda q: electrical_installation_sequence(q, 1, stage_output_rates={"rough_in": 100}),
 ])
 @pytest.mark.parametrize("q", [-5, -0.5])
 def test_a_negative_quantity_is_refused(call, q):
-    with pytest.raises(ValueError):
-        call(q)
+    assert _refused(call(q))
 
 
 @pytest.mark.parametrize("floors", [0, -1])
 def test_electrical_needs_at_least_one_floor(floors):
-    with pytest.raises(ValueError):
-        electrical_installation_sequence(100, floors, stage_output_rates={"rough_in": 100})
+    out = electrical_installation_sequence(100, floors, stage_output_rates={"rough_in": 100})
+    assert _refused(out) and "num_floors" in out["error"]
 
 
 @pytest.mark.parametrize("pct,base", [(-0.1, 1000), (0.1, -1000)])
@@ -257,7 +283,8 @@ def test_outputs_carry_the_result_currency_and_drop_primary_mirrors(cur):
 @pytest.mark.parametrize("kg,price,want", [(2500, 1000.4, 2500), (4000, 2000.3, 8000)])
 def test_rebar_total_uses_the_rounded_selling_price(kg, price, want):
     out = cost_buildup_rebar(quantity_kg=kg, material_price_per_t=price, labour_rate_per_hr=0,
-                             crane_rate_per_hr=0, waste_pct=0, indirect_pct=0, markup_pct=0)
+                             crane_rate_per_hr=0, labour_mhr_t=90, crane_hr_t=2,
+                             waste_percent=0, indirect_percent=0, margin_percent=0)
     assert out["total_project_value"] == want
 
 
@@ -307,8 +334,8 @@ def test_mobilisation_it_line_scales_with_remote_area_factor(factor):
 # quantities :224 a zero rebar quantity is refused like a negative one.
 @pytest.mark.parametrize("q", [0, 0.0])
 def test_a_zero_rebar_quantity_is_refused(q):
-    with pytest.raises(ValueError):
-        cost_buildup_rebar(quantity_kg=q, **REBAR)
+    out = cost_buildup_rebar(quantity_kg=q, **REBAR)
+    assert _refused(out) and "quantity_kg" in out["error"]
 
 
 # render :75 with no declared main output, the headline's unit is the result's currency.

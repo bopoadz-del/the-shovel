@@ -76,7 +76,9 @@ def test_m06_cash_flow_peak_funding(value, cost_ratio, adv, ret, lag_days, advan
                                     retention, valuation, peak, needs_funding):
     cost = [round(v * cost_ratio, 6) for v in value]
     cf = _ok("cash_flow", {"monthly_value": value, "monthly_cost": cost,
-                           "advance_pct": adv, "retention_pct": ret,
+                           # percents in percent (owner's 12 Dec policy, P4)
+                           "advance_percent": round(adv * 100, 6),
+                           "retention_percent": round(ret * 100, 6),
                            "payment_lag_days": lag_days})
     assert cf["contract_value"] == pytest.approx(sum(value), rel=_REL)
     assert cf["advance_payment"] == pytest.approx(advance, rel=_REL)
@@ -209,7 +211,9 @@ def test_m27_finishes_then_painting_duration_and_crew(floor, perimeter, rooms, h
     take = _ok("interior_finishes_takeoff", {
         "floor_area_m2": floor, "perimeter_m": perimeter, "room_count": rooms,
         "floor_to_ceiling_m": height, "door_width_m": door_w, "door_height_m": door_h,
-        "doors_per_room": 1})
+        "doors_per_room": 1,
+        # stated, not assumed (owner's 12 Dec policy, P1): the old figures
+        "shared_wall_fraction": 0.5, "window_deduction_m2": 0})
     assert take["wall_paint_m2"] == pytest.approx(paint, rel=_REL)
     assert take["floor_tiling_m2"] == pytest.approx(floor, rel=_REL)
     assert take["skirting_m"] == pytest.approx(skirting, rel=_REL)

@@ -257,15 +257,16 @@ _F82_OUT = ("peak_funding_requirement", "check_valuation")
     # 300; advance 30; retention 15; certified 85, 85, 85 + 15 = 100 -> 270;
     # lag 15 d = 1 month: cash in 0, 85, 85; net -90, -5, -5;
     # balance 30 -> -60 -> -65 -> -70: peak 70
-    ([100, 100, 100], [90, 90, 90], 0.10, 0.05, 15, 300, 30, 15, 270, 70),
+    ([100, 100, 100], [90, 90, 90], 10, 5, 15, 300, 30, 15, 270, 70),
     # 600; advance 0; retention 60; certified 180, 360 + 60 = 420 -> 600;
     # lag 30 d = 1 month: cash in 0, 180; net -150, -120;
     # balance 0 -> -150 -> -270: peak 270
-    ([200, 400], [150, 300], 0.0, 0.10, 30, 600, 0, 60, 600, 270),
+    ([200, 400], [150, 300], 0, 10, 30, 600, 0, 60, 600, 270),
 ])
 def test_f82_t(V, C, a, r, lag, contract, adv, ret, valuation, peak):
-    res = _ok(F82, {"monthly_value": V, "monthly_cost": C, "advance_pct": a,
-                    "retention_pct": r, "payment_lag_days": lag})
+    # advance and retention are percents (10 for 10 percent), required inputs
+    res = _ok(F82, {"monthly_value": V, "monthly_cost": C, "advance_percent": a,
+                    "retention_percent": r, "payment_lag_days": lag})
     assert res["contract_value"] == pytest.approx(contract, rel=_REL)
     assert res["advance_payment"] == pytest.approx(adv, abs=0.01)
     assert res["retention_total"] == pytest.approx(ret, rel=_REL)
@@ -285,7 +286,7 @@ def test_f82_m_cost(V):
 ])
 def test_f82_b_lag_month_edge(lag, peak):
     res = _ok(F82, {"monthly_value": [100, 100, 100], "monthly_cost": [90, 90, 90],
-                    "advance_pct": 0.10, "retention_pct": 0.05, "payment_lag_days": lag})
+                    "advance_percent": 10, "retention_percent": 5, "payment_lag_days": lag})
     assert res["peak_funding_requirement"] == pytest.approx(peak, rel=_REL)
 
 
@@ -351,12 +352,12 @@ _F84_OUT = ("dry_volume", "cement_volume", "sand_volume", "aggregate_volume")
 @pytest.mark.parametrize("wet, c, s, a, waste, dry, cem, sand, agg", [
     (10, 1, 2, 4, None, 15.4, 2.2, 4.4, 8.8),     # 10 x 1.54 = 15.4; / 7 parts
     (5, 1, 1.5, 3, None, 7.7, 1.4, 2.1, 4.2),     # 5 x 1.54 = 7.7; / 5.5 parts
-    (10, 1, 2, 4, 0.05, 16.17, 2.31, 4.62, 9.24),  # 15.4 x 1.05 = 16.17; / 7
+    (10, 1, 2, 4, 5, 16.17, 2.31, 4.62, 9.24),     # 5 percent: 15.4 x 1.05 = 16.17; / 7
 ])
 def test_f84_t(wet, c, s, a, waste, dry, cem, sand, agg):
-    params = {"wet_volume": wet, "cement_parts": c, "sand_parts": s, "aggregate_parts": a}
-    if waste is not None:
-        params["waste_factor"] = waste
+    # waste_percent is a required percent: 0 states no waste
+    params = {"wet_volume": wet, "cement_parts": c, "sand_parts": s, "aggregate_parts": a,
+              "waste_percent": 0 if waste is None else waste}
     r = _ok(F84, params)
     assert r["dry_volume"] == pytest.approx(dry, rel=_REL)
     assert r["cement_volume"] == pytest.approx(cem, rel=_REL)
@@ -369,7 +370,8 @@ def test_f84_t(wet, c, s, a, waste, dry, cem, sand, agg):
     ("176.5733 ft3", 1.1),    # 5.000 m3; 5 x 1.54 / 7 = 1.1
 ])
 def test_f84_u(wet, cem):
-    r = _ok(F84, {"wet_volume": wet, "cement_parts": 1, "sand_parts": 2, "aggregate_parts": 4})
+    r = _ok(F84, {"wet_volume": wet, "cement_parts": 1, "sand_parts": 2, "aggregate_parts": 4,
+                  "waste_percent": 0})
     assert r["cement_volume"] == pytest.approx(cem, rel=_REL)
 
 
@@ -472,14 +474,17 @@ F87 = "crane_planning"
 _F87_OUT = ("cranes_required", "daily_tonnage_per_crane")
 _F87_SLOW = {"utilization_pct": 50, "shifts_per_day": 1, "hours_per_shift": 10,
              "cycle_time_minutes": 30, "working_days": 25}
+# The plan the calculator used to assume, now passed: none is built in.
+_F87_PLAN = {"utilization_pct": 65, "shifts_per_day": 2, "hours_per_shift": 9.5,
+             "cycle_time_minutes": 20, "working_days": 26}
 
 
 @pytest.mark.parametrize("params, lph, daily, n, cost", [
-    # defaults 65 %, 2 x 9.5 h, 20 min, 26 d: 60/20 = 3 lifts/h;
+    # plan 65 %, 2 x 9.5 h, 20 min, 26 d: 60/20 = 3 lifts/h;
     # 10 x 0.65 = 6.5 t/lift; 3 x 9.5 x 2 = 57 lifts; 370.5 t/day;
     # x 26 = 9633 t/month; ceil(10000 / 9633) = 2; 2 x 30000 = 60000
     ({"total_lift_demand_tons": 10000, "crane_capacity_tons": 10,
-      "dry_hire_rate_per_month": 30000}, 3.0, 370.5, 2, 60000),
+      "dry_hire_rate_per_month": 30000, **_F87_PLAN}, 3.0, 370.5, 2, 60000),
     # 60/30 = 2 lifts/h; 20 x 0.5 = 10 t; 2 x 10 x 1 = 20 lifts; 200 t/day;
     # x 25 = 5000 t/month; ceil(12000 / 5000) = 3; 3 x 25000 = 75000
     ({"total_lift_demand_tons": 12000, "crane_capacity_tons": 20,
@@ -498,7 +503,7 @@ def test_f87_t(params, lph, daily, n, cost):
     ("20000 kg", 741.0),   # 20 t: 20 x 0.65 x 57 = 741
 ])
 def test_f87_u_capacity(cap, daily):
-    r = _ok(F87, {"total_lift_demand_tons": 10000, "crane_capacity_tons": cap})
+    r = _ok(F87, {"total_lift_demand_tons": 10000, "crane_capacity_tons": cap, **_F87_PLAN})
     assert r["daily_tonnage_per_crane"] == pytest.approx(daily, rel=_REL)
 
 
@@ -513,9 +518,10 @@ def test_f87_m_capacity(params):
 @pytest.mark.parametrize("demand", [10000, 12000])
 def test_f87_m_rate_gives_count_without_cost(demand):
     # no rate is built in: the count stands, the cost is withheld
-    r = _ok(F87, {"total_lift_demand_tons": demand, "crane_capacity_tons": 10})
+    r = _ok(F87, {"total_lift_demand_tons": demand, "crane_capacity_tons": 10, **_F87_PLAN})
     assert r["cranes_required"] == 2      # ceil(10000 / 9633) = ceil(12000 / 9633) = 2
     assert r["total_monthly_cost"] is None
+    assert r["needs_input"] == ["dry_hire_rate_per_month"]
 
 
 @pytest.mark.parametrize("demand, n", [
@@ -578,10 +584,8 @@ def test_f88_b_part_day_rounds_up(rate, days):
     assert r["total_days"] == days
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "suspected defect: a stage whose output rate is 0 is dropped from the "
-    "programme and the total is reported without it; a stage with no rate "
-    "cannot be programmed and must be asked for"))
+# A stage whose output rate is 0 cannot be programmed: it is refused by
+# name, never dropped from the programme.
 @pytest.mark.parametrize("rates", [
     {"first_fix": 250, "second_fix": 0},
     {"containment": 500, "testing": 0, "terminations": 100},
@@ -740,7 +744,8 @@ _F92_OUT = ("wall_paint_m2", "blockwork_m2", "skirting_m", "gross_wall_face_m2")
 
 @pytest.mark.parametrize("params, exp", [
     # 40 x 3 = 120 face; no doors or windows: paint 120, block 60, skirting 40
-    ({"floor_area_m2": 100, "perimeter_m": 40, "room_count": 1, "floor_to_ceiling_m": 3},
+    ({"floor_area_m2": 100, "perimeter_m": 40, "room_count": 1, "floor_to_ceiling_m": 3,
+      "doors_per_room": 0, "shared_wall_fraction": 0.5, "window_deduction_m2": 0},
      {"floor_screed_m2": 100, "ceiling_finish_m2": 100, "gross_wall_face_m2": 120,
       "door_deduction_m2": 0, "wall_paint_m2": 120, "blockwork_m2": 60, "skirting_m": 40}),
     # 120 x 2.8 = 336; doors 4 x 1 x 0.9 x 2.1 = 7.56; paint 336 - 7.56 - 10
@@ -764,7 +769,8 @@ def test_f92_t(params, exp):
 ])
 def test_f92_u(height, paint):
     r = _ok(F92, {"floor_area_m2": "1076.391 ft2", "perimeter_m": "131.234 ft",
-                  "room_count": 1, "floor_to_ceiling_m": height})
+                  "room_count": 1, "floor_to_ceiling_m": height, "doors_per_room": 0,
+                  "shared_wall_fraction": 0.5, "window_deduction_m2": 0})
     # 1076.391 ft2 x 0.09290304 = 100.0 m2; 131.234 ft x 0.3048 = 40.0 m
     assert r["floor_screed_m2"] == pytest.approx(100.0, abs=0.01)
     assert r["wall_paint_m2"] == pytest.approx(paint, abs=0.01)
@@ -790,7 +796,8 @@ def test_f92_b_no_height_refused(height):
 ])
 def test_f92_b_paint_floors_at_zero(window):
     r = _ok(F92, {"floor_area_m2": 100, "perimeter_m": 40, "room_count": 1,
-                  "floor_to_ceiling_m": 3, "window_deduction_m2": window})
+                  "floor_to_ceiling_m": 3, "window_deduction_m2": window,
+                  "doors_per_room": 0, "shared_wall_fraction": 0.5})
     assert r["wall_paint_m2"] == 0
     assert r["blockwork_m2"] == 0
 
@@ -801,7 +808,8 @@ def test_f92_b_paint_floors_at_zero(window):
 ])
 def test_f92_b_shared_fraction_ends(frac, block):
     r = _ok(F92, {"floor_area_m2": 100, "perimeter_m": 40, "room_count": 1,
-                  "floor_to_ceiling_m": 3, "shared_wall_fraction": frac})
+                  "floor_to_ceiling_m": 3, "shared_wall_fraction": frac,
+                  "doors_per_room": 0, "window_deduction_m2": 0})
     assert r["blockwork_m2"] == pytest.approx(block, abs=0.01)
 
 
@@ -1253,7 +1261,8 @@ def test_f101_b_no_output_or_rate_refused(params):
     (30, 1600.0),    # 30/15 x 800
 ])
 def test_f101_b_no_material_rate_is_partial(qty, labour):
-    r = _ok(F101, {"quantity": qty, "daily_output": 15, "day_rate": 800})
+    r = _ok(F101, {"quantity": qty, "daily_output": 15, "day_rate": 800,
+                   "plant_fraction_of_labour": 0})
     assert r["total_cost"] == pytest.approx(labour)
     assert r["total_is_partial"] is True
     assert not isinstance(r["material_cost"], (int, float))
@@ -1262,7 +1271,7 @@ def test_f101_b_no_material_rate_is_partial(qty, labour):
 @pytest.mark.parametrize("rate", [25, 40])
 def test_f101_b_zero_quantity_costs_nothing(rate):
     r = _ok(F101, {"quantity": 0, "daily_output": 15, "day_rate": 800,
-                   "material_rate_per_unit": rate})
+                   "material_rate_per_unit": rate, "plant_fraction_of_labour": 0})
     assert r["total_cost"] == 0
 
 

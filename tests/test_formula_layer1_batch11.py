@@ -28,7 +28,9 @@ its parametrize row:
                                  labour = mhr/t x rate; plant = crane h/t x
                                  rate; sell = direct x (1 + indirect) /
                                  (1 - markup); total = sell x tonnes
-  * formwork cost build-up       shuttering = supply / 6 uses (stated);
+                                 (waste, indirect and margin are given in
+                                 percent: 10 for 10 percent)
+  * formwork cost build-up       shuttering = supply / uses (given: 6);
     (per m2)                     scaffold = rate/m2/day x cycle days;
                                  labour = mhr/m2 x rate; plant = crane rate /
                                  crane output; sell = direct x (1 + indirect)
@@ -234,7 +236,7 @@ def test_f70_b_zero_rate_refused(params):
 ])
 def test_f70_b_zero_material_rate_is_complete(q, out, rate, tot):
     r = _ok(F70, {"quantity": q, "daily_output": out, "day_rate": rate,
-                  "material_rate_per_unit": 0})
+                  "plant_fraction_of_labour": 0, "material_rate_per_unit": 0})
     assert r["material_cost"] == 0.0
     assert r["total_cost"] == pytest.approx(tot, rel=_REL)
     assert r["total_is_partial"] is False
@@ -299,7 +301,11 @@ def test_f71_m_omitted_inputs_defaults_disclosed(params, hours):
 # ---------------------------------------------------------------- F72 rebar build-up
 F72 = "cost_buildup_rebar"
 _SELL = "selling_price_per_t"
-_BASE72 = {"material_price_per_t": 2000, "labour_rate_per_hr": 10, "crane_rate_per_hr": 100}
+# The hours and percentages are required inputs (owner's policy 12 Dec 2026):
+# the figures the old defaults used, percents in percent.
+_BASE72 = {"material_price_per_t": 2000, "labour_rate_per_hr": 10, "crane_rate_per_hr": 100,
+           "labour_mhr_t": 90, "crane_hr_t": 2, "waste_percent": 10,
+           "indirect_percent": 18, "margin_percent": 15}
 
 
 @pytest.mark.parametrize("params, mat, lab, eq, sell, total", [
@@ -310,7 +316,7 @@ _BASE72 = {"material_price_per_t": 2000, "labour_rate_per_hr": 10, "crane_rate_p
     # 4 335 x 1.2 / 0.9 = 5 780; x 2.5 t = 14 450
     ({"quantity_kg": 2500, "material_price_per_t": 3000, "labour_mhr_t": 80,
       "labour_rate_per_hr": 12, "crane_hr_t": 1.5, "crane_rate_per_hr": 150,
-      "waste_pct": 0.05, "indirect_pct": 0.20, "markup_pct": 0.10},
+      "waste_percent": 5, "indirect_percent": 20, "margin_percent": 10},
      3150, 960, 225, 5780, 14450),
 ])
 def test_f72_t(params, mat, lab, eq, sell, total):
@@ -344,11 +350,11 @@ def test_f72_b_nonpositive_quantity_refused(qty):
 
 
 @pytest.mark.parametrize("indirect, sell", [
-    (0.18, 3894),   # markup 0: 3 300 x 1.18 / 1 = 3 894
-    (0.0, 3300),    # markup 0, indirect 0: sell = direct 3 300
+    (18, 3894),     # margin 0: 3 300 x 1.18 / 1 = 3 894
+    (0, 3300),      # margin 0, indirect 0: sell = direct 3 300
 ])
 def test_f72_b_zero_markup(indirect, sell):
-    r = _ok(F72, {"quantity_kg": 1000, **_BASE72, "indirect_pct": indirect, "markup_pct": 0})
+    r = _ok(F72, {"quantity_kg": 1000, **_BASE72, "indirect_percent": indirect, "margin_percent": 0})
     assert r[_SELL] == pytest.approx(sell, rel=_REL)
 
 
@@ -356,7 +362,9 @@ def test_f72_b_zero_markup(indirect, sell):
 F73 = "cost_buildup_formwork"
 _SELLM2 = "selling_price_per_m2"
 _BASE73 = {"shuttering_supply_per_m2": 50, "scaffolding_per_m2_day": 1,
-           "labour_rate_per_hr": 10, "crane_rate_per_hr": 200}
+           "labour_rate_per_hr": 10, "crane_rate_per_hr": 200,
+           "shuttering_uses": 6, "cycle_days": 10, "labour_mhr_m2": 9,
+           "crane_output_m2_hr": 30, "indirect_percent": 18, "margin_percent": 15}
 
 
 @pytest.mark.parametrize("params, shut, scaf, lab, sell, total", [
@@ -367,8 +375,8 @@ _BASE73 = {"shuttering_supply_per_m2": 50, "scaffolding_per_m2_day": 1,
     # 129 x 1.1 / 0.8 = 177.375; x 250 m2 = 44 343.75
     ({"area_m2": 250, "shuttering_supply_per_m2": 120, "scaffolding_per_m2_day": 0.5,
       "cycle_days": 14, "labour_mhr_m2": 6, "labour_rate_per_hr": 15,
-      "crane_rate_per_hr": 300, "crane_output_m2_hr": 25,
-      "indirect_pct": 0.10, "markup_pct": 0.20},
+      "crane_rate_per_hr": 300, "crane_output_m2_hr": 25, "shuttering_uses": 6,
+      "indirect_percent": 10, "margin_percent": 20},
      20.0, 7.0, 90.0, 177.375, 44343.75),
 ])
 def test_f73_t(params, shut, scaf, lab, sell, total):

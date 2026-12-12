@@ -359,9 +359,14 @@ def gen_tender() -> Iterator[Dict[str, str]]:
             ],
         ),
     ]
+    # The weights are the panel's own, stated in the question: evaluate_tender
+    # takes no built-in weights (owner policy 12 Dec, P1).
+    weights = {"technical": 45, "commercial": 45, "hse": 7, "local_content": 3}
     for label, tenderers in panels:
-        result = ck.evaluate_tender(tenderers)
+        result = ck.evaluate_tender(tenderers, weights)
         winner = result["recommended"]
+        if not winner:
+            continue
         ranking = ", ".join(
             f"{t['rank']}. {t['name']} ({t['weighted_total']})"
             for t in result["ranked_tenderers"]
@@ -373,9 +378,10 @@ def gen_tender() -> Iterator[Dict[str, str]]:
                 f"HSE {t['hse_score']}, local content {t.get('local_content_score', 0)}"
                 for t in tenderers
             )
-            + ". Which bidder is recommended and what is the ranking?",
+            + ". Weights: technical 45%, commercial 45%, HSE 7%, local content 3%."
+            + " Which bidder is recommended and what is the ranking?",
             f"Recommended bidder: {winner['name']} (weighted total {winner['weighted_total']}). "
-            f"Full ranking: {ranking}. Weights applied per PRC-963 default: "
+            f"Full ranking: {ranking}. Weights as given: "
             f"technical 45%, commercial 45%, HSE 7%, local content 3%.",
             "evaluate_tender",
         )

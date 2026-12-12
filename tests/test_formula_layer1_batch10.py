@@ -280,14 +280,20 @@ def test_f64_b_ceiling_edge(q, civil):
 
 
 @pytest.mark.parametrize("params", [
-    {},
     {"concrete_m3": 0, "area_m2": 0},
+    {"structural_steel_t": 0},
 ])
 def test_f64_b_no_quantity_no_staff(params):
-    # nothing to supervise -> 0 supervisors, 0 HSE, 0 document controllers
+    # quantities given as 0: nothing to supervise -> 0 supervisors, 0 HSE,
+    # 0 document controllers
     r = _ok(F64, params)
     assert r["total_supervisors"] == 0
     assert r["total_supervision_staff"] == 0
+
+
+def test_f64_m_no_quantity_given_is_asked_for():
+    # no discipline's quantity given at all: asked for, never reported as 0 staff
+    _asks(F64, {}, "quantity", ("total_supervisors", "total_supervision_staff"))
 
 
 # ---------------------------------------------------------------- F65 progress quantity

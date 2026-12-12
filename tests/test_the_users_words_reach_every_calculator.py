@@ -15,7 +15,9 @@ from tests.example_project_rates import (  # noqa: F401
 )
 
 NAME = "electrical_installation_sequence"
-PARAPHRASE = {"floor_area_m2": 21528, "text": "electrical sequence for a 21528 floor", **ELECTRICAL_STAGE_RATES}
+# The number of floors is the caller's (policy 12 Dec, P1): one floor, as the ask says.
+PARAPHRASE = {"floor_area_m2": 21528, "num_floors": 1, "text": "electrical sequence for a 21528 floor",
+              **ELECTRICAL_STAGE_RATES}
 ASK = "Electrical installation sequence for a 21,528 sq ft office floor."
 
 

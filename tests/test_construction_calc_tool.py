@@ -51,11 +51,19 @@ def test_enum_is_populated_from_registry():
 
 def test_dispatch_cost_buildup_passes_real_rate_through():
     agent = _agent(["construction"])
-    r = _call(agent, "cost_buildup_rebar", {**REBAR_RATES, "quantity_kg": 1000, "material_price_per_t": 3000})
+    # hours per tonne, waste and the percents are the project's too (owner's
+    # 12 Dec policy, P1/P4): passed at the figures once assumed
+    plan = {"labour_mhr_t": 90, "crane_hr_t": 2, "waste_percent": 10,
+            "indirect_percent": 18, "margin_percent": 15}
+    r = _call(agent, "cost_buildup_rebar",
+              {**REBAR_RATES, **plan, "quantity_kg": 1000, "material_price_per_t": 3000})
     assert r["ok"] is True
     assert r["result"]["status"] == "success"
     assert r["result"]["result"]["material_per_t"] == 3300  # 1t * 3000 * 1.10
-    assert "priced-BOQ" in r["result"]["note"]  # grounding reminder present
+    # grounding reminder present (the 12 Dec policy wording: only the rates given)
+    assert r["result"]["note"] == (
+        "Deterministic engineering calculation. Any cost figure uses only the rates given; "
+        "a rate that was not given is asked for or reported missing, never assumed.")
 
 
 def test_dispatch_engineering_calc():

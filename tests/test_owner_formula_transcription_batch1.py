@@ -88,11 +88,12 @@ def test_compaction_control_is_field_over_lab_times_100(kw, pct, passed):
     assert r["passed"] is passed
 
 
-# balance = cut - fill (bank) ; loose to haul = |balance|*(1+b)
+# balance = cut - fill (bank) ; loose to haul = |balance| x bulking factor
+# (the multiplier: 1.25 for +25 percent)
 @pytest.mark.parametrize("kw,bal,loose,status", [
-    (dict(cut_volume_m3=2600, fill_volume_m3=1900, bulking_factor=0.25), 700.0, 875.0, "export_surplus"),
-    (dict(cut_volume_m3=12000, fill_volume_m3=15000, bulking_factor=0.2), -3000.0, 3600.0, "import_deficit"),
-    (dict(cut_volume_m3=500, fill_volume_m3=500, bulking_factor=0.2), 0.0, 0.0, "balanced"),
+    (dict(cut_volume_m3=2600, fill_volume_m3=1900, bulking_factor=1.25), 700.0, 875.0, "export_surplus"),
+    (dict(cut_volume_m3=12000, fill_volume_m3=15000, bulking_factor=1.2), -3000.0, 3600.0, "import_deficit"),
+    (dict(cut_volume_m3=500, fill_volume_m3=500, bulking_factor=1.2), 0.0, 0.0, "balanced"),
 ])
 def test_cut_fill_balance_is_cut_minus_fill(kw, bal, loose, status):
     r = cut_fill_balance(**kw)
@@ -113,7 +114,7 @@ def test_rebar_weight_is_length_times_bar_unit_mass(kw, mass):
 # length = area * 1000/spacing * ways ; mass = length * pi/4*d^2*7850
 @pytest.mark.parametrize("kw,length,mass", [
     (dict(area_m2=250, spacing_mm=200, bar_diameter_mm=16, both_ways=True), 2500.0, 3945.84),
-    (dict(area_m2=100, spacing_mm=150, bar_diameter_mm=12), 666.67, 591.88),
+    (dict(area_m2=100, spacing_mm=150, bar_diameter_mm=12, both_ways=False), 666.67, 591.88),
 ])
 def test_rebar_by_area_is_bars_per_metre_times_area(kw, length, mass):
     r = rebar_by_area(**kw)
@@ -184,7 +185,7 @@ def test_public_route_returns_the_hand_value(name, params, key, want):
     (excavation_volume, dict(length_m=-1, width_m=9, depth_m=2.5)),
     (backfill_volume, dict(excavation_bank_m3=-5, structure_volume_m3=1)),
     (compaction_control, dict(field_dry_density=1.8, max_dry_density=0)),
-    (cut_fill_balance, dict(cut_volume_m3=-1, fill_volume_m3=10)),
+    (cut_fill_balance, dict(cut_volume_m3=-1, fill_volume_m3=10, bulking_factor=1.25)),
     (cost_per_area, dict(total_cost=100, area=0)),
     (crew_sizing, dict(quantity=100, duration_days=0, rate_per_crew_day=10)),
 ])

@@ -111,10 +111,13 @@ def test_concrete_maturity_counts_nothing_at_or_below_the_datum(temps, mi):
     _close(out["maturity_index_c_hrs"], mi)
 
 
-# Dry = wet x 1.54 (x (1 + waste)); constituent = dry x parts / total parts.
+# Dry = wet x 1.54 (x (1 + waste/100)); constituent = dry x parts / total parts.
+# Owner's policy 12 Dec 2026: waste_percent is a required input in percent
+# (0 for none); the old fraction-named waste_factor is refused by name.
 @pytest.mark.parametrize("kw,dry,cement,sand,agg", [
-    (dict(wet_volume=10, cement_parts=1, sand_parts=2, aggregate_parts=4), 15.4, 2.2, 4.4, 8.8),
-    (dict(wet_volume=4, cement_parts=1, sand_parts=1.5, aggregate_parts=3, waste_factor=0.05),
+    (dict(wet_volume=10, cement_parts=1, sand_parts=2, aggregate_parts=4, waste_percent=0),
+     15.4, 2.2, 4.4, 8.8),
+    (dict(wet_volume=4, cement_parts=1, sand_parts=1.5, aggregate_parts=3, waste_percent=5),
      6.468, 1.176, 1.764, 3.528),
 ])
 def test_concrete_mix_proportions_split_the_dry_volume_by_parts(kw, dry, cement, sand, agg):
@@ -125,9 +128,18 @@ def test_concrete_mix_proportions_split_the_dry_volume_by_parts(kw, dry, cement,
     _close(out["aggregate_volume"], agg, tol=1e-6)
 
 
+def test_concrete_mix_proportions_refuses_the_old_waste_factor():
+    from app.lib.construction_formulas import run_calculation
+
+    env = run_calculation("concrete_mix_proportions", dict(
+        wet_volume=4, cement_parts=1, sand_parts=1.5, aggregate_parts=3, waste_factor=0.05))
+    assert env["status"] != "success" and "result" not in env
+    assert "waste_percent" in env["error"]
+
+
 @pytest.mark.parametrize("kw,missing", [
-    (dict(wet_volume=10, cement_parts=1, sand_parts=2), ["aggregate_parts"]),
-    (dict(cement_parts=1, sand_parts=2, aggregate_parts=4), ["wet_volume"]),
+    (dict(wet_volume=10, cement_parts=1, sand_parts=2, waste_percent=0), ["aggregate_parts"]),
+    (dict(cement_parts=1, sand_parts=2, aggregate_parts=4, waste_percent=0), ["wet_volume"]),
 ])
 def test_concrete_mix_proportions_never_invents_a_mix(kw, missing):
     out = concrete_mix_proportions(**kw)

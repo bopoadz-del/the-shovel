@@ -99,12 +99,15 @@ def test_weights_summing_to_100_read_as_percent(percent, fraction):
         {"technical": 0.6, "commercial": 0.3},
     ])
 def test_weights_not_summing_to_100_are_left_as_given(weights):
+    # Weights that add to neither 100 (percents) nor 1 (fractions) are
+    # refused with their sum named, never rescaled and never applied as given
+    # (owner's policy 12 Dec 2026).
     tenderers = [{"name": "W", "technical": 50, "commercial": 70}]
     result = evaluate_tender(tenderers, weights)
-    assert result["weights_applied"] == weights
-    assert "weights_read_as_percent" not in result
-    expected = 50 * weights["technical"] + 70 * weights["commercial"]
-    assert result["ranked_tenderers"][0]["weighted_total"] == pytest.approx(expected, abs=0.01)
+    total = weights["technical"] + weights["commercial"]
+    assert f"add to {total:g}" in result["error"]
+    assert "none is rescaled" in result["error"]
+    assert "ranked_tenderers" not in result and "weights_applied" not in result
 
 
 @pytest.mark.parametrize(

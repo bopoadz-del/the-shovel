@@ -3061,8 +3061,8 @@ def _drop_unwritten_zeros(name: str, fn: Any, params: Dict[str, Any], user_words
     asks for it (or uses its declared default) instead of refusing "0 was
     given" (LANE2: a crane hire cost refused a phantom crane count of 0).
     Judged per input, by its own declared label: a zero written for one input
-    ("no riggers") never vouches for another (LANE4). Switches (inputs whose
-    default is True/False) keep their value: 0 there is "off"."""
+    ("no riggers") never vouches for another (LANE4). Switches (inputs declared
+    bool, by their default or their annotation) keep their value: 0 there is "off"."""
     if not user_words:
         return params
     try:
@@ -3076,7 +3076,9 @@ def _drop_unwritten_zeros(name: str, fn: Any, params: Dict[str, Any], user_words
     out = dict(params)
     for key, val in params.items():
         p = signature.parameters.get(key)
-        if p is None or isinstance(p.default, bool) or isinstance(val, bool):
+        # A switch is declared bool (by its default or its annotation): 0 there
+        # is "off", even when the switch is required and has no default.
+        if p is None or isinstance(p.default, bool) or p.annotation in (bool, "bool") or isinstance(val, bool):
             continue
         if not ((isinstance(val, (int, float)) and val == 0) or (isinstance(val, str) and val.strip() in ("0", "0.0"))):
             continue
@@ -3666,7 +3668,14 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
     if text_blob:
         # Only an input this calculator accepts spends a figure: a stray key
         # another extractor read ("damages: 45") is dropped later, unbound.
-        inputs = {k: v for k, v in params.items() if _accepts_param(fn, k)}
+        # A key the call wrote under an alias ("fill" for fill_volume_m3) has
+        # spent its figure too, so it is not read again onto another input.
+        try:
+            accepted = {_snake_key(n): n for n in _inspect.signature(fn).parameters}
+        except (TypeError, ValueError):
+            accepted = {}
+        inputs = {k: v for k, v in params.items()
+                  if _accepts_param(fn, k) or _unique_semantic_dest(_snake_key(k), accepted)}
         params.update(_unspent_ask_figures(
             inputs, extract_calculation_params_from_text(fn, text_blob), text_blob))
     # Re-run the symbol alias AFTER both text extractors. The ask sentence rides
