@@ -52,11 +52,13 @@ def test_excavation_volume_is_bank_times_one_plus_bulking(kw, bank, loose):
     _close(r["loose_volume_m3"], loose)
 
 
-# void = excavation - structure ; loose to import = void*swell_factor (1.25 for +25 percent); floored at 0
+# void = excavation - structure ; loose to import = void*swell_factor (1.25 for +25 percent).
+# Equal volumes leave a void of 0; a structure larger than the excavation is
+# refused by name, never floored at 0 (owner's policy 12 Dec, P6 and P7).
 @pytest.mark.parametrize("kw,void,loose", [
     (dict(excavation_bank_m3=1200, structure_volume_m3=450, swell_factor=1.25), 750.0, 937.5),
     (dict(excavation_bank_m3=800, structure_volume_m3=300, swell_factor=1.2), 500.0, 600.0),
-    (dict(excavation_bank_m3=300, structure_volume_m3=800, swell_factor=1.2), 0.0, 0.0),
+    (dict(excavation_bank_m3=300, structure_volume_m3=300, swell_factor=1.2), 0.0, 0.0),
 ])
 def test_backfill_volume_is_void_times_one_plus_swell(kw, void, loose):
     r = backfill_volume(**kw)

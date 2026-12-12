@@ -38,6 +38,49 @@ _CONCRETE_SHAPE_WORDS = {
 }
 
 
+# Other names for a shape, mapped only where the meaning is one shape: a
+# circular, cylindrical or round element is a cylinder, a rectangle is
+# rectangular and a trapezoid is a trapezoidal section. A name such as
+# "column" or "pile" says the element, not its section, and is refused.
+_CONCRETE_SHAPE_NAMES = {
+    "rectangular": "rectangular", "rectangle": "rectangular",
+    "cylinder": "cylinder", "cylindrical": "cylinder", "circular": "cylinder",
+    "circle": "cylinder", "round": "cylinder",
+    "trapezoidal": "trapezoidal", "trapezoid": "trapezoidal",
+}
+
+
+class _ShapeNotNamed(str):
+    """The default of ``shape``: equal to "rectangular", so a reader of the
+    signature sees that default, but a different object from any shape a
+    caller names, so the sizes pick the shape only when none was named."""
+
+
+_SHAPE_NOT_NAMED = _ShapeNotNamed("rectangular")
+
+
+def _concrete_shape(shape, given: dict) -> tuple[Optional[str], Optional[str]]:
+    """(shape, None) or (None, refusal). A named shape is obeyed; an unknown
+    name is refused, naming the shapes taken. With no shape named and no
+    width (every rectangular element has one), a diameter says cylinder and
+    a top or bottom width says trapezoidal section; otherwise rectangular.
+    A thickness is not looked at: a height or depth may be copied into it."""
+    if shape is _SHAPE_NOT_NAMED or shape in (None, ""):
+        if given["width_m"] is not None:
+            return "rectangular", None
+        if given["diameter_m"] is not None:
+            return "cylinder", None
+        if given["top_width_m"] is not None or given["bottom_width_m"] is not None:
+            return "trapezoidal", None
+        return "rectangular", None
+    named = _CONCRETE_SHAPE_NAMES.get(str(shape).strip().lower())
+    if named is None:
+        return None, (f"shape {str(shape).strip()!r} is not a shape concrete_volume takes: give "
+                      f"rectangular (length_m, width_m, thickness_m), cylinder (diameter_m, "
+                      f"height_m) or trapezoidal (top_width_m, bottom_width_m, depth_m, length_m).")
+    return named, None
+
+
 def _and(names) -> str:
     names = list(names)
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
@@ -89,7 +132,7 @@ def concrete_volume(
     length_m: Optional[float] = None,
     width_m: Optional[float] = None,
     thickness_m: Optional[float] = None,
-    shape: str = "rectangular",
+    shape: str = _SHAPE_NOT_NAMED,
     diameter_m: Optional[float] = None,
     height_m: Optional[float] = None,
     top_width_m: Optional[float] = None,
@@ -113,7 +156,10 @@ def concrete_volume(
     volume, no with-waste volume is given, and the result says the waste
     percent is needed for it. A figure between 0 and 1 is refused as a
     fraction, and waste_factor is refused by name (owner's policy 12 Dec,
-    P1 and C3). With no shape named the shape is rectangular, unless no
+    P1 and C3). A shape named is obeyed, and an unknown shape name is
+    refused, naming the three shapes taken (circular, cylindrical, circle
+    and round are cylinder; rectangle is rectangular; trapezoid is
+    trapezoidal). With no shape named the shape is rectangular, unless no
     width is given and a diameter (cylinder) or a top or bottom width
     (trapezoidal section) is;
     quantity is 1 when not given. The shape's own dimensions are required:
@@ -137,17 +183,9 @@ def concrete_volume(
     if waste is not None and 0 < waste < 1:
         return {"error": (f"waste_percent {written_in_full(waste)} reads as a fraction, and waste_percent is "
                           f"in percent: write {written_in_full(waste * 100)} for {written_in_full(waste * 100)} percent.")}
-    s = (shape or "rectangular").strip().lower()
-    if s == "rectangular" and given["width_m"] is None:
-        # No shape named and no width (every rectangular element has one):
-        # a diameter or a top or bottom width says which shape it is. A
-        # thickness is not looked at: a height or depth may be copied into it.
-        if given["diameter_m"] is not None:
-            s = "cylinder"
-        elif given["top_width_m"] is not None or given["bottom_width_m"] is not None:
-            s = "trapezoidal"
-    if s not in ("cylinder", "trapezoidal"):
-        s = "rectangular"
+    s, refusal = _concrete_shape(shape, given)
+    if refusal:
+        return {"error": refusal}
     # The shape's own dimensions are required: a missing or 0 one is refused
     # by name, never computed as 0 m3 (owner's policy 12 Dec, P6 and P7).
     needs = _CONCRETE_SHAPE_DIMENSIONS[s]

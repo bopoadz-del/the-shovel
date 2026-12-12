@@ -101,7 +101,9 @@ def backfill_volume(
     import is not, and the result says the factor is needed for it. A
     figure below 1 is refused. Both volumes are required; an excavated
     bank volume of 0 is refused by name, and a structure volume of 0 means
-    the whole excavation is refilled."""
+    the whole excavation is refilled. A structure volume larger than the
+    excavation is refused by name, naming both volumes; equal volumes leave
+    a void of 0."""
     if float(excavation_bank_m3) < 0 or float(structure_volume_m3) < 0:
         return {"error": "excavation_bank_m3 and structure_volume_m3 must be >= 0."}
     if float(excavation_bank_m3) == 0:
@@ -110,10 +112,16 @@ def backfill_volume(
         # value: nothing is built in the excavation, so all of it is refilled.
         return {"error": ("excavation_bank_m3 is 0: backfill needs the excavated bank volume, "
                           "more than 0, and the structure volume.")}
+    void = float(excavation_bank_m3) - float(structure_volume_m3)
+    if void < 0:
+        # A structure larger than the hole it stands in is an inconsistent
+        # input, refused by name, never a void clamped to 0 m3 (owner's
+        # policy 12 Dec, P6 and P7).
+        return {"error": (f"structure_volume_m3 {written_in_full(float(structure_volume_m3))} is larger than "
+                          f"excavation_bank_m3 {written_in_full(float(excavation_bank_m3))}: the structure "
+                          f"cannot be larger than the excavation it stands in. Check both volumes.")}
+    void_working = f"{void:.3f} m3"
     if swell_factor in (None, ""):
-        difference = float(excavation_bank_m3) - float(structure_volume_m3)
-        void = max(difference, 0.0)
-        void_working = f"{difference:.3f} m3" + (f", below zero: no void, {void:.3f} m3" if difference < 0 else "")
         return {
             "void_volume_m3": round(void, 3),
             "loose_backfill_not_given": "swell_factor not given: give it (1.15 for +15 percent) for the loose volume to import",
@@ -125,13 +133,7 @@ def backfill_volume(
         return {"error": (f"swell_factor {written_in_full(swell_factor)} is below 1: swell_factor is the "
                           f"multiplier (1.15 for +15 percent).")}
     swell_factor = float(swell_factor)
-    difference = float(excavation_bank_m3) - float(structure_volume_m3)
-    void = max(difference, 0.0)
     loose_needed = void * swell_factor
-    void_working = f"{difference:.3f} m3"
-    if difference < 0:
-        # The working states the floor it applied, never "a - b = 0".
-        void_working += f", below zero: no void, {void:.3f} m3"
     return {
         "void_volume_m3": round(void, 3),
         "loose_backfill_needed_m3": round(loose_needed, 3),
