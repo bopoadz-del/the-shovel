@@ -28,6 +28,8 @@ from __future__ import annotations
 import ast
 import json
 import logging
+import math
+import numbers
 import os
 import re
 import threading
@@ -241,16 +243,24 @@ _PLAIN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 
 
 def _as_number(value: Any) -> Optional[float]:
-    """The value as a number when it is one (a number, or text that is a
-    plain number), else None: the caller then leaves the value to the
-    evaluator's own reading, which names what it cannot read."""
+    """The value as a finite number when it is one (a real number, or text
+    that is a plain number such as "4.45"), else None. None for a bool, for
+    text that is not a plain number ("1,000", "320 t/h"), and for a figure
+    with no finite size (nan, inf, a whole number past what a float holds):
+    the caller refuses such a value by name (owner's policy 12 Dec, P6)."""
     if isinstance(value, bool):
         return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str) and _PLAIN_NUMBER.fullmatch(value.strip()):
-        return float(value.strip())
-    return None
+    if isinstance(value, numbers.Real):
+        number: Any = value
+    elif isinstance(value, str) and _PLAIN_NUMBER.fullmatch(value.strip()):
+        number = value.strip()
+    else:
+        return None
+    try:
+        figure = float(number)
+    except OverflowError:
+        return None
+    return figure if math.isfinite(figure) else None
 
 
 def _shown(value: float) -> str:
@@ -261,28 +271,75 @@ def _shown(value: float) -> str:
     return written_in_full(round(value, 9))
 
 
-def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[str]:
-    """Why a supplied value cannot be taken, by the entry's own declaration,
-    or None (owner's policy 12 Dec, P4 and P6). A variable in percent takes
-    5 for 5 percent and refuses a figure below 0. One that also declares
-    ``refuse_fraction`` (its real values are never under 1 percent, such as
-    a compaction or a bitumen content) refuses a figure between 0 and 1 as
-    the fraction convention, with the percent form named; a variable whose
-    real values can fall under 1 percent (a natural moisture of 0.5) does
-    not. A variable declared ``above_zero`` refuses 0 or less. A variable
-    may also declare ``min`` and ``max`` (inclusive bounds of what the real
-    quantity can be: a percent of a whole is at most 100, a distance or a
-    quantity is never under 0) and ``form``, the right form of the figure
-    in words ("in metres: 0.25 for 250 mm"), which every refusal of that
-    variable names so a figure in the wrong convention is told the right
-    one."""
-    for name, spec in (entry.get("variables") or {}).items():
-        if name not in values or not isinstance(spec, dict):
-            continue
-        v = _as_number(values[name])
-        if v is None:
+def _not_a_number_words(value: Any) -> str:
+    """How a value that is not a number is named in its refusal: text as the
+    user wrote it, in quotes; a number with no finite size in the formula
+    lines' own words; anything else by its kind."""
+    if isinstance(value, str):
+        return f"\u201c{value}\u201d"
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
+        return "a value with no finite size"
+    if value is None:
+        return "an empty value"
+    return f"a {type(value).__name__}"
+
+
+def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[str]:
+    """Why a supplied value is refused by a bound that other inputs set, or
+    None. A variable may declare ``at_most``: expressions in the entry's
+    other variables that it can never exceed (a loose density is never above
+    the compacted density of the same material, so a swelling factor is never
+    under 1). A bound is checked only when every input it reads is given as
+    a number; the refusal names the variable, the bound and both figures."""
+    import sympy
+
+    variables = entry.get("variables") or {}
+    symbols = {name: sympy.Symbol(name) for name in variables}
+    for name, spec in variables.items():
+        v = _as_number(values.get(name))
+        bounds = spec.get("at_most") if isinstance(spec, dict) else None
+        if v is None or not bounds:
             continue
         form = f": {spec['form']}" if spec.get("form") else ""
+        for bound in bounds:
+            expr = sympy.sympify(bound, locals=symbols)
+            given = {str(s): _as_number(values.get(str(s))) for s in expr.free_symbols}
+            if any(x is None for x in given.values()):
+                continue
+            limit = float(expr.subs({sympy.Symbol(k): x for k, x in given.items()}))
+            if v > limit:
+                return (f"{name} must be at most {bound} (given {name} {_shown(v)}, "
+                        f"{bound} {_shown(limit)}){form}")
+    return None
+
+
+def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[str]:
+    """Why a supplied value cannot be taken, by the entry's own declaration,
+    or None (owner's policy 12 Dec, P4 and P6). A value that is not a finite
+    number (text such as "1,000" or "320 t/h", nan, inf) is refused by name.
+    A variable in percent takes 5 for 5 percent and refuses a figure below
+    0. One that also declares ``refuse_fraction`` (its real values are never
+    under 1 percent, such as a compaction or a bitumen content) refuses a
+    figure between 0 and 1 as the fraction convention, with the percent form
+    named; a variable whose real values can fall under 1 percent (a natural
+    moisture of 0.5) does not. A variable declared ``above_zero`` refuses 0
+    or less. A variable may also declare ``min`` and ``max`` (inclusive
+    bounds of what the real quantity can be: a percent of a whole is at most
+    100, a distance or a quantity is never under 0, a soil density in t/m3
+    is never above 3), ``at_most`` (bounds other inputs set, see
+    :func:`_bound_by_others`) and ``form``, the right form of the figure in
+    words ("in metres: 0.25 for 250 mm"), which every refusal of that
+    variable names so a figure in the wrong convention is told the right
+    one."""
+    variables = entry.get("variables") or {}
+    for name, spec in variables.items():
+        if name not in values:
+            continue
+        v = _as_number(values[name])
+        spec = spec if isinstance(spec, dict) else {}
+        form = f": {spec['form']}" if spec.get("form") else ""
+        if v is None:
+            return f"{name} needs a number, not {_not_a_number_words(values[name])}{form}"
         if spec.get("unit") == "percent":
             if v < 0:
                 return f"{name} is in percent and must be 0 or more (given {_shown(v)}){form}"
@@ -296,29 +353,30 @@ def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[st
             return f"{name} must be at least {_shown(low)} (given {_shown(v)}){form}"
         if high is not None and v > high:
             return f"{name} must be at most {_shown(high)} (given {_shown(v)}){form}"
-    return None
+    return _bound_by_others(entry, values)
 
 
 def _missing_inputs(expr: Any, values: Dict[str, Any]) -> List[str]:
     """The expression's variables the caller did not give (owner's policy
-    12 Dec, P6 and P7): a missing input is named, never left as a symbol."""
-    return sorted(str(s) for s in expr.free_symbols if str(s) not in values)
+    12 Dec, P6 and P7): a missing input is named, never left as a symbol.
+    A variable given as None (null) is not given."""
+    return sorted(str(s) for s in expr.free_symbols if values.get(str(s)) is None)
 
 
 def _zero_divisors(expr: Any, values: Dict[str, Any]) -> List[str]:
-    """The supplied variables, given 0, that the expression divides by."""
+    """The supplied variables, given 0, that the expression divides by: the
+    base of a negative power that comes to 0 with the given values."""
     import sympy
 
-    zeros = {name for name, v in values.items() if _as_number(v) == 0}
-    if not zeros:
-        return []
+    numbers_given = {name: _as_number(v) for name, v in values.items()}
+    zeros = {name for name, x in numbers_given.items() if x == 0}
+    subs = {sympy.Symbol(n): x for n, x in numbers_given.items() if x is not None}
     names: List[str] = []
     for node in sympy.preorder_traversal(expr):
         if isinstance(node, sympy.Pow) and node.exp.is_number and node.exp < 0:
-            base_syms = {str(x) for x in node.base.free_symbols}
-            subs = {sympy.Symbol(n): v for n, v in values.items()}
-            if base_syms & zeros and node.base.subs(subs).evalf() == 0:
-                names.extend(sorted(base_syms & zeros))
+            base_zeros = {str(x) for x in node.base.free_symbols} & zeros
+            if base_zeros and node.base.subs(subs).evalf() == 0:
+                names.extend(sorted(base_zeros))
     return sorted(set(names))
 
 
