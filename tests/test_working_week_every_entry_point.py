@@ -12,6 +12,12 @@ none assumes one:
   ``_build_exports_from_audit``)
 - the manpower histogram with no placed days and no week asks for the week
   (``_histogram_week_or_ask`` in ``ConstructionContainer.resource_histogram``).
+- ``/v1/schedule/generate`` (``schedule_generate``) keeps the declared week
+  and names an unreadable one.
+
+Modules under test: app.routers.schedule, app.blocks.schedule_excel_writer,
+app.core.plan_executor, app.core.predefined_reasoning, app.routers.exports,
+app.agents.runtime, app.containers.construction.schedule.
 
 Two activities, A (3 days) then B (5 days), from Sunday 3 January 2027: the
 programme is 8 working days, so completion is the 8th working day after the
@@ -149,6 +155,31 @@ def test_schedule_export_with_an_unreadable_week_names_it(client, bad):
     assert "work_weekdays" in r.text or "weekday" in r.text
 
 
+# ── /v1/schedule/generate ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize("days, holidays", [([6, 0, 1, 2, 3], ["2027-01-05"]),
+                                            ([0, 1, 2, 3, 4], [])])
+def test_schedule_generate_keeps_the_declared_week(client, monkeypatch, days, holidays):
+    from tests import _wbs_fakes
+    _wbs_fakes.install(monkeypatch, min_activities=30)
+    r = client.post("/v1/schedule/generate", headers=H, json={
+        "brief": "small office building", "target_count": 30, "project_type": "building",
+        "start_date": START, "work_weekdays": days, "holidays": holidays})
+    assert r.status_code == 200, r.text
+    assert r.json()["working_week"] == _week(days, holidays)
+
+
+@pytest.mark.parametrize("bad", [[9], [7]])
+def test_schedule_generate_with_an_unreadable_week_names_it(client, monkeypatch, bad):
+    from tests import _wbs_fakes
+    _wbs_fakes.install(monkeypatch, min_activities=30)
+    r = client.post("/v1/schedule/generate", headers=H, json={
+        "brief": "small office building", "target_count": 30, "project_type": "building",
+        "start_date": START, "work_weekdays": bad})
+    assert r.status_code == 422
+    assert f"work_weekdays {bad} are not weekdays" in r.json()["detail"]
+
+
 # ── the planned cost_load step ─────────────────────────────────────────────
 
 def _cost_load(args, wbs_week=None, data=None):
@@ -199,6 +230,22 @@ def test_cost_load_without_a_week_asks_for_it(start):
     res, s = _cost_load({"project_name": "P", "start_date": start})
     assert res.status == "success", res
     _assert_asks_for_week(openpyxl.load_workbook(s.data["schedule_workbook_path"]))
+
+
+@pytest.mark.parametrize("wbs", [{}, {"activities": [], "start_date": START}])
+def test_cost_load_without_staged_activities_fails_the_step(wbs):
+    from app.core.plan_executor import PlanExecutor
+    from app.schemas.execution_plan import ExecutionPlan, PlanStep
+    from app.schemas.project_session import ProjectSession
+
+    s = ProjectSession.new("ww-cost-load-empty")
+    s.data["wbs"] = wbs
+    res = asyncio.run(PlanExecutor().run(
+        ExecutionPlan(steps=[PlanStep(type="cost_load",
+                                      args={"work_weekdays": [6, 0, 1, 2, 3]})]), s))
+    assert res.status == "error"
+    assert "build_wbs" in res.step_results[0].error
+    assert "schedule_workbook_path" not in s.data
 
 
 @pytest.mark.parametrize("bad", [[9], ["x"]])
