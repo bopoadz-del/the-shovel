@@ -778,14 +778,10 @@ def _no_output_error(name: str, output: str, result: Any, supplied: Any = None) 
 
 def _refusal_words(name: str, rejected: list[dict[str, Any]], missing: Sequence[str] = ()) -> str:
     """The calculator path's sentence for inputs a formula would not run on
-    (source_labels.input_question), or "" when it cannot be said: the bare
-    reasons then still name each input."""
+    (source_labels.input_question), naming each input by its label."""
     from app.lib.source_labels import input_question
 
-    try:
-        return input_question(name, rejected, missing)
-    except Exception:  # noqa: BLE001 -- the bare reasons still say which input
-        return ""
+    return input_question(name, rejected, missing)
 
 
 def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str, Any]:
