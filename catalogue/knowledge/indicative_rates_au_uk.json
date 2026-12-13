@@ -1,0 +1,37 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "knowledge:indicative_rates_au_uk",
+  "kind": "knowledge",
+  "facts": {
+    "name": "Indicative rates, Australia, UK and US (outside the deployed market)",
+    "described_as": "The rates include labour, material, laps, waste, hoisting, fixing and overheads/profit, and exclude GST.",
+    "inputs": [],
+    "outputs": [],
+    "call": {
+      "tool": "search_general_knowledge",
+      "arguments": {}
+    },
+    "cites": {
+      "document": "docs/knowledge/indicative_rates_au_uk.md",
+      "title": "Indicative rates, Australia, UK and US (outside the deployed market)"
+    },
+    "source": {
+      "registry": "knowledge",
+      "file": "docs/knowledge/indicative_rates_au_uk.md",
+      "sections": [
+        "Masonry / blockwork: Australia (as quoted: AIQS Current Construction Costs, Sep 2026)",
+        "Internal finishes: UK (as quoted: RIBA Journal / Turner & Townsend Alinea, Q1 2026)",
+        "Roofing and cladding (as quoted: UK commercial roofing/cladding guides, 2026; Australia 2026)",
+        "Plumbing (as quoted: Australian rough-in guides, 2026; US, RSMeans-aligned)",
+        "Electrical, UK (as quoted: UK electrical pricing guides, 2026)",
+        "Structural steel, Australia (as quoted: Australian steel cost guides, 2026)",
+        "Waterproofing (as quoted: Australian and UK guides, 2026)"
+      ]
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}
