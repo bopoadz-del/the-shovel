@@ -22,7 +22,7 @@
     },
     {
       "id": "formula:crane_planning",
-      "fingerprint": "sha256:9e6ca602335d8417",
+      "fingerprint": "sha256:d4ad63935f933822",
       "approved": false,
       "purpose": "Number of cranes for one month's lifting: the tonnage to lift in a month of working days against what one crane lifts in that month (its capacity times the utilisation, times 60 / cycle minutes lifts an hour, times hours per shift and shifts per day, times the working days), rounded up. With the defaults (65 per cent utilisation, 2 shifts of 9.5 hours, a 20-minute cycle, 26 working days) a 10 t crane lifts 370.5 t a day, so 9633 t in a month needs 1 crane and 9634 t needs 2. Pass the month's tonnage, not the whole project's. Pass a utilisation above 0: at 0 the formula gives 0 cranes, which is not a crane count. A crane capacity of 0 is refused; a utilisation of 100 is taken and 100.5 is refused; 31 working days are taken and 32 are refused; 1.5 shifts is asked for again as not a whole number. The cost comes only from a dry hire rate per crane per month that is passed: 3 cranes at 45000 give 135000 a month, and without a rate there is no cost. It does not check one lift against the crane's load chart.",
       "not_to_be_confused_with": [

@@ -98,7 +98,7 @@
     },
     {
       "id": "formula:crane_cost_estimate",
-      "fingerprint": "sha256:fe4fabc66efdc254",
+      "fingerprint": "sha256:f224d8b386b44056",
       "approved": false,
       "purpose": "Hire cost of a number of cranes over a number of months: dry hire, optional operator and riggers, a remote-area factor, plus mobilisation and demobilisation.",
       "not_to_be_confused_with": [
@@ -188,7 +188,7 @@
     },
     {
       "id": "formula:mobilization_cost_estimate",
-      "fingerprint": "sha256:c133e8389e541838",
+      "fingerprint": "sha256:6ff2fb0b353f7747",
       "approved": false,
       "purpose": "Site set-up cost from personnel count and months: monthly per-person rates for offices, camp, transport, safety and IT, one-off set-up costs and demobilisation, at the project's rates.",
       "not_to_be_confused_with": [

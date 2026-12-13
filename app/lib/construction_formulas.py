@@ -1841,7 +1841,7 @@ def _norm_unit_token(raw: Any) -> str:
 
 # A declared unit that is not written next to the figure. A bare number
 # can bind to one of these, and only when it is the only one still missing.
-_BARE_KINDS = frozenset({"", "-", "currency", "ratio", "count", "no", "nr"})
+_BARE_KINDS = frozenset({"", "-", "currency", "ratio", "factor", "count", "no", "nr"})
 
 
 def _same_kind(written: str, declared: str) -> bool:

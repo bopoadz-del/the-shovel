@@ -20,7 +20,7 @@ from app.lib.formula_registry import NUMERIC_KINDS
 OWNER = "safety"
 
 _NOT_DIMENSIONAL = frozenset({
-    "", "-", "ratio", "count", "fraction", "%", "currency", "no", "nr",
+    "", "-", "ratio", "factor", "count", "fraction", "%", "currency", "no", "nr",
 })
 _STRESS_UNITS = frozenset({
     "n/mm2", "n/mm²", "mpa", "kpa", "kn/m2", "kn/m²", "n/m2", "psi",

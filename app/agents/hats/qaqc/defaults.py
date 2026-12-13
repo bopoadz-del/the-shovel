@@ -22,7 +22,7 @@ OWNER = "qaqc"
 # A numeric input with one of these units is a count, ratio or choice —
 # not a dimensional quantity.
 _NOT_DIMENSIONAL = frozenset({
-    "", "-", "ratio", "count", "fraction", "%", "currency", "no", "nr",
+    "", "-", "ratio", "factor", "count", "fraction", "%", "currency", "no", "nr",
 })
 
 # A stress unit: the identifier and label name the quantity, not an age

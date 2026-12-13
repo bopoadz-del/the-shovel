@@ -102,7 +102,7 @@ _DEFINED = {
     "second moment of area": {"m4": M ** 4, "mm4": MM ** 4, "cm4": CM ** 4, "in4": INCH ** 4},
     "force": _FORCE, "pressure": _PRESSURE, "mass": _MASS, "time": _TIME,
     "calendar period": _CALENDAR, "angle": _ANGLE, "fraction": _FRACTION,
-    "count": {"nr": 1.0, "count": 1.0}, "ratio": {"ratio": 1.0},
+    "count": {"nr": 1.0, "count": 1.0}, "ratio": {"ratio": 1.0}, "factor": {"factor": 1.0},
 }
 
 # Labour effort and working time carry their hours from the context, so
