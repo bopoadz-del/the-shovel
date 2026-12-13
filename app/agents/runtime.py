@@ -1270,9 +1270,11 @@ async def _agentic_figure_retrieval_augment(
     from app.core.rag.retriever import retrieve_with_filter
     from app.core.rag.vector_store import get_store as _get_store
 
-    # A typed bill's rows lead a non-bill workbook's before anything reads the
-    # first pass, so the no-LLM composers and the model see the bill first.
-    rag_sys_msg = _bill_led_rag_msg(user_message, project_id, rag_sys_msg)
+    # Asleep (owner, 13 Dec: one bill path only): ``_bill_led_rag_msg`` no
+    # longer reorders the first pass to lead with a typed bill's excerpts or
+    # adds its bill note. Bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate. The code stays,
+    # unreachable from the turn, until the live check passes.
 
     # A figure already parseable from the first pass is answered by one of the
     # existing no-LLM compose paths; retrieval augmentation must not spend an

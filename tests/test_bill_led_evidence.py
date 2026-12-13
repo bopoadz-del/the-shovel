@@ -261,8 +261,10 @@ def test_runtime_types_documents_by_doc_type_only(sheet_type):
 
 
 @pytest.mark.parametrize("ask", FIGURE_ASKS)
-async def test_augment_hands_the_composer_and_model_the_bill_first(monkeypatch, ask):
-    """The reorder happens before the no-LLM composer reads the first pass."""
+async def test_augment_no_longer_leads_with_the_bill(monkeypatch, ask):
+    """Asleep (owner, 13 Dec: one bill path only). The turn's first pass
+    reaches the composer and the model in its own order, with no bill-lead
+    note: the bill-led reorder is off the turn."""
     import app.core.projects as projects
     import app.core.rag.retriever as retriever
 
@@ -278,12 +280,16 @@ async def test_augment_hands_the_composer_and_model_the_bill_first(monkeypatch, 
     rag = {"role": "system", "content": _context(
         _chunk(SHEET_ID, 0, sheet_row, 0.9), _chunk(BILL_ID, 7, bill_row, 0.7),
     )}
+    # The asleep helper on its own still reorders, so the assertion below
+    # is about the turn, not about a reorder that cannot happen.
+    assert _excerpt_order(
+        _bill_led_rag_msg(ask, "p-test", rag, documents=_docs())["content"]
+    ) == [BILL_ID, SHEET_ID]
 
     class _NoLLM:
         async def _call_llm(self, *a, **k):
             raise AssertionError("no LLM call when the composer answers")
 
     out = await _agentic_figure_retrieval_augment(_NoLLM(), ask, "p-test", "k", "u", rag)
-    assert _excerpt_order(out["content"]) == [BILL_ID, SHEET_ID]
-    assert seen and _excerpt_order(seen[0]) == [BILL_ID, SHEET_ID]
-    assert runtime._bill_led_rag_msg is _bill_led_rag_msg
+    assert out["content"] == rag["content"]
+    assert seen and seen[0] == rag["content"]
