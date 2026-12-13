@@ -100,7 +100,11 @@ def test_an_element_factor_does_not_take_the_load_units_of_the_same_number(
       "door_width_m": 1.0, "door_height_m": 2.4, "doors_per_room": 1}, 148.0),
 ])
 def test_a_door_side_is_not_read_as_door_per_room(ask, params, paint):
-    out = _ok(ask, "interior_finishes_takeoff", params)
+    # the shared-wall fraction and the window deduction are required inputs
+    # (owner's policy 12 Dec 2026): the figures the old defaults used. A zero
+    # counts only when the user's words write it, so the ask states it.
+    params = {**params, "shared_wall_fraction": 0.5, "window_deduction_m2": 0}
+    out = _ok(ask + " No windows.", "interior_finishes_takeoff", params)
     assert out["wall_paint_m2"] == pytest.approx(paint, abs=0.01)
 
 

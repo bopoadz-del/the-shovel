@@ -4,11 +4,11 @@
   "kind": "formula",
   "facts": {
     "name": "Number of cranes needed",
-    "described_as": "Number of cranes needed for a lifting demand and crane cycle capacity.",
+    "described_as": "Number of cranes needed to lift one month's tonnage at the crane's cycle capacity.",
     "inputs": [
       {
         "name": "total_lift_demand_tons",
-        "label": "total lift demand",
+        "label": "tonnage to lift in one month",
         "type": "number",
         "unit": "t",
         "range": [
@@ -28,19 +28,21 @@
           10000
         ],
         "required": true,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "utilization_pct",
-        "label": "crane utilisation",
+        "label": "crane utilisation, percent",
         "type": "number",
         "unit": "%",
         "range": [
           0,
           100
         ],
-        "required": false,
-        "basis": ""
+        "required": true,
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "shifts_per_day",
@@ -51,7 +53,7 @@
           1,
           24
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -63,7 +65,7 @@
           1,
           24
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -75,7 +77,7 @@
           1,
           600
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -87,13 +89,13 @@
           1,
           31
         ],
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
         "name": "dry_hire_rate_per_month",
         "label": "dry hire rate per crane per month",
-        "type": "text",
+        "type": "number",
         "unit": "currency/month",
         "range": [
           0,

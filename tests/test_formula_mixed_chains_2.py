@@ -92,7 +92,7 @@ NETWORKS = [pytest.param(M05, M05_HAND, id="M05"), pytest.param(TWIN, TWIN_HAND,
 def test_m05_raft_volume_then_crews_and_duration(dims, rate, days, hours, volume, crews, crew_days, duration):
     length, width, thick = dims
     vol = _ok("concrete_volume", {"length_m": length, "width_m": width, "thickness_m": thick,
-                                  "waste_factor": 0})
+                                  "waste_percent": 0})
     assert vol["net_volume_m3"] == pytest.approx(volume, rel=_REL)
     crew = _ok("crew_sizing", {"quantity": vol["net_volume_m3"], "duration_days": days,
                                "rate_per_crew_day": rate, "hours_per_day": hours})

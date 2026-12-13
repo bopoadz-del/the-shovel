@@ -118,7 +118,9 @@ def _supplied_runs() -> list[tuple[str, str, dict, dict]]:
         inputs: dict = {}
         for index, row in enumerate(required):
             unit = str((spec.inputs or {}).get(row["name"]) or "").strip()
-            inputs[row["name"]] = (0.05 + index * 0.01) if unit == "%" else 12.0 + index * 3
+            # a percent input takes a percent (5 for 5 percent): a fraction
+            # such as 0.05 is refused as the wrong convention
+            inputs[row["name"]] = (5.0 + index) if unit == "%" else 12.0 + index * 3
         env = run_calculation(spec.name, dict(inputs))
         if env.get("status") != "success" or _first_figure(env["result"]) is None:
             continue

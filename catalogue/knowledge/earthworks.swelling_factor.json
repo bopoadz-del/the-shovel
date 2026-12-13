@@ -4,7 +4,7 @@
   "kind": "knowledge",
   "facts": {
     "name": "Earthworks swelling factor from Proctor density and compaction",
-    "described_as": "Swelling factor = (Proctor density A x Compaction factor C) / Loose density B. Reference table sub-base row: A=2.18, B=1.6, C=96, expected D=1.31. Unit convent…",
+    "described_as": "Swelling factor = (Proctor density A x Compaction C / 100) / Loose density B, with C in percent as the source table gives it (96 for 96 percent). Reference tab…",
     "inputs": [
       {
         "name": "A",
@@ -26,9 +26,9 @@
       },
       {
         "name": "C",
-        "label": "Compaction factor (percent, 0-100 scale used as raw number)",
+        "label": "Compaction, percent (96 for 96 percent)",
         "type": "number",
-        "unit": "dimensionless",
+        "unit": "percent",
         "range": null,
         "required": true,
         "basis": ""

@@ -236,12 +236,21 @@ def test_x5b_only_the_absent_input_is_asked_for(amount):
 def test_x6a_a_documented_waste_allowance_is_applied_and_stated(dims):
     length, width, thickness = dims
     net = length * width * thickness
-    ask = f"Concrete volume for a raft {length:g} x {width:g} x {thickness:g} m."
+    # Waste is a percent the ask states (owner's policy 12 Dec, C3); it is
+    # applied and stated. With none stated, none is assumed: the headline is
+    # the net volume and the line says so.
+    ask = f"Concrete volume for a raft {length:g} x {width:g} x {thickness:g} m, add 5% waste."
     computed = quantities.compose_concrete_volume_from_ask(ask)
     assert computed is not None
     assert computed["net_volume_m3"] == pytest.approx(net)
     assert computed["volume_m3"] == pytest.approx(net * 1.05)
-    assert "%" in computed["line"]
+    assert computed["waste_percent"] == pytest.approx(5.0)
+    assert "5%" in computed["line"]
+    bare = quantities.compose_concrete_volume_from_ask(
+        f"Concrete volume for a raft {length:g} x {width:g} x {thickness:g} m.")
+    assert bare is not None
+    assert bare["volume_m3"] == pytest.approx(net)
+    assert "none is assumed" in bare["line"]
 
 
 @pytest.mark.parametrize(

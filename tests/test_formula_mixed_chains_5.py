@@ -20,9 +20,11 @@ a flagged convention):
 - M19 ``crane_planning``: cranes = ceil(demand / (capacity x util x
   60 / cycle x hours x shifts x working_days)). The plan's route (crane-hours
   needed / crane-hours available per crane) is the same ratio, so the plan's
-  count holds. ``crane_cost_estimate`` adds mobilisation (50 % of one month's
-  dry hire per crane) and demobilisation (75 % of mobilisation); the plan
-  asks only for the month's running cost, which is ``total_project_cost``.
+  count holds. ``crane_cost_estimate`` adds the caller's mobilisation and
+  demobilisation lump sums per crane (given here as 50 % of one month's dry
+  hire and 75 % of that, the figures the old built-in ratios gave) and takes
+  the caller's word on whether the operator and riggers are included; the
+  plan asks only for the month's running cost, which is ``total_project_cost``.
 - M25 ``boq_schedule``: duration_days = ceil(man-hours / (crew x hours)), the
   plan's convention. ``schedule_bridge.bridge_activity`` gives man-days =
   crew x rounded days and cost = man-days x day_rate, again the plan's.
@@ -112,6 +114,9 @@ def test_m19_crane_programme_to_hire_cost(
         "crane_capacity_tons": 25, "duration_months": months,
         "dry_hire_rate_per_month": 55_000,
         "operator_rate_per_month": 9_000, "riggers_rate_per_month": 12_000,
+        "include_operator": True, "include_riggers": True,
+        "mobilization_per_crane": 27_500, "demobilization_per_crane": 20_625,
+        "remote_area_factor": 1,  # no uplift, stated: never assumed
     })
     assert cost["per_crane_monthly"] == pytest.approx(76_000, rel=_REL)
     assert cost["total_project_cost"] == pytest.approx(running, rel=_REL)
@@ -129,6 +134,9 @@ def test_m19_missing_crew_rate_is_named_not_defaulted(given, missing):
     out = run_calculation("crane_cost_estimate", {
         "num_cranes": 1, "crane_capacity_tons": 25, "duration_months": 1,
         "dry_hire_rate_per_month": 55_000, **given,
+        "include_operator": True, "include_riggers": True,
+        "mobilization_per_crane": 27_500, "demobilization_per_crane": 20_625,
+        "remote_area_factor": 1,  # no uplift, stated: never assumed
     })
     assert out.get("status") != "success", out
     assert out.get("needs_input") is True, out
@@ -342,8 +350,11 @@ def test_m31_cited_norm_to_crews_plan_case(
         quantity, crews, crews_up, crew_days, man_hours, identity):
     rate = _cited_typical("structural concrete place")
     assert rate == 35.0  # the table value read at write time (plan rule)
+    # man-hours are counted per person-hour of a one-person crew (crew_size
+    # is the caller's, never assumed: 1 here, the old implicit figure)
     out = _ok("crew_sizing", {"quantity": quantity, "duration_days": 10,
-                              "rate_per_crew_day": rate, "hours_per_day": 8})
+                              "rate_per_crew_day": rate, "hours_per_day": 8,
+                              "crew_size": 1})
     assert out["crews_required"] == pytest.approx(crews, rel=_REL)
     assert out["crews_required_rounded_up"] == crews_up
     assert out["crew_days"] == pytest.approx(crew_days, rel=_REL)
@@ -367,7 +378,7 @@ def test_m31_benchmark_rate_to_crews_invented(
     out = _ok("crew_sizing", {
         "quantity": quantity, "duration_days": 25,
         "rate_per_crew_day": bench["rate_per_crew_day"],  # step 1 -> step 2
-        "hours_per_day": 10,
+        "hours_per_day": 10, "crew_size": 1,
     })
     assert out["crews_required"] == pytest.approx(crews, rel=_REL)
     assert out["crews_required_rounded_up"] == crews_up

@@ -583,11 +583,12 @@ def test_a_streamed_answer_carries_the_calculator_credit_once(monkeypatch):
     from app.lib import construction_formulas as cf
 
     calc = {"name": "construction_calc", "ok": True,  # the calculator's real envelope
-            "result": cf.run_calculation("concrete_volume", {"length_m": 12, "width_m": 8, "thickness_m": 0.2})}
+            "result": cf.run_calculation("concrete_volume", {"length_m": 12, "width_m": 8, "thickness_m": 0.2,
+                                                                  "waste_percent": 5})}
     replies = [
         {"content": "", "tool_calls": [_call("construction_calc",
                                              {"calculation": "concrete_volume", "length_m": 12, "width_m": 8,
-                                              "thickness_m": 0.2}, "k1")]},
+                                              "thickness_m": 0.2, "waste_percent": 5}, "k1")]},
         {"content": "Net volume is 19.2 m3. With 5% waste it is 20.16 m3. Check openings before ordering."},
     ]
     monkeypatch.setattr(llm, "call", _scripted(replies, []))
@@ -597,7 +598,7 @@ def test_a_streamed_answer_carries_the_calculator_credit_once(monkeypatch):
         return calc
 
     monkeypatch.setattr(agent, "_run_tool_call", fake_tool)
-    events = _run(agent, user_message="slab 12 m long, 8 m wide, 200 mm thick", project_id="p")
+    events = _run(agent, user_message="slab 12 m long, 8 m wide, 200 mm thick, 5% waste", project_id="p")
     text = "".join(e["content"] for e in events if e["type"] == "token")
     assert "19.2 m3" in text and "20.16 m3" in text
     assert text.count("construction_calc") <= 1  # the credit, at most once, never per sentence

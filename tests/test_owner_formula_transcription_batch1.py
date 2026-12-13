@@ -41,10 +41,10 @@ def _close(got, want):
     assert abs(float(got) - float(want)) <= TOL, (got, want)
 
 
-# bank = L*W*D ; loose = bank*(1+b)
+# bank = L*W*D ; loose = bank*bulking_factor (1.25 for +25 percent)
 @pytest.mark.parametrize("kw,bank,loose", [
-    (dict(length_m=18, width_m=9, depth_m=2.5, bulking_factor=0.25), 405.0, 506.25),
-    (dict(length_m=12, width_m=3, depth_m=1.5, bulking_factor=0.2), 54.0, 64.8),
+    (dict(length_m=18, width_m=9, depth_m=2.5, bulking_factor=1.25), 405.0, 506.25),
+    (dict(length_m=12, width_m=3, depth_m=1.5, bulking_factor=1.2), 54.0, 64.8),
 ])
 def test_excavation_volume_is_bank_times_one_plus_bulking(kw, bank, loose):
     r = excavation_volume(**kw)
@@ -52,11 +52,13 @@ def test_excavation_volume_is_bank_times_one_plus_bulking(kw, bank, loose):
     _close(r["loose_volume_m3"], loose)
 
 
-# void = excavation - structure ; loose to import = void*(1+swell); floored at 0
+# void = excavation - structure ; loose to import = void*swell_factor (1.25 for +25 percent).
+# Equal volumes leave a void of 0; a structure larger than the excavation is
+# refused by name, never floored at 0 (owner's policy 12 Dec, P6 and P7).
 @pytest.mark.parametrize("kw,void,loose", [
-    (dict(excavation_bank_m3=1200, structure_volume_m3=450, swell_factor=0.25), 750.0, 937.5),
-    (dict(excavation_bank_m3=800, structure_volume_m3=300, swell_factor=0.2), 500.0, 600.0),
-    (dict(excavation_bank_m3=300, structure_volume_m3=800, swell_factor=0.2), 0.0, 0.0),
+    (dict(excavation_bank_m3=1200, structure_volume_m3=450, swell_factor=1.25), 750.0, 937.5),
+    (dict(excavation_bank_m3=800, structure_volume_m3=300, swell_factor=1.2), 500.0, 600.0),
+    (dict(excavation_bank_m3=300, structure_volume_m3=300, swell_factor=1.2), 0.0, 0.0),
 ])
 def test_backfill_volume_is_void_times_one_plus_swell(kw, void, loose):
     r = backfill_volume(**kw)
@@ -64,11 +66,11 @@ def test_backfill_volume_is_void_times_one_plus_swell(kw, void, loose):
     _close(r["loose_backfill_needed_m3"], loose)
 
 
-# rectangular L*W*T*(1+waste) ; cylinder pi*(D/2)^2*H*(1+waste)
+# rectangular L*W*T*(1+waste_percent/100) ; cylinder pi*(D/2)^2*H*(1+waste_percent/100)
 @pytest.mark.parametrize("kw,vol", [
-    (dict(length_m=22, width_m=14, thickness_m=0.3, waste_factor=0.05), 97.02),
-    (dict(shape="cylinder", diameter_m=0.6, height_m=10, waste_factor=0.05), 2.969),
-    (dict(length_m=10, width_m=5, thickness_m=0.2, waste_factor=0.0), 10.0),
+    (dict(length_m=22, width_m=14, thickness_m=0.3, waste_percent=5), 97.02),
+    (dict(shape="cylinder", diameter_m=0.6, height_m=10, waste_percent=5), 2.969),
+    (dict(length_m=10, width_m=5, thickness_m=0.2, waste_percent=0), 10.0),
 ])
 def test_concrete_volume_is_geometry_times_one_plus_waste(kw, vol):
     _close(concrete_volume(**kw)["volume_m3"], vol)
@@ -88,11 +90,12 @@ def test_compaction_control_is_field_over_lab_times_100(kw, pct, passed):
     assert r["passed"] is passed
 
 
-# balance = cut - fill (bank) ; loose to haul = |balance|*(1+b)
+# balance = cut - fill (bank) ; loose to haul = |balance| x bulking factor
+# (the multiplier: 1.25 for +25 percent)
 @pytest.mark.parametrize("kw,bal,loose,status", [
-    (dict(cut_volume_m3=2600, fill_volume_m3=1900, bulking_factor=0.25), 700.0, 875.0, "export_surplus"),
-    (dict(cut_volume_m3=12000, fill_volume_m3=15000, bulking_factor=0.2), -3000.0, 3600.0, "import_deficit"),
-    (dict(cut_volume_m3=500, fill_volume_m3=500, bulking_factor=0.2), 0.0, 0.0, "balanced"),
+    (dict(cut_volume_m3=2600, fill_volume_m3=1900, bulking_factor=1.25), 700.0, 875.0, "export_surplus"),
+    (dict(cut_volume_m3=12000, fill_volume_m3=15000, bulking_factor=1.2), -3000.0, 3600.0, "import_deficit"),
+    (dict(cut_volume_m3=500, fill_volume_m3=500, bulking_factor=1.2), 0.0, 0.0, "balanced"),
 ])
 def test_cut_fill_balance_is_cut_minus_fill(kw, bal, loose, status):
     r = cut_fill_balance(**kw)
@@ -113,7 +116,7 @@ def test_rebar_weight_is_length_times_bar_unit_mass(kw, mass):
 # length = area * 1000/spacing * ways ; mass = length * pi/4*d^2*7850
 @pytest.mark.parametrize("kw,length,mass", [
     (dict(area_m2=250, spacing_mm=200, bar_diameter_mm=16, both_ways=True), 2500.0, 3945.84),
-    (dict(area_m2=100, spacing_mm=150, bar_diameter_mm=12), 666.67, 591.88),
+    (dict(area_m2=100, spacing_mm=150, bar_diameter_mm=12, both_ways=False), 666.67, 591.88),
 ])
 def test_rebar_by_area_is_bars_per_metre_times_area(kw, length, mass):
     r = rebar_by_area(**kw)
@@ -165,7 +168,7 @@ def test_crew_sizing_is_quantity_over_duration_times_rate(kw, crews):
 
 # The same figures through the public route every caller uses.
 @pytest.mark.parametrize("name,params,key,want", [
-    ("excavation_volume", {"length_m": 18, "width_m": 9, "depth_m": 2.5, "bulking_factor": 0.25},
+    ("excavation_volume", {"length_m": 18, "width_m": 9, "depth_m": 2.5, "bulking_factor": 1.25},
      "loose_volume_m3", 506.25),
     ("compaction_control", {"field_dry_density": 2.104, "max_dry_density": 2.131},
      "compaction_percent", 98.73),
@@ -184,7 +187,7 @@ def test_public_route_returns_the_hand_value(name, params, key, want):
     (excavation_volume, dict(length_m=-1, width_m=9, depth_m=2.5)),
     (backfill_volume, dict(excavation_bank_m3=-5, structure_volume_m3=1)),
     (compaction_control, dict(field_dry_density=1.8, max_dry_density=0)),
-    (cut_fill_balance, dict(cut_volume_m3=-1, fill_volume_m3=10)),
+    (cut_fill_balance, dict(cut_volume_m3=-1, fill_volume_m3=10, bulking_factor=1.25)),
     (cost_per_area, dict(total_cost=100, area=0)),
     (crew_sizing, dict(quantity=100, duration_days=0, rate_per_crew_day=10)),
 ])

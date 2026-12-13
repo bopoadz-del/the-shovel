@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Plumbing installation programme",
-    "described_as": "Plumbing installation programme: stage durations from submittal to handover.",
+    "described_as": "Plumbing installation programme: stage durations from submittal to handover, at the project's own stage rates and days.",
     "inputs": [
       {
         "name": "floor_area_m2",
@@ -28,7 +28,25 @@
           1,
           300
         ],
-        "required": false,
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "stage_output_rates",
+        "label": "output rates, m2 per day, of the four fixing and testing stages",
+        "type": "table",
+        "unit": "m2/day",
+        "range": null,
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "fixed_stage_days",
+        "label": "days of submittal, procurement, water connection and handover",
+        "type": "table",
+        "unit": "days",
+        "range": null,
+        "required": true,
         "basis": ""
       }
     ],

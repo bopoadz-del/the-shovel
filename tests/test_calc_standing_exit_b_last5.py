@@ -148,21 +148,36 @@ def test_concrete_mix_slip_form_list_params_still_succeed():
 
 # Documented: 1 t @ 2600, waste 10% → material 2860; sell 4856 SAR/t.
 _REBAR_SELL = 4856
+# Owner's policy 12 Dec 2026 (P1/P4): the hours per tonne and the percents are
+# required, each percent in percent. These are the old built-in figures.
+_REBAR_PLAN = dict(labour_mhr_t=90, crane_hr_t=2, indirect_percent=18, margin_percent=15)
 
 
 def test_cost_buildup_rebar_waste_percent_10_is_fraction_not_1000pct():
-    """Live sent waste_pct=10 (percent) and scored selling 40590 as wrong_number."""
-    inner = _ok("cost_buildup_rebar", {"quantity_kg": 1000, "waste_pct": 10, **REBAR_RATES})
+    """Live sent waste_pct=10 (percent) and scored selling 40590 as wrong_number.
+
+    Under the 12 Dec policy waste is waste_percent (10 = 10 percent); the old
+    name waste_pct is refused naming the right form, never read in a unit."""
+    inner = _ok("cost_buildup_rebar", {"quantity_kg": 1000, "waste_percent": 10, **REBAR_RATES, **_REBAR_PLAN})
     assert inner["material_per_t"] == pytest.approx(2860, abs=1)
     assert inner["selling_price_per_t"] == pytest.approx(_REBAR_SELL, abs=2)
-    via_alias = _ok("cost_buildup_rebar", {"qty": 1000, "waste": 10, **REBAR_RATES})
+    via_alias = _ok("cost_buildup_rebar", {"qty": 1000, "waste": 10, **REBAR_RATES, **_REBAR_PLAN})
     assert via_alias["selling_price_per_t"] == pytest.approx(_REBAR_SELL, abs=2)
+    old_name = run_calculation("cost_buildup_rebar",
+                               {"quantity_kg": 1000, "waste_pct": 10, **REBAR_RATES, **_REBAR_PLAN})
+    assert old_name["status"] == "error" and "result" not in old_name
+    assert "waste_percent" in old_name["error"]
+    fraction = run_calculation("cost_buildup_rebar",
+                               {"quantity_kg": 1000, "waste_percent": 0.1, **REBAR_RATES, **_REBAR_PLAN})
+    assert fraction["status"] == "error" and "result" not in fraction
+    assert "write 10 for 10 percent" in fraction["error"]
 
 
 def test_cost_buildup_rebar_price_alias_and_tonne_quantity():
-    inner = _ok("cost_buildup_rebar", {**REBAR_RATES, "qty": 1000, "price": 2600})
+    inner = _ok("cost_buildup_rebar", {**REBAR_RATES, "qty": 1000, "price": 2600,
+                                       "waste_percent": 10, **_REBAR_PLAN})
     assert inner["selling_price_per_t"] == pytest.approx(_REBAR_SELL, abs=2)
-    tonne = _ok("cost_buildup_rebar", {"quantity_t": 1, **REBAR_RATES})
+    tonne = _ok("cost_buildup_rebar", {"quantity_t": 1, **REBAR_RATES, "waste_percent": 10, **_REBAR_PLAN})
     assert tonne["selling_price_per_t"] == pytest.approx(_REBAR_SELL, abs=2)
     assert tonne["total_project_value"] == pytest.approx(_REBAR_SELL, abs=2)
 
@@ -170,11 +185,13 @@ def test_cost_buildup_rebar_price_alias_and_tonne_quantity():
 def test_cost_buildup_rebar_extract_from_ask():
     inner = _ok("cost_buildup_rebar", {
         "text": "cost buildup rebar 1000 kg at 2600 SAR/t", "labour_rate_per_hr": 4.1, "crane_rate_per_hr": 134.6,
+        "waste_percent": 10, **_REBAR_PLAN,
     })
     assert inner["material_per_t"] == pytest.approx(2860, abs=1)
     assert inner["selling_price_per_t"] == pytest.approx(_REBAR_SELL, abs=2)
     env = _tool("cost_buildup_rebar", {
         "text": "rebar cost build-up for 1 tonne @ 2600 SAR/t", "labour_rate_per_hr": 4.1, "crane_rate_per_hr": 134.6,
+        "waste_percent": 10, **_REBAR_PLAN,
     })
     assert env.get("ok") is True, env
     assert env["result"]["result"]["selling_price_per_t"] == pytest.approx(
@@ -207,6 +224,12 @@ _TENDER_ASK = (
 )
 
 
+# Owner's policy 12 Dec 2026 (P1): the criterion weights are the user's or the
+# tender's, never built in. These are the weights that used to be the default
+# (in percent, summing to 100), so Bidder A still totals 80.10.
+_WEIGHTS = {"technical": 45, "commercial": 45, "hse": 7, "local_content": 3}
+
+
 def _assert_bidder_a(inner):
     assert inner["recommended"]["name"] == "Bidder A"
     assert inner["recommended"]["weighted_total"] == pytest.approx(80.10, abs=0.01)
@@ -214,26 +237,35 @@ def _assert_bidder_a(inner):
 
 
 def test_evaluate_tender_bidders_alias_binds():
-    inner = _ok("evaluate_tender", {"bidders": _BIDDERS})
+    inner = _ok("evaluate_tender", {"bidders": _BIDDERS, "weights": _WEIGHTS})
     _assert_bidder_a(inner)
-    via_bids = _ok("evaluate_tender", {"bids": _BIDDERS})
+    via_bids = _ok("evaluate_tender", {"bids": _BIDDERS, "weights": _WEIGHTS})
     _assert_bidder_a(via_bids)
 
 
 def test_evaluate_tender_raw_array_params_bind():
-    inner = _ok("evaluate_tender", _BIDDERS)
-    _assert_bidder_a(inner)
-    via_json = _ok("evaluate_tender", json.dumps(_BIDDERS))
-    _assert_bidder_a(via_json)
+    # A bare array carries no weights: it binds as the tenderers, and the
+    # weights (and only the weights) are asked for, never assumed.
+    for raw in (_BIDDERS, json.dumps(_BIDDERS)):
+        env = _err("evaluate_tender", raw)
+        assert env["missing"] == ["weights"], env
+        assert "result" not in env
     env = _tool("evaluate_tender", {"params": _BIDDERS})
-    assert env.get("ok") is True, env
-    _assert_bidder_a(env["result"]["result"])
+    assert env.get("ok") is False, env
+    assert env["result"]["missing"] == ["weights"], env
+    # With the weights beside the array, the same bidders rank as before.
+    inner = _ok("evaluate_tender", {"tenderers": _BIDDERS, "weights": _WEIGHTS})
+    _assert_bidder_a(inner)
 
 
 def test_evaluate_tender_extract_from_ask():
-    inner = _ok("evaluate_tender", {"text": _TENDER_ASK})
+    # The ask states no weights: they are asked for, then the bidders read
+    # from the ask's words rank as before.
+    asked = _err("evaluate_tender", {"text": _TENDER_ASK})
+    assert asked["missing"] == ["weights"], asked
+    inner = _ok("evaluate_tender", {"text": _TENDER_ASK, "weights": _WEIGHTS})
     _assert_bidder_a(inner)
-    env = _tool("evaluate_tender", {"text": _TENDER_ASK})
+    env = _tool("evaluate_tender", {"text": _TENDER_ASK, "weights": _WEIGHTS})
     assert env.get("ok") is True, env
     _assert_bidder_a(env["result"]["result"])
 

@@ -44,7 +44,7 @@ def _refused(env):
     return str(env.get("error") or env.get("message") or env)
 
 
-_SLAB = {"width_m": "2", "thickness_m": "0.1", "waste_factor": 0}
+_SLAB = {"width_m": "2", "thickness_m": "0.1", "waste_percent": 0}
 _BREAK_EVEN = {"fixed_costs": "10000", "price_per_unit": "50", "variable_cost_per_unit": "30"}
 _ASKS = [None, "slab length 3e1 m, width 2 m, 0.1 m thick, level -3 m, no waste"]
 

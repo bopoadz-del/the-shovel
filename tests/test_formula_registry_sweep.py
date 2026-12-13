@@ -121,7 +121,7 @@ def run(fid, **params):
 
 
 def test_concrete_volume_slab():
-    r = run("concrete_volume", length_m=12, width_m=8, thickness_m=0.25)
+    r = run("concrete_volume", length_m=12, width_m=8, thickness_m=0.25, waste_percent=5)
     assert r["net_volume_m3"] == pytest.approx(24.0)
     assert r["volume_with_waste_m3"] == pytest.approx(25.2)
 
@@ -140,7 +140,7 @@ def test_rebar_mass_bs8666():
 
 
 def test_excavation_bank_and_bulked():
-    r = run("excavation_volume", length_m=10, width_m=5, depth_m=2)
+    r = run("excavation_volume", length_m=10, width_m=5, depth_m=2, bulking_factor=1.25)
     assert r["bank_volume_m3"] == pytest.approx(100.0)
     assert r["loose_volume_m3"] == pytest.approx(125.0)
 

@@ -27,8 +27,8 @@ def _factor_input():
 
 
 def _share_input():
-    spec = fr.get("cut_fill_balance")
-    return spec.name, fr.parameters(spec)["bulking_factor"]
+    spec = fr.get("crane_lift_capacity")
+    return spec.name, fr.parameters(spec)["max_utilization"]
 
 
 def _read(name, key, value):
@@ -177,20 +177,58 @@ def test_a_bare_figure_on_a_share_input_is_refused_by_its_range_alone(bare):
     assert fr.factor_hint(p, bare) is None
 
 
-@pytest.mark.parametrize("bulking", [25, 30])
-def test_the_sheet_refusal_on_a_share_names_no_percent_form(bulking):
+@pytest.mark.parametrize("utilisation", [25, 30])
+def test_the_sheet_refusal_on_a_share_names_no_percent_form(utilisation):
     s = ws.new_sheet("t-1", "q")
     s, problems = ws.apply_update(s, {
-        "givens": [{"id": "g1", "value": 14500, "unit": "m3"},
-                   {"id": "g2", "value": 9800, "unit": "m3"},
-                   {"id": "g3", "value": bulking, "unit": "-"}],
-        "plan": [{"id": "s1", "entry": "formula:cut_fill_balance", "output": "balance_bank_m3",
-                  "inputs": {"cut_volume_m3": "g1", "fill_volume_m3": "g2",
-                             "bulking_factor": "g3"}}]})
+        "givens": [{"id": "g1", "value": 100, "unit": "t"},
+                   {"id": "g2", "value": 5, "unit": "t"},
+                   {"id": "g3", "value": 40, "unit": "t"},
+                   {"id": "g4", "value": utilisation, "unit": "-"}],
+        "plan": [{"id": "s1", "entry": "formula:crane_lift_capacity", "output": "net_capacity_t",
+                  "inputs": {"chart_capacity_t": "g1", "deductions_t": "g2", "load_t": "g3",
+                             "max_utilization": "g4"}}]})
     assert problems == []
     step = ws.run_step(s, "s1", "c1")["steps"][0]
     assert step["status"] == "failed"
-    assert "bulking" in step["error"].lower() and "reads as" not in step["error"]
+    assert "utili" in step["error"].lower() and "reads as" not in step["error"]
+
+
+# --- the uplifts declared "factor" in the data (#963 on #966) -------------------
+
+@pytest.mark.parametrize("formula,key", [
+    ("excavation_volume", "bulking_factor"), ("cut_fill_balance", "bulking_factor"),
+    ("backfill_volume", "swell_factor"), ("concrete_mix_proportions", "dry_volume_factor"),
+    ("precast_beam_erection_check", "dynamic_factor"),
+    ("crane_cost_estimate", "remote_area_factor"), ("mobilization_cost_estimate", "remote_area_factor"),
+])
+def test_each_uplift_is_declared_a_factor_in_the_data(formula, key):
+    _f, p = _declared(formula, key)
+    assert p.unit == "factor" and fr.percent_reading(p) == "factor"
+    value, refusals = _read(formula, key, "20%")
+    assert refusals == [] and value == pytest.approx(1.2)
+
+
+_DECLARED_UPLIFTS = {
+    "bulking_factor": ["cut_fill_balance", "excavation_volume"],
+    "swell_factor": ["backfill_volume"],
+    "dry_volume_factor": ["concrete_mix_proportions"],
+    "dynamic_factor": ["precast_beam_erection_check"],
+    "remote_area_factor": ["crane_cost_estimate", "mobilization_cost_estimate"],
+}
+
+
+def _read_as_factor():
+    return [(spec.name, p.name) for spec in fr.all_specs()
+            for p in fr.parameters(spec).values() if fr.percent_reading(p) == "factor"]
+
+
+@pytest.mark.parametrize("name,formulas", sorted(_DECLARED_UPLIFTS.items()))
+def test_only_the_declared_uplifts_read_a_percentage_as_a_factor(name, formulas):
+    found = _read_as_factor()
+    assert sorted(f for f, p in found if p == name) == formulas
+    assert {p for _, p in found} == set(_DECLARED_UPLIFTS)
+    assert len(found) == 7
 
 
 # --- the two input boundaries, read directly ------------------------------------

@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Crane hire cost",
-    "described_as": "Crane cost over a hire period including operator and rigging crew.",
+    "described_as": "Crane cost over a hire period: dry hire, the crew the caller includes, and the quoted mobilisation and demobilisation.",
     "inputs": [
       {
         "name": "num_cranes",
@@ -14,18 +14,6 @@
         "range": [
           1,
           100
-        ],
-        "required": true,
-        "basis": ""
-      },
-      {
-        "name": "crane_capacity_tons",
-        "label": "crane capacity",
-        "type": "number",
-        "unit": "t",
-        "range": [
-          0,
-          10000
         ],
         "required": true,
         "basis": ""
@@ -60,7 +48,7 @@
         "type": "flag",
         "unit": "",
         "range": null,
-        "required": false,
+        "required": true,
         "basis": ""
       },
       {
@@ -69,13 +57,37 @@
         "type": "flag",
         "unit": "",
         "range": null,
-        "required": false,
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "mobilization_per_crane",
+        "label": "mobilisation cost per crane",
+        "type": "number",
+        "unit": "currency",
+        "range": [
+          0,
+          1000000000.0
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "demobilization_per_crane",
+        "label": "demobilisation cost per crane",
+        "type": "number",
+        "unit": "currency",
+        "range": [
+          0,
+          1000000000.0
+        ],
+        "required": true,
         "basis": ""
       },
       {
         "name": "operator_rate_per_month",
         "label": "operator cost per crane per month",
-        "type": "text",
+        "type": "number",
         "unit": "currency/month",
         "range": [
           0,
@@ -87,7 +99,7 @@
       {
         "name": "riggers_rate_per_month",
         "label": "rigging crew cost per crane per month",
-        "type": "text",
+        "type": "number",
         "unit": "currency/month",
         "range": [
           0,
@@ -107,6 +119,19 @@
         ],
         "required": false,
         "basis": ""
+      },
+      {
+        "name": "crane_capacity_tons",
+        "label": "crane capacity (recorded, not priced)",
+        "type": "number",
+        "unit": "t",
+        "range": [
+          0,
+          10000
+        ],
+        "required": false,
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "currency",

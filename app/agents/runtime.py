@@ -6992,7 +6992,7 @@ def _format_construction_calc(payload: dict[str, Any]) -> str:
     calc = str(payload.get("calculation") or "")
     if calc and calc != "concrete_volume":
         return ""
-    if calc != "concrete_volume" and not inner.get("waste_factor") and inner.get("net_volume_m3") is None:
+    if calc != "concrete_volume" and not inner.get("waste_percent") and inner.get("net_volume_m3") is None:
         # Leftover L6 excavation (bank only) is not an E4 compose target.
         if "bank_volume_m3" in inner and "volume_with_waste_m3" not in inner:
             return ""
@@ -7063,10 +7063,10 @@ def _graft_composed_concrete_volume(
                 if isinstance(tool_inner, dict)
                 else composed.get("net_volume_m3")
             ),
-            "waste_factor": (
-                (tool_inner or composed).get("waste_factor")
+            "waste_percent": (
+                (tool_inner or composed).get("waste_percent")
                 if isinstance(tool_inner, dict)
-                else composed.get("waste_factor")
+                else composed.get("waste_percent")
             ),
             "note": line,
         })

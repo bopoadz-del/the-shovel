@@ -17,6 +17,10 @@ used instead, which makes this the dangerous shape again: a confident figure,
 correct-looking working, wrong rate.
 
 The documented default is a fallback for silence, never an override.
+
+Owner's policy 12 Dec 2026: waste is a percent. The resolver binds
+``waste_percent`` (7 for 7 percent), never a ``waste_factor`` fraction, and
+no default percent is assumed when none is stated or supplied.
 """
 import pytest
 
@@ -33,20 +37,21 @@ def _resolved(text, params=None):
 # ── the live defect ────────────────────────────────────────────────────────
 
 def test_a_percentage_in_the_text_is_used_not_the_default():
-    assert _resolved(f"How much concrete for 24 pile caps? {ASK}")["waste_factor"] == \
-        pytest.approx(0.07)
+    assert _resolved(f"How much concrete for 24 pile caps? {ASK}")["waste_percent"] == \
+        pytest.approx(7)
 
 
 def test_the_documented_phrase_does_not_overwrite_a_bound_factor():
     # Path 2: the phrase matched and clobbered a correctly bound 7%.
     out = _resolved("Concrete volume for a raft 30x20x1.5 m with a waste factor of 7%.",
-                    {"waste_factor": 0.07})
-    assert out["waste_factor"] == pytest.approx(0.07)
+                    {"waste_percent": 7})
+    assert out["waste_percent"] == pytest.approx(7)
 
 
 def test_the_live_wrong_answer_is_not_reachable():
     # 180 x 1.05 = 189.0 was the figure the operator was given.
-    assert _resolved(ASK)["waste_factor"] != pytest.approx(0.05)
+    assert _resolved(ASK)["waste_percent"] != pytest.approx(5)
+    assert _resolved(ASK)["waste_percent"] == pytest.approx(7)
 
 
 # ── the phrasings an ask actually uses ─────────────────────────────────────
@@ -91,9 +96,9 @@ def test_a_percentage_far_from_the_word_waste_is_not_claimed():
 def test_documented_waste_with_no_figure_binds_no_pinned_figure(text):
     """K-T5: no figure pinned in code; the caller's input governs."""
     out = _resolved(text)
-    assert "waste_factor" not in out
-    supplied = _resolved(text, {"waste_factor": 0.03})
-    assert supplied["waste_factor"] == pytest.approx(0.03)
+    assert "waste_percent" not in out
+    supplied = _resolved(text, {"waste_percent": 3})
+    assert supplied["waste_percent"] == pytest.approx(3)
 
 
 @pytest.mark.parametrize("text,wf", [
@@ -102,7 +107,7 @@ def test_documented_waste_with_no_figure_binds_no_pinned_figure(text):
 ])
 def test_documented_waste_with_a_figure_uses_that_figure(text, wf):
     out = _resolved(text)
-    assert out["waste_factor"] == pytest.approx(wf)
+    assert out["waste_percent"] == pytest.approx(wf * 100)
     assert q.documented_concrete_waste_factor(text) == pytest.approx(wf)
 
 
@@ -113,6 +118,7 @@ def test_documented_waste_with_a_figure_uses_that_figure(text, wf):
 def test_an_ask_with_no_waste_words_binds_no_factor(text):
     """The resolver injects nothing; the caller's input / kernel signature governs."""
     out = _resolved(text)
+    assert "waste_percent" not in out
     assert "waste_factor" not in out
 
 

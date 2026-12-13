@@ -635,8 +635,7 @@ _BIND_SEMANTIC_ALIASES: Dict[str, Tuple[str, ...]] = {
     "steel_price": ("material_price_per_t",),
     "rebar_price": ("material_price_per_t",),
     "unit_rate": ("material_price_per_t", "day_rate"),
-    "waste": ("waste_pct",),
-    "waste_percent": ("waste_pct",),
+    "waste": ("waste_percent",),
     "bidders": ("tenderers",),
     "bids": ("tenderers",),
     "suppliers": ("tenderers",),
@@ -1788,7 +1787,12 @@ def _coerce_bound_values(fn: Any, bound: Dict[str, Any], converted: frozenset = 
         # (waste_pct, markup_pct) reads a bare 10 as 10% the same way.
         if key in converted:
             continue
-        if key in {"bulking_factor", "swell_factor"} or _percent_named_fraction(key, declared.get(key)):
+        # Only an input declared as a fraction is read this way: a bulking
+        # factor declared as the multiplier (1.25 = +25%) takes the figure
+        # as written and holds it to its own range.
+        fraction_declared = str(declared.get(key) or "").strip().lower() == "fraction"
+        if (key in {"bulking_factor", "swell_factor"} and fraction_declared) \
+                or _percent_named_fraction(key, declared.get(key)):
             number = out[key]
             # A figure already inside the input's declared range is taken as
             # given (150% bound as 1.5 on a 0..2 fraction is not divided again).
@@ -2134,6 +2138,22 @@ def _bind_label_word_before_figure(
         consumed.append(span)
 
 
+def _series_inputs(fn: Any, spec: Any) -> set:
+    """The inputs that take a series: a ``list`` in the signature, or a
+    declared label that says so ("monthly cost (series)")."""
+    names = set()
+    try:
+        for name, prm in _inspect.signature(fn).parameters.items():
+            if prm.annotation in (list, "list"):
+                names.add(name)
+    except (TypeError, ValueError):
+        pass
+    for name, param in (getattr(spec, "params", None) or {}).items():
+        if "(series" in str(getattr(param, "label", "") or ""):
+            names.add(name)
+    return names
+
+
 def extract_calculation_params_from_text(
     fn: Any,
     text: str,
@@ -2166,6 +2186,7 @@ def extract_calculation_params_from_text(
     consumed.extend(g[0] for g in grades)
     spec = _formula_spec(fn)
     declared_units = dict(spec.inputs or {}) if spec else {}
+    series_inputs = _series_inputs(fn, spec)
 
     for label, dest in sorted(labels.items(), key=lambda kv: len(kv[0]), reverse=True):
         if dest in found:
@@ -2208,7 +2229,26 @@ def extract_calculation_params_from_text(
             continue
         found[dest] = _to_param_unit(num, match.group(2) if match.lastindex and match.lastindex >= 2 else None,
                                      dest, declared_units.get(dest, ""))
-        consumed.append(match.span())
+        span = match.span()
+        if dest in series_inputs:
+            # A series input takes every figure of its list ("monthly value
+            # 100000, 200000, 200000"), never only the first (owner's policy
+            # 12 Dec, P6: a cut series is a wrong figure, not a fill).
+            figures, end = [found[dest]], span[1]
+            nxt = re.compile(rf"\s*(?:,|;?\s*and)\s*({_TEXT_NUM_RE})(?![\dA-Za-z%])", re.IGNORECASE)
+            while True:
+                more = nxt.match(raw, end)
+                if more is None:
+                    break
+                value = _bound_figure(more, 1, raw)
+                if value is None:
+                    break
+                figures.append(_to_param_unit(value, None, dest, declared_units.get(dest, "")))
+                end = more.end()
+            if len(figures) > 1:
+                found[dest] = figures
+                span = (span[0], end)
+        consumed.append(span)
 
     # A period or a comma-space is punctuation. A comma that is followed by
     # a digit is still this number (a thousands group). Digits glued to a
@@ -3057,8 +3097,8 @@ def _drop_unwritten_zeros(name: str, fn: Any, params: Dict[str, Any], user_words
     asks for it (or uses its declared default) instead of refusing "0 was
     given" (LANE2: a crane hire cost refused a phantom crane count of 0).
     Judged per input, by its own declared label: a zero written for one input
-    ("no riggers") never vouches for another (LANE4). Switches (inputs whose
-    default is True/False) keep their value: 0 there is "off"."""
+    ("no riggers") never vouches for another (LANE4). Switches (inputs declared
+    bool, by their default or their annotation) keep their value: 0 there is "off"."""
     if not user_words:
         return params
     try:
@@ -3072,7 +3112,9 @@ def _drop_unwritten_zeros(name: str, fn: Any, params: Dict[str, Any], user_words
     out = dict(params)
     for key, val in params.items():
         p = signature.parameters.get(key)
-        if p is None or isinstance(p.default, bool) or isinstance(val, bool):
+        # A switch is declared bool (by its default or its annotation): 0 there
+        # is "off", even when the switch is required and has no default.
+        if p is None or isinstance(p.default, bool) or p.annotation in (bool, "bool") or isinstance(val, bool):
             continue
         if not ((isinstance(val, (int, float)) and val == 0) or (isinstance(val, str) and val.strip() in ("0", "0.0"))):
             continue
@@ -3662,7 +3704,14 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
     if text_blob:
         # Only an input this calculator accepts spends a figure: a stray key
         # another extractor read ("damages: 45") is dropped later, unbound.
-        inputs = {k: v for k, v in params.items() if _accepts_param(fn, k)}
+        # A key the call wrote under an alias ("fill" for fill_volume_m3) has
+        # spent its figure too, so it is not read again onto another input.
+        try:
+            accepted = {_snake_key(n): n for n in _inspect.signature(fn).parameters}
+        except (TypeError, ValueError):
+            accepted = {}
+        inputs = {k: v for k, v in params.items()
+                  if _accepts_param(fn, k) or _unique_semantic_dest(_snake_key(k), accepted)}
         params.update(_unspent_ask_figures(
             inputs, extract_calculation_params_from_text(fn, text_blob), text_blob))
     # Re-run the symbol alias AFTER both text extractors. The ask sentence rides
@@ -3691,6 +3740,18 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
     from app.lib import formula_registry
     context = _pop_conversion_context(fn, params)
     params = _drop_unwritten_zeros(str(name), fn, params, _CURRENT_ASK.get())
+    # An input named in a convention this calculator does not take (a
+    # fraction where it takes a percent, an old name) is refused with the
+    # form it does take: never read in another unit, never dropped unread.
+    refused_spec = formula_registry.get(str(name))
+    wrong = [key for key in params if refused_spec is not None and key in refused_spec.refuses]
+    if wrong:
+        messages = [refused_spec.refuses[key] for key in wrong]
+        return {"status": "error", "calculation": str(name), "needs_input": True,
+                "error": " ".join(messages), "question": " ".join(messages),
+                "rejected": [formula_registry.wrong_convention(str(name), key, params[key])
+                             for key in wrong],
+                "missing": []}
     params, unknown = _partition_bound_params(fn, params)
     # An argument read out of the ask's words that this calculator does not
     # take is dropped, not an error: only an argument the caller sent can be
@@ -3800,6 +3861,11 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         # default: the result says so, so the answer can disclose it (LANE2:
         # a tender ranked on default weights nobody stated).
         defaulted = _defaults_taken(fn, params, str(name))
+        # A default the formula did not keep (it read another value from the
+        # inputs, as a shape read from the sizes) is not what the run used:
+        # the result's own field for that input says what was.
+        defaulted = [row for row in defaulted
+                     if row["parameter"] not in result or result[row["parameter"]] == row["value"]]
         if defaulted:
             result = {**result, "defaults_used": defaulted}
     if not _result_is_failure(result) and constants_read.rows:
@@ -3874,9 +3940,9 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         "calculation": name,
         "result": result,
         "note": (
-            "Deterministic engineering calculation. Any cost figure uses the unit "
-            "rates provided (or indicative GCC defaults if none were given) — for a "
-            "firm cost, supply the project's priced-BOQ / rate-schedule rates."
+            "Deterministic engineering calculation. Any cost figure uses only the "
+            "rates given; a rate that was not given is asked for or reported "
+            "missing, never assumed."
         ),
     }
     if conversions:

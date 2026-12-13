@@ -108,17 +108,19 @@ def test_earthworks_dimensional_pint():
 
 
 def test_earthworks_physical_worked_example():
+    """C is a percent, as the source table gives it: 96 gives the published 1.31."""
     out = kb.evaluate("earthworks.swelling_factor", A=2.18, B=1.6, C=96)
-    # Raw C=96 reproduces 130.8 (the unit-convention note in the entry's
-    # statement explains why this does NOT equal the published 1.31).
-    assert out["result"] == pytest.approx(130.8, abs=0.01)
+    assert out["result"] == pytest.approx(1.308, abs=0.001)
     assert out["unit"] == "dimensionless"
 
 
-def test_earthworks_empirical_decimal_convention():
-    """With C=0.96 the formula reproduces the published 1.308 ~ 1.31."""
-    out = kb.evaluate("earthworks.swelling_factor", A=2.18, B=1.6, C=0.96)
-    assert out["result"] == pytest.approx(1.308, abs=0.01)
+def test_earthworks_fraction_is_the_wrong_convention():
+    """C=0.96 is a fraction, not the declared percent: it is refused with the
+    percent form named (owner's policy 12 Dec, P4), and so is C=0."""
+    with pytest.raises(ValueError, match="write 96 for 96 percent"):
+        kb.evaluate("earthworks.swelling_factor", A=2.18, B=1.6, C=0.96)
+    with pytest.raises(ValueError, match="C must be more than 0"):
+        kb.evaluate("earthworks.swelling_factor", A=2.18, B=1.6, C=0)
 
 
 def test_earthworks_operational_envelope():

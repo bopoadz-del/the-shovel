@@ -236,7 +236,9 @@ def test_wrong_percent_product_is_replaced_by_the_calculator():
     assert "0.1%" in out
 
 
-def test_invented_project_waste_is_the_calculator_default():
+def test_invented_project_waste_is_replaced_by_the_calculator_net_volume():
+    # 12 Dec policy: no waste percent is assumed when none is given, so the
+    # invented 5 % "project" waste (52.5 m³) gives way to the net 50 m³.
     out = _pp(
         SLAB,
         "The volume is 52.5 m³, using the project's documented waste factor of 5%. "
@@ -244,7 +246,9 @@ def test_invented_project_waste_is_the_calculator_default():
         retrieval="[doc_id=d1 chunk=0 src=curing-notes.pdf] Keep the surface damp.",
     )
     assert "platform calculator" in out
-    assert "52.5" in out
+    assert "volume 50 m³" in out
+    assert "52.5" not in out
+    assert "no waste percent was given and none is assumed" in out
     assert "project's documented" not in out.lower()
     assert "not a figure from the project documents" in out
 

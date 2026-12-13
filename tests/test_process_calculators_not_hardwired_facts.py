@@ -27,9 +27,10 @@ def line(**kw):
 
 # hand-computed: gross wall 2342.20*2.70=6323.94; doors 192*0.9*2.1=362.88;
 # paint 5961.06; block 5961.06*0.5=2980.53; skirting 2342.20-172.80=2169.40
+# (shared wall fraction 0.5 and no window deduction are stated: required)
 LIVE = dict(floor_area_m2=1947.87, perimeter_m=2342.20, room_count=192,
             floor_to_ceiling_m=2.70, door_width_m=0.9, door_height_m=2.1,
-            doors_per_room=1)
+            doors_per_room=1, shared_wall_fraction=0.5, window_deduction_m2=0)
 
 
 def test_the_live_takeoff_computes_the_hand_checked_quantities():
@@ -44,7 +45,8 @@ def test_the_live_takeoff_computes_the_hand_checked_quantities():
 
 def test_missing_height_is_a_refusal_not_a_default():
     r = takeoff(floor_area_m2=100, perimeter_m=80, room_count=5,
-                floor_to_ceiling_m=0)
+                floor_to_ceiling_m=0, doors_per_room=0, shared_wall_fraction=0.5,
+                window_deduction_m2=0)
     assert r.get("status") == "error"
     assert "floor_to_ceiling_m" in r["error"]
     assert "never assumed" in r["error"]
@@ -80,13 +82,14 @@ def test_resource_line_hand_checked():
 
 
 def test_missing_productivity_or_rate_refuses():
-    r = line(quantity=100, daily_output=0, day_rate=275)
+    r = line(quantity=100, daily_output=0, day_rate=275, plant_fraction_of_labour=0)
     assert r.get("status") == "error"
     assert "never" in r["error"]
 
 
 def test_missing_material_rate_is_no_sourced_rate_not_zero():
-    r = line(quantity=100, daily_output=10, day_rate=280)
+    # no plant on this line (stated: plant_fraction_of_labour is required)
+    r = line(quantity=100, daily_output=10, day_rate=280, plant_fraction_of_labour=0)
     assert r["material_cost"] == "NO SOURCED RATE"
     assert r["total_is_partial"] is True
     # the total that IS computed is labour+plant only

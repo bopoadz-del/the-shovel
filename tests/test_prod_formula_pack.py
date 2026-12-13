@@ -55,14 +55,25 @@ def test_f3_compaction_does_not_pass():
 
 
 def test_f4_t20_rebar_mass():
+    # Eight bars of 120 m each: under the 12 Dec policy (one reading per field)
+    # that is length_per_bar_m with quantity; total_length_m is the whole run.
     r = run_calculation(
         "rebar_weight",
-        {"bar_diameter_mm": 20, "total_length_m": 120, "quantity": 8},
+        {"bar_diameter_mm": 20, "length_per_bar_m": 120, "quantity": 8},
     )
     assert r["status"] == "success"
     mass = r["result"]["total_mass_kg"]
     assert abs(mass - 2367.7) < 1.0
     assert "2367" in str(mass)
+    # The steel density is a physical constant, listed under the defaults used.
+    assert {"parameter": "density_kg_m3", "value": 7850.0, "label": "steel density"} in (
+        r["result"]["defaults_used"])
+    # A whole run multiplied by a bar count is two readings of one figure: refused.
+    twice = run_calculation(
+        "rebar_weight",
+        {"bar_diameter_mm": 20, "total_length_m": 120, "quantity": 8},
+    )
+    assert twice["status"] == "error" and "length_per_bar_m" in twice["error"]
 
 
 def test_f5_interim_payment_net():

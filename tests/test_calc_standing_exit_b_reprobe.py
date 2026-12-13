@@ -45,6 +45,12 @@ from tests.example_project_rates import (  # noqa: F401
     CONCRETE_RATES, ELECTRICAL_STAGE_RATES, FORMWORK_RATES, MOBILIZATION_RATES, REBAR_RATES,
 )
 
+
+# Contents and percents of the concrete build-up are the project's (owner's
+# 12 Dec policy, P1/P4): the figures the calculator used to assume.
+_CONCRETE_PLAN = {"cement_kg_m3": 400, "microsilica_kg_m3": 12, "plasticizer_lit_m3": 5,
+                  "indirect_percent": 18, "margin_percent": 15, "waste_percent": 3}
+
 _TOOLS = {
     "construction_calc",
     "drawing_qto",
@@ -163,12 +169,12 @@ def test_cost_buildup_concrete_name_beats_rebar_stem():
 
 
 def test_cost_buildup_concrete_quantity_m3_100_succeeds():
-    inner = _ok("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES})
+    inner = _ok("cost_buildup_concrete", {"quantity_m3": 100, **CONCRETE_RATES, **_CONCRETE_PLAN})
     assert inner["material_cost_per_m3"] == pytest.approx(160.93, abs=0.02)
     assert inner["total_project_value"] == pytest.approx(30883, abs=2)
-    via_text = _ok("cost_buildup_concrete", {"text": _COST_ASK, **CONCRETE_RATES})
+    via_text = _ok("cost_buildup_concrete", {"text": _COST_ASK, **CONCRETE_RATES, **_CONCRETE_PLAN})
     assert via_text["material_cost_per_m3"] == pytest.approx(160.93, abs=0.02)
-    env = _tool("cost_buildup_concrete", {"text": _COST_ASK, **CONCRETE_RATES})
+    env = _tool("cost_buildup_concrete", {"text": _COST_ASK, **CONCRETE_RATES, **_CONCRETE_PLAN})
     assert env.get("ok") is True, env
     assert env["result"]["status"] == "success"
     assert env["result"]["result"]["selling_price_per_m3"] == pytest.approx(
@@ -189,28 +195,30 @@ def test_cost_buildup_concrete_empty_is_named_missing_not_json_crash():
 
 # ── cut_fill_balance (LIVE: ask1 cause=error) ──────────────────────────────
 
+# The bulking factor is required (owner's 12 Dec policy, C3: a factor, 1.25
+# for +25 percent); every ask states it, at the figure once assumed.
 def _assert_cut_fill(inner):
     assert inner["balance_bank_m3"] == pytest.approx(1500.0, abs=0.01)
     assert inner["haul_loose_m3"] == pytest.approx(1875.0, abs=0.01)
 
 
 def test_cut_fill_cut_fill_aliases_are_1500_and_1875():
-    inner = _ok("cut_fill_balance", {"cut": 5000, "fill": 3500})
+    inner = _ok("cut_fill_balance", {"cut": 5000, "fill": 3500, "bulking_factor": 1.25})
     _assert_cut_fill(inner)
-    via_lists = _ok("cut_fill_balance", {"cut": [5000], "fill": [3500]})
+    via_lists = _ok("cut_fill_balance", {"cut": [5000], "fill": [3500], "bulking_factor": 1.25})
     _assert_cut_fill(via_lists)
-    via_assign = _ok("cut_fill_balance", "cut=5000 fill=3500")
+    via_assign = _ok("cut_fill_balance", "cut=5000 fill=3500 bulking_factor=1.25")
     _assert_cut_fill(via_assign)
 
 
 def test_cut_fill_both_asks_from_text_stabilize():
-    ask1 = _ok("cut_fill_balance", {"text": "cut=5000 fill=3500"})
+    ask1 = _ok("cut_fill_balance", {"text": "cut=5000 fill=3500 bulking_factor=1.25"})
     _assert_cut_fill(ask1)
     ask2 = _ok("cut_fill_balance", {
-        "text": "cut_fill_balance cut=5000 fill=3500",
+        "text": "cut_fill_balance cut=5000 fill=3500 bulking_factor=1.25",
     })
     _assert_cut_fill(ask2)
-    env = _tool("cut_fill_balance", {"text": "cut=5000 fill=3500"})
+    env = _tool("cut_fill_balance", {"text": "cut=5000 fill=3500 bulking_factor=1.25"})
     assert env.get("ok") is True, env
     assert "cause" not in env.get("result", {})
     _assert_cut_fill(env["result"]["result"])
