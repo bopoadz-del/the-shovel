@@ -51,16 +51,6 @@ def test_unmarkable_items_pass_through_as_text(item):
     assert "[doc_id=" not in out
 
 
-@pytest.mark.parametrize("name,page", [("Bill 2 earthworks.pdf", 7), ("", None)])
-def test_section_tagged_copy_keeps_what_the_marker_prints(name, page):
-    tagged = ea._section_tagged(_chunk("doc-c", 5, "rows", name=name, page=page), "SECTION X")
-    out = ea.chunks_to_text([tagged])
-    assert out.startswith("[doc_id=doc-c chunk=5 score=")
-    assert (f"src={name}]" in out) is bool(name)
-    assert (f"page={page}" in out) is bool(page)
-    assert "SECTION X\nrows" in out
-
-
 # --- (1) provenance: the fetched document backs its own attribution ----------
 
 def _merged_content(loop_name: str) -> str:

@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Bill section map",
-    "described_as": "The sections a bill of quantities prints, read from the document's own headings, in the order the document prints them: each section's number and its heading. Only headings printed as 'Bill No. <n>' (or 'Bill Number <n>', 'Bill # <n>') are read: an empty list means no heading of that form, not that the bill has no sections.",
+    "described_as": "The sections of a priced bill as its derived copy holds them, the same index bill_rows_read uses: per section its number, its heading path and its row count, in the bill's order. No row text: read a section's rows with bill_rows_read and that section number. A bill with no derived copy returns a reason, not an empty list.",
     "inputs": [
       {
         "name": "document_id",

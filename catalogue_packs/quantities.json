@@ -919,7 +919,7 @@
   "rag": [
     {
       "id": "tool:bill_rows_aggregate",
-      "fingerprint": "sha256:7185fbfc84bd147f",
+      "fingerprint": "sha256:3a4982f497ff49c0",
       "stage": 100,
       "approved": false,
       "purpose": "Counts, and totals the quantity and amount of, the bill rows named by id (ids from bill_rows_read). It checks every id, refuses an unknown one or one from a copy derived again since, and returns per bill the count, the sum (one sum per unit when units differ) and each row with its reference and page, and for each section a named row lies in, how many items it holds that were not named. Bills are never added together; its figures are reported as given.",
@@ -930,7 +930,7 @@
         },
         {
           "id": "tool:bill_section_map",
-          "difference": "That one returns a bill's section headings; this one counts and totals the rows."
+          "difference": "That one lists a bill's sections, each with its heading path and row count; this one counts and totals the rows."
         },
         {
           "id": "tool:table_rows_aggregate",
@@ -940,7 +940,7 @@
     },
     {
       "id": "tool:bill_rows_read",
-      "fingerprint": "sha256:b7aa1f1ce95a5025",
+      "fingerprint": "sha256:6693c90fd9806b12",
       "stage": 100,
       "approved": false,
       "purpose": "Reads a priced bill's rows as its derived copy holds them. With text: every row one of whose own cells contains it (plain, case-insensitive), over the whole bill or one section, with the ids the section read prints; no match is an answer, not an error. With neither text nor section: the bill's sections, one line each (number, pages, items, the kind of its last line, heading). With section: its heading once, then every row with its id, reference, page, description, unit, quantity, rate, amount and kind. Paged.",
@@ -957,7 +957,7 @@
         },
         {
           "id": "tool:bill_section_map",
-          "difference": "That one lists only the section headings the document prints as Bill No. <n>; this one reads the rows, and lists the sections of the derived copy with their pages and item counts."
+          "difference": "That one lists only the sections of the same derived copy, each with its heading path and row count, and no row text; this one reads the rows."
         },
         {
           "id": "tool:table_rows_read",
@@ -967,10 +967,10 @@
     },
     {
       "id": "tool:bill_section_map",
-      "fingerprint": "sha256:99957ef0b60dfdda",
+      "fingerprint": "sha256:6fe86a97e545045d",
       "stage": 100,
       "approved": false,
-      "purpose": "Lists the sections a bill of quantities prints, read from the document's own headings in the order it prints them: each section's number and its heading. Only headings printed as 'Bill No. <n>' (or 'Bill Number <n>', 'Bill # <n>') are read: an empty list means no heading of that form, not that the bill has no sections.",
+      "purpose": "Lists the sections of a priced bill as its derived copy holds them, the same index bill_rows_read uses: per section its number, its heading path and its row count, in the bill's order. It returns no row text, quantity or amount: a section's rows are read with bill_rows_read and that section number. A bill with no derived copy returns a reason, not an empty list.",
       "not_to_be_confused_with": [
         {
           "id": "tool:bill_rows_aggregate",
@@ -978,7 +978,7 @@
         },
         {
           "id": "tool:bill_rows_read",
-          "difference": "That one reads the bill's rows from its derived copy; this one reads only the section headings the document prints."
+          "difference": "That one reads the rows of a section; this one lists the sections of the same derived copy, with no row text."
         }
       ]
     }

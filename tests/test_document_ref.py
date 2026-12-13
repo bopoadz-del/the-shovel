@@ -5,13 +5,11 @@ from __future__ import annotations
 
 import uuid
 
-import numpy as np
 import openpyxl
 import pytest
 
 from app.agents.core import tool_registry
 from app.core import bill_derived, document_ref, projects
-from app.core.rag.vector_store import get_store
 from tests.test_bill_rows_by_id import _long_section, g
 
 
@@ -268,18 +266,14 @@ async def test_a_real_document_with_no_bill_still_says_so(shelf, tool_name, name
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("chunks", [
-    ["Bill No. 1 Drains\nA1 Pipe m 8"],
-    ["Bill No. 2 Kerbs\nB1 Kerb m 3", "Bill No. 3 Signs\nC1 Post nr 2"],
-])
-async def test_the_section_map_takes_the_name(shelf, chunks):
+async def test_the_section_map_takes_the_name(shelf):
+    # The name resolves to the same document as its key: both read the same
+    # derived-copy index.
     project_id, keys = shelf
     key = keys["lane works.pdf"]
-    store = get_store()
-    store.upsert_chunks(project_id, key, chunks, np.zeros((len(chunks), store.dim), dtype="float32"))
     by_key = await _call(project_id, "bill_section_map", {"document_id": key})
     by_name = await _call(project_id, "bill_section_map", {"document_id": "lane works.pdf"})
-    assert by_key["ok"] is True and len(by_key["result"]["results"]) == len(chunks)
+    assert by_key["ok"] is True and by_key["result"]["bills"][0]["sections"]
     assert by_name == by_key
 
 
@@ -288,8 +282,7 @@ async def test_the_section_map_takes_the_name(shelf, chunks):
 async def test_a_real_document_with_no_indexed_text_is_not_called_missing(shelf, name):
     project_id, _keys = shelf
     out = await _call(project_id, "bill_section_map", {"document_id": name})
-    assert out["result"] == {"status": "error",
-                             "error": "no indexed text for that document in this project"}
+    assert out["result"] == {"status": "error", "reason": "no_derived_bill_sheet"}
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])

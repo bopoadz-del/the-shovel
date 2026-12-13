@@ -77,7 +77,7 @@ def _action(corpus, bills, ask, segments=priced_row_segments):
         _bm25_over(corpus), "p1", row_count=priced_row_count,
         typed_bills=lambda _pid: list(bills),
         bill_chunks=lambda _pid, ids: [c for c in corpus if c.doc_id in ids],
-        ask=ask, row_segments=segments,
+        row_segments=segments,
     )
 
 
@@ -165,9 +165,9 @@ def test_vocabulary_reading_selects_the_rows_the_per_row_reading_does(chunks, it
 def test_item_rows_text_reuses_the_index_it_was_handed(corpus, bills, ask, items):
     """``_item_rows_text`` with one shared ``indexes`` dict segments each bill
     once for any number of items, and its text equals the unshared call."""
-    from app.core.rag.evidence_actions import _item_rows_text, bill_section_maps
+    from app.core.rag.evidence_actions import _item_rows_text, bill_chunks_by_doc
 
-    maps = bill_section_maps(
+    maps = bill_chunks_by_doc(
         lambda _pid, ids: [c for c in corpus if c.doc_id in ids], "p1", bills,
     )
     assert maps
@@ -178,11 +178,11 @@ def test_item_rows_text_reuses_the_index_it_was_handed(corpus, bills, ask, items
         return priced_row_segments(text)
 
     shared: dict = {}
-    _item_rows_text(maps, {}, items[0], segments, shared)
+    _item_rows_text(maps, items[0], segments, shared)
     once = len(calls)
     assert once > 0
     for item in items:
-        got = _item_rows_text(maps, {}, item, segments, shared)
-        assert got == _item_rows_text(maps, {}, item, priced_row_segments, None), item
+        got = _item_rows_text(maps, item, segments, shared)
+        assert got == _item_rows_text(maps, item, priced_row_segments, None), item
     # Every later item scored against the handed index: no bill re-segmented.
     assert len(calls) == once

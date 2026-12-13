@@ -11,7 +11,6 @@ a bill that prints no heading gives its rows labelled "section unknown".
 from __future__ import annotations
 
 import re
-from functools import partial
 from types import SimpleNamespace
 
 import pytest
@@ -28,9 +27,8 @@ from app.core.rag.bill_sections import (
 )
 from app.core.rag.evidence_actions import (
     ITEM_ROWS_NOTE,
-    _bill_rows_retrieve,
     bill_rows_action,
-    bill_section_maps,
+    bill_chunks_by_doc,
 )
 from app.core.rag.evidence_loop import build_actions
 from app.core.rag.retriever import priced_row_count, priced_row_segments
@@ -119,7 +117,6 @@ def _action(bill, *, ask, sections=True, calls=None, rows=True):
         _bm25_over(corpus, calls), "p1", row_count=priced_row_count,
         typed_bills=lambda _pid: [BILL],
         bill_chunks=_fetch_over(corpus) if sections else None,
-        ask=ask,
         row_segments=priced_row_segments if rows else None,
     )
 
@@ -204,47 +201,6 @@ def test_in_named_span(index, numbers, inside):
     assert in_named_span(index, _map(_sectioned_bill()), numbers) is inside
 
 
-@pytest.mark.parametrize(("ask", "kept", "excluded", "label"), [
-    ("Rate for ductile iron pipe in Bill No. 2?", "85.00", "92.00",
-     "[Bill No. 2 - DRAINAGE]"),
-    ("What is the ductile iron pipe rate in the pumping station bill?", "92.00",
-     "85.00", "[Bill No. 3 - PUMPING STATION]"),
-])
-def test_ask_naming_a_section_gets_only_that_sections_rows(ask, kept, excluded, label):
-    text = _action(_sectioned_bill(), ask=ask)("ductile iron pipe rate")
-    assert kept in text
-    assert excluded not in text
-    assert label in text
-
-
-@pytest.mark.parametrize(("item", "kept"), [
-    ("reinforcement steel bars bill no. 2", "3,100.00"),
-    ("reinforcement steel bars roads", "2,990.00"),
-])
-def test_plan_item_naming_a_section_wins_over_the_ask(item, kept):
-    text = _action(_sectioned_bill(), ask="Compare steel rates across the bills")(item)
-    assert kept in text
-    others = {"3,100.00", "3,050.00", "2,990.00"} - {kept}
-    assert not any(other in text for other in others)
-
-
-@pytest.mark.parametrize("ask", [
-    "What are the steel reinforcement rates?",
-    "List every reinforcement rate in the bill of quantities",
-])
-def test_ask_without_section_tags_every_row_with_its_section(ask):
-    text = _action(_sectioned_bill(), ask=ask)("reinforcement steel bars")
-    for amount, label in (
-        ("3,100.00", "[Bill No. 2 - DRAINAGE]"),
-        ("3,050.00", "[Bill No. 3 - PUMPING STATION]"),
-        ("2,990.00", "[Bill No. 4 - ROADS]"),
-    ):
-        assert amount in text
-        assert label in text
-        # The label leads the chunk that prints the row.
-        assert text.index(label) < text.index(amount)
-
-
 @pytest.mark.parametrize("ask", [
     "Rate for ductile iron pipe in Bill No. 2?",
     "ductile iron pipe rate in the pumping station bill",
@@ -265,27 +221,21 @@ def test_failed_section_fetch_ranks_as_before(item):
     def broken(_pid, _ids):
         raise RuntimeError("store down")
 
-    assert bill_section_maps(broken, "p1", [BILL]) == {}
+    assert bill_chunks_by_doc(broken, "p1", [BILL]) == {}
     action = bill_rows_action(
         _bm25_over(corpus), "p1", row_count=priced_row_count,
         typed_bills=lambda _pid: [BILL], bill_chunks=broken,
-        ask="Rate in Bill No. 2?",
     )
     plain = _action(_sectioned_bill(), ask="Rate in Bill No. 2?", sections=False)
     assert action(item) == plain(item)
 
 
-@pytest.mark.parametrize(("doc_ids", "numbers"), [
-    ([BILL], {BILL: ["1", "2", "3", "4"]}),
-    ([SPEC], {SPEC: []}),     # no heading: read, with an empty map
-    ([], {}),                 # nothing asked for
-])
-def test_bill_section_maps_reads_every_fetched_bill(doc_ids, numbers):
+@pytest.mark.parametrize("doc_ids", [[BILL], [SPEC], [BILL, SPEC], []])
+def test_bill_chunks_by_doc_reads_every_fetched_bill(doc_ids):
     corpus = _sectioned_bill() + _spec()
-    maps = bill_section_maps(_fetch_over(corpus), "p1", doc_ids)
-    assert {d: [s.number for s in m[0]] for d, m in maps.items()} == numbers
-    assert {d: len(m[1]) for d, m in maps.items()} == {
-        d: len([c for c in corpus if c.doc_id == d]) for d in numbers
+    got = bill_chunks_by_doc(_fetch_over(corpus), "p1", doc_ids)
+    assert {d: len(c) for d, c in got.items()} == {
+        d: len([c for c in corpus if c.doc_id == d]) for d in doc_ids
     }
 
 
@@ -307,27 +257,13 @@ def test_each_item_is_fetched_once_per_ask(item):
     assert len(calls) == 2  # one global + one bill-scoped query, not four
 
 
-@pytest.mark.parametrize(("ask", "kept", "excluded"), [
-    ("Rate for ductile iron pipe in Bill No. 2?", "85.00", "92.00"),
-    ("ductile iron pipe rate in the pumping station bill", "92.00", "85.00"),
-])
-def test_retrieve_scopes_to_the_named_section(ask, kept, excluded):
-    corpus = _sectioned_bill() + _spec()
-    text = _bill_rows_retrieve(
-        _bm25_over(corpus), "p1", 200, priced_row_count, "ductile iron pipe rate",
-        typed_bills=lambda _pid: [BILL],
-        section_maps=partial(bill_section_maps, _fetch_over(corpus), "p1"),
-        ask=ask,
-    )
-    assert kept in text
-    assert excluded not in text
-
-
 @pytest.mark.parametrize(("question", "kept", "excluded"), [
     ("Rate of ductile iron pipe in the pumping station bill", "92.00", "85.00"),
     ("Rate of ductile iron pipe in Bill No. 2", "85.00", "92.00"),
 ])
-def test_build_actions_carries_the_question_to_the_bill_action(question, kept, excluded):
+def test_a_question_naming_a_section_scopes_nothing(question, kept, excluded):
+    """Section choice is the model's (through ``bill_rows_read``): the ask's
+    words never cut a bill's evidence to one section."""
     corpus = _sectioned_bill() + _spec()
     actions = build_actions(
         retrieve_fn=lambda q, pid, k=5: ([], 0),
@@ -338,38 +274,19 @@ def test_build_actions_carries_the_question_to_the_bill_action(question, kept, e
         question=question,
     )
     bill_text = actions[2]("ductile iron pipe rate")
-    assert kept in bill_text and excluded not in bill_text
+    assert kept in bill_text and excluded in bill_text
 
 
 @pytest.mark.parametrize("doc_ids", [[], [None, ""]])
-def test_bill_section_maps_does_not_read_the_store_for_no_document(doc_ids):
+def test_bill_chunks_by_doc_does_not_read_the_store_for_no_document(doc_ids):
     calls: list = []
 
     def fetch(project_id, ids):
         calls.append(ids)
         return []
 
-    assert bill_section_maps(fetch, "p1", doc_ids) == {}
+    assert bill_chunks_by_doc(fetch, "p1", doc_ids) == {}
     assert calls == []
-
-
-@pytest.mark.parametrize(("ask", "kept", "excluded"), [
-    ("Rate for ductile iron pipe in Bill No. 2?", "85.00", "92.00"),
-    ("ductile iron pipe rate in the pumping station bill", "92.00", "85.00"),
-])
-def test_named_section_keeps_bills_that_print_no_heading(ask, kept, excluded):
-    """A second priced document with no section map is kept as it was:
-    only a mapped bill is cut to the named section."""
-    other = [_chunk("rate-sheet", 0, _row(
-        "Ductile iron pipe 300mm diameter laid in trench", "m", 10, 77))]
-    corpus = _sectioned_bill() + other + _spec()
-    action = bill_rows_action(
-        _bm25_over(corpus), "p1", row_count=priced_row_count,
-        typed_bills=lambda _pid: [BILL], bill_chunks=_fetch_over(corpus), ask=ask,
-    )
-    text = action("ductile iron pipe rate")
-    assert kept in text and "77.00" in text
-    assert excluded not in text
 
 
 # --- Owner ruling 03:48Z: an item recurs across sections with no billed sum.
@@ -400,7 +317,7 @@ def _recur_action(bill, ask):
     return bill_rows_action(
         _bm25_over(bill), "p1", row_count=priced_row_count,
         typed_bills=lambda _pid: [RECUR], bill_chunks=_fetch_over(bill),
-        ask=ask, row_segments=priced_row_segments,
+        row_segments=priced_row_segments,
     )
 
 
@@ -411,6 +328,7 @@ def _row_lines(text):
     return [
         ln for ln in rest.splitlines()
         if ln.startswith("[") and "] " in ln and ln[-1].isdigit()
+        and not ln.startswith("[doc_id=")  # an excerpt marker, not a row
     ]
 
 
@@ -434,10 +352,8 @@ def test_total_ask_gets_every_section_row_and_their_sum(item, other):
     text = _recur_action(bill, f"What is the total length of {item}?")(
         f"total quantity of {item}")
     lines = _row_lines(text)
-    assert [_label(ln) for ln in lines] == [
-        "[Bill No. 1 - SITEWORKS]", "[Bill No. 2 - BUILDINGS]",
-        "[Bill No. 3 - EXTERNAL WORKS]",
-    ]
+    # The chunks carry no section: a row's section is the derived copy's.
+    assert [_label(ln) for ln in lines] == [UNKNOWN_SECTION] * 3
     assert sum(_amount(ln) for ln in lines) == 300 * 45 + 75 * 52 + 120 * 61
     assert ITEM_ROWS_NOTE.split("{item}")[0] in text
     assert "(3 rows, not sampled)" in text
@@ -445,21 +361,11 @@ def test_total_ask_gets_every_section_row_and_their_sum(item, other):
 
 
 @pytest.mark.parametrize(("item", "other"), ITEMS)
-def test_section_ask_gets_only_that_sections_row(item, other):
-    bill = _recurring_bill(item=item, other=other)
-    text = _recur_action(bill, f"How much {item} is in Bill No. 2?")(item)
-    lines = _row_lines(text)
-    assert len(lines) == 1
-    assert _label(lines[0]) == "[Bill No. 2 - BUILDINGS]"
-    assert _amount(lines[0]) == 75 * 52
-
-
-@pytest.mark.parametrize(("item", "other"), ITEMS)
 def test_item_in_one_section_gets_one_row(item, other):
     bill = _recurring_bill(item=item, other=other)
     lines = _row_lines(_recur_action(bill, f"total {other}?")(other))
     assert len(lines) == 1
-    assert _label(lines[0]) == "[Bill No. 2 - BUILDINGS]"
+    assert _label(lines[0]) == UNKNOWN_SECTION
     assert _amount(lines[0]) == 40 * 180
 
 
@@ -534,28 +440,7 @@ def test_item_rows_are_not_cut_by_the_chunk_budget(rows, monkeypatch):
     lines = _row_lines(text)
     assert len(lines) == rows
     assert sum(_amount(ln) for ln in lines) == 10 * rows * (rows + 1) // 2
-    assert all(_label(ln) == "[Bill No. 1 - PIPEWORK]" for ln in lines)
-
-
-@pytest.mark.parametrize(("ask", "label"), [
-    ("ductile iron pipe in the drainage bill", "[Bill No. 2 - DRAINAGE]"),
-    ("ductile iron pipe in the pumping station bill",
-     "[Bill No. 3 - PUMPING STATION]"),
-])
-def test_a_bill_whose_section_is_not_named_is_kept_whole(ask, label):
-    """Two typed bills; the ask names a section by a title only the first
-    prints. The
-    second bill is not restricted, so all its rows still reach the model."""
-    other = _recurring_bill(item="ductile iron pipe", other="kerb")
-    corpus = _sectioned_bill() + other
-    action = bill_rows_action(
-        _bm25_over(corpus), "p1", row_count=priced_row_count,
-        typed_bills=lambda _pid: [BILL, RECUR], bill_chunks=_fetch_over(corpus),
-        ask=ask, row_segments=priced_row_segments,
-    )
-    labels = [_label(ln) for ln in _row_lines(action("ductile iron pipe"))]
-    assert labels == [label, "[Bill No. 1 - SITEWORKS]",
-                      "[Bill No. 2 - BUILDINGS]", "[Bill No. 3 - EXTERNAL WORKS]"]
+    assert all(_label(ln) == UNKNOWN_SECTION for ln in lines)
 
 
 @pytest.mark.parametrize(("text", "count"), [
@@ -595,19 +480,6 @@ def test_short_item_word_matches_a_row_exactly(item, expected):
     assert len(rows) == len(expected)
 
 
-@pytest.mark.parametrize("ask", [
-    "What are the steel reinforcement rates?",
-    "reinforcement rate in the pumping station bill",
-])
-def test_handed_bill_chunks_lead_with_their_section(ask):
-    """Without the row list (no row splitter) the bill's own chunks still
-    carry their section labels."""
-    text = _action(_sectioned_bill(), ask=ask, rows=False)("reinforcement steel bars")
-    assert "bill item rows" not in text
-    assert "[Bill No. 3 - PUMPING STATION]" in text
-    assert text.index("[Bill No. 3 - PUMPING STATION]") < text.index("3,050.00")
-
-
 @pytest.mark.parametrize(("item", "row"), [
     ("gabion basket mesh", ("Gabion basket mesh 2x1x1", "nr", 30, 95)),
     ("geotextile membrane", ("Geotextile membrane 300gsm", "m2", 500, 4)),
@@ -620,7 +492,7 @@ def test_item_the_typed_bill_does_not_bill_gets_no_row_list(item, row):
     action = bill_rows_action(
         _bm25_over(corpus), "p1", row_count=priced_row_count,
         typed_bills=lambda _pid: [BILL], bill_chunks=_fetch_over(corpus),
-        ask=f"total {item}", row_segments=priced_row_segments,
+        row_segments=priced_row_segments,
     )
     text = action(item)
     assert "bill item rows" not in text

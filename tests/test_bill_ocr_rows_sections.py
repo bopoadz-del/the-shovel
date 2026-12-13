@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.rag.bill_sections import item_rows, section_label, section_map
+from app.core.rag.bill_sections import UNKNOWN_SECTION, item_rows, section_label, section_map
 from app.core.rag.evidence_actions import bill_rows_action
 from app.core.rag.retriever import priced_row_count, priced_row_segments
 
@@ -246,7 +246,7 @@ def _chunk(index, text):
 
 
 @pytest.mark.parametrize(("qty", "rate"), [(12, 3100), (30, 2875)])
-def test_action_lists_the_wrapped_row_and_traces_the_map(qty, rate, caplog):
+def test_action_lists_the_wrapped_row_and_traces_its_rows(qty, rate, caplog):
     lines = _wrapped_row("A", "steel reinforcement", qty, rate).split("\n")
     corpus = [
         _chunk(0, "BILL NO. 4\nCONCRETE\nB. |Formwork\nm2 | 30 | 25.00 | 750.00\n"
@@ -260,12 +260,13 @@ def test_action_lists_the_wrapped_row_and_traces_the_map(qty, rate, caplog):
     action = bill_rows_action(
         bm25, "p1", row_count=priced_row_count, typed_bills=lambda _p: [DOC],
         bill_chunks=lambda _p, ids: [c for c in corpus if c.doc_id in ids],
-        ask="total reinforcement", row_segments=priced_row_segments,
+        row_segments=priced_row_segments,
     )
     with caplog.at_level(logging.INFO, logger="app.core.rag.evidence_actions"):
         text = action("steel reinforcement")
-    listed = [ln for ln in text.splitlines() if ln.startswith("[Bill No. 4 - CONCRETE] ")]
+    # The chunks carry no section: a row's section is the derived copy's.
+    listed = [ln for ln in text.splitlines() if ln.startswith(UNKNOWN_SECTION + " ")]
     assert len(listed) == 1 and f"{qty * rate:,.2f}" in listed[0]
     trace = [r.getMessage() for r in caplog.records
-             if "rag_bill_section_trace" in r.getMessage()]
-    assert trace and f"mapped={{'{DOC}': 1}}" in trace[-1]
+             if "rag_bill_item_rows_trace" in r.getMessage()]
+    assert trace and f"rows={{'{DOC}': 1}}" in trace[-1]

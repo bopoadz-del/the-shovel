@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import json
 import os
-import uuid
 
-import numpy as np
 import pytest
 
 from app.agents.core.tool_registry import ToolCall
@@ -185,32 +183,29 @@ async def test_bill_rows_a_row_without_reference_or_page_is_still_counted(tmp_pa
 
 # -- bill_section_map --------------------------------------------------------
 
-def _index(project_id, doc_id, chunks):
-    from app.core.rag.vector_store import get_store
-    store = get_store()
-    store.upsert_chunks(project_id, doc_id, chunks, np.zeros((len(chunks), store.dim), dtype="float32"))
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("chunks, sections", [
-    (["BILL NO. 1 - EARTHWORKS\nA1 Excavate m3 40", "BILL NO. 2 - CONCRETE\nB1 Slab m3 9"], ["1", "2"]),
-    (["Bill Number 3 Drainage\nC1 Pipe m 20", "BILL # 4 - ROADS\nD1 Kerb m 80"], ["3", "4"]),
-    (["A1 Excavate m3 40", "A2 Fill m3 12"], []),
-    # a heading of another form is not read: the list is empty although the bill has sections
-    (["SECTION 1 EARTHWORKS\nA1 Excavate m3 40", "SECTION 2 CONCRETE\nB1 Slab m3 9"], []),
-    (["PART A - SITE WORKS\nA1 Clear m2 400", "PART B - ROADS\nB1 Kerb m 80"], []),
-], ids=["two-sections", "number-and-hash", "no-heading", "section-headings", "part-headings"])
-async def test_section_map_one_document_sections_in_order_and_no_rows(chunks, sections):
+@pytest.mark.parametrize("paths, sections", [
+    ([("Works", "Earth"), ("Works", "Concrete")], [1, 2]),
+    ([("Part 1",), ("Part 2", "Roads"), ("Part 3", "Drains", "Pipes")], [1, 2, 3]),
+], ids=["two-sections", "three-sections"])
+async def test_section_map_one_document_sections_in_order_and_no_rows(tmp_path, monkeypatch, paths, sections):
+    """The derived copy's sections, in order, each with its path and row
+    count only: no quantity, amount or row text in any result."""
     from app.agents.base.bill_section_map import handle_bill_section_map
-    tag = uuid.uuid4().hex[:8]
-    project_id, doc_id = f"p-{tag}", f"d-{tag}"
-    _index(project_id, doc_id, chunks)
-    out = await handle_bill_section_map(_call("bill_section_map", {"document_id": doc_id}, project_id))
+    from app.core import bill_derived, projects
+    rows = [_row(path, 1, f"A{i}", f"Item {i}", "m3", "2", "8") for i, path in enumerate(paths)]
+    path = str(tmp_path / "b.xlsx")
+    g.write_bill_workbook(rows, path)
+    docs = [{"id": "d1", "original_name": "b.bill.xlsx", "path": path,
+             "metadata": {"derivation": bill_derived.DERIVATION, "derived_from": "s1"}}]
+    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
+    monkeypatch.setattr(projects, "materialize_document_path", lambda d: d["path"])
+    out = await handle_bill_section_map(_call("bill_section_map", {"document_id": "d1"}))
     assert out["ok"] is True
-    assert [s["section"] for s in out["result"]["results"]] == sections
-    # it returns sections only: no quantity, amount or row in any result
-    for s in out["result"]["results"]:
-        assert set(s) <= {"document_id", "filename", "section", "text"}
+    [bill] = out["result"]["bills"]
+    assert [s["section"] for s in bill["sections"]] == sections
+    for s in bill["sections"]:
+        assert set(s) == {"section", "path", "rows"}
 
 
 # -- list_project_documents ---------------------------------------------------
