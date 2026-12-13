@@ -24,7 +24,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.rag.evidence_actions import (
-    bill_rows_action,
     lexical_action,
     semantic_action,
     structural_action,
@@ -91,16 +90,14 @@ def build_actions(
     (optional) reads a bill's verified-total attribute, so an unverified bill
     is handed with a "do not claim an overall total" note.
     """
-    from app.core.rag.retriever import priced_row_count, priced_row_segments
 
     actions: list[RetrievalAction] = [
         semantic_action(retrieve_fn, project_id),
         lexical_action(bm25_fn, project_id),
-        bill_rows_action(
-            bm25_fn, project_id, row_count=priced_row_count, typed_bills=typed_bills,
-            bill_chunks=bill_chunks, row_segments=priced_row_segments,
-            total_status=bill_total_status,
-        ),
+        # Asleep (owner, 13 Dec: one bill path only): bill_rows_action, which
+        # cut a bill item's rows from chunk text, is no longer handed to the
+        # model. Bill rows reach it only through bill_rows_read -> row ids ->
+        # bill_rows_aggregate. The code stays until the live check passes.
     ]
     if sheets is not None:
         actions.append(structural_action(sheets, headers))

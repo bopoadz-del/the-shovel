@@ -17,6 +17,7 @@ import pytest
 from app.core.rag.evidence_actions import (
     _bill_rows_retrieve,
     bill_document_ids,
+    ITEM_ROWS_NOTE,
     bill_rows_action,
     lexical_action,
 )
@@ -129,7 +130,7 @@ def test_bill_only_item_crowded_out_of_lexical_reaches_bill_rows(bill_shape, ite
     (_pdf_bill, "precast kerb", "35,700.00"),
     (_xlsx_bill, "geotextile separator membrane", "21060.00"),
 ])
-async def test_loop_evidence_contains_bill_only_figure_under_budget(
+async def test_loop_evidence_hands_no_bill_item_rows(
     monkeypatch, bill_shape, item, figure,
 ):
     monkeypatch.setenv("AGENTIC_EVIDENCE_MAX_TOKENS", "2000")
@@ -147,7 +148,11 @@ async def test_loop_evidence_contains_bill_only_figure_under_budget(
         project_id="p",
         first_pass_evidence="unrelated first pass",
     )
-    assert figure in outcome.evidence
+    # Owner, 13 Dec: one bill path only. The loop no longer cuts a bill
+    # item's rows from chunk text, so a figure only the bill prints is not in
+    # what the model is handed; it is read with bill_rows_read by row id.
+    assert figure not in outcome.evidence
+    assert ITEM_ROWS_NOTE.split("{")[0].strip() not in outcome.evidence
     assert len(outcome.evidence) // 4 <= 2000 + 200  # budget + truncation note
 
 
