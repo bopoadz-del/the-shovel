@@ -194,8 +194,9 @@ def test_cost_load_reads_the_project_profile_week(monkeypatch, project_id, days,
     _assert_on_week(openpyxl.load_workbook(s.data["schedule_workbook_path"]), finish, first_row)
 
 
-def test_cost_load_without_a_week_asks_for_it():
-    res, s = _cost_load({"project_name": "P"})
+@pytest.mark.parametrize("start", ["2027-01-03", "2027-02-07"])
+def test_cost_load_without_a_week_asks_for_it(start):
+    res, s = _cost_load({"project_name": "P", "start_date": start})
     assert res.status == "success", res
     _assert_asks_for_week(openpyxl.load_workbook(s.data["schedule_workbook_path"]))
 
