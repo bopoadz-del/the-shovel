@@ -62,8 +62,11 @@ def test_there_are_nine_packs_and_nine_hat_files():
 GUIDED = [name for name in PACKS if "guidance" in _pack(name)]
 
 
-def test_the_packs_that_carry_guidance_are_three():
+@pytest.mark.parametrize("name", PACKS)
+def test_the_packs_that_carry_guidance_are_three(name):
+    """Exactly the three packs that mirror a hat's guidance carry one."""
     assert len(GUIDED) == 3, GUIDED
+    assert (name in GUIDED) == (name in ("commercial", "planning", "quantities")), name
 
 
 @pytest.mark.parametrize("name", GUIDED)

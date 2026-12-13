@@ -63,13 +63,13 @@ def test_no_project_words(name):
         assert not pat.search(text), (name, pat.pattern, pat.findall(text))
 
 
-def test_the_working_week_comes_from_the_project_before_the_norms():
+@pytest.mark.parametrize("place", ["project profile", "contract", "programme's calendar"])
+def test_the_working_week_comes_from_the_project_before_the_norms(place):
     """The map has a row for the working week, and the norms' planning section
     defers to the same project sources before its general shifts apply."""
     row = [ln for ln in _text().splitlines() if ln.lower().startswith("| working week")]
     assert len(row) == 1, row
-    for place in ("project profile", "contract", "programme's calendar"):
-        assert place in row[0].lower(), (place, row[0])
+    assert place in row[0].lower(), (place, row[0])
     norms = _text("cost_buildup_norms.md")
     planning = norms[norms.index("## 8. Planning"):]
     flat = " ".join(planning.split()).lower()

@@ -95,14 +95,15 @@ def test_a_plain_pricing_ask_retrieves_the_norms(every_note_ingested, ask):
     assert _NAME in got, f"{ask!r} retrieved {got}"
 
 
-def test_the_file_states_its_order_of_priority():
+@pytest.mark.parametrize("rank,layer", list(enumerate(
+    ("the user", "client", "project's own documents", "shovel golden norms",
+     "general norms"))))
+def test_the_file_states_its_order_of_priority(rank, layer):
     section = _text().split("## Order of priority", 1)[1].split("\n## ", 1)[0]
     items = [" ".join(m.split()).lower() for m in re.findall(
         r"^\d+\.\s+(.+?)(?=^\d+\.|\Z)", section, re.MULTILINE | re.DOTALL)]
     assert len(items) == 5, items
-    for item, layer in zip(items, ("the user", "client", "project's own documents",
-                                   "shovel golden norms", "general norms")):
-        assert layer in item, (layer, item)
+    assert layer in items[rank], (layer, items[rank])
 
 
 def _table_rows(text: str) -> list[list[str]]:
