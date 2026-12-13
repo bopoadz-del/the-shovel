@@ -209,15 +209,26 @@ def test_each_uplift_is_declared_a_factor_in_the_data(formula, key):
     assert refusals == [] and value == pytest.approx(1.2)
 
 
-def test_only_the_declared_uplifts_read_a_percentage_as_a_factor():
-    factors = sorted((spec.name, p.name) for spec in fr.all_specs()
-                     for p in fr.parameters(spec).values() if fr.percent_reading(p) == "factor")
-    assert factors == sorted([
-        ("excavation_volume", "bulking_factor"), ("cut_fill_balance", "bulking_factor"),
-        ("backfill_volume", "swell_factor"), ("concrete_mix_proportions", "dry_volume_factor"),
-        ("precast_beam_erection_check", "dynamic_factor"),
-        ("crane_cost_estimate", "remote_area_factor"), ("mobilization_cost_estimate", "remote_area_factor"),
-    ])
+_DECLARED_UPLIFTS = {
+    "bulking_factor": ["cut_fill_balance", "excavation_volume"],
+    "swell_factor": ["backfill_volume"],
+    "dry_volume_factor": ["concrete_mix_proportions"],
+    "dynamic_factor": ["precast_beam_erection_check"],
+    "remote_area_factor": ["crane_cost_estimate", "mobilization_cost_estimate"],
+}
+
+
+def _read_as_factor():
+    return [(spec.name, p.name) for spec in fr.all_specs()
+            for p in fr.parameters(spec).values() if fr.percent_reading(p) == "factor"]
+
+
+@pytest.mark.parametrize("name,formulas", sorted(_DECLARED_UPLIFTS.items()))
+def test_only_the_declared_uplifts_read_a_percentage_as_a_factor(name, formulas):
+    found = _read_as_factor()
+    assert sorted(f for f, p in found if p == name) == formulas
+    assert {p for _, p in found} == set(_DECLARED_UPLIFTS)
+    assert len(found) == 7
 
 
 # --- the two input boundaries, read directly ------------------------------------
