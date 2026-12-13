@@ -10,9 +10,10 @@ proves:
 - the file carries the label, the order of layers above it, and the rules on
   country, conversion and escalation.
 Delete the label from the file and ``test_the_file_carries_the_label`` goes
-red. The row carrying the label in the same retrieved piece is not true today
-(the label sits in the file's lead, a separate piece): that test is a strict
-xfail, so the day it holds it fails and must be turned on.
+red. The label sits in the file's lead, a separate indexed piece; the
+retriever puts a document's lead before the first returned piece of that
+document (``attach_doc_leads``), so the row comes back with its label. Remove
+that call and ``test_the_row_comes_back_with_its_label`` goes red.
 """
 from __future__ import annotations
 
@@ -77,7 +78,6 @@ def test_a_blockwork_ask_brings_back_the_row_with_country_source_and_period(ever
     assert not re.search(r"\bSAR\b|riyal|Saudi rate", piece, re.IGNORECASE), piece
 
 
-@pytest.mark.xfail(strict=True, reason="the label sits in the file's lead, a separate retrieved piece")
 @pytest.mark.parametrize("ask", _ASKS)
 def test_the_row_comes_back_with_its_label(every_note_ingested, ask):
     assert any(_LABEL in p for p in _row_pieces(ask, every_note_ingested))

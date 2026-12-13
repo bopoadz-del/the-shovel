@@ -10401,6 +10401,11 @@ def retrieve_with_filter(
         # Display and citation are unaffected: the text is untouched.
         c.ref_codes = tuple(find_ref_codes(c.text))
 
+    # A document's lead (the caveat under its title) travels with the first
+    # returned piece of that document. Ranking above is untouched: this runs
+    # on the final k only.
+    kept[:] = attach_doc_leads(store, kept)
+
     if revision_suppressed:
         logger.debug(
             "revision currency: suppressed %d lower-revision chunk(s) in favour "
@@ -10414,6 +10419,77 @@ def retrieve_with_filter(
     )
 
     return kept, noise_dropped
+
+
+_H1_RE = re.compile(r"^# \S")
+
+
+def _doc_lead(pieces: list) -> tuple:
+    """``(lead_text, lead_indices)`` of one document, read structurally.
+
+    The lead is the prose under the document's top-level (``# ``) title,
+    before its first sub-heading. The markdown chunker prefixes each prose
+    piece with the heading in force, so the lead pieces are the document's
+    first pieces that open with the title line; the lead ends at the first
+    deeper heading. A document whose first piece does not open with a
+    top-level title has no lead.
+    """
+    if not pieces or not _H1_RE.match(pieces[0].text or ""):
+        return "", set()
+    title = pieces[0].text.split("\n", 1)[0]
+    parts, idx = [], set()
+    for p in pieces:
+        text = p.text or ""
+        if text.split("\n", 1)[0] != title:
+            break
+        idx.add(p.chunk_index)
+        body = text.split("\n", 1)[1] if "\n" in text else ""
+        cut = re.search(r"^#{2,} ", body, re.MULTILINE)
+        parts.append(body[: cut.start()] if cut else body)
+        if cut:
+            break
+    lead = "\n".join(x.strip() for x in parts if x.strip())
+    return (f"{title}\n{lead}" if lead else ""), idx
+
+
+def attach_doc_leads(store, kept: list, *, lead_pieces: int = 4) -> list:
+    """Return ``kept`` with each document's lead put before the first returned
+    piece of that document, when that piece is not itself part of the lead.
+
+    One lookup per project, bounded by ``lead_pieces`` per document. The
+    store's own rows are never changed (a copy carries the lead). A store
+    failure leaves ``kept`` as it was.
+    """
+    fetch = getattr(store, "chunks_for_docs", None)
+    if not kept or fetch is None:
+        return kept
+    by_project: dict = {}
+    for c in kept:
+        by_project.setdefault(c.project_id, [])
+        if c.doc_id not in by_project[c.project_id]:
+            by_project[c.project_id].append(c.doc_id)
+    leads: dict = {}
+    for pid, doc_ids in by_project.items():
+        try:
+            rows = fetch(pid, doc_ids, k_per_doc=lead_pieces)
+        except Exception:  # noqa: BLE001 -- the lead is an addition, never a failure
+            logger.warning("doc lead: lookup failed for %s", pid, exc_info=True)
+            continue
+        per_doc: dict = {}
+        for r in sorted(rows or [], key=lambda r: r.chunk_index):
+            per_doc.setdefault(r.doc_id, []).append(r)
+        for did, pieces in per_doc.items():
+            leads[(pid, did)] = _doc_lead(pieces)
+    out, seen = [], set()
+    for c in kept:
+        key = (c.project_id, c.doc_id)
+        lead, idx = leads.get(key, ("", set()))
+        if lead and key not in seen and c.chunk_index not in idx:
+            c = replace(c, text=f"{lead}\n\n{c.text}")
+        if lead:
+            seen.add(key)
+        out.append(c)
+    return out
 
 
 def index_chunks(
