@@ -170,19 +170,24 @@ _RATE_WORD_RE = re.compile(r"\b(" + "|".join(_RATE_WORDS) + r")\b", re.IGNORECAS
 _PER_WORD_RE = re.compile(r"\s*\bper\b[\s\-/]*", re.IGNORECASE)
 # "per" run into a known unit with no separator: "perday", "perWeek".
 _PER_JOINED_RE = re.compile(r"\bper([A-Za-z][\w\-]*)", re.IGNORECASE)
+# "a" or "an" between a unit and a known unit is "per": "20 m2 a day",
+# "5 t an hour". Read only when the word after it is a unit the table knows.
+_PER_ARTICLE_RE = re.compile(r"(?<=\S)\s+an?\s+([A-Za-z][\w\-]*)", re.IGNORECASE)
 
 
 def normalise_rate(text: Any) -> str:
     """One spelling for "X per Y": every way of writing the "per" becomes
     "/". Case, separators (space, hyphen, slash or none) and the one-word
     rates ("daily") all normalise; "SAR 5,000 Per Day", "perday", "per-day",
-    "per/day" and "daily" all read as "/day". "per" run into a word is split
+    "per/day", "a day" after a unit and "daily" all read as "/day". "per" run into a word is split
     off only when the rest is a unit the table knows ("perch" and "percent"
     stay as written)."""
     s = str(text or "").strip()
     s = _RATE_WORD_RE.sub(lambda m: " per " + _RATE_WORDS[m.group(1).lower()], s)
     s = _PER_JOINED_RE.sub(
         lambda m: "per " + m.group(1) if unit_key(m.group(1)) in _INDEX else m.group(0), s)
+    s = _PER_ARTICLE_RE.sub(
+        lambda m: " per " + m.group(1) if unit_key(m.group(1)) in _INDEX else m.group(0), s)
     return _PER_WORD_RE.sub("/", s)
 
 

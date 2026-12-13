@@ -1548,7 +1548,7 @@ _PROV_FIGURE_RE = re.compile(
     r"(?<![\w.])(?P<pre>(?:SAR|AED|USD|EUR|GBP|QAR|KWD|OMR|BHD|\$|£|€)\s?)?"
     r"(?P<num>\d[\d,]*(?:\.\d+)?)"
     r"(?P<post>\s?(?:%|(?:mm|cm|km|m|m2|m²|m3|m³|kg|t|kN|kN/m|kN/m2|kN/m²|MPa|kPa|Pa|"
-    r"N/mm2|N/mm²|psi|ksi|days?|weeks?|months?|years?|hours?|hrs?|mins?|kW|kWh|lux|lx|"
+    r"N/mm2|N/mm²|psi|ksi|(?:working\s|calendar\s)?(?:days?|weeks?|hours?)|months?|years?|hrs?|mins?|kW|kWh|lux|lx|"
     r"°C|L|litres?|liters?|tonnes?|tons?|nos?|sqm|cum)\b))?",
     re.IGNORECASE,
 )
@@ -2059,8 +2059,20 @@ def _json_quantities(obj: Any, out: list[tuple[float, str | None]]) -> None:
     elif isinstance(obj, (list, tuple)):
         for value in obj:
             _json_quantities(value, out)
-    elif isinstance(obj, str):
+    elif isinstance(obj, str) and not _is_an_identifier(obj):
         out.extend(_given_quantities(obj))
+
+
+#: A machine name: one token that starts with a letter and joins its words
+#: with an underscore ("asphalt.compaction_trial_30m", "formula:rebar_weight").
+#: Nobody writes a quantity with an underscore, so a figure inside such a name
+#: is part of the name, not a figure of the call or of its result.
+_IDENTIFIER = re.compile(r"[A-Za-z][\w.:/-]*_[\w.:/-]*")
+
+
+def _is_an_identifier(text: str) -> bool:
+    """True when ``text`` is a whole machine name (``_IDENTIFIER``)."""
+    return _IDENTIFIER.fullmatch(text.strip()) is not None
 
 
 def _stated_numbers(ev: Any) -> list[float]:

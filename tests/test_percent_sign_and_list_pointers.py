@@ -84,8 +84,10 @@ def test_the_sheet_names_why_a_percentage_of_a_hundred_or_more_is_refused(writte
     assert problems == []
     step = ws.run_step(s, "s1", "c1")["steps"][0]
     assert step["status"] == "failed"
-    assert "percent_whole_or_more" in step["error"]
+    # said in a sentence (no bare reason code): names the input and why it is asked
+    assert step["error"].startswith("The remote area factor is a factor")
     assert "that much more or that much of the whole" in step["error"]
+    assert "percent_whole_or_more" not in step["error"]
 
 
 # --- factor or share comes from the declared data, never the name ---------------
