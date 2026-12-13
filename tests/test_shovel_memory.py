@@ -717,19 +717,45 @@ def test_the_block_survives_when_every_record_is_stale():
 # --- notebook record classes: source_note and user_choice -------------------
 
 
-def test_source_note_is_a_record_type_and_refuses_figures():
-    rec = _save("proj-1", "user-a", "source_note",
-                "the working week is stated in the contract particulars")
+@pytest.mark.parametrize("plain,with_figure", [
+    ("the working week is stated in the contract particulars", "the shift is 9 hours"),
+    ("the holidays are on the programme calendar", "page 4 of the programme"),
+])
+def test_source_note_is_a_record_type_and_refuses_figures(plain, with_figure):
+    rec = _save("proj-1", "user-a", "source_note", plain)
     assert rec["type"] == "source_note"
+    assert rec["content"] == plain
     with pytest.raises(shovel_memory.MemoryError):
-        _save("proj-1", "user-a", "source_note", "the shift is 9 hours")
+        _save("proj-1", "user-a", "source_note", with_figure)
 
 
-def test_user_choice_is_a_record_type_and_may_carry_the_users_figure():
-    rec = _save("proj-1", "user-a", "user_choice",
-                "of the two sourced shifts the user chose 8 hours")
+@pytest.mark.parametrize("content,figure", [
+    ("of the two sourced shifts the user chose 8 hours", "8"),
+    ("the user chose 6 working days a week", "6"),
+])
+def test_user_choice_is_a_record_type_and_may_carry_the_users_figure(content, figure):
+    rec = _save("proj-1", "user-a", "user_choice", content)
     assert rec["type"] == "user_choice"
-    assert "8" in rec["content"]
+    assert figure in rec["content"]
+
+
+@pytest.mark.parametrize("type_,content,refused", [
+    ("source_note", "the shift is 9 hours", True),
+    ("user_choice", "the user chose 9 hours", False),
+    ("fact", "the calendar is in the programme", False),
+])
+def test_the_figure_validator_refuses_or_returns_the_content(type_, content, refused):
+    """The ``content`` validator, called by name: a refused figure raises;
+    an allowed content comes back unchanged (never dropped or replaced)."""
+    class _Info:
+        data = {"type": type_}
+
+    check = shovel_memory.MemoryRecord._content_no_figures_unless_user_stated
+    if refused:
+        with pytest.raises(ValueError):
+            check(content, _Info())
+    else:
+        assert check(content, _Info()) == content
 
 
 def test_update_to_source_note_with_a_figure_is_refused():
@@ -819,6 +845,47 @@ def test_an_update_keeps_the_record_in_its_chat(conversation_id):
         "type": "source_note", "content": "the daily reports hold the crews",
         "provenance": "turn-2"})
     assert shovel_memory.clear_chat_scratch("proj-1", conversation_id) == 1
+
+
+@pytest.mark.parametrize("project_id,conversation_id", [("proj-1", None), ("proj-1", ""), (None, "ws-p1-1")])
+def test_clearing_without_a_chat_or_project_removes_nothing(project_id, conversation_id):
+    """No chat named means no scratch to clear: the project's own records
+    (which carry no conversation id) must never be taken for scratch."""
+    _save("proj-1", "user-a", "preference", "answer in short lines")
+    _scratch("proj-1", "user-a", "ws-p1-1", "the calendar is in the programme")
+    assert shovel_memory.clear_chat_scratch(project_id, conversation_id) == 0
+    left = shovel_memory.list_records("proj-1", "user-a", include_deleted=True)
+    assert len(left) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["everywhere", "session"])
+async def test_the_save_tool_refuses_an_unknown_scope(scope):
+    from app.agents.base import shovel_memory_tools
+
+    _fresh_conversation()
+    result = await shovel_memory_tools.handle_save_chat_memory(_memory_call(
+        "save_chat_memory",
+        {"type": "source_note", "content": "the calendar is in the programme", "scope": scope}))
+    assert result["ok"] is False
+    assert "scope" in result["result"]["error"]
+    assert shovel_memory.list_records("proj-tool", "user-tool") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope,expected", [("chat", "chat"), ("project", "project"), (None, "project")])
+async def test_the_save_tool_files_the_record_under_its_scope(scope, expected):
+    from app.agents.base import shovel_memory_tools
+
+    _fresh_conversation()
+    args = {"type": "source_note", "content": "the calendar is in the programme"}
+    if scope is not None:
+        args["scope"] = scope
+    saved = await shovel_memory_tools.handle_save_chat_memory(_memory_call("save_chat_memory", args))
+    assert saved["ok"] is True
+    assert saved["result"]["scope"] == expected
+    removed = shovel_memory.clear_chat_scratch("proj-tool", "conv-tool")
+    assert removed == (1 if expected == "chat" else 0)
 
 
 @pytest.mark.parametrize("ending", ["clear_conversation", "delete_conversation"])
