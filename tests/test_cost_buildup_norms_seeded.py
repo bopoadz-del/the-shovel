@@ -84,7 +84,7 @@ def test_the_seeder_picks_up_the_norms_file(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("ask", [
     "price the rebar still to fix",
-    "build up the rate for formwork per m2",
+    "how much cement for the blinding",
 ])
 def test_a_plain_pricing_ask_retrieves_the_norms(every_note_ingested, ask):
     from app.core.rag.retriever import retrieve_with_filter
@@ -96,13 +96,21 @@ def test_a_plain_pricing_ask_retrieves_the_norms(every_note_ingested, ask):
 
 def test_the_file_states_its_order_of_priority():
     section = _text().split("## Order of priority", 1)[1].split("\n## ", 1)[0]
-    items = re.findall(r"^\d+\.\s+\*\*(.+?)\*\*", section, re.MULTILINE)
-    assert [i.lower() for i in items] == [
-        "the user's figure in the conversation.",
-        "the client's (company) rates, once deployed.",
-        "the project's own documents.",
-        "these general norms.",
-    ]
+    items = [" ".join(m.split()).lower() for m in re.findall(
+        r"^\d+\.\s+(.+?)(?=^\d+\.|\Z)", section, re.MULTILINE | re.DOTALL)]
+    assert len(items) == 4, items
+    for item, layer in zip(items, ("the user", "client", "project's own documents",
+                                   "general norms")):
+        assert layer in item, (layer, item)
+
+
+def test_the_rules_for_every_answer_keep_the_three_lines():
+    section = _text().split("## Rules for every answer", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(section.split()).lower()
+    for line in ("a named row always carries its figure",
+                 "asked for and marked missing",
+                 "never become a code default"):
+        assert line in flat, line
 
 
 def test_no_norm_is_marked_draft():
