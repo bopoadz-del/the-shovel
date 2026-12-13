@@ -317,32 +317,77 @@ def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[
     return None
 
 
+# A figure is read exactly up to 400 digits (and an exponent of 400 either
+# way); past that it is read at float precision. 400 digits fit in 1329 bits.
+_MAX_FIGURE_DIGITS = 400
+_MAX_FIGURE_BITS = 1329
+
+
+def _lost_at_float_precision(value: Any) -> bool:
+    """True for a figure that is not 0 but reads as 0 at float precision: text
+    or a fraction so small (past 400 decimal places, or a fraction past 400
+    digits) that reading it as its float would drop its size and its sign,
+    so -1e-401 would pass "0 or more" and 1e-401 would be refused as 0."""
+    if _as_number(value) != 0 or not _past_exact_reading(value):
+        return False
+    if isinstance(value, numbers.Rational):
+        return value != 0
+    mantissa = re.split(r"[eE]", value.strip(), maxsplit=1)[0]
+    return any(ch in "123456789" for ch in mantissa)
+
+
+def _past_exact_reading(value: Any) -> bool:
+    """True when :func:`_exact_figure` reads the figure at float precision:
+    text past 400 digits or an exponent past 400, a fraction past 400
+    digits. A value that is neither text nor a fraction is not text past
+    the cap (a float is read from its own repr)."""
+    from decimal import Decimal, InvalidOperation
+
+    if isinstance(value, numbers.Rational):
+        return max(abs(int(value.numerator)), int(value.denominator)).bit_length() > _MAX_FIGURE_BITS
+    if isinstance(value, str):
+        try:
+            typed = Decimal(value.strip())
+        except InvalidOperation:
+            return True  # an exponent past what Decimal holds
+        return (len(typed.as_tuple().digits) > _MAX_FIGURE_DIGITS
+                or abs(typed.adjusted()) > _MAX_FIGURE_DIGITS)
+    return False
+
+
 def _exact_figure(value: Any) -> Any:
     """A figure exactly as given, as a sympy Rational: a whole number or a
     fraction from its own numerator and denominator (past 2**53 too), text
     from its own digits ("1.0000000000000000001"), a float from its shortest
     repr (0.1 is one tenth, not the nearest float). A value that is not a
     finite number is passed on as given, for the refusals to name."""
-    from decimal import Decimal, InvalidOperation
+    from decimal import Decimal
 
     import sympy
 
     number = _as_number(value)
     if number is None:
         return value
-    if isinstance(value, numbers.Rational):
-        return sympy.Rational(int(value.numerator), int(value.denominator))
-    if isinstance(value, str):
-        try:
-            typed = Decimal(value.strip())
-        except InvalidOperation:
-            typed = None  # an exponent past what Decimal holds: read as the float
-        # Text whose digits or exponent run past what any figure needs is
-        # read at float precision, so no figure builds a huge integer.
-        if typed is not None and len(typed.as_tuple().digits) <= 400 and abs(typed.adjusted()) <= 400:
-            numerator, denominator = typed.as_integer_ratio()
+    # Text or a fraction whose digits or exponent run past what any figure
+    # needs is read at float precision, so no figure builds or writes out a
+    # huge integer (such a figure that reads as 0 is refused by name first).
+    if not _past_exact_reading(value):
+        if isinstance(value, numbers.Rational):
+            return sympy.Rational(int(value.numerator), int(value.denominator))
+        if isinstance(value, str):
+            numerator, denominator = Decimal(value.strip()).as_integer_ratio()
             return sympy.Rational(numerator, denominator)
     return sympy.Rational(repr(number))
+
+
+def _typed_words(value: Any) -> str:
+    """A figure too small to read, named as given: text as typed, a fraction
+    by the size of its terms (its digits would run to thousands)."""
+    if isinstance(value, str):
+        return f'"{value.strip()}"'
+    # Digits counted from the bit length, never by writing the integer out.
+    digits = int(int(value.denominator).bit_length() * math.log10(2)) + 1
+    return f"a fraction whose denominator runs to about {digits} digits"
 
 
 def _exact_shown(value: Any) -> str:
@@ -392,6 +437,9 @@ def _input_refusal(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[st
         form = f": {spec['form']}" if spec.get("form") else ""
         if v is None:
             return f"{name} needs a number, not {_not_a_number_words(values[name])}{form}"
+        if _lost_at_float_precision(values[name]):
+            return (f"{name} is too small to read: a figure past 400 decimal places "
+                    f"(given {_typed_words(values[name])}){form}")
         # Checked on the figure exactly as given, the same figure the result
         # is worked from: a figure a hair past a limit is never read as on it.
         x = _exact_figure(values[name])
