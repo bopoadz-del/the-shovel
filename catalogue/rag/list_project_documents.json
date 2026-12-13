@@ -77,12 +77,12 @@
       {
         "kind": "totals_across_bill_rows",
         "role": "supports",
-        "how": "Shows by file name and type which documents the project holds, before the bill row tool reads its bills."
+        "how": "Shows by file name and type which documents the project holds, before bill_rows_read reads its bills."
       },
       {
         "kind": "specification_and_bill",
         "role": "supports",
-        "how": "Shows which documents are specifications and which are bills before searching each."
+        "how": "Shows which documents are specifications and which are bills, before the clause is searched in the specification and the bill's rows are read with bill_rows_read."
       },
       {
         "kind": "specification_and_drawing",

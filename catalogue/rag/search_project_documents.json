@@ -78,7 +78,7 @@
       {
         "kind": "totals_across_bill_rows",
         "role": "supports",
-        "how": "Finds which bill and which wording the rows use; the count or total itself comes from the bill row tool, not from adding ranked passages."
+        "how": "Finds which bill the rows sit in; the rows themselves are read with bill_rows_read, their ids named to bill_rows_aggregate, and the count or total is the one it checks and returns, not a sum of ranked passages."
       },
       {
         "kind": "specification_and_bill",

@@ -29,6 +29,12 @@ from app.agents.core import tool_registry
 from app.lib import formula_registry
 
 #: id -> sha256 of the file's hint without ``approved`` (json, sorted keys).
+#: 13 Dec (owner: the bill path applies on the 10%, 50% and 100%): four tool
+#: hints and one knowledge hint that sent bill rows to 'the bill row tool' or to
+#: a search were repointed to
+#: bill_rows_read, then the row ids named, then bill_rows_aggregate's checked sum.
+#: Only the tool and the steps changed; their pins are recomputed and PENDING the
+#: owner's read in that PR.
 #: The first seven are the owner's approval of c826083 (unchanged). The eleven
 #: stage 1 formulas after them are PENDING the owner's approval in the draft PR
 #: that added them (their pack words and a worked example); the PR body lists them.
@@ -86,14 +92,14 @@ APPROVED_HINT_SHA256 = {
     "knowledge:thermal.core_temp_limit": "ccdee2bdedfc0c7b98f9940e32d8e8fa95b72a47f6702b7cf1265dd7b4096d1c",
     "knowledge:thermal.monitoring_protocol": "398720e18695a2f13a330a59ebb82ad7c12406f26ed5b449aedf0edf862e0524",
     "knowledge:boq_units_of_measurement": "704e49c7194e3f2355ec12596ed4d560d4d9e35e6b0905a0b5d47f4162abfa41",
-    "knowledge:cesmm4_classification_guide": "9f5a28ea038d22031f2f9990a24387f5a7f18e20914635bef1dd528928dcc0d5",
-    "tool:search_project_documents": "9a622f008a0a2b3805e117d69c2ba22956fe3532174702108a57bd7b172f5d69",
+    "knowledge:cesmm4_classification_guide": "077c77d3ad0572df5e962add5303415707245ba334463f59da9673fbeeef03de",
+    "tool:search_project_documents": "70fa2399d4759b80c94c2c446d0c0718fe43890a1f2b0e7af2b9b24365cc9f41",
     "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
     "tool:bill_rows_read": "a85ad4e918cb6a2b843f4490f1f809e1e6c9cb9fd3653d4755eee4f87c88a4bd",
     "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
-    "tool:fetch_document": "9e88d0041411a61707ce5c89bd3ace08038ae4500816280ca1f35f5286a9286b",
-    "tool:list_project_documents": "458e21a2c3652a8aee3eb982af86e58495c5c741606969349b0f28cc82bda5c4",
-    "tool:table_rows_read": "f7bfdae39b2204f4f634ef72e10558c0d0fcf96f9a5e2291c9c26d5df5b9ea11",
+    "tool:fetch_document": "183669db87ad1dd51df65db2f72de5f56432350d5b04e6890711e6f8f671ad6b",
+    "tool:list_project_documents": "4421040ea0e8d3dbe14b0cbfd40d4fae14f7fb0dd32e84f683e1658ec4f77a10",
+    "tool:table_rows_read": "61aeb717f7ba0534a05ed6c3dd0e91c695980d978f353c4b642aa0937688764e",
     # owner approved, 5 Dec, stage 1
     "formula:delay_damages_daily": "e8586a61f08d33df2550b413aa44b518ee37903a924789fcbf8b6a9cea8f2fd5",
     "formula:calculate_evm": "85c9b4814caf5249f7c543053bb7b15d01c0fc81923f9a8306b27ee306c25b82",

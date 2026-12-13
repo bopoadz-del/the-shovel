@@ -324,7 +324,7 @@
     },
     {
       "id": "tool:fetch_document",
-      "fingerprint": "sha256:89740cfae737de49",
+      "fingerprint": "sha256:37c57156aaefa751",
       "stage": 100,
       "approved": false,
       "purpose": "Reads one project document's text by document_id or by its filename, from its start up to a fixed length (truncated: cut there; partial_read: part of a scan). A stopped read is not yet read, never a claim of absence: a later part is reached by a search in its own words. Of several documents sharing a name, the project's own is read first and the others are reached by id.",
@@ -354,7 +354,7 @@
     },
     {
       "id": "tool:list_project_documents",
-      "fingerprint": "sha256:742640f70597bd12",
+      "fingerprint": "sha256:337570a7ce1eaeea",
       "stage": 100,
       "approved": false,
       "purpose": "Lists the documents this project holds, newest first: the total, then a page of up to limit entries (default 100, at most 200; next_offset asks for the next), each with document id, file name, type and size. It reads no document's text; two entries with the same file name are told apart by id.",
@@ -388,7 +388,7 @@
     },
     {
       "id": "tool:search_general_knowledge",
-      "fingerprint": "sha256:bcc3ed5851ad4fef",
+      "fingerprint": "sha256:447e01a2480fe892",
       "stage": 100,
       "approved": false,
       "purpose": "Searches the platform's general-knowledge library (standards, codes, guidance and training material), not this project's documents: one call searches every configured library and returns the best top_k passages by score (default 5, at most 20), each cited as general knowledge. With no library configured it returns an error that says so, not an empty search.",
@@ -405,7 +405,7 @@
     },
     {
       "id": "tool:search_project_documents",
-      "fingerprint": "sha256:d222939976029a74",
+      "fingerprint": "sha256:28f5a2b5f2893da2",
       "stage": 100,
       "approved": false,
       "purpose": "Searches inside this project's documents (imported Drive files included) and returns the passages that best match the query in rank order, up to top_k (default 5): one result per document, made of its best-matching pages, so a larger top_k brings no more of one document. A ranked sample, never every row: no complete count or total. A figure the passages do not show is not yet found, never a claim of absence.",

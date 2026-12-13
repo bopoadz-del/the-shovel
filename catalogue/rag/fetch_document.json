@@ -71,12 +71,12 @@
       {
         "kind": "totals_across_bill_rows",
         "role": "not_for",
-        "how": "The text of a bill is not its rows: a count or total over bill rows comes from the bill row tool."
+        "how": "The text of a bill is not its rows: a count or total over bill rows: read the rows with bill_rows_read, name the ids of the rows meant to bill_rows_aggregate, and take the sum it checks and returns."
       },
       {
         "kind": "specification_and_bill",
         "role": "supports",
-        "how": "Reads the named specification or bill whole when a searched passage cuts off the clause or item the question needs."
+        "how": "Reads the named specification whole when a searched passage cuts off the clause the question needs; the bill's items are read with bill_rows_read."
       },
       {
         "kind": "specification_and_drawing",

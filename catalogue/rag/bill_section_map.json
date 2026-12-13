@@ -61,7 +61,7 @@
       {
         "kind": "totals_across_bill_rows",
         "role": "supports",
-        "how": "Gives the section's own heading words, so a total confined to one section passes words the bill really prints."
+        "how": "Gives the section numbers bill_rows_read uses: read that section's rows there, name their ids to bill_rows_aggregate, and take the total it checks and returns."
       },
       {
         "kind": "specification_and_bill",

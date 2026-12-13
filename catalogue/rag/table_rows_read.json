@@ -114,7 +114,7 @@
       {
         "kind": "specification_and_bill",
         "role": "not_for",
-        "how": "Neither a specification clause nor a priced bill row is read here; search for the clause and use the bill row tools for the bill."
+        "how": "Neither a specification clause nor a priced bill row is read here; search for the clause and read the bill's rows with bill_rows_read, naming their ids to bill_rows_aggregate for a total."
       },
       {
         "kind": "specification_and_drawing",

@@ -45,7 +45,7 @@
       {
         "id": "tool:bill_rows_aggregate",
         "role": "feeds",
-        "how": "CESMM4 class and item codes are how bill rows of one kind of work are found and grouped."
+        "how": "CESMM4 class and item codes are how bill rows of one kind of work are found and grouped: bill_rows_read with the code as its text lists those rows and their ids, and bill_rows_aggregate sums the ids named."
       }
     ],
     "example": {

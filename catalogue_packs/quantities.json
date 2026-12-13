@@ -560,7 +560,7 @@
     },
     {
       "id": "knowledge:cesmm4_classification_guide",
-      "fingerprint": "sha256:9db81506d3fd923f",
+      "fingerprint": "sha256:ffd9326b63b1630e",
       "approved": false,
       "purpose": "How CESMM4 classification codes are read: a code is a category header, not a priced line item, and a rate belongs to the item described under it. To read before a rate is looked up against a CESMM4 reference, so that no rate is taken from the code alone.",
       "not_to_be_confused_with": [
@@ -919,7 +919,7 @@
   "rag": [
     {
       "id": "tool:bill_rows_aggregate",
-      "fingerprint": "sha256:3a4982f497ff49c0",
+      "fingerprint": "sha256:ea6645943c9276b4",
       "stage": 100,
       "approved": false,
       "purpose": "Counts, and totals the quantity and amount of, the bill rows named by id (ids from bill_rows_read). It checks every id, refuses an unknown one or one from a copy derived again since, and returns per bill the count, the sum (one sum per unit when units differ) and each row with its reference and page, and for each section a named row lies in, how many items it holds that were not named. Bills are never added together; its figures are reported as given.",
