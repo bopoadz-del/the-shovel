@@ -295,8 +295,8 @@ def cash_flow(
         "(progress earned per manhour)."
     ),
     inputs={
-        "planned_mh": Param("count", 0, 1e12, label="planned manhours (series)"),
-        "actual_mh": Param("count", 0, 1e12, label="actual manhours to date (series)"),
+        "planned_mh": Param("man-hour", 0, 1e12, label="planned manhours (series)"),
+        "actual_mh": Param("man-hour", 0, 1e12, label="actual manhours to date (series)"),
     },
     outputs={
         "cum_planned_pct": "%",
