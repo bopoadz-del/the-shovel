@@ -1,8 +1,16 @@
-# Cost Build-up and Planning Norms: General Layer (KSA, 2025)
+# Cost Build-up and Planning Norms: General Layer
+
+The values below are the general layer for the market the platform is deployed
+in (today: Saudi Arabia, 2025 prices, in SAR). They hold for ANY project in that
+market and are never edited for one project.
 
 The platform's standing norms for pricing, resourcing and planning construction
 work. A user should never have to type these. Use them whenever the project
 documents and the user give no figure of their own.
+
+Every figure below carries its source. A row is either a Shovel golden norm or
+a row of a live reference file (named, with the arithmetic where the figure is
+worked out from it). A figure with no source is not taught here.
 
 ## Order of priority, highest first
 
@@ -10,16 +18,24 @@ documents and the user give no figure of their own.
    Re-price with it and say which figure changed.
 2. The client's own rates (the company layer, added at deployment).
 3. The project's own documents (bill rates, specification, drawings, programme).
-4. These general norms.
+4. **The Shovel golden norms**: every figure from the platform's encoded courses
+   (rates, productivities, factors and worked rate analyses), cited simply as
+   "Shovel golden norm". They are the most trusted general source. A course figure in the course's
+   own currency is shown with that currency and never passed off as SAR.
+5. These general norms: the LAST place to look, used only when the project's own documents do not give the figure.
 
 ## Rules for every answer that uses a norm
 
+- **More than one figure for the same thing** (two bill rates, a project figure
+  against a golden norm, a golden norm against these norms): list every one with
+  its source and let the user choose. Never pick one silently.
 - **Declare every norm and rate used**, in a table: the item, the value, and
-  the source ("general norm, cost_buildup_norms" or the KSA rate reference).
+  the source ("general norm, cost_buildup_norms" or the market rate reference).
 - **Each rate is the user's variable.** Say that any figure can be changed, and
   re-price on request.
-- Market material and plant prices come from the KSA rate reference
-  (construction_rates_gulf_ksa_2025 / construction_catalog_rates_ksa_2025).
+- Market material and plant prices come from the market rate reference for the
+  project's country (today: construction_rates_gulf_ksa_2025 /
+  construction_catalog_rates_ksa_2025).
   Use the **mid** rate unless the user asks for low or high.
 - **Indirects and margin:** indirects go on the direct cost. Margin goes on the
   selling price: selling price = (direct + indirects) / (1 - margin).
@@ -30,133 +46,86 @@ documents and the user give no figure of their own.
 - **The norms never become a code default.** Calculators require every input;
   the value is read here and passed in.
 
+Course currency is written "cu". A golden norm in cu is never shown as SAR.
+
 ## 1. Reinforcement (rebar), per tonne
 
-| Norm | Value |
-|---|---|
-| Steel | market mid rate (KSA reference) |
-| Waste | 5% on steel |
-| Fixing labour | 23 man-hours a tonne |
-| Labour rate | SAR 31 an hour |
-| Crane | 0.5 crane-hours a tonne at SAR 300 an hour |
-| Indirects | 10% |
-| Margin | 8% |
+| Norm | Value | Source |
+|---|---|---|
+| Steel | market mid rate | market rate reference, rebar row (construction_catalog_rates_ksa_2025) |
+| Steel | 2,600 cu a tonne | Shovel golden norm |
+| Waste | 5% on steel | productivity_norms_planning_defaults, rebar waste and laps allowance 5 to 10% (low end) |
+| Waste | 10% on steel | Shovel golden norm |
+| Fixing labour | 23 man-hours a tonne | productivity_norms_planning_defaults, rebar fixing typical 350 kg a day on an 8-hour shift: 8 ÷ 0.35 = 22.9 |
+| Fixing labour | 90 man-hours a tonne | Shovel golden norm |
+| Labour rate | SAR 31 an hour | construction_catalog_rates_ksa_2025, steel fixer mid SAR 295 a day ÷ 9.5-hour shift = 31.05 |
+| Labour rate | 4.1 cu an hour | Shovel golden norm |
+| Crane | 2 crane-hours a tonne | Shovel golden norm |
+| Indirects | 18% on the direct cost | Shovel golden norm |
+| Margin | 15% on the selling price (÷ 0.85) | Shovel golden norm |
 
 ## 2. Formwork, per m2
 
-| Norm | Value |
-|---|---|
-| Plywood shutters | SAR 95 a m2, written off over 6 uses |
-| Scaffold / props | SAR 1.2 a m2 a day, on a 7-day cycle |
-| Labour | 0.8 man-hours a m2 at the skilled carpenter's market day rate (KSA reference), on the reference's own shift hours |
-| Crane placing | SAR 180 an hour, placing 40 m2 an hour |
-| Indirects | 10% |
-| Margin | 8% |
+| Norm | Value | Source |
+|---|---|---|
+| Plywood shutters | 55 cu a m2 | Shovel golden norm |
+| Plywood write-off | over 6 uses | Shovel golden norm |
+| Scaffold / props | 2.15 cu a m2 a day, on a 10-day cycle | Shovel golden norm |
+| Labour | 0.8 man-hours a m2 | productivity_norms_planning_defaults, formwork to slabs typical 10 m2 a day on an 8-hour shift: 8 ÷ 10 = 0.8 |
+| Labour | 9 man-hours a m2 | Shovel golden norm |
+| Labour rate | skilled carpenter's market day rate, on the reference's own shift hours | construction_catalog_rates_ksa_2025, carpenter row |
+| Labour rate | 4.1 cu an hour | Shovel golden norm |
+| Crane placing | 134.6 cu an hour, placing 30 m2 an hour | Shovel golden norm |
+| Indirects | 18% on the direct cost | Shovel golden norm |
+| Margin | 15% on the selling price (÷ 0.85) | Shovel golden norm |
 
-## 3. Structural concrete, per m3 (site batched)
+## 3. Structural concrete, per m3
 
-| Norm | Value |
-|---|---|
-| Cement | 400 kg at SAR 370 a tonne (sulfate-resisting below ground) |
-| Aggregate | 1,900 kg at SAR 45 a tonne |
-| Water | 180 litres at SAR 12 a m3 |
-| Plasticiser | 4 litres at SAR 6 a litre |
-| Plant | SAR 35 |
-| Labour | SAR 40 |
-| Placing | SAR 10 |
-| Power | SAR 5 |
-| Waste | 3% |
-| Indirects | 10% |
-| Margin | 8% |
+| Norm | Value | Source |
+|---|---|---|
+| Cement content | 400 kg | Shovel golden norm |
+| Cement, sulfate-resisting (below ground) | SAR 370 a tonne | construction_rates_gulf_ksa_2025, cement (sulfate resistant) 320 to 420 a tonne, mid = 370 |
+| Waste | 3% | Shovel golden norm |
+| Placing labour | 6.5 man-hours a m3 at 4.1 cu an hour | Shovel golden norm |
+| Indirects | 18% on the direct cost | Shovel golden norm |
+| Margin | 15% on the selling price (÷ 0.85) | Shovel golden norm |
 
 ## 4. Blinding and nominal mixes
 
-| Norm | Value |
-|---|---|
-| Blinding mix | **1:3:6** (cement : sand : aggregate) by volume, nominal mix, mixed on site |
-| Blinding thickness | read from the drawing; where the drawing is silent, 75 mm |
-| Dry volume factor | 1.54 (dry materials for 1 m3 of wet concrete) |
-| Waste | 5% |
-| Cement bulk density | 1,440 kg a m3; one bag is 50 kg |
-| Blinding width | the excavation width at formation level (from the drawing or the excavation design) |
+| Norm | Value | Source |
+|---|---|---|
+| Blinding thickness | read from the drawing | the project's drawings |
+| Dry volume factor | 1.54 (dry materials for 1 m3 of wet concrete) | formula concrete_mix_proportions, the factor it uses |
+| Cement bag | 50 kg | construction_rates_gulf_ksa_2025, cement (50 kg bag) |
+| Blinding width | the excavation width at formation level (from the drawing or the excavation design) | the project's drawings |
 
 ## 5. Waterproofing (membrane)
 
-| Norm | Value |
-|---|---|
-| Material | market mid rate for waterproofing (KSA reference) |
-| Rolls | 10 m2 a roll |
-| Laps and waste | 10% |
-| Gang output | 60 m2 a day |
-| Gang cost | SAR 1,300 a day |
-| Plant | 10% of labour |
+| Norm | Value | Source |
+|---|---|---|
+| Material | market mid rate for waterproofing | construction_catalog_rates_ksa_2025, waterproofing row |
 
 ## 6. Earthworks
 
-| Norm | Value |
-|---|---|
-| Measurement (CESMM4 Class E) | excavation, filling and disposal are measured as the net volume in place; bulking is priced in the rate and never added to the measured quantity |
-| Bulking factor, excavated soil | 1.25 (for haulage loads only) |
-| Excavator output | 600 m3 a day (one 10-hour shift) |
-| Dump truck | 20 m3 a load, 8 loads a truck a day |
-| Backfill | the excavated volume less the volume of the structure (outside envelope) |
+| Norm | Value | Source |
+|---|---|---|
+| Measurement | follow the method of measurement named in the project's bill preamble. Under CESMM4 Class E (and most civil methods) excavation, filling and disposal are measured as the net volume in place; bulking is priced in the rate and never added to the measured quantity | the project's bill preamble |
+| Bulking factor, excavated soil | 1.25 (for haulage loads only) | formulas excavation_volume and cut_fill_balance, bulking factor input |
+| Backfill | the excavated volume less the volume of the structure (outside envelope) | the project's drawings |
 
 ## 7. Lifting (cranes)
 
-| Norm | Value |
-|---|---|
-| Lift | 3 t bundles |
-| Cycle | 20 minutes a lift |
-| Utilisation | 70% |
-| Shift | one 10-hour shift a day, 26 working days a month |
-| Crane hire | market monthly rate for a mobile crane (KSA reference) |
-| Operator | market day rate, 26 days a month |
-| Mobilisation | SAR 20,000 a crane |
-| Demobilisation | SAR 15,000 a crane |
+| Norm | Value | Source |
+|---|---|---|
+| Crane hire | market monthly rate for a mobile crane | construction_catalog_rates_ksa_2025, mobile crane row |
+| Operator | market day rate | construction_catalog_rates_ksa_2025, crane operator row |
 
-## 8. Site supervision and staff
+## 8. Planning
 
-| Norm | Value |
-|---|---|
-| Supervisors | 1 for every 2,000 m3 of concrete, and 1 for every 400 t of steel |
-| HSE officers | 1 for every 4 supervisors |
-| Document controllers | 1 for every 10 staff |
-| Site office | SAR 1,500 a person a month |
-| Transport | SAR 900 a person a month |
-| Office set-up | SAR 60,000 |
+| Norm | Value | Source |
+|---|---|---|
+| Shift | 9.5 hours | construction_catalog_rates_ksa_2025, its stated KSA shift |
+| Shift | 8 hours | productivity_norms_planning_defaults, the shift its daily outputs are on |
 
-## 9. Electrical installation in culverts (crew outputs, m2 of culvert floor a day)
-
-| Activity | m2 a day |
-|---|---|
-| Brackets and trays | 60 |
-| Cable pulling | 40 |
-| Terminations | 80 |
-| Testing | 120 |
-
-Culvert floor area = the culvert length × its internal width, taken from the
-bill or the drawing. The activities run one after the other.
-
-## 10. Progress measurement, box culvert structure
-
-| Element | Weight |
-|---|---|
-| Raft (base slab) | 40 |
-| Level 1 walls | 35 |
-| Level 1 roof | 25 |
-
-## 11. Planning
-
-| Norm | Value |
-|---|---|
-| Shop drawings (rebar) | 25 days from the start, before rebar fixing can start |
-| Shift | 10 hours, unless the daily report or the user says otherwise |
-| Contractor's cost | 92% of the value of work (an 8% margin), for cash-flow forecasts |
-
-## 12. Subcontract tender evaluation (default)
-
-| Norm | Value |
-|---|---|
-| Price score | lowest price ÷ the tenderer's price × 100 |
-| Weights | price 60, technical 40 |
-| Ranking | highest weighted score first |
+The two shifts are both sourced: show both and let the user choose, unless the
+daily report or the user gives the shift.

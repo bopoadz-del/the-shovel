@@ -7,7 +7,8 @@ code. It proves three things:
   every other bundled knowledge note, for a pricing ask on two different
   inputs;
 - the file states its order of priority (user, company, project documents,
-  general norms) and carries no "draft" marking.
+  golden norms, general norms), every row names its source, and the
+  file carries no "draft" marking.
 Delete the file and every test here goes red.
 """
 from __future__ import annotations
@@ -98,10 +99,36 @@ def test_the_file_states_its_order_of_priority():
     section = _text().split("## Order of priority", 1)[1].split("\n## ", 1)[0]
     items = [" ".join(m.split()).lower() for m in re.findall(
         r"^\d+\.\s+(.+?)(?=^\d+\.|\Z)", section, re.MULTILINE | re.DOTALL)]
-    assert len(items) == 4, items
+    assert len(items) == 5, items
     for item, layer in zip(items, ("the user", "client", "project's own documents",
-                                   "general norms")):
+                                   "shovel golden norms", "general norms")):
         assert layer in item, (layer, item)
+
+
+def _table_rows(text: str) -> list[list[str]]:
+    rows = []
+    for line in text.splitlines():
+        if not line.startswith("|") or set(line) <= set("|- "):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells[0].lower() in ("norm", "kind of figure", "activity", "element"):
+            continue
+        rows.append(cells)
+    return rows
+
+
+@pytest.mark.parametrize("name", [_NAME, "where_to_find_it.md"])
+def test_every_table_row_names_its_source(name):
+    """A figure with no source is not taught (13:05Z). Each row ends in a
+    non-empty source cell."""
+    with open(os.path.join(_knowledge_dir(), name), encoding="utf-8") as fh:
+        rows = _table_rows(fh.read())
+    assert rows
+    for cells in rows:
+        assert len(cells) >= 2 and cells[-1], cells
+    if name == _NAME:
+        for cells in rows:
+            assert len(cells) == 3, cells
 
 
 def test_the_rules_for_every_answer_keep_the_three_lines():
