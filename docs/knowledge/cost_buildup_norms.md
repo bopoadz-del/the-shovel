@@ -127,5 +127,9 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 | Shift | 9.5 hours | construction_catalog_rates_ksa_2025, its stated KSA shift |
 | Shift | 8 hours | productivity_norms_planning_defaults, the shift its daily outputs are on |
 
-The two shifts are both sourced: show both and let the user choose, unless the
-daily report or the user gives the shift.
+The working week, the shift hours and the holidays come first from the project:
+the project profile, the contract, or the programme's calendar
+(`knowledge:where_to_find_it`). The general shifts above apply only when none of
+these gives one, and are declared as general norms. When they apply, the two
+shifts are both sourced: show both and let the user choose, unless the daily
+report or the user gives the shift.

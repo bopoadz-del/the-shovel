@@ -28,6 +28,7 @@ project that is loaded, with no new teaching.
 | Review period the contract allows | the contract (particular conditions / contract data) or the submittal procedure |
 | Rate for an item of work | the priced bill: the row for that item, by its own description and code |
 | Output or productivity of a trade or plant | the project's own first: the programme (quantity ÷ duration of that activity), then actual output in the daily reports and progress records. If neither gives it: the general production rates per trade (`knowledge:productivity_norms_planning_defaults`), and say so |
+| Working week, shift hours and holidays | the project profile, the contract, or the programme's calendar |
 | Crews, plant and trucks on site | the daily reports |
 | Quantities, total and done | the progress records (tracker, progress report) and the bill |
 | Dimensions, thickness, grade, bar sizes | the drawings (sheet, revision, section), then the specification |

@@ -45,7 +45,7 @@ def test_a_duration_ask_retrieves_the_source_map(every_note_ingested, ask):  # n
 
 @pytest.mark.parametrize("kind", [
     "contract data", "design basis", "procurement schedule", "NCR log", "HSE plan",
-    "priced bill", "programme",
+    "priced bill", "programme", "project profile", "programme's calendar",
 ])
 def test_every_discipline_has_a_row(kind):
     assert kind.lower() in _text().lower(), kind
@@ -61,3 +61,17 @@ def test_no_project_words(name):
     text = _text(name)
     for pat in _PROJECT_WORDS:
         assert not pat.search(text), (name, pat.pattern, pat.findall(text))
+
+
+def test_the_working_week_comes_from_the_project_before_the_norms():
+    """The map has a row for the working week, and the norms' planning section
+    defers to the same project sources before its general shifts apply."""
+    row = [ln for ln in _text().splitlines() if ln.lower().startswith("| working week")]
+    assert len(row) == 1, row
+    for place in ("project profile", "contract", "programme's calendar"):
+        assert place in row[0].lower(), (place, row[0])
+    norms = _text("cost_buildup_norms.md")
+    planning = norms[norms.index("## 8. Planning"):]
+    flat = " ".join(planning.split()).lower()
+    assert "project profile, the contract, or the programme's calendar" in flat
+    assert "apply only when none of these gives one" in flat
