@@ -9,9 +9,12 @@ section it belongs to.
 
 Everything is read from the document itself, in ``chunk_index`` order:
 
-* a section heading is a line that starts ``Bill No. <n>`` (also ``Bill
-  Number <n>`` / ``Bill # <n>``); its title is the rest of that line, or the
-  next line when the heading line holds only the number;
+* a section heading is a line, or a segment of a line, that starts ``Bill
+  No. <n>`` (also ``Bill Number <n>`` / ``Bill # <n>``); its title is the
+  rest of that line or segment, or the next line when it holds only the
+  number. The segments are the ones the indexer writes into a chunk line (a
+  spreadsheet row's fields, its heading path, a section's joined title
+  lines); their separators are imported from the code that writes them;
 * a line that also says the section is "carried to" a summary / collection is
   the section's closing total row, not a heading, and closes the section;
 * a chunk that names two or more different section numbers in heading form
@@ -21,8 +24,9 @@ Nothing here names a project, a document, a bill number or a bill title.
 """
 from __future__ import annotations
 
+import functools
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 #: A heading line: "Bill No. 4", "BILL NO 4 - EARTHWORKS", "Bill Number 12A".
@@ -70,12 +74,87 @@ class BillSection:
         return f"Bill No. {self.number}" + (f" - {self.title}" if self.title else "")
 
 
+@functools.cache
+def _segment_seps() -> tuple[tuple[str, ...], str]:
+    """``(segment separators, field-label separator)`` the indexer writes.
+
+    Imported, never retyped: the row chunker's field and label separators
+    (``doc_index``) and the bill workbook's path and title separators
+    (``bill_table_geometry``). Imported lazily because both modules import
+    this one.
+    """
+    from app.core.bill_table_geometry import _PATH_SEP, TITLE_SEP
+    from app.core.doc_index import ROW_FIELD_SEP, ROW_LABEL_SEP
+
+    return (ROW_FIELD_SEP, _PATH_SEP, TITLE_SEP), ROW_LABEL_SEP
+
+
+def _segment_starts(line: str) -> Iterator[str]:
+    """``line`` from each place a heading may start.
+
+    The line's own start, the start of every segment the indexer wrote into
+    it, and the value of a ``<label>: <value>`` field. Each is the text from
+    that point to the end of the line, so a heading's title runs on as it
+    does at a line start. A ``Bill`` inside a segment, after a letter or a
+    digit, is not at any of these starts and stays a mention.
+    """
+    seps, label_sep = _segment_seps()
+    yield line
+    starts = sorted({
+        m.end() for sep in seps for m in re.finditer(re.escape(sep), line)
+    })
+    for start in starts:
+        rest = line[start:]
+        yield rest
+        segment = re.split("|".join(re.escape(s) for s in seps), rest, maxsplit=1)[0]
+        label, found, _ = segment.partition(label_sep)
+        if found and label.strip():
+            yield rest[len(label) + len(label_sep):]
+    # The line's own first field ("Sheet: <name>; ...") may carry a label too.
+    label, found, _ = line.partition(label_sep)
+    if found and label.strip() and not any(sep in label for sep in seps):
+        yield line[len(label) + len(label_sep):]
+
+
+def _heading_match(line: str) -> tuple[str, str] | None:
+    """``(number, rest)`` of the first heading read in ``line``, else None.
+
+    At the line's own start ``rest`` is the rest of the line, as before. At a
+    segment start it ends where that segment ends, so the row's other fields
+    never become the section's title. When that segment holds only the
+    number, a later segment of the same line that heads the same number
+    gives the rest (a path ``BILL NO. 3 / Bill No. 3 - <title>``).
+    """
+    seps, _ = _segment_seps()
+    cut = re.compile("|".join(re.escape(s) for s in seps))
+    found: tuple[str, str] | None = None
+    for n, start in enumerate(_segment_starts(line)):
+        match = _HEADING_RE.match(start)
+        if not match:
+            continue
+        number, rest = match.group(1), match.group(2)
+        if n:
+            rest = cut.split(rest, maxsplit=1)[0]
+        if found is None:
+            found = (number, rest)
+        elif number.upper() == found[0].upper() and not _is_title(found[1]):
+            found = (found[0], rest)
+        if _is_title(found[1]):
+            break
+    return found
+
+
+def _is_title(rest: str) -> bool:
+    """True when ``rest`` reads as a title, not empty and not the next heading."""
+    text = (rest or "").strip(" \t.:-–—/")
+    return bool(text) and any(ch.isalpha() for ch in text) and not _HEADING_RE.match(text)
+
+
 def _title_after(rest: str, following: Sequence[str]) -> str:
     """The section title: the rest of the heading line, else the next line."""
     for candidate in (rest, *following[:1]):
-        text = (candidate or "").strip(" \t.:-–—/")
-        if text and any(ch.isalpha() for ch in text) and not _HEADING_RE.match(text):
-            return text[:_TITLE_MAX]
+        if _is_title(candidate):
+            return (candidate or "").strip(" \t.:-–—/")[:_TITLE_MAX]
     return ""
 
 
@@ -90,17 +169,17 @@ def _headings(text: str) -> tuple[list[tuple[str, str]], list[str], bool]:
     closed: list[str] = []
     opens_at_top = False
     for i, line in enumerate(lines):
-        match = _HEADING_RE.match(line)
+        match = _heading_match(line)
         if not match:
             continue
-        number = match.group(1).upper()
+        number, rest = match[0].upper(), match[1]
         if _CARRIED_RE.search(line):
             closed.append(number)
             continue
         if any(number == n for n, _ in opened):
             continue
         opens_at_top = opens_at_top or (i == 0 and not opened)
-        opened.append((number, _title_after(match.group(2), lines[i + 1:])))
+        opened.append((number, _title_after(rest, lines[i + 1:])))
     return opened, closed, opens_at_top
 
 

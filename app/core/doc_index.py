@@ -3291,6 +3291,13 @@ _SPREADSHEET_EXTS = frozenset({".xlsx", ".xls", ".csv"})
 # row and an answer unable to attribute it; the marker keeps the field in the
 # same position for every row chunk.
 _SPREADSHEET_NO_BAND = "(no band stated on this sheet)"
+#: A spreadsheet row chunk is one line of ``<label><ROW_LABEL_SEP><value>``
+#: fields joined by ``ROW_FIELD_SEP``. The bill section reader
+#: (``app/core/rag/bill_sections``) imports both, so a heading the row carries
+#: inside a field is read at the start of that field, not only at the start
+#: of the line.
+ROW_FIELD_SEP = "; "
+ROW_LABEL_SEP = ": "
 
 # A row whose measured columns are all empty becomes inherited "Bill:" context
 # rather than a chunk, so a bare description-only row (a bill banner, a
@@ -3577,11 +3584,12 @@ def _spreadsheet_row_chunks(
             band = _PATH_SEP.join(p for p in (root, sub) if p)
             parts: list[str] = []
             if sheet_name:
-                parts.append(f"Sheet: {sheet_name}")
+                parts.append(f"Sheet{ROW_LABEL_SEP}{sheet_name}")
             parts.append(
-                f"Bill: {_spreadsheet_band_for(sheet_name, band, band_sheet)}"
+                f"Bill{ROW_LABEL_SEP}"
+                f"{_spreadsheet_band_for(sheet_name, band, band_sheet)}"
             )
-            parts.append(f"Item: {desc}")
+            parts.append(f"Item{ROW_LABEL_SEP}{desc}")
             for field, label in (
                 ("quantity", "Quantity"),
                 ("unit", "Unit"),
@@ -3590,7 +3598,7 @@ def _spreadsheet_row_chunks(
             ):
                 idx = colmap.get(field)
                 if idx is not None and idx < len(cells) and cells[idx] != "":
-                    parts.append(f"{label}: {cells[idx]}")
+                    parts.append(f"{label}{ROW_LABEL_SEP}{cells[idx]}")
             # Every other cell the row states keeps its place, labelled with
             # the sheet's own header text. The resolver only names the
             # description and figure columns; an item reference, a bill
@@ -3608,8 +3616,8 @@ def _spreadsheet_row_chunks(
                     continue
                 head = header_cells[idx].strip() if idx < len(header_cells) else ""
                 if head:
-                    parts.append(f"{head}: {cells[idx]}")
-            chunks.append("; ".join(parts))
+                    parts.append(f"{head}{ROW_LABEL_SEP}{cells[idx]}")
+            chunks.append(ROW_FIELD_SEP.join(parts))
     return chunks
 
 
