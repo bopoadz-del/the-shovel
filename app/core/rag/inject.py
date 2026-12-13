@@ -93,6 +93,7 @@ def annotate_document_kinds(chunks) -> None:
     A failed read leaves the fields empty: the excerpt is still handed, it
     just carries no kind.
     """
+    mark_derived_bills(chunks)
     need = [c for c in chunks or []
             if not isinstance(c, str) and getattr(c, "doc_id", None)
             and not getattr(c, "doc_type", "") and not getattr(c, "doc_role", "")]
@@ -106,6 +107,27 @@ def annotate_document_kinds(chunks) -> None:
         return
     for c in need:
         c.doc_type, c.doc_role = kinds.get(c.doc_id, ("", ""))
+
+
+def mark_derived_bills(chunks) -> None:
+    """Set ``derived_bill`` on chunks whose document is a derived priced bill
+    (``bill_derived.derived_bill_ids``), one batch read. ``chunk_marker`` then
+    hands such a chunk as a reference only (owner 13 Dec: a bill's facts reach
+    the model through bill_rows_read and bill_rows_aggregate alone). A failed
+    read leaves the flag unset and is logged."""
+    need = [c for c in chunks or []
+            if not isinstance(c, str) and getattr(c, "doc_id", None)
+            and getattr(c, "derived_bill", None) is None]
+    if not need:
+        return
+    try:
+        from app.core import bill_derived
+        bills = bill_derived.derived_bill_ids([c.doc_id for c in need])
+    except Exception:  # noqa: BLE001 -- logged; the kind lookup below still runs
+        _LOG.warning("derived bill lookup failed", exc_info=True)
+        return
+    for c in need:
+        c.derived_bill = c.doc_id in bills
 
 
 def _kind_attrs(c) -> str:
@@ -422,7 +444,16 @@ def chunk_marker(c) -> str:
     # attribute or the end of the marker, so it stays last).
     kind_s = _kind_attrs(c)
     return (f"[doc_id={c.doc_id} chunk={c.chunk_index} "
-            f"score={(c.score or 0):.3f}{cls_s}{prov_s}{kind_s}{rev_s}{sup_s}{src_s}] {c.text}")
+            f"score={(c.score or 0):.3f}{cls_s}{prov_s}{kind_s}{rev_s}{sup_s}{src_s}] {_handed_text(c)}")
+
+
+def _handed_text(c) -> str:
+    """The chunk's text, or the reference note when its document is a derived
+    priced bill (``mark_derived_bills``)."""
+    if getattr(c, "derived_bill", False):
+        from app.core.bill_derived import REFERENCE_NOTE
+        return REFERENCE_NOTE
+    return c.text
 
 
 def format_chunks_as_system_message(

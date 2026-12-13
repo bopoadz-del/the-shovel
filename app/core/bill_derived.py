@@ -63,6 +63,31 @@ logger = logging.getLogger(__name__)
 
 DERIVATION = "p-b3_bill_sheet"
 
+#: What the model is handed in place of a derived bill's text or rows (owner
+#: 13 Dec: one bill path). The rule is on the document's type, never on words.
+REFERENCE_NOTE = (
+    "This document is a priced bill. Its text and rows are not handed by this "
+    "tool: read its rows with bill_rows_read, then total the row ids you name "
+    "with bill_rows_aggregate."
+)
+
+
+def derived_bill_ids(doc_ids: Sequence[str]) -> set[str]:
+    """The ids among ``doc_ids`` whose documents row is a derived priced bill
+    (metadata ``derivation == DERIVATION``); one batch read."""
+    from app.core import projects
+
+    return {i for i, d in projects.document_derivations(list(doc_ids or ())).items()
+            if d == DERIVATION}
+
+
+def is_derived_bill(doc: Mapping[str, Any] | None) -> bool:
+    """A documents row (a dict) that is a derived priced bill."""
+    from app.core import projects
+
+    meta = projects.coerce_document_metadata((doc or {}).get("metadata"))
+    return meta.get("derivation") == DERIVATION
+
 SKIP_NOT_PDF = "not_pdf"
 SKIP_IS_DERIVED = "is_derived_document"
 SKIP_NO_BYTES = "no_readable_bytes"

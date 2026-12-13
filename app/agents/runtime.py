@@ -5089,6 +5089,12 @@ def _fetch_document_content(
             break
     if doc is None:
         return None, None, document_ref.NOT_FOUND
+    from app.core import bill_derived
+    if bill_derived.is_derived_bill(doc):
+        # One bill path (owner 13 Dec): a derived priced bill's text is never
+        # handed by a fetch; the reader names it and points at bill_rows_read.
+        return {"text": bill_derived.REFERENCE_NOTE, "truncated": False,
+                "source": "withheld_bill"}, doc, None
 
     partial_note = _partial_read_note_for_doc(doc)
 

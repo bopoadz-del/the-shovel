@@ -124,8 +124,9 @@ async def handle_search_project_documents(call: ToolCall) -> dict:
         project_id, query, top_k, trace_path="tool", turn=turn,
         conversation_id=getattr(call, "conversation_id", None),
     )
-    from app.agents.runtime import _effective_tool_result_max_chars
+    from app.agents.runtime import _effective_tool_result_max_chars, _off_loop
 
+    results = await _off_loop(withhold_derived_bill_rows, results)
     skipped = turn.last_skipped if turn is not None else 0
     extra: dict = {}
     if skipped:
@@ -144,6 +145,29 @@ async def handle_search_project_documents(call: ToolCall) -> dict:
         "ok": True,
         "result": payload,
     }
+
+
+def withhold_derived_bill_rows(results: list[dict]) -> list[dict]:
+    """Search rows with every derived priced bill's text taken out (owner
+    13 Dec: one bill path). A bill that matched stays as one reference row,
+    its document id and name and the note of where its rows are read; its
+    later rows are dropped. The rule is on the document's type, never on words."""
+    from app.core import bill_derived
+
+    bills = bill_derived.derived_bill_ids([str(r.get("document_id") or "") for r in results])
+    if not bills:
+        return results
+    out: list[dict] = []
+    named: set[str] = set()
+    for row in results:
+        doc_id = str(row.get("document_id") or "")
+        if doc_id not in bills:
+            out.append(row)
+        elif doc_id not in named:
+            named.add(doc_id)
+            out.append({"document_id": doc_id, "filename": row.get("filename"),
+                        "note": bill_derived.REFERENCE_NOTE})
+    return out
 
 
 def _search_payload(rows: list[dict], withheld: int, extra: dict | None = None,

@@ -2940,6 +2940,26 @@ def document_kinds(doc_ids: List[str]) -> Dict[str, Tuple[str, str]]:
     return {str(r.id): (r.doc_type or "", r.doc_role or "") for r in rows}
 
 
+def document_derivations(doc_ids: List[str]) -> Dict[str, str]:
+    """``{id: derivation}`` for the ids whose documents row records how it was
+    derived (metadata ``derivation``); one batch read, like ``document_kinds``.
+    Ids with no row or no derivation are missing from the result."""
+    ids = [d for d in dict.fromkeys(doc_ids or []) if d]
+    if not ids:
+        return {}
+    _ensure_db()
+    with SessionLocal() as session:
+        rows = session.execute(
+            select(Document.id, Document.metadata_).where(Document.id.in_(ids))
+        ).all()
+    out: Dict[str, str] = {}
+    for r in rows:
+        derivation = coerce_document_metadata(r.metadata_).get("derivation")
+        if derivation:
+            out[str(r.id)] = str(derivation)
+    return out
+
+
 def delete_document(doc_id: str) -> Optional[Dict[str, Any]]:
     """Delete a document row. Returns the deleted row (so the caller can
     purge the file from disk), or None if it did not exist.

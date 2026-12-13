@@ -115,6 +115,14 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
         result = await off_loop(table_rows.read_project_table, call.project_id,
                                 str(call.args.get("document_id") or "").strip(), sheet,
                                 whole(call.args.get("page")) or 1)
+    from app.core import bill_derived
+    if result.get("document_id") and await off_loop(
+            bill_derived.derived_bill_ids, [str(result.get("document_id"))]):
+        # One bill path (owner 13 Dec): a derived priced bill's rows are read
+        # with bill_rows_read only; this tool names the document and stops.
+        return _result(READ, {"status": "ok", "document_id": result.get("document_id"),
+                              "filename": result.get("filename"),
+                              "note": bill_derived.REFERENCE_NOTE})
     unused = unused_page(call.args.get("page"), result.get("page"))
     if match is None and call.args.get("match_column") not in (None, ""):
         unused.append("match_column is read only together with match")
