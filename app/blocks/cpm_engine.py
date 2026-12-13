@@ -20,9 +20,10 @@ class CPMEngineBlock(UniversalBlock):
     tags = ["domain", "construction", "schedule", "cpm", "critical-path"]
     requires = []
 
-    default_config = {
-        "calendar_work_weekdays": [0, 1, 2, 3, 4],
-    }
+    # No working week is configured here: the project declares its own
+    # (``work_weekdays`` / ``holidays`` on the call, or the project profile's
+    # ``working_week``). Without one the network still runs in working days,
+    # and calendar dates are refused naming what is missing.
 
     async def process(self, input_data: Any, params: Dict = None) -> Dict:
         """Run CPM over an activity network.
@@ -50,17 +51,18 @@ class CPMEngineBlock(UniversalBlock):
             return {"status": "error", "error": str(exc)}
 
         try:
+            from app.core.project_calendar import WorkingWeekError, calendar_for_call
             from app.lib.pm_computations import run_cpm
-            from app.schemas.cpm import Activity, CPMInput, WorkCalendar
+            from app.schemas.cpm import Activity, CPMInput
 
+            try:
+                cal = calendar_for_call(params, data)
+            except WorkingWeekError as exc:
+                return {"status": "error", "error": str(exc),
+                        "needs_input": ["work_weekdays"]}
             cpm_activities = [
                 Activity(**a) if isinstance(a, dict) else a for a in activities
             ]
-            cal = WorkCalendar(
-                work_weekdays=self.config.get(
-                    "calendar_work_weekdays", [0, 1, 2, 3, 4]
-                )
-            )
             cpm_input = CPMInput(
                 activities=cpm_activities,
                 project_start=project_start,

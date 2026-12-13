@@ -708,7 +708,8 @@ class TestResourceHistogramDeliver:
         path = Path("tests/fixtures/resource_loaded.xer")
         if not path.is_file():
             pytest.fail(f"resource-loaded fixture missing: {path}")
-        result = await container.resource_histogram({}, {"schedule_file": str(path)})
+        result = await container.resource_histogram(
+            {}, {"schedule_file": str(path), "work_weekdays": [6, 0, 1, 2, 3]})
         assert result["status"] == "success", result
         assert result["total_manhours"] == 700.0
         assert result["by_trade_totals"] == {"LAB": 600.0, "CARP": 100.0}

@@ -336,6 +336,39 @@ def _parse_leading_stated_date(rest: str, hint: int | None) -> tuple[str | None,
     return None, ""
 
 
+def _histogram_calendar(
+    data: Dict[str, Any], params: Dict[str, Any],
+) -> Tuple[Tuple[Any, Optional[Any]], Optional[Dict[str, Any]]]:
+    """The declared working week and start date a histogram's periods run on.
+
+    The week comes from the call (``work_weekdays`` / ``holidays``) or the
+    project's profile (``app.core.project_calendar``); it may be undeclared,
+    and the period builder then refuses with the words that ask for it. A
+    declaration or start date that cannot be read is refused here.
+    """
+    from app.core.project_calendar import WorkingWeekError, calendar_for_call
+
+    try:
+        calendar = calendar_for_call(params, data)
+    except WorkingWeekError as exc:
+        return (None, None), {
+            "status": "error", "action": "resource_histogram",
+            "error": str(exc), "needs_input": ["work_weekdays"],
+        }
+    raw_start = params.get("start_date") or data.get("start_date")
+    start = None
+    if raw_start not in (None, ""):
+        try:
+            start = datetime.fromisoformat(str(raw_start).strip()).date()
+        except ValueError:
+            return (calendar, None), {
+                "status": "error", "action": "resource_histogram",
+                "error": f"the start date {raw_start!r} is not a date: give it as YYYY-MM-DD.",
+                "needs_input": ["start_date"],
+            }
+    return (calendar, start), None
+
+
 def _stated_look_ahead_date(text: str) -> str | None:
     """ISO date the operator stated as today, or None.
 
@@ -1403,6 +1436,11 @@ class ConstructionScheduleMixin:
         p = params or {}
         schedule_file = data.get("schedule_file") or p.get("schedule_file")
         period_unit = (p.get("period_unit") or "week").lower()
+        # Periods are the project's own weeks or months: its declared working
+        # week (call arguments, else the project profile), never an assumed one.
+        periods_on, refusal = _histogram_calendar(data, p)
+        if refusal is not None:
+            return refusal
 
         # Histogram FROM the structured schedule (a prose brief or BOQ run
         # through generate_wbs), no .xer required (#3, capability restored
@@ -1453,6 +1491,7 @@ class ConstructionScheduleMixin:
             return self._histogram_from_activity_counts(
                 cpm_acts,
                 period_unit,
+                periods_on,
                 reason=(
                     "Histogram built from the structured schedule's activity "
                     "spans; no resource loading was supplied, so the buckets are "
@@ -1531,6 +1570,7 @@ class ConstructionScheduleMixin:
             return self._histogram_from_activity_counts(
                 activities,
                 period_unit,
+                periods_on,
                 reason=(
                     "Schedule has no resource assignments (no TASKRSRC rows) — "
                     "cannot build a labor histogram from this .xer"
@@ -1558,6 +1598,7 @@ class ConstructionScheduleMixin:
             return self._histogram_from_activity_counts(
                 activities,
                 period_unit,
+                periods_on,
                 reason=(
                     "Schedule has resource assignments but none are labor "
                     f"(RT_Labor) — found types {n_types}"
@@ -1577,6 +1618,7 @@ class ConstructionScheduleMixin:
             hist = _lib_resource_histogram(
                 cpm_out.results, activities,
                 period_unit=period_unit, task_resources=labor_rows,
+                calendar=periods_on[0], project_start=periods_on[1],
             )
         except ValueError as exc:
             return {
@@ -1601,6 +1643,7 @@ class ConstructionScheduleMixin:
             "total_assignments_in_schedule": len(task_resources),
             "resource_types_included": "RT_Labor",
             "source": "primavera_taskrsrc",
+            "work_weekdays": list(periods_on[0].work_weekdays),
             "note": (
                 "Time-phased man-hours from the schedule's real P6 TASKRSRC "
                 "RT_Labor assignments only (material/cost/equipment excluded); "
@@ -1801,16 +1844,22 @@ class ConstructionScheduleMixin:
         self,
         activities: List[Dict[str, Any]],
         period_unit: str,
+        periods_on: Tuple[Any, Any],
         reason: str,
     ) -> Dict[str, Any]:
         """Period buckets from CPM activity spans when TASKRSRC labor is absent.
+
+        ``periods_on`` is the project's declared working week and start date
+        (:func:`_histogram_calendar`); a week is that week's working days.
 
         Counts overlapping activities per week/month. Does not invent man-hours
         or a trade split — live M17 on theshovel.ai had a 20-day 3-activity
         XER with no crew payload; the chat still needs period buckets.
         """
         try:
-            from app.lib.pm_computations import run_cpm, CircularDependencyError
+            from app.lib.pm_computations import (
+                run_cpm, CircularDependencyError, period_bounds,
+            )
             from app.schemas.cpm import CPMInput
         except Exception as exc:  # noqa: BLE001
             return {
@@ -1829,7 +1878,6 @@ class ConstructionScheduleMixin:
                     f"histogram: {exc}"
                 ),
             }
-        length = 21 if period_unit == "month" else 5
         es_ef = {
             r.id: (r.early_start_day, r.early_finish_day) for r in cpm_out.results
         }
@@ -1840,10 +1888,16 @@ class ConstructionScheduleMixin:
                 "error": f"{reason}. CPM produced no dated activities.",
             }
         last_day = max(ef for (_es, ef) in es_ef.values())
-        n_periods = max(1, -(-last_day // length))
+        try:
+            bounds = period_bounds(period_unit, last_day, *periods_on)
+        except ValueError as exc:
+            return {
+                "status": "error",
+                "action": "resource_histogram",
+                "error": f"{reason}. The periods cannot be built: {exc}",
+            }
         periods: List[Dict[str, Any]] = []
-        for p in range(n_periods):
-            p_start, p_end = p * length, (p + 1) * length
+        for p, (p_start, p_end) in enumerate(bounds):
             names = []
             for act in activities:
                 aid = getattr(act, "id", None) or (act.get("id") if isinstance(act, dict) else None)
@@ -1878,6 +1932,7 @@ class ConstructionScheduleMixin:
             "peak_period": peak["label"] if peak else "",
             "by_trade_totals": {},
             "source": "activity_cpm_counts",
+            "work_weekdays": list(periods_on[0].work_weekdays),
             "labor_unavailable_reason": reason,
             "note": (
                 f"{reason}. Period buckets are activity counts from CPM dates, "
@@ -2305,6 +2360,7 @@ class ConstructionScheduleMixin:
         self,
         activities: List[Dict[str, Any]],
         start_date: Optional[str],
+        calendar: Any = None,
     ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Optional[str]]:
         """Run CPM over the WBS activities and attach ES/EF/LS/LF/TF to each.
 
@@ -2317,11 +2373,13 @@ class ConstructionScheduleMixin:
         )
         from app.schemas.cpm import (
             Activity as CPMActivity, CPMInput, Dependency,
-            ResourceAssignment, WorkCalendar,
+            ResourceAssignment,
         )
 
         project_start = None
-        if start_date:
+        if start_date and calendar is not None:
+            # Dates come only on the project's declared working week; without
+            # one the programme stays in working days (no week is assumed).
             try:
                 project_start = datetime.fromisoformat(start_date).date()
             except (ValueError, TypeError):
@@ -2346,7 +2404,7 @@ class ConstructionScheduleMixin:
             cpm_input = CPMInput(
                 activities=cpm_acts,
                 project_start=project_start,
-                calendar=WorkCalendar(),
+                calendar=calendar if project_start is not None else None,
             )
             cpm_out = run_cpm(cpm_input)
         except (CircularDependencyError, ValueError) as exc:
@@ -2390,6 +2448,11 @@ class ConstructionScheduleMixin:
         }
         if cpm_out.project_finish is not None:
             summary["project_finish"] = cpm_out.project_finish.isoformat()
+        if project_start is not None:
+            summary["work_weekdays"] = list(calendar.work_weekdays)
+        elif start_date:
+            from app.core.project_calendar import needs_working_week
+            summary["dates_not_given"] = needs_working_week("Calendar dates")
         return enriched, summary, None
     # Install-verb keywords: a procurement item links to an activity only when
     # the activity names the equipment AND is an install/erect step — so
@@ -2502,7 +2565,8 @@ class ConstructionScheduleMixin:
         from app.lib.schedule_rows import schedule_from_rows, wants_rows
         if wants_rows(p):
             # The caller's own rows: one door, whichever path called.
-            return schedule_from_rows(p, p.get("conversation_id"))
+            return schedule_from_rows(p, p.get("conversation_id"),
+                                      p.get("project_id") or data.get("project_id"))
 
         # No hardwired default input (ORDERS_28OCT_0700Z #1b): an empty/blank
         # brief stays empty and, with no structured scope, is refused as
@@ -2679,8 +2743,22 @@ class ConstructionScheduleMixin:
         # event loop.
         from app.core.offload import off_loop
 
+        # Dates sit on the project's declared working week (call arguments,
+        # else the project profile); with none, the programme stays in
+        # working days and says what the dates need.
+        from app.core.project_calendar import WorkingWeekError, calendar_for_call
+        try:
+            work_calendar = calendar_for_call(p, data)
+        except WorkingWeekError as exc:
+            return {
+                "status": "error",
+                "action": "generate_wbs",
+                "error": str(exc),
+                "needs_input": ["work_weekdays"],
+                "activities": [],
+            }
         enriched, summary, cpm_error = await off_loop(
-            self._attach_cpm_to_activities, schedulable, start_date
+            self._attach_cpm_to_activities, schedulable, start_date, work_calendar
         )
         # Re-attach the UNKNOWN-duration activities (no CPM dates; duration
         # stays None, basis "unknown") so the answer shows them but never
@@ -2717,6 +2795,9 @@ class ConstructionScheduleMixin:
             "target_count": target_count,
             "actual_count": len(enriched),
             "start_date": start_date,
+            # the declared week the dates sit on, kept with the staged WBS
+            "working_week": (work_calendar.model_dump(mode="json")
+                             if work_calendar is not None else None),
             "activities": enriched,
             "schedule_incomplete": schedule_incomplete,
             "unscheduled_activities": unscheduled_names,

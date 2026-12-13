@@ -494,8 +494,14 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
             "user_message": msg,
             "duration_overrides": p.get("duration_overrides") or None,
         }, description="build a norms-based WBS from the brief"),
-        PlanStep(type="resource_histogram", args={"period_unit": p.get("period_unit") or unit},
-                 description="time-phase the WBS crews into periods"),
+        PlanStep(type="resource_histogram", args={
+            "period_unit": p.get("period_unit") or unit,
+            # the project's own week sizes the periods; none is assumed
+            "work_weekdays": p.get("work_weekdays"),
+            "holidays": p.get("holidays"),
+            "project_start": p.get("start_date"),
+            "project_id": context.get("project_id") or p.get("project_id"),
+        }, description="time-phase the WBS crews into periods"),
     ]
     return ExecutionPlan(understanding="produce a manpower histogram", steps=steps)
 

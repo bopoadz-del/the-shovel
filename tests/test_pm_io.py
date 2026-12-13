@@ -104,7 +104,7 @@ def test_write_histogram_block_writes_period_totals():
 from openpyxl import load_workbook
 
 from app.lib.pm_computations import compute_cpm, write_schedule_excel
-from app.schemas.cpm import Activity, CPMInput, Dependency
+from app.schemas.cpm import Activity, CPMInput, Dependency, WorkCalendar
 
 
 def _chain():
@@ -139,7 +139,8 @@ def test_write_schedule_excel_finish_date_subtracts_one_working_day(tmp_path):
     from datetime import date
     # A: duration 3, start Mon 2026-05-18 -> last working day is Wed 2026-05-20.
     out = compute_cpm(CPMInput(activities=[Activity(id="A", name="X", duration=3)],
-                               project_start=date(2026, 5, 18)))
+                               project_start=date(2026, 5, 18),
+                               calendar=WorkCalendar(work_weekdays=[0, 1, 2, 3, 4])))
     path = tmp_path / "s.xlsx"
     write_schedule_excel(out, str(path))
     wb = load_workbook(path)

@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from enum import Enum
 from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class DependencyType(str, Enum):
@@ -23,33 +23,58 @@ class Dependency(BaseModel):
 
 
 class WorkCalendar(BaseModel):
-    """A working-day calendar. Monday=0 .. Sunday=6."""
+    """A project's working-day calendar. Monday=0 .. Sunday=6.
 
-    work_weekdays: List[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4])
+    The working week is the project's own and has no default: a calendar is
+    only built from weekdays the project declared (``app.core.project_calendar``).
+    """
+
+    work_weekdays: List[int] = Field(min_length=1)
     holidays: List[date] = Field(default_factory=list)
+
+    @field_validator("work_weekdays")
+    @classmethod
+    def _weekdays_in_a_week(cls, days: List[int]) -> List[int]:
+        out_of_week = [d for d in days if not 0 <= d <= 6]
+        if out_of_week:
+            raise ValueError(
+                f"work_weekdays {out_of_week} are not weekdays: Monday=0 .. Sunday=6")
+        if len(set(days)) != len(days):
+            raise ValueError(f"work_weekdays {days} name a weekday twice")
+        return days
+
+    @property
+    def days_per_week(self) -> int:
+        """Working days in one of this project's weeks."""
+        return len(self.work_weekdays)
+
+    def is_working(self, d: date) -> bool:
+        return d.weekday() in self.work_weekdays and d not in self.holidays
 
     def nth_working_day(self, start: date, n: int) -> date:
         """Calendar date of the n-th working day (0-indexed); offset 0 is the
         first working day on or after `start`."""
-        if not self.work_weekdays:
-            raise ValueError("WorkCalendar.work_weekdays is empty — no working days")
         if n < 0:
             raise ValueError("nth_working_day: n must be >= 0")
-        work = set(self.work_weekdays)
-        hol = set(self.holidays)
-
-        def is_working(d: date) -> bool:
-            return d.weekday() in work and d not in hol
-
         d = start
-        while not is_working(d):
+        while not self.is_working(d):
             d += timedelta(days=1)
         count = 0
         while count < n:
             d += timedelta(days=1)
-            if is_working(d):
+            if self.is_working(d):
                 count += 1
         return d
+
+    def working_dates(self, start: date, count: int) -> List[date]:
+        """The first ``count`` working dates on or after ``start``, in order."""
+        dates: List[date] = []
+        d = start
+        while len(dates) < count:
+            if self.is_working(d):
+                dates.append(d)
+            d += timedelta(days=1)
+        return dates
 
 
 class ResourceAssignment(BaseModel):
@@ -86,7 +111,11 @@ class CPMResult(BaseModel):
 class CPMInput(BaseModel):
     activities: List[Activity]
     project_start: Optional[date] = None
-    calendar: WorkCalendar = Field(default_factory=WorkCalendar)
+    #: The project's declared working week. It is needed only to turn
+    #: working-day offsets into calendar dates, so it has no default: with a
+    #: ``project_start`` and no calendar the pass refuses rather than assume
+    #: a week (``app.core.project_calendar.MISSING_WORKING_WEEK``).
+    calendar: Optional[WorkCalendar] = None
     #: Total-float band (working days) inside which a non-critical activity
     #: is reported as near-critical. A project or client choice, so it has no
     #: default: when it is not supplied no activity is labelled near-critical.

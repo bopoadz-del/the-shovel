@@ -6,6 +6,7 @@ Plan-4 code generator, then writes the result into session.data.
 """
 
 import json
+from datetime import date
 
 from app.schemas.cpm import CPMInput
 from app.schemas.execution_plan import (
@@ -140,11 +141,21 @@ class PlanExecutor:
                 }
                 for b in bridged if b.get("id")
             ]})
+        from app.core.project_calendar import calendar_for_call
+
+        # The project's own working week sizes the periods; none is assumed.
+        start_in = step.args.get("project_start") or session.data.get("project_start")
         out = run_cpm(cpm_input)
-        hist = resource_histogram(
-            out.results, cpm_input.activities,
-            period_unit=step.args.get("period_unit", "week"),
-        )
+        try:
+            calendar = calendar_for_call(step.args, session.data.get("working_week"), session.data)
+            hist = resource_histogram(
+                out.results, cpm_input.activities,
+                period_unit=step.args.get("period_unit", "week"),
+                calendar=calendar,
+                project_start=date.fromisoformat(str(start_in)) if start_in else None,
+            )
+        except ValueError as exc:
+            raise PlanExecutionError(str(exc)) from exc
         value = hist.model_dump(mode="json")
         session.data[step.output_key or "manpower"] = value
         return value

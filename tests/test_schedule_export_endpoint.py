@@ -38,6 +38,7 @@ def test_schedule_from_brief_returns_valid_workbook(client):
         f"/v1/projects/{pid}/export/schedule-from-brief",
         json={"brief": "high-level WBS for the demolition and site clearance bill of quantities scope",
               "target_count": 40, "start_date": "2026-01-05",
+              "work_weekdays": [6, 0, 1, 2, 3],
               "boq_items": [
                   {"item_key": "D110", "description": "General site clearance", "quantity": 1, "unit": "item"},
                   {"item_key": "D290.1", "description": "Removal of trees in existing sidewalks", "quantity": 12, "unit": "nr"},
@@ -277,3 +278,152 @@ def test_schedule_from_brief_and_two_documents_are_both_structured(client, tmp_p
     assert "Excavate basement" in txt    # document 1
     assert "Pour raft" in txt            # document 2
     assert "Erect steel" in txt          # the brief
+
+
+_CLEARANCE_BOQ = [
+    {"item_key": "D110", "description": "General site clearance", "quantity": 1, "unit": "item"},
+    {"item_key": "D549.2", "description": "Removal of existing chain link fence", "quantity": 340, "unit": "m"},
+]
+
+
+def _milestone_dates(content):
+    wb = openpyxl.load_workbook(io.BytesIO(content))
+    ms = wb["Milestones"]
+    headers = [c.value for c in ms[3]]
+    return wb, ms, (headers.index("Finish Date") if "Finish Date" in headers else None)
+
+
+@pytest.mark.parametrize("profile_week, request_week, weekdays", [
+    ([6, 0, 1, 2, 3], None, {6, 0, 1, 2, 3}),          # the project profile's own week
+    ([6, 0, 1, 2, 3], [5, 6, 0, 1, 2, 3], {5, 6, 0, 1, 2, 3}),  # the request's week wins
+])
+def test_schedule_export_dates_follow_the_projects_declared_week(client, profile_week, request_week, weekdays):
+    from datetime import date
+
+    from app.core.projects import set_project_profile
+    pid = _pid(client)
+    set_project_profile(pid, {"working_week": {"work_weekdays": profile_week}})
+    body = {"brief": "WBS from the project BOQ scope", "boq_items": _CLEARANCE_BOQ,
+            "target_count": 40, "start_date": "2027-01-03"}
+    if request_week is not None:
+        body["work_weekdays"] = request_week
+    r = client.post(f"/v1/projects/{pid}/export/schedule-from-brief", json=body, headers=H)
+    assert r.status_code == 200, r.text
+    _wb, ms, col = _milestone_dates(r.content)
+    assert col is not None
+    dates = [row[col] for row in ms.iter_rows(min_row=4, values_only=True) if row[col]]
+    assert dates and all(date.fromisoformat(d).weekday() in weekdays for d in dates)
+
+
+@pytest.mark.parametrize("start_date", ["2027-01-03", "2027-02-07"])
+def test_schedule_export_without_a_week_gives_no_dates_and_says_why(client, start_date):
+    pid = _pid(client)
+    r = client.post(f"/v1/projects/{pid}/export/schedule-from-brief",
+                    json={"brief": "WBS from the project BOQ scope", "boq_items": _CLEARANCE_BOQ,
+                          "target_count": 40, "start_date": start_date}, headers=H)
+    assert r.status_code == 200, r.text
+    wb, ms, col = _milestone_dates(r.content)
+    assert col is None
+    assert "need the project's working week" in str(ms["A2"].value)
+    assert wb["Cost Loading"].cell(3, 1).value == "Working day"
+
+
+@pytest.mark.parametrize("week, words", [([6, 6, 0], "name a weekday twice"),
+                                         ([7, 0], "are not weekdays")])
+def test_schedule_export_refuses_a_week_that_is_not_one(client, week, words):
+    pid = _pid(client)
+    r = client.post(f"/v1/projects/{pid}/export/schedule-from-brief",
+                    json={"brief": "WBS from the project BOQ scope", "boq_items": _CLEARANCE_BOQ,
+                          "start_date": "2027-01-03", "work_weekdays": week}, headers=H)
+    assert r.status_code == 422
+    assert words in r.text
+
+
+# The export handlers in app.routers.exports that carry the project's week.
+# Each is reached through its own route; the tests below drive the route and
+# its first refusal, so a mutant of the handler is seen by this file.
+_EXPORT_HANDLERS = [
+    ("/v1/projects/{project_id}/export/cost-schedule", "export_cost_schedule"),
+    ("/v1/projects/{project_id}/export/schedule-from-brief", "export_schedule_from_brief"),
+    ("/v1/projects/{project_id}/export/schedule-from-document", "export_schedule_from_document"),
+    ("/v1/projects/{project_id}/export/schedule-from-boq", "export_schedule_from_boq"),
+]
+
+
+@pytest.mark.parametrize("path, handler", _EXPORT_HANDLERS)
+def test_each_schedule_export_route_is_served_by_its_handler(path, handler):
+    from app.routers import exports
+    served = [r.endpoint for r in app.routes
+              if getattr(r, "path", None) == path and "POST" in getattr(r, "methods", ())]
+    assert served and served[0] is getattr(exports, handler)
+
+
+_TWO_ACTS = [
+    {"id": "1", "wbs": "1", "name": "Mobilization", "duration": 10,
+     "predecessors": [], "cost": 50000, "manpower": 8},
+    {"id": "2", "wbs": "2", "name": "Earthworks", "duration": 20,
+     "predecessors": ["1"], "cost": 200000, "manpower": 16},
+]
+
+
+@pytest.mark.parametrize("week, days_per_week", [([6, 0, 1, 2, 3], 5),
+                                                 ([5, 6, 0, 1, 2, 3], 6)])
+def test_export_cost_schedule_buckets_by_the_declared_week(client, week, days_per_week):
+    # export_cost_schedule: the S-curve periods are the project's own weeks,
+    # so 30 working days fill 6 Sun-Thu weeks or 5 Sat-Thu weeks.
+    pid = _pid(client)
+    r = client.post(f"/v1/projects/{pid}/export/cost-schedule",
+                    json={"activities": _TWO_ACTS, "start_date": "2027-01-03",
+                          "work_weekdays": week}, headers=H)
+    assert r.status_code == 200, r.text
+    ws = openpyxl.load_workbook(io.BytesIO(r.content))["Cost Loading"]
+    assert ws.cell(3, 1).value == "Week"
+    periods = [row[0] for row in ws.iter_rows(min_row=4, values_only=True)
+               if isinstance(row[0], int)]
+    assert len(periods) == -(-30 // days_per_week)
+
+
+@pytest.mark.parametrize("week", [[6, 0, 1, 2, 3], [5, 6, 0, 1, 2, 3]])
+def test_export_cost_schedule_without_activities_is_400(client, week):
+    pid = _pid(client)
+    r = client.post(f"/v1/projects/{pid}/export/cost-schedule",
+                    json={"activities": [], "work_weekdays": week}, headers=H)
+    assert r.status_code == 400
+    assert "activities is required" in r.text
+
+
+@pytest.mark.parametrize("activity", ["Excavate north pit", "Pour south raft"])
+def test_export_schedule_from_brief_refuses_another_projects_conversation(client, activity):
+    # export_schedule_from_brief: a staged WBS bound to project B is not
+    # exported from project A's route, whatever it holds.
+    from app.core.conversation_wbs import stage_conversation_wbs
+    a_pid, b_pid = _pid(client), _pid(client)
+    cid = f"ws-{b_pid}"
+    stage_conversation_wbs(cid, {"activities": [
+        {"id": "A1", "name": activity, "duration_days": 5, "predecessors": []}]})
+    r = client.post(f"/v1/projects/{a_pid}/export/schedule-from-brief",
+                    json={"conversation_id": cid, "work_weekdays": [6, 0, 1, 2, 3]},
+                    headers=H)
+    assert r.status_code == 404
+    assert "Conversation not found" in r.text
+
+
+@pytest.mark.parametrize("week", [[6, 0, 1, 2, 3], [5, 6, 0, 1, 2, 3]])
+def test_export_schedule_from_document_without_documents_is_400(client, week):
+    pid = _pid(client)
+    r = client.post(f"/v1/projects/{pid}/export/schedule-from-document",
+                    json={"document_ids": [], "work_weekdays": week}, headers=H)
+    assert r.status_code == 400
+    assert "document_ids is required" in r.text
+
+
+@pytest.mark.parametrize("week", [[6, 0, 1, 2, 3], [5, 6, 0, 1, 2, 3]])
+def test_export_schedule_from_boq_without_a_stored_file_is_404(client, week):
+    from app.core import projects as store
+    pid = _pid(client)
+    did = store.add_document(pid, "boq.xlsx")["id"]
+    r = client.post(f"/v1/projects/{pid}/export/schedule-from-boq",
+                    json={"document_id": did, "manhours_per_unit": {"concrete": 1.0},
+                          "work_weekdays": week}, headers=H)
+    assert r.status_code == 404
+    assert "document not found" in r.text

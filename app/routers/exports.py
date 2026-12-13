@@ -186,7 +186,32 @@ class PriceBoqRequest(BaseModel):
     ingest: bool = True
 
 
-class CostScheduleExportRequest(BaseModel):
+class _ProjectWorkingWeek(BaseModel):
+    """The project's working week for a schedule export. Optional on the
+    request: when absent, the project profile's ``working_week`` is read, and
+    with neither the workbook stays in working days (no week is assumed)."""
+    work_weekdays: Optional[List[int]] = Field(
+        None, description="weekdays worked, Monday=0 (a Sunday to Thursday week is [6, 0, 1, 2, 3])")
+    holidays: Optional[List[str]] = Field(None, description="the project's holidays, YYYY-MM-DD")
+
+
+def _working_week(req: _ProjectWorkingWeek, proj: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The declared working week for ``meta["working_week"]``, or ``None``."""
+    from app.core.project_calendar import WorkingWeekError, declared_work_calendar
+
+    try:
+        calendar = declared_work_calendar(
+            {"work_weekdays": req.work_weekdays, "holidays": req.holidays},
+            proj.get("profile"),
+        )
+    except WorkingWeekError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if calendar is None:
+        return None
+    return calendar.model_dump(mode="json")
+
+
+class CostScheduleExportRequest(_ProjectWorkingWeek):
     """Cost-loaded L2 schedule. Accepts either cost-loaded activities
     ({id, wbs, name, duration, predecessors:[id], cost, manpower}) OR raw
     ``generate_wbs`` activities ({duration_days, resources, wbs_phase, ...}) —
@@ -201,7 +226,7 @@ class CostScheduleExportRequest(BaseModel):
     start_date: Optional[str] = Field(None, description="ISO date to calendar-date the milestones")
 
 
-class ScheduleFromBriefRequest(BaseModel):
+class ScheduleFromBriefRequest(_ProjectWorkingWeek):
     """Generate a cost-loaded L2 schedule straight from a brief: runs the
     DETERMINISTIC generate_wbs (template-based, no LLM) then bridges + renders.
     The chat turn strips the full activity list from generate_wbs' result to
@@ -234,7 +259,7 @@ class ScheduleFromBriefRequest(BaseModel):
     )
 
 
-class ScheduleFromBOQRequest(BaseModel):
+class ScheduleFromBOQRequest(_ProjectWorkingWeek):
     """Cost-loaded L2 schedule DERIVED FROM a priced BOQ.
 
     Unlike the document route (which mines a document only for equipment lead
@@ -272,7 +297,7 @@ class ScheduleFromBOQRequest(BaseModel):
     crew_per_trade: int = 4
 
 
-class ScheduleFromDocumentRequest(BaseModel):
+class ScheduleFromDocumentRequest(_ProjectWorkingWeek):
     """Cost-loaded L2 schedule driven by real RFP/BOD documents: runs
     document_engine to extract equipment lead times + target milestones, injects
     long-lead procurement into the WBS, then bridges + renders. Only REAL
@@ -999,7 +1024,8 @@ async def export_cost_schedule(
     activities = bridge_wbs_to_cost_loaded(
         req.activities, crew_per_trade=req.crew_per_trade, day_rate=req.day_rate,
     )
-    meta = {"project": name, "currency": req.currency}
+    meta = {"project": name, "currency": req.currency,
+            "working_week": _working_week(req, proj)}
     if req.start_date:
         meta["start_date"] = req.start_date
     if req.day_rate:
@@ -1021,6 +1047,7 @@ def _workbook_from_wbs_activities(
     crew_per_trade: int = 4,
     target_milestones: Optional[List[Dict[str, Any]]] = None,
     wbs_tree: Optional[Dict[str, Any]] = None,
+    working_week: Optional[Dict[str, Any]] = None,
 ) -> Any:
     """Bridge generate_wbs-style rows and write the cost-loaded workbook.
 
@@ -1035,7 +1062,8 @@ def _workbook_from_wbs_activities(
     bridged = bridge_wbs_to_cost_loaded(
         acts, crew_per_trade=crew_per_trade, day_rate=day_rate,
     )
-    meta: Dict[str, Any] = {"project": name, "currency": currency}
+    meta: Dict[str, Any] = {"project": name, "currency": currency,
+                            "working_week": working_week}
     if start_date:
         meta["start_date"] = start_date
     if day_rate:
@@ -1064,6 +1092,7 @@ async def export_schedule_from_brief(
     if req.conversation_id:
         _require_conversation_in_project(project_id, req.conversation_id, auth)
     name = req.project_name or proj.get("name") or "Project"
+    working_week = _working_week(req, proj)
     # Computed 400 naming the missing input (S-1, ORDERS_28OCT_0815Z): a schedule
     # is derived from real input, never a template, so a request that carries
     # none — no brief text, no BOQ rows, no staged conversation WBS — is a bad
@@ -1104,6 +1133,7 @@ async def export_schedule_from_brief(
             crew_per_trade=req.crew_per_trade,
             target_milestones=staged.get("target_milestones") or None,
             wbs_tree=staged.get("wbs_tree"),
+            working_week=working_week or staged.get("working_week"),
         )
         fd, path = tempfile.mkstemp(prefix="sched_conv_", suffix=".xlsx"); os.close(fd)
         wb.save(path)
@@ -1124,6 +1154,7 @@ async def export_schedule_from_brief(
         "duration_overrides": req.duration_overrides,
         "boq_items": req.boq_items or [],
         "project_id": project_id,
+        **(working_week or {}),
     })
     refusal = refuse_scaffold_for_boq_wbs_ask(req.brief or "", req.brief or "", wbs)
     if refusal:
@@ -1139,6 +1170,7 @@ async def export_schedule_from_brief(
         crew_per_trade=req.crew_per_trade,
         target_milestones=wbs.get("target_milestones") or None,
         wbs_tree=wbs.get("wbs_tree"),
+        working_week=working_week,
     )
     fd, path = tempfile.mkstemp(prefix="sched_brief_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
@@ -1162,6 +1194,7 @@ async def export_schedule_from_document(
     for document_id in req.document_ids:
         _require_document_in_project(project_id, document_id)
     name = req.project_name or proj.get("name") or "Project"
+    working_week = _working_week(req, proj)
     from app.lib.schedule_feed import extract_documents_text, extract_schedule_feed
     lead_times, target_milestones = await extract_schedule_feed(req.document_ids)
 
@@ -1191,6 +1224,8 @@ async def export_schedule_from_document(
         "duration_overrides": req.duration_overrides,
         "procurement_lead_times": lead_times,
         "target_milestones": target_milestones,
+        "project_id": project_id,
+        **(working_week or {}),
     })
     acts = wbs.get("activities") or []
     if not acts:
@@ -1198,7 +1233,8 @@ async def export_schedule_from_document(
     bridged = bridge_wbs_to_cost_loaded(
         acts, crew_per_trade=req.crew_per_trade, day_rate=req.day_rate,
     )
-    meta: Dict[str, Any] = {"project": name, "currency": req.currency}
+    meta: Dict[str, Any] = {"project": name, "currency": req.currency,
+                            "working_week": working_week}
     sd = req.start_date or wbs.get("start_date")
     if sd:
         meta["start_date"] = sd
@@ -1727,6 +1763,8 @@ async def export_conversation_schedule(
         start_date=staged.get("start_date"),
         target_milestones=staged.get("target_milestones") or None,
         wbs_tree=staged.get("wbs_tree"),
+        # the week the staged dates were made on, else the project profile's
+        working_week=staged.get("working_week") or _working_week(_ProjectWorkingWeek(), proj),
     )
     fd, path = tempfile.mkstemp(prefix="sched_conv_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
@@ -1982,8 +2020,10 @@ async def export_schedule_from_boq(
     from app.lib.schedule_bridge import bridge_wbs_to_cost_loaded
     from app.lib.pm_excel import generate_cost_loaded_schedule
 
+    working_week = _working_week(req, proj)
+    from app.core.project_calendar import declared_work_calendar
     enriched, summary, cpm_error = ConstructionContainer()._attach_cpm_to_activities(
-        activities, req.start_date)
+        activities, req.start_date, declared_work_calendar(working_week))
     if cpm_error:
         raise HTTPException(422, f"CPM failed on the BOQ-derived activities: {cpm_error}")
 
@@ -1993,6 +2033,7 @@ async def export_schedule_from_boq(
     meta: Dict[str, Any] = {
         "project": name,
         "currency": req.currency,
+        "working_week": working_week,
         "assumptions": boq_schedule.schedule_basis(
             req.manhours_per_unit, req.crew_size, req.hours_per_day),
     }

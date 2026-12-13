@@ -6,6 +6,7 @@ trade-based resource histogram lives in
 that exposes the same capability under the roadmap name.
 """
 
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 from app.core.universal_base import UniversalBlock
@@ -105,6 +106,14 @@ class ManpowerPlannerBlock(UniversalBlock):
                 getattr(a, "resources", None) for a in act_objects
             )
 
+            from app.core.project_calendar import WorkingWeekError, calendar_for_call
+
+            try:
+                calendar = calendar_for_call(params, data)
+            except WorkingWeekError as exc:
+                return {"status": "error", "error": str(exc),
+                        "needs_input": ["work_weekdays"]}
+            start_in = data.get("project_start") or params.get("project_start")
             if not results and act_objects:
                 cpm_output = run_cpm(CPMInput(activities=act_objects))
                 result_objects = list(cpm_output.results)
@@ -120,6 +129,8 @@ class ManpowerPlannerBlock(UniversalBlock):
                 activities=act_objects,
                 period_unit=period_unit,
                 task_resources=task_resources or None,
+                calendar=calendar,
+                project_start=date.fromisoformat(str(start_in)) if start_in else None,
             )
             out = {
                 "status": "success",

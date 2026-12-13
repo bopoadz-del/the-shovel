@@ -193,7 +193,7 @@ def test_resolve_histogram_prefers_named_xer(tmp_path, monkeypatch):
         {"original_name": "baseline_programme.xer", "file_path": str(other)},
         {"original_name": "resource_loaded.xer", "file_path": loaded},
     ]
-    import app.core.projects as projects
+    from app.core import projects
     monkeypatch.setattr(projects, "list_documents", lambda pid, **k: docs)
 
     fp, name = _resolve_histogram_schedule_file(
@@ -219,8 +219,12 @@ async def test_predispatch_histogram_uses_named_xer(tmp_path, monkeypatch):
         {"original_name": "baseline_programme.xer", "file_path": str(other)},
         {"original_name": "resource_loaded.xer", "file_path": loaded},
     ]
-    import app.core.projects as projects
+    from app.core import projects
     monkeypatch.setattr(projects, "list_documents", lambda pid, **k: docs)
+    # the project's own declared week, read from its profile by the histogram
+    from app.core import project_calendar
+    monkeypatch.setattr(project_calendar, "project_profile",
+                        lambda pid: {"working_week": {"work_weekdays": [6, 0, 1, 2, 3]}})
 
     class _A:
         allowed_blocks = ["construction"]

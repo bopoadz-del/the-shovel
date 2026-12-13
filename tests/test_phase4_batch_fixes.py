@@ -308,7 +308,7 @@ async def test_manpower_planner_maps_shorthand_crew_keys():
     res = await ManpowerPlannerBlock().process({"activities": [
         {"id": "A", "name": "excavation", "duration": 10, "manpower": 8},
         {"id": "B", "name": "raft", "duration": 6, "manpower": 12,
-         "predecessors": [{"predecessor_id": "A"}]}]}, {})
+         "predecessors": [{"predecessor_id": "A"}]}]}, {"work_weekdays": [6, 0, 1, 2, 3]})
     assert res["status"] == "success"
     assert res["peak_total"] == 12.0
     assert sum(p["total"] for p in res["periods"]) > 0
@@ -319,7 +319,7 @@ async def test_manpower_planner_maps_shorthand_crew_keys():
 async def test_manpower_planner_warns_when_nothing_is_resourced():
     from app.blocks.manpower_planner import ManpowerPlannerBlock
     res = await ManpowerPlannerBlock().process(
-        {"activities": [{"id": "A", "name": "x", "duration": 5}]}, {})
+        {"activities": [{"id": "A", "name": "x", "duration": 5}]}, {"work_weekdays": [6, 0, 1, 2, 3]})
     assert res["status"] == "success"
     assert "all zeros" in res.get("warning", "")
 

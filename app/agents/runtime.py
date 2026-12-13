@@ -2192,7 +2192,7 @@ async def _predispatch_resource_histogram(
         from app.dependencies import get_block_instance
         container = get_block_instance("construction")
         result = await container.resource_histogram(
-            {}, {"schedule_file": schedule_file},
+            {}, {"schedule_file": schedule_file, "project_id": project_id},
         )
         if not isinstance(result, dict) or result.get("status") != "success":
             return None

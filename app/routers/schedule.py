@@ -40,6 +40,11 @@ class _ManpowerRequest(BaseModel):
     results: Optional[List[Dict[str, Any]]] = None
     task_resources: Optional[List[Dict[str, Any]]] = None
     period_unit: str = Field(default="week", pattern="^(week|month)$")
+    # The project's own working week (Monday=0) and holidays: weekly and
+    # monthly periods are cut on it, and none is assumed when it is absent.
+    work_weekdays: Optional[List[int]] = None
+    holidays: Optional[List[str]] = None
+    project_start: Optional[str] = None
 
 
 class _FastTrackRequest(BaseModel):
@@ -93,7 +98,7 @@ async def schedule_manpower(
     from app.blocks.manpower_planner import ManpowerPlannerBlock
 
     block = ManpowerPlannerBlock()
-    result = await block.process(req.model_dump(), params={})
+    result = await block.process(req.model_dump(exclude_none=True), params={})
     if result.get("status") != "success":
         raise HTTPException(422, result.get("error", "Manpower planning failed"))
     return result

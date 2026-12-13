@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.schemas.cpm import (
     Activity, CPMInput, CPMOutput, CPMResult, Dependency, DependencyType,
-    GanttBar, HistogramPeriod, ResourceHistogram,
+    GanttBar, HistogramPeriod, ResourceHistogram, WorkCalendar,
 )
 
 _logger = logging.getLogger(__name__)
@@ -205,9 +205,12 @@ def compute_cpm(data: CPMInput) -> CPMOutput:
     bwd = cpm_backward_pass(acts, order, project_duration)
     ff = calculate_float(acts, fwd)
     cal, start = data.calendar, data.project_start
+    if start is not None and cal is None:
+        from app.core.project_calendar import needs_working_week
+        raise ValueError(needs_working_week("calendar dates from the project start"))
 
     def proj(offset: int):
-        return cal.nth_working_day(start, offset) if (start and offset >= 0) else None
+        return cal.nth_working_day(start, offset) if (start and cal and offset >= 0) else None
 
     results: List[CPMResult] = []
     for nid in order:
@@ -263,8 +266,9 @@ def run_cpm(data: CPMInput) -> CPMOutput:
                                "lag": d.lag} for d in a.predecessors]}
             for a in data.activities
         ],
-        "calendar": data.calendar.model_dump(mode="json"),
     }
+    if data.calendar is not None:
+        params["calendar"] = data.calendar.model_dump(mode="json")
     if data.project_start is not None:
         params["project_start"] = data.project_start.isoformat()
     if data.near_critical_band_days is not None:
@@ -392,16 +396,63 @@ def duration_badge(envelope: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-_PERIOD_LENGTH = {"week": 5, "month": 21}
+_PERIOD_UNITS = ("week", "month")
 #: Fallback hours-per-day when the P6 CALENDAR table is unavailable. The real
 #: value is read from each activity's CALENDAR row via :func:`parse_xer_full`;
 #: this constant only survives as the safety net for synthetic networks.
 _HOURS_PER_DAY = 8
 
 
+def period_bounds(
+    period_unit: str,
+    last_day: int,
+    calendar: Optional[WorkCalendar],
+    project_start: Optional[date] = None,
+) -> List[Tuple[int, int]]:
+    """Working-day ``[start, end)`` offsets of each period up to ``last_day``.
+
+    A week is the project's own week: as many working days as its declared
+    ``work_weekdays``. A month is the working days that fall in one calendar
+    month, which needs the project start to place day 0 on the calendar. With
+    no declared week there is no week or month to bucket into, so the call is
+    refused with the words that ask for it.
+    """
+    from app.core.project_calendar import needs_working_week
+
+    if period_unit not in _PERIOD_UNITS:
+        raise ValueError(f"period_unit must be one of {list(_PERIOD_UNITS)}, got {period_unit!r}")
+    if last_day <= 0:  # nothing placed: no period to size, so no week is needed
+        return []
+    if calendar is None:
+        raise ValueError(needs_working_week(f"{period_unit}ly periods"))
+    if period_unit == "week":
+        length = calendar.days_per_week
+        return [(k, min(k + length, last_day)) for k in range(0, last_day, length)]
+    if project_start is None:
+        raise ValueError("monthly periods need the project start date (YYYY-MM-DD) "
+                         "to place the working days in calendar months.")
+    bounds: List[Tuple[int, int]] = []
+    first = 0
+    dates = calendar.working_dates(project_start, last_day)
+    for day in range(1, last_day):
+        if (dates[day].year, dates[day].month) != (dates[day - 1].year, dates[day - 1].month):
+            bounds.append((first, day))
+            first = day
+    bounds.append((first, last_day))
+    return bounds
+
+
+def _period_of(day: int, bounds: List[Tuple[int, int]]) -> int:
+    """Index of the period ``day`` falls in (the last one past the end)."""
+    for index, (_start, end) in enumerate(bounds):
+        if day < end:
+            return index
+    return len(bounds) - 1
+
+
 def _peak_person_day(
     day_persons: Dict[int, float],
-    length_days: int,
+    bounds: List[Tuple[int, int]],
     period_labels: List[str],
 ) -> Tuple[float, str]:
     """The busiest day's headcount and the period that day falls in.
@@ -415,8 +466,36 @@ def _peak_person_day(
     if not day_persons:
         return 0.0, ""
     peak_day = max(day_persons, key=lambda d: day_persons[d])
-    label = period_labels[min(peak_day // length_days, len(period_labels) - 1)]
+    label = period_labels[_period_of(peak_day, bounds)]
     return round(day_persons[peak_day], 2), label
+
+
+def _crew_day_persons(
+    es_ef: Dict[str, Tuple[int, int]],
+    res_by_id: Dict[str, List[Any]],
+) -> Dict[int, float]:
+    """Persons on site per working-day offset: day d is covered by a span
+    when es <= d < ef, and a part-day still has people on site."""
+    day_persons: Dict[int, float] = {}
+    for rid, (es, ef) in es_ef.items():
+        persons = sum(res.count for res in res_by_id.get(rid, []))
+        if persons <= 0:
+            continue
+        first = int(es)
+        stop = int(ef) + (1 if ef > int(ef) else 0)
+        for day in range(first, stop):
+            day_persons[day] = day_persons.get(day, 0.0) + persons
+    return day_persons
+
+
+def peak_crew(results: List[CPMResult], activities: List[Activity]) -> float:
+    """The busiest working day's headcount. A property of a day, so it needs
+    no week or month to bucket into."""
+    day_persons = _crew_day_persons(
+        {r.id: (r.early_start_day, r.early_finish_day) for r in results},
+        {a.id: a.resources for a in activities},
+    )
+    return round(max(day_persons.values()), 2) if day_persons else 0.0
 
 
 def resource_histogram(
@@ -424,6 +503,8 @@ def resource_histogram(
     activities: List[Activity],
     period_unit: str = "week",
     task_resources: Optional[List[Dict[str, Any]]] = None,
+    calendar: Optional[WorkCalendar] = None,
+    project_start: Optional[date] = None,
 ) -> ResourceHistogram:
     """Time-phased manpower. An activity contributes its crew to every period
     its early-date span overlaps (concurrent headcount, not man-days).
@@ -443,30 +524,27 @@ def resource_histogram(
     ``by_trade_totals`` are man-hours (what P6 exports), while ``peak_total``
     is persons — the exported quantity spread over its span and divided by the
     module's ``_HOURS_PER_DAY``.
+
+    Periods are the project's own: a week is its declared ``calendar``'s
+    working days, a month the working days in one calendar month from
+    ``project_start`` (:func:`period_bounds`). No week is assumed.
     """
     if task_resources:
         return histogram_from_taskrsrc(
             task_resources, period_unit=period_unit,
             results=results, activities=activities,
+            calendar=calendar, project_start=project_start,
         )
-    if period_unit not in _PERIOD_LENGTH:
-        raise ValueError(f"period_unit must be one of {list(_PERIOD_LENGTH)}, got {period_unit!r}")
-    length = _PERIOD_LENGTH[period_unit]
     res_by_id = {a.id: a.resources for a in activities}
     es_ef = {r.id: (r.early_start_day, r.early_finish_day) for r in results}
-
-    if results:
-        last_day = max(ef for (_es, ef) in es_ef.values())
-        n_periods = max(1, -(-last_day // length))  # ceil division
-    else:
-        n_periods = 0
+    last_day = max((ef for (_es, ef) in es_ef.values()), default=0)
+    bounds = period_bounds(period_unit, last_day, calendar, project_start)
 
     periods: List[HistogramPeriod] = []
     by_trade_totals: Dict[str, float] = {}
     total_manhours = 0.0
 
-    for p in range(n_periods):
-        p_start, p_end = p * length, (p + 1) * length
+    for p, (p_start, p_end) in enumerate(bounds):
         by_trade: Dict[str, float] = {}
         for rid, (es, ef) in es_ef.items():
             if ef <= p_start or es >= p_end:
@@ -490,19 +568,9 @@ def resource_histogram(
             )
             total_manhours += res.count * span * _HOURS_PER_DAY
 
-    # Day-level concurrency: day d is covered by a span when es <= d < ef.
-    day_persons: Dict[int, float] = {}
-    for rid, (es, ef) in es_ef.items():
-        persons = sum(res.count for res in res_by_id.get(rid, []))
-        if persons <= 0:
-            continue
-        first = int(es)
-        stop = int(ef) + (1 if ef > int(ef) else 0)  # a part-day still has people on site
-        for day in range(first, stop):
-            day_persons[day] = day_persons.get(day, 0.0) + persons
-
+    day_persons = _crew_day_persons(es_ef, res_by_id)
     peak_total, peak_period = _peak_person_day(
-        day_persons, length, [p.label for p in periods],
+        day_persons, bounds, [p.label for p in periods],
     )
     return ResourceHistogram(
         period_unit=period_unit,
@@ -771,6 +839,8 @@ def histogram_from_taskrsrc(
     period_unit: str = "week",
     results: Optional[List[CPMResult]] = None,
     activities: Optional[List[Activity]] = None,
+    calendar: Optional[WorkCalendar] = None,
+    project_start: Optional[date] = None,
 ) -> ResourceHistogram:
     """Time-phase real P6 ``TASKRSRC`` rows into a :class:`ResourceHistogram`.
 
@@ -785,13 +855,6 @@ def histogram_from_taskrsrc(
     optional inputs. ``rsrc_id`` doubles as the trade label since TASKRSRC
     does not name a discipline directly.
     """
-    if period_unit not in _PERIOD_LENGTH:
-        raise ValueError(
-            f"period_unit must be one of {list(_PERIOD_LENGTH)}, "
-            f"got {period_unit!r}"
-        )
-    length_days = _PERIOD_LENGTH[period_unit]
-
     es_ef = {r.id: (r.early_start_day, r.early_finish_day)
              for r in (results or [])}
     # Cross-walk task_code (Activity.id) <-> task_id so TASKRSRC rows keyed
@@ -810,7 +873,8 @@ def histogram_from_taskrsrc(
             span_max = max(span_max, es_ef[code][1])
     if span_max == 0 and es_ef:
         span_max = max(ef for (_es, ef) in es_ef.values())
-    n_periods = max(1, -(-span_max // length_days)) if span_max else 0
+    bounds = period_bounds(period_unit, span_max, calendar, project_start)
+    n_periods = len(bounds)
 
     periods: List[HistogramPeriod] = []
     by_trade_totals: Dict[str, float] = {}
@@ -836,8 +900,7 @@ def histogram_from_taskrsrc(
         rsrc = tr.get("rsrc_id") or "unassigned"
         by_trade_totals[rsrc] = by_trade_totals.get(rsrc, 0.0) + qty
         total_manhours += qty
-        for p in range(n_periods):
-            p_start, p_end = p * length_days, (p + 1) * length_days
+        for p, (p_start, p_end) in enumerate(bounds):
             overlap = max(0, min(ef, p_end) - max(es, p_start))
             if overlap <= 0:
                 continue
@@ -861,7 +924,7 @@ def histogram_from_taskrsrc(
         ))
 
     peak_total, peak_period = _peak_person_day(
-        day_persons, length_days, [p.label for p in periods],
+        day_persons, bounds, [p.label for p in periods],
     )
     return ResourceHistogram(
         period_unit=period_unit,

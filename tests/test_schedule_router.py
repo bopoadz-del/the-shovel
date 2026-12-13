@@ -34,22 +34,36 @@ def test_schedule_cpm_endpoint(client):
     assert data["project_duration"] == 8
 
 
-def test_schedule_manpower_endpoint(client):
+@pytest.mark.parametrize("week, per_week", [([6, 0, 1, 2, 3], 5), ([5, 6, 0, 1, 2, 3], 6)])
+def test_schedule_manpower_endpoint(client, week, per_week):
     payload = {
         "activities": [
             {
                 "id": "A",
-                "duration": 5,
+                "duration": 12,
                 "predecessors": [],
                 "resources": [{"trade": "labor", "count": 4}],
             }
-        ]
+        ],
+        "work_weekdays": week,
     }
     r = client.post("/v1/schedule/manpower", json=payload, headers=H)
     assert r.status_code == 200, r.text
     data = r.json()
     assert data["status"] == "success"
     assert data["by_trade_totals"]["labor"] > 0
+    # weeks are the project's declared week: 12 working days in weeks of per_week
+    assert len(data["periods"]) == -(-12 // per_week)
+
+
+@pytest.mark.parametrize("unit", ["week", "month"])
+def test_schedule_manpower_endpoint_without_a_week_asks_for_it(client, unit):
+    payload = {"activities": [{"id": "A", "duration": 5, "predecessors": [],
+                               "resources": [{"trade": "labor", "count": 4}]}],
+               "period_unit": unit}
+    r = client.post("/v1/schedule/manpower", json=payload, headers=H)
+    assert r.status_code == 422
+    assert f"{unit}ly periods need the project's working week" in r.text
 
 
 def test_schedule_fasttrack_endpoint(client):
@@ -77,3 +91,14 @@ def test_schedule_generate_endpoint(client, monkeypatch):
     data = r.json()
     assert data["status"] == "success"
     assert data["actual_count"] >= 30
+
+
+@pytest.mark.parametrize("path, handler", [("/v1/schedule/manpower", "schedule_manpower"),
+                                           ("/v1/schedule/fasttrack", "schedule_fasttrack")])
+def test_each_schedule_route_is_served_by_its_handler(path, handler):
+    # The manpower route carries the project's working week; the tests above
+    # drive it and its refusal, so a mutant of the handler is seen here.
+    from app.routers import schedule
+    served = [r.endpoint for r in app.routes
+              if getattr(r, "path", None) == path and "POST" in getattr(r, "methods", ())]
+    assert served and served[0] is getattr(schedule, handler)

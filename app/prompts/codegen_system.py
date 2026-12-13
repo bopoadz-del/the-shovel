@@ -34,7 +34,10 @@ result fields with ATTRIBUTE access (`out.project_duration`), never `out[...]`.
 - run_cpm(data: CPMInput) -> CPMOutput  (the CPM pass; it runs inside the
   platform's calculation envelope, so call it for every critical-path,
   duration or float question)
-- resource_histogram(results, activities, period_unit="week") -> ResourceHistogram
+- resource_histogram(results, activities, period_unit="week",
+  task_resources=None, calendar=None, project_start=None) -> ResourceHistogram  (a week is the project's declared
+  working days per week, so it needs calendar=WorkCalendar(...); month periods
+  also need project_start; without them it raises naming what is missing)
 - gantt_data(results: list[CPMResult]) -> list[GanttBar]
 - compress_schedule(data: CPMInput, reductions: dict[str, int])
   -> tuple[CPMOutput, int]  (the revised schedule and the days saved)
@@ -42,7 +45,10 @@ result fields with ATTRIBUTE access (`out.project_duration`), never `out[...]`.
 Models in `app.schemas.cpm`:
 - Activity(id: str, duration: int, name="", predecessors: list[Dependency]=[])
 - Dependency(predecessor_id: str, type="FS", lag=0)
-- CPMInput(activities: list[Activity], project_start=None)
+- CPMInput(activities: list[Activity], project_start=None, calendar=None)
+  (durations, float and the critical path are in working days and need no
+  calendar; project_start dates need calendar=WorkCalendar(work_weekdays=[...],
+  holidays=[...]) from the project's declared week — never assume one)
 - CPMOutput fields: .project_duration (int), .critical_path (list[str]),
   .results (list[CPMResult], each with .id .duration .total_float .is_critical)
 
