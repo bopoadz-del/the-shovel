@@ -22,7 +22,10 @@ def _passage(snippet, filename):
 
 @pytest.mark.parametrize("answer, expected", [
     ("So 278,900 on your figures.", ["278,900"]),
-    ("The cap is reached after 100 calendar days.", ["100"]),  # unit not right after
+    ("The cap is reached after 100.", ["100"]),
+    # "100 calendar days" is a figure with its unit (Tester D-e on #963), so the
+    # exit check holds it to its evidence instead of recording it as bare
+    ("The cap is reached after 100 calendar days.", []),
 ])
 def test_a_bare_number_no_evidence_holds_is_recorded(answer, expected):
     assert un.unheld(answer, []) == expected
