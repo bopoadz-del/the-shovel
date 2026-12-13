@@ -272,7 +272,9 @@ def test_a_rate_whose_stated_unit_cannot_be_read_back_is_refused_as_a_unit(quant
     assert first["result"] == {"name": "value", "value": pytest.approx(direct["value"]),
                                "unit": formula_registry.get("productivity_rate").outputs["value"]}
     assert second["status"] == "failed"
-    assert second["error"] == "rate (units per crew-day): unknown_unit"
+    # said in a sentence, as the calculator path says it: the unit is not read
+    assert second["error"].startswith("I do not recognise the unit in ")
+    assert "the rate (units per crew-day) is in count/d" in second["error"]
 
 
 @pytest.mark.parametrize("fck", [100, 150])
@@ -299,7 +301,10 @@ def test_a_read_unit_too_large_for_the_next_input_is_refused_on_range(code, unit
                    {"id": "s2", "entry": "formula:modulus_of_rupture", "output": "value",
                     "inputs": {"fck_n_mm2": "s1"}}])
     assert _step(s, "s1")["result"]["unit"] == unit
-    assert _step(s, "s2")["error"] == "characteristic concrete strength: out_of_range"
+    # said in a sentence: the value read and the range the calculator accepts
+    error = _step(s, "s2")["error"]
+    assert error.startswith("The characteristic concrete strength given (")
+    assert "is outside what the Concrete modulus of rupture calculator accepts (5 N/mm² to 150 N/mm²)" in error
 
 
 @pytest.mark.parametrize("length", [10, 20])

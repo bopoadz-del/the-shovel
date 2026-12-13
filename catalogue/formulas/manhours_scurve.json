@@ -10,7 +10,7 @@
         "name": "planned_mh",
         "label": "planned manhours (series)",
         "type": "series",
-        "unit": "count",
+        "unit": "man-hour",
         "range": [
           0,
           1000000000000.0
@@ -22,7 +22,7 @@
         "name": "actual_mh",
         "label": "actual manhours to date (series)",
         "type": "series",
-        "unit": "count",
+        "unit": "man-hour",
         "range": [
           0,
           1000000000000.0

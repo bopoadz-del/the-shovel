@@ -43,6 +43,7 @@ import copy
 import json
 import math
 import re
+from collections.abc import Sequence
 from typing import Any, Dict, List, Optional, Tuple
 
 #: Fields of the sheet the model may write. ``steps`` and ``done`` are code's.
@@ -775,6 +776,14 @@ def _no_output_error(name: str, output: str, result: Any, supplied: Any = None) 
     return f"{name} {what}; set the step's output to one of: {', '.join(returned)}"
 
 
+def _refusal_words(name: str, rejected: list[dict[str, Any]], missing: Sequence[str] = ()) -> str:
+    """The calculator path's sentence for inputs a formula would not run on
+    (source_labels.input_question), naming each input by its label."""
+    from app.lib.source_labels import input_question
+
+    return input_question(name, rejected, missing)
+
+
 def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str, Any]:
     """Run plan step ``step_id`` and write its result (code, never the model).
 
@@ -818,7 +827,9 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     read = formula_registry.normalise_inputs(name, _formula_values(spec, values))
     supplied, rejected = read.values(), read.refusals()
     if rejected:
-        return _end(status="failed", error="; ".join(
+        # Said in a sentence, as the calculator path says it (input_question):
+        # the input, the value read and what the calculator wants instead.
+        return _end(status="failed", error=_refusal_words(name, rejected) or "; ".join(
             f"{r.get('label') or r.get('parameter')}: {r.get('reason')}" + (
                 f" (a percentage is written with its % sign: {r['percent']['written']} reads as "
                 f"the {r['percent'].get('reads', 'factor')} {formula_registry.written_in_full(r['percent']['factor'])})"
@@ -842,7 +853,12 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     # returns named outputs, as the direct calculator reads it.
     result = formula_registry.named_result(spec, result)
     if isinstance(result, dict) and result.get("error"):
-        return _end(status="failed", error=str(result["error"]))
+        # A formula that names the inputs it still needs has them asked for by
+        # their labels, as the calculator path asks (input_question).
+        needs = result.get("needs_input")
+        asked = (_refusal_words(name, [], [str(n) for n in needs if str(n) in params])
+                 if isinstance(needs, list) else "")
+        return _end(status="failed", error=str(result["error"]) + (f". {asked}" if asked else ""))
     output = _output_of(spec, str(plan.get("output") or ""), result, supplied)
     if not output and isinstance(result, dict) and list(result) == ["value"]:
         output = "value"
