@@ -59,8 +59,9 @@ OPENING = 40
 FILE_KIND = {"formula": "formula", "kernel": "kernel", "knowledge": "knowledge", "rag": "rag"}
 PACK_KIND = {"formulas": "formula", "knowledge": "knowledge", "skills": "skill", "chains": "kernel"}
 
-#: Pack parts the product's line lists do not hold; read only as if a stage
-#: were on.
+#: Pack parts that may hold teaching; a part that is also one of the
+#: product's line parts (``kernel_packs.LINE_PARTS``) is read as a line part,
+#: the others only as if a stage were on.
 STAGED_ONLY = {"rag": "rag", "craft": "craft"}
 
 
@@ -185,7 +186,7 @@ def approved_items(files: Optional[Dict[str, Dict[str, Any]]] = None,
     for kernel_id in sorted(packs):
         pack = packs[kernel_id]
         let = set(kernel_packs.approved_lines(pack, basis))
-        staged = tuple(STAGED_ONLY) if every_word else ()
+        staged = tuple(p for p in STAGED_ONLY if p not in kernel_packs.LINE_PARTS) if every_word else ()
         for part in kernel_packs.LINE_PARTS + ("chains",) + staged:
             for line in pack.get(part) or []:
                 if not line.get("approved"):
