@@ -24,7 +24,9 @@ MEMORY_RECORDS_ARE = (
     "Each record is context, not evidence: it must never be the source of a "
     "figure in an answer. Figures come from project documents or kernel "
     "computations; a user_choice is cited as the user's choice. "
-    "Records are scoped to this project and this user.")
+    "Records are scoped to this project and this user. A record saved with "
+    "scope 'chat' is this chat's scratch note: it is shown only in this chat "
+    "and is gone when the chat ends.")
 
 
 def _turn_id(call: ToolCall) -> str:
@@ -54,6 +56,7 @@ def _error_result(call: ToolCall, error: str) -> Dict[str, Any]:
       driver=False, driver_instead="write_memory", params={
           "type": Param(label="record type", kind="text", required=True),
           "content": Param(label="what to remember", kind="text", required=True),
+          "scope": Param(label="'project' (default) or 'chat'", kind="text", required=False),
       })
 async def handle_save_chat_memory(call: ToolCall) -> Dict[str, Any]:
     """Create a new project/user memory record."""
@@ -67,14 +70,21 @@ async def handle_save_chat_memory(call: ToolCall) -> Dict[str, Any]:
         "content": args.get("content"),
         "provenance": _turn_id(call),
     }
+    scope = str(args.get("scope") or "project").strip().lower()
+    if scope not in ("project", "chat"):
+        return _error_result(call, "scope must be 'project' or 'chat'")
     try:
-        record = await off_loop(shovel_memory.save_record, call.project_id or "", user_id, data)
+        record = await off_loop(
+            shovel_memory.save_record, call.project_id or "", user_id, data,
+            conversation_id=call.conversation_id if scope == "chat" else None,
+        )
     except shovel_memory.MemoryError as exc:
         return _error_result(call, str(exc))
     return {
         "name": call.name,
         "ok": True,
-        "result": {"status": "success", "id": record["id"], "type": record["type"]},
+        "result": {"status": "success", "id": record["id"], "type": record["type"],
+                   "scope": "chat" if record.get("conversation_id") else "project"},
     }
 
 
@@ -136,7 +146,10 @@ async def handle_list_chat_memory(call: ToolCall) -> Dict[str, Any]:
         user_id = await _user_id(call)
     except shovel_memory.MemoryError as exc:
         return _error_result(call, str(exc))
-    records = await off_loop(shovel_memory.list_records, call.project_id or "", user_id)
+    records = [
+        r for r in await off_loop(shovel_memory.list_records, call.project_id or "", user_id)
+        if not r.get("conversation_id") or r.get("conversation_id") == call.conversation_id
+    ]
     return {
         "name": call.name,
         "ok": True,
@@ -145,7 +158,8 @@ async def handle_list_chat_memory(call: ToolCall) -> Dict[str, Any]:
             "note": MEMORY_RECORDS_ARE,
             "records": [
                 {"id": r["id"], "type": r["type"],
-                 "content": r["content"][:200], "updated_at": r["updated_at"]}
+                 "content": r["content"][:200], "updated_at": r["updated_at"],
+                 "scope": "chat" if r.get("conversation_id") else "project"}
                 for r in records
             ],
             "total": len(records),

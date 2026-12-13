@@ -59,6 +59,10 @@ class MemoryRecord(BaseModel):
     provenance: str = Field(min_length=1)
     fingerprint: Optional[str] = None
     brief_sha: Optional[str] = None
+    #: Set by the server, never by the model: a record with a conversation id
+    #: is the scratch section of that one chat. It is shown only in that chat
+    #: and removed when the chat is cleared or deleted (``clear_chat_scratch``).
+    conversation_id: Optional[str] = None
     created_at: str = ""
     updated_at: str = ""
     deleted: bool = False
@@ -204,11 +208,14 @@ def save_record(
     user_id: str,
     data: Dict[str, Any],
     brief_sha: Optional[str] = None,
+    conversation_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create a new record. Refused if schema or never-a-figure rule fails.
 
     ``brief_sha`` is server-side like the fingerprint: a record that
-    references a brief carries its hash; the model never supplies it."""
+    references a brief carries its hash; the model never supplies it.
+    ``conversation_id`` is server-side too: given, the record is that chat's
+    scratch and lives only as long as the chat."""
     if not user_id:
         raise MemoryError("memory needs a user")
     cleaned = _clean_record_data(data)
@@ -216,6 +223,8 @@ def save_record(
         cleaned["fingerprint"] = current_fingerprint(project_id)
     if brief_sha is not None:
         cleaned["brief_sha"] = brief_sha
+    if conversation_id:
+        cleaned["conversation_id"] = conversation_id
     now = _now()
     record = _make_record(
         user_id=user_id,
@@ -249,6 +258,7 @@ def update_record(
             if row.get("id") == record_id and row.get("user_id") == user_id and not row.get("deleted"):
                 cleaned["id"] = record_id
                 cleaned["user_id"] = user_id
+                cleaned["conversation_id"] = row.get("conversation_id")
                 cleaned["created_at"] = row.get("created_at", now)
                 cleaned["updated_at"] = now
                 cleaned["deleted"] = False
@@ -291,6 +301,24 @@ def list_records(
     return [_record_dict(MemoryRecord(**r)) for r in filtered]
 
 
+def clear_chat_scratch(project_id: Optional[str], conversation_id: Optional[str]) -> int:
+    """Remove every scratch record of one chat (all users). Returns how many.
+
+    Called when the chat ends (cleared or deleted). Scratch is removed, not
+    soft-deleted: it was the working sheet of a chat that no longer exists."""
+    if not project_id or not conversation_id:
+        return 0
+    with _lock:
+        registry = _load_registry(project_id)
+        rows = registry["records"]
+        kept = [r for r in rows if r.get("conversation_id") != conversation_id]
+        removed = len(rows) - len(kept)
+        if removed:
+            registry["records"] = kept
+            _save_registry(project_id, registry)
+    return removed
+
+
 def _record_dict(record: MemoryRecord) -> Dict[str, Any]:
     return record.model_dump()
 
@@ -312,8 +340,12 @@ def relevant_records(
     max_records: Optional[int] = None,
     max_bytes: Optional[int] = None,
     current_brief_sha: Optional[str] = None,
+    conversation_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Return the capped, relevance-sorted records for injection.
+
+    A chat's scratch records belong to that chat only: they are neither shown
+    nor counted in any other chat, or when no chat is given.
 
     Stale records are excluded from injection and counted: a
     ``verified_project_state`` whose save-side fingerprint differs from
@@ -325,7 +357,8 @@ def relevant_records(
     """
     max_records = max_records if max_records is not None else _max_records()
     max_bytes = max_bytes if max_bytes is not None else _max_bytes()
-    rows = list_records(project_id, user_id, include_deleted=False)
+    rows = [r for r in list_records(project_id, user_id, include_deleted=False)
+            if not r.get("conversation_id") or r.get("conversation_id") == conversation_id]
     terms = _query_terms(query)
 
     def keep(row: Dict[str, Any]) -> bool:
@@ -368,7 +401,8 @@ def _one_line(row: Dict[str, Any]) -> str:
     content = str(row.get("content") or "").replace("\n", " ")
     if len(content) > _SUMMARY_LEN:
         content = content[:_SUMMARY_LEN].rsplit(" ", 1)[0] + " ..."
-    return f"- [{row.get('type')}] {content}"
+    scope = ", this chat" if row.get("conversation_id") else ""
+    return f"- [{row.get('type')}{scope}] {content}"
 
 
 def build_context_block(
@@ -377,6 +411,7 @@ def build_context_block(
     query: str,
     current_fingerprint: Optional[str] = None,
     current_brief_sha: Optional[str] = None,
+    conversation_id: Optional[str] = None,
 ) -> Optional[str]:
     """A system-message block of relevant memory, or None when none exists.
 
@@ -385,7 +420,8 @@ def build_context_block(
     if not project_id or not user_id:
         return None
     result = relevant_records(project_id, user_id, query, current_fingerprint,
-                              current_brief_sha=current_brief_sha)
+                              current_brief_sha=current_brief_sha,
+                              conversation_id=conversation_id)
     if not result["records"] and not result["stale_excluded"]:
         return None
     lines = [
@@ -397,6 +433,9 @@ def build_context_block(
     if any(r.get("type") == "user_choice" for r in result["records"]):
         lines.append("A user_choice record is the user's own choice between sources; "
                      "when you use it, say that the user chose it.")
+    if any(r.get("conversation_id") for r in result["records"]):
+        lines.append("A record marked 'this chat' is this chat's scratch note; "
+                     "it is gone when the chat ends.")
     lines.extend(_one_line(r) for r in result["records"])
     lines.append(f"You hold {result['shown']} of {result['total']} memory records; "
                  f"{result['stale_excluded']} stale excluded.")

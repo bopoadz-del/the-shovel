@@ -769,3 +769,79 @@ def test_the_tool_note_names_every_record_type():
     from app.agents.base.shovel_memory_tools import MEMORY_RECORDS_ARE
     for type_ in shovel_memory.RECORD_TYPES:
         assert f"'{type_}'" in MEMORY_RECORDS_ARE
+
+
+# ── chat-scoped scratch section ─────────────────────────────────────────────
+
+
+def _scratch(project_id: str, user_id: str, conversation_id: str,
+             content: str, type_: str = "source_note") -> Dict[str, Any]:
+    data: Dict[str, Any] = {"type": type_, "content": content, "provenance": "turn-1"}
+    return shovel_memory.save_record(project_id, user_id, data,
+                                     conversation_id=conversation_id)
+
+
+@pytest.mark.parametrize("own,other", [("ws-p1-1", "ws-p1-2"), ("ws-p2-7", None)])
+def test_a_scratch_note_is_shown_only_in_its_own_chat(own, other):
+    _scratch("proj-1", "user-a", own, "the calendar is on the programme cover")
+    mine = shovel_memory.build_context_block("proj-1", "user-a", "calendar",
+                                             conversation_id=own)
+    assert "[source_note, this chat]" in mine
+    assert "gone when the chat ends" in mine
+    # Neither shown nor counted anywhere else: no block at all.
+    assert shovel_memory.build_context_block("proj-1", "user-a", "calendar",
+                                             conversation_id=other) is None
+
+
+@pytest.mark.parametrize("ending,kept", [("ws-p1-1", "ws-p1-2"), ("ws-p1-9", "ws-p1-3")])
+def test_clearing_a_chat_removes_only_its_scratch(ending, kept):
+    _scratch("proj-1", "user-a", ending, "the crews are in the daily reports")
+    _scratch("proj-1", "user-b", ending, "the rates are in the bill")
+    _scratch("proj-1", "user-a", kept, "the holidays are in the contract")
+    _save("proj-1", "user-a", "preference", "answer in short lines")
+    assert shovel_memory.clear_chat_scratch("proj-1", ending) == 2
+    left = shovel_memory.list_records("proj-1", "user-a", include_deleted=True)
+    assert sorted(r["content"] for r in left) == [
+        "answer in short lines", "the holidays are in the contract"]
+    assert shovel_memory.clear_chat_scratch("proj-1", ending) == 0
+
+
+@pytest.mark.parametrize("content", ["a value of 42", "page 7 of the programme"])
+def test_a_scratch_note_keeps_the_digit_rule(content):
+    with pytest.raises(shovel_memory.MemoryError):
+        _scratch("proj-1", "user-a", "ws-p1-1", content)
+
+
+@pytest.mark.parametrize("conversation_id", ["ws-p1-1", "ws-p1-2"])
+def test_an_update_keeps_the_record_in_its_chat(conversation_id):
+    rec = _scratch("proj-1", "user-a", conversation_id, "the bill is the rate source")
+    shovel_memory.update_record("proj-1", "user-a", rec["id"], {
+        "type": "source_note", "content": "the daily reports hold the crews",
+        "provenance": "turn-2"})
+    assert shovel_memory.clear_chat_scratch("proj-1", conversation_id) == 1
+
+
+@pytest.mark.parametrize("ending", ["clear_conversation", "delete_conversation"])
+def test_the_chat_ending_clears_its_scratch(ending):
+    import uuid
+    from app.core import agent_memory
+    project_id = uuid.uuid4().hex
+    conversation_id = f"ws-{project_id}-1"
+    agent_memory.get_or_create_conversation(conversation_id, "project-assistant", project_id)
+    _scratch(project_id, "user-a", conversation_id, "the shifts are in the profile")
+    _save(project_id, "user-a", "preference", "answer in short lines")
+    getattr(agent_memory, ending)(conversation_id)
+    left = shovel_memory.list_records(project_id, "user-a", include_deleted=True)
+    assert [r["content"] for r in left] == ["answer in short lines"]
+
+
+@pytest.mark.parametrize("type_,content", [
+    ("preference", "answer in short lines"),
+    ("source_note", "the calendar is in the programme"),
+])
+def test_without_scratch_the_block_has_no_chat_line(type_, content):
+    _save("proj-1", "user-a", type_, content)
+    block = shovel_memory.build_context_block("proj-1", "user-a", content,
+                                              conversation_id="ws-p1-1")
+    assert block == shovel_memory.build_context_block("proj-1", "user-a", content)
+    assert "this chat" not in block

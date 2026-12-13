@@ -423,7 +423,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # The profile lookup reads the database: in a thread, never on the event
     # loop (live: 0.4-1.1 s stalls at 5 driver users).
     msgs: List[Dict[str, Any]] = await off_loop(context.messages, user_message, history,
-                                                 project_id, user_id, hat)
+                                                 project_id, user_id, hat, conversation_id)
     note = await off_loop(_named_calculator_note, user_message)
     if note:
         msgs.insert(len(msgs) - 1, {"role": "system", "content": note})

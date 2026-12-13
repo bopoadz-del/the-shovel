@@ -390,7 +390,22 @@ def rename_conversation(conversation_id: str, title: str) -> Optional[Dict[str, 
             return _conversation_as_dict(conversation)
 
 
+def _clear_chat_scratch(conversation_id: str) -> None:
+    """The chat ends: drop its scratch notes from the project memory ledger."""
+    try:
+        conversation = get_conversation(conversation_id)
+        project_id = (conversation or {}).get("project_id")
+        from app.core.shovel_memory import clear_chat_scratch
+        clear_chat_scratch(project_id, conversation_id)
+    except Exception:
+        logger.warning(
+            "could not clear chat scratch for conversation %s",
+            conversation_id, exc_info=True,
+        )
+
+
 def delete_conversation(conversation_id: str) -> bool:
+    _clear_chat_scratch(conversation_id)
     _ensure_db()
     with _lock:
         with SessionLocal() as session:
@@ -422,6 +437,7 @@ def clear_conversation(conversation_id: str) -> Dict[str, int]:
             "could not clear staged WBS for conversation %s",
             conversation_id, exc_info=True,
         )
+    _clear_chat_scratch(conversation_id)
     _ensure_db()
     with _lock:
         with SessionLocal() as session:
