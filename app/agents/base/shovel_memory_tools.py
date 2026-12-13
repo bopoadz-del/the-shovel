@@ -15,13 +15,16 @@ from app.lib.formula_registry import Param
 
 
 MEMORY_RECORDS_ARE = (
-    "Your project/user memory holds short records of three kinds only: "
+    "Your project/user memory holds short records of five kinds only: "
     "'user_correction' (something the user told you to correct), "
-    "'preference' (a way the user wants answers phrased or formatted), and "
-    "'verified_project_state' (a project fact you have verified). "
+    "'preference' (a way the user wants answers phrased or formatted), "
+    "'verified_project_state' (a project fact you have verified), "
+    "'source_note' (where a kind of fact is found for this project; no figures), and "
+    "'user_choice' (what the user chose when the sources gave more than one). "
     "Each record is context, not evidence: it must never be the source of a "
     "figure in an answer. Figures come from project documents or kernel "
-    "computations. Records are scoped to this project and this user.")
+    "computations; a user_choice is cited as the user's choice. "
+    "Records are scoped to this project and this user.")
 
 
 def _turn_id(call: ToolCall) -> str:

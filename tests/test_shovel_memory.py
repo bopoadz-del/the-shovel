@@ -712,3 +712,60 @@ def test_the_block_survives_when_every_record_is_stale():
     assert block is not None
     assert "You hold 0 of 1 memory records; 1 stale excluded." in block
     assert "milestone is Y" not in block
+
+
+# --- notebook record classes: source_note and user_choice -------------------
+
+
+def test_source_note_is_a_record_type_and_refuses_figures():
+    rec = _save("proj-1", "user-a", "source_note",
+                "the working week is stated in the contract particulars")
+    assert rec["type"] == "source_note"
+    with pytest.raises(shovel_memory.MemoryError):
+        _save("proj-1", "user-a", "source_note", "the shift is 9 hours")
+
+
+def test_user_choice_is_a_record_type_and_may_carry_the_users_figure():
+    rec = _save("proj-1", "user-a", "user_choice",
+                "of the two sourced shifts the user chose 8 hours")
+    assert rec["type"] == "user_choice"
+    assert "8" in rec["content"]
+
+
+def test_update_to_source_note_with_a_figure_is_refused():
+    rec = _save("proj-1", "user-a", "user_choice", "the user chose 8 hours")
+    with pytest.raises(shovel_memory.MemoryError):
+        shovel_memory.update_record(
+            "proj-1", "user-a", rec["id"],
+            {"type": "source_note", "content": "the user chose 8 hours",
+             "provenance": "turn-2"},
+        )
+
+
+def test_only_the_users_own_statements_may_hold_a_digit():
+    # Every class outside the user-stated set must refuse a digit, so a new
+    # class cannot slip figures into memory by default.
+    assert shovel_memory.FIGURE_ALLOWED_TYPES <= shovel_memory.RECORD_TYPES
+    for type_ in shovel_memory.RECORD_TYPES - shovel_memory.FIGURE_ALLOWED_TYPES:
+        with pytest.raises(shovel_memory.MemoryError):
+            _save("proj-1", "user-a", type_, "a value of 42")
+
+
+def test_context_block_tells_the_model_a_user_choice_is_the_users():
+    _save("proj-1", "user-a", "user_choice", "the user chose the shorter shift")
+    block = shovel_memory.build_context_block("proj-1", "user-a", "shift")
+    assert "[user_choice]" in block
+    assert "the user chose it" in block
+
+
+def test_context_block_without_a_user_choice_is_unchanged():
+    _save("proj-1", "user-a", "source_note", "the calendar is in the programme")
+    block = shovel_memory.build_context_block("proj-1", "user-a", "calendar")
+    assert "[source_note]" in block
+    assert "the user chose it" not in block
+
+
+def test_the_tool_note_names_every_record_type():
+    from app.agents.base.shovel_memory_tools import MEMORY_RECORDS_ARE
+    for type_ in shovel_memory.RECORD_TYPES:
+        assert f"'{type_}'" in MEMORY_RECORDS_ARE

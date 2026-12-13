@@ -18,10 +18,20 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 from pydantic import BaseModel, Field, field_validator
 
 #: Record classes the model may store. No other value is accepted.
-RECORD_TYPES = {"user_correction", "preference", "verified_project_state"}
+#: ``source_note`` says where a kind of fact is found for this project (which
+#: document, schedule or register holds it), never the fact itself.
+#: ``user_choice`` is an option or figure the user chose when the sources gave
+#: more than one; it is the user's own word, and the answer says so.
+RECORD_TYPES = {
+    "user_correction", "preference", "verified_project_state",
+    "source_note", "user_choice",
+}
 
-#: A record whose content holds a digit is refused unless it is a preference,
-#: because a number in memory must never become an answer's fact.
+#: The only record classes whose content may hold a digit: the user's own
+#: stated preference or choice. Every other class is refused a digit, because a
+#: number in memory must never become an answer's fact.
+FIGURE_ALLOWED_TYPES = {"preference", "user_choice"}
+
 _FIGURE_RE = re.compile(r"\d")
 
 #: Safe project identifiers for the filesystem path.
@@ -63,11 +73,12 @@ class MemoryRecord(BaseModel):
 
     @field_validator("content")
     @classmethod
-    def _content_no_figures_unless_preference(cls, value: str, info) -> str:
-        if info.data.get("type") != "preference" and _FIGURE_RE.search(value):
+    def _content_no_figures_unless_user_stated(cls, value: str, info) -> str:
+        if info.data.get("type") not in FIGURE_ALLOWED_TYPES and _FIGURE_RE.search(value):
             raise ValueError(
-                "records that are not user-stated preferences may not carry figures; "
-                "figures in answers come from documents or kernel computations"
+                "records that are not the user's stated preference or choice may not "
+                "carry figures; figures in answers come from documents or kernel "
+                "computations"
             )
         return value
 
@@ -383,6 +394,9 @@ def build_context_block(
         "Do not answer figure-requiring questions from them; "
         "figures come from project documents or kernel computations.",
     ]
+    if any(r.get("type") == "user_choice" for r in result["records"]):
+        lines.append("A user_choice record is the user's own choice between sources; "
+                     "when you use it, say that the user chose it.")
     lines.extend(_one_line(r) for r in result["records"])
     lines.append(f"You hold {result['shown']} of {result['total']} memory records; "
                  f"{result['stale_excluded']} stale excluded.")
