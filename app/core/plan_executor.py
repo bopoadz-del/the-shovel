@@ -147,7 +147,7 @@ class PlanExecutor:
         start_in = step.args.get("project_start") or session.data.get("project_start")
         out = run_cpm(cpm_input)
         try:
-            calendar = calendar_for_call(step.args, session.data.get("working_week"), session.data)
+            calendar = calendar_for_call(step.args, session.data)
             hist = resource_histogram(
                 out.results, cpm_input.activities,
                 period_unit=step.args.get("period_unit", "week"),

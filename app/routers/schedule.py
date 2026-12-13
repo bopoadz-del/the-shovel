@@ -28,11 +28,21 @@ class _ScheduleGenerateRequest(BaseModel):
     start_date: Optional[str] = None
     procurement_lead_times: List[Dict[str, Any]] = Field(default_factory=list)
     target_milestones: List[Dict[str, Any]] = Field(default_factory=list)
+    # The project's own working week (Monday=0) and holidays, or the project
+    # whose profile declares them: dates sit on that week and none is assumed.
+    work_weekdays: Optional[List[int]] = None
+    holidays: Optional[List[str]] = None
+    project_id: Optional[str] = None
 
 
 class _CPMRequest(BaseModel):
     activities: List[Dict[str, Any]]
     project_start: Optional[str] = None
+    # The project's own working week (Monday=0) and holidays, or the project
+    # whose profile declares them: dates sit on that week and none is assumed.
+    work_weekdays: Optional[List[int]] = None
+    holidays: Optional[List[str]] = None
+    project_id: Optional[str] = None
 
 
 class _ManpowerRequest(BaseModel):
@@ -67,7 +77,7 @@ async def schedule_generate(
     from app.blocks.schedule_generator import ScheduleGeneratorBlock
 
     block = ScheduleGeneratorBlock()
-    payload = req.model_dump()
+    payload = req.model_dump(exclude_none=True)
     result = await block.process(payload, params={})
     if result.get("status") != "success":
         raise HTTPException(422, result.get("error", "Schedule generation failed"))
@@ -83,7 +93,7 @@ async def schedule_cpm(
     from app.blocks.cpm_engine import CPMEngineBlock
 
     block = CPMEngineBlock()
-    result = await block.process(req.model_dump(), params={})
+    result = await block.process(req.model_dump(exclude_none=True), params={})
     if result.get("status") != "success":
         raise HTTPException(422, result.get("error", "CPM failed"))
     return result

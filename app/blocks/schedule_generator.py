@@ -57,6 +57,11 @@ class ScheduleGeneratorBlock(UniversalBlock):
             # forward them so the BOQ scope path is reachable through this
             # roadmap-named entry, not only the container method directly.
             "boq_items": data.get("boq_items") or params.get("boq_items") or [],
+            # The project's working week (or the project whose profile
+            # declares it) reaches generate_wbs, so a start date can be dated.
+            "work_weekdays": data.get("work_weekdays") or params.get("work_weekdays"),
+            "holidays": data.get("holidays") or params.get("holidays"),
+            "project_id": data.get("project_id") or params.get("project_id"),
         }
 
         try:
