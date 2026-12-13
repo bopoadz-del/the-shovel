@@ -42,7 +42,7 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "The commercial hat: cost build-ups, BOQ pricing and rate analysis, interim payments and certificates, cash flow and earned value. It checks consistency, sums what the documents contain and names what to verify; it does not state a market rate, estimate a quantity or propose a markup.",
+    "purpose": "The commercial hat: cost build-ups, BOQ pricing and rate analysis, interim payments and certificates, cash flow and earned value. It works each figure out from the project's own documents first, gives every figure with its source and its label (published benchmark, worked out, or the user's figure), lists every figure found for the same thing so the user chooses, and names what to verify.",
     "not_to_be_confused_with": [
       {
         "id": "kernel:contracts",
