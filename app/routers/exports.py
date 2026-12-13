@@ -1938,6 +1938,9 @@ async def export_conversation_message(
                 start_date=staged.get("start_date"),
                 target_milestones=staged.get("target_milestones") or None,
                 wbs_tree=staged.get("wbs_tree"),
+                # the week the staged dates were made on, else the project profile's
+                working_week=(staged.get("working_week")
+                              or _working_week(_ProjectWorkingWeek(), proj)),
             )
             fd, path = tempfile.mkstemp(
                 prefix=f"export-{conversation_id[:8]}-", suffix=".xlsx",

@@ -94,10 +94,14 @@ def test_schedule_generate_endpoint(client, monkeypatch):
 
 
 @pytest.mark.parametrize("path, handler", [("/v1/schedule/manpower", "schedule_manpower"),
-                                           ("/v1/schedule/fasttrack", "schedule_fasttrack")])
+                                           ("/v1/schedule/fasttrack", "schedule_fasttrack"),
+                                           ("/v1/schedule/generate", "schedule_generate"),
+                                           ("/v1/schedule/cpm", "schedule_cpm"),
+                                           ("/v1/schedule/export", "schedule_export")])
 def test_each_schedule_route_is_served_by_its_handler(path, handler):
-    # The manpower route carries the project's working week; the tests above
-    # drive it and its refusal, so a mutant of the handler is seen here.
+    # The generate, CPM, manpower and export routes carry the project's working
+    # week; the tests in this file and in test_working_week_every_entry_point
+    # drive them and their refusals, so a mutant of a handler is seen here.
     from app.routers import schedule
     served = [r.endpoint for r in app.routes
               if getattr(r, "path", None) == path and "POST" in getattr(r, "methods", ())]

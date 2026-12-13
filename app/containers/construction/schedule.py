@@ -369,6 +369,28 @@ def _histogram_calendar(
     return (calendar, start), None
 
 
+def _histogram_week_or_ask(
+    periods_on: Tuple[Any, Optional[Any]], period_unit: str,
+) -> Tuple[Optional[List[int]], Optional[Dict[str, Any]]]:
+    """The declared weekdays a histogram reply reports, or the ask for them.
+
+    Periods are only cut on a declared week. A programme with no placed days
+    has no period to cut, so the period builder does not ask; the histogram
+    still answers in the project's weeks or months, so without a declared
+    week it asks for one here rather than reply on a week nobody declared.
+    """
+    from app.core.project_calendar import needs_working_week
+
+    calendar = periods_on[0]
+    if calendar is None:
+        return None, {
+            "status": "error", "action": "resource_histogram",
+            "error": needs_working_week(f"The histogram's {period_unit}ly periods"),
+            "needs_input": ["work_weekdays"],
+        }
+    return list(calendar.work_weekdays), None
+
+
 def _stated_look_ahead_date(text: str) -> str | None:
     """ISO date the operator stated as today, or None.
 
@@ -1627,6 +1649,9 @@ class ConstructionScheduleMixin:
                 "error": f"Histogram computation failed: {exc}",
             }
 
+        weekdays, ask = _histogram_week_or_ask(periods_on, period_unit)
+        if ask is not None:
+            return ask
         hist_dict = hist.model_dump()
         return {
             "status": "success",
@@ -1643,7 +1668,7 @@ class ConstructionScheduleMixin:
             "total_assignments_in_schedule": len(task_resources),
             "resource_types_included": "RT_Labor",
             "source": "primavera_taskrsrc",
-            "work_weekdays": list(periods_on[0].work_weekdays),
+            "work_weekdays": weekdays,
             "note": (
                 "Time-phased man-hours from the schedule's real P6 TASKRSRC "
                 "RT_Labor assignments only (material/cost/equipment excluded); "
@@ -1920,6 +1945,9 @@ class ConstructionScheduleMixin:
                 "activities": names,
                 "by_trade": {},
             })
+        weekdays, ask = _histogram_week_or_ask(periods_on, period_unit)
+        if ask is not None:
+            return ask
         peak = max(periods, key=lambda hp: hp["total"], default=None)
         return {
             "status": "success",
@@ -1932,7 +1960,7 @@ class ConstructionScheduleMixin:
             "peak_period": peak["label"] if peak else "",
             "by_trade_totals": {},
             "source": "activity_cpm_counts",
-            "work_weekdays": list(periods_on[0].work_weekdays),
+            "work_weekdays": weekdays,
             "labor_unavailable_reason": reason,
             "note": (
                 f"{reason}. Period buckets are activity counts from CPM dates, "

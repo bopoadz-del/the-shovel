@@ -260,6 +260,17 @@ class PlanExecutor:
         milestones = session.data.get("target_milestones") or []
         if milestones:
             meta["target_milestones"] = milestones
+        # The project's declared working week sizes the weekly rows and dates
+        # the milestones: the step's own work_weekdays/holidays, else the week
+        # the staged WBS was dated on, else the profile of the step's project.
+        from app.core.project_calendar import WorkingWeekError, calendar_for_call
+        try:
+            calendar = calendar_for_call(
+                step.args, wbs.get("working_week"), session.data)
+        except WorkingWeekError as exc:
+            raise PlanExecutionError(str(exc)) from exc
+        if calendar is not None:
+            meta["working_week"] = calendar.model_dump(mode="json")
         wb = generate_cost_loaded_schedule(meta, bridged)
         fd, path = tempfile.mkstemp(prefix="sched_plan_", suffix=".xlsx"); _os.close(fd)
         wb.save(path)
