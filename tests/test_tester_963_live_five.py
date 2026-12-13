@@ -79,7 +79,13 @@ def _advisor_turn(args):
 
 @pytest.mark.parametrize("answer,kept", [("The trial section is at least 30 m long.", True),
                                          ("The trial section is at least 45 m long.", False)])
-def test_the_advisors_figure_is_credited_when_the_call_names_its_rule_id(answer, kept):
+def test_the_advisors_figure_is_credited_when_the_call_names_its_rule_id(answer, kept, monkeypatch):
+    import app.blocks as blocks
+    from app.blocks.construction_advisor import ConstructionAdvisorBlock
+
+    # The advisor is offered only where its block is installed; install it
+    # here so the check does not depend on which domain kits the run loads.
+    monkeypatch.setitem(blocks.BLOCK_REGISTRY, "construction_advisor", ConstructionAdvisorBlock)
     messages = _advisor_turn({"query": "How long should the asphalt compaction trial section be?",
                               "rule_id": "asphalt.compaction_trial_30m"})
     assert "30 m" in messages[-1]["content"]
