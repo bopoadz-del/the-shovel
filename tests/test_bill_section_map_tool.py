@@ -6,15 +6,19 @@ loop still uses for an item's rows, is checked here too. Neutral workbooks
 only; ``tests/test_bill_sections_one_source.py`` covers the index itself."""
 from __future__ import annotations
 
+import json
+import os
 import uuid
 
 import numpy as np
 import pytest
 
-from app.agents.base.bill_section_map import NAME, _error
+from app.agents.asleep.bill_section_map import NAME, _error
 from app.agents.core import tool_registry
 from app.core import bill_table_geometry as g
 from app.core.rag.vector_store import get_store
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _index(project_id: str, doc_id: str, chunks: list[str]) -> None:
@@ -55,22 +59,23 @@ def test_the_store_raises_on_failure_only_when_asked(monkeypatch, raise_errors):
 
 
 @pytest.mark.parametrize("hat", [None, "qaqc"])
-def test_the_tool_is_offered_on_the_driver_path_and_listed_in_the_catalogue(hat):
-    from app.agents.driver import catalogue, tools
+def test_the_sleeping_tool_is_on_no_tool_list_and_in_no_catalogue(hat):
+    # Owner, 13 Dec: one bill path only (bill_rows_read -> row ids ->
+    # bill_rows_aggregate). The section map sleeps: not registered, not
+    # offered, no catalogue entry, no retrieval-tool credit.
+    from app.agents.driver import catalogue, sources, tools
     from tests.test_driver_mode import _agent
 
     tool_registry.load()
-    assert NAME in tool_registry.tools_of("base")
+    assert NAME not in tool_registry.tools_of("base")
     offered = tools.offered(_agent(), "synthetic-proj", hat, ["design", "qaqc"])
     names = [(t.get("function") or {}).get("name") for t in offered]
-    assert NAME in names
-    entry = {e["id"]: e for e in catalogue.entries()}[f"tool:{NAME}"]
-    assert entry["code"] == {"tool": NAME}
-    assert entry["for"].startswith("The sections of a priced bill as its derived copy holds them")
-    assert entry["when_to_use"] and entry["when_not"]
-    assert [i["name"] for i in entry["inputs"]] == ["document_id"]
-    assert "params" not in entry["gaps"]
-    assert entry["source"]["file"] == "app/agents/base/bill_section_map.py"
+    assert NAME not in names
+    assert {"bill_rows_read", "bill_rows_aggregate"} <= set(names)
+    assert f"tool:{NAME}" not in {e["id"] for e in catalogue.entries()}
+    assert NAME not in sources.RETRIEVAL_TOOLS
+    with open(os.path.join(ROOT, "app", "agents", "manifests", "fork.base.json"), encoding="utf-8") as fh:
+        assert NAME not in json.load(fh)["available_tools"]
 
 
 def _turn(monkeypatch, project_id, first_call, answer):

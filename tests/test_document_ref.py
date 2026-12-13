@@ -240,7 +240,6 @@ async def test_both_totals_take_the_name(shelf, measure):
     ("table_rows_aggregate", {"row_ids": ["x-1.2"], "column": "B"}),
     ("bill_rows_read", {}),
     ("bill_rows_aggregate", {"row_ids": ["x-1.2"]}),
-    ("bill_section_map", {}),
 ])
 @pytest.mark.parametrize("value", ["kiln log", "no-such-key"])
 async def test_a_value_that_names_nothing_is_no_such_document(shelf, tool_name, args, value):
@@ -263,26 +262,6 @@ async def test_a_real_document_with_no_bill_still_says_so(shelf, tool_name, name
     project_id, _keys = shelf
     out = await _call(project_id, tool_name, {"document_id": name, "row_ids": ["x-1.2"]})
     assert out["result"]["reason"] == "no_derived_bill_sheet"
-
-
-@pytest.mark.asyncio
-async def test_the_section_map_takes_the_name(shelf):
-    # The name resolves to the same document as its key: both read the same
-    # derived-copy index.
-    project_id, keys = shelf
-    key = keys["lane works.pdf"]
-    by_key = await _call(project_id, "bill_section_map", {"document_id": key})
-    by_name = await _call(project_id, "bill_section_map", {"document_id": "lane works.pdf"})
-    assert by_key["ok"] is True and by_key["result"]["bills"][0]["sections"]
-    assert by_name == by_key
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["orchard.txt", "kiln log.xlsx"])
-async def test_a_real_document_with_no_indexed_text_is_not_called_missing(shelf, name):
-    project_id, _keys = shelf
-    out = await _call(project_id, "bill_section_map", {"document_id": name})
-    assert out["result"] == {"status": "error", "reason": "no_derived_bill_sheet"}
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])

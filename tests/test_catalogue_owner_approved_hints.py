@@ -33,8 +33,13 @@ from app.lib import formula_registry
 #: hints and one knowledge hint that sent bill rows to 'the bill row tool' or to
 #: a search were repointed to
 #: bill_rows_read, then the row ids named, then bill_rows_aggregate's checked sum.
-#: Only the tool and the steps changed; their pins are recomputed and PENDING the
-#: owner's read in that PR.
+#: Only the tool and the steps changed; their pins are recomputed and recorded
+#: as re-read on the owner's 13 Dec order (ruling 02:43Z), listed word for word
+#: in that PR's body.
+#: 13 Dec (owner: "keep only the working proved one"): bill_section_map is put
+#: to sleep, so bill_rows_aggregate's not_to_be_confused_with entry that named
+#: it now names bill_rows_read; only that entry changed, its pin is recomputed
+#: and recorded as re-read on the same order.
 #: The first seven are the owner's approval of c826083 (unchanged). The eleven
 #: stage 1 formulas after them are PENDING the owner's approval in the draft PR
 #: that added them (their pack words and a worked example); the PR body lists them.
@@ -96,7 +101,7 @@ APPROVED_HINT_SHA256 = {
     "tool:search_project_documents": "70fa2399d4759b80c94c2c446d0c0718fe43890a1f2b0e7af2b9b24365cc9f41",
     "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
     "tool:bill_rows_read": "a85ad4e918cb6a2b843f4490f1f809e1e6c9cb9fd3653d4755eee4f87c88a4bd",
-    "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
+    "tool:bill_rows_aggregate": "30a2c8b320d90c29b8ec2273d2c8e2f3e8ba0a4ca19da7bdfa5bea61efd8d89f",
     "tool:fetch_document": "183669db87ad1dd51df65db2f72de5f56432350d5b04e6890711e6f8f671ad6b",
     "tool:list_project_documents": "4421040ea0e8d3dbe14b0cbfd40d4fae14f7fb0dd32e84f683e1658ec4f77a10",
     "tool:table_rows_read": "61aeb717f7ba0534a05ed6c3dd0e91c695980d978f353c4b642aa0937688764e",

@@ -33,7 +33,7 @@ def _call(name, args, project_id="p"):
 # -- the files themselves ----------------------------------------------------
 
 @pytest.mark.parametrize("name", ["search_project_documents", "search_general_knowledge", "fetch_document",
-                                  "list_project_documents", "bill_section_map", "bill_rows_aggregate"])
+                                  "list_project_documents", "bill_rows_aggregate"])
 def test_each_retrieval_hint_is_written_and_approved_only_where_pinned(name):
     # Which files are approved is the owner's pin table
     # (tests/test_catalogue_owner_approved_hints.py); this file restates none.
@@ -191,7 +191,7 @@ async def test_bill_rows_a_row_without_reference_or_page_is_still_counted(tmp_pa
 async def test_section_map_one_document_sections_in_order_and_no_rows(tmp_path, monkeypatch, paths, sections):
     """The derived copy's sections, in order, each with its path and row
     count only: no quantity, amount or row text in any result."""
-    from app.agents.base.bill_section_map import handle_bill_section_map
+    from app.agents.asleep.bill_section_map import handle_bill_section_map
     from app.core import bill_derived, projects
     rows = [_row(path, 1, f"A{i}", f"Item {i}", "m3", "2", "8") for i, path in enumerate(paths)]
     path = str(tmp_path / "b.xlsx")

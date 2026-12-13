@@ -405,7 +405,7 @@
     },
     {
       "id": "tool:search_project_documents",
-      "fingerprint": "sha256:28f5a2b5f2893da2",
+      "fingerprint": "sha256:bdb2476569391414",
       "stage": 100,
       "approved": false,
       "purpose": "Searches inside this project's documents (imported Drive files included) and returns the passages that best match the query in rank order, up to top_k (default 5): one result per document, made of its best-matching pages, so a larger top_k brings no more of one document. A ranked sample, never every row: no complete count or total. A figure the passages do not show is not yet found, never a claim of absence.",
@@ -426,7 +426,7 @@
     },
     {
       "id": "tool:table_rows_aggregate",
-      "fingerprint": "sha256:f2d75478d8fd0fbc",
+      "fingerprint": "sha256:69cdbd9a47b854bf",
       "stage": 100,
       "approved": false,
       "purpose": "Counts the workbook rows named by id (ids from table_rows_read) and totals one column over them, or the product of two columns row by row (a quantity times its percent complete). A row whose cell is not a number is listed as not summed. Its count, sum and rows are reported as given, with no figure added by hand.",

@@ -87,8 +87,8 @@
         "difference": "A search returns a few ranked passages; this tool reads every row of the bill, so only it can give a complete count or total."
       },
       {
-        "id": "tool:bill_section_map",
-        "difference": "That one returns a bill's section headings; this one counts and totals the rows."
+        "id": "tool:bill_rows_read",
+        "difference": "That one reads a bill's rows, each with its id, section and heading path; this one counts and totals the rows named by those ids."
       }
     ],
     "question_kinds": [

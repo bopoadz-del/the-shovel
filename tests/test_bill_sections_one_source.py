@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.agents.base import bill_section_map as tool
+from app.agents.asleep import bill_section_map as tool
 from app.agents.core.tool_registry import ToolCall
 from app.core import bill_aggregate as agg
 from app.core import bill_table_geometry as g
