@@ -10,7 +10,11 @@ documents and the user give no figure of their own.
 
 Every figure below carries its source. A row is either a Shovel golden norm or
 a row of a live reference file (named, with the arithmetic where the figure is
-worked out from it). A figure with no source is not taught here.
+worked out from it), a formula's own factor, the project's documents, or the
+owner (named, with the date).
+
+Figures with no source are not taught: the model works them out from the
+project's documents, uses a Shovel golden norm or a reference row, or asks.
 
 ## Order of priority, highest first
 
@@ -52,7 +56,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 
 | Norm | Value | Source |
 |---|---|---|
-| Steel | market mid rate | market rate reference, rebar row (construction_catalog_rates_ksa_2025) |
+| Steel | market mid rate | construction_catalog_rates_ksa_2025, rebar row (the market rate reference) |
 | Steel | 2,600 cu a tonne | Shovel golden norm |
 | Waste | 5% on steel | productivity_norms_planning_defaults, rebar waste and laps allowance 5 to 10% (low end) |
 | Waste | 10% on steel | Shovel golden norm |
@@ -97,6 +101,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 | Blinding thickness | read from the drawing | the project's drawings |
 | Dry volume factor | 1.54 (dry materials for 1 m3 of wet concrete) | formula concrete_mix_proportions, the factor it uses |
 | Cement bag | 50 kg | construction_rates_gulf_ksa_2025, cement (50 kg bag) |
+| Nominal mix for blinding | 1:3:6 | owner, 13 Dec 2026 |
 | Blinding width | the excavation width at formation level (from the drawing or the excavation design) | the project's drawings |
 
 ## 5. Waterproofing (membrane)

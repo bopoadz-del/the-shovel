@@ -131,6 +131,63 @@ def test_every_table_row_names_its_source(name):
             assert len(cells) == 3, cells
 
 
+_OWNER_SOURCE = re.compile(r"^owner, \d{1,2} [A-Z][a-z]{2} \d{4}$")
+
+
+def _source_kind(cell: str) -> str:
+    """The kind of source a cell names, or '' when it names none. A
+    reference file counts only when it is a live note in docs/knowledge; a
+    formula only by its id in the formula library."""
+    if cell == "Shovel golden norm":
+        return "golden"
+    if _OWNER_SOURCE.match(cell):
+        return "owner"
+    if cell.startswith("the project's "):
+        return "project"
+    m = re.match(r"^formulas? ([a-z_]+)(?: and ([a-z_]+))?,", cell)
+    if m:
+        from app.lib import formula_registry
+        ids = [i for i in m.groups() if i]
+        return "formula" if all(formula_registry.get(i) for i in ids) else ""
+    m = re.match(r"^([a-z0-9_]+)[ ,]", cell)
+    if m and os.path.isfile(os.path.join(_knowledge_dir(), m.group(1) + ".md")):
+        return "reference"
+    return ""
+
+
+def test_every_norm_source_is_a_known_kind():
+    """Figures with no source are not taught (13:06Z). A source cell must
+    name a golden norm, a live reference note, a formula, the project's
+    documents, or the owner with a date; any other text is no source."""
+    rows = _table_rows(_text())
+    kinds = {cells[-1]: _source_kind(cells[-1]) for cells in rows}
+    assert all(kinds.values()), {c: k for c, k in kinds.items() if not k}
+    assert {"golden", "reference", "formula", "project", "owner"} <= set(kinds.values())
+
+
+@pytest.mark.parametrize("cell,kind", [
+    ("Shovel golden norm", "golden"),
+    ("owner, 13 Dec 2026", "owner"),
+    ("productivity_norms_planning_defaults, rebar row", "reference"),
+    ("formula concrete_mix_proportions, the factor it uses", "formula"),
+    ("formula no_such_formula_id, its factor", ""),
+    ("a_note_that_does_not_exist, some row", ""),
+    ("set in a test set", ""),
+    ("owner", ""),
+])
+def test_source_kind_reads_a_cell(cell, kind):
+    assert _source_kind(cell) == kind
+
+
+@pytest.mark.parametrize("words", [
+    "figures with no source are not taught",
+    "works them out from the project's documents, uses a shovel golden norm "
+    "or a reference row, or asks",
+])
+def test_the_file_says_unsourced_figures_are_not_taught(words):
+    assert words in " ".join(_text().split()).lower()
+
+
 def test_the_rules_for_every_answer_keep_the_three_lines():
     section = _text().split("## Rules for every answer", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(section.split()).lower()
