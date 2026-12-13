@@ -153,7 +153,7 @@
     {
       "id": "formula:manhours_scurve",
       "fingerprint": "sha256:cfdc1d4167b8550f",
-      "approved": false,
+      "approved": true,
       "purpose": "Planned and actual man-hours to date as percentages of the planned total, and a productivity index: the planned percentage divided by the actual percentage.",
       "not_to_be_confused_with": [
         {
