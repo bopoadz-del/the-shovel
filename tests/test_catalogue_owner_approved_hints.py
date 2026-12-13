@@ -277,19 +277,27 @@ def test_a_lookup_hands_the_model_the_approved_hints(shipped, ids):
         assert found[entry_id]["for"] == catalogue._one_line(purpose)
 
 
-def _unapproved_with_a_purpose(shipped, count):
+def _unapproved_with_a_purpose(shipped):
     picked = sorted(i for i, d in shipped.items()
                     if not d["hints"]["approved"] and d["hints"]["purpose"].strip())
-    assert len(picked) >= count
-    return picked[:count]
+    assert picked
+    return picked
 
 
 def test_an_unapproved_purpose_reaches_nothing(shipped, entries):
-    for entry_id in _unapproved_with_a_purpose(shipped, 2):
-        entry = entries[entry_id]
-        purpose = shipped[entry_id]["hints"]["purpose"].strip()
-        assert purpose not in (entry["when_to_use"] or "")
-        assert purpose not in (entry["when_not"] or "")
+    # Every unapproved purpose, of every kind of file. Not every file is a
+    # catalogue entry (a kernel's hints ride the hat), so the assembled
+    # system message -- no hat and each hat -- is read too.
+    systems = [_flat(context.system_message(None, None, h)["content"])
+               for h in [None] + [x["discipline"] for x in context.hats()]]
+    for entry_id in _unapproved_with_a_purpose(shipped):
+        purpose = _flat(shipped[entry_id]["hints"]["purpose"])
+        entry = entries.get(entry_id)
+        if entry is not None:
+            assert purpose not in _flat(entry["when_to_use"])
+            assert purpose not in _flat(entry["when_not"])
+        for system in systems:
+            assert purpose not in system, entry_id
 
 
 @pytest.mark.parametrize("entry_id", ["formula:rebar_weight", "formula:cpm_network"])
