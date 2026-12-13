@@ -1151,6 +1151,10 @@ def _first_pass_composes_figure(user_message: str, evidence: str) -> bool:
     combined Part Summary total. Each composer is consulted only for the ask
     shape it serves, exactly as the short-circuit paths consult it.
     """
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate. This excerpt
+    # composer stays, unreachable, until the live check passes.
+    return False
     from app.core.rag.retriever import (
         compose_combined_part_summary_total,
         compose_part_summary_total,
@@ -9363,6 +9367,10 @@ def _should_short_circuit_priced_boq(
     were already in the excerpts — do not wait on OpenRouter. Predispatch
     deliverables keep the LLM path.
     """
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate. This excerpt
+    # composer stays, unreachable, until the live check passes.
+    return ""
     if has_predispatch:
         return ""
     # The composed row answers "what is the amount". It does not answer
@@ -9625,6 +9633,10 @@ def _should_short_circuit_part_summary(
     third said the total was not found. The figure was already in the
     demolition-bill excerpts. Predispatch deliverables keep the LLM.
     """
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate. This excerpt
+    # composer stays, unreachable, until the live check passes.
+    return ""
     if has_predispatch:
         return ""
     return _compose_part_summary_instead_of_retry("", rag_sys_msg, messages)
@@ -9635,12 +9647,15 @@ def _compose_excerpt_boq_instead_of_retry(
     rag_sys_msg: dict[str, Any] | None,
     messages: list[dict[str, Any]] | None,
 ) -> str:
-    """Priced CESMM row, else Part Summary page total, else ''."""
-    return (
-        _compose_priced_boq_instead_of_retry(text, rag_sys_msg, messages)
-        or _compose_part_summary_instead_of_retry(text, rag_sys_msg, messages)
-        or _compose_user_priced_takeoff_instead_of_retry(text, messages)
-    )
+    """The user's own priced takeoff (volume x the user's rate), else ''.
+
+    Asleep (owner, 13 Dec): the two bill parts (priced CESMM row, Part
+    Summary page total, both composed from excerpts) no longer answer.
+    Bill facts reach the model only through bill_rows_read -> row ids ->
+    bill_rows_aggregate. The user-priced part reads the user's figures,
+    not the bill's, and stays.
+    """
+    return _compose_user_priced_takeoff_instead_of_retry(text, messages)
 
 
 def _compose_user_priced_takeoff_instead_of_retry(
@@ -10479,11 +10494,11 @@ _PRE_GATE_ANSWER_COMPOSERS: list[tuple[str, Any]] = [
     ("delay_damages_over_period", lambda t, m, r, p, e: _graft_composed_delay_damages_over_period(t, r, m, project_id=p, extra_project_ids=e)),
     ("asked_contract_particular", lambda t, m, r, p, e: _graft_asked_contract_particular(t, r, m, project_id=p, extra_project_ids=e or None)),
     ("percentage_of_aca", lambda t, m, r, p, e: _graft_composed_percentage_of_aca(t, r, m, project_id=p, extra_project_ids=e)),
-    ("priced_boq_item", lambda t, m, r, p, e: _graft_priced_boq_item(t, r, m)),
-    ("part_summary_total", lambda t, m, r, p, e: _graft_part_summary_total(t, r, m)),
-    ("combined_part_summary_total", lambda t, m, r, p, e: _graft_combined_part_summary_total(t, r, m)),
+    # Asleep (owner, 13 Dec), bill figure from excerpts: ("priced_boq_item", lambda t, m, r, p, e: _graft_priced_boq_item(t, r, m)),
+    # Asleep (owner, 13 Dec), bill figure from excerpts: ("part_summary_total", lambda t, m, r, p, e: _graft_part_summary_total(t, r, m)),
+    # Asleep (owner, 13 Dec), bill figure from excerpts: ("combined_part_summary_total", lambda t, m, r, p, e: _graft_combined_part_summary_total(t, r, m)),
     ("named_community_tfc_span", lambda t, m, r, p, e: _graft_named_community_tfc_span(t, r, m, project_id=p, extra_project_ids=e)),
-    ("rate_only_item", lambda t, m, r, p, e: _graft_rate_only_item(t, r, m)),
+    # Asleep (owner, 13 Dec), bill figure from excerpts: ("rate_only_item", lambda t, m, r, p, e: _graft_rate_only_item(t, r, m)),
     ("honest_contract_refusal", lambda t, m, r, p, e: _graft_honest_contract_refusal(t, r, m)),
     ("deterministic_cost", lambda t, m, r, p, e: _graft_deterministic_cost_calc(t, m)),
     ("supplied_input_calculation", lambda t, m, r, p, e: _graft_supplied_input_calculation(t, m, r)),

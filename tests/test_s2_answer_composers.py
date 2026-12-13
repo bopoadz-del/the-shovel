@@ -19,10 +19,12 @@ EXPECTED_PRE_GATE = {
     "complete_calc", "boq_scope_wbs", "operator_claim_facts", "concrete_volume",
     "user_priced_takeoff", "stated_total_follow_up", "milestone_arithmetic",
     "delay_damages_daily", "delay_damages_over_period", "asked_contract_particular",
-    "percentage_of_aca", "priced_boq_item", "part_summary_total",
-    "combined_part_summary_total", "named_community_tfc_span", "rate_only_item",
+    "percentage_of_aca", "named_community_tfc_span",
     "honest_contract_refusal", "deterministic_cost", "supplied_input_calculation",
 }
+# priced_boq_item, part_summary_total, combined_part_summary_total and
+# rate_only_item are asleep (owner, 13 Dec): bill facts reach the model only
+# through bill_rows_read -> row ids -> bill_rows_aggregate.
 EXPECTED_POST_GATE = {"computed_slab_thickness", "named_standard_attribution"}
 
 # A probe case id is a bare letter+digits token (e4, a2, m17, f1, ...).

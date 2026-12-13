@@ -198,18 +198,20 @@ def test_graft_keeps_an_already_stated_total():
     assert _graft_part_summary_total(already, rag, _msgs(LIVE_B3)) == already
 
 
-def test_postprocess_empty_hang_states_fixture_total():
+def test_postprocess_empty_hang_does_not_graft_fixture_total():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     rag = _sys(S2)
     out = _postprocess_answer("", rag, _msgs(LIVE_B3))
-    assert _has_fixture_total(out)
-    assert out != _CG_REFUSAL
+    assert not _has_fixture_total(out)
 
 
-def test_postprocess_not_found_states_live_total():
+def test_postprocess_not_found_does_not_graft_live_total():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     rag = _sys(LIVE_OCR)
     out = _postprocess_answer(NOT_FOUND, rag, _msgs(LIVE_B3))
-    assert _has_live_total(out)
-    assert "not found" not in out.lower()
+    assert not _has_live_total(out)
 
 
 def test_retry_skip_composes_instead_of_another_llm_hop():
@@ -222,7 +224,9 @@ def test_retry_skip_composes_instead_of_another_llm_hop():
     assert answer_states_part_summary(filled, parsed)
 
 
-def test_inject_fires_part_summary_header_on_b3_not_b4():
+def test_inject_fires_no_part_summary_header():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     chunks = [
         Chunk(
             chunk_id="s2", project_id="p_master", doc_id="s2",
@@ -231,17 +235,18 @@ def test_inject_fires_part_summary_header_on_b3_not_b4():
     ]
     b3 = format_chunks_as_system_message(chunks, 4, query=LIVE_B3)["content"]
     b4 = format_chunks_as_system_message(chunks, 4, query=LIVE_B4)["content"]
-    assert "PART SUMMARY TOTAL" in b3
-    assert FIXTURE_AMT in b3.replace(",", "")
+    assert "PART SUMMARY TOTAL" not in b3
     assert "PART SUMMARY TOTAL" not in b4
 
 
-def test_short_circuit_skips_provider_when_summary_is_in_rag():
+def test_short_circuit_no_longer_skips_provider_on_summary():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     rag = _sys(S2)
     out = _should_short_circuit_part_summary(
         rag, _msgs(LIVE_B3), has_predispatch=False,
     )
-    assert _has_fixture_total(out)
+    assert out == ""
     assert _should_short_circuit_part_summary(
         rag, _msgs(LIVE_B3), has_predispatch=True,
     ) == ""
@@ -258,7 +263,9 @@ def test_chunk_states_sparse_footer_and_s2_row():
 
 
 @pytest.mark.asyncio
-async def test_chat_short_circuits_b3_without_calling_llm(monkeypatch):
+async def test_chat_calls_the_model_on_b3_not_the_excerpt_composer(monkeypatch):
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     """Live 0d9fd23 H3: provider hang / not-found must not empty the turn."""
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", STUB_TOKEN_02)
@@ -296,11 +303,8 @@ async def test_chat_short_circuits_b3_without_calling_llm(monkeypatch):
     )
 
     result = await agent.chat(LIVE_B3, project_id="p_master")
-    assert calls["n"] == 0
-    assert result["status"] == "success"
-    assert _has_live_total(result["answer"])
-    assert LIVE_PRETTY in result["answer"] or LIVE_AMT in result["answer"].replace(",", "")
-    assert result["iterations"] == 0
+    assert calls["n"] >= 1
+    assert not _has_live_total(result.get("answer") or "")
 
 
 def _chunk(cid, doc_id, score, text):

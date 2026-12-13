@@ -188,19 +188,19 @@ def test_postprocess_b4_b5_keeps_priced_figures_on_soup():
     assert STORM_WATER_RATE_ONLY not in b5.lower()
 
 
-def test_inject_does_not_fire_rate_only_header_on_b4_or_b5_soup():
+def test_inject_fires_no_bill_header_on_b4_b5_or_g4_soup():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     chunks = [_chunk("soup", SOUP_DOC, 0.9, SOUP)]
     b4 = format_chunks_as_system_message(chunks, 4, query=LIVE_B4)["content"]
     b5 = format_chunks_as_system_message(chunks, 4, query=LIVE_B5)["content"]
     g4 = format_chunks_as_system_message(chunks, 4, query=LIVE_G4)["content"]
     assert "RATE ONLY" not in b4
     assert "RATE ONLY" not in b5
-    assert "RATE ONLY" in g4
-    assert "PRICED BOQ ROW" in b4
-    assert "PRICED BOQ ROW" in b5
+    assert "RATE ONLY" not in g4
+    assert "PRICED BOQ ROW" not in b4
+    assert "PRICED BOQ ROW" not in b5
     assert "PRICED BOQ ROW" not in g4
-    assert B4_QTY in b4
-    assert B5_AMT in b5
 
 
 def _install_soup_corpus(monkeypatch, *, extra_priced: bool):

@@ -234,41 +234,49 @@ def test_graft_replaces_storm_water_rate_only_misroute():
     assert STORM_WATER not in out.lower()
 
 
-def test_postprocess_empty_hang_states_b4_figures():
+def test_postprocess_empty_hang_does_not_graft_b4_figures():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     rag = _sys(SOUP)
     out = _postprocess_answer("", rag, _msgs(LIVE_B4))
-    assert _has_b4_figures(out)
-    assert out != _CG_REFUSAL
+    assert not _has_b4_figures(out)
     assert STORM_WATER not in out.lower()
 
 
-def test_postprocess_question_echo_states_b4_figures():
+def test_postprocess_question_echo_does_not_graft_b4_figures():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     rag = _sys(SOUP)
     out = _postprocess_answer(QUESTION_ECHO, rag, _msgs(LIVE_B4))
-    assert _has_b4_figures(out)
+    assert not _has_b4_figures(out)
     assert STORM_WATER not in out.lower()
 
 
-def test_postprocess_b5_empty_still_states_fence_amount():
+def test_postprocess_b5_empty_does_not_graft_fence_amount():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     rag = _sys(SOUP)
     out = _postprocess_answer("", rag, _msgs(LIVE_B5))
-    assert _has_b5_figures(out)
+    assert not _has_b5_figures(out)
     assert STORM_WATER not in out.lower()
 
 
-def test_postprocess_g4_still_states_rate_only_not_priced():
+def test_postprocess_g4_does_not_graft_rate_only_or_priced():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     rag = _sys(SOUP)
     out = _postprocess_answer(
         "I'm ready to help. Please let me know what you need.",
         rag, _msgs(LIVE_G4),
     )
-    assert "Rate Only" in out
-    assert "D529.3" in out
+    assert "Rate Only" not in out
     assert B4_AMT not in out.replace(",", "")
     assert B5_AMT not in out.replace(",", "")
 
 
-def test_g4_fence_on_mixed_sar_soup():
+def test_g4_fence_on_mixed_sar_soup_parses_but_does_not_graft():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     """G4 stays Rate Only when the same page has priced SAR D549.2 / D599.5."""
     assert compose_priced_boq_row(LIVE_G4, MIXED_SAR_SOUP) is None
     parsed_b5 = compose_priced_boq_row(LIVE_B5, MIXED_SAR_SOUP)
@@ -280,12 +288,11 @@ def test_g4_fence_on_mixed_sar_soup():
         "I'm ready to help. Please let me know what you need.",
         rag, _msgs(LIVE_G4),
     )
-    assert "Rate Only" in g4
-    assert "D529.3" in g4
+    assert "Rate Only" not in g4
     assert B5_AMT not in g4.replace(",", "")
     assert B4_AMT not in g4.replace(",", "")
     b5 = _postprocess_answer("", rag, _msgs(LIVE_B5))
-    assert _has_b5_figures(b5)
+    assert not _has_b5_figures(b5)
     assert STORM_WATER not in b5.lower()
     assert "Rate Only" not in b5
 
@@ -301,7 +308,9 @@ def test_retry_skip_composes_instead_of_another_llm_hop():
     assert answer_states_priced_boq(filled, parsed)
 
 
-def test_inject_fires_priced_header_on_b4_not_g4():
+def test_inject_fires_no_bill_header_on_b4_b5_or_g4():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     chunks = [
         Chunk(
             chunk_id="soup", project_id="p_master", doc_id="soup",
@@ -311,14 +320,12 @@ def test_inject_fires_priced_header_on_b4_not_g4():
     b4 = format_chunks_as_system_message(chunks, 4, query=LIVE_B4)["content"]
     b5 = format_chunks_as_system_message(chunks, 4, query=LIVE_B5)["content"]
     g4 = format_chunks_as_system_message(chunks, 4, query=LIVE_G4)["content"]
-    assert "PRICED BOQ ROW" in b4
-    assert "PRICED BOQ ROW" in b5
+    assert "PRICED BOQ ROW" not in b4
+    assert "PRICED BOQ ROW" not in b5
     assert "RATE ONLY" not in b4
     assert "RATE ONLY" not in b5
-    assert "RATE ONLY" in g4
+    assert "RATE ONLY" not in g4
     assert "PRICED BOQ ROW" not in g4
-    assert B4_QTY in b4
-    assert B5_AMT in b5
     sar = format_chunks_as_system_message(
         [
             Chunk(
@@ -328,8 +335,7 @@ def test_inject_fires_priced_header_on_b4_not_g4():
         ],
         4, query=LIVE_B5,
     )["content"]
-    assert "PRICED BOQ ROW" in sar
-    assert B5_AMT in sar.replace(",", "")
+    assert "PRICED BOQ ROW" not in sar
 
 
 def test_rate_only_graft_still_wins_for_g4_on_soup():
@@ -343,13 +349,14 @@ def test_rate_only_graft_still_wins_for_g4_on_soup():
     assert priced == out
 
 
-def test_short_circuit_skips_provider_when_priced_row_is_in_rag():
+def test_short_circuit_no_longer_skips_provider_on_priced_row():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     rag = _sys(SOUP)
     out = _should_short_circuit_priced_boq(
         rag, _msgs(LIVE_B4), has_predispatch=False,
     )
-    assert _has_b4_figures(out)
-    assert STORM_WATER not in out.lower()
+    assert out == ""
     assert _should_short_circuit_priced_boq(
         rag, _msgs(LIVE_B4), has_predispatch=True,
     ) == ""
@@ -359,7 +366,9 @@ def test_short_circuit_skips_provider_when_priced_row_is_in_rag():
 
 
 @pytest.mark.asyncio
-async def test_chat_short_circuits_b4_without_calling_llm(monkeypatch):
+async def test_chat_calls_the_model_on_b4_not_the_excerpt_composer(monkeypatch):
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     """Live 2ceef76 retest: provider died with the unavailable banner.
 
     When RAG already has priced D599.5, do not call the LLM. Health can
@@ -405,15 +414,14 @@ async def test_chat_short_circuits_b4_without_calling_llm(monkeypatch):
     monkeypatch.setattr("app.agents.runtime.rag_inject", fake_rag_inject)
 
     result = await agent.chat(LIVE_B4, project_id="p_master")
-    assert calls["n"] == 0
-    assert result["status"] == "success"
-    assert _has_b4_figures(result["answer"])
-    assert STORM_WATER not in result["answer"].lower()
-    assert result["iterations"] == 0
+    assert calls["n"] >= 1
+    assert not _has_b4_figures(result.get("answer") or "")
 
 
 @pytest.mark.asyncio
-async def test_chat_stream_short_circuits_b4_without_calling_llm(monkeypatch):
+async def test_chat_stream_calls_the_model_on_b4_not_the_excerpt_composer(monkeypatch):
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", STUB_TOKEN_02)
     monkeypatch.setattr(
@@ -452,13 +460,13 @@ async def test_chat_stream_short_circuits_b4_without_calling_llm(monkeypatch):
     events = []
     async for evt in agent.chat_stream(LIVE_B4, project_id="p_master"):
         events.append(evt)
-    assert calls["n"] == 0
+    assert calls["n"] >= 1
     tokens = "".join(
         e.get("content") or "" for e in events if e.get("type") == "token"
     )
-    end = next(e for e in events if e.get("type") == "end")
-    assert _has_b4_figures(tokens) or _has_b4_figures(end.get("content") or "")
-    assert not any(e.get("type") == "error" for e in events)
+    end = next((e for e in events if e.get("type") == "end"), {})
+    assert not _has_b4_figures(tokens)
+    assert not _has_b4_figures(end.get("content") or "")
 
 
 def test_graft_replaces_b5_empty_echo_and_search_promise():
@@ -472,13 +480,14 @@ def test_graft_replaces_b5_empty_echo_and_search_promise():
         assert "Rate Only" not in out
 
 
-def test_short_circuit_skips_provider_when_b5_priced_row_is_in_rag():
+def test_short_circuit_no_longer_skips_provider_on_b5_priced_row():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     rag = _sys(LIVE_B5_SAR)
     out = _should_short_circuit_priced_boq(
         rag, _msgs(LIVE_B5), has_predispatch=False,
     )
-    assert _has_b5_figures(out)
-    assert STORM_WATER not in out.lower()
+    assert out == ""
     assert _should_short_circuit_priced_boq(
         rag, _msgs(LIVE_B5), has_predispatch=True,
     ) == ""
@@ -488,7 +497,9 @@ def test_short_circuit_skips_provider_when_b5_priced_row_is_in_rag():
 
 
 @pytest.mark.asyncio
-async def test_chat_short_circuits_b5_without_calling_llm(monkeypatch):
+async def test_chat_calls_the_model_on_b5_not_the_excerpt_composer(monkeypatch):
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     """Same provider-unavailable fix as #547 B4, for D549.2."""
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", STUB_TOKEN_02)
@@ -530,11 +541,8 @@ async def test_chat_short_circuits_b5_without_calling_llm(monkeypatch):
     )
 
     result = await agent.chat(LIVE_B5, project_id="p_master")
-    assert calls["n"] == 0
-    assert result["status"] == "success"
-    assert _has_b5_figures(result["answer"])
-    assert STORM_WATER not in result["answer"].lower()
-    assert result["iterations"] == 0
+    assert calls["n"] >= 1
+    assert not _has_b5_figures(result.get("answer") or "")
 
 
 # Live WAVE 2 B5 on be93dee: Rate Only (PART NR. 3) vs Excluded
@@ -594,7 +602,9 @@ def test_stained_part_nr_3_window_still_composes_280320():
     assert chunk_states_priced_item(STAINED_PART_NR_3, ["d549.2"])
 
 
-def test_rate_only_plus_excluded_conflict_does_not_suppress_priced_amount():
+def test_rate_only_plus_excluded_conflict_is_left_to_the_model():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     """Live be93dee refuse: Rate Only vs Excluded must not hide 280,320."""
     for hung in ("", CONFLICT_REFUSE, _CG_REFUSAL, B5_QUESTION_ECHO):
         out = _graft_priced_boq_item(hung, B5_SIBLING_RAG, _msgs(LIVE_B5))
@@ -606,18 +616,18 @@ def test_rate_only_plus_excluded_conflict_does_not_suppress_priced_amount():
         CONFLICT_REFUSE, B5_SIBLING_RAG, _msgs(LIVE_B5),
     ) == CONFLICT_REFUSE
     post = _postprocess_answer(CONFLICT_REFUSE, B5_SIBLING_RAG, _msgs(LIVE_B5))
-    assert _has_b5_figures(post)
-    assert "cannot confirm" not in post.lower()
+    assert not _has_b5_figures(post)
     g4 = _postprocess_answer(
         "I'm ready to help. Please let me know what you need.",
         B5_SIBLING_RAG, _msgs(LIVE_G4),
     )
-    assert "Rate Only" in g4
-    assert "D529.3" in g4
+    assert "Rate Only" not in g4
     assert B5_AMT not in g4.replace(",", "")
 
 
-def test_inject_prefers_priced_header_when_rate_only_and_excluded_siblings():
+def test_inject_fires_no_bill_header_with_rate_only_and_excluded_siblings():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     chunks = [
         Chunk(
             chunk_id="part3", project_id="p_master", doc_id="part3",
@@ -633,9 +643,8 @@ def test_inject_prefers_priced_header_when_rate_only_and_excluded_siblings():
         ),
     ]
     b5 = format_chunks_as_system_message(chunks, 4, query=LIVE_B5)["content"]
-    assert "PRICED BOQ ROW" in b5
+    assert "PRICED BOQ ROW" not in b5
     assert "RATE ONLY" not in b5
-    assert B5_AMT in b5.replace(",", "")
     g4 = format_chunks_as_system_message(chunks, 4, query=LIVE_G4)["content"]
-    assert "RATE ONLY" in g4
+    assert "RATE ONLY" not in g4
     assert "PRICED BOQ ROW" not in g4

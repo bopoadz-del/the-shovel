@@ -627,9 +627,16 @@ def format_chunks_as_system_message(
     # Without this the model refused a Rate Only vs Excluded conflict
     # and never wrote 280,320. The Rate Only line fires only when
     # no priced triple exists for the asked item.
+    # Asleep (owner, 13 Dec): the PRICED BOQ ROW, RATE ONLY and PART
+    # SUMMARY TOTAL headers read a bill figure out of the excerpts and tell
+    # the model "That IS the answer". Bill facts reach the model only
+    # through bill_rows_read -> row ids -> bill_rows_aggregate, so no ask
+    # sets them. The code stays, unreachable, until the live check passes.
+    _bill_headers_asleep = True
     _boq_codes = (
         extract_asked_cesmm_codes(query)
         if query and query_asks_for_boq_item_amount(query)
+        and not _bill_headers_asleep
         else []
     )
     _priced_row = (
@@ -667,6 +674,7 @@ def format_chunks_as_system_message(
         if (
             query
             and query_asks_for_part_summary_total(query)
+            and not _bill_headers_asleep
         )
         else None
     )

@@ -126,7 +126,9 @@ def test_composer_is_consulted_only_for_its_ask_shape(
     monkeypatch.setattr(
         retriever, "compose_combined_part_summary_total", lambda q, e: {"t": "2"},
     )
-    assert runtime._first_pass_composes_figure("what is the total", "x") is True
+    # Asleep (owner, 13 Dec): no excerpt composer skips the evidence loop,
+    # whatever the ask shape. Bill facts come only through bill_rows_read.
+    assert runtime._first_pass_composes_figure("what is the total", "x") is False
     monkeypatch.setattr(retriever, "query_asks_for_part_summary_total", lambda q: False)
     monkeypatch.setattr(retriever, "query_asks_combined_part_summary", lambda q: False)
     assert runtime._first_pass_composes_figure("what is the total", "x") is False

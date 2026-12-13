@@ -290,7 +290,9 @@ def test_b5_priced_fence_is_not_treated_as_rate_only(monkeypatch):
     assert any("1,200.00" in (c.text or "") for c in chunks)
 
 
-def test_inject_states_rate_only_on_a_single_class_set():
+def test_inject_states_no_rate_only_header_on_a_single_class_set():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     """Live miss: mixed-class SOURCE CLASS never fired; the model hedged."""
     msg = format_chunks_as_system_message(
         [_chunk("ro", RO_DOC, 0.9, RATE_ONLY_ROW)],
@@ -298,9 +300,7 @@ def test_inject_states_rate_only_on_a_single_class_set():
         query=LIVE_G4,
     )
     text = msg["content"]
-    assert "RATE ONLY" in text
-    assert "Rate Only" in text
-    assert "generic acknowledgement" in text
+    assert "RATE ONLY" not in text
     assert "SOURCE CLASS" not in text
 
 
@@ -396,12 +396,13 @@ def test_graft_does_not_invent_when_the_excerpt_has_no_rate_only():
     assert _graft_rate_only_item(GENERIC_GREETING, rag, msgs) == GENERIC_GREETING
 
 
-def test_postprocess_g4_greeting_states_rate_only():
+def test_postprocess_g4_greeting_does_not_graft_rate_only():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     rag = _sys(RATE_ONLY_ROW)
     msgs = [{"role": "user", "content": LIVE_G4}]
     out = _postprocess_answer(GENERIC_GREETING, rag, msgs)
-    assert "Rate Only" in out
-    assert out != _CG_REFUSAL
+    assert "Rate Only" not in out
     assert "upload your priced BOQ" not in out.lower()
     assert "68,500" not in out
 

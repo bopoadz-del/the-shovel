@@ -265,17 +265,21 @@ async def test_augment_no_longer_leads_with_the_bill(monkeypatch, ask):
     """Asleep (owner, 13 Dec: one bill path only). The turn's first pass
     reaches the composer and the model in its own order, with no bill-lead
     note: the bill-led reorder is off the turn."""
+    import app.agents.runtime as runtime_mod
     import app.core.projects as projects
-    import app.core.rag.retriever as retriever
+    import app.core.rag.route as rag_route
 
     seen: list[str] = []
 
-    def _compose(_q, evidence):
-        seen.append(evidence)
-        return {"qty": "1", "rate": "1", "amount": "1"}
+    # The excerpt composers are asleep too, so the turn is observed at the
+    # evidence gate: the first pass it reads is the first pass the model gets.
+    def _coverage(_question, first_pass, **_k):
+        seen.append(first_pass)
+        return (), ()
 
     monkeypatch.setattr(projects, "list_document_names", _docs())
-    monkeypatch.setattr(retriever, "compose_priced_boq_row", _compose)
+    monkeypatch.setattr(rag_route, "question_coverage", _coverage)
+    monkeypatch.setattr(runtime_mod, "_wants_source_coverage_plan", lambda q, e: False)
     _item, bill_row, sheet_row = ITEMS[0]
     rag = {"role": "system", "content": _context(
         _chunk(SHEET_ID, 0, sheet_row, 0.9), _chunk(BILL_ID, 7, bill_row, 0.7),
@@ -288,7 +292,7 @@ async def test_augment_no_longer_leads_with_the_bill(monkeypatch, ask):
 
     class _NoLLM:
         async def _call_llm(self, *a, **k):
-            raise AssertionError("no LLM call when the composer answers")
+            raise AssertionError("no LLM call when the gate finds no gap")
 
     out = await _agentic_figure_retrieval_augment(_NoLLM(), ask, "p-test", "k", "u", rag)
     assert out["content"] == rag["content"]

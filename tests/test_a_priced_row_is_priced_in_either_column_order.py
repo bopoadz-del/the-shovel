@@ -209,7 +209,9 @@ def test_a_plain_amount_question_is_a_lookup():
     assert not query_is_a_check_not_a_lookup(G4)
 
 
-def test_the_runtime_shortcut_steps_aside_for_a_check_and_not_for_a_lookup():
+def test_the_runtime_shortcut_steps_aside_for_a_check_and_for_a_lookup():
+    # Asleep (owner, 13 Dec): bill facts reach the model only through
+    # bill_rows_read -> row ids -> bill_rows_aggregate, never from excerpts.
     from app.agents.runtime import _should_short_circuit_priced_boq
 
     rag = {"role": "system", "content": "Project excerpts:\n" + UNIT_FIRST}
@@ -217,7 +219,7 @@ def test_the_runtime_shortcut_steps_aside_for_a_check_and_not_for_a_lookup():
     check = [{"role": "user", "content":
               "Verify: does 3,504 m at SAR 80.00/m equal the stated D549.2 amount?"}]
 
-    assert "280,320" in _should_short_circuit_priced_boq(rag, lookup, has_predispatch=False)
+    assert _should_short_circuit_priced_boq(rag, lookup, has_predispatch=False) == ""
     assert _should_short_circuit_priced_boq(rag, check, has_predispatch=False) == ""
 
 
