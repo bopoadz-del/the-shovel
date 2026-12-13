@@ -13,18 +13,9 @@ import logging
 import os
 import re
 from functools import lru_cache, partial
-from types import SimpleNamespace
 from typing import Callable, Iterable, Mapping, Sequence
 
-from app.core.rag.bill_sections import (
-    in_named_span,
-    named_sections,
-    row_index,
-    rows_for_item,
-    section_label,
-    section_map,
-)
-from app.core.rag.bill_sections import words as section_words
+from app.core.rag.bill_sections import row_index, rows_for_item
 from app.core.rag.evidence_budget import (
     CONTEXT_TRUNCATED_NOTE,
     cap_chunks,
@@ -274,42 +265,17 @@ def typed_bill_ids(
         return frozenset()
 
 
-#: Chunk attributes the excerpt marker (``inject.chunk_marker``) reads beyond
-#: doc_id / chunk_index / score / text.
-_MARKER_ATTRS = (
-    "source_name", "layer", "page", "revision", "superseded",
-    "knowledge_layer", "source_class",
-)
-
-
-def _section_tagged(chunk, label: str) -> SimpleNamespace:
-    """A copy of ``chunk`` whose text leads with its bill section ``label``.
-
-    Carries the attributes the ranking, dedup and budget read, so a tagged
-    chunk ranks, dedups and budgets like the chunk it copies.
-    """
-    return SimpleNamespace(
-        doc_id=getattr(chunk, "doc_id", "") or "",
-        chunk_id=getattr(chunk, "chunk_id", None),
-        chunk_index=getattr(chunk, "chunk_index", None),
-        score=getattr(chunk, "score", None),
-        # What the excerpt marker prints, so a tagged chunk is attributed to
-        # its document exactly like the chunk it copies.
-        **{name: getattr(chunk, name) for name in _MARKER_ATTRS if hasattr(chunk, name)},
-        text=f"{label}\n{chunk_text(chunk)}",
-    )
-
-
-def bill_section_maps(
+def bill_chunks_by_doc(
     fetch: Callable[[str, list[str]], Sequence], project_id: str, doc_ids,
-) -> dict[str, tuple[list, list]]:
-    """``{doc_id: (section map, chunks)}`` for every bill the fetch returns.
+) -> dict[str, list]:
+    """``{doc_id: chunks}`` for every bill the fetch returns.
 
     ``fetch(project_id, doc_ids)`` returns every chunk of those documents
-    (each with ``doc_id``/``chunk_index``/``text``). A bill that prints no
-    section heading maps to ``[]``: its rows are still read, labelled
-    "section unknown". A failed fetch means "no bill read" (logged): the
-    action then ranks the lexical pool as it did before.
+    (each with ``doc_id``/``chunk_index``/``text``). No section index is
+    read from the chunks: a bill's sections come only from its derived copy
+    (``bill_aggregate.sections``, read by ``bill_rows_read``). A failed
+    fetch means "no bill read" (logged): the action then ranks the lexical
+    pool as it did before.
     """
     ids = sorted(str(d) for d in (doc_ids or ()) if d)
     if not ids:
@@ -318,87 +284,26 @@ def bill_section_maps(
         chunks = list(fetch(project_id, ids) or ())
     except Exception:  # noqa: BLE001 -- a fetch failure must not break the loop
         logger.warning(
-            "bill_rows section-map fetch failed project=%s; ranking without "
-            "sections", project_id, exc_info=True,
+            "bill_rows chunk fetch failed project=%s; ranking the lexical pool "
+            "only", project_id, exc_info=True,
         )
         return {}
     by_doc: dict[str, list] = {}
     for chunk in chunks:
-        if getattr(chunk, "chunk_index", None) is None:
-            continue
-        by_doc.setdefault(getattr(chunk, "doc_id", "") or "", []).append(chunk)
-    out: dict[str, tuple[list, list]] = {}
-    for doc_id, doc_chunks in by_doc.items():
-        sections = section_map(
-            (int(c.chunk_index), chunk_text(c)) for c in doc_chunks
-        )
-        if doc_id:
-            out[doc_id] = (sections, doc_chunks)
-    return out
-
-
-def _named_by_doc(maps, item: str, ask: str) -> dict[str, set[str]]:
-    """``{doc_id: section numbers}`` the plan item (else the ask) names."""
-    named: dict[str, set[str]] = {}
-    for doc_id, (sections, _chunks) in maps.items():
-        numbers = named_sections(item, sections) or named_sections(ask, sections)
-        if numbers:
-            named[doc_id] = numbers
-    return named
-
-
-def _scope_to_named_sections(pool, maps, named, item: str, row_count) -> list:
-    """The pool with each bill whose section the ask names cut to that span.
-
-    Only a bill in ``named`` is restricted: its chunks outside the named
-    spans are excluded. Every other document (a bill whose sections the ask
-    does not name, a bill with no headings, a spec) is kept as it was. A
-    named section's own priced chunks that print an item word join the pool
-    after its lexical hits, so the section's rows are not lost to the
-    document-wide top-k.
-    """
-    def inside(chunk) -> bool:
         doc_id = getattr(chunk, "doc_id", "") or ""
-        if doc_id not in named:
-            return True
-        return in_named_span(
-            getattr(chunk, "chunk_index", None), maps[doc_id][0],
-            named.get(doc_id, ()),
-        )
-
-    scoped = [c for c in pool if inside(c)]
-    item_words = section_words(item)
-    extra = []
-    for doc_id, numbers in named.items():
-        sections, doc_chunks = maps[doc_id]
-        for chunk in doc_chunks:
-            if not in_named_span(chunk.chunk_index, sections, numbers):
-                continue
-            text = chunk_text(chunk)
-            if item_words & section_words(text) and row_count(text) > 0:
-                extra.append(chunk)
-    return _merge_pools(scoped, extra)
-
-
-def _tag_sections(chunks, maps) -> list:
-    """Every chunk of a mapped bill, its text led by its section label."""
-    out = []
-    for chunk in chunks:
-        doc_id = getattr(chunk, "doc_id", "") or ""
-        label = ""
-        if doc_id in maps:
-            label = section_label(getattr(chunk, "chunk_index", None), maps[doc_id][0])
-        out.append(_section_tagged(chunk, label) if label else chunk)
-    return out
+        if doc_id and getattr(chunk, "chunk_index", None) is not None:
+            by_doc.setdefault(doc_id, []).append(chunk)
+    return by_doc
 
 
 #: Leads the complete row list of a bill item. General words only: it tells
 #: the model what the list is and how a total over it is stated.
 ITEM_ROWS_NOTE = (
     "[bill item rows: every priced row of the project's bill(s) whose "
-    "description matches the item \"{item}\", one per line, each led by "
-    "the bill section it sits in ({count} rows, not sampled). An item can "
-    "recur in several sections with no billed sum for it. When the bill "
+    "description matches the item \"{item}\", one per line ({count} rows, "
+    "not sampled). These rows carry no section: bill_rows_read gives each "
+    "row's section. An item can recur in several sections with no billed "
+    "sum for it. When the bill "
     "prints no total for the asked item, the answer is the sum of the listed "
     "rows that are that item: list the rows per section, then state the sum "
     "as computed from those rows. A document-level total guard applies only "
@@ -445,45 +350,38 @@ def _total_status_text(total_status, doc_ids) -> str:
     return "\n".join(lines)
 
 
-def _bill_row_index(maps, doc_id: str, numbers, row_segments, indexes):
-    """``doc_id``'s :class:`RowIndex` for ``numbers``, built once per action.
+def _bill_row_index(bills, doc_id: str, row_segments, indexes):
+    """``doc_id``'s :class:`RowIndex`, built once per action.
 
-    ``indexes`` is the action's own dict: the section maps it reads from are
-    cached for the action's life, so a bill's rows for the same named
-    sections are the same for every plan item and round. ``None`` builds
-    afresh.
+    ``indexes`` is the action's own dict: the chunks it reads from are cached
+    for the action's life, so a bill's rows are the same for every plan item
+    and round. ``None`` builds afresh. No section index is applied.
     """
-    sections, doc_chunks = maps[doc_id]
-    key = (doc_id, frozenset(str(n) for n in numbers))
-    if indexes is not None and key in indexes:
-        return indexes[key]
+    if indexes is not None and doc_id in indexes:
+        return indexes[doc_id]
     index = row_index(
-        ((int(c.chunk_index), chunk_text(c)) for c in doc_chunks),
-        sections, row_segments=row_segments, numbers=numbers,
+        ((int(c.chunk_index), chunk_text(c)) for c in bills[doc_id]),
+        (), row_segments=row_segments,
     )
     if indexes is not None:
-        indexes[key] = index
+        indexes[doc_id] = index
     return index
 
 
 def _item_rows_text(
-    maps, named, item: str, row_segments, indexes: dict | None = None,
+    bills, item: str, row_segments, indexes: dict | None = None,
 ) -> tuple[str, dict]:
     """The item's complete row list over every bill read, and its counts.
 
-    A bill whose section the ask names gives only that section's rows; every
-    other bill gives all its matching rows. Nothing is ranked or cut here:
-    the rows are the asked item's own evidence, so the chunk budget does not
-    apply to them. Each bill is segmented into rows once per ``indexes``
-    (one action, i.e. one turn); each item is then only scored.
+    Nothing is ranked or cut here: the rows are the asked item's own
+    evidence, so the chunk budget does not apply to them. Each bill is
+    segmented into rows once per ``indexes`` (one action, i.e. one turn);
+    each item is then only scored.
     """
     lines: list[str] = []
     counts: dict[str, int] = {}
-    for doc_id in sorted(maps):
-        index = _bill_row_index(
-            maps, doc_id, named.get(doc_id, ()), row_segments, indexes,
-        )
-        rows = rows_for_item(index, item)
+    for doc_id in sorted(bills):
+        rows = rows_for_item(_bill_row_index(bills, doc_id, row_segments, indexes), item)
         if rows:
             counts[doc_id] = len(rows)
             lines.extend(rows)
@@ -496,8 +394,7 @@ def _item_rows_text(
 def _bill_rows_retrieve(
     bm25_fn, project_id: str, k: int, row_count: Callable[[str], int], item: str,
     *, typed_bills: Callable[[str], Iterable[str]] | None = None,
-    section_maps: Callable[[frozenset], Mapping] | None = None,
-    ask: str = "",
+    bill_chunks: Callable[[frozenset], Mapping] | None = None,
     row_segments: Callable[[str], Sequence[str]] | None = None,
     total_status: Callable[[str], Mapping | None] | None = None,
     row_indexes: dict | None = None,
@@ -515,30 +412,20 @@ def _bill_rows_retrieve(
         # carry it; handing the bill's unpriced pages only spends budget.
         _trace("bill_rows", item, ())
         return ""
-    maps = section_maps(typed) if (section_maps is not None and typed) else {}
-    named = _named_by_doc(maps, item, ask) if maps else {}
-    if named:
-        pool = _scope_to_named_sections(pool, maps, named, item, row_count)
+    bills = bill_chunks(typed) if (bill_chunks is not None and typed) else {}
     ranked = rank_bill_documents(pool, row_count=row_count, typed_bills=typed)
     order = {doc_id: i for i, doc_id in enumerate(ranked)}
     handed = [c for c in pool if (getattr(c, "doc_id", "") or "") in order]
     # Stable: inside one document the pool's lexical order is kept.
     handed.sort(key=lambda c: order[getattr(c, "doc_id", "") or ""])
-    if maps:
-        handed = _tag_sections(handed, maps)
     _trace("bill_rows", item, handed)
     rows_text, row_counts = (
-        _item_rows_text(maps, named, item, row_segments, row_indexes)
-        if (maps and row_segments is not None) else ("", {})
+        _item_rows_text(bills, item, row_segments, row_indexes)
+        if (bills and row_segments is not None) else ("", {})
     )
-    if named or row_counts:
-        # ``sections`` is what the ask names; ``mapped`` is how many sections
-        # each bill's own headings gave, so an empty map is told apart from
-        # an ask that names no section.
+    if row_counts:
         logger.info(
-            "rag_bill_section_trace item=%r sections=%s mapped=%s rows=%s",
-            (item or "")[:120], {d: sorted(n) for d, n in named.items()},
-            {d: len(m[0]) for d, m in maps.items()}, row_counts,
+            "rag_bill_item_rows_trace item=%r rows=%s", (item or "")[:120], row_counts,
         )
     chunks_text = _budgeted_text(handed, presorted=True)
     status_text = _total_status_text(total_status, _handed_docs(handed))
@@ -553,7 +440,6 @@ def bill_rows_action(
     k: int | None = None,
     typed_bills: Callable[[str], Iterable[str]] | None = None,
     bill_chunks: Callable[[str, list[str]], Sequence] | None = None,
-    ask: str = "",
     row_segments: Callable[[str], Sequence[str]] | None = None,
     total_status: Callable[[str], Mapping | None] | None = None,
 ) -> RetrievalAction:
@@ -578,17 +464,16 @@ def bill_rows_action(
     semantic/lexical carry it.
 
     ``bill_chunks(project_id, doc_ids)``, when supplied, returns every chunk
-    of the typed bills; each bill's section map is read from them
-    (``bill_sections.section_map``). When the plan item, else the ``ask``,
-    names a section, that bill's pool is restricted to the section's span
-    before ranking; with no section named nothing is filtered. Every handed
-    chunk of a mapped bill leads with its section label.
+    of the typed bills. No section index is read from them and the pool is
+    never scoped by the ask's words: a bill's sections come only from its
+    derived copy (``bill_aggregate.sections``), and the model chooses one
+    through ``bill_rows_read``.
 
     ``row_segments(text)``, when supplied with ``bill_chunks``, splits a
     chunk into its priced rows; the action then leads its evidence with the
     item's COMPLETE row list over every bill read (``ITEM_ROWS_NOTE``): every
-    matching row, each labelled with its section ("section unknown" for a
-    bill with no headings), not ranked and not cut by the chunk budget, which
+    matching row, labelled "section unknown" (the chunks carry no section),
+    not ranked and not cut by the chunk budget, which
     applies to the chunks that follow it.
 
     ``total_status(doc_id)``, when supplied, reads a handed bill's BOQ
@@ -606,13 +491,13 @@ def bill_rows_action(
         lru_cache(maxsize=None)(partial(typed_bill_ids, typed_bills))
         if typed_bills is not None else None
     )
-    maps = (
-        lru_cache(maxsize=None)(partial(bill_section_maps, bill_chunks, project_id))
+    bills = (
+        lru_cache(maxsize=None)(partial(bill_chunks_by_doc, bill_chunks, project_id))
         if bill_chunks is not None else None
     )
     return lru_cache(maxsize=None)(partial(
         _bill_rows_retrieve, bm25_fn, project_id, depth, row_count,
-        typed_bills=cache, section_maps=maps, ask=ask or "",
+        typed_bills=cache, bill_chunks=bills,
         row_segments=row_segments,
         total_status=(
             lru_cache(maxsize=None)(total_status) if total_status is not None else None

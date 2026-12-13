@@ -1015,6 +1015,28 @@ def read_project_bill(
     return {**head, **read_bill(items, ranges, section, page, text, head)}
 
 
+def project_bill_sections(project_id: str, document_id: str | None = None) -> dict[str, Any]:
+    """The section index of each derived bill in scope, read on the same path
+    as :func:`read_project_bill` (:func:`sections` over the joined rows), so
+    a section number here is the ``section`` that read takes. Per section:
+    its number, heading path and row count; no row text. No derived copy, or
+    one that cannot be read, is told by its reason code, never by a guess."""
+    docs, missing = _bills_in_scope(project_id, document_id)
+    if missing:
+        return missing
+    bills = []
+    for doc in docs:
+        head, rows, _ranges = _load_bill(doc)
+        if rows is None:
+            bills.append(head)
+            continue
+        found = sections(join_page_continuations(rows))
+        bills.append({**head, "sections": [
+            {"section": s.number, "path": list(s.path), "rows": len(s.rows)} for s in found],
+            "sections_total": len(found)})
+    return {"status": "ok", "bills": bills}
+
+
 def aggregate_project_bills(
     project_id: str,
     *,

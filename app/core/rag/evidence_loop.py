@@ -86,8 +86,8 @@ def build_actions(
     typed_bills(project_id) (optional) names the documents the ingest
     typed as a bill, which that action ranks the item inside and prefers.
     ``bill_chunks(project_id, doc_ids)`` (optional) returns every chunk of
-    those bills, from which the action reads each bill's sections; the
-    ``question`` is where an ask names one. ``bill_total_status(doc_id)``
+    those bills, from which the action lists an item's priced rows (no
+    section index: that is the derived copy's). ``bill_total_status(doc_id)``
     (optional) reads a bill's verified-total attribute, so an unverified bill
     is handed with a "do not claim an overall total" note.
     """
@@ -98,7 +98,7 @@ def build_actions(
         lexical_action(bm25_fn, project_id),
         bill_rows_action(
             bm25_fn, project_id, row_count=priced_row_count, typed_bills=typed_bills,
-            bill_chunks=bill_chunks, ask=question, row_segments=priced_row_segments,
+            bill_chunks=bill_chunks, row_segments=priced_row_segments,
             total_status=bill_total_status,
         ),
     ]
