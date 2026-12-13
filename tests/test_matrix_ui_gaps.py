@@ -258,3 +258,36 @@ async def test_predispatch_histogram_kill_switch(monkeypatch):
         "proj",
     )
     assert out is None
+
+
+@pytest.mark.parametrize("project_id, kind", [("proj-a", "labor"), ("proj-b", "activity_count")])
+@pytest.mark.asyncio
+async def test_predispatch_histogram_passes_the_project(monkeypatch, project_id, kind):
+    # Kit-free: a stand-in container records the call, so the project id that
+    # carries the project's declared working week reaches resource_histogram.
+    from app.agents import runtime
+    from app import dependencies
+
+    seen = {}
+
+    class _Container:
+        async def resource_histogram(self, _input, params):
+            seen.update(params)
+            return {"status": "success", "histogram_kind": kind,
+                    "periods": [{"index": i} for i in range(25)]}
+
+    monkeypatch.setattr(runtime, "_resolve_histogram_schedule_file",
+                        lambda pid, msg: ("/x/" + pid + ".xer", pid + ".xer"))
+    monkeypatch.setattr(runtime, "_message_wants_resource_histogram", lambda msg: True)
+    monkeypatch.setattr(dependencies, "get_block_instance", lambda name: _Container())
+
+    class _A:
+        allowed_blocks = ["construction"]
+
+    messages = [{"role": "user", "content": "manpower histogram please"}]
+    out = await _predispatch_resource_histogram(_A(), messages, project_id)
+    assert seen == {"schedule_file": "/x/" + project_id + ".xer", "project_id": project_id}
+    assert out["predispatched"] is True
+    assert out["result"]["histogram_kind"] == kind
+    assert len(out["result"]["periods"]) == 20
+    assert f"'{project_id}.xer'" in messages[-1]["content"]
