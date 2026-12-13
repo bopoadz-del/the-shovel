@@ -11,8 +11,7 @@ read instead. Base package: every hat has it.
 """
 from __future__ import annotations
 
-from app.agents.core.tool_registry import ToolCall, tool
-from app.lib.formula_registry import Param
+from app.agents.core.tool_registry import ToolCall
 
 NAME = "bill_section_map"
 
@@ -42,11 +41,8 @@ def _error(message: str) -> dict:
     return {"name": NAME, "ok": False, "result": {"status": "error", "error": message}}
 
 
-@tool(NAME, owner="base", display_name="Bill section map", schema=SCHEMA, kind="search", params={
-    "document_id": Param(label="document id", kind="text", required=True),
-}, when_to_use="Before reading a multi-section bill, to see which sections it has and how "
-               "many rows each holds.",
-   when_not="To count or total rows: that is the bill row count and total.")
+# Asleep (owner, 13 Dec): no @tool registration, so importing this module
+# puts nothing on any tool list. The handler stays callable by its tests only.
 async def handle_bill_section_map(call: ToolCall) -> dict:
     """``{status, bills: [{document_id, filename, derived_from, sections:
     [{section, path, rows}], sections_total}]}`` for the bill named, read

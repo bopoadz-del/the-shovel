@@ -155,7 +155,8 @@ def derived(tmp_path, monkeypatch):
 def test_a_figure_quoted_from_a_heading_path_the_tool_returned_is_shown_whole(
         monkeypatch, derived, rows, answer):
     project_id, doc_id = derived(rows)
-    shown = _turn(monkeypatch, project_id, (NAME, {"document_id": doc_id}), answer)
+    # The one bill path: bill_rows_read prints each section's heading.
+    shown = _turn(monkeypatch, project_id, ("bill_rows_read", {"document_id": doc_id}), answer)
     assert answer in shown
 
 
@@ -167,5 +168,5 @@ def test_a_figure_in_no_heading_path_is_still_removed(monkeypatch, derived, rows
     # The credit is for what the tool returned, not for anything written
     # after it ran.
     project_id, doc_id = derived(rows)
-    shown = _turn(monkeypatch, project_id, (NAME, {"document_id": doc_id}), answer)
+    shown = _turn(monkeypatch, project_id, ("bill_rows_read", {"document_id": doc_id}), answer)
     assert unbacked not in shown
