@@ -164,6 +164,17 @@ def test_every_priced_row_carries_currency_unit_country_source_and_period(headin
     assert _PERIOD.search(quoted), quoted
 
 
+_HEADINGS = [line for line in _text().splitlines() if line.startswith("## ")]
+
+
+@pytest.mark.parametrize("heading", _HEADINGS)
+def test_every_section_heading_carries_the_label(heading):
+    """The label is data in EVERY section heading, not only in the sections an
+    ask above happens to reach: the chunker prefixes the heading to each piece."""
+    assert len(_HEADINGS) >= 2, _HEADINGS
+    assert _LABEL in heading, heading
+
+
 @pytest.mark.parametrize("words", [
     _LABEL,
     "Never present one as a Saudi or UAE rate.",
