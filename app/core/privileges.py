@@ -46,6 +46,18 @@ def caller_role() -> Optional[str]:
     return _caller_role.get()
 
 
+_caller_user: ContextVar[Optional[str]] = ContextVar("caller_user", default=None)
+
+
+def set_caller_user(user_id: Optional[str]) -> None:
+    _caller_user.set(user_id)
+
+
+def caller_user() -> Optional[str]:
+    """The signed-in user this request is for; None outside a request."""
+    return _caller_user.get()
+
+
 # Owner ruling (docs/INGEST_EXCLUSION_RULE.md "Who adds to the knowledge
 # base"): only the admin path adds to a project's knowledge base. A user's
 # upload is stored and stays usable as a file, but is never indexed into the
