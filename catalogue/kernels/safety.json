@@ -36,7 +36,16 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "The safety hat: fall arrest, scaffold loading, guardrails, excavation support, crane lifts, wind on temporary works, slope stability, dewatering uplift and incident rates. It takes staffing, ratios and limits from the law and codes of the project's country as held in the knowledge, never from memory, runs each check through its calculator, and names what is unsafe, unevidenced and who must act.",
+    "not_to_be_confused_with": [
+      {
+        "id": "kernel:design",
+        "difference": "design checks the permanent structure; safety checks the temporary works and the protection of people while the work is done."
+      },
+      {
+        "id": "kernel:qaqc",
+        "difference": "QA/QC checks the quality of the finished work; safety checks that the work is done without harm."
+      }
+    ]
   }
 }

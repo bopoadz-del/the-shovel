@@ -1,0 +1,39 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "knowledge:market_prices_uae",
+  "kind": "knowledge",
+  "facts": {
+    "name": "Market prices and norms, United Arab Emirates (UAE): Dubai and Abu Dhabi",
+    "described_as": "UAE material, composite and labour prices and preliminaries/overheads-and-profit percentages, each with its publisher and period, beside the UAE norms: labour-…",
+    "inputs": [],
+    "outputs": [],
+    "call": {
+      "tool": "search_general_knowledge",
+      "arguments": {}
+    },
+    "cites": {
+      "document": "docs/knowledge/market_prices_uae.md",
+      "title": "Market prices and norms, United Arab Emirates (UAE): Dubai and Abu Dhabi"
+    },
+    "source": {
+      "registry": "knowledge",
+      "file": "docs/knowledge/market_prices_uae.md",
+      "sections": [
+        "Material prices, 2025 (Turner & Townsend)",
+        "Composite (installed) rates, Dubai, 2025 (Turner & Townsend)",
+        "Measured rates and material prices, Q3 2023 (AECOM, USD)",
+        "Preliminaries, overheads and profit, 2025 (Turner & Townsend)",
+        "Labour rates, Dubai, 2025 (Turner & Townsend)",
+        "UAE norms: working hours (Federal Decree-Law No. 33 of 2021)",
+        "UAE norms: safety staffing on site, Dubai (2026)",
+        "UAE norms: tender evaluation weights",
+        "UAE norms: concrete durability, Dubai"
+      ]
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}

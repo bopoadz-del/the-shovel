@@ -277,19 +277,27 @@ def test_a_lookup_hands_the_model_the_approved_hints(shipped, ids):
         assert found[entry_id]["for"] == catalogue._one_line(purpose)
 
 
-def _unapproved_with_a_purpose(shipped, count):
+def _unapproved_with_a_purpose(shipped):
     picked = sorted(i for i, d in shipped.items()
                     if not d["hints"]["approved"] and d["hints"]["purpose"].strip())
-    assert len(picked) >= count
-    return picked[:count]
+    assert picked
+    return picked
 
 
 def test_an_unapproved_purpose_reaches_nothing(shipped, entries):
-    for entry_id in _unapproved_with_a_purpose(shipped, 2):
-        entry = entries[entry_id]
-        purpose = shipped[entry_id]["hints"]["purpose"].strip()
-        assert purpose not in (entry["when_to_use"] or "")
-        assert purpose not in (entry["when_not"] or "")
+    # Every unapproved purpose, of every kind of file. Not every file is a
+    # catalogue entry (a kernel's hints ride the hat), so the assembled
+    # system message -- no hat and each hat -- is read too.
+    systems = [_flat(context.system_message(None, None, h)["content"])
+               for h in [None] + [x["discipline"] for x in context.hats()]]
+    for entry_id in _unapproved_with_a_purpose(shipped):
+        purpose = _flat(shipped[entry_id]["hints"]["purpose"])
+        entry = entries.get(entry_id)
+        if entry is not None:
+            assert purpose not in _flat(entry["when_to_use"])
+            assert purpose not in _flat(entry["when_not"])
+        for system in systems:
+            assert purpose not in system, entry_id
 
 
 @pytest.mark.parametrize("entry_id", ["formula:rebar_weight", "formula:cpm_network"])
@@ -332,3 +340,24 @@ def test_the_planning_rule_is_sent_only_while_its_file_is_approved(shipped, word
     off = copy.deepcopy(shipped)
     off[entry_id]["hints"]["approved"] = False
     assert words not in _flat(cf.teaching_block(off))
+
+
+# -- the kernels' drafted hints -----------------------------------------------------------
+
+_KERNEL_IDS = sorted(i for i, d in cf.load().items() if d["kind"] == "kernel")
+
+
+@pytest.mark.parametrize("entry_id", _KERNEL_IDS)
+def test_a_kernel_hint_is_written_neighbourly_and_unapproved(shipped, entry_id):
+    # Every kernel file's drafted hint, whatever its words: the hint is no
+    # longer a gap, the purpose is written, it is kept apart from at least
+    # two other shipped kernels, and none of it reaches the model -- every
+    # line enters approved false.
+    doc = shipped[entry_id]
+    assert entry_id not in cf.hint_gaps()
+    assert doc["hints"]["purpose"].strip()
+    neighbours = [n["id"] for n in doc["hints"]["not_to_be_confused_with"]]
+    assert len(neighbours) >= 2
+    for neighbour in neighbours:
+        assert neighbour in _KERNEL_IDS and neighbour != entry_id
+    assert doc["hints"]["approved"] is False
