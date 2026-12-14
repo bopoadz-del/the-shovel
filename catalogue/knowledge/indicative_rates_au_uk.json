@@ -1,0 +1,37 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "knowledge:indicative_rates_au_uk",
+  "kind": "knowledge",
+  "facts": {
+    "name": "Indicative rates, Australia, UK and US (outside the deployed market)",
+    "described_as": "These are indicative only rates for Australia, the UK and the US, the lowest layer, used only when every layer above them gives no figure.",
+    "inputs": [],
+    "outputs": [],
+    "call": {
+      "tool": "search_general_knowledge",
+      "arguments": {}
+    },
+    "cites": {
+      "document": "docs/knowledge/indicative_rates_au_uk.md",
+      "title": "Indicative rates, Australia, UK and US (outside the deployed market)"
+    },
+    "source": {
+      "registry": "knowledge",
+      "file": "docs/knowledge/indicative_rates_au_uk.md",
+      "sections": [
+        "Masonry / blockwork: Australia, indicative only (as quoted: AIQS Current Construction Costs, Sep 2026)",
+        "Internal finishes: UK, indicative only (as quoted: RIBA Journal / Turner & Townsend Alinea, Q1 2026)",
+        "Roofing and cladding, indicative only (as quoted: UK commercial roofing/cladding guides, 2026)",
+        "Plumbing, indicative only (as quoted: Australian rough-in guides, 2026)",
+        "Electrical, UK, indicative only (as quoted: UK electrical pricing guides, 2026)",
+        "Structural steel, Australia, indicative only (as quoted: Australian steel cost guides, 2026)",
+        "Waterproofing, indicative only (as quoted: Australian and UK guides, 2026)"
+      ]
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}
