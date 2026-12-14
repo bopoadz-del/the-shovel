@@ -124,7 +124,7 @@ def told_on_a_delegated_turn(figures: list) -> str:
             "wrote to, the one no turn delegated, can write this note")
 
 
-@tool("write_memory", owner="base", display_name="Working notes", kind="notes", schema=WRITE_SCHEMA, params={
+@tool("write_memory", stores=True, owner="base", display_name="Working notes", kind="notes", schema=WRITE_SCHEMA, params={
     "name": Param(label="note name", kind="text", required=True),
     "data": Param(label="note as JSON", kind="text", required=True),
 })

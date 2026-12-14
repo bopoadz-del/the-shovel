@@ -802,6 +802,11 @@ async def _run_tool_call(
         # as on the driver loop, and nothing runs.
         return {"name": name, "ok": False, "result": {"status": "error", "error": _not_offered}}
     if _spec is not None:
+        _missing = _tool_registry.left_out(_spec, args)
+        if _missing:
+            return {"name": name, "ok": False, "result": {"status": "error", "error": (
+                f"{' and '.join(_missing)} not given: this call stores something, so send "
+                "every required argument. Nothing was changed.")}}
         return await _spec.handler(_tool_registry.ToolCall(
             agent=self, name=name, args=args, tool_call=tool_call, api_key=api_key,
             project_id=project_id, conversation_id=conversation_id, depth=_depth,

@@ -439,7 +439,7 @@ def _bill_sum_statements(totals: dict, measure: str, rows: list[dict],
 # keep goes into the model's own notes (app.agents.base.memory), the one
 # store a later turn can read back and the owner can keep or discard.
 # This store's rows reach a prompt only on the other path, once verified.
-@tool("remember_fact", owner="base", display_name='Project memory', driver=False,
+@tool("remember_fact", stores=True, owner="base", display_name='Project memory', driver=False,
       driver_instead="write_memory", params={
     "key": Param(label="fact name", kind="text", required=True),
     "value": Param(label="fact", kind="text", required=True),

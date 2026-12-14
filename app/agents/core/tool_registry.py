@@ -154,6 +154,9 @@ class ToolSpec:
     #: The language this tool's error/refusal wording is canonical in
     #: (a computed_answer.LABELS key). Empty: the question's language.
     error_language: str = ""
+    #: The tool writes, replaces or deletes something saved. A call to it
+    #: that leaves out a required argument is refused before it runs.
+    stores: bool = False
 
 
 _TOOLS: Dict[str, ToolSpec] = {}
@@ -167,7 +170,8 @@ def tool(name: str, *, owner: str, display_name: str,
          when_to_use: str = "", when_not: str = "",
          examples: Tuple[Dict[str, Any], ...] = (),
          driver: bool = True, driver_instead: str = "",
-         error_language: str = "") -> Callable[[Handler], Handler]:
+         error_language: str = "",
+         stores: bool = False) -> Callable[[Handler], Handler]:
     from app.lib.formula_registry import declared_examples
 
     if owner not in OWNERS:
@@ -180,6 +184,8 @@ def tool(name: str, *, owner: str, display_name: str,
         raise ValueError(f"tool {name!r}: a computed tool, and only a computed tool, declares a statement")
     if driver and driver_instead:
         raise ValueError(f"tool {name!r}: only a tool not offered on the driver path names one instead")
+    if stores and not any(p.required for p in (params or {}).values()):
+        raise ValueError(f"tool {name!r} stores, so it declares which arguments are required")
     codes = _reason_codes("tool", name, reason_codes)
     if error_language:
         from app.agents.core import computed_answer
@@ -198,9 +204,19 @@ def tool(name: str, *, owner: str, display_name: str,
                                 kind, statement, codes,
                                 (when_to_use or "").strip(), (when_not or "").strip(), shown,
                                 bool(driver), (driver_instead or "").strip(),
-                                (error_language or "").strip())
+                                (error_language or "").strip(), bool(stores))
         return fn
     return register
+
+
+def left_out(spec: ToolSpec, args: Any) -> List[str]:
+    """The required arguments a call to a storing tool did not send (absent or
+    null). A tool that stores reads nothing into the gap, so the caller gets
+    the names back and nothing runs. Empty for a tool that does not store."""
+    if not spec.stores:
+        return []
+    sent = args if isinstance(args, dict) else {}
+    return [n for n, p in (spec.params or {}).items() if p.required and sent.get(n) is None]
 
 
 Adapter = Callable[[ToolCall, Any, Any], Awaitable[Union[Tuple[Any, Any], Dict[str, Any]]]]
