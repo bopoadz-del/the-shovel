@@ -4,7 +4,7 @@
 
 - What the rows are: budget and achieved man-hours per unit for work packages of one industrial project near its end, from real contractor budgets, estimates and achieved outputs. "Budget" is the budget man-hours per unit; "Achieved" is the actual man-hours per unit, total to date; "Factor" is the report's own productivity factor to date.
 - Every row is cited simply as "Shovel golden norm", with the row's basis.
-- Both markets (Saudi Arabia and the UAE): the crews, outputs and man-hours carry no currency and apply in both; a money figure keeps the currency its source gives and is never converted or shown as another currency.
+- General knowledge: these figures belong to no country and to no project, and are used as they are. A money figure is answered in the project's currency (AED for a project in the UAE, SAR for a project in Saudi Arabia); the number is not converted.
 - Every row carries its basis in fixed columns, never in prose: the kind of work, the kind of figure (budget and achieved), and the man-day hours where the source states them (this source does not state them).
 - More than one figure for one thing: list the figures whose basis fits the project (the kind of work; budget or achieved), say that others exist, and let the user choose. Never pick one silently, and never list every figure every time. A budget figure and its achieved figure are two figures for one thing: the achieved is what the work really cost in hours on that project.
 - Each figure is the user's variable: say it can be changed, and re-price on request.

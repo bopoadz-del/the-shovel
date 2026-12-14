@@ -4,7 +4,7 @@
 
 - What the rows are: output per man-day and man-hours per unit for building trades, from real contractor budgets, estimates and achieved outputs. Section B gives each item as output per man-day and man-hours per unit side by side. Section C prices the same bill three ways, so it gives three estimate sets of man-hours per unit for the same quantities, with the skilled and helper shares of the hours.
 - Every row is cited simply as "Shovel golden norm", with the row's basis.
-- Both markets (Saudi Arabia and the UAE): the crews, outputs and man-hours carry no currency and apply in both; a money figure keeps the currency its source gives and is never converted or shown as another currency.
+- General knowledge: these figures belong to no country and to no project, and are used as they are. A money figure is answered in the project's currency (AED for a project in the UAE, SAR for a project in Saudi Arabia); the number is not converted.
 - Every row carries its basis in fixed columns, never in prose: the kind of work, the kind of figure (an estimate, with its set number where the source gives sets), and the man-day hours where the source states them.
 - More than one figure for one thing: list the figures whose basis fits the project (the kind of work; budget or achieved), say that others exist, and let the user choose. Never pick one silently, and never list every figure every time. Section C's three sets are three estimates of the same work: the same rule applies to them.
 - Each figure is the user's variable: say it can be changed, and re-price on request.
