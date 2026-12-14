@@ -276,9 +276,15 @@ def _restore_protected(prior):
 
     for pid, was in prior.items():
         origin = was or _default_origin(pid)
-        store.get_or_create_project(
-            pid, user_id=SYSTEM_USER_ID, project_id=pid, origin=origin,
-        )
+        # By primary key: get_or_create_project resolves an alias id through
+        # its source row, so with the source absent it cannot see a surviving
+        # alias row and inserts the same key again.
+        with SessionLocal() as session:
+            missing = session.get(Project, pid) is None
+        if missing:
+            store.get_or_create_project(
+                pid, user_id=SYSTEM_USER_ID, project_id=pid, origin=origin,
+            )
         with SessionLocal() as session:
             row = session.get(Project, pid)
             if row is not None and row.origin != origin:
@@ -572,3 +578,25 @@ def test_reconcile_reports_no_mismatches_when_clean(client):
     assert body["dangling_total"] == 0
     assert body["repaired"] == 0
     _wipe("reconcile_clean")
+
+
+def test_restore_keeps_a_surviving_alias_row_whose_source_is_absent(client, monkeypatch):
+    """A protected alias id can hold a row of its own while its source row does
+    not exist yet; restoring it must not insert the key a second time."""
+    from uuid import uuid4
+
+    from app.core import projects as store
+
+    tag = uuid4().hex[:8]
+    alias, source = f"alias-{tag}", f"source-{tag}"
+    monkeypatch.setattr(store, "MASTER_CORPUS_PROJECT_ID", alias)
+    monkeypatch.setattr(store, "MASTER_CORPUS_SOURCE_PROJECT_ID", source)
+    store.create_project(f"own name {tag}", project_id=alias)
+
+    _restore_protected({alias: "user_create"})
+
+    with SessionLocal() as session:
+        row = session.get(Project, alias)
+        assert (row.name, row.origin) == (f"own name {tag}", "user_create")
+        session.delete(row)
+        session.commit()
