@@ -57,8 +57,8 @@ def _refused(call: ToolCall, error: str) -> dict:
       schema=SCHEMA, params={
           "work_weekdays": Param(label="weekdays worked", kind="list", required=True),
           "holidays": Param(label="holidays", kind="list", required=True),
-          "week_starts_on": Param(label="first day of the week", kind="integer",
-                                  required=False),
+          "week_starts_on": Param("nr", 0, 6, label="first day of the week",
+                                  kind="integer", required=False),
       })
 async def handle_set_project_calendar(call: ToolCall) -> dict:
     if call.depth:
