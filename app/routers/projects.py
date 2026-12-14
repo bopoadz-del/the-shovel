@@ -15,9 +15,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.core import audit, byte_store, doc_index, file_crypto, projects as store
+from app.core.project_calendar import WorkingWeekError, calendar_settings
 from app.blocks import BLOCK_REGISTRY, get_block
 from app.dependencies import (
     require_user,
@@ -114,6 +115,16 @@ class UpdateProjectRequest(BaseModel):
     location: Optional[str] = None
 
 
+class ProjectCalendarRequest(BaseModel):
+    """The whole calendar, every field stated: ``null`` or ``[]`` means not
+    set. The shape is checked by ``project_calendar.calendar_settings``."""
+    model_config = ConfigDict(extra="forbid")
+
+    work_weekdays: Any
+    holidays: Any
+    week_starts_on: Any
+
+
 class RenameConversationRequest(BaseModel):
     title: str
 
@@ -187,6 +198,32 @@ async def update_project(project_id: str, req: UpdateProjectRequest,
         raise HTTPException(404, "Project not found")
     await audit.arecord("project.updated", project_id=project_id, user_id=auth["user_id"])
     return updated
+
+
+@router.put("/v1/projects/{project_id}/calendar")
+async def set_calendar(project_id: str, req: ProjectCalendarRequest,
+                       auth: dict = Depends(require_user)):
+    """Save a project's working week, holidays and first day of the week.
+
+    Owner or admin only. ``GET /v1/projects/{id}`` returns them in ``profile``.
+    """
+    user_id, role = auth["user_id"], auth.get("role")
+    _owned_or_404(project_id, user_id, read_only=True, role=role, doc_limit=0)
+    if not store.may_change_calendar(project_id, user_id, role):
+        raise HTTPException(
+            403, "Only the project's owner or an admin changes its calendar. "
+                 "Nothing was changed.")
+    try:
+        settings = calendar_settings(
+            req.work_weekdays, req.holidays, req.week_starts_on)
+    except WorkingWeekError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    updated = store.set_project_calendar(project_id, settings)
+    if updated is None:
+        raise HTTPException(404, f"Project '{project_id}' not found")
+    await audit.arecord("project.calendar_changed", project_id=project_id,
+                        user_id=user_id, **settings)
+    return {"project_id": project_id, "profile": updated.get("profile")}
 
 
 @router.post("/v1/projects/from-drive", status_code=201)

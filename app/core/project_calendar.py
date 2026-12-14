@@ -30,6 +30,9 @@ MISSING_WORKING_WEEK = (
 
 #: The key a project profile declares its week under.
 PROFILE_KEY = "working_week"
+#: The profile key for the weekday (Monday=0) a calendar view opens a week on.
+#: It orders what is drawn; it never changes which days are worked.
+WEEK_START_KEY = "week_starts_on"
 
 
 class WorkingWeekError(ValueError):
@@ -82,6 +85,30 @@ def _declared(source: Any) -> WorkCalendar | None:
     except ValidationError as exc:
         reasons = "; ".join(str(e.get("msg", "")) for e in exc.errors())
         raise WorkingWeekError(f"the working week cannot be read: {reasons}") from exc
+
+
+def calendar_settings(work_weekdays: Any, holidays: Any,
+                      week_starts_on: Any) -> dict[str, Any]:
+    """The profile values that record a project's calendar, shape checked.
+
+    A value of ``None`` means "not set". No weekdays and no holidays is a
+    project with no declared week; holidays without weekdays are refused.
+    """
+    week = _declared({"work_weekdays": work_weekdays, "holidays": holidays})
+    if week is None and holidays not in (None, "", []):
+        raise WorkingWeekError(
+            "holidays need the worked weekdays as well: give work_weekdays "
+            "(Monday=0 .. Sunday=6)")
+    if week_starts_on is not None and (
+            type(week_starts_on) is not int or not 0 <= week_starts_on <= 6):
+        raise WorkingWeekError(
+            f"week_starts_on {week_starts_on!r} is not a weekday number "
+            "(Monday=0 .. Sunday=6)")
+    stored = None
+    if week is not None:
+        stored = {"work_weekdays": week.work_weekdays,
+                  "holidays": sorted({d.isoformat() for d in week.holidays})}
+    return {PROFILE_KEY: stored, WEEK_START_KEY: week_starts_on}
 
 
 def declared_work_calendar(
