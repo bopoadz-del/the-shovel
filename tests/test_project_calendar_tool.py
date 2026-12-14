@@ -20,9 +20,11 @@ from fastapi.security import HTTPAuthorizationCredentials
 from app.agents.base.calendar_tool import SCHEMA
 from app.agents.driver import context as driver_context
 from app.agents.driver import tools as driver_tools
+from app import dependencies
 from app.agents.runtime import get_agent
 from app.core import audit
 from app.core import projects as store
+from app.core import users as users_store
 from app.core.privileges import caller_user, set_caller_role, set_caller_user
 from app.dependencies import require_api_key, require_user
 from tests.test_project_calendar_chain import (  # noqa: F401 -- client is a fixture
@@ -160,3 +162,18 @@ def test_the_driver_path_offers_the_tool_with_its_declared_schema(hat):
         get_agent("project-assistant"), "p1", hat, [])
         if t["function"]["name"] == TOOL]
     assert offered == [SCHEMA["function"]]
+
+
+@pytest.mark.parametrize("dependency", [require_user, require_api_key])
+@pytest.mark.parametrize("key_role", ["admin", "user"])
+def test_an_api_key_request_binds_the_system_user(
+        client, monkeypatch, dependency, key_role):
+    monkeypatch.setattr(dependencies.auth_manager, "validate_key",
+                        lambda creds: {"role": key_role, "valid": True})
+    creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials=f"k-{key_role}")
+
+    async def go():
+        await dependency(creds)
+        return caller_user()
+
+    assert contextvars.copy_context().run(asyncio.run, go()) == users_store.SYSTEM_USER_ID
