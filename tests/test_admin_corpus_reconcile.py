@@ -580,7 +580,9 @@ def test_reconcile_reports_no_mismatches_when_clean(client):
     _wipe("reconcile_clean")
 
 
-def test_restore_keeps_a_surviving_alias_row_whose_source_is_absent(client, monkeypatch):
+@pytest.mark.parametrize("origin", ["user_create", "system_seed"])
+def test_restore_keeps_a_surviving_alias_row_whose_source_is_absent(
+        client, monkeypatch, origin):
     """A protected alias id can hold a row of its own while its source row does
     not exist yet; restoring it must not insert the key a second time."""
     from uuid import uuid4
@@ -591,12 +593,12 @@ def test_restore_keeps_a_surviving_alias_row_whose_source_is_absent(client, monk
     alias, source = f"alias-{tag}", f"source-{tag}"
     monkeypatch.setattr(store, "MASTER_CORPUS_PROJECT_ID", alias)
     monkeypatch.setattr(store, "MASTER_CORPUS_SOURCE_PROJECT_ID", source)
-    store.create_project(f"own name {tag}", project_id=alias)
+    store.create_project(f"own name {tag}", project_id=alias, origin=origin)
 
-    _restore_protected({alias: "user_create"})
+    _restore_protected({alias: origin})
 
     with SessionLocal() as session:
         row = session.get(Project, alias)
-        assert (row.name, row.origin) == (f"own name {tag}", "user_create")
+        assert (row.name, row.origin) == (f"own name {tag}", origin)
         session.delete(row)
         session.commit()
