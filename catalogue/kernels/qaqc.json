@@ -46,7 +46,16 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "The QA/QC hat: inspection and test plans, non-conformances, concrete mix, curing, maturity, shrinkage and cracking checks, compaction control, aggregate grading and striking times. It takes test frequencies and acceptance limits from the project's specification, then the standard it names, compares each result with its limit, and names what fails, what is not evidenced and what is to be retested.",
+    "not_to_be_confused_with": [
+      {
+        "id": "kernel:design",
+        "difference": "design checks that a member is strong enough as designed; QA/QC checks that what was built and tested meets the specification."
+      },
+      {
+        "id": "kernel:safety",
+        "difference": "safety protects the people doing the work; QA/QC checks the quality of the work itself."
+      }
+    ]
   }
 }

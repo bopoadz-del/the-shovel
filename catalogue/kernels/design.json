@@ -62,7 +62,16 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "The design hat: structural and geotechnical checks on loads, beams, columns, reinforced concrete, steel and masonry members, foundations, slopes and dewatering. It takes grades and dimensions from the drawings first, then the specification, runs each check through its calculator, states the inputs and the code each check follows, and names what is assumed and what a designer must confirm.",
+    "not_to_be_confused_with": [
+      {
+        "id": "kernel:quantities",
+        "difference": "quantities measures what is drawn and bills it; design checks whether a member or foundation carries its load."
+      },
+      {
+        "id": "kernel:safety",
+        "difference": "safety checks temporary works and the protection of people during construction; design checks the permanent structure."
+      }
+    ]
   }
 }

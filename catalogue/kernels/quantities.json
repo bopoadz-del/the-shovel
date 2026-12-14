@@ -41,7 +41,16 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "The quantities hat: quantity take-off and bill production for concrete, rebar, formwork, earthworks and finishes, room take-off from drawings, line-item extensions and material consumption. It measures from the drawings and the bill on the project, states the measurement rule, the dimensions and the units behind each quantity, and names what is not shown on the documents.",
+    "not_to_be_confused_with": [
+      {
+        "id": "kernel:commercial",
+        "difference": "commercial prices a quantity and works out what is payable; quantities measures the work and produces the bill."
+      },
+      {
+        "id": "kernel:design",
+        "difference": "design checks the strength of a member; quantities measures how much of it there is."
+      }
+    ]
   }
 }

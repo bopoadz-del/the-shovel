@@ -52,7 +52,16 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "The planning hat: the work breakdown, schedule logic, the critical path and float, look-aheads, durations from quantities and output rates, crew sizing, man-hour curves, progress and earned value. It builds durations from the project's quantities and the rates it can source, states the logic and the assumptions behind each date, and lists every figure found for the same thing so the user chooses.",
+    "not_to_be_confused_with": [
+      {
+        "id": "kernel:contracts",
+        "difference": "contracts uses the programme's dates and delays to deal with notices, claims and damages; planning builds the programme and finds the critical path."
+      },
+      {
+        "id": "kernel:commercial",
+        "difference": "commercial prices the work and the cash it earns; planning sets when the work happens and how many people it needs."
+      }
+    ]
   }
 }
