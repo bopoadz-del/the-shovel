@@ -324,7 +324,9 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         ms.cell(mrow, 1, label); ms.cell(mrow, 2, w); ms.cell(mrow, 3, ef)
         col = 4
         if dated:
-            ms.cell(mrow, 4, _add_working_days(start_date, ef, calendar).isoformat()); col = 5
+            # ef counts the worked days, so the date a reader works until is
+            # the LAST worked day (offset ef - 1), not the morning after.
+            ms.cell(mrow, 4, _add_working_days(start_date, max(ef - 1, 0), calendar).isoformat()); col = 5
         ms.cell(mrow, col, "YES" if crit else "")
         mrow += 1
     # Target milestones extracted from the source RFP/BOD (document_engine),

@@ -352,3 +352,20 @@ def test_schedule_from_rows_refuses_rows_that_are_not_a_list(monkeypatch, tmp_pa
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     out = schedule_from_rows({"rows": bad}, "ws-p9-1700000000006")
     assert out["status"] == "error" and "activities" not in out
+
+
+@pytest.mark.parametrize("conv,week,finish", [
+    ("ws-p11-1700000000011", [6, 0, 1, 2, 3], "2027-01-12"),  # Sunday to Thursday
+    ("ws-p12-1700000000012", [0, 1, 2, 3, 4], "2027-01-13"),  # Monday to Friday
+])
+def test_schedule_from_rows_dates_the_rows_on_the_declared_week(monkeypatch, tmp_path,
+                                                                conv, week, finish):
+    # 7 working days from Sunday 2027-01-03: the engine's finish is the
+    # working day after the 7th worked day, on the declared week (M16 guard).
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    out = schedule_from_rows(
+        {"rows": [_door_row("a", 7)], "mode": "new",
+         "start_date": "2027-01-03", "work_weekdays": week}, conv)
+    assert out["status"] == "success", out
+    assert out["summary"]["project_finish"] == finish
+    assert out["summary"]["work_weekdays"] == week

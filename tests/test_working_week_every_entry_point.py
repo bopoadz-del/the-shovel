@@ -20,8 +20,8 @@ app.core.plan_executor, app.core.predefined_reasoning, app.routers.exports,
 app.agents.runtime, app.containers.construction.schedule.
 
 Two activities, A (3 days) then B (5 days), from Sunday 3 January 2027: the
-programme is 8 working days, so completion is the 8th working day after the
-first worked day on the declared week.
+programme is 8 working days, so completion is the 8th day worked on the
+declared week.
 """
 from __future__ import annotations
 
@@ -40,11 +40,12 @@ H = {"Authorization": "Bearer " + DEV_KEY}
 START = "2027-01-03"  # a Sunday
 
 # (declared week, holidays, completion date, first weekly row, row heading)
+# The completion date is the last day worked: the 8th worked day from START.
 WEEKS = [
-    ([6, 0, 1, 2, 3], [], "2027-01-13", "1-5"),
-    ([0, 1, 2, 3, 4], [], "2027-01-14", "1-5"),
-    ([5, 6, 0, 1, 2, 3], [], "2027-01-12", "1-6"),
-    ([6, 0, 1, 2, 3], ["2027-01-05"], "2027-01-14", "1-5"),
+    ([6, 0, 1, 2, 3], [], "2027-01-12", "1-5"),
+    ([0, 1, 2, 3, 4], [], "2027-01-13", "1-5"),
+    ([5, 6, 0, 1, 2, 3], [], "2027-01-11", "1-6"),
+    ([6, 0, 1, 2, 3], ["2027-01-05"], "2027-01-13", "1-5"),
 ]
 
 # cost-loaded shape (what /v1/schedule/export takes)
@@ -121,8 +122,8 @@ def test_schedule_export_call_week_dates_the_workbook(client, days, holidays, fi
 
 
 @pytest.mark.parametrize("project_id, days, finish, first_row", [
-    ("p-sun", [6, 0, 1, 2, 3], "2027-01-13", "1-5"),
-    ("p-sat", [5, 6, 0, 1, 2, 3], "2027-01-12", "1-6"),
+    ("p-sun", [6, 0, 1, 2, 3], "2027-01-12", "1-5"),
+    ("p-sat", [5, 6, 0, 1, 2, 3], "2027-01-11", "1-6"),
 ])
 def test_schedule_export_reads_the_project_profile_week(
         client, monkeypatch, project_id, days, finish, first_row):
@@ -213,8 +214,8 @@ def test_cost_load_step_week_wins(days, holidays, finish, first_row):
 
 
 @pytest.mark.parametrize("project_id, days, finish, first_row", [
-    ("p-sun", [6, 0, 1, 2, 3], "2027-01-13", "1-5"),
-    ("p-sat", [5, 6, 0, 1, 2, 3], "2027-01-12", "1-6"),
+    ("p-sun", [6, 0, 1, 2, 3], "2027-01-12", "1-5"),
+    ("p-sat", [5, 6, 0, 1, 2, 3], "2027-01-11", "1-6"),
 ])
 def test_cost_load_reads_the_project_profile_week(monkeypatch, project_id, days, finish, first_row):
     from app.core import project_calendar
@@ -339,8 +340,8 @@ def test_chat_spreadsheet_keeps_the_staged_week(client, tmp_path, monkeypatch,
 
 
 @pytest.mark.parametrize("days, finish, first_row", [
-    ([6, 0, 1, 2, 3], "2027-01-13", "1-5"),
-    ([5, 6, 0, 1, 2, 3], "2027-01-12", "1-6"),
+    ([6, 0, 1, 2, 3], "2027-01-12", "1-5"),
+    ([5, 6, 0, 1, 2, 3], "2027-01-11", "1-6"),
 ])
 def test_chat_spreadsheet_reads_the_project_profile_week(client, tmp_path, monkeypatch,
                                                          days, finish, first_row):
@@ -400,3 +401,64 @@ def test_period_bounds_with_nothing_placed_and_a_week_is_empty(days):
     from app.lib.pm_computations import period_bounds
     from app.schemas.cpm import WorkCalendar
     assert period_bounds("week", 0, WorkCalendar(work_weekdays=days)) == []
+
+
+# ── build_histogram_plan: the declared week reaches the histogram step ───────
+
+@pytest.mark.parametrize("days, holidays", [([6, 0, 1, 2, 3], ["2027-01-05"]),
+                                            ([0, 1, 2, 3, 4], [])])
+def test_build_histogram_plan_passes_the_week_to_resource_histogram(days, holidays):
+    from app.core.predefined_reasoning import build_histogram_plan
+    plan = build_histogram_plan({"message": "manpower histogram please",
+                                 "project_id": "proj-9",
+                                 "params": {"brief": "two pours", "start_date": START,
+                                            "work_weekdays": days, "holidays": holidays}})
+    step = next(s for s in plan.steps if s.type == "resource_histogram")
+    assert step.args["work_weekdays"] == days
+    assert step.args["holidays"] == holidays
+    assert step.args["project_start"] == START
+    assert step.args["project_id"] == "proj-9"
+
+
+# ── every date the workbook shows is a worked day; the finish is the last one ─
+
+@pytest.mark.parametrize("days, holidays", [([6, 0, 1, 2, 3], ["2027-01-05"]),
+                                            ([0, 1, 2, 3, 4], [])])
+def test_every_workbook_date_is_a_worked_day_and_the_finish_the_last(client, days, holidays):
+    from datetime import date
+    from app.schemas.cpm import WorkCalendar
+    cal = WorkCalendar(work_weekdays=days,
+                       holidays=[date.fromisoformat(h) for h in holidays])
+    r = client.post("/v1/schedule/export", headers=H, json={
+        "activities": _LOADED,
+        "meta": {"project": "P", "start_date": START, "working_week": _week(days, holidays)}})
+    assert r.status_code == 200, r.text
+    wb = openpyxl.load_workbook(r.json()["file_path"])
+    found = []
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                v = cell.value
+                if isinstance(v, str) and len(v) == 10:
+                    try:
+                        d = date.fromisoformat(v)
+                    except ValueError:
+                        continue
+                    found.append((ws.title, cell.coordinate, d))
+    assert found, "no date cells found"
+    for sheet, coord, d in found:
+        assert cal.is_working(d), \
+            f"{sheet}!{coord} shows {d}, not a worked day of the declared week"
+    ms = wb["Milestones"]
+    headers = [c.value for c in ms[3]]
+    day_col = headers.index("Finish (working day)")
+    date_col = headers.index("Finish Date")
+    start = date.fromisoformat(START)
+    rows = [row for row in ms.iter_rows(min_row=4, values_only=True)
+            if isinstance(row[day_col], int) and row[date_col]]
+    assert rows
+    for row in rows:
+        last_worked = cal.nth_working_day(start, row[day_col] - 1)
+        assert date.fromisoformat(row[date_col]) == last_worked, (
+            f"{row[0]}: finish {row[date_col]} is not its last worked day "
+            f"{last_worked}")

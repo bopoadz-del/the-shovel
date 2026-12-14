@@ -47,11 +47,21 @@ def _declared(source: Any) -> WorkCalendar | None:
     days = source.get("work_weekdays")
     if days in (None, "", []):
         return None
-    holidays = source.get("holidays") or []
+    holidays = source.get("holidays")
+    if holidays in (None, "", []):
+        holidays = []
     if isinstance(days, str):
         days = [part for part in days.replace(",", " ").split() if part]
     if isinstance(holidays, str):
         holidays = [part for part in holidays.replace(",", " ").split() if part]
+    if not isinstance(days, (list, tuple)):
+        raise WorkingWeekError(
+            f"work_weekdays {days!r} is not a working week: give the worked "
+            "weekdays as a list of weekday numbers (Monday=0 .. Sunday=6)")
+    if not isinstance(holidays, (list, tuple)):
+        raise WorkingWeekError(
+            f"holidays {holidays!r} is not a holiday list: give the dates as "
+            "a list, each YYYY-MM-DD")
     try:
         weekdays = [int(str(d).strip()) for d in days]
     except ValueError as exc:

@@ -427,3 +427,17 @@ def test_export_schedule_from_boq_without_a_stored_file_is_404(client, week):
                           "work_weekdays": week}, headers=H)
     assert r.status_code == 404
     assert "document not found" in r.text
+
+
+@pytest.mark.parametrize("bad", [5, {"days": [0, 1, 2]}])
+def test_schedule_export_with_a_profile_week_of_the_wrong_shape_is_a_refusal_not_a_500(client, bad):
+    # "5" meaning "5 days a week" held on the project profile: the export
+    # names the expected form (422), never a 500 or a raw TypeError.
+    from app.core.projects import set_project_profile
+    pid = _pid(client)
+    set_project_profile(pid, {"working_week": {"work_weekdays": bad}})
+    r = client.post(f"/v1/projects/{pid}/export/schedule-from-brief",
+                    json={"brief": "WBS from the project BOQ scope", "boq_items": _CLEARANCE_BOQ,
+                          "target_count": 40, "start_date": "2027-01-03"}, headers=H)
+    assert r.status_code == 422, r.text
+    assert "work_weekdays" in r.text and "list" in r.text

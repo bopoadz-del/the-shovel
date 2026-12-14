@@ -240,7 +240,8 @@ def test_tracker_rows_are_the_declared_week(week, holidays, finish, per_week):
     completion = next(row for row in ms.iter_rows(min_row=4, values_only=True)
                       if row[0] == "PROJECT COMPLETION")
     cal = WorkCalendar(work_weekdays=week, holidays=holidays)
-    assert completion[headers.index("Finish Date")] == cal.nth_working_day(START, 12).isoformat()
+    # the finish date is the last day worked: the 12th worked day from START
+    assert completion[headers.index("Finish Date")] == cal.nth_working_day(START, 11).isoformat()
 
 
 @pytest.mark.parametrize("start_date, asks_for_dates", [("2027-01-03", True), (None, False)])
@@ -600,3 +601,48 @@ def test_a_profile_that_is_not_a_mapping_declares_no_week(monkeypatch, profile):
     monkeypatch.setattr(projects, "get_project", lambda *a, **k: {"profile": profile})
     assert project_profile("p-week") is None
     assert calendar_for_call({}, {"project_id": "p-week"}) is None
+
+
+# ── a week of the wrong SHAPE is refused plainly, at every door ─────────────
+# "5" meaning "5 days a week" is the most likely mis-declaration; a number, a
+# float, a bool or a dict is not a list of weekday numbers, and the refusal
+# names the expected form instead of escaping as a raw TypeError or a 500.
+
+@pytest.mark.parametrize("bad", [5, 5.0, True, {"days": [0, 1, 2]}])
+def test_a_work_weekdays_value_that_is_not_a_list_is_refused(bad):
+    with pytest.raises(WorkingWeekError) as caught:
+        declared_work_calendar({"work_weekdays": bad})
+    assert "work_weekdays" in str(caught.value) and "list" in str(caught.value)
+
+
+@pytest.mark.parametrize("bad", [5, 5.0, True, {"2027-01-05": "x"}])
+def test_a_holidays_value_that_is_not_a_list_is_refused(bad):
+    with pytest.raises(WorkingWeekError) as caught:
+        declared_work_calendar({"work_weekdays": SUN_THU, "holidays": bad})
+    assert "holidays" in str(caught.value) and "list" in str(caught.value)
+
+
+@pytest.mark.parametrize("bad", [5, True])
+@pytest.mark.asyncio
+async def test_generate_wbs_refuses_a_week_of_the_wrong_shape(monkeypatch, bad):
+    from app.containers.construction import ConstructionContainer
+
+    _structured(monkeypatch)
+    out = await ConstructionContainer().generate_wbs(
+        {"brief": "The job: excavate then pour."},
+        {"target_count": 40, "start_date": START.isoformat(), "work_weekdays": bad})
+    assert out["status"] == "error"
+    assert "work_weekdays" in out["error"] and "list" in out["error"]
+    assert out["needs_input"] == ["work_weekdays"]
+
+
+@pytest.mark.parametrize("bad", [5, {"days": [0, 1, 2]}])
+@pytest.mark.asyncio
+async def test_resource_histogram_refuses_a_week_of_the_wrong_shape(bad):
+    from app.containers.construction import ConstructionContainer
+
+    out = await ConstructionContainer().resource_histogram(
+        {"activities": [{"id": "Q1", "name": "pour", "duration_days": 12}]},
+        {"period_unit": "week", "work_weekdays": bad, "start_date": START.isoformat()})
+    assert out["status"] == "error"
+    assert "work_weekdays" in out["error"] and "list" in out["error"]
