@@ -7,18 +7,26 @@ project's owner or an admin changes it.
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import uuid
 
 import openpyxl
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.core import agent_memory, audit
 from app.core import projects as store
 from app.core import users as users_store
 from app.core.conversation_wbs import stage_conversation_wbs
+from app.core.project_calendar import (
+    WorkingWeekError,
+    calendar_changed_note,
+    calendar_settings,
+)
 from app.main import app
+from app.routers.projects import ProjectCalendarRequest, set_calendar
 
 _RUN = uuid.uuid4().hex[:8]
 _PASSWORD = "Calendar-chain-9!"
@@ -232,7 +240,8 @@ def test_the_alias_and_its_source_are_one_calendar(client, monkeypatch, days):
     assert store.get_project(source)["profile"]["working_week"]["work_weekdays"] == days
 
 
-@pytest.mark.parametrize("missing", ["no-such-project", f"gone-{_RUN}"])
+@pytest.mark.parametrize("missing", ["no-such-project", f"gone-{_RUN}"],
+                         ids=["absent", "absent-suffixed"])
 def test_a_project_that_does_not_exist_is_nobodys(missing):
     assert not store.may_change_calendar(missing, None, None)
     assert not store.may_change_calendar(missing, "someone", "user")
@@ -295,3 +304,46 @@ def test_an_unreadable_profile_week_is_named_and_the_workbook_still_downloads(
                              {"work_weekdays": [0, 1, 2, 3, 4], "holidays": []})
 
     assert "could not be read" in sheet["A2"].value
+
+
+@pytest.mark.parametrize("days, holidays", [
+    ([], ["2027-01-05"]),
+    (None, ["2027-12-02"]),
+])
+def test_holidays_without_worked_weekdays_are_no_calendar(days, holidays):
+    with pytest.raises(WorkingWeekError, match="holidays need the worked weekdays"):
+        calendar_settings(days, holidays, None)
+
+
+@pytest.mark.parametrize("days, first_day", [([6, 0, 1], 6), ([0, 1, 2, 3], 0)])
+def test_the_settings_are_the_week_as_given(days, first_day):
+    assert calendar_settings(days, [], first_day) == {
+        "working_week": {"work_weekdays": days, "holidays": []},
+        "week_starts_on": first_day,
+    }
+
+
+@pytest.mark.parametrize("used, declared", [([6, 0, 1], [0, 1, 2]), ([0, 1], [0, 1, 2])])
+def test_the_note_is_given_only_for_a_declared_week_that_differs(used, declared):
+    staged = {"work_weekdays": used, "holidays": []}
+    profile = {"working_week": {"work_weekdays": declared, "holidays": []}}
+
+    assert calendar_changed_note(staged, {}) is None
+    assert calendar_changed_note(staged, {"working_week": staged}) is None
+    assert "calendar now differs" in calendar_changed_note(staged, profile)
+
+
+@pytest.mark.parametrize("days", [[6, 0, 1], [0, 1, 2, 3]])
+def test_the_route_itself_saves_for_the_owner_and_refuses_another_reader(client, days):
+    owner_headers, owner_id = _user(client, "direct-owner")
+    _, stranger_id = _user(client, "direct-stranger")
+    pid = _project(client, owner_headers, "direct")
+    assert store.approve_project(pid)
+    body = ProjectCalendarRequest(work_weekdays=days, holidays=[], week_starts_on=0)
+
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(set_calendar(pid, body, {"user_id": stranger_id, "role": "user"}))
+    saved = asyncio.run(set_calendar(pid, body, {"user_id": owner_id, "role": "user"}))
+
+    assert refused.value.status_code == 403
+    assert saved["profile"]["working_week"]["work_weekdays"] == days

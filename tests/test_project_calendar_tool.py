@@ -128,7 +128,8 @@ def test_a_delegated_turn_or_a_chat_in_no_project_saves_nothing(
     assert _profile(client, headers, pid) is None
 
 
-@pytest.mark.parametrize("missing", ["no-such-project", f"gone-{uuid.uuid4().hex[:8]}"])
+@pytest.mark.parametrize("missing", ["no-such-project", f"gone-{uuid.uuid4().hex[:8]}"],
+                         ids=["absent", "absent-suffixed"])
 def test_an_admin_is_told_a_project_does_not_exist(client, missing):
     got = _run("u1", missing, _args([0, 1], [], None), role="admin")
     assert got["ok"] is False
