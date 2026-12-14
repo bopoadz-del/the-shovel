@@ -31,7 +31,16 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "",
-    "not_to_be_confused_with": []
+    "purpose": "The procurement hat: tender evaluation and bid comparison, supplier management, purchase orders, material lead times and delivery, and crane and lifting logistics. It takes evaluation weights and criteria from the tender documents and lead times from the suppliers' and the project's own records, shows how each total is reached, and names what is missing before an award.",
+    "not_to_be_confused_with": [
+      {
+        "id": "kernel:commercial",
+        "difference": "commercial prices the work and certifies what is payable; procurement chooses the supplier and gets the material to site on time."
+      },
+      {
+        "id": "kernel:contracts",
+        "difference": "contracts reads the main contract's clauses and the entitlement under them; procurement runs the tender and the purchase order."
+      }
+    ]
   }
 }

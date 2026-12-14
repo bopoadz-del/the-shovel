@@ -1,0 +1,35 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "knowledge:market_prices_ksa",
+  "kind": "knowledge",
+  "facts": {
+    "name": "Market prices, Saudi Arabia (KSA): rebar and ready-mix concrete",
+    "described_as": "Dated market prices for rebar and ready-mix concrete in Saudi Arabia, each row with its value, its unit, its publisher, its period and its basis.",
+    "inputs": [],
+    "outputs": [],
+    "call": {
+      "tool": "search_general_knowledge",
+      "arguments": {}
+    },
+    "cites": {
+      "document": "docs/knowledge/market_prices_ksa.md",
+      "title": "Market prices, Saudi Arabia (KSA): rebar and ready-mix concrete"
+    },
+    "source": {
+      "registry": "knowledge",
+      "file": "docs/knowledge/market_prices_ksa.md",
+      "sections": [
+        "GASTAT average prices, October 2026 (primary source)",
+        "Reinforcing iron (rebar), SAR per ton, October 2026",
+        "Ready-mixed concrete, SAR per m3, October 2026",
+        "Hadeed mill list prices, November 2026 (trade press)",
+        "A note on the Saudi Contractors Authority (Muqawil)"
+      ]
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}
