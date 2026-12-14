@@ -167,25 +167,50 @@ def test_a_section_declaring_one_currency_holds_only_that_currency():
     assert checked, "no section declares a single currency"
 
 
-def _canonical_rows() -> str:
-    """Every data row of every table, in file order, as plain text."""
-    lines = []
+def _table_sections() -> list[tuple[str, str]]:
+    """(heading, canonical rows) per table-bearing section, in file order.
+    Canonical rows: each table's header row then its data rows, as plain
+    text."""
+    out = []
     for heading, body in _sections(_text()):
+        lines = []
         for table in _tables(body):
             lines.append(" | ".join(table[0]))
             for row in table[1:]:
                 lines.append(" | ".join(row))
-    return "\n".join(lines)
+        if lines:
+            out.append((heading, "\n".join(lines)))
+    return out
 
 
-# sha256 of _canonical_rows(): the rows pinned whole, with no figure text
-# in the test. Recompute after an intended data edit and say so in the PR.
-_ROWS_DIGEST = "4df7a5243c1b52c49ca2d57c71d85a5f61a9086ef5ca57fb9cc370f0b2b35b60"
+# sha256 of each table-bearing section's canonical rows, in file order: the
+# rows pinned whole, with no figure text and no section title in the test.
+# A row added, dropped or edited -- a figure, a currency, a period, a
+# publisher -- turns that section's case red; a section added or dropped
+# shifts the count red. Recompute after an intended data edit and say so in
+# the PR.
+_ROWS_DIGESTS = (
+    "d1f3642c1a5e7ea25ab7fa849522389e86a16e0d51973ae6c99547864142c67a",
+    "5849fa4d402be423b2227f2fa514b4f6ac3bf12364452203a9bec86c5a8e2bd6",
+    "6c79e81d2206087aed07d9264da57f1e5fdd0c825f2fa4c39d6f6989ade36013",
+    "5951f50cd7f9025dc5d22b53044c0bc44148438691b1a255bdb188381bf3c033",
+    "9c28984e7ae80cb150f3bea0b1bb68a609d3595cd7ede772f4338020cbe4d79c",
+    "9947023f732cee866c78e59e3127b2bfb528eb4dd0f76b0bdeec2badc8a4bac5",
+    "17826cf51074ffa69a7848aee7968a5ff2c113475d9f50472d7b65a47de881c0",
+    "70a80f44c0f43e48fb8d501092fb8d05d47590df5f8aac00dc17eb3c6b2aef7e",
+    "a1b0cd329b589d760e06ce8bbc50eb3e04a7c2d8f5539fea22f38c7e6d547375",
+)
 
 
-def test_the_rows_are_the_rows_shipped():
-    canonical = _canonical_rows()
+@pytest.mark.parametrize("which", [0, 1, 2, 3, 4, 5, 6, 7, 8])
+def test_the_rows_are_the_rows_shipped(which):
+    sections = _table_sections()
+    assert len(sections) == len(_ROWS_DIGESTS), (
+        f"{len(sections)} table-bearing sections, "
+        f"{len(_ROWS_DIGESTS)} pinned: a section was added or dropped")
+    heading, canonical = sections[which]
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    assert digest == _ROWS_DIGEST, (
-        "a table row was added, dropped or edited; if the edit is intended, "
-        "update _ROWS_DIGEST and say so in the PR. Rows now:\n" + canonical)
+    assert digest == _ROWS_DIGESTS[which], (
+        f"a table row in section {heading!r} was added, dropped or edited; "
+        "if the edit is intended, update _ROWS_DIGESTS and say so in the "
+        "PR. Rows now:\n" + canonical)
