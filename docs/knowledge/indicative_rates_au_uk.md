@@ -3,7 +3,7 @@
 **Read this first.**
 - These are INDICATIVE figures, given to the platform from an outside review. They have not been checked against the primary publications, and they are for other countries.
 - Use them only when the project's documents, the user, the client, the Shovel golden norms and the local market files give no figure.
-- Always show each one with its country, the source as quoted, its period, and the label "indicative, outside source, not verified".
+- Always show each one with its country, the source as quoted, its period, and the label "indicative only".
 - Never present one as a Saudi or UAE rate.
 - Never convert the currency or escalate in time unless the user gives the index and its date. If asked, say what is needed.
 - Every figure here is a variable the user may replace.

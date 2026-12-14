@@ -26,7 +26,7 @@ import pytest
 from app.core.rag import vector_store as vs
 
 _NAME = "indicative_rates_au_uk.md"
-_LABEL = "indicative, outside source, not verified"
+_LABEL = "indicative only"
 _ASKS = ("what does 200 mm blockwork cost", "price of a 200mm block wall per m2")
 
 
@@ -116,3 +116,25 @@ def test_the_line_enters_unapproved_at_stage_100(field, value):
     lines = [l for part in pack.values() if isinstance(part, list)
              for l in part if isinstance(l, dict) and l.get("id") == "knowledge:" + _NAME[:-3]]
     assert [l[field] for l in lines] == [value]
+
+
+class _NoLeadLookup:
+    """A store that has no per-document lookup (an older or remote store)."""
+
+
+@pytest.mark.parametrize("n_pieces", [1, 3])
+def test_a_store_without_the_lookup_is_not_a_failure(caplog, n_pieces):
+    """A store with no ``chunks_for_docs`` returns the pieces as they were and
+    logs no lookup failure: the missing lookup is not an error. Drop the guard
+    in ``attach_doc_leads`` and the lookup is called on nothing, which logs a
+    failure for every project: this goes red."""
+    import logging
+    from types import SimpleNamespace
+    from app.core.rag.retriever import attach_doc_leads
+
+    kept = [SimpleNamespace(project_id=f"p{i}", doc_id=f"d{i}", chunk_index=i, text=f"t{i}")
+            for i in range(n_pieces)]
+    with caplog.at_level(logging.WARNING, logger="app.core.rag.retriever"):
+        out = attach_doc_leads(_NoLeadLookup(), kept)
+    assert [c.text for c in out] == [f"t{i}" for i in range(n_pieces)]
+    assert not [r for r in caplog.records if "doc lead" in r.getMessage()]
