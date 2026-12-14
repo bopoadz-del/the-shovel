@@ -1,0 +1,40 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "knowledge:cost_buildup_norms",
+  "kind": "knowledge",
+  "facts": {
+    "name": "Cost Build-up and Planning Norms: General Layer",
+    "described_as": "The values below are the general layer for the market the platform is deployed",
+    "inputs": [],
+    "outputs": [],
+    "call": {
+      "tool": "search_general_knowledge",
+      "arguments": {}
+    },
+    "cites": {
+      "document": "docs/knowledge/cost_buildup_norms.md",
+      "title": "Cost Build-up and Planning Norms: General Layer"
+    },
+    "source": {
+      "registry": "knowledge",
+      "file": "docs/knowledge/cost_buildup_norms.md",
+      "sections": [
+        "Order of priority, highest first",
+        "Rules for every answer that uses a norm",
+        "1. Reinforcement (rebar), per tonne",
+        "2. Formwork, per m2",
+        "3. Structural concrete, per m3",
+        "4. Blinding and nominal mixes",
+        "5. Waterproofing (membrane)",
+        "6. Earthworks",
+        "7. Lifting (cranes)",
+        "8. Planning"
+      ]
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}
