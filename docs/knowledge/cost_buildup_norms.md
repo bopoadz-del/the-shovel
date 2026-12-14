@@ -18,7 +18,7 @@ project's documents, uses a Shovel golden norm or a reference row, or asks.
 
 ## Order of priority, highest first
 
-1. A figure the user gives in the conversation ("use SAR 3,000 a tonne").
+1. A figure the user gives in the conversation (their own price for a tonne of steel, for example).
    Re-price with it and say which figure changed.
 2. The client's own rates (the company layer, added at deployment).
 3. The project's own documents (bill rates, specification, drawings, programme).
@@ -40,7 +40,8 @@ project's documents, uses a Shovel golden norm or a reference row, or asks.
 - Market material and plant prices come from the market rate reference for the
   project's country (today: construction_rates_gulf_ksa_2025 /
   construction_catalog_rates_ksa_2025).
-  Use the **mid** rate unless the user asks for low or high.
+  Where the reference gives low, mid and high, list all three with their
+  source and let the user choose; never pick one silently.
 - **Indirects and margin:** indirects go on the direct cost. Margin goes on the
   selling price: selling price = (direct + indirects) / (1 - margin).
 - **A named row always carries its figure.** A row that is named in a table is
@@ -56,13 +57,13 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 
 | Norm | Value | Source |
 |---|---|---|
-| Steel | market mid rate | construction_catalog_rates_ksa_2025, rebar row (the market rate reference) |
+| Steel | market rate: low, mid and high listed, the user chooses | construction_catalog_rates_ksa_2025, rebar row (the market rate reference) |
 | Steel | 2,600 cu a tonne | Shovel golden norm |
-| Waste | 5% on steel | productivity_norms_planning_defaults, rebar waste and laps allowance 5 to 10% (low end) |
+| Waste | 5% to 10% on steel: both ends listed, the user chooses | productivity_norms_planning_defaults, rebar waste and laps allowance 5 to 10% |
 | Waste | 10% on steel | Shovel golden norm |
 | Fixing labour | 23 man-hours a tonne | productivity_norms_planning_defaults, rebar fixing typical 350 kg a day on an 8-hour shift: 8 ÷ 0.35 = 22.9 |
 | Fixing labour | 90 man-hours a tonne | Shovel golden norm |
-| Labour rate | SAR 31 an hour | construction_catalog_rates_ksa_2025, steel fixer mid SAR 295 a day ÷ 9.5-hour shift = 31.05 |
+| Labour rate | SAR 31 an hour on the mid day rate; the low and high day rates are listed too, the user chooses | construction_catalog_rates_ksa_2025, steel fixer mid SAR 295 a day ÷ 9.5-hour shift = 31.05 |
 | Labour rate | 4.1 cu an hour | Shovel golden norm |
 | Crane | 2 crane-hours a tonne | Shovel golden norm |
 | Indirects | 18% on the direct cost | Shovel golden norm |
@@ -88,7 +89,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 | Norm | Value | Source |
 |---|---|---|
 | Cement content | 400 kg | Shovel golden norm |
-| Cement, sulfate-resisting (below ground) | SAR 370 a tonne | construction_rates_gulf_ksa_2025, cement (sulfate resistant) 320 to 420 a tonne, mid = 370 |
+| Cement, sulfate-resisting (below ground) | SAR 320 to 420 a tonne: the range listed, the user chooses | construction_rates_gulf_ksa_2025, cement (sulfate resistant) 320 to 420 a tonne |
 | Waste | 3% | Shovel golden norm |
 | Placing labour | 6.5 man-hours a m3 at 4.1 cu an hour | Shovel golden norm |
 | Indirects | 18% on the direct cost | Shovel golden norm |
@@ -108,7 +109,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 
 | Norm | Value | Source |
 |---|---|---|
-| Material | market mid rate for waterproofing | construction_catalog_rates_ksa_2025, waterproofing row |
+| Material | market rate for waterproofing: low, mid and high listed, the user chooses | construction_catalog_rates_ksa_2025, waterproofing row |
 
 ## 6. Earthworks
 
