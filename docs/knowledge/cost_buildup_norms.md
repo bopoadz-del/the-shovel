@@ -63,7 +63,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 | Waste | 10% on steel | Shovel golden norm |
 | Fixing labour | 23 man-hours a tonne | productivity_norms_planning_defaults, rebar fixing typical 350 kg a day on an 8-hour shift: 8 ÷ 0.35 = 22.9 |
 | Fixing labour | 90 man-hours a tonne | Shovel golden norm |
-| Labour rate | SAR 31 an hour on the mid day rate; the low and high day rates are listed too, the user chooses | construction_catalog_rates_ksa_2025, steel fixer mid SAR 295 a day ÷ 9.5-hour shift = 31.05 |
+| Labour rate | steel fixer day rate: helper, skilled and master listed, the user chooses; an hour is the day rate ÷ the shift hours | construction_catalog_rates_ksa_2025, steel fixer row |
 | Labour rate | 4.1 cu an hour | Shovel golden norm |
 | Crane | 2 crane-hours a tonne | Shovel golden norm |
 | Indirects | 18% on the direct cost | Shovel golden norm |
@@ -78,7 +78,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 | Scaffold / props | 2.15 cu a m2 a day, on a 10-day cycle | Shovel golden norm |
 | Labour | 0.8 man-hours a m2 | productivity_norms_planning_defaults, formwork to slabs typical 10 m2 a day on an 8-hour shift: 8 ÷ 10 = 0.8 |
 | Labour | 9 man-hours a m2 | Shovel golden norm |
-| Labour rate | skilled carpenter's market day rate, on the reference's own shift hours | construction_catalog_rates_ksa_2025, carpenter row |
+| Labour rate | carpenter day rate: helper, skilled and master listed, the user chooses; an hour is the day rate ÷ the shift hours | construction_catalog_rates_ksa_2025, carpenter row |
 | Labour rate | 4.1 cu an hour | Shovel golden norm |
 | Crane placing | 134.6 cu an hour, placing 30 m2 an hour | Shovel golden norm |
 | Indirects | 18% on the direct cost | Shovel golden norm |
@@ -124,7 +124,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 | Norm | Value | Source |
 |---|---|---|
 | Crane hire | market monthly rate for a mobile crane | construction_catalog_rates_ksa_2025, mobile crane row |
-| Operator | market day rate | construction_catalog_rates_ksa_2025, crane operator row |
+| Operator | crane operator day rate: helper, skilled and master listed, the user chooses | construction_catalog_rates_ksa_2025, crane operator row |
 
 ## 8. Planning
 
