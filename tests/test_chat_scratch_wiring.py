@@ -21,6 +21,11 @@ one writing, one clearing, the first reading back.
 from __future__ import annotations
 
 import asyncio
+import os
+import pathlib
+import subprocess
+import sys
+import time
 import uuid
 
 import pytest
@@ -253,3 +258,53 @@ def test_the_clearing_is_decided_by_the_store_not_the_process(ending):
     getattr(agent_memory, ending)(conversation_id)
     # Handle A reads the same store back.
     assert shovel_memory.list_records(project_id, "user-a", include_deleted=True) == []
+
+
+_SLOW_WRITER = """
+import pathlib, sys, time
+from app.core import shovel_memory
+
+project_id, loaded = sys.argv[1], pathlib.Path(sys.argv[2])
+read = shovel_memory._load_registry
+
+def slow_read(project):
+    registry = read(project)
+    loaded.write_text("read")
+    time.sleep(3)
+    return registry
+
+shovel_memory._load_registry = slow_read
+shovel_memory.save_record(project_id, "user-b", {
+    "type": "preference", "content": "answer in short lines", "provenance": "turn-1"})
+"""
+
+
+@pytest.mark.parametrize("chat", ["ws-p1-501", "ws-p1-601"])
+def test_a_chat_stays_cleared_while_another_process_is_writing(tmp_path, chat):
+    """A second process has read the ledger (the scratch in it) and has not
+    written yet when this one ends the chat. Its write must not bring the
+    scratch back: the ledger is locked by a lock every process sees."""
+    project_id = uuid.uuid4().hex
+    shovel_memory.save_record(
+        project_id, "user-a",
+        {"type": "source_note", "content": "the shifts are in the profile",
+         "provenance": "turn-1"},
+        conversation_id=chat)
+    loaded = tmp_path / "loaded"
+    root = str(pathlib.Path(__file__).resolve().parents[1])
+    writer = subprocess.Popen(
+        [sys.executable, "-c", _SLOW_WRITER, project_id, str(loaded)],
+        cwd=root, env={**os.environ, "DATA_DIR": str(tmp_path), "PYTHONPATH": root})
+    try:
+        deadline = time.monotonic() + 120
+        while not loaded.exists():
+            assert writer.poll() is None, "the writer ended before it read the ledger"
+            assert time.monotonic() < deadline, "the writer never read the ledger"
+            time.sleep(0.05)
+        assert shovel_memory.clear_chat_scratch(project_id, chat) == 1
+        assert writer.wait(timeout=120) == 0
+    finally:
+        if writer.poll() is None:
+            writer.kill()
+    assert shovel_memory.list_records(project_id, "user-a", include_deleted=True) == []
+    assert len(shovel_memory.list_records(project_id, "user-b")) == 1

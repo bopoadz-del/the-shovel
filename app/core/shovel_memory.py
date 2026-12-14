@@ -12,9 +12,11 @@ import os
 import re
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Set
 
+from filelock import FileLock
 from pydantic import BaseModel, Field, field_validator
 
 #: Record classes the model may store. No other value is accepted.
@@ -79,6 +81,9 @@ _SAFE_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 #: Maximum records injected into one turn and the byte budget for the block.
 DEFAULT_MAX_RECORDS = 20
 DEFAULT_MAX_BYTES = 4096
+
+#: Longest wait for another process to finish writing the ledger.
+_LOCK_WAIT_S = 30
 
 #: One-line summary length.
 _SUMMARY_LEN = 120
@@ -183,6 +188,17 @@ def _save_registry(project_id: str, registry: Dict[str, Any]) -> None:
         json.dump(registry, fh, ensure_ascii=False, indent=2)
 
 
+@contextmanager
+def _ledger_locked(project_id: str) -> Iterator[None]:
+    """Hold the project's ledger for one read-modify-write. The lock is a file
+    beside the ledger, so every worker process on the store waits on it: a
+    writer that read before a chat was cleared cannot write its scratch back."""
+    path = _registry_path(project_id)
+    _ensure_dir(path)
+    with _lock, FileLock(path + ".lock", timeout=_LOCK_WAIT_S):
+        yield
+
+
 def _max_records() -> int:
     try:
         value = int(os.getenv("SHOVEL_MEMORY_MAX_RECORDS") or DEFAULT_MAX_RECORDS)
@@ -283,7 +299,7 @@ def save_record(
         created_at=now,
         updated_at=now,
     )
-    with _lock:
+    with _ledger_locked(project_id):
         registry = _load_registry(project_id)
         registry["records"].append(record.model_dump())
         _save_registry(project_id, registry)
@@ -303,7 +319,7 @@ def update_record(
     if cleaned.get("type") == "verified_project_state":
         cleaned["fingerprint"] = current_fingerprint(project_id)
     now = _now()
-    with _lock:
+    with _ledger_locked(project_id):
         registry = _load_registry(project_id)
         for idx, row in enumerate(registry["records"]):
             if row.get("id") == record_id and row.get("user_id") == user_id and not row.get("deleted"):
@@ -326,7 +342,7 @@ def delete_record(project_id: str, user_id: str, record_id: str) -> Dict[str, An
     if not user_id:
         raise MemoryError("memory needs a user")
     now = _now()
-    with _lock:
+    with _ledger_locked(project_id):
         registry = _load_registry(project_id)
         for row in registry["records"]:
             if row.get("id") == record_id and row.get("user_id") == user_id and not row.get("deleted"):
@@ -359,7 +375,7 @@ def clear_chat_scratch(project_id: Optional[str], conversation_id: Optional[str]
     soft-deleted: it was the working sheet of a chat that no longer exists."""
     if not project_id or not conversation_id:
         return 0
-    with _lock:
+    with _ledger_locked(project_id):
         registry = _load_registry(project_id)
         rows = registry["records"]
         kept = [r for r in rows if r.get("conversation_id") != conversation_id]
