@@ -23,10 +23,12 @@ SCHEMA = {
         "description": (
             "Save this project's calendar: the weekdays worked, its holidays and "
             "the weekday a calendar view opens a week on. Schedules are dated on "
-            "it. Send only what the user states; the saved calendar is in the "
-            "project profile. work_weekdays and holidays replace the saved ones "
-            "whole, so send back the saved values the user did not change; both "
-            "empty clears them. Only the project's owner or an admin may save."),
+            "it. The saved calendar is in the project profile. work_weekdays and "
+            "holidays replace the saved ones whole, so always send both: the saved "
+            "value where the user changes nothing, the user's value where they do, "
+            "[] for both to clear them. A call that leaves either out or null is "
+            "refused and changes nothing. week_starts_on null or left out keeps "
+            "the saved day. Only the project's owner or an admin may save."),
         "strict": True,
         "parameters": {
             "type": "object",
@@ -71,6 +73,11 @@ async def handle_set_project_calendar(call: ToolCall) -> dict:
                           caller_role()):
         return _refused(call, "only the project's owner or an admin changes its calendar")
     args = call.args or {}
+    # The store reads None as "clear", so a list that was not sent must not reach it.
+    missing = [name for name in ("work_weekdays", "holidays") if args.get(name) is None]
+    if missing:
+        return _refused(call, f"{' and '.join(missing)} not given: send both lists, the "
+                              "saved values where nothing changes, or [] for both to clear")
     try:
         settings = calendar_settings(args.get("work_weekdays"), args.get("holidays"),
                                      args.get("week_starts_on"))

@@ -83,6 +83,55 @@ def test_a_null_first_day_keeps_the_saved_one(client, first_day):
         "week_starts_on": first_day}
 
 
+SAVED = {"working_week": {"work_weekdays": [1, 3, 5], "holidays": ["2027-02-09"]},
+         "week_starts_on": 2}
+
+
+def _saved_project(client, tag):
+    headers, user_id = _user(client, tag)
+    pid = _project(client, headers, tag)
+    assert _run(user_id, pid, _args([1, 3, 5], ["2027-02-09"], 2))["ok"] is True
+    return user_id, pid
+
+
+def _stored(pid):
+    return store.get_project(pid, doc_limit=0)["profile"]
+
+
+@pytest.mark.parametrize("args, missing", [
+    ({"week_starts_on": 4}, "work_weekdays and holidays"),
+    ({}, "work_weekdays and holidays"),
+    ({"work_weekdays": [0, 2]}, "holidays"),
+    ({"holidays": []}, "work_weekdays"),
+    (_args(None, None, None), "work_weekdays and holidays"),
+    (_args([], None, 4), "holidays"),
+    (_args(None, [], 4), "work_weekdays"),
+], ids=["first-day-only", "empty", "weekdays-only", "holidays-only", "all-null",
+        "null-holidays", "null-weekdays"])
+def test_a_list_left_out_is_refused_and_the_saved_calendar_stands(client, args, missing):
+    user_id, pid = _saved_project(client, "partial")
+    got = _run(user_id, pid, args)
+    assert got["ok"] is False, got
+    assert got["result"]["error"].startswith(f"{missing} not given:")
+    assert got["result"]["error"].endswith("Nothing was changed.")
+    assert _stored(pid) == SAVED
+
+
+@pytest.mark.parametrize("args, after", [
+    (_args([], [], None), {"week_starts_on": 2}),
+    ({"work_weekdays": [], "holidays": []}, {"week_starts_on": 2}),
+    (_args([0, 2], ["2027-03-01"], 4),
+     {"working_week": {"work_weekdays": [0, 2], "holidays": ["2027-03-01"]},
+      "week_starts_on": 4}),
+    ({"work_weekdays": [6], "holidays": []},
+     {"working_week": {"work_weekdays": [6], "holidays": []}, "week_starts_on": 2}),
+], ids=["clear", "clear-no-first-day", "all-given", "no-first-day"])
+def test_both_lists_given_replace_the_saved_ones(client, args, after):
+    user_id, pid = _saved_project(client, "whole")
+    assert _run(user_id, pid, args)["ok"] is True
+    assert _stored(pid) == after
+
+
 @pytest.mark.parametrize("args, words", [
     (_args([7], [], None), "cannot be read"),
     (_args([0, 1], ["5 January"], None), "are not dates"),
