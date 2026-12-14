@@ -235,3 +235,25 @@ async def test_the_writer_block_refuses_a_week_it_cannot_read(bad):
         "cpm_output": out.model_dump(mode="json"), "meta": {"work_weekdays": bad}})
     assert res.get("status") == "error" and "work_weekdays" in str(res.get("error")), res
 
+
+
+_DAY_BEFORE = [
+    # (week, holidays, a day, the last worked day strictly before it), read off a wall calendar
+    ("sun-thu, from a Sunday", [6, 0, 1, 2, 3], [], "2026-03-08", "2026-03-05"),
+    ("sun-thu, from a Tuesday", [6, 0, 1, 2, 3], [], "2026-03-10", "2026-03-09"),
+    ("mon-fri, from a Monday", [0, 1, 2, 3, 4], [], "2026-03-09", "2026-03-06"),
+    ("mon-fri, a holiday on the Friday", [0, 1, 2, 3, 4], ["2026-03-06"], "2026-03-09", "2026-03-05"),
+    ("six-day, from a Saturday", [5, 6, 0, 1, 2, 3], [], "2026-03-07", "2026-03-05"),
+]
+
+
+@pytest.mark.parametrize("label, weekdays, holidays, day, expected", _DAY_BEFORE,
+                         ids=[c[0] for c in _DAY_BEFORE])
+def test_working_day_before_steps_back_over_the_weeks_own_rest_days(label, weekdays, holidays, day, expected):
+    """The same Monday gives a Friday on one week and a Thursday on another: the
+    answer follows the declared week and its holidays, never a calendar day."""
+    from datetime import date
+    calendar = WorkCalendar(work_weekdays=weekdays, holidays=[date.fromisoformat(h) for h in holidays])
+    before = calendar.working_day_before(date.fromisoformat(day))
+    assert before == date.fromisoformat(expected)
+    assert calendar.is_working(before) and before < date.fromisoformat(day)
