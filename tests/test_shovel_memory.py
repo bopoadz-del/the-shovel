@@ -719,7 +719,7 @@ def test_the_block_survives_when_every_record_is_stale():
 
 @pytest.mark.parametrize("plain,with_figure", [
     ("the working week is stated in the contract particulars", "the shift is 9 hours"),
-    ("the holidays are on the programme calendar", "page 4 of the programme"),
+    ("the holidays are on the programme calendar", "the duration is 2.5 weeks"),
 ])
 def test_source_note_is_a_record_type_and_refuses_figures(plain, with_figure):
     rec = _save("proj-1", "user-a", "source_note", plain)
@@ -727,6 +727,32 @@ def test_source_note_is_a_record_type_and_refuses_figures(plain, with_figure):
     assert rec["content"] == plain
     with pytest.raises(shovel_memory.MemoryError):
         _save("proj-1", "user-a", "source_note", with_figure)
+
+
+@pytest.mark.parametrize("content", [
+    "concrete rates are in BOQ rev 3",
+    "slab areas are on drawing A-101",
+    "the deflection clause is 4.2.1 in the conditions",
+])
+def test_a_source_note_saves_a_document_identifier(content):
+    """A locator is not a figure: a revision, a drawing number, a clause
+    number. Their digits name where the figure lives; the note holds no
+    value."""
+    rec = _save("proj-1", "user-a", "source_note", content)
+    assert rec["content"] == content
+
+
+@pytest.mark.parametrize("content,figure", [
+    ("the slab is 300 mm", "300"),
+    ("the rate is SAR 12,000 per day", "12,000"),
+    ("the excavation is 2.5 deep", "2.5"),
+])
+def test_a_source_note_refuses_a_value_and_names_it(content, figure):
+    """A value -- a figure with a unit or a currency, or written as a
+    measured quantity -- is refused, and the refusal names the figure."""
+    with pytest.raises(shovel_memory.MemoryError) as excinfo:
+        _save("proj-1", "user-a", "source_note", content)
+    assert figure in str(excinfo.value)
 
 
 @pytest.mark.parametrize("content,figure", [
@@ -741,6 +767,7 @@ def test_user_choice_is_a_record_type_and_may_carry_the_users_figure(content, fi
 
 @pytest.mark.parametrize("type_,content,refused", [
     ("source_note", "the shift is 9 hours", True),
+    ("source_note", "the shift is on drawing A-101", False),
     ("user_choice", "the user chose 9 hours", False),
     ("fact", "the calendar is in the programme", False),
 ])
@@ -758,36 +785,48 @@ def test_the_figure_validator_refuses_or_returns_the_content(type_, content, ref
         assert check(content, _Info()) == content
 
 
-def test_update_to_source_note_with_a_figure_is_refused():
+@pytest.mark.parametrize("content", ["the user chose 8 hours", "the rate is 12.5"])
+def test_update_to_source_note_with_a_figure_is_refused(content):
     rec = _save("proj-1", "user-a", "user_choice", "the user chose 8 hours")
     with pytest.raises(shovel_memory.MemoryError):
         shovel_memory.update_record(
             "proj-1", "user-a", rec["id"],
-            {"type": "source_note", "content": "the user chose 8 hours",
+            {"type": "source_note", "content": content,
              "provenance": "turn-2"},
         )
 
 
 def test_only_the_users_own_statements_may_hold_a_digit():
-    # Every class outside the user-stated set must refuse a digit, so a new
-    # class cannot slip figures into memory by default.
+    # Every class outside the user-stated set must refuse a figure, so a new
+    # class cannot slip figures into memory by default. A source_note refuses
+    # the figure by its value form (its locators carry digits legitimately);
+    # the other classes refuse any digit.
     assert shovel_memory.FIGURE_ALLOWED_TYPES <= shovel_memory.RECORD_TYPES
     for type_ in shovel_memory.RECORD_TYPES - shovel_memory.FIGURE_ALLOWED_TYPES:
+        probe = "a value of 42 mm" if type_ == "source_note" else "a value of 42"
         with pytest.raises(shovel_memory.MemoryError):
-            _save("proj-1", "user-a", type_, "a value of 42")
+            _save("proj-1", "user-a", type_, probe)
 
 
-def test_context_block_tells_the_model_a_user_choice_is_the_users():
-    _save("proj-1", "user-a", "user_choice", "the user chose the shorter shift")
-    block = shovel_memory.build_context_block("proj-1", "user-a", "shift")
+@pytest.mark.parametrize("content,query", [
+    ("the user chose the shorter shift", "shift"),
+    ("the user chose the second rate", "rate"),
+])
+def test_context_block_tells_the_model_a_user_choice_is_the_users(content, query):
+    _save("proj-1", "user-a", "user_choice", content)
+    block = shovel_memory.build_context_block("proj-1", "user-a", query)
     assert "[user_choice]" in block
     assert "the user chose it" in block
 
 
-def test_context_block_without_a_user_choice_is_unchanged():
-    _save("proj-1", "user-a", "source_note", "the calendar is in the programme")
-    block = shovel_memory.build_context_block("proj-1", "user-a", "calendar")
-    assert "[source_note]" in block
+@pytest.mark.parametrize("type_,content", [
+    ("source_note", "the calendar is in the programme"),
+    ("user_correction", "the reviewer is not the checker"),
+])
+def test_context_block_without_a_user_choice_is_unchanged(type_, content):
+    _save("proj-1", "user-a", type_, content)
+    block = shovel_memory.build_context_block("proj-1", "user-a", content)
+    assert f"[{type_}]" in block
     assert "the user chose it" not in block
 
 
@@ -832,8 +871,8 @@ def test_clearing_a_chat_removes_only_its_scratch(ending, kept):
     assert shovel_memory.clear_chat_scratch("proj-1", ending) == 0
 
 
-@pytest.mark.parametrize("content", ["a value of 42", "page 7 of the programme"])
-def test_a_scratch_note_keeps_the_digit_rule(content):
+@pytest.mark.parametrize("content", ["a value of 42 mm", "the rate is 2.5 per hour"])
+def test_a_scratch_note_keeps_the_figure_rule(content):
     with pytest.raises(shovel_memory.MemoryError):
         _scratch("proj-1", "user-a", "ws-p1-1", content)
 
@@ -912,3 +951,165 @@ def test_without_scratch_the_block_has_no_chat_line(type_, content):
                                               conversation_id="ws-p1-1")
     assert block == shovel_memory.build_context_block("proj-1", "user-a", content)
     assert "this chat" not in block
+
+
+# ── a user_choice holds only a figure this conversation has seen ────────────
+
+
+def _choice_call(content: str, user_message: str, history=None,
+                 conversation_id: str = "conv-tool"):
+    from app.agents.core.tool_registry import ToolCall
+
+    return ToolCall(
+        agent=None,
+        name="save_chat_memory",
+        args={"type": "user_choice", "content": content},
+        project_id="proj-tool",
+        conversation_id=conversation_id,
+        user_message=user_message,
+        history=history,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("user_message,content", [
+    ("I want 8 hours shifts from next month", "the user chose 8 hours"),
+    ("use 6 working days a week", "the user chose 6 working days"),
+])
+async def test_a_figure_the_user_typed_is_saved(user_message, content):
+    from app.agents.base import shovel_memory_tools
+
+    _fresh_conversation()
+    result = await shovel_memory_tools.handle_save_chat_memory(
+        _choice_call(content, user_message))
+    assert result["ok"] is True, result
+    assert shovel_memory.list_records("proj-tool", "user-tool")[0]["content"] == content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer,user_message,content", [
+    ("The sources give 8 hours or 10 hours; which do you want?",
+     "the first one", "the user chose 8 hours"),
+    ("Two rates came back: 12.5 and 15 per day.",
+     "take the lower", "the user chose 12.5"),
+])
+async def test_a_figure_from_an_answer_the_user_was_shown_is_saved(answer, user_message, content):
+    """The user may pick a figure the model LISTED, without typing it: the
+    figure was shown in an answer of this same chat."""
+    from app.agents.base import shovel_memory_tools
+
+    _fresh_conversation()
+    history = [{"role": "user", "content": "what are the options?"},
+               {"role": "assistant", "content": answer}]
+    result = await shovel_memory_tools.handle_save_chat_memory(
+        _choice_call(content, user_message, history))
+    assert result["ok"] is True, result
+    assert shovel_memory.list_records("proj-tool", "user-tool")[0]["content"] == content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content,figure", [
+    ("the user chose 12000 per day", "12000"),
+    ("the user chose 42.5", "42.5"),
+])
+async def test_a_figure_nowhere_in_the_conversation_is_refused(content, figure):
+    """A figure that is in neither the user's messages nor an answer the user
+    was shown is refused, plainly, naming the figure; nothing is saved."""
+    from app.agents.base import shovel_memory_tools
+
+    _fresh_conversation()
+    result = await shovel_memory_tools.handle_save_chat_memory(
+        _choice_call(content, "memory turn"))
+    assert result["ok"] is False
+    assert figure in result["result"]["error"]
+    assert shovel_memory.list_records("proj-tool", "user-tool") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content,figure", [
+    ("the user chose 9 hours", "9"),
+    ("the user chose 7.5 per shift", "7.5"),
+])
+async def test_a_figure_from_another_chat_is_refused(content, figure):
+    """The same figure saved in one chat (the user typed it there) is still
+    refused in another chat that has never seen it."""
+    from app.agents.base import shovel_memory_tools
+
+    _fresh_conversation()
+    # Chat conv-tool: the user types the figure; the save stands.
+    result = await shovel_memory_tools.handle_save_chat_memory(
+        _choice_call(content, f"we agreed {figure} here"))
+    assert result["ok"] is True, result
+    # Chat conv-other: the figure is nowhere in THIS conversation.
+    from app.core import agent_memory
+    agent_memory.get_or_create_conversation(
+        "conv-other", "base", project_id="proj-tool", owner_id="user-tool")
+    result = await shovel_memory_tools.handle_save_chat_memory(
+        _choice_call(content, "memory turn", conversation_id="conv-other"))
+    assert result["ok"] is False
+    assert figure in result["result"]["error"]
+    saved = shovel_memory.list_records("proj-tool", "user-tool")
+    assert len(saved) == 1  # only the first chat's record
+
+
+# ── update and delete keep the chat scope (one chat cannot touch another's) ─
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("op", ["update", "delete"])
+async def test_another_chat_cannot_touch_a_scratch_record(op):
+    from app.agents.base import shovel_memory_tools
+    from app.agents.core.tool_registry import ToolCall
+
+    _fresh_conversation()
+    from app.core import agent_memory
+    agent_memory.get_or_create_conversation(
+        "conv-other", "base", project_id="proj-tool", owner_id="user-tool")
+    rec = _scratch("proj-tool", "user-tool", "conv-tool",
+                   "the shifts are in the profile")
+    other = ToolCall(
+        agent=None, name=f"{op}_chat_memory",
+        args={"id": rec["id"], "type": "source_note",
+              "content": "the crews are in the daily report"},
+        project_id="proj-tool", conversation_id="conv-other",
+        user_message="change it")
+    handler = getattr(shovel_memory_tools, f"handle_{op}_chat_memory")
+    result = await handler(other)
+    assert result["ok"] is False
+    assert "no active record" in result["result"]["error"]
+    # The record is untouched.
+    left = shovel_memory.list_records("proj-tool", "user-tool")
+    assert len(left) == 1 and left[0]["content"] == "the shifts are in the profile"
+    # Its own chat can.
+    own = ToolCall(
+        agent=None, name=f"{op}_chat_memory",
+        args={"id": rec["id"], "type": "source_note",
+              "content": "the crews are in the daily report"},
+        project_id="proj-tool", conversation_id="conv-tool",
+        user_message="change it")
+    result = await handler(own)
+    assert result["ok"] is True, result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("op", ["update", "delete"])
+async def test_a_project_record_is_in_scope_from_any_chat(op):
+    """The scope check is on scratch only: a project-scoped record stays
+    reachable from every chat of its user."""
+    from app.agents.base import shovel_memory_tools
+    from app.agents.core.tool_registry import ToolCall
+
+    _fresh_conversation()
+    from app.core import agent_memory
+    agent_memory.get_or_create_conversation(
+        "conv-other", "base", project_id="proj-tool", owner_id="user-tool")
+    rec = _save("proj-tool", "user-tool", "preference", "answer in short lines")
+    call = ToolCall(
+        agent=None, name=f"{op}_chat_memory",
+        args={"id": rec["id"], "type": "preference",
+              "content": "answer in numbered lines"},
+        project_id="proj-tool", conversation_id="conv-other",
+        user_message="change it")
+    handler = getattr(shovel_memory_tools, f"handle_{op}_chat_memory")
+    result = await handler(call)
+    assert result["ok"] is True, result

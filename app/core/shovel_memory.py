@@ -34,6 +34,45 @@ FIGURE_ALLOWED_TYPES = {"preference", "user_choice"}
 
 _FIGURE_RE = re.compile(r"\d")
 
+
+def value_figures(text: Any) -> List[str]:
+    """The figures of ``text`` that are VALUES, as written.
+
+    A ``source_note`` says WHERE a figure lives, so it may name a document
+    identifier ("BOQ rev 3", "drawing A-101", "clause 4.2.1") but never hold
+    the figure itself. A figure is a value by the form of its token: it
+    carries a unit or a currency (the units and currencies the formula layer
+    already holds as data), or it is written as a measured quantity
+    (thousands separators or a decimal part). A figure fused to letters or
+    hyphens ("A-101", "C40"), one inside a numbering scheme ("4.2.1") and a
+    bare integer ("rev 3", "page 4") are locators, not values: nothing in
+    their form makes them an amount.
+    """
+    if not isinstance(text, str) or not text:
+        return []
+    from app.lib import construction_formulas as _cf
+
+    unit = _cf._TEXT_UNIT_RE
+    ccy = rf"(?:{'|'.join(_cf._CURRENCY_CODES)}|[$€£¥])"
+    num = r"\d[\d,]*(?:\.\d+)?"
+    locator_edge = r"(?<![\w.,/$-])"
+    patterns = [
+        # a figure with a unit: "300 mm", "9 hours", "5 %"
+        re.compile(rf"{locator_edge}({num})(?!\.\d)\s*(?:{unit})", re.IGNORECASE),
+        # a figure with a currency after it: "12000 AED"
+        re.compile(rf"{locator_edge}({num})(?!\.\d)\s*{ccy}(?![A-Za-z])"),
+        # a currency before the figure: "SAR 1,200", "$5"
+        re.compile(rf"(?<![A-Za-z]){ccy}\s*({num})(?!\.\d)"),
+        # a bare measured quantity: separators or a decimal part, never a
+        # numbering scheme ("4.2.1") or a code tail
+        re.compile(rf"{locator_edge}(\d{{1,3}}(?:,\d{{3}})+|\d+\.\d+)(?!\.\d)(?![\w,])"),
+    ]
+    found = []
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            found.append(match.group(1))
+    return list(dict.fromkeys(found))
+
 #: Safe project identifiers for the filesystem path.
 _SAFE_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 
@@ -78,7 +117,19 @@ class MemoryRecord(BaseModel):
     @field_validator("content")
     @classmethod
     def _content_no_figures_unless_user_stated(cls, value: str, info) -> str:
-        if info.data.get("type") not in FIGURE_ALLOWED_TYPES and _FIGURE_RE.search(value):
+        record_type = info.data.get("type")
+        if record_type in FIGURE_ALLOWED_TYPES:
+            return value
+        if record_type == "source_note":
+            refused = value_figures(value)
+            if refused:
+                raise ValueError(
+                    "a source_note names where a figure lives, never the figure "
+                    f"itself ({', '.join(refused)}); figures in answers come from "
+                    "documents or kernel computations"
+                )
+            return value
+        if _FIGURE_RE.search(value):
             raise ValueError(
                 "records that are not the user's stated preference or choice may not "
                 "carry figures; figures in answers come from documents or kernel "

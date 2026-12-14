@@ -6,10 +6,11 @@ current turn id, set by the tool - never by the model.
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
+from app.agents.base.memory import users_words
 from app.agents.core.tool_registry import ToolCall, tool
-from app.core import agent_memory, shovel_memory
+from app.core import agent_memory, llm_memory, shovel_memory
 from app.core.offload import off_loop
 from app.lib.formula_registry import Param
 
@@ -52,6 +53,52 @@ def _error_result(call: ToolCall, error: str) -> Dict[str, Any]:
     return {"name": call.name, "ok": False, "result": {"status": "error", "error": error}}
 
 
+def _conversation_texts(call: ToolCall) -> List[str]:
+    """What this conversation has seen: the user's own words (``users_words``)
+    and the answers the user was shown. A delegated turn has neither: the
+    message it was started with is the delegating model's, so a user_choice
+    saved there may hold no figure."""
+    if call.depth:
+        return []
+    texts = list(users_words(call))
+    for message in (call.history or []):
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            content = message.get("content")
+            if isinstance(content, str) and content:
+                texts.append(content)
+    return texts
+
+
+def _user_choice_refusal(call: ToolCall, content: Any) -> Optional[str]:
+    """A user_choice is the user's own decision between sources: every figure
+    in it must appear in THIS conversation before the save -- the user wrote
+    it, or was shown it in an answer. A figure from nowhere (or from another
+    chat) is refused, named. A check, never a decision for the model."""
+    if not isinstance(content, str):
+        return None
+    unseen = llm_memory.untold_figures(content, _conversation_texts(call))
+    if not unseen:
+        return None
+    shown = ", ".join(llm_memory.as_written(figure) for figure in unseen)
+    return (f"a user_choice holds only a figure this conversation has seen: "
+            f"{shown} is in neither the user's messages nor an answer the user "
+            f"was shown in this chat; nothing was saved")
+
+
+async def _in_scope_record(call: ToolCall, user_id: str, record_id: Any) -> Optional[Dict[str, Any]]:
+    """The record this call may touch, or None. Another chat's scratch record
+    is not this chat's record -- the same scope the list tool shows."""
+    if not record_id:
+        return None
+    rows = await off_loop(shovel_memory.list_records, call.project_id or "", user_id)
+    for row in rows:
+        if row.get("id") == record_id:
+            if row.get("conversation_id") and row.get("conversation_id") != call.conversation_id:
+                return None
+            return row
+    return None
+
+
 @tool("save_chat_memory", owner="base", display_name="Save chat memory", kind="notes",
       driver=False, driver_instead="write_memory", params={
           "type": Param(label="record type", kind="text", required=True),
@@ -73,6 +120,10 @@ async def handle_save_chat_memory(call: ToolCall) -> Dict[str, Any]:
     scope = str(args.get("scope") or "project").strip().lower()
     if scope not in ("project", "chat"):
         return _error_result(call, "scope must be 'project' or 'chat'")
+    if data.get("type") == "user_choice":
+        refusal = _user_choice_refusal(call, data.get("content"))
+        if refusal:
+            return _error_result(call, refusal)
     try:
         record = await off_loop(
             shovel_memory.save_record, call.project_id or "", user_id, data,
@@ -102,11 +153,17 @@ async def handle_update_chat_memory(call: ToolCall) -> Dict[str, Any]:
         return _error_result(call, str(exc))
     args = call.args or {}
     record_id = args.get("id")
+    if await _in_scope_record(call, user_id, record_id) is None:
+        return _error_result(call, f"no active record {record_id!r} for this user")
     data = {
         "type": args.get("type"),
         "content": args.get("content"),
         "provenance": _turn_id(call),
     }
+    if data.get("type") == "user_choice":
+        refusal = _user_choice_refusal(call, data.get("content"))
+        if refusal:
+            return _error_result(call, refusal)
     try:
         record = await off_loop(
             shovel_memory.update_record, call.project_id or "", user_id, record_id, data
@@ -131,6 +188,8 @@ async def handle_delete_chat_memory(call: ToolCall) -> Dict[str, Any]:
     except shovel_memory.MemoryError as exc:
         return _error_result(call, str(exc))
     record_id = (call.args or {}).get("id")
+    if await _in_scope_record(call, user_id, record_id) is None:
+        return _error_result(call, f"no active record {record_id!r} for this user")
     try:
         await off_loop(shovel_memory.delete_record, call.project_id or "", user_id, record_id)
     except shovel_memory.MemoryError as exc:
