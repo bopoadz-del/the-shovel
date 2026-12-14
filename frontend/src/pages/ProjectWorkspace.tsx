@@ -14,6 +14,7 @@ import { exportEndpointForWorkspace } from '../lib/exportEndpoint'
 import { ReconnectGaveUp, sendWithReconnect } from '../lib/reconnect'
 import WorkspaceShell from '../layout/WorkspaceShell'
 import LeftPanel from '../layout/LeftPanel'
+import CalendarPanel from '../project/CalendarPanel'
 import RightPanel from '../layout/RightPanel'
 import ChatList from '../chat/ChatList'
 import ChatComposer, { type AgentOption } from '../chat/ChatComposer'
@@ -1013,6 +1014,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   //   driveModalOpen — DrivePanel rendered as a modal (opened from + popover)
   const [rightExpanded, setRightExpanded] = useState(false)
   const [driveModalOpen, setDriveModalOpen] = useState(false)
+  const [calendarOpen, setCalendarOpen] = useState(false)
   const [previewRequest, setPreviewRequest] = useState<{ docId: string; nonce: number } | null>(null)
   // W3: a marker clicked in an answer opens the Sources tab on its entry.
   const [sourcesRequest, setSourcesRequest] = useState<{ marker: number; nonce: number } | null>(null)
@@ -2050,6 +2052,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         <LeftPanel
           activeProjectId={id}
           activeProjectName={projectName}
+          onOpenCalendar={() => setCalendarOpen(true)}
           messageCount={messages.length}
           onExportConversation={exportConversation}
           conversations={conversationList}
@@ -2215,6 +2218,37 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         />
       }
     />
+    {calendarOpen && (
+      <div
+        className="ws-modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Project calendar"
+        onClick={(ev) => {
+          if (ev.target === ev.currentTarget) setCalendarOpen(false)
+        }}
+        onKeyDown={(ev) => {
+          if (ev.key === 'Escape') setCalendarOpen(false)
+        }}
+      >
+        <div className="ws-modal">
+          <div className="ws-modal__head">
+            <span className="ws-modal__title">Project calendar</span>
+            <button
+              type="button"
+              className="ws-modal__close"
+              onClick={() => setCalendarOpen(false)}
+              aria-label="Close"
+            >
+              ×
+            </button>
+          </div>
+          <div className="ws-modal__body">
+            <CalendarPanel projectId={id ?? ''} />
+          </div>
+        </div>
+      </div>
+    )}
     {driveModalOpen && (
       <div
         className="ws-modal-backdrop"

@@ -1,0 +1,13 @@
+.calendar { display: flex; flex-direction: column; gap: 14px; font-size: 13px; }
+.calendar__days { display: flex; flex-wrap: wrap; gap: 10px; border: 0; padding: 0; margin: 0; }
+.calendar__days label { display: flex; align-items: center; gap: 4px; }
+.calendar__first { display: flex; align-items: center; gap: 8px; }
+.calendar__month { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.calendar__grid { border-collapse: collapse; }
+.calendar__grid th,
+.calendar__grid td { width: 36px; text-align: center; padding: 2px; }
+.calendar__grid button { width: 32px; height: 28px; border: 1px solid var(--border-soft); background: transparent; cursor: pointer; }
+.calendar__grid button[aria-pressed='true'] { background: var(--bg-surface-alt); border-color: var(--text-primary); font-weight: 700; }
+.calendar__holidays li { display: flex; gap: 10px; align-items: center; }
+.calendar__note { color: var(--text-secondary); }
+.calendar__save { display: flex; align-items: center; gap: 10px; }

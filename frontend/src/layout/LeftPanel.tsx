@@ -16,7 +16,7 @@
  *   • Sign out — bottom of rail.
  */
 import { useEffect, useState, type ReactNode } from 'react'
-import { Plus, LogOut, Download, RotateCcw, Settings, MessageSquare, Pencil, LifeBuoy, Trash2 } from 'lucide-react'
+import { Plus, LogOut, Download, RotateCcw, Settings, MessageSquare, Pencil, LifeBuoy, Trash2, CalendarDays } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { apiGet, ApiError } from '../lib/api'
@@ -61,6 +61,8 @@ interface Props {
    *  existing upload + delete wiring is reused. Optional: render the
    *  Documents section only when both this and activeProjectId are set. */
   documents?: ReactNode
+  /** Open the active project's calendar. */
+  onOpenCalendar?: () => void
   /** The open session's own files (W2), listed under "This session":
    *  loading, a failed read (G-1), empty, or the list. */
   sessionDocuments?: SessionDocumentsView
@@ -128,6 +130,7 @@ export default function LeftPanel({
   activeProjectId,
   activeProjectName,
   documents,
+  onOpenCalendar,
   sessionDocuments,
   onRetrySessionDocuments,
   messageCount,
@@ -425,6 +428,12 @@ export default function LeftPanel({
       )}
 
       <div className="left-panel__footer">
+        {activeProjectId && onOpenCalendar ? (
+          <button type="button" className="left-panel__admin" onClick={onOpenCalendar}>
+            <CalendarDays size={14} />
+            <span>Calendar</span>
+          </button>
+        ) : null}
         <Link to="/support" className="left-panel__support">
           <LifeBuoy size={14} />
           <span>Support</span>
