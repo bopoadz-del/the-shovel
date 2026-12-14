@@ -12,17 +12,70 @@ import os
 import re
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Set
 
+from filelock import FileLock
 from pydantic import BaseModel, Field, field_validator
 
 #: Record classes the model may store. No other value is accepted.
-RECORD_TYPES = {"user_correction", "preference", "verified_project_state"}
+#: ``source_note`` says where a kind of fact is found for this project (which
+#: document, schedule or register holds it), never the fact itself.
+#: ``user_choice`` is an option or figure the user chose when the sources gave
+#: more than one; it is the user's own word, and the answer says so.
+RECORD_TYPES = {
+    "user_correction", "preference", "verified_project_state",
+    "source_note", "user_choice",
+}
 
-#: A record whose content holds a digit is refused unless it is a preference,
-#: because a number in memory must never become an answer's fact.
+#: The only record classes whose content may hold a digit: the user's own
+#: stated preference or choice. Every other class is refused a digit, because a
+#: number in memory must never become an answer's fact.
+FIGURE_ALLOWED_TYPES = {"preference", "user_choice"}
+
 _FIGURE_RE = re.compile(r"\d")
+
+
+def value_figures(text: Any) -> List[str]:
+    """The figures of ``text`` that are VALUES, as written.
+
+    A ``source_note`` says WHERE a figure lives, so it may name a document
+    identifier ("BOQ rev 3", "drawing A-101", "clause 4.2.1") but never hold
+    the figure itself. A figure is a value by the form of its token: it
+    carries a unit or a currency (the units and currencies the formula layer
+    already holds as data), or it is written as a measured quantity
+    (thousands separators or a decimal part). A figure fused to letters or
+    hyphens ("A-101", "C40"), one inside a numbering scheme ("4.2.1") and a
+    bare integer ("rev 3", "page 4") are locators, not values: nothing in
+    their form makes them an amount.
+
+    Known limits, both on the strict side or stated: a bare integer value
+    ("the rate is 12000") is saved, and a two-part clause number ("clause
+    4.2") is refused as a decimal; the note is then reworded.
+    """
+    from app.lib import construction_formulas as _cf
+
+    unit = _cf._TEXT_UNIT_RE
+    ccy = rf"(?:{'|'.join(_cf._CURRENCY_CODES)}|[$€£¥])"
+    num = r"\d[\d,]*(?:\.\d+)?"
+    locator_edge = r"(?<![\w.,/$-])"
+    patterns = [
+        # a figure with a unit: "300 mm", "9 hours", "5 %"
+        re.compile(rf"{locator_edge}({num})(?!\.\d)\s*(?:{unit})", re.IGNORECASE),
+        # a figure with a currency after it: "12000 AED"
+        re.compile(rf"{locator_edge}({num})(?!\.\d)\s*{ccy}(?![A-Za-z])"),
+        # a currency before the figure: "SAR 1,200", "$5"
+        re.compile(rf"(?<![A-Za-z]){ccy}\s*({num})(?!\.\d)"),
+        # a bare measured quantity: separators or a decimal part, never a
+        # numbering scheme ("4.2.1") or a code tail
+        re.compile(rf"{locator_edge}(\d{{1,3}}(?:,\d{{3}})+|\d+\.\d+)(?!\.\d)(?![\w,])"),
+    ]
+    found = []
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            found.append(match.group(1))
+    return list(dict.fromkeys(found))
 
 #: Safe project identifiers for the filesystem path.
 _SAFE_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]+\Z")
@@ -30,6 +83,9 @@ _SAFE_PROJECT_ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 #: Maximum records injected into one turn and the byte budget for the block.
 DEFAULT_MAX_RECORDS = 20
 DEFAULT_MAX_BYTES = 4096
+
+#: Longest wait for another process to finish writing the ledger.
+_LOCK_WAIT_S = 30
 
 #: One-line summary length.
 _SUMMARY_LEN = 120
@@ -49,6 +105,10 @@ class MemoryRecord(BaseModel):
     provenance: str = Field(min_length=1)
     fingerprint: Optional[str] = None
     brief_sha: Optional[str] = None
+    #: Set by the server, never by the model: a record with a conversation id
+    #: is the scratch section of that one chat. It is shown only in that chat
+    #: and removed when the chat is cleared or deleted (``clear_chat_scratch``).
+    conversation_id: Optional[str] = None
     created_at: str = ""
     updated_at: str = ""
     deleted: bool = False
@@ -63,11 +123,24 @@ class MemoryRecord(BaseModel):
 
     @field_validator("content")
     @classmethod
-    def _content_no_figures_unless_preference(cls, value: str, info) -> str:
-        if info.data.get("type") != "preference" and _FIGURE_RE.search(value):
+    def _content_no_figures_unless_user_stated(cls, value: str, info) -> str:
+        record_type = info.data.get("type")
+        if record_type in FIGURE_ALLOWED_TYPES:
+            return value
+        if record_type == "source_note":
+            refused = value_figures(value)
+            if refused:
+                raise ValueError(
+                    "a source_note names where a figure lives, never the figure "
+                    f"itself ({', '.join(refused)}); figures in answers come from "
+                    "documents or kernel computations"
+                )
+            return value
+        if _FIGURE_RE.search(value):
             raise ValueError(
-                "records that are not user-stated preferences may not carry figures; "
-                "figures in answers come from documents or kernel computations"
+                "records that are not the user's stated preference or choice may not "
+                "carry figures; figures in answers come from documents or kernel "
+                "computations"
             )
         return value
 
@@ -115,6 +188,17 @@ def _save_registry(project_id: str, registry: Dict[str, Any]) -> None:
     _ensure_dir(path)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(registry, fh, ensure_ascii=False, indent=2)
+
+
+@contextmanager
+def _ledger_locked(project_id: str) -> Iterator[None]:
+    """Hold the project's ledger for one read-modify-write. The lock is a file
+    beside the ledger, so every worker process on the store waits on it: a
+    writer that read before a chat was cleared cannot write its scratch back."""
+    path = _registry_path(project_id)
+    _ensure_dir(path)
+    with _lock, FileLock(path + ".lock", timeout=_LOCK_WAIT_S):
+        yield
 
 
 def _max_records() -> int:
@@ -193,11 +277,14 @@ def save_record(
     user_id: str,
     data: Dict[str, Any],
     brief_sha: Optional[str] = None,
+    conversation_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create a new record. Refused if schema or never-a-figure rule fails.
 
     ``brief_sha`` is server-side like the fingerprint: a record that
-    references a brief carries its hash; the model never supplies it."""
+    references a brief carries its hash; the model never supplies it.
+    ``conversation_id`` is server-side too: given, the record is that chat's
+    scratch and lives only as long as the chat."""
     if not user_id:
         raise MemoryError("memory needs a user")
     cleaned = _clean_record_data(data)
@@ -205,6 +292,8 @@ def save_record(
         cleaned["fingerprint"] = current_fingerprint(project_id)
     if brief_sha is not None:
         cleaned["brief_sha"] = brief_sha
+    if conversation_id:
+        cleaned["conversation_id"] = conversation_id
     now = _now()
     record = _make_record(
         user_id=user_id,
@@ -212,7 +301,7 @@ def save_record(
         created_at=now,
         updated_at=now,
     )
-    with _lock:
+    with _ledger_locked(project_id):
         registry = _load_registry(project_id)
         registry["records"].append(record.model_dump())
         _save_registry(project_id, registry)
@@ -232,12 +321,13 @@ def update_record(
     if cleaned.get("type") == "verified_project_state":
         cleaned["fingerprint"] = current_fingerprint(project_id)
     now = _now()
-    with _lock:
+    with _ledger_locked(project_id):
         registry = _load_registry(project_id)
         for idx, row in enumerate(registry["records"]):
             if row.get("id") == record_id and row.get("user_id") == user_id and not row.get("deleted"):
                 cleaned["id"] = record_id
                 cleaned["user_id"] = user_id
+                cleaned["conversation_id"] = row.get("conversation_id")
                 cleaned["created_at"] = row.get("created_at", now)
                 cleaned["updated_at"] = now
                 cleaned["deleted"] = False
@@ -254,7 +344,7 @@ def delete_record(project_id: str, user_id: str, record_id: str) -> Dict[str, An
     if not user_id:
         raise MemoryError("memory needs a user")
     now = _now()
-    with _lock:
+    with _ledger_locked(project_id):
         registry = _load_registry(project_id)
         for row in registry["records"]:
             if row.get("id") == record_id and row.get("user_id") == user_id and not row.get("deleted"):
@@ -280,6 +370,24 @@ def list_records(
     return [_record_dict(MemoryRecord(**r)) for r in filtered]
 
 
+def clear_chat_scratch(project_id: Optional[str], conversation_id: Optional[str]) -> int:
+    """Remove every scratch record of one chat (all users). Returns how many.
+
+    Called when the chat ends (cleared or deleted). Scratch is removed, not
+    soft-deleted: it was the working sheet of a chat that no longer exists."""
+    if not project_id or not conversation_id:
+        return 0
+    with _ledger_locked(project_id):
+        registry = _load_registry(project_id)
+        rows = registry["records"]
+        kept = [r for r in rows if r.get("conversation_id") != conversation_id]
+        removed = len(rows) - len(kept)
+        if removed:
+            registry["records"] = kept
+            _save_registry(project_id, registry)
+    return removed
+
+
 def _record_dict(record: MemoryRecord) -> Dict[str, Any]:
     return record.model_dump()
 
@@ -301,8 +409,12 @@ def relevant_records(
     max_records: Optional[int] = None,
     max_bytes: Optional[int] = None,
     current_brief_sha: Optional[str] = None,
+    conversation_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Return the capped, relevance-sorted records for injection.
+
+    A chat's scratch records belong to that chat only: they are neither shown
+    nor counted in any other chat, or when no chat is given.
 
     Stale records are excluded from injection and counted: a
     ``verified_project_state`` whose save-side fingerprint differs from
@@ -314,7 +426,8 @@ def relevant_records(
     """
     max_records = max_records if max_records is not None else _max_records()
     max_bytes = max_bytes if max_bytes is not None else _max_bytes()
-    rows = list_records(project_id, user_id, include_deleted=False)
+    rows = [r for r in list_records(project_id, user_id, include_deleted=False)
+            if not r.get("conversation_id") or r.get("conversation_id") == conversation_id]
     terms = _query_terms(query)
 
     def keep(row: Dict[str, Any]) -> bool:
@@ -357,7 +470,8 @@ def _one_line(row: Dict[str, Any]) -> str:
     content = str(row.get("content") or "").replace("\n", " ")
     if len(content) > _SUMMARY_LEN:
         content = content[:_SUMMARY_LEN].rsplit(" ", 1)[0] + " ..."
-    return f"- [{row.get('type')}] {content}"
+    scope = ", this chat" if row.get("conversation_id") else ""
+    return f"- [{row.get('type')}{scope}] {content}"
 
 
 def build_context_block(
@@ -366,6 +480,7 @@ def build_context_block(
     query: str,
     current_fingerprint: Optional[str] = None,
     current_brief_sha: Optional[str] = None,
+    conversation_id: Optional[str] = None,
 ) -> Optional[str]:
     """A system-message block of relevant memory, or None when none exists.
 
@@ -374,7 +489,8 @@ def build_context_block(
     if not project_id or not user_id:
         return None
     result = relevant_records(project_id, user_id, query, current_fingerprint,
-                              current_brief_sha=current_brief_sha)
+                              current_brief_sha=current_brief_sha,
+                              conversation_id=conversation_id)
     if not result["records"] and not result["stale_excluded"]:
         return None
     lines = [
@@ -383,6 +499,12 @@ def build_context_block(
         "Do not answer figure-requiring questions from them; "
         "figures come from project documents or kernel computations.",
     ]
+    if any(r.get("type") == "user_choice" for r in result["records"]):
+        lines.append("A user_choice record is the user's own choice between sources; "
+                     "when you use it, say that the user chose it.")
+    if any(r.get("conversation_id") for r in result["records"]):
+        lines.append("A record marked 'this chat' is this chat's scratch note; "
+                     "it is gone when the chat ends.")
     lines.extend(_one_line(r) for r in result["records"])
     lines.append(f"You hold {result['shown']} of {result['total']} memory records; "
                  f"{result['stale_excluded']} stale excluded.")

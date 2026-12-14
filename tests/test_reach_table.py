@@ -200,7 +200,8 @@ def _wire(monkeypatch, profile, notes, memory):
     monkeypatch.setattr(context, "notes_index", lambda pid: notes if pid else "")
     monkeypatch.setattr(shovel_memory, "current_fingerprint", lambda pid: None)
     monkeypatch.setattr(shovel_memory, "build_context_block",
-                        lambda pid, uid, q, current_fingerprint=None: memory if pid else None)
+                        lambda pid, uid, q, current_fingerprint=None, conversation_id=None:
+                        memory if pid else None)
     monkeypatch.setattr(tools, "offered", lambda *a, **k: [])
 
 

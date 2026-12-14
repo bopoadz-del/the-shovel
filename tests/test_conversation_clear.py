@@ -170,5 +170,6 @@ def test_clear_preserves_conversation_row_and_bumps_updated_at(client, monkeypat
 
     after = agent_memory.get_conversation(cid)
     assert after is not None, "row must be preserved"
-    # updated_at should have advanced (or at least been re-stamped).
-    assert after["updated_at"] >= before["updated_at"]
+    # updated_at must advance: _now() is strictly monotonic (ns + counter),
+    # so an unchanged stamp means the clear never re-stamped the row.
+    assert after["updated_at"] > before["updated_at"]

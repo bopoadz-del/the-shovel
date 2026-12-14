@@ -234,7 +234,8 @@ def attached_note(attached: Optional[list]) -> str:
 
 
 def messages(user_message: str, history: Optional[list], project_id: Optional[str],
-             user_id: Optional[str], hat: Optional[str]) -> List[Dict[str, Any]]:
+             user_id: Optional[str], hat: Optional[str],
+             conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
     out = [system_message(project_id, user_id, hat)]
     # Shovel project/user memory ledger, same source as core/context.py:
     # relevance-filtered, capped, stale-excluded. After the static
@@ -246,6 +247,7 @@ def messages(user_message: str, history: Optional[list], project_id: Optional[st
         memory_block = shovel_memory.build_context_block(
             project_id, user_id, user_message,
             current_fingerprint=shovel_memory.current_fingerprint(project_id),
+            conversation_id=conversation_id,
         )
     except Exception:  # noqa: BLE001 -- memory never blocks the turn
         logging.getLogger(__name__).warning("memory block unavailable for this turn", exc_info=True)

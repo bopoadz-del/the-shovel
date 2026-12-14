@@ -6,22 +6,28 @@ current turn id, set by the tool - never by the model.
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
+from app.agents.base.memory import users_words
 from app.agents.core.tool_registry import ToolCall, tool
-from app.core import agent_memory, shovel_memory
+from app.core import agent_memory, llm_memory, shovel_memory
 from app.core.offload import off_loop
 from app.lib.formula_registry import Param
 
 
 MEMORY_RECORDS_ARE = (
-    "Your project/user memory holds short records of three kinds only: "
+    "Your project/user memory holds short records of five kinds only: "
     "'user_correction' (something the user told you to correct), "
-    "'preference' (a way the user wants answers phrased or formatted), and "
-    "'verified_project_state' (a project fact you have verified). "
+    "'preference' (a way the user wants answers phrased or formatted), "
+    "'verified_project_state' (a project fact you have verified), "
+    "'source_note' (where a kind of fact is found for this project; no figures), and "
+    "'user_choice' (what the user chose when the sources gave more than one). "
     "Each record is context, not evidence: it must never be the source of a "
     "figure in an answer. Figures come from project documents or kernel "
-    "computations. Records are scoped to this project and this user.")
+    "computations; a user_choice is cited as the user's choice. "
+    "Records are scoped to this project and this user. A record saved with "
+    "scope 'chat' is this chat's scratch note: it is shown only in this chat "
+    "and is gone when the chat ends.")
 
 
 def _turn_id(call: ToolCall) -> str:
@@ -47,10 +53,54 @@ def _error_result(call: ToolCall, error: str) -> Dict[str, Any]:
     return {"name": call.name, "ok": False, "result": {"status": "error", "error": error}}
 
 
+def _conversation_texts(call: ToolCall) -> List[str]:
+    """What this conversation has seen: the user's own words (``users_words``)
+    and the answers the user was shown. A delegated turn has neither: the
+    message it was started with is the delegating model's, so a user_choice
+    saved there may hold no figure."""
+    if call.depth:
+        return []
+    texts = list(users_words(call))
+    for message in (call.history or []):
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            content = message.get("content")
+            if isinstance(content, str) and content:
+                texts.append(content)
+    return texts
+
+
+def _user_choice_refusal(call: ToolCall, content: Any) -> Optional[str]:
+    """A user_choice is the user's own decision between sources: every figure
+    in it must appear in THIS conversation before the save -- the user wrote
+    it, or was shown it in an answer. A figure from nowhere (or from another
+    chat) is refused, named: whatever shape the content has, its figures are
+    read the same way. A check, never a decision for the model."""
+    unseen = llm_memory.untold_figures(content, _conversation_texts(call))
+    if not unseen:
+        return None
+    shown = ", ".join(llm_memory.as_written(figure) for figure in unseen)
+    return (f"a user_choice holds only a figure this conversation has seen: "
+            f"{shown} is in neither the user's messages nor an answer the user "
+            f"was shown in this chat; nothing was saved")
+
+
+async def _in_scope_record(call: ToolCall, user_id: str, record_id: Any) -> Optional[Dict[str, Any]]:
+    """The record this call may touch, or None. Another chat's scratch record
+    is not this chat's record -- the same scope the list tool shows."""
+    rows = await off_loop(shovel_memory.list_records, call.project_id or "", user_id)
+    for row in rows:
+        if row.get("id") == record_id:
+            if row.get("conversation_id") and row.get("conversation_id") != call.conversation_id:
+                return None
+            return row
+    return None
+
+
 @tool("save_chat_memory", owner="base", display_name="Save chat memory", kind="notes",
       driver=False, driver_instead="write_memory", params={
           "type": Param(label="record type", kind="text", required=True),
           "content": Param(label="what to remember", kind="text", required=True),
+          "scope": Param(label="'project' (default) or 'chat'", kind="text", required=False),
       })
 async def handle_save_chat_memory(call: ToolCall) -> Dict[str, Any]:
     """Create a new project/user memory record."""
@@ -64,14 +114,25 @@ async def handle_save_chat_memory(call: ToolCall) -> Dict[str, Any]:
         "content": args.get("content"),
         "provenance": _turn_id(call),
     }
+    scope = str(args.get("scope") or "project").strip().lower()
+    if scope not in ("project", "chat"):
+        return _error_result(call, "scope must be 'project' or 'chat'")
+    if data.get("type") == "user_choice":
+        refusal = _user_choice_refusal(call, data.get("content"))
+        if refusal:
+            return _error_result(call, refusal)
     try:
-        record = await off_loop(shovel_memory.save_record, call.project_id or "", user_id, data)
+        record = await off_loop(
+            shovel_memory.save_record, call.project_id or "", user_id, data,
+            conversation_id=call.conversation_id if scope == "chat" else None,
+        )
     except shovel_memory.MemoryError as exc:
         return _error_result(call, str(exc))
     return {
         "name": call.name,
         "ok": True,
-        "result": {"status": "success", "id": record["id"], "type": record["type"]},
+        "result": {"status": "success", "id": record["id"], "type": record["type"],
+                   "scope": "chat" if record.get("conversation_id") else "project"},
     }
 
 
@@ -89,11 +150,17 @@ async def handle_update_chat_memory(call: ToolCall) -> Dict[str, Any]:
         return _error_result(call, str(exc))
     args = call.args or {}
     record_id = args.get("id")
+    if await _in_scope_record(call, user_id, record_id) is None:
+        return _error_result(call, f"no active record {record_id!r} for this user")
     data = {
         "type": args.get("type"),
         "content": args.get("content"),
         "provenance": _turn_id(call),
     }
+    if data.get("type") == "user_choice":
+        refusal = _user_choice_refusal(call, data.get("content"))
+        if refusal:
+            return _error_result(call, refusal)
     try:
         record = await off_loop(
             shovel_memory.update_record, call.project_id or "", user_id, record_id, data
@@ -118,6 +185,8 @@ async def handle_delete_chat_memory(call: ToolCall) -> Dict[str, Any]:
     except shovel_memory.MemoryError as exc:
         return _error_result(call, str(exc))
     record_id = (call.args or {}).get("id")
+    if await _in_scope_record(call, user_id, record_id) is None:
+        return _error_result(call, f"no active record {record_id!r} for this user")
     try:
         await off_loop(shovel_memory.delete_record, call.project_id or "", user_id, record_id)
     except shovel_memory.MemoryError as exc:
@@ -133,7 +202,10 @@ async def handle_list_chat_memory(call: ToolCall) -> Dict[str, Any]:
         user_id = await _user_id(call)
     except shovel_memory.MemoryError as exc:
         return _error_result(call, str(exc))
-    records = await off_loop(shovel_memory.list_records, call.project_id or "", user_id)
+    records = [
+        r for r in await off_loop(shovel_memory.list_records, call.project_id or "", user_id)
+        if not r.get("conversation_id") or r.get("conversation_id") == call.conversation_id
+    ]
     return {
         "name": call.name,
         "ok": True,
@@ -142,7 +214,8 @@ async def handle_list_chat_memory(call: ToolCall) -> Dict[str, Any]:
             "note": MEMORY_RECORDS_ARE,
             "records": [
                 {"id": r["id"], "type": r["type"],
-                 "content": r["content"][:200], "updated_at": r["updated_at"]}
+                 "content": r["content"][:200], "updated_at": r["updated_at"],
+                 "scope": "chat" if r.get("conversation_id") else "project"}
                 for r in records
             ],
             "total": len(records),
