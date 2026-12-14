@@ -110,3 +110,111 @@ def test_no_money_figure_sits_in_the_prose_without_a_table_source(path):
         assert not re.search(r"\b(?:SAR|AED|USD|US\$)\s?\d|\d[\d,.]*\s?cu\b", line), (
             f"{path.name}: a money figure in the prose: {line.strip()}"
         )
+
+
+# --- R21: a row that has options lists them and leaves the choice to the user ---
+
+_RANGE = re.compile(r"\d[\d,.]*\s*%?\s+to\s+\d")
+_BAND = re.compile(r"\b(?:low|mid|high)\b", re.IGNORECASE)
+_LISTED = re.compile(r"\blisted\b.*\bthe user chooses\b", re.IGNORECASE)
+
+
+def _declared_references() -> list:
+    """The market rate references the norms file declares in its own prose
+    ("the market rate reference for the project's country (today: a / b)")."""
+    found = re.search(r"market rate reference for the project's country \(today: ([^)]*)\)", _flat(NORMS))
+    assert found, "the norms file no longer declares its market rate reference"
+    return [name.strip() for name in found.group(1).split("/") if name.strip()]
+
+
+def _banded_rows(reference: str) -> list:
+    """First cells of the reference's table rows that sit under a header with
+    Low, Mid and High columns: the rows that offer the user three figures."""
+    path = ROOT / "docs" / "knowledge" / f"{reference}.md"
+    names, banded = [], False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("|"):
+            banded = False
+            continue
+        cells = [c.strip().lower() for c in line.strip().strip("|").split("|")]
+        if set(line) <= set("|-: "):
+            continue
+        if {"low", "mid", "high"} <= set(cells):
+            banded = True
+            continue
+        if banded:
+            names.append(cells[0])
+    return names
+
+
+def _offers_options(source: str, references: dict) -> bool:
+    """A source offers options when it states a range, names a band (low, mid
+    or high), or points at a reference row that carries low, mid and high."""
+    if _RANGE.search(source) or _BAND.search(source):
+        return True
+    for reference, rows in references.items():
+        if reference not in source:
+            continue
+        named = re.search(r",\s*([^,()]+?)\s+row\b", source)
+        if named and any(set(named.group(1).lower().split()) <= set(row.split()) for row in rows):
+            return True
+    return False
+
+
+def _picks(row: list, references: dict) -> bool:
+    """A row picks when its source offers options and its value does not say
+    they are listed and the user chooses."""
+    if len(row) < 3 or row[2] == "Shovel golden norm":
+        return False
+    return _offers_options(row[2], references) and not _LISTED.search(row[1])
+
+
+@pytest.mark.parametrize("section", ["1", "2", "3", "4", "5", "6", "7", "8"])
+def test_no_norms_row_picks_one_figure_out_of_the_options_its_source_gives(section):
+    """R21: where the source gives a range or low, mid and high, the row lists
+    them and the user chooses; it never names one of them as the figure."""
+    references = {name: _banded_rows(name) for name in _declared_references()}
+    picking = [r for r in _rows(_sections(NORMS)[section]) if _picks(r, references)]
+    assert not picking, f"section {section}: a row picks one figure: {picking}"
+
+
+@pytest.mark.parametrize(
+    "value,source,picks",
+    [
+        ("SAR 3,200 a tonne", "ref_a, rebar row", True),
+        ("market rate: low, mid and high listed, the user chooses", "ref_a, rebar row", False),
+        ("7%", "norms, waste allowance 5 to 10%", True),
+        ("5% to 10%: both ends listed, the user chooses", "norms, waste allowance 5 to 10%", False),
+        ("SAR 31 an hour", "ref_a, fixer mid SAR 295 a day", True),
+        ("SAR 2,500 a day", "ref_a, plant row", False),
+        ("1.25", "formula excavation_volume", False),
+    ],
+)
+def test_the_pick_rule_tells_a_pick_from_a_list(value, source, picks):
+    """The rule itself, on rows made up here: a range, a band or a banded
+    reference row makes a single figure a pick; a row with no options does not."""
+    references = {"ref_a": ["rebar", "insulation waterproofing"]}
+    assert _picks(["Item", value, source], references) is picks
+
+
+# --- The source map's market price row ---
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        "the project's own priced bill or quotations first",
+        "the dated market price file for the project's country",
+        "publisher and month",
+        "always say the month and the basis",
+    ],
+)
+def test_the_map_keeps_the_market_price_row_and_its_order(part):
+    """The map has one row for the market price of a material. It sends the
+    model to the project's own bill or quotations before the dated market file,
+    and makes it say the month and the basis of the price it uses."""
+    rows = [r for r in _rows(MAP.read_text(encoding="utf-8")) if r[0].lower().startswith("market price")]
+    assert len(rows) == 1, f"the map has {len(rows)} market price rows"
+    place = rows[0][1]
+    assert part in place, f"the market price row lost: {part}"
+    assert place.index("priced bill or quotations") < place.index("market price file")
