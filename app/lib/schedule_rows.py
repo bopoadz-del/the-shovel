@@ -206,20 +206,26 @@ def build_from_rows(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
             "basis_counts": counts, "assumed_figures": assumed}
 
 
-def run_network(activities: List[Dict[str, Any]], start_date: Optional[str] = None) -> Dict[str, Any]:
-    """The CPM pass over built rows, with each link's type and lag as the model gave it."""
+def run_network(activities: List[Dict[str, Any]], start_date: Optional[str] = None,
+                calendar: Any = None) -> Dict[str, Any]:
+    """The CPM pass over built rows, with each link's type and lag as the model gave it.
+
+    Calendar dates come only on the project's declared working week
+    (``calendar``); without one the programme stays in working days and the
+    summary says what the dates need. No week is assumed.
+    """
     from datetime import date
 
     from app.lib.pm_computations import run_cpm
     from app.schemas.cpm import Activity, CPMInput, Dependency
 
     start = None
-    if start_date:
+    if start_date and calendar is not None:
         try:
             start = date.fromisoformat(str(start_date)[:10])
         except ValueError:
             start = None
-    from app.lib.pm_computations import resource_histogram
+    from app.lib.pm_computations import peak_crew
     from app.schemas.cpm import ResourceAssignment
 
     def _crew(a: Dict[str, Any]) -> Optional[float]:
@@ -232,8 +238,8 @@ def run_network(activities: List[Dict[str, Any]], start_date: Optional[str] = No
                      resources=[ResourceAssignment(trade=str(a["row"].get("trade") or a["name"]),
                                                    count=float(_crew(a)))] if _crew(a) else [])
             for a in activities]
-    out = run_cpm(CPMInput(project_start=start, activities=acts))
-    hist = resource_histogram(out.results, acts, period_unit="week")
+    out = run_cpm(CPMInput(project_start=start, activities=acts,
+                           calendar=calendar if start is not None else None))
     by_id = {r.id: r for r in out.results}
     for a in activities:
         r = by_id[a["id"]]
@@ -243,12 +249,18 @@ def run_network(activities: List[Dict[str, Any]], start_date: Optional[str] = No
         if r.early_start is not None:
             a["early_start_date"] = r.early_start.isoformat()
             a["early_finish_date"] = r.early_finish.isoformat()
-    return {"total_duration_days": out.project_duration, "critical_path_activity_ids": out.critical_path,
-            "critical_count": len(out.critical_path or []),
-            "project_finish": out.project_finish.isoformat() if out.project_finish else None,
-            "peak_crew": hist.peak_total,
-            # a row with a stated duration and no crew adds no one: not counted, not zero
-            "crew_not_counted": [a["id"] for a in activities if not _crew(a)]}
+    summary = {"total_duration_days": out.project_duration, "critical_path_activity_ids": out.critical_path,
+               "critical_count": len(out.critical_path or []),
+               "project_finish": out.project_finish.isoformat() if out.project_finish else None,
+               "peak_crew": peak_crew(out.results, acts),
+               # a row with a stated duration and no crew adds no one: not counted, not zero
+               "crew_not_counted": [a["id"] for a in activities if not _crew(a)]}
+    if start is not None:
+        summary["work_weekdays"] = list(calendar.work_weekdays)
+    elif start_date:
+        from app.core.project_calendar import needs_working_week
+        summary["dates_not_given"] = needs_working_week("Calendar dates")
+    return summary
 
 
 #: The arguments that select the rows door: either one present (a list, or
@@ -261,7 +273,8 @@ def wants_rows(args: Dict[str, Any]) -> bool:
     return isinstance(args, dict) and any(args.get(k) is not None for k in ROWS_ARGS)
 
 
-def schedule_from_rows(args: Dict[str, Any], conversation_id: Optional[str]) -> Dict[str, Any]:
+def schedule_from_rows(args: Dict[str, Any], conversation_id: Optional[str],
+                       project_id: Optional[str] = None) -> Dict[str, Any]:
     """The rows door: the caller's rows, added by id to the rows staged on the
     conversation (``mode`` "new" starts over), and ``changes`` applied to the
     staged rows. Rows that cannot be built come back by id under ``refused``.
@@ -284,11 +297,20 @@ def schedule_from_rows(args: Dict[str, Any], conversation_id: Optional[str]) -> 
     built = build_from_rows(merge_rows(prior, rows or []))
     acts = built["activities"]
     start = args.get("start_date") or (staged or {}).get("start_date")  # a later call keeps the dates
-    summary = run_network(acts, start) if acts else {}
+    from app.core.project_calendar import WorkingWeekError, calendar_for_call
+    try:
+        calendar = calendar_for_call(args, (staged or {}).get("working_week"),
+                                     {"project_id": project_id})
+    except WorkingWeekError as exc:
+        return {"status": "error", "action": "generate_wbs", "error": str(exc),
+                "needs_input": ["work_weekdays"]}
+    summary = run_network(acts, start, calendar) if acts else {}
     result = {"status": "success" if acts else "error", "action": "generate_wbs",
               "activities": acts, "summary": summary, "start_date": start,
               "rows_built": len(acts), "refused": built["refused"],
               "basis_counts": built["basis_counts"], "assumed_figures": built["assumed_figures"]}
+    if calendar is not None:  # a later call on the staged rows keeps the week
+        result["working_week"] = calendar.model_dump(mode="json")
     if changes is not None:
         old = (staged or {}).get("summary") or {}
         result["change"] = {"figures": applied, "problems": change_problems, **{

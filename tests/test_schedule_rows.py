@@ -4,6 +4,7 @@ import pytest
 from app.lib.schedule_rows import (
     build_from_rows, merge_rows, row_duration, run_network, schedule_from_rows, wants_rows,
 )
+from app.schemas.cpm import WorkCalendar
 
 
 def fig(value, label="read in doc A", assumed=False, reason=None):
@@ -106,8 +107,15 @@ def test_a_row_without_id_or_name_is_refused(row):
 @pytest.mark.parametrize("start,finish", [("2027-01-04", "2027-01-11"), ("2027-02-01", "2027-02-08")])
 def test_start_date_dates_the_network(start, finish):
     acts = build_from_rows([{"id": "a", "name": "a", "duration_days": fig(5)}])["activities"]
-    run_network(acts, start)
+    run_network(acts, start, WorkCalendar(work_weekdays=[0, 1, 2, 3, 4]))  # a declared Mon-Fri week
     assert (acts[0]["early_start_date"], acts[0]["early_finish_date"]) == (start, finish)
+
+
+def test_a_start_without_a_declared_week_gives_working_days_and_asks_for_the_week():
+    acts = build_from_rows([{"id": "a", "name": "a", "duration_days": fig(5)}])["activities"]
+    summary = run_network(acts, "2027-01-04")
+    assert "early_start_date" not in acts[0] and summary["total_duration_days"] == 5
+    assert "need the project's working week" in summary["dates_not_given"]
 
 
 @pytest.mark.parametrize("preds,refused", [(("x",), {"b"}), ((), set())])
@@ -268,7 +276,7 @@ def test_tool_change_reports_old_and_new_figure_finish_and_peak(conv, new_crew, 
                                                                 tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     rows = [qrow("a", 48, 1.0, 2, 8), qrow("b", 40, 1.0, 1, 8, preds=("a",))]  # a 3 d, b 5 d
-    first = _call(conv, {"rows": rows, "start_date": "2027-01-04"})
+    first = _call(conv, {"rows": rows, "start_date": "2027-01-04", "work_weekdays": [6, 0, 1, 2, 3]})
     assert first["result"]["summary"]["total_duration_days"] == 8
     assert first["result"]["summary"]["peak_crew"] == 2
     out = _call(conv, {"changes": [{"rows": ["a"], "figure": "crew", "value": new_crew}]})
@@ -344,3 +352,20 @@ def test_schedule_from_rows_refuses_rows_that_are_not_a_list(monkeypatch, tmp_pa
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     out = schedule_from_rows({"rows": bad}, "ws-p9-1700000000006")
     assert out["status"] == "error" and "activities" not in out
+
+
+@pytest.mark.parametrize("conv,week,finish", [
+    ("ws-p11-1700000000011", [6, 0, 1, 2, 3], "2027-01-12"),  # Sunday to Thursday
+    ("ws-p12-1700000000012", [0, 1, 2, 3, 4], "2027-01-13"),  # Monday to Friday
+])
+def test_schedule_from_rows_dates_the_rows_on_the_declared_week(monkeypatch, tmp_path,
+                                                                conv, week, finish):
+    # 7 working days from Sunday 2027-01-03: the engine's finish is the
+    # working day after the 7th worked day, on the declared week (M16 guard).
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    out = schedule_from_rows(
+        {"rows": [_door_row("a", 7)], "mode": "new",
+         "start_date": "2027-01-03", "work_weekdays": week}, conv)
+    assert out["status"] == "success", out
+    assert out["summary"]["project_finish"] == finish
+    assert out["summary"]["work_weekdays"] == week

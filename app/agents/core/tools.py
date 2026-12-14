@@ -228,6 +228,20 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                             "type": "string",
                             "description": "Schedule start date in ISO format (YYYY-MM-DD). Optional — defaults to today.",
                         },
+                        "work_weekdays": {
+                            "type": "array",
+                            "items": {"type": ["integer", "string"]},
+                            "description": (
+                                "The project's working weekdays, Monday=0 .. Sunday=6 "
+                                "(a Sunday to Thursday week is 6, 0, 1, 2, 3). Only the "
+                                "project's own declared week; none is assumed."
+                            ),
+                        },
+                        "holidays": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "The project's holidays as YYYY-MM-DD.",
+                        },
                         "duration_overrides": {
                             "type": "object",
                             "additionalProperties": {"type": ["integer", "string"]},
@@ -411,6 +425,24 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                             "type": "string",
                             "enum": ["week", "month"],
                             "description": "Bucket size. Default week.",
+                        },
+                        "work_weekdays": {
+                            "type": "array",
+                            "items": {"type": ["integer", "string"]},
+                            "description": (
+                                "The project's working weekdays, Monday=0 .. Sunday=6 "
+                                "(a Sunday to Thursday week is 6, 0, 1, 2, 3). Only the "
+                                "project's own declared week; none is assumed."
+                            ),
+                        },
+                        "holidays": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "The project's holidays as YYYY-MM-DD.",
+                        },
+                        "start_date": {
+                            "type": "string",
+                            "description": "Project start (YYYY-MM-DD); monthly periods need it.",
                         },
                     },
                     "required": [],

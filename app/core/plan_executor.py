@@ -6,6 +6,7 @@ Plan-4 code generator, then writes the result into session.data.
 """
 
 import json
+from datetime import date
 
 from app.schemas.cpm import CPMInput
 from app.schemas.execution_plan import (
@@ -140,11 +141,21 @@ class PlanExecutor:
                 }
                 for b in bridged if b.get("id")
             ]})
+        from app.core.project_calendar import calendar_for_call
+
+        # The project's own working week sizes the periods; none is assumed.
+        start_in = step.args.get("project_start") or session.data.get("project_start")
         out = run_cpm(cpm_input)
-        hist = resource_histogram(
-            out.results, cpm_input.activities,
-            period_unit=step.args.get("period_unit", "week"),
-        )
+        try:
+            calendar = calendar_for_call(step.args, session.data)
+            hist = resource_histogram(
+                out.results, cpm_input.activities,
+                period_unit=step.args.get("period_unit", "week"),
+                calendar=calendar,
+                project_start=date.fromisoformat(str(start_in)) if start_in else None,
+            )
+        except ValueError as exc:
+            raise PlanExecutionError(str(exc)) from exc
         value = hist.model_dump(mode="json")
         session.data[step.output_key or "manpower"] = value
         return value
@@ -249,6 +260,17 @@ class PlanExecutor:
         milestones = session.data.get("target_milestones") or []
         if milestones:
             meta["target_milestones"] = milestones
+        # The project's declared working week sizes the weekly rows and dates
+        # the milestones: the step's own work_weekdays/holidays, else the week
+        # the staged WBS was dated on, else the profile of the step's project.
+        from app.core.project_calendar import WorkingWeekError, calendar_for_call
+        try:
+            calendar = calendar_for_call(
+                step.args, wbs.get("working_week"), session.data)
+        except WorkingWeekError as exc:
+            raise PlanExecutionError(str(exc)) from exc
+        if calendar is not None:
+            meta["working_week"] = calendar.model_dump(mode="json")
         wb = generate_cost_loaded_schedule(meta, bridged)
         fd, path = tempfile.mkstemp(prefix="sched_plan_", suffix=".xlsx"); _os.close(fd)
         wb.save(path)

@@ -114,21 +114,33 @@ def _cpm(activities: List[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str, int]], i
     return out, int(result.get("project_duration") or 0), ids
 
 
-def _add_working_days(start, n: int):
-    """Calendar date n working days (Mon-Fri) after ``start``. Honest CPM->date
-    conversion (no holidays modelled) — used only when a start_date is given."""
-    from datetime import timedelta
-    d = start
-    added = 0
-    while added < n:
-        d += timedelta(days=1)
-        if d.weekday() < 5:
-            added += 1
-    return d
+def _add_working_days(start, n: int, calendar):
+    """Calendar date ``n`` working days after ``start`` on the project's
+    declared working week and holidays — used only when both a start date
+    and a declared week are given."""
+    return calendar.nth_working_day(start, n)
+
+
+def _period_rows(calendar) -> Tuple[int, str]:
+    """Working days per time-phased row and that row's name.
+
+    A row is one of the project's own weeks (its declared working days) when a
+    week is declared; without one there is no week to group by, so each row is
+    one working day.
+    """
+    if calendar is None:
+        return 1, "Working day"
+    return calendar.days_per_week, "Week"
 
 
 def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[str, Any]]):
+    from app.core.project_calendar import declared_work_calendar, needs_working_week
+
     cpm, proj, order = _cpm(activities)
+    # The project's declared working week (``meta["working_week"]``): it sizes
+    # the weekly rows and dates the milestones. None is assumed.
+    calendar = declared_work_calendar(meta.get("working_week"))
+    period, period_name = _period_rows(calendar)
     acts = {_activity_id(a): a for a in activities}
     ccy = meta.get("currency") or ""
     # Cost is only rendered when a real/indicative figure was supplied — a
@@ -165,9 +177,10 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     # brief would be fabricated. Cost is cumulated only when `has_cost`.
     cl = wb.create_sheet("Cost Loading")
     cl["A1"] = "PROGRESS BASELINE / S-CURVE (cumulative man-days)"; cl["A1"].font = _TITLE
-    period = 7
+    if calendar is None:
+        cl["A2"] = needs_working_week("Weekly periods")
     n_periods = max(1, (proj + period - 1) // period)
-    _header(cl, 3, ["Week", "Days", "Man-days", "Cumulative Man-days", "% Complete"])
+    _header(cl, 3, [period_name, "Working days", "Man-days", "Cumulative Man-days", "% Complete"])
     sfirst = 4
     sr = sfirst
     for k in range(n_periods):
@@ -193,7 +206,7 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     cl.cell(sr, 3, f"=SUM(C{sfirst}:C{slast})").font = _BOLD
     # S-curve: cumulative man-days vs week — a real time-phased curve.
     scurve = LineChart(); scurve.title = "Progress S-Curve (cumulative man-days)"
-    scurve.y_axis.title = "Man-days"; scurve.x_axis.title = "Week"
+    scurve.y_axis.title = "Man-days"; scurve.x_axis.title = period_name
     sdata = Reference(cl, min_col=4, min_row=3, max_row=slast)
     scats = Reference(cl, min_col=1, min_row=sfirst, max_row=slast)
     scurve.add_data(sdata, titles_from_data=True); scurve.set_categories(scats)
@@ -248,14 +261,13 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         mp.cell(rr, 6, f"=SUM(F4:F{rr - 1})").font = _BOLD
         mp.cell(rr, 7, f"=SUM(G4:G{rr - 1})").font = _BOLD
 
-    # Time-phased weekly staffing demand: each activity contributes its
-    # manpower across its ES->EF window; sum per week = the histogram.
-    period = 7
-    n_periods = max(1, (proj + period - 1) // period)
+    # Time-phased staffing demand: each activity contributes its manpower
+    # across its ES->EF window; the sum per row (one project week, or one
+    # working day when no week is declared) is the histogram.
     label_row = rr + 3
-    mp.cell(label_row, 1, "TIME-PHASED MANPOWER DEMAND (per week)").font = _BOLD
+    mp.cell(label_row, 1, f"TIME-PHASED MANPOWER DEMAND (per {period_name.lower()})").font = _BOLD
     hrow = label_row + 1
-    _header(mp, hrow, ["Week", "Days", "Manpower"])
+    _header(mp, hrow, [period_name, "Working days", "Manpower"])
     pfirst = hrow + 1
     pr = pfirst
     for k in range(n_periods):
@@ -271,7 +283,7 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     plast = pr - 1
     mp.cell(pr + 1, 1, "Peak Manpower").font = _BOLD
     mp.cell(pr + 1, 3, f"=MAX(C{pfirst}:C{plast})").font = _BOLD
-    hist = BarChart(); hist.type = "col"; hist.title = "Manpower Histogram (weekly demand)"
+    hist = BarChart(); hist.type = "col"; hist.title = f"Manpower Histogram (demand per {period_name.lower()})"
     data = Reference(mp, min_col=3, min_row=hrow, max_row=plast)
     cats = Reference(mp, min_col=1, min_row=pfirst, max_row=plast)
     hist.add_data(data, titles_from_data=True); hist.set_categories(cats)
@@ -287,9 +299,12 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
             start_date = _date.fromisoformat(str(meta["start_date"])[:10])
         except (ValueError, TypeError):
             start_date = None
+    dated = start_date is not None and calendar is not None
+    if start_date is not None and calendar is None:
+        ms["A2"] = needs_working_week("Milestone dates")
     hdr = ["Milestone", "WBS", "Finish (working day)"]
-    if start_date:
-        hdr.append("Finish Date (Mon-Fri)")
+    if dated:
+        hdr.append("Finish Date")
     hdr.append("Critical")
     _header(ms, 3, hdr)
     # A phase completion is the latest-finishing activity within each WBS group.
@@ -308,8 +323,10 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     for label, w, ef, crit in milestones:
         ms.cell(mrow, 1, label); ms.cell(mrow, 2, w); ms.cell(mrow, 3, ef)
         col = 4
-        if start_date:
-            ms.cell(mrow, 4, _add_working_days(start_date, ef).isoformat()); col = 5
+        if dated:
+            # ef counts the worked days, so the date a reader works until is
+            # the LAST worked day (offset ef - 1), not the morning after.
+            ms.cell(mrow, 4, _add_working_days(start_date, max(ef - 1, 0), calendar).isoformat()); col = 5
         ms.cell(mrow, col, "YES" if crit else "")
         mrow += 1
     # Target milestones extracted from the source RFP/BOD (document_engine),

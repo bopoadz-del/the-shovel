@@ -34,13 +34,10 @@ DEFAULT_PAYMENT_DELAY_DAYS = 30          # net-30 typical
 DEFAULT_OPTIMISTIC_MULT = 1.10
 DEFAULT_PESSIMISTIC_MULT = 0.85
 
-# Working-day assumptions — these should ultimately come from the P6
-# CALENDAR table; constants here are the fallback when calendar parsing
-# isn't available.
+# Hours in a working day. The working week itself (which weekdays, holidays)
+# is project data, declared per project (app.core.project_calendar); no week
+# is assumed here.
 DEFAULT_HOURS_PER_WORKDAY = 8.0
-DEFAULT_WORKDAYS_PER_WEEK = 5
-DEFAULT_WORKDAYS_PER_MONTH = 21
-DEFAULT_WORKDAYS_PER_YEAR = 250
 
 # Carbon defaults — embodied CO2-equivalent rules of thumb (kgCO2e per unit).
 # These vary substantially by mix design; treat as ROM-only.

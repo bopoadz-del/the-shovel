@@ -2192,7 +2192,7 @@ async def _predispatch_resource_histogram(
         from app.dependencies import get_block_instance
         container = get_block_instance("construction")
         result = await container.resource_histogram(
-            {}, {"schedule_file": schedule_file},
+            {}, {"schedule_file": schedule_file, "project_id": project_id},
         )
         if not isinstance(result, dict) or result.get("status") != "success":
             return None
@@ -11771,6 +11771,11 @@ def _build_exports_from_audit(
             payload["project_type"] = res["project_type"]
         if res.get("start_date"):
             payload["start_date"] = res["start_date"]
+        # the declared week the programme's dates sit on goes with the offer
+        week = res.get("working_week")
+        if isinstance(week, dict) and week.get("work_weekdays"):
+            payload["work_weekdays"] = week["work_weekdays"]
+            payload["holidays"] = week.get("holidays") or []
         if conversation_id:
             from app.core.conversation_wbs import (
                 conversation_schedule_export_descriptor,

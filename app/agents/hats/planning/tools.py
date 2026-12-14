@@ -21,6 +21,10 @@ from app.lib.formula_registry import Param
         ),
         "project_type": Param(label="project type", kind="text", required=False),
         "start_date": Param(label="start date", kind="text", required=False),
+        "work_weekdays": Param(
+            label="the project's working weekdays (Monday=0)", kind="list", required=False,
+        ),
+        "holidays": Param(label="the project's holidays (YYYY-MM-DD)", kind="list", required=False),
         "duration_overrides": Param(
             label="duration overrides", kind="object", required=False,
         ),
@@ -89,6 +93,8 @@ async def handle_generate_wbs(call: ToolCall) -> dict:
         "target_count": tc,
         "project_type": args.get("project_type"),
         "start_date": args.get("start_date"),
+        "work_weekdays": args.get("work_weekdays"),
+        "holidays": args.get("holidays"),
         "user_message": user_message,
         "history": history,
         "project_id": project_id,
@@ -138,7 +144,7 @@ def _generate_from_rows(call: ToolCall) -> dict:
     activities cut to a sample for the model."""
     from app.lib.schedule_rows import schedule_from_rows
 
-    result = schedule_from_rows(call.args, call.conversation_id)
+    result = schedule_from_rows(call.args, call.conversation_id, call.project_id)
     acts = result.get("activities") or []
     if "activities" not in result:
         return {"name": call.name, "ok": False, "result": result}
@@ -157,6 +163,11 @@ def _generate_from_rows(call: ToolCall) -> dict:
         "schedule_file": Param(label="schedule file", kind="text", required=False),
         "file_path": Param(label="file path", kind="text", required=False),
         "period_unit": Param(label="histogram period", kind="text", required=False),
+        "work_weekdays": Param(
+            label="the project's working weekdays (Monday=0)", kind="list", required=False,
+        ),
+        "holidays": Param(label="the project's holidays (YYYY-MM-DD)", kind="list", required=False),
+        "start_date": Param(label="start date", kind="text", required=False),
     },
 )
 async def handle_resource_histogram(call: ToolCall) -> dict:
@@ -208,7 +219,9 @@ async def handle_resource_histogram(call: ToolCall) -> dict:
     try:
         result = await container.resource_histogram(
             {},
-            {"schedule_file": resolved, "period_unit": period_unit},
+            {"schedule_file": resolved, "period_unit": period_unit,
+             "work_weekdays": args.get("work_weekdays"), "holidays": args.get("holidays"),
+             "start_date": args.get("start_date"), "project_id": project_id},
         )
     except Exception as e:
         return {

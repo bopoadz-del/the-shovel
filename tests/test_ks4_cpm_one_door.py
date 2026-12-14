@@ -67,11 +67,21 @@ def test_near_critical_only_inside_a_stated_band(band, expect_named):
     assert (out.near_critical is not None) is expect_named
 
 
+# A project that declared a Monday to Friday week; no week is ever assumed.
+MON_FRI = WorkCalendar(work_weekdays=[0, 1, 2, 3, 4])
+
+
 @pytest.mark.parametrize("start, dated", [(None, False), (date(2027, 1, 11), True)])
 def test_dates_only_from_a_stated_start(start, dated):
-    out = run_cpm(CPMInput(activities=_typed_network(), project_start=start))
+    out = run_cpm(CPMInput(activities=_typed_network(), project_start=start,
+                           calendar=MON_FRI if start else None))
     assert (out.project_finish is not None) is dated
     assert all((r.early_start is not None) is dated for r in out.results)
+
+
+def test_a_start_without_a_declared_week_is_refused_naming_it():
+    with pytest.raises(ValueError, match="working week"):
+        run_cpm(CPMInput(activities=_typed_network(), project_start=date(2027, 1, 11)))
 
 
 @pytest.mark.parametrize("acts, calls", [
@@ -208,7 +218,7 @@ def _wbs_rows():
     ("2027-05-03", "2027-05-12"),
 ])
 def test_attach_cpm_dates_activities_only_from_a_stated_start(start, finish):
-    acts, summary, err = _scheduler()._attach_cpm_to_activities(_wbs_rows(), start)
+    acts, summary, err = _scheduler()._attach_cpm_to_activities(_wbs_rows(), start, MON_FRI)
     assert err is None
     assert [a["early_finish_day"] for a in acts] == [5, 7]
     assert summary["total_duration_days"] == 7
@@ -216,6 +226,13 @@ def test_attach_cpm_dates_activities_only_from_a_stated_start(start, finish):
     assert ("early_start_date" in acts[0]) is (start is not None)
     if start is not None:
         assert acts[0]["early_start_date"] == start
+
+
+def test_attach_cpm_with_a_start_and_no_week_stays_in_working_days():
+    acts, summary, err = _scheduler()._attach_cpm_to_activities(_wbs_rows(), "2027-05-03")
+    assert err is None and summary["total_duration_days"] == 7
+    assert "early_start_date" not in acts[0] and "project_finish" not in summary
+    assert "need the project's working week" in summary["dates_not_given"]
 
 
 @pytest.mark.parametrize("rows, err_part", [
@@ -236,7 +253,7 @@ def test_attach_cpm_refusal_leaves_the_activities_unchanged(rows, err_part):
     ([], "error", None),
 ])
 def test_histogram_from_activity_counts_buckets_cpm_spans(acts, status, totals):
-    out = _scheduler()._histogram_from_activity_counts(acts, "week", reason="no crew")
+    out = _scheduler()._histogram_from_activity_counts(acts, "week", (MON_FRI, None), reason="no crew")
     assert out["status"] == status
     if totals is not None:
         assert [p["total"] for p in out["periods"]] == totals
@@ -251,7 +268,8 @@ def test_histogram_from_activity_counts_buckets_cpm_spans(acts, status, totals):
 ])
 def test_resource_histogram_phases_an_inline_schedule(rows, status, error_part):
     import asyncio
-    out = asyncio.run(_scheduler().resource_histogram({"activities": rows}, {}))
+    out = asyncio.run(_scheduler().resource_histogram(
+        {"activities": rows}, {"work_weekdays": [0, 1, 2, 3, 4]}))
     assert out["status"] == status
     if error_part is not None:
         assert error_part in out["error"]
@@ -290,14 +308,23 @@ def test_plan_executor_compute_cpm_and_gantt_use_the_one_door(acts):
 def test_plan_executor_histogram_needs_activities(acts, ok):
     import asyncio
     from app.core.plan_executor import PlanExecutionError, PlanExecutor
+    from app.schemas.execution_plan import PlanStep
     session = _session(acts)
-    step = _step("resource_histogram")
+    step = PlanStep(type="resource_histogram", args={"work_weekdays": [0, 1, 2, 3, 4]})
     if ok:
         value = asyncio.run(PlanExecutor()._step_resource_histogram(step, session))
         assert session.data["manpower"] == value
     else:
         with pytest.raises(PlanExecutionError):
             asyncio.run(PlanExecutor()._step_resource_histogram(step, session))
+
+
+def test_plan_executor_histogram_without_a_week_asks_for_it():
+    import asyncio
+    from app.core.plan_executor import PlanExecutionError, PlanExecutor
+    with pytest.raises(PlanExecutionError, match="weekly periods need the project's working week"):
+        asyncio.run(PlanExecutor()._step_resource_histogram(_step("resource_histogram"),
+                                                            _session(_chain_network())))
 
 
 # ── Ids are kept as given; a turn ask never edits the caller's own band ─────

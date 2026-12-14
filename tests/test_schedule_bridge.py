@@ -49,7 +49,8 @@ def test_bridge_preserves_existing_cost_and_manpower():
 
 def test_workbook_from_bridged_wbs_has_scurve_and_milestones_no_fake_cost():
     acts = bridge_wbs_to_cost_loaded(WBS)          # no rate -> no cost
-    wb = generate_cost_loaded_schedule({"project": "DC", "start_date": "2026-01-05"}, acts)
+    wb = generate_cost_loaded_schedule({"project": "DC", "start_date": "2026-01-05",
+                                        "working_week": {"work_weekdays": [6, 0, 1, 2, 3]}}, acts)
     assert "Milestones" in wb.sheetnames
     # the S-curve is a LINE chart on the progress-baseline sheet
     from openpyxl.chart import LineChart

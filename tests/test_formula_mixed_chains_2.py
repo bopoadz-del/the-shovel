@@ -187,7 +187,8 @@ TWIN_CREWS = {"P": 4, "Q": 3, "R": 5, "S": 6}
 ])
 def test_m05_week_histogram_and_man_days(spec, crews, weeks, man_days):
     acts = _net(spec, crews)
-    hist = resource_histogram(compute_cpm(CPMInput(activities=acts)).results, acts, period_unit="week")
+    hist = resource_histogram(compute_cpm(CPMInput(activities=acts)).results, acts, period_unit="week",
+                              calendar=WorkCalendar(work_weekdays=[0, 1, 2, 3, 4]))  # a declared 5-day week
     assert [p.total for p in hist.periods] == weeks
     assert hist.total_manhours / 8 == pytest.approx(man_days, rel=_REL)  # engine uses 8 h per day
 
@@ -198,7 +199,8 @@ def test_m05_week_histogram_and_man_days(spec, crews, weeks, man_days):
 ])
 def test_m05_peak_is_the_most_persons_on_one_day(spec, crews, daily_peak):
     acts = _net(spec, crews)
-    hist = resource_histogram(compute_cpm(CPMInput(activities=acts)).results, acts, period_unit="week")
+    hist = resource_histogram(compute_cpm(CPMInput(activities=acts)).results, acts, period_unit="week",
+                              calendar=WorkCalendar(work_weekdays=[0, 1, 2, 3, 4]))  # a declared 5-day week
     assert hist.peak_total == daily_peak
 
 

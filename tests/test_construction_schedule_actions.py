@@ -537,6 +537,8 @@ class TestFetchWeatherHonestOrReal:
 #   A1010 Excavation (5d) -> A1020 Foundation (10d) -> A1030 Backfill (5d)
 #   TASKRSRC: A1010 LAB 200h, A1020 LAB 400h, A1030 CARP 100h  => 700 man-hours
 _RESLOADED_XER = "tests/fixtures/resource_loaded.xer"
+# A project's declared Sunday to Thursday week (Monday=0); no week is assumed.
+SUN_THU = [6, 0, 1, 2, 3]
 # A real .xer with NO TASKRSRC rows (no resource loading).
 _NORSRC_XER = "tests/fixtures/no_taskrsrc.xer"
 
@@ -586,7 +588,7 @@ class TestResourceHistogramRealOrHonest:
         import os
         if not os.path.exists(_RESLOADED_XER):
             pytest.skip("resource-loaded fixture missing")
-        r = await container.resource_histogram({}, {"schedule_file": _RESLOADED_XER})
+        r = await container.resource_histogram({}, {"schedule_file": _RESLOADED_XER, "work_weekdays": SUN_THU})
         assert r["status"] == "success"
         # Real man-hours from TASKRSRC target_qty (200+400+100), not zero.
         assert r["total_manhours"] == 700.0
@@ -607,7 +609,7 @@ class TestResourceHistogramRealOrHonest:
         fx = "tests/fixtures/resource_loaded_mixed.xer"
         if not os.path.exists(fx):
             pytest.skip("mixed-resource fixture missing")
-        r = await container.resource_histogram({}, {"schedule_file": fx})
+        r = await container.resource_histogram({}, {"schedule_file": fx, "work_weekdays": SUN_THU})
         assert r["status"] == "success"
         assert r["resource_types_included"] == "RT_Labor"
         # 200 + 400 + 100 labor hours; the 999999 material qty is excluded.
@@ -622,7 +624,7 @@ class TestResourceHistogramRealOrHonest:
         import os
         if not os.path.exists(_NORSRC_XER):
             pytest.skip("no-resource fixture missing")
-        r = await container.resource_histogram({}, {"schedule_file": _NORSRC_XER})
+        r = await container.resource_histogram({}, {"schedule_file": _NORSRC_XER, "work_weekdays": SUN_THU})
         assert r["status"] == "success"
         assert r["histogram_kind"] == "activity_count"
         assert r["source"] == "activity_cpm_counts"
@@ -633,6 +635,17 @@ class TestResourceHistogramRealOrHonest:
         assert r["by_trade_totals"] == {}
         assert "total_manhours" not in r
         assert "concrete" not in r["by_trade_totals"]
+
+    @pytest.mark.parametrize("unit", ["week", "month"])
+    @pytest.mark.asyncio
+    async def test_no_declared_week_asks_for_it(self, container, unit):
+        import os
+        if not os.path.exists(_RESLOADED_XER):
+            pytest.skip("resource-loaded fixture missing")
+        r = await container.resource_histogram(
+            {}, {"schedule_file": _RESLOADED_XER, "period_unit": unit})
+        assert r["status"] == "error"
+        assert f"{unit}ly periods need the project's working week" in r["error"]
 
     @pytest.mark.asyncio
     async def test_no_file_errors(self, container):

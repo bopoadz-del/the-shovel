@@ -172,6 +172,8 @@ def snapshot_from_wbs(wbs: dict[str, Any] | None) -> Optional[dict[str, Any]]:
         "brief": wbs.get("brief") or "",
         "project_type": wbs.get("project_type"),
         "start_date": wbs.get("start_date"),
+        # the project's declared working week the dates were made on, if any
+        "working_week": wbs.get("working_week"),
         "actual_count": wbs.get("actual_count") or len(acts),
         "duration_overrides_applied": wbs.get("duration_overrides_applied") or [],
         "target_milestones": wbs.get("target_milestones") or [],

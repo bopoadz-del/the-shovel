@@ -50,7 +50,8 @@ def test_manpower_histogram_is_time_phased_with_chart():
     (spread across each activity's ES->EF) with a bar chart + peak — not just
     a man-days table."""
     from app.lib.pm_excel import generate_cost_loaded_schedule
-    wb = generate_cost_loaded_schedule({"project": "Test DC"}, ACTIVITIES)
+    wb = generate_cost_loaded_schedule(
+        {"project": "Test DC", "working_week": {"work_weekdays": [6, 0, 1, 2, 3]}}, ACTIVITIES)
     mp = wb["Manpower Histogram"]
     assert len(mp._charts) >= 1, "must embed a histogram (bar) chart"
     txt = "\n".join(str(c.value) for row in mp.iter_rows() for c in row if c.value is not None)

@@ -32,7 +32,8 @@ async def test_manpower_planner_delegates_to_resource_histogram(block):
             "resources": [{"trade": "labor", "count": 4}],
         },
     ]
-    result = await block.process({"activities": activities, "period_unit": "week"})
+    result = await block.process({"activities": activities, "period_unit": "week",
+                                  "work_weekdays": [6, 0, 1, 2, 3]})
 
     assert result["status"] == "success"
     assert result["period_unit"] == "week"
@@ -72,7 +73,8 @@ async def test_manpower_planner_uses_cpm_results_when_provided(block):
             "is_critical": True,
         }
     ]
-    result = await block.process({"activities": activities, "results": results})
+    result = await block.process({"activities": activities, "results": results,
+                                  "work_weekdays": [6, 0, 1, 2, 3]})
     assert result["status"] == "success"
     assert result["by_trade_totals"]["labor"] > 0
 
@@ -105,7 +107,8 @@ async def test_manpower_planner_accepts_boq_derived_activities(block):
             "predecessors": ["A"],
         },
     ]
-    result = await block.process({"activities": activities, "period_unit": "week"})
+    result = await block.process({"activities": activities, "period_unit": "week",
+                                  "work_weekdays": [6, 0, 1, 2, 3]})
     assert result["status"] == "success", result
     assert result["by_trade_totals"]["General"] > 0
     assert result["total_manhours"] > 0

@@ -4,13 +4,18 @@ import pytest
 
 from app.schemas.cpm import (
     Activity, CPMInput, Dependency, GanttBar, HistogramPeriod,
-    ResourceAssignment, ResourceHistogram,
+    ResourceAssignment, ResourceHistogram, WorkCalendar,
 )
 from app.lib.pm_computations import (
     compress_schedule, compute_cpm, gantt_data, resource_histogram,
 )
 
 _PERIOD_DAYS = {"week": 5, "month": 21}
+
+
+
+# These histograms are for a project that declared a Monday to Friday week.
+MON_FRI = WorkCalendar(work_weekdays=[0, 1, 2, 3, 4])
 
 
 def _act(act_id, dur, preds=None, resources=None):
@@ -51,7 +56,7 @@ def test_resource_histogram_buckets_by_week():
     # A: 10 working days, crew of 4 -> spans weeks 0 and 1
     acts = [_act("A", 10, resources=[ResourceAssignment(trade="civil", count=4)])]
     out = compute_cpm(CPMInput(activities=acts))
-    hist = resource_histogram(out.results, acts, period_unit="week")
+    hist = resource_histogram(out.results, acts, period_unit="week", calendar=MON_FRI)
     assert hist.period_unit == "week"
     assert len(hist.periods) == 2
     assert hist.periods[0].by_trade["civil"] == 4
@@ -65,7 +70,7 @@ def test_resource_histogram_sums_concurrent_trades():
         _act("B", 5, resources=[ResourceAssignment(trade="mep", count=3)]),
     ]
     out = compute_cpm(CPMInput(activities=acts))
-    hist = resource_histogram(out.results, acts, period_unit="week")
+    hist = resource_histogram(out.results, acts, period_unit="week", calendar=MON_FRI)
     assert hist.periods[0].total == 9
     assert hist.peak_total == 9
 
@@ -83,7 +88,7 @@ def test_resource_histogram_peak_is_one_day_not_one_bucket(spans, counts, period
                  resources=[ResourceAssignment(trade="crew", count=counts["A" if i == 0 else "B"])])
             for i, (dur, preds) in enumerate(spans)]
     out = compute_cpm(CPMInput(activities=acts))
-    hist = resource_histogram(out.results, acts, period_unit="week")
+    hist = resource_histogram(out.results, acts, period_unit="week", calendar=MON_FRI)
     assert hist.periods[0].total == period_total
     assert hist.peak_total == peak
     assert hist.peak_period == peak_period
@@ -104,7 +109,7 @@ def test_resource_histogram_prefers_the_exported_task_rows(dur, synthetic_count,
     acts = [_act("A", dur, resources=[ResourceAssignment(trade="entered-by-hand", count=synthetic_count)])]
     out = compute_cpm(CPMInput(activities=acts))
     hist = resource_histogram(
-        out.results, acts, period_unit="week",
+        out.results, acts, period_unit="week", calendar=MON_FRI,
         task_resources=[{"task_code": "A", "target_qty": qty, "rsrc_id": "from-p6"}],
     )
     assert hist.by_trade_totals == {"from-p6": float(qty)}
@@ -146,7 +151,7 @@ def test_taskrsrc_peak_is_the_busiest_day_in_persons(parallel, period_totals, pe
         acts[1] = _act("B", 10, preds=["A"])
     out = compute_cpm(CPMInput(activities=acts))
     hist = resource_histogram(
-        out.results, acts, period_unit="week",
+        out.results, acts, period_unit="week", calendar=MON_FRI,
         task_resources=[
             {"task_code": "A", "target_qty": 160, "rsrc_id": "lab"},
             {"task_code": "B", "target_qty": 240, "rsrc_id": "lab"},
@@ -171,7 +176,7 @@ def test_resource_histogram_total_manhours():
     # crew 4 x 10 days x 8 h = 320
     acts = [_act("A", 10, resources=[ResourceAssignment(trade="civil", count=4)])]
     out = compute_cpm(CPMInput(activities=acts))
-    hist = resource_histogram(out.results, acts, period_unit="week")
+    hist = resource_histogram(out.results, acts, period_unit="week", calendar=MON_FRI)
     assert hist.total_manhours == 320
 
 

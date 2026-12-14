@@ -28,11 +28,21 @@ class _ScheduleGenerateRequest(BaseModel):
     start_date: Optional[str] = None
     procurement_lead_times: List[Dict[str, Any]] = Field(default_factory=list)
     target_milestones: List[Dict[str, Any]] = Field(default_factory=list)
+    # The project's own working week (Monday=0) and holidays, or the project
+    # whose profile declares them: dates sit on that week and none is assumed.
+    work_weekdays: Optional[List[int]] = None
+    holidays: Optional[List[str]] = None
+    project_id: Optional[str] = None
 
 
 class _CPMRequest(BaseModel):
     activities: List[Dict[str, Any]]
     project_start: Optional[str] = None
+    # The project's own working week (Monday=0) and holidays, or the project
+    # whose profile declares them: dates sit on that week and none is assumed.
+    work_weekdays: Optional[List[int]] = None
+    holidays: Optional[List[str]] = None
+    project_id: Optional[str] = None
 
 
 class _ManpowerRequest(BaseModel):
@@ -40,6 +50,11 @@ class _ManpowerRequest(BaseModel):
     results: Optional[List[Dict[str, Any]]] = None
     task_resources: Optional[List[Dict[str, Any]]] = None
     period_unit: str = Field(default="week", pattern="^(week|month)$")
+    # The project's own working week (Monday=0) and holidays: weekly and
+    # monthly periods are cut on it, and none is assumed when it is absent.
+    work_weekdays: Optional[List[int]] = None
+    holidays: Optional[List[str]] = None
+    project_start: Optional[str] = None
 
 
 class _FastTrackRequest(BaseModel):
@@ -51,6 +66,12 @@ class _FastTrackRequest(BaseModel):
 class _ExportRequest(BaseModel):
     activities: List[Dict[str, Any]]
     meta: Dict[str, Any] = Field(default_factory=dict)
+    # The project's own working week (Monday=0) and holidays, or the project
+    # whose profile declares them; ``meta["working_week"]`` is read too. The
+    # workbook's weekly rows and milestone dates sit on that week.
+    work_weekdays: Optional[List[int]] = None
+    holidays: Optional[List[str]] = None
+    project_id: Optional[str] = None
 
 
 @router.post("/v1/schedule/generate")
@@ -62,7 +83,7 @@ async def schedule_generate(
     from app.blocks.schedule_generator import ScheduleGeneratorBlock
 
     block = ScheduleGeneratorBlock()
-    payload = req.model_dump()
+    payload = req.model_dump(exclude_none=True)
     result = await block.process(payload, params={})
     if result.get("status") != "success":
         raise HTTPException(422, result.get("error", "Schedule generation failed"))
@@ -78,7 +99,7 @@ async def schedule_cpm(
     from app.blocks.cpm_engine import CPMEngineBlock
 
     block = CPMEngineBlock()
-    result = await block.process(req.model_dump(), params={})
+    result = await block.process(req.model_dump(exclude_none=True), params={})
     if result.get("status") != "success":
         raise HTTPException(422, result.get("error", "CPM failed"))
     return result
@@ -93,7 +114,7 @@ async def schedule_manpower(
     from app.blocks.manpower_planner import ManpowerPlannerBlock
 
     block = ManpowerPlannerBlock()
-    result = await block.process(req.model_dump(), params={})
+    result = await block.process(req.model_dump(exclude_none=True), params={})
     if result.get("status") != "success":
         raise HTTPException(422, result.get("error", "Manpower planning failed"))
     return result
@@ -123,7 +144,7 @@ async def schedule_export(
     from app.blocks.schedule_excel_writer import ScheduleExcelWriterBlock
 
     block = ScheduleExcelWriterBlock()
-    result = await block.process(req.model_dump(), params={})
+    result = await block.process(req.model_dump(exclude_none=True), params={})
     if result.get("status") != "success":
         raise HTTPException(422, result.get("error", "Excel export failed"))
     return result

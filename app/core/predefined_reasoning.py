@@ -271,6 +271,10 @@ def build_schedule_plan(context: Dict[str, Any]) -> ExecutionPlan:
         "day_rate": p.get("day_rate"),
         "crew_per_trade": p.get("crew_per_trade", 4),
         "start_date": p.get("start_date"),
+        # the project's own working week, or the project whose profile declares it
+        "work_weekdays": p.get("work_weekdays"),
+        "holidays": p.get("holidays"),
+        "project_id": context.get("project_id") or p.get("project_id"),
     }, description="cost-load the schedule (man-days S-curve, milestones)"))
     return ExecutionPlan(understanding="produce/answer a construction schedule", steps=steps)
 
@@ -465,7 +469,8 @@ def _export_descriptor(context: Dict[str, Any]) -> Dict[str, Any] | None:
         endpoint = f"/v1/projects/{project_id}/export/schedule-from-brief"
         payload = {"brief": _model_brief(p) or context.get("message", "")}
     payload.update({"target_count": p.get("target_count", 200)})
-    for k in ("project_type", "start_date", "day_rate", "duration_overrides"):
+    for k in ("project_type", "start_date", "day_rate", "duration_overrides",
+              "work_weekdays", "holidays"):
         if p.get(k) is not None:
             payload[k] = p[k]
     if conversation_id:
@@ -494,8 +499,14 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
             "user_message": msg,
             "duration_overrides": p.get("duration_overrides") or None,
         }, description="build a norms-based WBS from the brief"),
-        PlanStep(type="resource_histogram", args={"period_unit": p.get("period_unit") or unit},
-                 description="time-phase the WBS crews into periods"),
+        PlanStep(type="resource_histogram", args={
+            "period_unit": p.get("period_unit") or unit,
+            # the project's own week sizes the periods; none is assumed
+            "work_weekdays": p.get("work_weekdays"),
+            "holidays": p.get("holidays"),
+            "project_start": p.get("start_date"),
+            "project_id": context.get("project_id") or p.get("project_id"),
+        }, description="time-phase the WBS crews into periods"),
     ]
     return ExecutionPlan(understanding="produce a manpower histogram", steps=steps)
 

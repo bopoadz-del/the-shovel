@@ -10,6 +10,11 @@ from app.lib.pm_computations import (
 )
 
 
+
+# These tests are about a project that declared a Monday to Friday week.
+MON_FRI = WorkCalendar(work_weekdays=[0, 1, 2, 3, 4])
+
+
 def test_activity_defaults():
     a = Activity(id="A", duration=5)
     assert a.predecessors == [] and a.name == ""
@@ -32,22 +37,22 @@ def test_empty_activity_id_rejected():
 
 def test_nth_working_day_zero_is_first_working_day():
     # 2026-05-18 is a Monday
-    assert WorkCalendar().nth_working_day(date(2026, 5, 18), 0) == date(2026, 5, 18)
+    assert MON_FRI.nth_working_day(date(2026, 5, 18), 0) == date(2026, 5, 18)
 
 
 def test_nth_working_day_skips_weekend():
     # Mon 18 + 5 working days -> Mon 25 (skips Sat 23 / Sun 24)
-    assert WorkCalendar().nth_working_day(date(2026, 5, 18), 5) == date(2026, 5, 25)
+    assert MON_FRI.nth_working_day(date(2026, 5, 18), 5) == date(2026, 5, 25)
 
 
 def test_nth_working_day_skips_holiday():
-    cal = WorkCalendar(holidays=[date(2026, 5, 19)])
+    cal = WorkCalendar(work_weekdays=MON_FRI.work_weekdays, holidays=[date(2026, 5, 19)])
     assert cal.nth_working_day(date(2026, 5, 18), 1) == date(2026, 5, 20)
 
 
 def test_nth_working_day_advances_off_weekend_start():
     # Sat 23, offset 0 -> Mon 25
-    assert WorkCalendar().nth_working_day(date(2026, 5, 23), 0) == date(2026, 5, 25)
+    assert MON_FRI.nth_working_day(date(2026, 5, 23), 0) == date(2026, 5, 25)
 
 
 def _act(id, dur, preds=None):
@@ -170,7 +175,7 @@ def test_compute_cpm_near_critical():
 
 def test_compute_cpm_projects_dates():
     out = compute_cpm(CPMInput(activities=[_act("A", 5)],
-                               project_start=_date(2026, 5, 18)))
+                               project_start=_date(2026, 5, 18), calendar=MON_FRI))
     assert out.results[0].early_start == _date(2026, 5, 18)
     assert out.results[0].early_finish == _date(2026, 5, 25)
 
@@ -219,7 +224,7 @@ def test_compute_cpm_realistic_network():
         _act("ENV", 12, ["STL"]),
         _act("FIT", 10, ["ENV", "MEP"]),
     ]
-    out = compute_cpm(CPMInput(activities=acts, project_start=_date(2026, 6, 1)))
+    out = compute_cpm(CPMInput(activities=acts, project_start=_date(2026, 6, 1), calendar=MON_FRI))
     # longest path: MOB5 + EXC10 + FND15 + lag2 + STL20 + ENV12 + FIT10 = 74
     assert out.project_duration == 74
     assert out.critical_path == ["MOB", "EXC", "FND", "STL", "ENV", "FIT"]

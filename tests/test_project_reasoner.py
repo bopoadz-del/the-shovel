@@ -84,7 +84,7 @@ async def test_executor_runs_gantt_and_histogram_steps():
     plan = ExecutionPlan(steps=[
         PlanStep(type="compute_cpm"),
         PlanStep(type="gantt"),
-        PlanStep(type="resource_histogram", args={"period_unit": "week"}),
+        PlanStep(type="resource_histogram", args={"period_unit": "week", "work_weekdays": [6, 0, 1, 2, 3]}),
     ])
     result = await PlanExecutor().run(plan, session)
     assert result.status == "success"

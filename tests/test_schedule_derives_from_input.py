@@ -168,7 +168,7 @@ async def test_histogram_from_structured_schedule_needs_no_xer(monkeypatch):
     )
     assert wbs["status"] == "success"
     hist = await ConstructionContainer().resource_histogram(
-        {"activities": wbs["activities"]}, {"period_unit": "week"},
+        {"activities": wbs["activities"]}, {"period_unit": "week", "work_weekdays": [6, 0, 1, 2, 3]},
     )
     assert hist["status"] == "success", hist
     assert hist.get("periods")

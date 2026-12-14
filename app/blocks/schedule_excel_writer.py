@@ -58,7 +58,21 @@ class ScheduleExcelWriterBlock(UniversalBlock):
                     from app.schemas.cpm import ResourceHistogram
 
                     hist = ResourceHistogram(**histogram) if isinstance(histogram, dict) else histogram
-                written = write_schedule_excel(output, path, histogram=hist)
+                # The Early Finish column steps one WORKING day back, so it
+                # needs the project's declared week: from meta["working_week"],
+                # the call's own work_weekdays/holidays, or the project's profile.
+                from app.core.project_calendar import (
+                    WorkingWeekError,
+                    calendar_for_call,
+                )
+
+                try:
+                    cpm_calendar = calendar_for_call(
+                        meta.get("working_week"), meta, data, params)
+                except WorkingWeekError as exc:
+                    return {"status": "error", "error": str(exc)}
+                written = write_schedule_excel(output, path, histogram=hist,
+                                               calendar=cpm_calendar)
                 return {
                     "status": "success",
                     "file_path": written,
@@ -77,6 +91,21 @@ class ScheduleExcelWriterBlock(UniversalBlock):
                     schedule_meta["cost_basis"] = meta["cost_basis"]
                 if meta.get("target_milestones"):
                     schedule_meta["target_milestones"] = meta["target_milestones"]
+                # The project's declared working week sizes the weekly rows and
+                # dates the milestones: from meta["working_week"], the call's own
+                # work_weekdays/holidays, or the profile of the project it names.
+                from app.core.project_calendar import (
+                    WorkingWeekError,
+                    calendar_for_call,
+                )
+
+                try:
+                    calendar = calendar_for_call(
+                        meta.get("working_week"), meta, data, params)
+                except WorkingWeekError as exc:
+                    return {"status": "error", "error": str(exc)}
+                if calendar is not None:
+                    schedule_meta["working_week"] = calendar.model_dump(mode="json")
 
                 wb = generate_cost_loaded_schedule(schedule_meta, activities)
                 path = os.path.join(output_dir, "l2_schedule.xlsx")

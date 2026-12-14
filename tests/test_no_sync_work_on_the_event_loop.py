@@ -173,7 +173,7 @@ def test_the_schedule_cpm_pass_runs_off_the_loop(monkeypatch):
                          if isinstance(v, type) and hasattr(v, "_attach_cpm_to_activities"))
     threads: list[int] = []
 
-    def probe(self, activities, start_date):
+    def probe(self, activities, start_date, calendar=None):
         threads.append(threading.get_ident())
         return activities, {}, None
 
