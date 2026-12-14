@@ -49,9 +49,11 @@ def value_figures(text: Any) -> List[str]:
     hyphens ("A-101", "C40"), one inside a numbering scheme ("4.2.1") and a
     bare integer ("rev 3", "page 4") are locators, not values: nothing in
     their form makes them an amount.
+
+    Known limits, both on the strict side or stated: a bare integer value
+    ("the rate is 12000") is saved, and a two-part clause number ("clause
+    4.2") is refused as a decimal; the note is then reworded.
     """
-    if not isinstance(text, str) or not text:
-        return []
     from app.lib import construction_formulas as _cf
 
     unit = _cf._TEXT_UNIT_RE

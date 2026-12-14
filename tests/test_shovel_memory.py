@@ -733,6 +733,7 @@ def test_source_note_is_a_record_type_and_refuses_figures(plain, with_figure):
     "concrete rates are in BOQ rev 3",
     "slab areas are on drawing A-101",
     "the deflection clause is 4.2.1 in the conditions",
+    "the levels are on page 12 of the survey report",
 ])
 def test_a_source_note_saves_a_document_identifier(content):
     """A locator is not a figure: a revision, a drawing number, a clause
@@ -746,6 +747,7 @@ def test_a_source_note_saves_a_document_identifier(content):
     ("the slab is 300 mm", "300"),
     ("the rate is SAR 12,000 per day", "12,000"),
     ("the excavation is 2.5 deep", "2.5"),
+    ("the shift is 9 hours", "9"),
 ])
 def test_a_source_note_refuses_a_value_and_names_it(content, figure):
     """A value -- a figure with a unit or a currency, or written as a
@@ -1050,6 +1052,35 @@ async def test_a_figure_from_another_chat_is_refused(content, figure):
     assert figure in result["result"]["error"]
     saved = shovel_memory.list_records("proj-tool", "user-tool")
     assert len(saved) == 1  # only the first chat's record
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer,content,figure", [
+    ("The sources give 8 hours or 10 hours; which do you want?", "the user chose 8 hours", "8"),
+    ("Two rates came back: 12.5 and 15 per day.", "the user chose 12.5", "12.5"),
+])
+async def test_a_delegated_turn_cannot_vouch_for_a_figure(answer, content, figure):
+    """The same history and the same save: in the user's own turn the answer
+    was shown to the user, so the figure may be chosen and the save stands;
+    in a delegated turn nothing in the call is the user's or was shown to the
+    user, so the figure is from nowhere and is refused."""
+    import dataclasses
+
+    from app.agents.base import shovel_memory_tools
+
+    _fresh_conversation()
+    history = [{"role": "user", "content": "what are the options?"},
+               {"role": "assistant", "content": answer}]
+    delegated = dataclasses.replace(_choice_call(content, "take the first", history), depth=1)
+    refused = await shovel_memory_tools.handle_save_chat_memory(delegated)
+    assert refused["ok"] is False
+    assert figure in refused["result"]["error"]
+    assert shovel_memory.list_records("proj-tool", "user-tool") == []
+
+    saved = await shovel_memory_tools.handle_save_chat_memory(
+        _choice_call(content, "take the first", history))
+    assert saved["ok"] is True, saved
+    assert shovel_memory.list_records("proj-tool", "user-tool")[0]["content"] == content
 
 
 # ── update and delete keep the chat scope (one chat cannot touch another's) ─

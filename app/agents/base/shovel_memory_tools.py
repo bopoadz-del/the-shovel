@@ -73,9 +73,8 @@ def _user_choice_refusal(call: ToolCall, content: Any) -> Optional[str]:
     """A user_choice is the user's own decision between sources: every figure
     in it must appear in THIS conversation before the save -- the user wrote
     it, or was shown it in an answer. A figure from nowhere (or from another
-    chat) is refused, named. A check, never a decision for the model."""
-    if not isinstance(content, str):
-        return None
+    chat) is refused, named: whatever shape the content has, its figures are
+    read the same way. A check, never a decision for the model."""
     unseen = llm_memory.untold_figures(content, _conversation_texts(call))
     if not unseen:
         return None
@@ -88,8 +87,6 @@ def _user_choice_refusal(call: ToolCall, content: Any) -> Optional[str]:
 async def _in_scope_record(call: ToolCall, user_id: str, record_id: Any) -> Optional[Dict[str, Any]]:
     """The record this call may touch, or None. Another chat's scratch record
     is not this chat's record -- the same scope the list tool shows."""
-    if not record_id:
-        return None
     rows = await off_loop(shovel_memory.list_records, call.project_id or "", user_id)
     for row in rows:
         if row.get("id") == record_id:
