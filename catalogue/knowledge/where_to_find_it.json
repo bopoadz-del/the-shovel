@@ -1,0 +1,33 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "knowledge:where_to_find_it",
+  "kind": "knowledge",
+  "facts": {
+    "name": "Where a project keeps each kind of figure (the LLM's source map)",
+    "described_as": "This guidance has no figures in it. For each kind of figure it says which of",
+    "inputs": [],
+    "outputs": [],
+    "call": {
+      "tool": "search_general_knowledge",
+      "arguments": {}
+    },
+    "cites": {
+      "document": "docs/knowledge/where_to_find_it.md",
+      "title": "Where a project keeps each kind of figure (the LLM's source map)"
+    },
+    "source": {
+      "registry": "knowledge",
+      "file": "docs/knowledge/where_to_find_it.md",
+      "sections": [
+        "How to use it",
+        "Working out a productivity from the project's own programme",
+        "Deriving rates from the project's own data"
+      ]
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}
