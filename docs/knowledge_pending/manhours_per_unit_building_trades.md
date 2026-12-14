@@ -9,7 +9,8 @@
 - More than one figure for one thing: list the figures whose basis fits the project (the kind of work; budget or achieved), say that others exist, and let the user choose. Never pick one silently, and never list every figure every time. Section C's three sets are three estimates of the same work: the same rule applies to them.
 - Each figure is the user's variable: say it can be changed, and re-price on request.
 - The project's own documents and the user's own figure come first: a figure the user gives, then the client's own rates, then the project's own documents, then these golden norms (the order of priority in docs/knowledge/cost_buildup_norms.md).
-- A cell marked "held for the owner" is a figure the owner is checking: it is not taught and never quoted. A cell marked "not given" is blank in the source; it is never worked out from the other columns.
+- A cell marked "dropped" is a source figure the owner removed: it is not taught and never quoted. A cell marked "not given" is blank in the source; it is never worked out from the other columns.
+- Rebar carries several figures because the work differs from foundation to slab to column. List them and let the user choose.
 
 ## B. Output per man-day and man-hours per unit
 
@@ -33,7 +34,7 @@
 | Masonry | 2.86 | m2/MD | 3.497 | MNHRS / M2 | building | estimate | 10 hours |
 | Doors | 1 | Nr/MD | 10 | MNHRS / No. | building | estimate | 10 hours |
 | Toilet Accessory | 10 | Nr/MD | 1 | MNHRS / No. | building | estimate | 10 hours |
-| Steel Structure | 0.15 | ton/MD | 66.67 | MNHRS / Ton | building | estimate | 10 hours |
+| Rebar | 0.15 | ton/MD | 66.67 | MNHRS / Ton | building | estimate | 10 hours |
 | Tile (Floor/Wall) | 2.53 | m2/MD | 3.953 | MNHRS / M2 | building | estimate | 10 hours |
 | Skylight | 1 | m2/MD | 10 | MNHRS / M2 | building | estimate | 10 hours |
 | Steel Deck | 20 | m2/MD | 0.5 | MNHRS / M2 | building | estimate | 10 hours |
@@ -49,14 +50,14 @@
 | Formwork Dismantiling | M2 | 2 | 1.645 | 0.161 | not given | not given | building | estimate, set 1 to 3 | 10 hours |
 | Concrete | M3 | 3.229 | 3.969 | 0.5872 | 0.15 | 0.85 | building | estimate, set 1 to 3 | 10 hours |
 | Rebar | Ton | 52.71 | 32.96 | 44.44 | 0.5 | 0.5 | building | estimate, set 1 to 3 | 10 hours |
-| Steel Structure | Ton | 66.67 | held for the owner | held for the owner | 0.75 | 0.25 | building | estimate, set 1 to 3 | 10 hours |
+| Steel Structure, erection | Ton | dropped | 2.586 | 2.586 | 0.75 | 0.25 | building | estimate, set 1 to 3 | 10 hours |
 | Steel Deck | M2 | 0.5 | 0.2546 | 0.2546 | 0.2 | 0.8 | building | estimate, set 1 to 3 | 10 hours |
 | Block | M2 | 5.705 | 2.732 | 1.667 | 0.5 | 0.5 | building | estimate, set 1 to 3 | 10 hours |
 | Plaster | M2 | 3.538 | 1.169 | 1.111 | 0.5 | 0.5 | building | estimate, set 1 to 3 | 10 hours |
 | Waterproofing | M2 | 1.082 | 1.259 | 1.259 | 0.8 | 0.2 | building | estimate, set 1 to 3 | 10 hours |
 | Painting | M2 | 0.4608 | 0.3226 | 0.3226 | 0.9 | 0.1 | building | estimate, set 1 to 3 | 10 hours |
 | Screeding | M2 | 1.342 | 0.9895 | 0.9895 | 0.33 | 0.67 | building | estimate, set 1 to 3 | 10 hours |
-| Tile | M2 | 6.099 | held for the owner | held for the owner | 0.5 | 0.5 | building | estimate, set 1 to 3 | 10 hours |
+| Tile | M2 | 6.099 | 0.6272 | 1.74 | 0.5 | 0.5 | building | estimate, set 1 to 3 | 10 hours |
 | Ceiling | M2 | 5.953 | 3.256 | 3.256 | 0.67 | 0.33 | building | estimate, set 1 to 3 | 10 hours |
 | Doors | No. | 1.5 | 1.5 | 1.5 | 0.2 | 0.8 | building | estimate, set 1 to 3 | 10 hours |
 | Kitchen | No. | 6 | 6 | 6 | 0.2 | 0.8 | building | estimate, set 1 to 3 | 10 hours |
