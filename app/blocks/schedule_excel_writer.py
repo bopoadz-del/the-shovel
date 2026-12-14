@@ -58,7 +58,21 @@ class ScheduleExcelWriterBlock(UniversalBlock):
                     from app.schemas.cpm import ResourceHistogram
 
                     hist = ResourceHistogram(**histogram) if isinstance(histogram, dict) else histogram
-                written = write_schedule_excel(output, path, histogram=hist)
+                # The Early Finish column steps one WORKING day back, so it
+                # needs the project's declared week: from meta["working_week"],
+                # the call's own work_weekdays/holidays, or the project's profile.
+                from app.core.project_calendar import (
+                    WorkingWeekError,
+                    calendar_for_call,
+                )
+
+                try:
+                    cpm_calendar = calendar_for_call(
+                        meta.get("working_week"), meta, data, params)
+                except WorkingWeekError as exc:
+                    return {"status": "error", "error": str(exc)}
+                written = write_schedule_excel(output, path, histogram=hist,
+                                               calendar=cpm_calendar)
                 return {
                     "status": "success",
                     "file_path": written,

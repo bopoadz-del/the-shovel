@@ -1072,6 +1072,7 @@ def write_schedule_excel(
     output: CPMOutput,
     path: str,
     histogram: "Optional[ResourceHistogram]" = None,
+    calendar: "Optional[WorkCalendar]" = None,
 ) -> str:
     """Write a CPMOutput to a formatted .xlsx and return the path.
 
@@ -1081,8 +1082,11 @@ def write_schedule_excel(
 
     DISPLAY NOTE: CPMResult finish offsets project one working day beyond the
     activity's actual last day (see Plan 1 header). This function is
-    user-facing, so finish DATES shown here subtract one working day. The
-    *_day integer columns keep the raw offsets.
+    user-facing, so finish DATES shown here subtract one working day of the
+    project's declared week (``calendar``): the day before on the calendar
+    can be a rest day or a holiday. Without the week no finish date is
+    shown, and the sheet says why. The *_day integer columns keep the raw
+    offsets.
     """
     from openpyxl import Workbook
     from app.lib.excel_templates import (
@@ -1102,10 +1106,13 @@ def write_schedule_excel(
     ] + [f"D{d}" for d in range(total_days)])
 
     def _finish_date(r):
-        # r.early_finish projects EF+1; show the real last working day.
-        if r.early_finish is None:
+        # r.early_finish projects EF+1; show the real last working day. An
+        # activity that ends at offset 0 has no worked day before it.
+        if r.early_finish is None or calendar is None:
             return ""
-        return str(r.early_finish - timedelta(days=1))
+        if r.early_finish_day <= 0:
+            return str(r.early_finish)
+        return str(calendar.working_day_before(r.early_finish))
 
     for i, r in enumerate(output.results, start=2):
         ws.cell(row=i, column=1, value=r.id)
@@ -1121,6 +1128,11 @@ def write_schedule_excel(
             start_day=r.early_start_day, end_day=r.early_finish_day,
             total_days=total_days, is_critical=r.is_critical,
         )
+
+    if calendar is None and any(r.early_finish is not None for r in output.results):
+        from app.core.project_calendar import needs_working_week
+        ws.cell(row=len(output.results) + 3, column=1,
+                value=needs_working_week("Early Finish dates"))
 
     if histogram is not None:
         hs = wb.create_sheet("Manpower")

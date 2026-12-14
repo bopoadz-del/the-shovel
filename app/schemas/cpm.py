@@ -66,6 +66,13 @@ class WorkCalendar(BaseModel):
                 count += 1
         return d
 
+    def working_day_before(self, d: date) -> date:
+        """The last working day strictly before ``d``."""
+        d -= timedelta(days=1)
+        while not self.is_working(d):
+            d -= timedelta(days=1)
+        return d
+
     def working_dates(self, start: date, count: int) -> List[date]:
         """The first ``count`` working dates on or after ``start``, in order."""
         dates: List[date] = []
