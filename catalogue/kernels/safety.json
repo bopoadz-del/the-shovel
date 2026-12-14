@@ -36,7 +36,7 @@
   },
   "hints": {
     "approved": false,
-    "purpose": "The safety hat: fall arrest, scaffold loading, guardrails, excavation support, crane lifts, wind on temporary works, slope stability, dewatering uplift and incident rates. It takes staffing, ratios and limits from the law and the codes of the project's country as held in the knowledge, never from memory, runs each check through its calculator, and names what is unsafe, what is not evidenced and who must act.",
+    "purpose": "The safety hat: fall arrest, scaffold loading, guardrails, excavation support, crane lifts, wind on temporary works, slope stability, dewatering uplift and incident rates. It takes staffing, ratios and limits from the law and codes of the project's country as held in the knowledge, never from memory, runs each check through its calculator, and names what is unsafe, unevidenced and who must act.",
     "not_to_be_confused_with": [
       {
         "id": "kernel:design",
