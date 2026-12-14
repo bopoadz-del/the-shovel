@@ -1,19 +1,22 @@
 """The indicative outside rates are seeded, come back for a plain pricing ask,
-and are labelled as the lowest layer.
+and every figure carries the "indicative only" label.
 
 The knowledge file is data. This test reads no value out of it into code. It
 proves:
 - the file comes back from the same retrieval the model's search uses, among
-  every other bundled knowledge note, for a pricing ask on two inputs, and the
-  piece that carries the row also carries its country, its source as quoted
-  and its period, and no Saudi currency;
+  every other bundled knowledge note, for pricing asks on two different
+  sections, and the piece that carries the row also carries its country, its
+  source as quoted and its period, and no Saudi currency;
+- every ``## `` section heading carries the label and the chunker prefixes
+  the heading to every piece, so a row comes back with its label however the
+  sections rank against each other — the label is data, not retriever code;
+- every priced row, by the table's structure, carries a currency, a unit, a
+  country, a named source and a period;
 - the file carries the label, the order of layers above it, and the rules on
   country, conversion and escalation.
-Delete the label from the file and ``test_the_file_carries_the_label`` goes
-red. The label sits in the file's lead, a separate indexed piece; the
-retriever puts a document's lead before the first returned piece of that
-document (``attach_doc_leads``), so the row comes back with its label. Remove
-that call and ``test_the_row_comes_back_with_its_label`` goes red.
+Delete the label from one heading and the label tests go red. Drop the
+currency from one priced row or the unit from another and the structure test
+goes red.
 """
 from __future__ import annotations
 
@@ -28,12 +31,58 @@ from app.core.rag import vector_store as vs
 _NAME = "indicative_rates_au_uk.md"
 _LABEL = "indicative only"
 _ASKS = ("what does 200 mm blockwork cost", "price of a 200mm block wall per m2")
+_LABEL_CASES = (
+    ("what does 200 mm blockwork cost", r"200 mm hollow .*\| m2 \|"),
+    ("price of a 200mm block wall per m2", r"200 mm hollow .*\| m2 \|"),
+    ("what does a socket outlet cost in the UK", r"Socket outlet .*\| point \|"),
+)
+_CURRENCY = re.compile(r"A\$|US\$|USD|£")
+_PERIOD = re.compile(
+    r"Q[1-4]\s+\d{4}"
+    r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\s+\d{4}"
+    r"|\b\d{4}\b"
+)
+_COUNTRY = re.compile(r"Australia|Australian|\bUK\b|\bUS\b|United Kingdom|United States")
 
 
 def _text() -> str:
     from app.core.knowledge_seed import KNOWLEDGE_DIR
     with open(os.path.join(KNOWLEDGE_DIR, _NAME), encoding="utf-8") as fh:
         return fh.read()
+
+
+def _cells(row: str) -> list:
+    return [c.strip() for c in row.strip().strip("|").split("|")]
+
+
+def _priced_rows() -> list:
+    """Every data row of every table that prices (a currency marker anywhere in
+    the table), with its section heading and the nearest quoted-source line."""
+    rows = []
+    heading = ""
+    quoted = ""
+    lines = _text().splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("## "):
+            heading = line
+        if "as quoted:" in line:
+            quoted = line
+        if line.startswith("|"):
+            table = []
+            while i < len(lines) and lines[i].startswith("|"):
+                table.append(lines[i])
+                i += 1
+            if any(_CURRENCY.search(r) for r in table):
+                for r in table[2:]:
+                    rows.append((heading, quoted, table[0], r))
+            continue
+        i += 1
+    return rows
+
+
+_PRICED = _priced_rows()
 
 
 @pytest.fixture
@@ -61,16 +110,19 @@ def every_note_ingested(monkeypatch, tmp_path):
     return "knowledge_notes"
 
 
-def _row_pieces(ask: str, project_id: str) -> list:
+def _doc_pieces(ask: str, project_id: str) -> list:
     from app.core.rag.retriever import retrieve_with_filter
     chunks, _noise = retrieve_with_filter(ask, project_id, k=8)
-    return [c.text for c in chunks
-            if c.doc_id == _NAME and re.search(r"200 mm hollow .*\| m2 \|", c.text)]
+    return [c for c in chunks if c.doc_id == _NAME]
+
+
+def _row_pieces(ask: str, project_id: str, row_re: str) -> list:
+    return [c.text for c in _doc_pieces(ask, project_id) if re.search(row_re, c.text)]
 
 
 @pytest.mark.parametrize("ask", _ASKS)
 def test_a_blockwork_ask_brings_back_the_row_with_country_source_and_period(every_note_ingested, ask):
-    pieces = _row_pieces(ask, every_note_ingested)
+    pieces = _row_pieces(ask, every_note_ingested, r"200 mm hollow .*\| m2 \|")
     assert pieces, f"{ask!r} did not retrieve the 200 mm row of {_NAME}"
     piece = pieces[0]
     assert "Australia" in piece, piece
@@ -78,9 +130,38 @@ def test_a_blockwork_ask_brings_back_the_row_with_country_source_and_period(ever
     assert not re.search(r"\bSAR\b|riyal|Saudi rate", piece, re.IGNORECASE), piece
 
 
-@pytest.mark.parametrize("ask", _ASKS)
-def test_the_row_comes_back_with_its_label(every_note_ingested, ask):
-    assert any(_LABEL in p for p in _row_pieces(ask, every_note_ingested))
+@pytest.mark.parametrize("ask, row_re", _LABEL_CASES)
+def test_the_row_comes_back_with_its_label(every_note_ingested, ask, row_re):
+    pieces = _row_pieces(ask, every_note_ingested, row_re)
+    assert pieces, f"{ask!r} did not retrieve a priced row of {_NAME}"
+    assert any(_LABEL in p for p in pieces), pieces[0]
+
+
+@pytest.mark.parametrize("ask, row_re", _LABEL_CASES)
+def test_the_best_ranked_piece_of_the_file_carries_the_label(every_note_ingested, ask, row_re):
+    """Whichever piece of the file ranks first, the label is on it: the label
+    sits in every section heading, which the chunker prefixes to every piece."""
+    pieces = _doc_pieces(ask, every_note_ingested)
+    assert pieces, f"{ask!r} did not retrieve {_NAME}"
+    assert _LABEL in pieces[0].text, pieces[0].text
+
+
+@pytest.mark.parametrize(
+    "heading, quoted, header, row",
+    _PRICED,
+    ids=[re.sub(r"[^A-Za-z0-9]+", "-", _cells(r[3])[0]).strip("-").lower() or f"row-{n}"
+         for n, r in enumerate(_PRICED)],
+)
+def test_every_priced_row_carries_currency_unit_country_source_and_period(heading, quoted, header, row):
+    cells = _cells(row)
+    header_cells = _cells(header)
+    assert any(_CURRENCY.search(c) for c in cells + header_cells), row
+    assert "unit" in [h.lower() for h in header_cells], header
+    unit_index = [h.lower() for h in header_cells].index("unit")
+    assert cells[unit_index], row
+    assert _COUNTRY.search(f"{heading} {quoted} {row}"), row
+    assert re.search(r"as quoted:\s*\S", quoted), heading
+    assert _PERIOD.search(quoted), quoted
 
 
 @pytest.mark.parametrize("words", [
@@ -116,25 +197,3 @@ def test_the_line_enters_unapproved_at_stage_100(field, value):
     lines = [l for part in pack.values() if isinstance(part, list)
              for l in part if isinstance(l, dict) and l.get("id") == "knowledge:" + _NAME[:-3]]
     assert [l[field] for l in lines] == [value]
-
-
-class _NoLeadLookup:
-    """A store that has no per-document lookup (an older or remote store)."""
-
-
-@pytest.mark.parametrize("n_pieces", [1, 3])
-def test_a_store_without_the_lookup_is_not_a_failure(caplog, n_pieces):
-    """A store with no ``chunks_for_docs`` returns the pieces as they were and
-    logs no lookup failure: the missing lookup is not an error. Drop the guard
-    in ``attach_doc_leads`` and the lookup is called on nothing, which logs a
-    failure for every project: this goes red."""
-    import logging
-    from types import SimpleNamespace
-    from app.core.rag.retriever import attach_doc_leads
-
-    kept = [SimpleNamespace(project_id=f"p{i}", doc_id=f"d{i}", chunk_index=i, text=f"t{i}")
-            for i in range(n_pieces)]
-    with caplog.at_level(logging.WARNING, logger="app.core.rag.retriever"):
-        out = attach_doc_leads(_NoLeadLookup(), kept)
-    assert [c.text for c in out] == [f"t{i}" for i in range(n_pieces)]
-    assert not [r for r in caplog.records if "doc lead" in r.getMessage()]

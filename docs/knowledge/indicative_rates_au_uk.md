@@ -1,5 +1,7 @@
 # Indicative rates, Australia, UK and US (outside the deployed market)
 
+These are indicative only rates for Australia, the UK and the US, the lowest layer, used only when every layer above them gives no figure.
+
 **Read this first.**
 - These are INDICATIVE figures, given to the platform from an outside review. They have not been checked against the primary publications, and they are for other countries.
 - Use them only when the project's documents, the user, the client, the Shovel golden norms and the local market files give no figure.
@@ -8,7 +10,7 @@
 - Never convert the currency or escalate in time unless the user gives the index and its date. If asked, say what is needed.
 - Every figure here is a variable the user may replace.
 
-## Masonry / blockwork: Australia (as quoted: AIQS Current Construction Costs, Sep 2026)
+## Masonry / blockwork: Australia, indicative only (as quoted: AIQS Current Construction Costs, Sep 2026)
 The rates include labour, material, laps, waste, hoisting, fixing and overheads/profit, and exclude GST.
 
 | Item | Unit | Sydney A$ | Melbourne A$ |
@@ -19,7 +21,7 @@ The rates include labour, material, laps, waste, hoisting, fixing and overheads/
 | 250 mm cavity wall including ties | m2 | 295 | 280 |
 | Face brick-on-edge sill | m | 73 | 63 |
 
-## Internal finishes: UK (as quoted: RIBA Journal / Turner & Townsend Alinea, Q1 2026)
+## Internal finishes: UK, indicative only (as quoted: RIBA Journal / Turner & Townsend Alinea, Q1 2026)
 Mid-range specification; subcontractor preliminaries excluded.
 
 | Finish | Unit | £ |
@@ -40,26 +42,23 @@ Mid-range specification; subcontractor preliminaries excluded.
 | Tiler, floors | 8–15 m2 |
 | Tiler, walls | 6–12 m2 |
 
-## Roofing and cladding (as quoted: UK commercial roofing/cladding guides, 2026; Australia 2026)
+## Roofing and cladding, indicative only (as quoted: UK commercial roofing/cladding guides, 2026)
 | System | Unit | Rate |
 |---|---|---|
 | Insulated metal cladding, UK, installed, ex VAT | m2 | £140–180 |
 | Insulated metal roof overcladding, UK | m2 | £60–120 |
 | Replacement rainscreen cladding, UK, cladding alone | m2 | £220–265 |
 | Zinc cladding, UK, installed | m2 | £250–350 |
-| Colorbond re-roof, Australia | m2 | A$80–180 |
-| Concrete tiles, Australia | m2 | A$80–120 |
 
-## Plumbing (as quoted: Australian rough-in guides, 2026; US, RSMeans-aligned)
+## Plumbing, indicative only (as quoted: Australian rough-in guides, 2026)
 | Scope | Unit | Rate |
 |---|---|---|
 | Rough-in, Australia, materials separate | point | A$180–350 |
 | Rough-in, Australia | bathroom | A$800–2,500 |
-| Rough-in, US | fixture | US$400–900, 4–8 plumber hours |
 
 Priced per point or per fixture from a fixture schedule. Rough-in and fit-off are separate.
 
-## Electrical, UK (as quoted: UK electrical pricing guides, 2026)
+## Electrical, UK, indicative only (as quoted: UK electrical pricing guides, 2026)
 | Point | Unit | £ |
 |---|---|---|
 | Socket outlet | point | 80–120 |
@@ -69,7 +68,7 @@ Priced per point or per fixture from a fixture schedule. Rough-in and fit-off ar
 
 A point is: cable run, back box, front plate, first fix, second fix and testing. Count points from the drawings; a difficult route raises the rate.
 
-## Structural steel, Australia (as quoted: Australian steel cost guides, 2026)
+## Structural steel, Australia, indicative only (as quoted: Australian steel cost guides, 2026)
 | Scope | Unit | A$ |
 |---|---|---|
 | Reinforcing bar N12–N36, 500N, ex-mill | t | 1,300–1,550 |
@@ -78,7 +77,7 @@ A point is: cable run, back box, front plate, first fix, second fix and testing.
 | Erection add-on (labour, cranage, bolting) | t | 700–1,400 |
 | Supply and erect, ground level, small crane | t | 1,400–2,600 |
 
-## Waterproofing (as quoted: Australian and UK guides, 2026)
+## Waterproofing, indicative only (as quoted: Australian and UK guides, 2026)
 | System | Unit | Rate |
 |---|---|---|
 | Acrylic liquid membrane, material | m2 | A$25–50 |

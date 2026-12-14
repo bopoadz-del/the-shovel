@@ -178,7 +178,7 @@
     },
     {
       "id": "knowledge:indicative_rates_au_uk",
-      "fingerprint": "sha256:06a60c185cc3ed5e",
+      "fingerprint": "sha256:9eb217216fa34607",
       "approved": false,
       "purpose": "The lowest rate layer: indicative rates from outside sources for Australia, the UK and the US (masonry, finishes, roofing and cladding, plumbing, electrical points, steel, waterproofing). To read only when the project's documents, the user, the client, the golden norms, the local market files and the reference files give no figure. Each figure is shown with its country, the source as quoted, its period and the label \"indicative only\".",
       "not_to_be_confused_with": [
