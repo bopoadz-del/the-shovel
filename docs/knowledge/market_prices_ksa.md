@@ -1,5 +1,7 @@
 # Market prices, Saudi Arabia (KSA): rebar and ready-mix concrete
 
+Dated market prices for rebar and ready-mix concrete in Saudi Arabia, each row with its value, its unit, its publisher, its period and its basis.
+
 **Read this first.**
 - This is a dated data file. Every figure carries its publisher, its period
   (month and year) and its basis. Quote all three with any figure you use.
