@@ -779,6 +779,40 @@ def set_project_profile(project_id: str, profile: Optional[Dict[str, Any]]) -> O
     return get_project(project_id)
 
 
+def may_change_calendar(project_id: str, user_id: Optional[str],
+                        role: Optional[str]) -> bool:
+    """A project's calendar is changed by its owner or an admin."""
+    if (role or "").lower() == "admin":
+        return True
+    owner = project_owner(_master_corpus_source(project_id) or project_id)
+    return bool(user_id) and owner == user_id
+
+
+def set_project_calendar(project_id: str,
+                         settings: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Write the calendar keys of a project's profile and leave the rest.
+
+    ``settings`` is ``project_calendar.calendar_settings`` output (or some of
+    its keys); a ``None`` value removes the key. The row is locked between the
+    read and the write, so a save from another process is not lost. Returns
+    the updated project dict, or None if the project does not exist.
+    """
+    _ensure_db()
+    row_id = _master_corpus_source(project_id) or project_id
+    with _lock:
+        with SessionLocal() as session:
+            project = session.get(Project, row_id, with_for_update=True)
+            if project is None:
+                return None
+            profile = _profile_of(project) or {}
+            profile.update(settings)
+            profile = {k: v for k, v in profile.items() if v is not None}
+            project.profile = json.dumps(profile) if profile else None
+            session.commit()
+    _identity_changed(row_id)
+    return get_project(project_id, doc_limit=0)
+
+
 def get_or_create_project(
     name: str,
     client: Optional[str] = None,

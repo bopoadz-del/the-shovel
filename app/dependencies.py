@@ -14,7 +14,7 @@ from app.blocks import BLOCK_REGISTRY
 from app.core.auth import auth as auth_manager
 from app.core import jwt_auth
 from app.core import users as users_store
-from app.core.privileges import set_caller_role
+from app.core.privileges import set_caller_role, set_caller_user
 
 logger = logging.getLogger(__name__)
 
@@ -189,6 +189,7 @@ async def require_api_key(
                 "auth_method": "jwt",
             }
             set_caller_role(principal.get("role"))
+            set_caller_user(principal.get("user_id"))
             return principal
 
     # JWT decode failed or no credentials — fall through to legacy key validation.
@@ -217,6 +218,7 @@ async def require_api_key(
         principal["user_id"] = users_store.SYSTEM_USER_ID
         principal["auth_method"] = "api_key"
     set_caller_role(principal.get("role"))
+    set_caller_user(principal.get("user_id"))
     return principal
 
 
@@ -275,6 +277,7 @@ async def require_user(
             "auth_method": "jwt",
         }
         set_caller_role(principal.get("role"))
+        set_caller_user(principal.get("user_id"))
         return principal
 
     # 2) Fall back to legacy API key -> system user identity.
@@ -290,4 +293,5 @@ async def require_user(
         "auth_method": "api_key",
     }
     set_caller_role(resolved.get("role"))
+    set_caller_user(resolved.get("user_id"))
     return resolved
