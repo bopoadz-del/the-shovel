@@ -1048,6 +1048,7 @@ def _workbook_from_wbs_activities(
     target_milestones: Optional[List[Dict[str, Any]]] = None,
     wbs_tree: Optional[Dict[str, Any]] = None,
     working_week: Optional[Dict[str, Any]] = None,
+    project_profile: Optional[Dict[str, Any]] = None,
 ) -> Any:
     """Bridge generate_wbs-style rows and write the cost-loaded workbook.
 
@@ -1055,6 +1056,7 @@ def _workbook_from_wbs_activities(
     before the bridge so the L2 WBS column matches the staged outline.
     """
     from app.core.conversation_wbs import stamp_hierarchical_wbs_codes
+    from app.core.project_calendar import calendar_changed_note
     from app.lib.schedule_bridge import bridge_wbs_to_cost_loaded
     from app.lib.pm_excel import generate_cost_loaded_schedule
 
@@ -1070,7 +1072,11 @@ def _workbook_from_wbs_activities(
         meta["cost_basis"] = "Indicative Labor"
     if target_milestones:
         meta["target_milestones"] = target_milestones
-    return generate_cost_loaded_schedule(meta, bridged)
+    wb = generate_cost_loaded_schedule(meta, bridged)
+    note = calendar_changed_note(working_week, project_profile)
+    if note:
+        wb["Milestones"]["A2"] = note
+    return wb
 
 
 @router.post("/v1/projects/{project_id}/export/schedule-from-brief")
@@ -1765,6 +1771,7 @@ async def export_conversation_schedule(
         wbs_tree=staged.get("wbs_tree"),
         # the week the staged dates were made on, else the project profile's
         working_week=staged.get("working_week") or _working_week(_ProjectWorkingWeek(), proj),
+        project_profile=proj.get("profile"),
     )
     fd, path = tempfile.mkstemp(prefix="sched_conv_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
@@ -1941,6 +1948,7 @@ async def export_conversation_message(
                 # the week the staged dates were made on, else the project profile's
                 working_week=(staged.get("working_week")
                               or _working_week(_ProjectWorkingWeek(), proj)),
+                project_profile=proj.get("profile"),
             )
             fd, path = tempfile.mkstemp(
                 prefix=f"export-{conversation_id[:8]}-", suffix=".xlsx",

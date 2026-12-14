@@ -7,15 +7,17 @@ project's owner or an admin changes it.
 """
 from __future__ import annotations
 
+import io
 import uuid
 
 import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core import audit
+from app.core import agent_memory, audit
 from app.core import projects as store
 from app.core import users as users_store
+from app.core.conversation_wbs import stage_conversation_wbs
 from app.main import app
 
 _RUN = uuid.uuid4().hex[:8]
@@ -235,3 +237,61 @@ def test_a_project_that_does_not_exist_is_nobodys(missing):
     assert not store.may_change_calendar(missing, None, None)
     assert not store.may_change_calendar(missing, "someone", "user")
     assert store.set_project_calendar(missing, {"week_starts_on": 0}) is None
+
+
+def _staged_workbook(client, headers, pid, staged_week, route="schedule"):
+    """The Milestones sheet of a workbook downloaded from a conversation: its
+    schedule download, or the download of the answer that showed the WBS."""
+    cid = f"ws-{pid}-{uuid.uuid4().int % 10**12}"
+    stage_conversation_wbs(cid, {"activities": _LOADED, "start_date": START,
+                                 "working_week": staged_week})
+    base = f"/v1/projects/{pid}/conversations/{cid}/export"
+    if route == "schedule":
+        res = client.post(f"{base}/schedule", headers=headers)
+    else:
+        agent_memory.get_or_create_conversation(cid, "project_assistant", pid)
+        agent_memory.append_message(cid, "assistant", "Work breakdown structure")
+        res = client.post(f"{base}?format=xlsx", headers=headers)
+    assert res.status_code == 200, res.text
+    return openpyxl.load_workbook(io.BytesIO(res.content))["Milestones"]
+
+
+# (week the schedule was staged on, week the project declares afterwards)
+WEEKS_LATER = [
+    pytest.param([6, 0, 1, 2, 3], [0, 1, 2, 3, 4], [], id="other-weekdays"),
+    pytest.param([0, 1, 2, 3, 4], [0, 1, 2, 3, 4], ["2027-01-05"],
+                 id="holiday-added"),
+]
+
+
+@pytest.mark.parametrize("route", ["schedule", "message"])
+@pytest.mark.parametrize("staged_days, later_days, later_holidays", WEEKS_LATER)
+def test_a_staged_schedule_keeps_its_dates_and_says_the_calendar_differs(
+        client, staged_days, later_days, later_holidays, route):
+    headers, _ = _user(client, "stale")
+    pid = _project(client, headers, "stale")
+    week = {"work_weekdays": staged_days, "holidays": []}
+
+    before = _staged_workbook(client, headers, pid, week, route)
+    assert _save(client, headers, pid, staged_days, [], None).status_code == 200
+    same = _staged_workbook(client, headers, pid, week, route)
+    assert _save(client, headers, pid, later_days, later_holidays, None).status_code == 200
+    after = _staged_workbook(client, headers, pid, week, route)
+
+    assert before["A2"].value is None
+    assert same["A2"].value is None
+    assert "calendar now differs" in after["A2"].value
+    assert _completion(after) == _completion(before)
+
+
+@pytest.mark.parametrize("junk", ["every day", [9]])
+def test_an_unreadable_profile_week_is_named_and_the_workbook_still_downloads(
+        client, junk):
+    headers, _ = _user(client, "junk")
+    pid = _project(client, headers, "junk")
+    store.set_project_profile(pid, {"working_week": {"work_weekdays": junk}})
+
+    sheet = _staged_workbook(client, headers, pid,
+                             {"work_weekdays": [0, 1, 2, 3, 4], "holidays": []})
+
+    assert "could not be read" in sheet["A2"].value

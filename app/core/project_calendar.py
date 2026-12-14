@@ -129,6 +129,30 @@ def declared_work_calendar(
     return None
 
 
+def calendar_changed_note(used_week: Mapping[str, Any] | None,
+                          profile: Mapping[str, Any] | None) -> str | None:
+    """What to tell the reader of dates made on ``used_week``, or ``None``.
+
+    Dates already computed are kept; when the week the project declares now
+    differs from the one they were made on, that is said rather than the
+    programme being re-dated without a word.
+    """
+    try:
+        current = declared_work_calendar(None, profile)
+    except WorkingWeekError as exc:
+        return (f"Dates use the week this schedule was built on; the project "
+                f"calendar could not be read: {exc}")
+    if current is None:
+        return None
+    used = declared_work_calendar(used_week)
+    if (set(used.work_weekdays) == set(current.work_weekdays)
+            and set(used.holidays) == set(current.holidays)):
+        return None
+    return ("Dates use the working week this schedule was built on. The project "
+            "calendar now differs: rebuild the schedule to date it on the "
+            "current one.")
+
+
 def project_profile(project_id: str | None) -> Mapping[str, Any] | None:
     """The profile on record for ``project_id``, or ``None`` when there is none.
 
