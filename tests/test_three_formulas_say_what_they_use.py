@@ -27,9 +27,10 @@ def test_concrete_mix_prints_the_ratio_it_used(fine, coarse, shown):
 
 
 # ── composite_column_design: each column is worked from its own steel ────────
-def test_composite_names_both_missing_areas_without_any_steel():
+@pytest.mark.parametrize("dia", [600, 800])
+def test_composite_names_both_missing_areas_without_any_steel(dia):
     # no steel section and no rebar: both are named, not guessed at zero
-    out = composite_column_design(5000, 600)
+    out = composite_column_design(5000, dia)
     assert out.get("status") == "error"
     assert set(out["missing"]) == {"steel_area_mm2", "rebar_area_mm2"}
 
