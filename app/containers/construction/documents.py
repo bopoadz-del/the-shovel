@@ -805,8 +805,13 @@ class ConstructionDocumentsMixin:
 
         as_built_file = data.get("as_built_file") or p.get("as_built_file")
         design_file = data.get("design_file") or p.get("design_file")
-        tolerance_mm = float(p.get("tolerance_mm", 10))
-        element_type = p.get("element_type", "general")
+        # tolerance_mm and element_type are read from either channel (the
+        # deliverable dispatch may carry card inputs in input_data, not params),
+        # so a given tolerance actually reaches the comparison. 10 mm is the
+        # fallback only when none is given.
+        _tol = _first_given(data, p, "tolerance_mm")
+        tolerance_mm = float(_tol) if _tol is not None else 10.0
+        element_type = _first_given(data, p, "element_type") or "general"
 
         text = " ".join(
             str(x)
@@ -2492,12 +2497,17 @@ class ConstructionDocumentsMixin:
         }
 
     async def job_requisition(self, input_data: Any, params: Dict) -> Dict:
-        """Draft a job requisition from operator facts.
+        """Draft a job requisition from the given title and scope.
 
-        Live M6: contracts-manager called wir_form then Groq 413'd. This
-        drafts the JR from the stated scope (NOC, poles, signage) without
-        inventing commercial terms that were not supplied.
+        Reads the works scope from the operator message and the title the card
+        offers (``procedure_title``); it invents no commercial terms, and what
+        is not given is named "not stated". (15 Dec: the former street-lighting
+        scope text and the NOC/pole/signage keyword and regex scans were
+        removed whole — a job requisition is for any works, not street
+        lighting; nothing is keyed on wording.)
         """
+        data = input_data if isinstance(input_data, dict) else {}
+        p = params or {}
         text = self._joined_operator_text(input_data, params)
         if not (text or "").strip():
             return {
@@ -2508,46 +2518,12 @@ class ConstructionDocumentsMixin:
                     "a job requisition with no facts"
                 ),
             }
-        noc = ""
-        noc_m = re.search(
-            r"(AM Rev Design NOC[^.]{0,80}|NOC[^.]*?expir\w+\s+\d{1,2}\s+\w+\s+\d{4})",
-            text,
-            re.IGNORECASE,
-        )
-        if noc_m:
-            noc = noc_m.group(1).strip()
-        poles = ""
-        poles_m = re.search(
-            r"(solar\s+6\s+to\s+8\s*m[^.]{0,80}|1x120W[^.]{0,60})",
-            text,
-            re.IGNORECASE,
-        )
-        if poles_m:
-            poles = poles_m.group(1).strip()
-        expiry = ""
-        exp_m = re.search(
-            r"expir\w+\s+(\d{1,2}\s+\w+\s+\d{4})",
-            text,
-            re.IGNORECASE,
-        )
-        if exp_m:
-            expiry = exp_m.group(1)
-        scope_bits = []
-        if re.search(r"street[-\s]?light", text, re.I):
-            scope_bits.append("Street-lighting installation")
-        if poles:
-            scope_bits.append(poles)
-        if re.search(r"traffic signage", text, re.I):
-            scope_bits.append("Traffic signage")
-        if re.search(r"road markings", text, re.I):
-            scope_bits.append("Road markings")
-        if re.search(r"grand mosque", text, re.I):
-            scope_bits.append("Grand Mosque Phase 2 VO items")
-        scope = "; ".join(scope_bits) or (
-            "Works described in the operator message"
-        )
         from app.core.procedure_actions import procedure_metadata
         meta = procedure_metadata("job_requisition", project_id=_project_id_of(input_data, params))
+        # The scope is the works the caller describes; no scope is assumed.
+        scope = text.strip()
+        title_input = str(p.get("procedure_title") or data.get("procedure_title") or "").strip()
+        headline = title_input or (scope.splitlines()[0].strip() if scope else "")
         return {
             "status": "success",
             "action": "job_requisition",
@@ -2555,29 +2531,26 @@ class ConstructionDocumentsMixin:
             "procedure_id": meta["procedure_id"],
             "jr_number": "DRAFT-JR",
             "issued": False,
-            "title": (
-                "Job requisition — street-lighting installation"
-                if re.search(r"street[-\s]?light", text, re.I)
-                else "Job requisition"
-            ),
+            "title": f"Job requisition — {headline[:80]}" if headline else "Job requisition",
             "scope": scope,
-            "noc": noc,
-            "noc_expiry": expiry,
+            # Commercial references not supplied as inputs are named, not invented.
+            "noc": "not stated",
+            "noc_expiry": "not stated",
             "prequalification": [
-                "Valid lighting / electrical contractor classification",
-                "Evidence of similar street-lighting or solar-pole installations",
-                "HSE plan covering live-road and public-interface works",
-                "Capacity to supply and install the stated pole type and wattage",
+                "Relevant experience in works of this type and scale",
+                "Method statement and inspection-and-test plan for the works",
+                "Health, safety and environment record and resources",
             ],
             "shortlist_rubric": [
-                {"criterion": "Technical compliance with NOC and VO items", "weight": "40%"},
-                {"criterion": "Programme and mobilisation to the stated expiry", "weight": "20%"},
-                {"criterion": "HSE / live-road method", "weight": "20%"},
+                {"criterion": "Technical compliance with the stated scope", "weight": "40%"},
+                {"criterion": "Programme and mobilisation", "weight": "20%"},
+                {"criterion": "HSE / method", "weight": "20%"},
                 {"criterion": "Commercial offer (when priced)", "weight": "20%"},
             ],
             "note": (
-                "Draft job requisition from operator-supplied facts — not an "
-                "issued purchase order. Missing commercial terms are left blank."
+                "Draft job requisition from the operator-supplied scope — not an "
+                "issued purchase order. A NOC or commercial term not supplied is "
+                "left as 'not stated', never invented."
             ),
             "procedure_context": {
                 "orchestrator_action": "job_requisition",

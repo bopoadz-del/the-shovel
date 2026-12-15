@@ -865,6 +865,17 @@ async def run_workflow(action: str, context: Dict[str, Any],
         if generic is not None:
             return generic
         return {"handled": False}
+    # A resource-loaded schedule file is time-phased by the container action
+    # itself — it reads the file's own resource assignments and the working
+    # week (work_weekdays / holidays) it is given. A bespoke brief/WBS plan
+    # cannot read a schedule file, so when one is supplied defer to the
+    # container action (the same door the tool uses). Only resource_histogram
+    # among the bespoke builders takes a schedule file; generate_wbs builds
+    # from a brief or BOQ and carries none, so it is unaffected.
+    if (context.get("params") or {}).get("schedule_file"):
+        generic = await _run_container_action(action, context)
+        if generic is not None:
+            return generic
     # Prefer the dynamic UNDERSTAND verdict (context["deliverable"]) when the
     # orchestrator supplied it; fall back to the keyword heuristic otherwise.
     deliverable = (context["deliverable"] if "deliverable" in context

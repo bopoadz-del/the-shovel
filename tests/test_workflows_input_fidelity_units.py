@@ -612,3 +612,43 @@ async def test_commissioning_held_vs_unheld(c, systems, status):
     assert out["status"] == status
     if status == "success":
         assert "reservoir" in out["checklists_by_system"]
+
+
+# ── documents.as_built_deviation_report: tolerance_mm from either channel ───
+@pytest.mark.parametrize("tol", [5, 8])
+@pytest.mark.parametrize("channel", ["input_data", "params"])
+@pytest.mark.asyncio
+async def test_as_built_reads_given_tolerance(c, tol, channel):
+    # The given tolerance_mm reaches the comparison from either channel, not a
+    # silent default 10.
+    payload = {"measurements": [{"point": "P1", "value": 100}],
+               "design_measurements": [{"point": "P1", "value": 90}],
+               "tolerance_mm": tol}
+    out = (await c.as_built_deviation_report(payload, {})) if channel == "input_data" \
+        else (await c.as_built_deviation_report({}, payload))
+    assert out["status"] == "success"
+    assert out["tolerance_mm"] == float(tol)
+
+
+# ── documents.job_requisition: uses the given title and scope, nothing canned ─
+@pytest.mark.parametrize("title,scope", [
+    ("Site Engineer", "Requisition for formwork carpenters for the tower core"),
+    ("Steel Fixer", "Supply and fix rebar to the raft foundation"),
+])
+@pytest.mark.asyncio
+async def test_job_requisition_uses_given_title_and_scope(c, title, scope):
+    out = await c.job_requisition({"message": scope, "procedure_title": title}, {})
+    assert out["status"] == "success"
+    assert title in out["title"]           # the given title, not a canned one
+    assert scope in out["scope"]           # the given scope, verbatim
+    # The street-lighting scope and its keywords are gone from the code.
+    blob = json.dumps(out).lower()
+    assert "street-light" not in blob and "solar" not in blob
+    # A NOC not supplied is named, never invented.
+    assert out["noc"] == "not stated"
+
+
+@pytest.mark.asyncio
+async def test_job_requisition_refuses_without_scope(c):
+    out = await c.job_requisition({}, {})
+    assert out["status"] == "error"
