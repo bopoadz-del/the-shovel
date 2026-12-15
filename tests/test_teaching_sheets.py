@@ -229,6 +229,66 @@ def test_a_kernel_lookup_still_returns_every_line_of_the_kernel(stage50, limit):
         assert got == want, kid
 
 
+def _contents(text, sheet):
+    """The list-of-contents lines a turn's teaching carries under ``sheet``."""
+    lines = text.splitlines()
+    start = next(n for n, line in enumerate(lines) if line.startswith(f"- {sheet['id']} "))
+    out = []
+    for line in lines[start + 1:]:
+        if not line.startswith("  "):
+            break
+        out.append(line)
+    return out
+
+
+@pytest.mark.parametrize("sheet_id", [s["id"] for s in sheets.load()["sheets"]])
+def test_every_turn_lists_the_contents_of_each_sheet_and_only_what_the_sheet_holds(sheet_id):
+    """The list of contents under a sheet names every switched-on item the
+    sheet holds, kind by kind under its kernel, and nothing every turn
+    already carries whole."""
+    layout, packs, entries = sheets.load(), kernel_packs.load(), kernel_packs._entries()
+    sheet = sheets.by_id(sheet_id, layout)
+    whole = "\n".join(kernel_packs.sheet_teaching(sheet, packs, entries, layout))
+    listed = _contents(kernel_packs.teaching_block(packs, entries), sheet) if whole else []
+    ids = [part.split(" (")[0] for line in listed for part in line.split(": ", 1)[1].split(", ")]
+    assert len(ids) == len(set(ids)) and all(line.split()[0] in sheet["kernels"] for line in listed)
+    held = kernel_packs._held(packs, entries)
+    wanted = []
+    for kid in sheet["kernels"]:
+        let = set(kernel_packs.approved_lines(packs[kid], entries)) - {f"chains/{c}" for c in held.get(kid) or ()}
+        wanted += [line["id"] for part, line in kernel_packs._lines(packs[kid])
+                   if f"{part}/{line['id']}" in let and not sheets.every_turn(kid, line, layout)]
+        wanted += [e["id"] for e in packs[kid].get("craft") or []
+                   if e.get("approved") is True and not sheets.every_turn(kid, e, layout)]
+    assert sorted(ids) == sorted(wanted)
+
+
+def test_a_sheet_item_switched_off_leaves_the_list_of_contents_and_one_switched_on_enters(stage50):
+    """Two inputs, one rule: the list follows the switch, with no list kept in code."""
+    layout, packs, entries = stage50, kernel_packs.load(), kernel_packs._entries()
+    switched_on = [(k, ln) for k, ln in _later_lines(layout)
+                   if f"knowledge/{ln['id']}" in kernel_packs.approved_lines(packs[k], entries)
+                   or f"formulas/{ln['id']}" in kernel_packs.approved_lines(packs[k], entries)]
+    assert len(switched_on) >= 2, "fewer than two switched-on sheet lines to try"
+    for kid, line in (switched_on[0], switched_on[-1]):
+        _off_leaves_the_list(kid, line, layout, packs, entries)
+
+
+def _off_leaves_the_list(kid, line, layout, packs, entries):
+    sheet = sheets.sheet_of(kid, layout)
+    before = "\n".join(_contents(kernel_packs.teaching_block(packs, entries), sheet))
+    import copy
+    off = copy.deepcopy(packs)
+    for part in kernel_packs.LINE_PARTS:
+        for other in off[kid].get(part) or []:
+            if other["id"] == line["id"]:
+                other["approved"] = False
+    listed = [s for s in sheets.load()["sheets"] if s["id"] == sheet["id"]]
+    text = kernel_packs.teaching_block(off, entries)
+    after = "\n".join(_contents(text, sheet)) if f"- {sheet['id']} " in text else ""
+    assert (line["id"] in before, line["id"] in after, len(listed)) == (True, False, 1)
+
+
 def test_an_unknown_sheet_id_is_unknown():
     result = catalogue.lookup(["sheet:not_a_sheet"])
     assert result["unknown"] == ["sheet:not_a_sheet"] and not result["ok"]
