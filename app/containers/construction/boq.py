@@ -419,7 +419,7 @@ class ConstructionBoqMixin:
         p = params or {}
 
         quantities = p.get("quantities", data.get("quantities", {}))
-        location = p.get("location", "US National Average")
+        location = p.get("location") or data.get("location")
         project_type = p.get("project_type", "general_building")
 
         if not quantities:
@@ -547,7 +547,7 @@ class ConstructionBoqMixin:
         }
     async def _lookup_unit_cost(
         self, item_name: str, unit: str,
-        location: str = "US National Average",
+        location: Optional[str] = None,
         project_type: str = "general_building",
     ):
         """Delegate per-item unit-rate lookup to the historical_benchmark block.
@@ -679,7 +679,7 @@ class ConstructionBoqMixin:
             {"quantities": quantities},
             {
                 "quantities": quantities,
-                "location": p.get("location", data.get("location", "US National Average")),
+                "location": p.get("location") or data.get("location"),
                 "project_type": p.get("project_type", data.get("project_type", "general_building")),
             },
         )
@@ -890,7 +890,7 @@ class ConstructionBoqMixin:
         boq = p.get("boq") or data.get("boq") or data.get("line_items", [])
         budget = _safe_float(p.get("budget") or data.get("summary", {}).get("total_estimate", 0))
         schedule_start = p.get("schedule_start_date") or data.get("schedule_start_date")
-        location = p.get("location") or data.get("location") or "US National Average"
+        location = p.get("location") or data.get("location")
         project_type = p.get("project_type") or data.get("project_type") or "general_building"
 
         procurement_items: List[Dict] = []
@@ -2748,8 +2748,11 @@ class ConstructionBoqMixin:
         if line_items or file_path:
             return await self._price_bill_from_rate_card(
                 line_items, file_path, asset, currency, asset_arg, boq_pricing,
+                asked_currency=_arg("currency"),
             )
         item = _arg("item") or ""
+        if item and asset and not currency and not _arg("currency"):
+            return self._ask_which_currency(asset, boq_pricing)
         if item and asset and currency:
             # A stated quantity is kept as given, 0 included; only a missing
             # one defaults to a single unit.
@@ -2790,7 +2793,7 @@ class ConstructionBoqMixin:
             "action": "lookup",
             "item": p.get("item") or data.get("item", ""),
             "unit": p.get("unit") or data.get("unit", ""),
-            "location": p.get("location") or data.get("location", "US National Average"),
+            "location": p.get("location") or data.get("location"),
             "project_type": p.get("project_type") or data.get("project_type", "general_building"),
         }
         result = await block.process(data, lookup_params)
@@ -2804,12 +2807,32 @@ class ConstructionBoqMixin:
             }
         return result
 
+    @staticmethod
+    def _ask_which_currency(asset: str, boq_pricing: Any) -> Dict:
+        """The card holds this asset type in more than one currency and none
+        was named. The figures are different observations, not conversions of
+        one another, so the choice is the user's."""
+        held = boq_pricing.available_assets()[asset]
+        return {
+            "status": "error",
+            "error": (
+                f"The rate card holds {asset} in {' and '.join(held)}. Which "
+                "currency should the price be in?"
+            ),
+            "missing": ["currency"],
+            "currencies": held,
+            "rate_card_asset_types": boq_pricing.available_assets(),
+        }
+
     async def _price_bill_from_rate_card(
         self, line_items: Any, file_path: Any, asset: Optional[str],
         currency: Optional[str], asset_arg: Any, boq_pricing: Any,
+        asked_currency: Any = None,
     ) -> Dict:
         """Price a bill from the rate card: the chat twin of price-boq."""
         options = boq_pricing.available_assets()
+        if asset and not currency and not asked_currency:
+            return self._ask_which_currency(asset, boq_pricing)
         if not asset or not currency:
             named = f" '{asset_arg}'" if asset_arg else ""
             return {

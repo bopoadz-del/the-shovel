@@ -549,7 +549,7 @@
     },
     {
       "id": "knowledge:productivity.acrylic_emulsion_ceilings",
-      "fingerprint": "sha256:18d91f487cb0c19a",
+      "fingerprint": "sha256:dadc5b3c866788ad",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for acrylic emulsion ceilings, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -558,7 +558,7 @@
     },
     {
       "id": "knowledge:productivity.blockwork_walls",
-      "fingerprint": "sha256:20897f8fdc368c64",
+      "fingerprint": "sha256:5a28bdb807987363",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for blockwork walls, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -567,7 +567,7 @@
     },
     {
       "id": "knowledge:productivity.ceiling_finishes_false_ceiling",
-      "fingerprint": "sha256:20c13d1ad32bed09",
+      "fingerprint": "sha256:511d6052a159ce05",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for ceiling finishes false ceiling, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -576,7 +576,7 @@
     },
     {
       "id": "knowledge:productivity.ceiling_painting_common_areas",
-      "fingerprint": "sha256:e6ada049a48d1c2f",
+      "fingerprint": "sha256:e8163b1487616551",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for ceiling painting common areas, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -585,7 +585,7 @@
     },
     {
       "id": "knowledge:productivity.ceiling_plaster",
-      "fingerprint": "sha256:abf6e44873587fb4",
+      "fingerprint": "sha256:da74902cecf1bfd6",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for ceiling plaster, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -594,7 +594,7 @@
     },
     {
       "id": "knowledge:productivity.ceramic_tiles_floors",
-      "fingerprint": "sha256:7a35b8883e8d46e4",
+      "fingerprint": "sha256:fb418a4a6ab103c0",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for ceramic tiles floors, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -603,7 +603,7 @@
     },
     {
       "id": "knowledge:productivity.ceramic_tiles_walls",
-      "fingerprint": "sha256:2fbddc07c1c29df1",
+      "fingerprint": "sha256:ddc9c3a5f84b3433",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for ceramic tiles walls, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -612,7 +612,7 @@
     },
     {
       "id": "knowledge:productivity.emulsion_paint_walls_final_coat",
-      "fingerprint": "sha256:912f9f679d8eae43",
+      "fingerprint": "sha256:26917982d285c849",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for emulsion paint walls final coat, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -621,7 +621,7 @@
     },
     {
       "id": "knowledge:productivity.epoxy_paint_ceilings",
-      "fingerprint": "sha256:4078063d97886214",
+      "fingerprint": "sha256:57302c4c0edab3d4",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for epoxy paint ceilings, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -630,7 +630,7 @@
     },
     {
       "id": "knowledge:productivity.epoxy_paint_floors",
-      "fingerprint": "sha256:56f9f828199b1c61",
+      "fingerprint": "sha256:1fc9727f62ff8907",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for epoxy paint floors, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -639,7 +639,7 @@
     },
     {
       "id": "knowledge:productivity.floor_finishes_common_areas",
-      "fingerprint": "sha256:4eddebeed2138700",
+      "fingerprint": "sha256:019ff66204b0d463",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for floor finishes common areas, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -648,7 +648,7 @@
     },
     {
       "id": "knowledge:productivity.internal_wall_plaster",
-      "fingerprint": "sha256:d5345f8153a2c445",
+      "fingerprint": "sha256:e69f63a2f06d1e87",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for internal wall plaster, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -657,7 +657,7 @@
     },
     {
       "id": "knowledge:productivity.wall_finishes_common_areas",
-      "fingerprint": "sha256:d7d3b9be08abc24e",
+      "fingerprint": "sha256:c254f3db958a72b1",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for wall finishes common areas, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
@@ -666,7 +666,7 @@
     },
     {
       "id": "knowledge:productivity.wall_paint_primer_and_stucco",
-      "fingerprint": "sha256:edb139c63b01db78",
+      "fingerprint": "sha256:f28cbdcdd45dcabe",
       "approved": true,
       "purpose": "Planner-template production rate per crew-day for wall paint primer and stucco, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],

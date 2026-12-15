@@ -18,7 +18,7 @@
       "title": "Production rate: wall paint primer and stucco",
       "entry": "productivity.wall_paint_primer_and_stucco",
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -36,7 +36,7 @@
         "thresholds"
       ],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false

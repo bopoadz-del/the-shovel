@@ -718,8 +718,8 @@ def shape_fw_calc_result(name: str, result: dict) -> dict:
 
     Fineness modulus / risk score / infinite-slope FoS are dimensionless —
     the live probe needs the word ``unitless`` in the tool JSON. Mobilization
-    already has ``*_sar`` keys; the stream still needs a headline ``value``
-    + ``unit: SAR``.
+    has many money lines; the stream still needs a headline ``value``
+    and its unit.
     """
     spec = _FW_PRESENTATION.get(name)
     if not spec or not isinstance(result, dict):
@@ -754,8 +754,8 @@ def resolve_fw_calc(
     - ``material_consumption`` asked, model (or E4 ``concrete`` pin) picked
       ``concrete_mix_proportions`` / ``concrete_volume``
     - text names an F–W registry function (snake or spaced)
-    - mobilization / mobilisation / site-mob language, including a no-figure
-      ask (fill documented 100 staff × 18 months so a SAR number always lands)
+    - mobilization / mobilisation / site-mob language; a headcount or duration
+      the ask does not state stays missing and is asked for
 
     True qty×rate and true 1:2:4 mix are left alone. A raft L×W×T volume
     ask stays on ``concrete_volume``.

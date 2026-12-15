@@ -18,7 +18,7 @@
       "title": "Production rate: floor finishes common areas",
       "entry": "productivity.floor_finishes_common_areas",
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -36,7 +36,7 @@
         "thresholds"
       ],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
