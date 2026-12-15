@@ -1254,7 +1254,7 @@ class ConstructionBoqMixin:
         boq = as_rows(p.get("boq") or data.get("boq")
                       or p.get("line_items") or data.get("line_items") or [])
         project_name = p.get("project_name", data.get("project_name", "Project"))
-        contract_start = p.get("contract_start_date")
+        contract_start = p.get("contract_start_date") or data.get("contract_start_date")
         # The Engineer review period is the caller's when supplied, else a held
         # standard value, shown in the result as changeable. Arithmetic unchanged.
         _rd = p.get("review_days") if p.get("review_days") is not None else data.get("review_days")

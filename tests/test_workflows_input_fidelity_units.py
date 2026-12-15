@@ -140,12 +140,14 @@ def test_ve_alternatives_only_for_known_material(c, item, has_alts):
 
 
 # ── boq._check_certification_eligibility ───────────────────────────────────
-@pytest.mark.parametrize("scores,env,has_certs", [
+@pytest.mark.parametrize("scores,env,leed", [
+    # LEED comes only from a >=75 environmental score (the first rule).
     ({"environmental": 80, "overall": 75}, {"carbon_per_value": 0.1}, True),
-    ({"environmental": 0, "overall": 0}, {"carbon_per_value": None}, False),
+    ({"environmental": 50, "overall": 60}, {"carbon_per_value": 0.1}, False),
 ])
-def test_certification_eligibility(c, scores, env, has_certs):
-    assert bool(c._check_certification_eligibility(scores, env)) is has_certs
+def test_certification_eligibility(c, scores, env, leed):
+    certs = c._check_certification_eligibility(scores, env)
+    assert any(x["certification"] == "LEED Gold" for x in certs) is leed
 
 
 # ── boq._map_to_sdgs ───────────────────────────────────────────────────────
@@ -305,6 +307,19 @@ async def test_submittal_status(c, params, status):
     assert (await c.submittal_log_generator(params, {}))["status"] == status
 
 
+@pytest.mark.parametrize("contract_start,due_set", [
+    ("2026-01-04", True),    # a contract start → due dates are computed
+    (None, False),           # no start → due dates stay None (not invented)
+])
+@pytest.mark.asyncio
+async def test_submittal_due_dates_follow_contract_start(c, contract_start, due_set):
+    params = {"spec_sections": ["03 30 00 Concrete"]}
+    if contract_start is not None:
+        params["contract_start_date"] = contract_start
+    out = await c.submittal_log_generator(params, {})
+    assert any(s["due_date"] for s in out["submittal_register"]) is due_set
+
+
 # ── boq.tender string bids (shared normaliser) ─────────────────────────────
 @pytest.mark.parametrize("bids,names", [
     (["Zeta Co", "Theta Co"], {"Zeta Co", "Theta Co"}),
@@ -322,6 +337,7 @@ async def test_tender_accepts_bare_name_bids(c, bids, names):
 @pytest.mark.parametrize("src,expected_cat", [
     ({"category": "Precast"}, "Precast"),
     ({}, None),
+    ("not-a-dict", None),   # guarded: a non-dict yields all-None, never a crash
 ])
 def test_procurement_item_fields(src, expected_cat):
     cat, lead, supplier = ConstructionContainer._procurement_item_fields(src)
