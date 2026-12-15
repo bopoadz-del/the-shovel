@@ -18,6 +18,7 @@ from app.agents import driver
 from app.agents.core import tool_registry
 from app.agents.runtime import get_agent
 from app.core import agent_memory, llm_memory, projects, shovel_memory
+from app.core.conversation_wbs import load_conversation_wbs
 from app.core.privileges import set_caller_role, set_caller_user
 from app.lib.formula_registry import Param
 from tests.test_project_calendar_chain import client  # noqa: F401 -- fixture
@@ -104,15 +105,53 @@ def test_a_required_argument_left_out_is_refused_and_nothing_changes(saved, tool
 @pytest.mark.parametrize("owner", tool_registry.OWNERS)
 def test_every_storing_tool_has_left_out_cases_above(owner):
     tool_registry.load()
-    storing = {n for n in tool_registry.tools_of(owner) if tool_registry.get(n).stores}
-    assert storing <= {tool for tool, _args, _missing in LEFT_OUT}
+    specs = [tool_registry.get(n) for n in tool_registry.tools_of(owner)]
+    held = {s.name for s in specs if s.stores and any(p.required for p in s.params.values())}
+    assert held <= {tool for tool, _args, _missing in LEFT_OUT}
 
 
-@pytest.mark.parametrize("params", [None, {"note": Param(label="n", kind="text", required=False)}])
-def test_a_storing_tool_must_declare_what_is_required(params):
-    with pytest.raises(ValueError, match="declares which arguments are required"):
-        tool_registry.tool(f"probe_{uuid.uuid4().hex}", owner="base", display_name="Probe",
-                           params=params, stores=True)
+def _row(rid):
+    return {"id": rid, "name": f"task {rid}",
+            "duration_days": {"value": 3, "basis": {"by_user": True}}}
+
+
+@pytest.mark.parametrize("args", [
+    {"rows": []},
+    {"rows": [], "mode": None, "start_date": None},
+    {"changes": [], "rows": None},
+])
+def test_the_one_storing_door_with_nothing_required_keeps_what_was_staged(saved, args):
+    """``generate_wbs`` has no required argument (each door takes different
+    ones), so what it leaves out is read from the staged schedule."""
+    first = _call(saved, "generate_wbs",
+                  {"rows": [_row("A"), _row("B")], "start_date": "2027-03-01", "mode": "new"})
+    assert first["ok"] is True, first
+    before = load_conversation_wbs(saved["chat"])
+
+    got = _call(saved, "generate_wbs", args)
+
+    assert got["ok"] is True, got
+    after = load_conversation_wbs(saved["chat"])
+    assert [a["id"] for a in after["activities"]] == ["A", "B"]
+    assert after["start_date"] == before["start_date"] == "2027-03-01"
+
+
+def _spec(stores):
+    params = {"note": Param(label="note", kind="text", required=True),
+              "extra": Param(label="extra", kind="text")}
+    return tool_registry.ToolSpec("probe", "base", None, params=params, stores=stores)
+
+
+@pytest.mark.parametrize("stores, args, missing", [
+    (True, {}, ["note"]),
+    (True, {"note": None, "extra": "x"}, ["note"]),
+    (True, None, ["note"]),
+    (True, {"note": ""}, []),
+    (False, {}, []),
+    (False, None, []),
+])
+def test_only_a_storing_tool_has_arguments_left_out(stores, args, missing):
+    assert tool_registry.left_out(_spec(stores), args) == missing
 
 
 @pytest.mark.parametrize("tool, args", [("read_memory", {}), ("construction_calc", {})])

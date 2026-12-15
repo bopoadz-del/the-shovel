@@ -118,7 +118,7 @@ def test_a_tool_that_declares_it_is_not_for_the_driver_is_not_offered(monkeypatc
             return {}
         schema = {"type": "function", "function": {
             "name": n, "description": "invented", "parameters": {"type": "object", "properties": {}}}}
-        tool_registry.tool(n, owner="base", display_name=f"Invented {n}", schema=schema,
+        tool_registry.tool(n, stores=False, owner="base", display_name=f"Invented {n}", schema=schema,
                            driver=flag)(handler)
         made.append(n)
     try:

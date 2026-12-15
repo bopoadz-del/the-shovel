@@ -679,7 +679,7 @@ def failing_tool():
 
     name = "memtest_item_check"
 
-    @tool(name, owner="base", display_name="Item check")
+    @tool(name, stores=False, owner="base", display_name="Item check")
     async def handle(_call):
         return {"name": name, "ok": False, "error": "Could not use these items: red, green, blue",
                 "result": {"items": ["red", "green", "blue"], "item_count": 0}}
@@ -1148,7 +1148,7 @@ def test_a_tool_declares_whether_the_driver_path_offers_it(monkeypatch, driver, 
     name = f"probe_tool_{uuid.uuid4().hex[:6]}"
     monkeypatch.setattr(tool_registry, "_TOOLS", dict(tool_registry._TOOLS))
 
-    @tool_registry.tool(name, owner="base", display_name="Probe", driver=driver)
+    @tool_registry.tool(name, stores=False, owner="base", display_name="Probe", driver=driver)
     async def _h(call):
         return {}
     assert (name in tool_registry.driver_tools()) is offered
@@ -1328,11 +1328,11 @@ def test_driver_refusal_reads_the_tools_own_declaration(monkeypatch, instead, en
     monkeypatch.setattr(tool_registry, "_TOOLS", dict(tool_registry._TOOLS))
     off, on = f"probe_off_{uuid.uuid4().hex[:6]}", f"probe_on_{uuid.uuid4().hex[:6]}"
 
-    @tool_registry.tool(off, owner="base", display_name="Probe", driver=False, driver_instead=instead)
+    @tool_registry.tool(off, stores=False, owner="base", display_name="Probe", driver=False, driver_instead=instead)
     async def _off(call):
         return {}
 
-    @tool_registry.tool(on, owner="base", display_name="Probe")
+    @tool_registry.tool(on, stores=False, owner="base", display_name="Probe")
     async def _on(call):
         return {}
     assert tool_registry.driver_refusal(off) == (
@@ -1352,11 +1352,11 @@ def test_only_a_tool_not_offered_on_the_driver_path_names_one_instead(monkeypatc
     from app.agents.core import tool_registry
     monkeypatch.setattr(tool_registry, "_TOOLS", dict(tool_registry._TOOLS))
     with pytest.raises(ValueError, match="only a tool not offered on the driver path names one instead"):
-        tool_registry.tool(f"probe_{uuid.uuid4().hex[:6]}", owner="base", display_name="Probe",
+        tool_registry.tool(f"probe_{uuid.uuid4().hex[:6]}", stores=False, owner="base", display_name="Probe",
                            driver_instead=instead)
     name = f"probe_{uuid.uuid4().hex[:6]}"
 
-    @tool_registry.tool(name, owner="base", display_name="Probe", driver=False, driver_instead=f" {instead} ")
+    @tool_registry.tool(name, stores=False, owner="base", display_name="Probe", driver=False, driver_instead=f" {instead} ")
     async def _h(call):
         return {}
     assert tool_registry._TOOLS[name].driver_instead == instead

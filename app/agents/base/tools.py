@@ -9,7 +9,7 @@ from app.agents.core.tool_registry import Statement, ToolCall, tool
 from app.lib.formula_registry import Param
 
 
-@tool("delegate_to_agent", owner="base", display_name='Specialist hand-off', params={
+@tool("delegate_to_agent", stores=False, owner="base", display_name='Specialist hand-off', params={
     "agent_name": Param(label="specialist", kind="text", required=True),
     "message": Param(label="task", kind="text", required=True),
 })
@@ -80,7 +80,7 @@ async def handle_delegate_to_agent(call: ToolCall) -> dict:
     }
 
 
-@tool("search_project_documents", owner="base", display_name='Project document search', kind="search", params={
+@tool("search_project_documents", stores=False, owner="base", display_name='Project document search', kind="search", params={
     "query": Param(label="what to look for", kind="text", required=True),
     "top_k": Param("nr", 1, 100, label="number of passages", kind="integer", required=False),
 })
@@ -200,7 +200,7 @@ def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = N
     return _search_payload(kept, len(results) - len(kept), extra)
 
 
-@tool("list_project_documents", owner="base", display_name='Project document list', kind="search", params={
+@tool("list_project_documents", stores=False, owner="base", display_name='Project document list', kind="search", params={
     "limit": Param("nr", 1, 200, label="number of documents", kind="integer", required=False),
     "offset": Param("nr", 0, 100000, label="documents to skip", kind="integer", required=False),
 })
@@ -262,7 +262,7 @@ async def handle_list_project_documents(call: ToolCall) -> dict:
         page.pop()
 
 
-@tool("fetch_document", owner="base", display_name='Document reader', kind="search", params={
+@tool("fetch_document", stores=False, owner="base", display_name='Document reader', kind="search", params={
     "document_id": Param(label="document id", kind="text", required=False),
     "filename": Param(label="file name", kind="text", required=False),
 })
@@ -514,7 +514,7 @@ def _output_name(key: str, unit: str) -> str:
     return " ".join(words)
 
 
-@tool("construction_calc", owner="base", display_name='Platform calculator',
+@tool("construction_calc", stores=False, owner="base", display_name='Platform calculator',
       kind="computed", statement=calculation_statement,
       # Owner ruling (4 Dec): the calculation tool's error/refusal wording
       # is English canonical, whatever the question's language.

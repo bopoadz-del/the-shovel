@@ -91,7 +91,7 @@ def invented_tools():
     def declare(name: str, display: str, stater):
         async def handle(call):  # pragma: no cover - never called here
             return {}
-        tool_registry.tool(name, owner="base", display_name=display,
+        tool_registry.tool(name, stores=False, owner="base", display_name=display,
                            kind="computed", statement=stater)(handle)
         added.append(name)
 
@@ -199,7 +199,7 @@ def test_a_tool_declares_a_known_kind_and_only_computed_states(kind, stater):
     async def handle(call):  # pragma: no cover
         return {}
     with pytest.raises(ValueError):
-        tool_registry.tool("zz_invented_bad", owner="base", display_name="Bad",
+        tool_registry.tool("zz_invented_bad", stores=False, owner="base", display_name="Bad",
                            kind=kind, statement=stater)(handle)
     assert "zz_invented_bad" not in tool_registry._TOOLS
 
@@ -208,7 +208,7 @@ def test_a_computed_tool_without_a_statement_is_refused():
     async def handle(call):  # pragma: no cover
         return {}
     with pytest.raises(ValueError):
-        tool_registry.tool("zz_invented_bare", owner="base", display_name="Bare",
+        tool_registry.tool("zz_invented_bare", stores=False, owner="base", display_name="Bare",
                            kind="computed")(handle)
     assert "zz_invented_bare" not in tool_registry._TOOLS
 
@@ -413,7 +413,7 @@ def test_a_second_handler_under_one_name_is_refused_and_the_first_kept(name):
 
     async def second(call):  # pragma: no cover
         return {}
-    register = tool_registry.tool(name, owner="base", display_name="Twice")
+    register = tool_registry.tool(name, stores=False, owner="base", display_name="Twice")
     try:
         register(first)
         assert register(first) is first  # the same handler again is not a second one

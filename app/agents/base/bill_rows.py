@@ -145,7 +145,7 @@ def read_hits(result: dict) -> list[dict]:
     return [{"document_id": doc, "filename": name, "section": "sections", "text": "\n".join(lines)}]
 
 
-@tool(READ, owner="base", display_name="Bill rows read", kind="search", schema=READ_SCHEMA,
+@tool(READ, stores=False, owner="base", display_name="Bill rows read", kind="search", schema=READ_SCHEMA,
       reason_codes=BILL_REASON_CODES, params={
     "document_id": Param(label="document id", kind="text", required=False),
     "text": Param(label="words the bill prints", kind="text", required=False),
@@ -183,7 +183,7 @@ async def handle_bill_rows_read(call: ToolCall) -> dict:
     return {"name": READ, "ok": result.get("status") == "success", "result": result}
 
 
-@tool(AGGREGATE, owner="base", display_name="Bill row count and total", kind="computed",
+@tool(AGGREGATE, stores=False, owner="base", display_name="Bill row count and total", kind="computed",
       statement=bill_rows_statement, reason_codes=BILL_REASON_CODES, schema=AGGREGATE_SCHEMA,
       params={
     "row_ids": Param(label="row ids", kind="text", required=True),

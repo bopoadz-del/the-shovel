@@ -567,7 +567,7 @@ def invented_tools():
         async def handler(call, agent, ctx):  # never called by these tests
             return {}
 
-        return tool_registry.tool(name, owner="base", display_name=f"Invented {name}",
+        return tool_registry.tool(name, stores=False, owner="base", display_name=f"Invented {name}",
                                   driver=driver)(fn or handler)
 
     yield make

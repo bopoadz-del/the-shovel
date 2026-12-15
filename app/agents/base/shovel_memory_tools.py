@@ -194,7 +194,7 @@ async def handle_delete_chat_memory(call: ToolCall) -> Dict[str, Any]:
     return {"name": call.name, "ok": True, "result": {"status": "success", "deleted": record_id}}
 
 
-@tool("list_chat_memory", owner="base", display_name="List chat memory", kind="notes",
+@tool("list_chat_memory", stores=False, owner="base", display_name="List chat memory", kind="notes",
       driver=False, params={})
 async def handle_list_chat_memory(call: ToolCall) -> Dict[str, Any]:
     """List this user's active project memory records."""

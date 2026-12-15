@@ -219,7 +219,7 @@ def _normalise_boq_lists(payload: dict) -> None:
 
 @tool(
     "procurement_list_generator",
-    owner="procurement",
+    stores=False, owner="procurement",
     display_name="Procurement list",
     params={
         "boq": Param(label="bill of quantities", kind="list", required=False),

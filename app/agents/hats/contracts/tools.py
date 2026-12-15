@@ -11,7 +11,7 @@ from app.lib.formula_registry import Param
 
 @tool(
     "rfi_generator",
-    owner="contracts",
+    stores=False, owner="contracts",
     display_name="RFI drafter",
     params={
         "issues": Param(label="issues to raise", kind="list", required=False),
