@@ -386,23 +386,106 @@ def admin_set_driver_mode(body: Dict[str, Any] = Body(...), auth: dict = Depends
     return {"email": user["email"], "driver_mode": user["driver_mode"]}
 
 
+def _trace_record_may_open(record: Dict[str, Any], auth: Dict[str, Any]) -> bool:
+    """The ``may_open(record)`` check for the trace export and stamp doors: True
+    only when the caller (``auth``) could open the record's own chat, by the
+    same check ``carried_sheet`` uses (`_enforce_conversation_access`). A record
+    with no conversation id, or one the caller may not open, is False -- its
+    text never reaches an answer; only its id and the reason do. Admin role
+    alone does not open another user's chat."""
+    from fastapi import HTTPException as _HTTPException
+
+    from app.routers.agents import _enforce_conversation_access
+
+    conversation_id = str((record or {}).get("conversation") or "")
+    if not conversation_id:
+        return False
+    try:
+        _enforce_conversation_access(conversation_id, auth)
+    except _HTTPException as refused:
+        # Not an error: the caller may not open this chat, so the record is
+        # refused. Ids only (conversation id, status) -- never its words,
+        # the same as carried_sheet logs a refusal.
+        logger.info("trace access refused: conversation %s for user %s (%s)",
+                    conversation_id, auth.get("user_id"), getattr(refused, "status_code", ""))
+        return False
+    return True
+
+
 @router.get("/v1/admin/trace-records")
 def admin_trace_records(day: str = Query(..., description="UTC day, YYYY-MM-DD"),
                         conversation_id: Optional[str] = Query(None),
                         auth: dict = Depends(require_api_key)):
     """The trace records (schema trace/1) of catalogue-path turns on one UTC
     day, optionally one conversation's, as a JSON download for the owner and
-    the testers."""
+    the testers. The masked form only: the full turn (the user's own words and
+    their documents' text) is stripped here and leaves only through the gated
+    export (`/v1/admin/trace-records/export`)."""
     _require_admin(auth)
     from app.agents.driver import trace_store
     try:
-        rows = trace_store.records(day, conversation_id)
+        rows = trace_store.masked_records(day, conversation_id)
     except ValueError:
         raise HTTPException(422, "day must be a date written YYYY-MM-DD.")
     body = json.dumps({"day": day, "conversation_id": conversation_id, "count": len(rows),
                        "records": rows}, ensure_ascii=False, default=str)
     return Response(content=body, media_type="application/json",
                     headers={"Content-Disposition": f'attachment; filename="trace_records_{day}.json"'})
+
+
+@router.post("/v1/admin/trace-records/stamp")
+def admin_stamp_trace_record(body: Dict[str, Any] = Body(...), auth: dict = Depends(require_api_key)):
+    """The door a tester run (or a user, through a tester tool) uses to stamp
+    one trace record verified: ``record_id``, ``by`` (``tester:<run>`` or
+    ``user:<id>``) and ``path_right`` (true/false), with an optional ``at``.
+    The stamp is persisted with the record. The model has no path here and
+    could not stamp even if it did: a verifier that is not a tester or a user
+    is refused."""
+    _require_admin(auth)
+    from app.agents.driver import trace_record, trace_store
+    record_id = str((body or {}).get("record_id") or "").strip()
+    by = str((body or {}).get("by") or "").strip()
+    path_right = (body or {}).get("path_right")
+    at = (body or {}).get("at")
+    if not record_id:
+        raise HTTPException(422, "Give the record_id to stamp.")
+    if not isinstance(path_right, bool):
+        raise HTTPException(422, "path_right must be true or false.")
+    try:
+        stamped = trace_store.stamp(record_id, by, path_right, at=str(at) if at else None,
+                                    may_open=lambda rec: _trace_record_may_open(rec, auth))
+    except ValueError as why:
+        raise HTTPException(422, str(why))
+    if stamped is None:
+        # No such record, or the caller may not open that chat: 404 either way,
+        # the file unchanged and nothing of the record in the answer.
+        raise HTTPException(404, f"No trace record {record_id!r}.")
+    return {"record_id": record_id, "verified": stamped.get("verified"),
+            "path_right": stamped.get("path_right"), "exportable": trace_record.exportable(stamped)}
+
+
+@router.get("/v1/admin/trace-records/export")
+def admin_export_trace_records(day: str = Query(..., description="UTC day, YYYY-MM-DD"),
+                               conversation_id: Optional[str] = Query(None),
+                               auth: dict = Depends(require_api_key)):
+    """The provider-neutral training rows of one UTC day's exportable trace
+    records (optionally one conversation's): each row's messages (the system
+    message put back from the store), the tools offered, and the target calls.
+    Every record that fails a gate is refused, with the gate(s) it failed
+    named under ``refused`` -- a held-back or unset question, an unverified or
+    wrong-path record, or a figure with no source never becomes a row."""
+    _require_admin(auth)
+    from app.agents.driver import trace_store
+    try:
+        rows = trace_store.records(day, conversation_id)
+    except ValueError:
+        raise HTTPException(422, "day must be a date written YYYY-MM-DD.")
+    out = trace_store.export_rows(rows, may_open=lambda rec: _trace_record_may_open(rec, auth))
+    body = json.dumps({"day": day, "conversation_id": conversation_id,
+                       "exported": len(out["rows"]), "rows": out["rows"],
+                       "refused": out["refused"]}, ensure_ascii=False, default=str)
+    return Response(content=body, media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="training_rows_{day}.json"'})
 
 
 _USER_PAGE_MAX = 50

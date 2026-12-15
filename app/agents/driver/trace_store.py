@@ -19,11 +19,12 @@ import datetime as _dt
 import json
 import logging
 import os
+import re
 import threading
 import uuid
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 _LOG = logging.getLogger(__name__)
 _LOCK = threading.Lock()
@@ -97,8 +98,25 @@ def _rows(day: str) -> Iterator[Dict[str, Any]]:
 
 def records(day: str, conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """The records of one UTC day (``YYYY-MM-DD``), in the order written;
-    only one conversation's when ``conversation_id`` is given."""
+    only one conversation's when ``conversation_id`` is given. These carry the
+    full turn (the user's own words and their documents' text): for internal
+    use -- the gated export (``export_rows``) and the carried sheet -- never a
+    download. A scorer's download takes ``masked_records``."""
     return [r for r in _rows(day) if not conversation_id or r.get("conversation") == conversation_id]
+
+
+def masked_records(day: str, conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The records a scorer downloads: the masked ``rounds`` form, with the
+    full turn stripped. The full turn never travels on this ungated path --
+    only through the gated export, which puts the user's own words and their
+    documents' text behind the four gates. Stripping it here is why a record
+    is safe to hand to any tester."""
+    out: List[Dict[str, Any]] = []
+    for record in records(day, conversation_id):
+        masked = dict(record)
+        masked.pop("full", None)
+        out.append(masked)
+    return out
 
 
 def last_sheet(conversation_id: Optional[str], user_id: Optional[str] = None,
@@ -150,6 +168,134 @@ def carried_sheet(conversation_id: Optional[str], user_id: Optional[str],
                   conversation_id, user_id, refused.status_code)
         return None
     return last_sheet(conversation_id, user_id, project_id)
+
+
+#: A system-message hash: 64 lowercase hex, as ``trace_record.system_digest``
+#: writes it. Nothing else becomes a path under the store.
+_DIGEST = re.compile(r"[0-9a-f]{64}\Z")
+
+
+def _system_dir() -> Path:
+    return directory() / "system_messages"
+
+
+def put_system(digest: str, text: str) -> None:
+    """Keep the system message ``text`` once, under its hash ``digest``. A hash
+    already kept is left as it is (same content, same hash), so a record that
+    references it carries only the hash, never the message again."""
+    d = str(digest or "")
+    if not _DIGEST.match(d):
+        return
+    try:
+        with _LOCK:
+            path = _system_dir() / f"{d}.txt"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_text(str(text or ""), encoding="utf-8")
+    except OSError:
+        _LOG.warning("system message not kept", exc_info=True)
+
+
+def get_system(digest: str) -> Optional[str]:
+    """The system message kept under ``digest``, or None when none is."""
+    d = str(digest or "")
+    if not _DIGEST.match(d):
+        return None
+    path = _system_dir() / f"{d}.txt"
+    try:
+        return path.read_text(encoding="utf-8") if path.exists() else None
+    except OSError:
+        _LOG.warning("system message not read", exc_info=True)
+        return None
+
+
+def stamp(record_id: str, by: str, path_right: bool, at: Optional[str] = None,
+          now: Optional[_dt.datetime] = None,
+          may_open: Optional[Callable[[Dict[str, Any]], bool]] = None) -> Optional[Dict[str, Any]]:
+    """The door a tester run or a user uses to stamp one saved record verified.
+
+    Stamps the record ``record_id`` (``<day>/<uuid>``) by ``by``
+    (``tester:<run>`` or ``user:<id>``) with ``path_right``, and persists the
+    stamp in that day's file (the line is rewritten in place under the lock).
+    Returns the stamped record, or None when no record of that id is there.
+    When ``may_open`` is given and returns False for the found record, nothing
+    is stamped and None is returned (the file is unchanged) -- a caller may not
+    stamp a chat it could not open. Raises ``ValueError`` for a verifier that
+    is not a tester or a user, or a non-bool ``path_right`` -- the model that
+    wrote the answer can never stamp it, whether or not the record is found."""
+    from app.agents.driver import trace_record
+
+    when = str(at) if at else (now or _dt.datetime.now(_dt.timezone.utc)).astimezone(
+        _dt.timezone.utc).isoformat()
+    # Validate the stamp first, so a bad verifier is refused even for a record
+    # that is not there; the one validator (trace_record) stays the only one.
+    trace_record.stamp_verified({}, by, when, path_right)
+    rid = str(record_id or "")
+    day = rid.partition("/")[0]
+    try:
+        _dt.date.fromisoformat(day)  # a record_id with no valid <day>/ part names no file
+    except ValueError:
+        _LOG.info("stamp: record_id %r has no valid <day>/ part; no such record", record_id)
+        return None
+    with _LOCK:
+        path = _day_file(day)
+        if not path.exists():
+            return None
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
+                if line.strip()]
+        stamped: Optional[Dict[str, Any]] = None
+        for i, row in enumerate(rows):
+            if isinstance(row, dict) and row.get("record_id") == rid:
+                if may_open is not None and not may_open(row):
+                    return None  # caller may not open this chat: refused, file unchanged
+                stamped = trace_record.stamp_verified(row, by, when, path_right)
+                rows[i] = stamped
+                break
+        if stamped is None:
+            return None
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        with tmp.open("w", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(json.dumps(row, ensure_ascii=False, default=str, sort_keys=True) + "\n")
+        os.replace(tmp, path)
+    return stamped
+
+
+def export_rows(rows: Iterable[Dict[str, Any]],
+                may_open: Optional[Callable[[Dict[str, Any]], bool]] = None) -> Dict[str, Any]:
+    """The export: provider-neutral training rows from ``rows``, one per
+    exportable record (its messages with the system message put back from the
+    store, the tools offered, and the target calls), and a refusal naming the
+    gate(s) each other record fails. Nothing exportable is left out; no
+    gated-out record (a held-back or unset question, an unverified or
+    wrong-path record, a figure with no source) becomes a row.
+
+    When ``may_open`` is given and returns False for a record, ``"access"`` is
+    named beside any gate it fails and the record is refused: its text, its
+    question and its tool results appear in no row and no refusal -- only its
+    id and the reasons. A record the caller may not open never becomes a row."""
+    from app.agents.driver import trace_record
+
+    kept: List[Dict[str, Any]] = []
+    refused: List[Dict[str, Any]] = []
+    for record in rows or []:
+        if not isinstance(record, dict):
+            continue
+        fails: List[str] = []
+        if may_open is not None and not may_open(record):
+            fails.append("access")
+        fails += trace_record.gate_failures(record)
+        if fails:
+            refused.append({"record_id": record.get("record_id"), "gates": fails})
+            continue
+        ref = (record.get("full") or {}).get("system") if isinstance(record.get("full"), dict) else None
+        try:
+            kept.append(trace_record.training_row(record, get_system(ref) or ""))
+        except ValueError as why:
+            # The record passes the four gates but its system message is not in
+            # the store (so it cannot be put back): named, never a broken row.
+            refused.append({"record_id": record.get("record_id"), "gates": [str(why)]})
+    return {"rows": kept, "refused": refused}
 
 
 def forget_held() -> None:
