@@ -28,7 +28,7 @@ class _WeightsMissing(RuntimeError):
 
 
 def _register(name, behaviour):
-    @tool(name, owner="base", display_name="Probe tool")
+    @tool(name, stores=False, owner="base", display_name="Probe tool")
     async def handle(_call):
         return behaviour()
 

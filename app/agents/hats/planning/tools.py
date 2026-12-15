@@ -11,7 +11,7 @@ from app.lib.formula_registry import Param
 
 @tool(
     "generate_wbs",
-    owner="planning",
+    stores=True, owner="planning",
     display_name="Work breakdown structure",
     params={
         "brief": Param(label="scope brief", kind="text", required=False),
@@ -157,7 +157,7 @@ def _generate_from_rows(call: ToolCall) -> dict:
 
 @tool(
     "resource_histogram",
-    owner="planning",
+    stores=False, owner="planning",
     display_name="Resource histogram",
     params={
         "schedule_file": Param(label="schedule file", kind="text", required=False),
@@ -240,7 +240,7 @@ async def handle_resource_histogram(call: ToolCall) -> dict:
 
 @tool(
     "look_ahead",
-    owner="planning",
+    stores=False, owner="planning",
     display_name="Look-ahead programme",
     params={
         "schedule_file": Param(label="schedule file", kind="text", required=False),

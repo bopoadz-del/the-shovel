@@ -18,7 +18,7 @@ def _driver_stream(monkeypatch):
 def test_a_failed_tool_is_narrated_with_its_items_whole(monkeypatch):
     name = "lane5_item_check"
 
-    @tool(name, owner="base", display_name="Item check")
+    @tool(name, stores=False, owner="base", display_name="Item check")
     async def handle(_call):
         return {
             "name": name,

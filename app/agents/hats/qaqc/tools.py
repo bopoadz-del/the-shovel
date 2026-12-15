@@ -156,7 +156,7 @@ def _standard_tests(container: Any, key: str) -> List[Any]:
     return [{"test": "Standard commissioning tests", "system": key}]
 
 
-@tool("commissioning_checklist", owner="qaqc", display_name='Commissioning checklist')
+@tool("commissioning_checklist", stores=False, owner="qaqc", display_name='Commissioning checklist')
 async def handle_commissioning_checklist(call: ToolCall) -> dict:
     """The ``commissioning_checklist`` tool."""
     args = call.args

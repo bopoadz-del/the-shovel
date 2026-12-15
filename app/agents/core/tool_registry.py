@@ -1,11 +1,15 @@
 """Tools register themselves where they are defined, under the package that owns them.
 
-A tool is ``@tool("name", owner="base" | "<hat>", display_name="...")`` on an
+A tool is ``@tool("name", owner="base" | "<hat>", display_name="...",
+stores=True | False)`` on an
 ``async def handle(call: ToolCall) -> dict`` in its owner's package
 (``app.agents.base`` or ``app.agents.hats.<hat>``). The agent's tool loop
 looks the name up here; a hat's manifest lists exactly the tools its package
 registers. Adding a hat is a new package -- no core edit. ``display_name`` is
 what a user reads when an answer credits the tool; the name is internal.
+``stores`` says whether the tool writes, replaces or deletes anything saved; it
+has no default. A call to a storing tool that leaves out a required argument is
+refused before it runs (``left_out``).
 
 A tool may declare the KIND of result it returns (``kind=``, one of
 ``RESULT_KINDS``). A ``"computed"`` tool returns figures it worked out
@@ -154,12 +158,15 @@ class ToolSpec:
     #: The language this tool's error/refusal wording is canonical in
     #: (a computed_answer.LABELS key). Empty: the question's language.
     error_language: str = ""
+    #: The tool writes, replaces or deletes something saved. A call to it
+    #: that leaves out a required argument is refused before it runs.
+    stores: bool = False
 
 
 _TOOLS: Dict[str, ToolSpec] = {}
 
 
-def tool(name: str, *, owner: str, display_name: str,
+def tool(name: str, *, owner: str, display_name: str, stores: bool,
          schema: Optional[Dict[str, Any]] = None,
          params: Optional[Dict[str, Any]] = None, kind: str = "",
          statement: Optional[Stater] = None,
@@ -180,6 +187,10 @@ def tool(name: str, *, owner: str, display_name: str,
         raise ValueError(f"tool {name!r}: a computed tool, and only a computed tool, declares a statement")
     if driver and driver_instead:
         raise ValueError(f"tool {name!r}: only a tool not offered on the driver path names one instead")
+    if not isinstance(stores, bool):
+        raise ValueError(f"tool {name!r}: say whether it stores, stores=True or stores=False")
+    if stores and params is None:
+        raise ValueError(f"tool {name!r} stores, so it declares its parameters and which are required")
     codes = _reason_codes("tool", name, reason_codes)
     if error_language:
         from app.agents.core import computed_answer
@@ -198,9 +209,19 @@ def tool(name: str, *, owner: str, display_name: str,
                                 kind, statement, codes,
                                 (when_to_use or "").strip(), (when_not or "").strip(), shown,
                                 bool(driver), (driver_instead or "").strip(),
-                                (error_language or "").strip())
+                                (error_language or "").strip(), stores)
         return fn
     return register
+
+
+def left_out(spec: ToolSpec, args: Any) -> List[str]:
+    """The required arguments a call to a storing tool did not send (absent or
+    null). A tool that stores reads nothing into the gap, so the caller gets
+    the names back and nothing runs. Empty for a tool that does not store."""
+    if not spec.stores:
+        return []
+    sent = args if isinstance(args, dict) else {}
+    return [n for n, p in (spec.params or {}).items() if p.required and sent.get(n) is None]
 
 
 Adapter = Callable[[ToolCall, Any, Any], Awaitable[Union[Tuple[Any, Any], Dict[str, Any]]]]

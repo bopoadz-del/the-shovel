@@ -96,7 +96,7 @@ async def _in_scope_record(call: ToolCall, user_id: str, record_id: Any) -> Opti
     return None
 
 
-@tool("save_chat_memory", owner="base", display_name="Save chat memory", kind="notes",
+@tool("save_chat_memory", stores=True, owner="base", display_name="Save chat memory", kind="notes",
       driver=False, driver_instead="write_memory", params={
           "type": Param(label="record type", kind="text", required=True),
           "content": Param(label="what to remember", kind="text", required=True),
@@ -136,7 +136,7 @@ async def handle_save_chat_memory(call: ToolCall) -> Dict[str, Any]:
     }
 
 
-@tool("update_chat_memory", owner="base", display_name="Update chat memory", kind="notes",
+@tool("update_chat_memory", stores=True, owner="base", display_name="Update chat memory", kind="notes",
       driver=False, driver_instead="write_memory", params={
           "id": Param(label="record id", kind="text", required=True),
           "type": Param(label="record type", kind="text", required=True),
@@ -174,7 +174,7 @@ async def handle_update_chat_memory(call: ToolCall) -> Dict[str, Any]:
     }
 
 
-@tool("delete_chat_memory", owner="base", display_name="Delete chat memory", kind="notes",
+@tool("delete_chat_memory", stores=True, owner="base", display_name="Delete chat memory", kind="notes",
       driver=False, driver_instead="write_memory", params={
           "id": Param(label="record id", kind="text", required=True),
       })
@@ -194,7 +194,7 @@ async def handle_delete_chat_memory(call: ToolCall) -> Dict[str, Any]:
     return {"name": call.name, "ok": True, "result": {"status": "success", "deleted": record_id}}
 
 
-@tool("list_chat_memory", owner="base", display_name="List chat memory", kind="notes",
+@tool("list_chat_memory", stores=False, owner="base", display_name="List chat memory", kind="notes",
       driver=False, params={})
 async def handle_list_chat_memory(call: ToolCall) -> Dict[str, Any]:
     """List this user's active project memory records."""

@@ -44,7 +44,7 @@ def _error(message: str) -> dict:
     return {"name": NAME, "ok": False, "result": {"status": "error", "error": message}}
 
 
-@tool(NAME, owner="base", display_name="Bill section map", schema=SCHEMA, kind="search", params={
+@tool(NAME, stores=False, owner="base", display_name="Bill section map", schema=SCHEMA, kind="search", params={
     "document_id": Param(label="document id", kind="text", required=True),
 }, when_to_use="Before reading a multi-section bill, to see which sections it prints and "
                "where each one lies.",

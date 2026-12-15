@@ -166,7 +166,7 @@ def test_an_example_that_is_not_invented_and_whole_is_refused(examples, why):
     with pytest.raises(ValueError, match=why):
         fr.declared_examples("formula", "zz", examples)
     with pytest.raises(ValueError, match=why):
-        tool_registry.tool("zz_cat_tool_refused", owner="base", display_name="Z", examples=examples)
+        tool_registry.tool("zz_cat_tool_refused", stores=False, owner="base", display_name="Z", examples=examples)
 
 
 @pytest.mark.parametrize("given,kept", [
@@ -186,7 +186,7 @@ def test_a_tool_declares_the_same_fields(registered, declared, gaps):
     async def handle(call):
         return {"ok": True}
 
-    tool_registry.tool("zz_cat_tool", owner="base", display_name="Synthetic tool",
+    tool_registry.tool("zz_cat_tool", stores=False, owner="base", display_name="Synthetic tool",
                        params={"q": Param(label="q", kind="text", required=True)}, **declared)(handle)
     registered["tool"].append("zz_cat_tool")
     catalogue._CACHE.clear()
@@ -997,7 +997,7 @@ def test_a_tool_declaration_is_stored_without_its_padding(registered, use, not_)
     async def handle(call):
         return {"ok": True}
 
-    tool_registry.tool("zz_cat_pad", owner="base", display_name="Padded tool",
+    tool_registry.tool("zz_cat_pad", stores=False, owner="base", display_name="Padded tool",
                        params={"q": Param(label="q", kind="text", required=True)},
                        when_to_use=use, when_not=not_)(handle)
     registered["tool"].append("zz_cat_pad")
@@ -1173,7 +1173,7 @@ def test_a_tool_spec_replaced_under_its_name_is_a_new_state(registered, first, t
     async def handle(call):
         return {"ok": True}
 
-    tool_registry.tool("zz_cat_replaced", owner="base", display_name="Replaced tool",
+    tool_registry.tool("zz_cat_replaced", stores=False, owner="base", display_name="Replaced tool",
                        params={"q": Param(label="q", kind="text", required=True)},
                        when_to_use=first)(handle)
     registered["tool"].append("zz_cat_replaced")

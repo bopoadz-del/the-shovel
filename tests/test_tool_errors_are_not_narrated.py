@@ -13,7 +13,7 @@ def test_a_copied_internal_error_is_not_shown(monkeypatch):
     name = "lane5_register_build"
     err = "auto_risks list is empty: provide risks or auto_risks parsed from a document"
 
-    @tool(name, owner="base", display_name="Register build")
+    @tool(name, stores=False, owner="base", display_name="Register build")
     async def handle(_call):
         return {"name": name, "ok": False, "error": err, "result": {"status": "error", "error": err}}
 

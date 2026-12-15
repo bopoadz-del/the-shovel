@@ -11,7 +11,7 @@ def test_a_tool_asking_for_input_draws_no_failure_line(monkeypatch):
     install_driver_stream(monkeypatch)
     name = "lane5_lap_ask"
 
-    @tool(name, owner="base", display_name="Qx lap check")
+    @tool(name, stores=False, owner="base", display_name="Qx lap check")
     async def handle(_call):
         return {"name": name, "ok": False,
                 "result": {"status": "error", "needs_input": True,
@@ -32,7 +32,7 @@ def test_a_failure_with_no_words_of_its_own_adds_no_line(monkeypatch):
     install_driver_stream(monkeypatch)
     name = "lane5_silent_fail"
 
-    @tool(name, owner="base", display_name="Qx silent")
+    @tool(name, stores=False, owner="base", display_name="Qx silent")
     async def handle(_call):
         return {"name": name, "ok": False, "result": {"status": "error"}}
 

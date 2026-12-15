@@ -55,7 +55,7 @@ def _refused(call: ToolCall, error: str) -> dict:
             "result": {"status": "error", "error": f"{error}. Nothing was changed."}}
 
 
-@tool("set_project_calendar", owner="base", display_name="Project calendar",
+@tool("set_project_calendar", stores=True, owner="base", display_name="Project calendar",
       schema=SCHEMA, params={
           "work_weekdays": Param(label="weekdays worked", kind="list", required=True),
           "holidays": Param(label="holidays", kind="list", required=True),
@@ -73,11 +73,6 @@ async def handle_set_project_calendar(call: ToolCall) -> dict:
                           caller_role()):
         return _refused(call, "only the project's owner or an admin changes its calendar")
     args = call.args or {}
-    # The store reads None as "clear", so a list that was not sent must not reach it.
-    missing = [name for name in ("work_weekdays", "holidays") if args.get(name) is None]
-    if missing:
-        return _refused(call, f"{' and '.join(missing)} not given: send both lists, the "
-                              "saved values where nothing changes, or [] for both to clear")
     try:
         settings = calendar_settings(args.get("work_weekdays"), args.get("holidays"),
                                      args.get("week_starts_on"))

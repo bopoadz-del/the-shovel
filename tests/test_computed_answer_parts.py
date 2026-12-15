@@ -297,7 +297,7 @@ def _stater(_result):
 
 def _declare_tool(name, codes):
     from app.agents.core import tool_registry
-    return tool_registry.tool(name, owner="base", display_name="Probe tool",
+    return tool_registry.tool(name, stores=False, owner="base", display_name="Probe tool",
                               kind="computed", statement=_stater,
                               reason_codes=codes)
 

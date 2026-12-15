@@ -83,7 +83,7 @@ def table_rows_statement(result: dict) -> list[Statement]:
 _PARAMS = {"document_id": Param(label="document id", kind="text", required=True)}
 
 
-@tool(READ, owner="base", display_name="Table rows read", kind="search", schema=READ_SCHEMA,
+@tool(READ, stores=False, owner="base", display_name="Table rows read", kind="search", schema=READ_SCHEMA,
       reason_codes=table_rows.REASON_CODES, params={
     **_PARAMS, "sheet": Param(label="sheet number", kind="text", required=False),
     "page": Param(label="page of the listing", kind="text", required=False),
@@ -133,7 +133,7 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
     return _result(READ, result)
 
 
-@tool(AGGREGATE, owner="base", display_name="Table row count and total", kind="computed",
+@tool(AGGREGATE, stores=False, owner="base", display_name="Table row count and total", kind="computed",
       statement=table_rows_statement, reason_codes=table_rows.REASON_CODES,
       schema=AGGREGATE_SCHEMA, params={
     **_PARAMS, "row_ids": Param(label="row ids", kind="text", required=True),

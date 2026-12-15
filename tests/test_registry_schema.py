@@ -72,10 +72,10 @@ def test_a_tool_declares_its_parameters_with_kind_and_required():
     async def handle(call):
         return {}
     try:
-        tr.tool("syn_tool_probe", owner="base", display_name="Synthetic tool")(handle)
+        tr.tool("syn_tool_probe", stores=False, owner="base", display_name="Synthetic tool")(handle)
         assert "tool:syn_tool_probe:params" in fr.schema_gaps()
         tr._TOOLS.pop("syn_tool_probe")
-        tr.tool("syn_tool_probe", owner="base", display_name="Synthetic tool", params={
+        tr.tool("syn_tool_probe", stores=False, owner="base", display_name="Synthetic tool", params={
             "amount": fr.Param(unit="currency", lo=0, hi=1e12, label="amount", kind="number", required=True),
             "note": fr.Param(label="note", kind="text"),
         })(handle)
@@ -93,7 +93,7 @@ def test_a_tool_rejects_an_unknown_owner(bad_owner):
         return {}
     try:
         with pytest.raises(ValueError, match="owner"):
-            tr.tool("syn_tool_probe", owner=bad_owner, display_name="Synthetic tool")(handle)
+            tr.tool("syn_tool_probe", stores=False, owner=bad_owner, display_name="Synthetic tool")(handle)
         assert "syn_tool_probe" not in tr._TOOLS
     finally:
         tr._TOOLS.pop("syn_tool_probe", None)
@@ -107,7 +107,7 @@ def test_a_tool_rejects_an_error_language_no_labels_exist_for(bad_language):
         return {}
     try:
         with pytest.raises(ValueError, match="error_language"):
-            tr.tool("syn_tool_probe", owner="base", display_name="Synthetic tool",
+            tr.tool("syn_tool_probe", stores=False, owner="base", display_name="Synthetic tool",
                     error_language=bad_language)(handle)
         assert "syn_tool_probe" not in tr._TOOLS
     finally:
@@ -121,8 +121,35 @@ def test_a_tool_may_declare_the_language_its_errors_are_canonical_in(language):
     async def handle(call):
         return {}
     try:
-        tr.tool("syn_tool_probe", owner="base", display_name="Synthetic tool",
+        tr.tool("syn_tool_probe", stores=False, owner="base", display_name="Synthetic tool",
                 error_language=language)(handle)
         assert tr._TOOLS["syn_tool_probe"].error_language == language
     finally:
         tr._TOOLS.pop("syn_tool_probe", None)
+
+
+@pytest.mark.parametrize("said", [{}, {"stores": None}, {"stores": "no"}])
+def test_a_tool_that_does_not_say_whether_it_stores_is_not_registered(said):
+    from app.agents.core import tool_registry as tr
+
+    with pytest.raises((TypeError, ValueError), match="stores"):
+        tr.tool("syn_tool_probe", owner="base", display_name="Synthetic tool", **said)
+    assert "syn_tool_probe" not in tr._TOOLS
+
+
+@pytest.mark.parametrize("params", [None])
+def test_a_storing_tool_declares_its_parameters(params):
+    from app.agents.core import tool_registry as tr
+
+    with pytest.raises(ValueError, match="declares its parameters"):
+        tr.tool("syn_tool_probe", owner="base", display_name="Synthetic tool",
+                stores=True, params=params)
+
+
+@pytest.mark.parametrize("owner", ["base", "commercial", "contracts", "planning",
+                                   "procurement", "qaqc"])
+def test_every_registered_tool_says_whether_it_stores(owner):
+    from app.agents.core import tool_registry as tr
+
+    said = {n: tr.get(n).stores for n in tr.tools_of(owner)}
+    assert said and all(isinstance(v, bool) for v in said.values()), said

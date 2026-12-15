@@ -14,7 +14,7 @@ _PERCENT = dict(unit="%", lo=0, hi=100, kind="number", required=False)
 
 @tool(
     "cash_flow_forecast",
-    owner="commercial",
+    stores=False, owner="commercial",
     display_name="Cash flow forecast",
     params={
         "contract_value": Param(label="contract value", **_MONEY),
@@ -85,7 +85,7 @@ async def handle_cash_flow_forecast(call: ToolCall) -> dict:
 
 @tool(
     "payment_certificate",
-    owner="commercial",
+    stores=False, owner="commercial",
     display_name="Payment certificate",
     params={
         "contract_value": Param(label="contract value", **_MONEY),
@@ -123,7 +123,7 @@ async def handle_payment_certificate(call: ToolCall) -> dict:
 
 @tool(
     "evm_calculate",
-    owner="commercial",
+    stores=False, owner="commercial",
     display_name="Earned value analysis",
     params={
         "bac": Param(label="budget at completion", **_MONEY),
