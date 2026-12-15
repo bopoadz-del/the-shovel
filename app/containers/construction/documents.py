@@ -249,7 +249,7 @@ class ConstructionDocumentsMixin:
         "quick_actions": [
             {"icon": "📐", "label": "Measure Drawing", "prompt": "Extract all measurements from this drawing"},
             {"icon": "📊", "label": "Calculate Quantities", "prompt": "Calculate BOQ from this drawing"},
-            {"icon": "⚠️", "label": "Check Compliance", "prompt": "Check this against Saudi building codes"},
+            {"icon": "⚠️", "label": "Check Compliance", "prompt": "Check this against the building code that applies"},
             {"icon": "🌱", "label": "Carbon Estimate", "prompt": "Estimate embodied carbon for this project"},
             {"icon": "📅", "label": "Analyze Schedule", "prompt": "Analyze this Primavera schedule for risks"}
         ]

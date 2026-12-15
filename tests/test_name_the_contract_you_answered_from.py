@@ -74,10 +74,12 @@ def test_asking_is_required_when_the_choice_changes_the_answer(agent):
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-def test_the_rule_carries_the_live_evidence(agent):
+def test_the_rule_gives_its_reason_and_names_no_place(agent):
+    """The reason stays in the rule; the project it was first seen on does not:
+    the prompt is the same on every client's project."""
     rule = _rule(agent)
-    assert "Dubai" in rule and "Kingdom" in rule, (
-        "the two answers to the same question are the argument for the rule")
+    assert "two different governing laws to the same question" in rule
+    assert "Dubai" not in rule and "Kingdom" not in rule
 
 
 def test_the_rule_does_not_ask_the_model_to_guess_a_contract():
