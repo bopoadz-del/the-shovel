@@ -78,15 +78,15 @@ _RULES_BROADENED = [
     ),
     (
         "uncited_regulatory_requirement",
-        r"\bauthority\b|\bcivil\s+defense\b|\bmunicipalit|\bNWC\b|\bSEC\b|\bMOMRA\b|\bDEWA\b|\bRTA\b|\bDM\b",
+        r"\bauthority\b|\bcivil\s+defen[cs]e\b|\bmunicipalit|\bbuilding\s+control\b|\bregulator\b",
         "Regulatory authority requirement stated without specific clause/regulation citation",
-        "Jurisdiction-specific building codes (KSA MOMRA / UAE DM etc.)",
+        "The building code and authority rules that govern the project",
     ),
     (
         "missing_method_statement",
         r"\bmethod\s+statement\b|\bwork\s+procedure\b|\bsafe\s+work\s+method\b",
         "Method statement referenced but not provided -- high-risk activity gap",
-        "Project HSE plan / OSHA / SABIC work-permit requirements",
+        "Project HSE plan / OSHA / the client's work-permit requirements",
     ),
     (
         "unverified_as_built_status",

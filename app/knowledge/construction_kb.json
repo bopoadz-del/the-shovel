@@ -212,7 +212,7 @@
       "domain": "construction.buildings",
       "type": "rule",
       "title": "High-rise definition is contextual, not a fixed constant",
-      "statement": "There is no single universal floor-count that defines a 'high-rise'. The threshold is jurisdiction- and era-dependent (driven by the local fire-fighting reach, life-safety code, and structural/wind design regime of the day). Treat the floor-count cut-off as a PARAMETER to be looked up per code/era, never as a hard-coded constant. On the Landmark Tower (Abu Dhabi, UAE) the project worked to the local authority's then-current definition; do not transfer that number to another city or another code cycle.",
+      "statement": "There is no single universal floor-count that defines a 'high-rise'. The threshold is jurisdiction- and era-dependent (driven by the local fire-fighting reach, life-safety code, and structural/wind design regime of the day). Treat the floor-count cut-off as a PARAMETER to be looked up per code/era, never as a hard-coded constant. Take the local authority's current definition; do not transfer a number to another city or another code cycle.",
       "expression": null,
       "variables": {
         "floor_count_threshold": {
@@ -856,7 +856,7 @@
       "domain": "construction.buildings",
       "type": "decision_pattern",
       "title": "Value engineering: grade up 60->80 to delete composite I-beam",
-      "statement": "Value-engineering pattern observed on the tower: increasing column concrete grade from 60 to 80 N/mm2 raised capacity enough to DELETE an embedded composite steel I-beam (saving ~20-22 tonnes of structural steel per affected line) and to ease crane/lifting demand and erection sequencing. Trade-off: higher-grade concrete cost and tighter mix/curing control against the steel, fabrication, and crane savings - run the comparison per project.",
+      "statement": "Value-engineering pattern observed on one tower: increasing column concrete grade from 60 to 80 N/mm2 raised capacity enough to DELETE an embedded composite steel I-beam (saving ~20-22 tonnes of structural steel per affected line) and to ease crane/lifting demand and erection sequencing. Trade-off: higher-grade concrete cost and tighter mix/curing control against the steel, fabrication, and crane savings - run the comparison per project.",
       "expression": null,
       "variables": {
         "grade_from": {
@@ -4282,7 +4282,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4317,7 +4317,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4352,7 +4352,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4365,7 +4365,7 @@
       "domain": "construction.buildings",
       "type": "reference_design",
       "title": "Production rate: wall paint primer and stucco",
-      "statement": "Planner template production rate for wall paint primer and stucco: 45 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual GCC range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
+      "statement": "Planner template production rate for wall paint primer and stucco: 45 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
       "expression": null,
       "variables": {},
       "thresholds": {
@@ -4375,7 +4375,7 @@
         "rate_per_crew_day": 45.0,
         "crew_day_hours": 10,
         "not_covered": [],
-        "flag": "painting rate at the low end of the usual GCC range"
+        "flag": "painting rate at the low end of the usual range"
       },
       "applicability": {
         "applies_to": [
@@ -4387,7 +4387,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4400,7 +4400,7 @@
       "domain": "construction.buildings",
       "type": "reference_design",
       "title": "Production rate: emulsion paint walls final coat",
-      "statement": "Planner template production rate for emulsion paint walls final coat: 45 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual GCC range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
+      "statement": "Planner template production rate for emulsion paint walls final coat: 45 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
       "expression": null,
       "variables": {},
       "thresholds": {
@@ -4410,7 +4410,7 @@
         "rate_per_crew_day": 45.0,
         "crew_day_hours": 10,
         "not_covered": [],
-        "flag": "painting rate at the low end of the usual GCC range"
+        "flag": "painting rate at the low end of the usual range"
       },
       "applicability": {
         "applies_to": [
@@ -4422,7 +4422,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4435,7 +4435,7 @@
       "domain": "construction.buildings",
       "type": "reference_design",
       "title": "Production rate: acrylic emulsion ceilings",
-      "statement": "Planner template production rate for acrylic emulsion ceilings: 45 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual GCC range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
+      "statement": "Planner template production rate for acrylic emulsion ceilings: 45 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
       "expression": null,
       "variables": {},
       "thresholds": {
@@ -4445,7 +4445,7 @@
         "rate_per_crew_day": 45.0,
         "crew_day_hours": 10,
         "not_covered": [],
-        "flag": "painting rate at the low end of the usual GCC range"
+        "flag": "painting rate at the low end of the usual range"
       },
       "applicability": {
         "applies_to": [
@@ -4457,7 +4457,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4492,7 +4492,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4527,7 +4527,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4562,7 +4562,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4597,7 +4597,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4632,7 +4632,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4645,7 +4645,7 @@
       "domain": "construction.buildings",
       "type": "reference_design",
       "title": "Production rate: epoxy paint floors",
-      "statement": "Planner template production rate for epoxy paint floors: 40 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual GCC range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
+      "statement": "Planner template production rate for epoxy paint floors: 40 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
       "expression": null,
       "variables": {},
       "thresholds": {
@@ -4655,7 +4655,7 @@
         "rate_per_crew_day": 40.0,
         "crew_day_hours": 10,
         "not_covered": [],
-        "flag": "painting rate at the low end of the usual GCC range"
+        "flag": "painting rate at the low end of the usual range"
       },
       "applicability": {
         "applies_to": [
@@ -4667,7 +4667,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4680,7 +4680,7 @@
       "domain": "construction.buildings",
       "type": "reference_design",
       "title": "Production rate: epoxy paint ceilings",
-      "statement": "Planner template production rate for epoxy paint ceilings: 40 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual GCC range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
+      "statement": "Planner template production rate for epoxy paint ceilings: 40 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
       "expression": null,
       "variables": {},
       "thresholds": {
@@ -4690,7 +4690,7 @@
         "rate_per_crew_day": 40.0,
         "crew_day_hours": 10,
         "not_covered": [],
-        "flag": "painting rate at the low end of the usual GCC range"
+        "flag": "painting rate at the low end of the usual range"
       },
       "applicability": {
         "applies_to": [
@@ -4702,7 +4702,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -4715,7 +4715,7 @@
       "domain": "construction.buildings",
       "type": "reference_design",
       "title": "Production rate: ceiling painting common areas",
-      "statement": "Planner template production rate for ceiling painting common areas: 40 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual GCC range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
+      "statement": "Planner template production rate for ceiling painting common areas: 40 m2 per crew-day (painter), on a 10-hour crew-day. The template does not state what the rate excludes. Flag: painting rate at the low end of the usual range. Unverified owner-supplied template: never a project figure; a project's own rate comes first.",
       "expression": null,
       "variables": {},
       "thresholds": {
@@ -4725,7 +4725,7 @@
         "rate_per_crew_day": 40.0,
         "crew_day_hours": 10,
         "not_covered": [],
-        "flag": "painting rate at the low end of the usual GCC range"
+        "flag": "painting rate at the low end of the usual range"
       },
       "applicability": {
         "applies_to": [
@@ -4737,7 +4737,7 @@
       },
       "remediation": [],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false

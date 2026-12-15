@@ -151,14 +151,22 @@ def _match_item(name: str) -> Optional[str]:
     return None
 
 
-def _location_factor(location: str) -> tuple[float, bool]:
-    """Return (factor, matched). Unknown location -> (1.0, False) so the caller
-    can see it fell back to the US-national-average base rather than silently
-    pricing an unlisted country at 1.0."""
-    norm = _normalize(location)
+def _location_factor(location: Optional[str]) -> tuple[float, bool]:
+    """Return (factor, matched). No location, or one the index does not hold,
+    -> (1.0, False): the table's own base rates, with no factor applied."""
+    norm = _normalize(location or "")
     if norm in _LOCATION_FACTORS:
         return _LOCATION_FACTORS[norm], True
     return 1.0, False
+
+
+def _location_note(location: Optional[str], matched: bool) -> str:
+    """What the answer says about the location behind its rates."""
+    if matched:
+        return ""
+    given = f"'{location}' is not in the location index" if location else "No location was given"
+    return (f" NOTE: {given}: these are the table's base rates (a US national "
+            "average) with no location factor applied. Name a location to apply its factor.")
 
 
 def _project_factor(project_type: str) -> float:
@@ -208,7 +216,7 @@ class HistoricalBenchmarkBlock(UniversalBlock):
 
         item = params.get("item") or (input_data.get("item") if isinstance(input_data, dict) else "")
         unit = params.get("unit") or (input_data.get("unit") if isinstance(input_data, dict) else "")
-        location = params.get("location") or (input_data.get("location") if isinstance(input_data, dict) else "US National Average")
+        location = params.get("location") or (input_data.get("location") if isinstance(input_data, dict) else None)
         project_type = params.get("project_type") or (input_data.get("project_type") if isinstance(input_data, dict) else "general_building")
 
         key = _match_item(item)
@@ -249,9 +257,7 @@ class HistoricalBenchmarkBlock(UniversalBlock):
             "note": base.get("note", ""),
             "source_note": (
                 self.config.get("source_note")
-                + ("" if loc_matched else
-                   f" NOTE: '{location}' is not in the location index — priced at "
-                   f"the US-national-average base (factor 1.0).")
+                + _location_note(location, loc_matched)
             ),
             "confidence": self.config.get("confidence"),
             # The rate is this block's encoded table, not a document: a line

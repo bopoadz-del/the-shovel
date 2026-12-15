@@ -6,8 +6,8 @@ concrete technology, structural, crane planning, cost build-up, MEP, QC).
 Sourced from SPEC-C900 course material. No project/company names.
 
 DETERMINISTIC TOOLS, not a rate oracle: every cost build-up takes its unit
-rates as PARAMETERS. The hardcoded defaults are indicative GCC fallbacks only —
-callers should pass real rates from RAG (company priced BOQ -> GK) so the cost
+rates as PARAMETERS and fills none in:
+callers pass real rates from RAG (company priced BOQ -> GK) so the cost
 answer stays grounded (see the-fork-rates-in-rag). The maths never changes; only
 the inputs do.
 """
@@ -3507,8 +3507,8 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
 
     Returns a standard envelope: {status, calculation, result, note} on success,
     or {status:error, error, ...} on a bad name / bad params. COST build-ups use
-    the unit rates passed in ``params``; the built-in defaults are indicative GCC
-    fallbacks only — pass the project's priced-BOQ rates (from RAG) for a firm
+    the unit rates passed in ``params`` and fill none in
+    — pass the project's priced-BOQ rates (from RAG) for a firm
     cost so the answer stays grounded.
     """
     params = params or {}

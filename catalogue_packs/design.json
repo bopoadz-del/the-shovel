@@ -645,7 +645,7 @@
     },
     {
       "id": "knowledge:columns.value_engineering_grade_up",
-      "fingerprint": "sha256:5b364aacbfd2310f",
+      "fingerprint": "sha256:7c1abf0d4d0dec96",
       "approved": true,
       "purpose": "A value-engineering pattern: raising the column concrete grade to delete an embedded composite steel beam, traded against the cost and control of the higher grade. To compare per project; a site-experience reference.",
       "not_to_be_confused_with": [],

@@ -18,7 +18,7 @@
       "title": "Production rate: ceramic tiles walls",
       "entry": "productivity.ceramic_tiles_walls",
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false
@@ -36,7 +36,7 @@
         "thresholds"
       ],
       "provenance": {
-        "source": "benchmark, unverified, owner-supplied planner template (GCC residential tower, finishing trades)",
+        "source": "benchmark, unverified, owner-supplied planner template (residential tower, finishing trades)",
         "project": null,
         "confidence": "benchmark",
         "verified_against_standard": false

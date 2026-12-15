@@ -68,7 +68,7 @@ export default function ScheduleBuilder({ projectId, conversationId }: ScheduleB
   const [startDate, setStartDate] = useState('')
   const [dayRate, setDayRate] = useState('')
   const [crewPerTrade, setCrewPerTrade] = useState(4)
-  const [currency, setCurrency] = useState('SAR')
+  const [currency, setCurrency] = useState('')
   const [documentIds, setDocumentIds] = useState('')
   const [activitiesJson, setActivitiesJson] = useState('[]')
   const [loading, setLoading] = useState(false)
@@ -272,7 +272,7 @@ export default function ScheduleBuilder({ projectId, conversationId }: ScheduleB
               type="number"
               value={dayRate}
               onChange={(e) => setDayRate(e.target.value)}
-              placeholder="SAR / day"
+              placeholder="per crew, per day"
               style={styles.input}
             />
           </label>
@@ -283,6 +283,7 @@ export default function ScheduleBuilder({ projectId, conversationId }: ScheduleB
               type="text"
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
+              placeholder="your currency"
               style={styles.input}
             />
           </label>

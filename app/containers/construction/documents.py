@@ -1948,7 +1948,7 @@ class ConstructionDocumentsMixin:
                     {"quantities": quantities},
                     {
                         "quantities": quantities,
-                        "location": p.get("location", "US National Average"),
+                        "location": p.get("location") or data.get("location"),
                         "project_type": p.get("project_type", "general_building"),
                     },
                 )
@@ -2025,7 +2025,7 @@ class ConstructionDocumentsMixin:
             try:
                 risk_result = await self.risk_register_auto_populate(
                     {"auto_risks": risks, "project_type": p.get("project_type", "general_building")},
-                    {"location": p.get("location", "US National Average")}
+                    {"location": p.get("location") or data.get("location")}
                 )
                 downstream["risk_register"] = risk_result
                 panels.append({

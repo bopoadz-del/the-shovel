@@ -15,7 +15,7 @@ from app.lib.formula_registry import Param, formula
 
 _BENCHMARK_PROVENANCE = (
     "benchmark, unverified, owner-supplied planner template "
-    "(GCC residential tower, finishing trades)"
+    "(residential tower, finishing trades)"
 )
 
 #: The planner template's rows live in the shipped knowledge base, one entry
