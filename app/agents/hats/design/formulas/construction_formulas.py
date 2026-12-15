@@ -4,7 +4,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.lib.formula_registry import Constant, Constants
-from app.lib.formula_registry import Param, formula
+from app.lib.formula_registry import Param, formula, written_in_full
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -197,7 +197,7 @@ def concrete_mix_design_sg(
         "fine_aggregate_kg_m3": fine_kg,
         "coarse_aggregate_kg_m3": coarse_kg,
         "total_weight_kg_m3": cement_kg + water_litres + fine_kg + coarse_kg,
-        "proportions": f"1:{int(fine_agg_ratio)}:{coarse_agg_ratio}",
+        "proportions": f"1:{written_in_full(fine_agg_ratio)}:{written_in_full(coarse_agg_ratio)}",
     }
 
 @formula(
@@ -520,6 +520,20 @@ def composite_column_design(
         raise ValueError("axial_load_kn must be >= 0 and concrete_grade_n_mm2 must be > 0")
     if steel_area_mm2 < 0 or rebar_area_mm2 < 0 or steel_fy_mpa <= 0 or rebar_fy_mpa <= 0:
         raise ValueError("steel and reinforcement areas must be >= 0 and yields must be > 0")
+    # An encased-steel section is only a section once its steel area is known.
+    # Without it the "encased" option was worked at zero steel (= the plain
+    # reinforced column) and shown as if it stood for a steel section. Refuse by
+    # name; a section mass (i_beam_weight_t) is not an area and cannot stand in.
+    if use_i_beam and float(steel_area_mm2) <= 0:
+        return {
+            "status": "error",
+            "error": (
+                "An encased-steel column needs steel_area_mm2 (the structural "
+                "steel section area in mm2). Provide it, or set use_i_beam=false "
+                "for a reinforced-concrete column — a section mass "
+                "(i_beam_weight_t) is not an area and cannot stand in for it."
+            ),
+        }
     gross = math.pi * (column_diameter_mm / 2) ** 2
     steel = float(steel_area_mm2) if use_i_beam else 0.0
     rebar = float(rebar_area_mm2)
@@ -538,23 +552,28 @@ def composite_column_design(
 
     cap_a = resistance(steel)
     cap_b = resistance(0.0)
+    grade = written_in_full(concrete_grade_n_mm2)
+    note = "EN 1994-1-1 §6.7.3.2."
+    if float(i_beam_weight_t) > 0:
+        note += (
+            f" The section mass of {written_in_full(i_beam_weight_t)} t is not "
+            "an area and does not enter the resistance; the structural steel is "
+            "taken from steel_area_mm2."
+        )
     return {
         "option_a": {
-            "type": f"C{concrete_grade_n_mm2:.0f}+encased steel",
+            "type": f"C{grade}+encased steel",
             "capacity_kn": round(cap_a, 0),
             "is_safe": cap_a >= axial_load_kn,
         },
         "option_b": {
-            "type": f"C{concrete_grade_n_mm2:.0f}+rebar",
+            "type": f"C{grade}+rebar",
             "capacity_kn": round(cap_b, 0),
             "is_safe": cap_b >= axial_load_kn,
         },
         "recommended": "B" if cap_b >= axial_load_kn and not (cap_a >= axial_load_kn) else (
             "A or B" if cap_a >= axial_load_kn and cap_b >= axial_load_kn else "A" if cap_a >= axial_load_kn else "NEITHER"),
-        "note": (
-            "EN 1994-1-1 §6.7.3.2. A section mass of "
-            f"{i_beam_weight_t:g} t is not an area; pass steel_area_mm2."
-        ),
+        "note": note,
         "concrete_area_mm2": round(concrete if use_i_beam else gross - rebar, 1),
     }
 
