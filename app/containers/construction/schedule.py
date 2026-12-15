@@ -1248,9 +1248,12 @@ class ConstructionScheduleMixin:
         # passes it as input_data, so a params-only read would miss the project
         # location resolved by chat.py. (Same convention as every other action.)
         site_location = p.get("location") or data.get("location")
-        date = p.get("date", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-        supervisor = p.get("supervisor", "Site Manager")
-        project_name = p.get("project_name", "Project")
+        # Read the card's inputs from either channel (see the note above): a
+        # params-only read missed the date given on the workflow path, so the
+        # report was dated today instead of the day it covers.
+        date = p.get("date") or data.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        supervisor = p.get("supervisor") or data.get("supervisor") or "Site Manager"
+        project_name = p.get("project_name") or data.get("project_name") or "Project"
     
         transcriptions = []
         for voice_file in voice_notes:

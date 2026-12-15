@@ -2593,6 +2593,8 @@ class ConstructionDocumentsMixin:
 
         Live M14: the model called wir_form (refused) then Groq 413'd.
         """
+        data = input_data if isinstance(input_data, dict) else {}
+        p = params or {}
         text = self._joined_operator_text(input_data, params)
         if not (text or "").strip():
             return {
@@ -2603,38 +2605,20 @@ class ConstructionDocumentsMixin:
                     "an RFP with no facts"
                 ),
             }
-        refs = []
-        for token in (
-            "RFI002",
-            "SOPR",
-            "UMA Stormwater DDC 20212200076",
-            "20212200076",
-        ):
-            if token.lower() in text.lower():
-                refs.append(token)
-        grp = bool(re.search(r"\bgrp\b", text, re.I))
-        channel = bool(re.search(r"closed concrete channel", text, re.I))
-        mh = re.search(r"(\d+)\s*-?\s*manhole", text, re.I)
-        manholes = mh.group(1) if mh else ""
-        option = []
-        if grp:
-            option.append("formed GRP radiused section")
-        if channel:
-            option.append("closed concrete channel")
-        option_s = " or ".join(option) or "the alternative stated by the operator"
-        scope = (
-            f"Remove the {manholes + '-manhole ' if manholes else ''}"
-            f"radius cluster and install a {option_s}."
-        )
         from app.core.procedure_actions import procedure_metadata
         meta = procedure_metadata("rfp_management", project_id=_project_id_of(input_data, params))
+        # The scope is the works the caller describes -- no package is assumed.
+        # (15 Dec ruling: the former stormwater-manhole template and its
+        # literal-token scan were removed whole, with the tests that pinned
+        # them; see the PR body.)
+        scope = text.strip()
+        title_input = str(p.get("procedure_title") or data.get("procedure_title") or "").strip()
+        headline = title_input or (scope.splitlines()[0].strip() if scope else "")
         invitation = (
             "INVITATION TO TENDER\n\n"
-            "You are invited to submit a proposal for a stormwater "
-            "manhole-rationalisation subcontract. The works replace the "
-            f"existing clustered manholes with {option_s}. "
-            "This invitation is a draft from the operator brief; it is not "
-            "an issued tender until the Engineer / Employer confirms issue."
+            "You are invited to submit a proposal for the works described in the "
+            "scope below. This invitation is a draft from the operator brief; it "
+            "is not an issued tender until the Engineer / Employer confirms issue."
         )
         return {
             "status": "success",
@@ -2643,27 +2627,26 @@ class ConstructionDocumentsMixin:
             "procedure_id": meta["procedure_id"],
             "rfp_number": "DRAFT-RFP",
             "issued": False,
-            "title": "RFP — stormwater manhole-rationalisation subcontract",
+            "title": f"RFP — {headline[:80]}" if headline else "RFP (draft)",
             "invitation": invitation,
             "scope_of_works": scope,
-            "references": refs,
+            "references": [],
             "prequalification": [
-                "Stormwater / drainage contractor with GRP or formed-channel experience",
-                "ITP and method statement for live-road excavation and reinstatement",
-                "Capacity to interface with Week 53 collar pours if the alternative is accepted",
+                "Relevant experience in works of this type and scale",
+                "Method statement and inspection-and-test plan for the works",
+                "Health, safety and environment record and resources",
             ],
             "evaluation_method": (
-                "Technical compliance with the accepted alternative (GRP or "
-                "closed channel), programme impact on remaining manhole collars, "
-                "HSE, then commercial. Award recommendation follows the tender analysis procedure."
+                "Technical compliance with the scope, programme, HSE, then "
+                "commercial. Award recommendation follows the tender analysis "
+                "procedure."
             ),
             "key_dates_note": (
-                "Key dates are to be confirmed against the approved programme "
-                "and the SOPR / UMA DDC references named in this brief. "
+                "Key dates are to be confirmed against the approved programme. "
                 "No dates are invented."
             ),
             "note": (
-                "Draft RFP from operator-supplied facts — not an issued "
+                "Draft RFP from the operator-supplied scope — not an issued "
                 "invitation. Write the invitation, scope, prequalification, "
                 "evaluation method, and key-date note in full paragraphs."
             ),
