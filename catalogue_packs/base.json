@@ -518,7 +518,7 @@
       "id": "tool:table_rows_read",
       "fingerprint": "sha256:3fe6e0321a2da41e",
       "stage": 100,
-      "approved": true,
+      "approved": false,
       "purpose": "Reads a project workbook (.xlsx, .xls, .csv) row by row. Without sheet: its sheets, one line each (number, name, rows, columns, header rows). With sheet: that sheet's header rows once, then every row with its id and its cells by column letter, as stored, paged. With sheet and match: only the rows whose cells hold that text (case-insensitive; any column, or only match_column's), with the total number of matches and the cap on how many are shown; no match is a stated zero, not an error.",
       "feeds": [
         {
