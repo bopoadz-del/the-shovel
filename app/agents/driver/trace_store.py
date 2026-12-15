@@ -211,11 +211,9 @@ def stamp(record_id: str, by: str, path_right: bool, at: Optional[str] = None,
     # that is not there; the one validator (trace_record) stays the only one.
     trace_record.stamp_verified({}, by, when, path_right)
     rid = str(record_id or "")
-    day, _, ident = rid.partition("/")
-    if not day or not ident:
-        return None
+    day = rid.partition("/")[0]
     try:
-        _dt.date.fromisoformat(day)  # a day that is not a date names no file
+        _dt.date.fromisoformat(day)  # a record_id with no valid <day>/ part names no file
     except ValueError:
         _LOG.info("stamp: record_id %r has no valid <day>/ part; no such record", record_id)
         return None

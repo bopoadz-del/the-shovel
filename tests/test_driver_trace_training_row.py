@@ -151,6 +151,16 @@ def test_the_system_message_is_kept_once_by_its_hash(monkeypatch, other, bad):
     # Negative: not a hash -> nothing is read, nothing escapes the store dir.
     assert trace_store.get_system(bad) is None
 
+    # The hash guard is load-bearing, not cosmetic: a non-hash name is refused
+    # BEFORE the filesystem, even when a file of that name sits in the store
+    # (get_system reads no such file), and put_system writes nothing under it.
+    sysdir = Path(os.environ["DATA_DIR"], "trace_records", "system_messages")
+    sysdir.mkdir(parents=True, exist_ok=True)
+    (sysdir / "notahash.txt").write_text("LEAK", encoding="utf-8")
+    assert trace_store.get_system("notahash") is None  # not the file's contents
+    trace_store.put_system("notahash2", "X")
+    assert not (sysdir / "notahash2.txt").exists()
+
 
 # --- part 2: the stamp door (tester run or user), persisted -----------------
 
@@ -190,6 +200,8 @@ def test_the_stamp_door_stamps_and_persists_for_a_tester_or_a_user(by):
         trace_store.stamp(rid, "tester:r", "yes")
     # A valid verifier but no such record changes nothing.
     assert trace_store.stamp(day + "/0000", "tester:r", True) is None
+    # A well-formed id whose day has no file at all is None, not a crash.
+    assert trace_store.stamp("2099-12-31/abcdef", "tester:r", True) is None
     trace_store.forget_held()
     assert [r for r in trace_store.records(day) if r["record_id"] == rid][0]["verified"]["by"] == by
 
@@ -226,6 +238,11 @@ def test_the_export_writes_a_provider_neutral_row_for_a_verified_record(question
     assert row["tools"] == [{"type": "function", "function": {"name": "calc"}}]
     assert row["target_calls"] == [{"tool": "calc", "args": {"n": 3, "text": "hello"}}]
     assert "provider" not in row and "model" not in row
+
+    # A non-dict in the records stream is skipped, not crashed on: the one row
+    # still comes out.
+    mixed = trace_store.export_rows(trace_store.records(day) + ["garbage", None])
+    assert len(mixed["rows"]) == 1 and mixed["refused"] == []
 
 
 @pytest.mark.parametrize("question_set,gate", [("held_back", "question_set"), ("unset", "question_set")])

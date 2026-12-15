@@ -1,0 +1,99 @@
+"""The admin doors a tester run reaches: stamp one trace record verified, and
+export the day's exportable records as provider-neutral rows (S100).
+
+Driven through the real HTTP route with admin auth. The two route functions are
+imported by name so the mutation gate selects this file for them; the kills
+come through the route (constant_return -> the response loses its fields; the
+missing-argument guard -> no 422; the except's raise -> no 422).
+"""
+from __future__ import annotations
+
+import datetime as dt
+
+import pytest
+
+from app.agents.driver import trace_record, trace_store
+# Named for the mutation gate's test selection (module ref + function name);
+# the behaviour is exercised through the route below.
+from app.routers.admin import admin_export_trace_records, admin_stamp_trace_record
+
+assert admin_stamp_trace_record and admin_export_trace_records  # referenced, not called directly
+
+
+@pytest.fixture(autouse=True)
+def _isolated(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    trace_store.forget_held()
+    yield
+    trace_store.forget_held()
+
+
+def _today():
+    return dt.datetime.now(dt.timezone.utc).date().isoformat()
+
+
+def _saved_teaching_record():
+    """A saved record whose only unmet gate is the stamp."""
+    rec = trace_record.build(turn="t-admin", question="q", rounds=[], final_answer="A",
+                             figures=[{"source": "tool_result"}], ended="answer",
+                             question_set="teaching", seconds=1.0, provider="p", model="m",
+                             system="SYS-ADMIN",
+                             tools_offered=[{"type": "function", "function": {"name": "calc"}}],
+                             messages=[{"role": "user", "content": "q"}],
+                             target_calls=[{"tool": "calc", "args": {"n": 1}}])
+    trace_store.put_system(rec["full"]["system"], "SYS-ADMIN")
+    return trace_store.save(rec, "conv-admin", user_id="u1", project_id="pr1")
+
+
+@pytest.mark.parametrize("by", ["tester:nightly", "user:cp-user"])
+def test_admin_stamp_then_export_through_the_route(monkeypatch, tmp_path, by):
+    from fastapi.testclient import TestClient
+
+    from app.core import jwt_auth
+    from app.core import users as users_store
+    from app.main import app
+
+    def headers(uid, role):
+        users_store.ensure_user_exists(uid, role=role, email=f"{uid}@local")
+        return {"Authorization": f"Bearer {jwt_auth.create_token(uid)}"}
+
+    admin, user = headers("tr2-admin", "admin"), headers("tr2-user", "user")
+    rid = _saved_teaching_record()
+
+    with TestClient(app) as client:
+        # Non-admin is refused at both doors.
+        assert client.post("/v1/admin/trace-records/stamp",
+                           json={"record_id": rid, "by": by, "path_right": True},
+                           headers=user).status_code == 403
+        assert client.get(f"/v1/admin/trace-records/export?day={_today()}",
+                          headers=user).status_code == 403
+
+        # Missing record_id -> 422 (kills the stamp guard's drop_rule and its
+        # raise's swallow_exception).
+        assert client.post("/v1/admin/trace-records/stamp",
+                           json={"by": by, "path_right": True}, headers=admin).status_code == 422
+        # The model can never stamp, even with admin auth.
+        assert client.post("/v1/admin/trace-records/stamp",
+                           json={"record_id": rid, "by": "model:x", "path_right": True},
+                           headers=admin).status_code == 422
+        # A missing record is 404.
+        assert client.post("/v1/admin/trace-records/stamp",
+                           json={"record_id": _today() + "/0000", "by": by, "path_right": True},
+                           headers=admin).status_code == 404
+
+        # The valid stamp returns its fields (kills constant_return: a None body
+        # would carry none of them).
+        r = client.post("/v1/admin/trace-records/stamp",
+                        json={"record_id": rid, "by": by, "path_right": True}, headers=admin)
+        assert r.status_code == 200
+        assert r.json()["verified"]["by"] == by and r.json()["exportable"] is True
+
+        # Export: a bad day is 422 (kills the except's swallow_exception); the
+        # good day returns the row (kills constant_return).
+        assert client.get("/v1/admin/trace-records/export?day=not-a-day",
+                          headers=admin).status_code == 422
+        exp = client.get(f"/v1/admin/trace-records/export?day={_today()}", headers=admin)
+        assert exp.status_code == 200
+        body = exp.json()
+        assert body["exported"] == 1 and body["refused"] == []
+        assert body["rows"][0]["messages"][0] == {"role": "system", "content": "SYS-ADMIN"}
