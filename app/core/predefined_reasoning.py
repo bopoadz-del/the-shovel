@@ -674,10 +674,9 @@ def _gate_confidence_stamps(text: str, result: Any) -> str:
 # "SAR 1,200/day" that appears in a financial deliverable but nowhere in the
 # computed result is exactly what this catches.
 from app.core.currencies import (
-    AFTER_BOUNDARY, BEFORE_BOUNDARY, MONEY_CODE_AFTER_NUMBER, MONEY_CODE_BEFORE_NUMBER,
+    AFTER_BOUNDARY, BEFORE_BOUNDARY, MONEY_CODE_AFTER_NUMBER, MONEY_CODE_BEFORE_NUMBER, PRICE_UNIT,
 )
-_RATE_UNIT = (r"(?:/|per\s+)\s*(?:day|month|week|year|hour|hr|man-?hour|m3|m²|m2|"
-              r"m³|sqm|sq\s?m|kg|tonne|ton|t|lm|l\.?m|no\.?|unit|each|ea)")
+_RATE_UNIT = PRICE_UNIT
 _NUM = r"\d[\d,]*(?:\.\d+)?"
 # money figure with the currency on either side, OR a number followed by a rate
 # unit. Read through the one table: bounded so a code is not read inside a word

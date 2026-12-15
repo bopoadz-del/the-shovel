@@ -274,6 +274,7 @@ def test_a_capital_word_or_an_in_word_code_is_not_money(text):
     assert _MONEY_FIGURE.search(text) is None
 
 
-@pytest.mark.parametrize("text", ["CAD 1,200.00", "SAR 500", "500 usd", "TWD 1,200"])
+@pytest.mark.parametrize("text", ["CAD 1,200.00", "SAR 500", "500 usd", "TWD 1,200", "CAD 850/m3",
+                                  "MAD 1200 PER DAY", "12,000 CAD", "TRY 40.50", "40.50 TRY"])
 def test_a_real_money_figure_is_still_read_as_money(text):
     assert _MONEY_FIGURE.search(text) is not None

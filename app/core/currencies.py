@@ -64,30 +64,35 @@ CODE_OR_SYMBOL_PATTERN = f"(?:{CODE_PATTERN}|{SYMBOL_PATTERN})"
 #      are here so no figure reader can leave them out.
 #   2. A plain code or a symbol is money with any number ("SAR 500", "$5"). A
 #      WORD_CODE -- a code whose lower-case form is an ordinary word or a
-#      construction term -- is money only when the number is MONEY-SHAPED: it
-#      carries a thousands separator or a decimal part ("CAD 1,200.00"). Bare
+#      construction term -- is money only when the figure says so: the number
+#      is MONEY-SHAPED (a thousands separator or a decimal part, "CAD 1,200.00"
+#      or "12,000 CAD"), or a PRICE UNIT follows it ("CAD 850/m3"). Bare
 #      "TOP 300", "CAD 102", "TMT 16" on a drawing are a word before a
-#      measurement, not money. (A bare measurement like "300 mm" is never
-#      money-shaped, so a unit after the figure needs no separate reader.) This
+#      measurement, not money. This
 #      is the one place that line is drawn; a reader need only choose the
 #      direction (code before or after the number).
 BEFORE_BOUNDARY = r"(?<![A-Za-z0-9])"
 AFTER_BOUNDARY = r"(?![A-Za-z0-9])"
 #: A number carrying a thousands separator or a decimal part.
 MONEY_SHAPED_NUMBER = r"(?:\d{1,3}(?:,\d{3})+(?:\.\d*)?|\d+\.\d+)"
+#: What a price is per: "/m3", "per tonne", "/ day". Read in any case.
+PRICE_UNIT = (r"(?i:(?:/|per\s+)\s*(?:day|month|week|year|hour|hr|man-?hour|m3|m²|m2|"
+              r"m³|sqm|sq\s?m|kg|tonne|ton|t|lm|l\.?m|no\.?|unit|each|ea))")
 #: Currency token for a figure with the code BEFORE the number: a plain code or
 #: symbol reads with any number; a WORD_CODE reads only when a money-shaped
-#: number follows (a lookahead — nothing is consumed, so the reader still
-#: captures the number itself).
+#: number, or a number with a price unit, follows (a lookahead — nothing is
+#: consumed, so the reader still captures the number itself).
 MONEY_CODE_BEFORE_NUMBER = (
     "(?:(?i:" + "|".join(_PLAIN_CODES) + ")"
     "|" + SYMBOL_PATTERN
-    + r"|(?-i:" + "|".join(_WORD_CODES) + r")(?=\s?" + MONEY_SHAPED_NUMBER + r"))"
+    + r"|(?-i:" + "|".join(_WORD_CODES) + r")(?=\s*(?:" + MONEY_SHAPED_NUMBER
+    + r"|\d+\s*" + PRICE_UNIT + AFTER_BOUNDARY + r")))"
 )
 #: Currency token for a figure with the code AFTER the number ("300,000 SAR").
-#: A word code after a bare number cannot be told from a word, and a
-#: variable-width look-behind is not allowed, so only plain codes and symbols
-#: read in this position.
+#: A word code reads here only after the end of a money-shaped number: three
+#: digits behind a comma, or two behind a point, with at most one space.
 MONEY_CODE_AFTER_NUMBER = (
-    "(?:(?i:" + "|".join(_PLAIN_CODES) + ")|" + SYMBOL_PATTERN + ")"
+    "(?:(?i:" + "|".join(_PLAIN_CODES) + ")|" + SYMBOL_PATTERN
+    + r"|(?:(?<=,\d{3})|(?<=,\d{3}\s)|(?<=\.\d{2})|(?<=\.\d{2}\s))"
+    + "(?-i:" + "|".join(_WORD_CODES) + "))"
 )
