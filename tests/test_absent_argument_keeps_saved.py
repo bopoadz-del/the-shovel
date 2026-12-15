@@ -19,6 +19,7 @@ from app.agents.core import tool_registry
 from app.agents.runtime import get_agent
 from app.core import agent_memory, llm_memory, projects, shovel_memory
 from app.core.privileges import set_caller_role, set_caller_user
+from app.lib.formula_registry import Param
 from tests.test_project_calendar_chain import client  # noqa: F401 -- fixture
 
 AGENT = "project-assistant"
@@ -100,11 +101,25 @@ def test_a_required_argument_left_out_is_refused_and_nothing_changes(saved, tool
     assert _stored(saved) == before
 
 
-def test_every_storing_tool_is_covered_above():
+@pytest.mark.parametrize("owner", tool_registry.OWNERS)
+def test_every_storing_tool_has_left_out_cases_above(owner):
     tool_registry.load()
-    declared = {name for owner in tool_registry.OWNERS for name in tool_registry.tools_of(owner)
-                if tool_registry.get(name).stores}
-    assert declared == {tool for tool, _args, _missing in LEFT_OUT}
+    storing = {n for n in tool_registry.tools_of(owner) if tool_registry.get(n).stores}
+    assert storing <= {tool for tool, _args, _missing in LEFT_OUT}
+
+
+@pytest.mark.parametrize("params", [None, {"note": Param(label="n", kind="text", required=False)}])
+def test_a_storing_tool_must_declare_what_is_required(params):
+    with pytest.raises(ValueError, match="declares which arguments are required"):
+        tool_registry.tool(f"probe_{uuid.uuid4().hex}", owner="base", display_name="Probe",
+                           params=params, stores=True)
+
+
+@pytest.mark.parametrize("tool, args", [("read_memory", {}), ("construction_calc", {})])
+def test_a_tool_that_does_not_store_is_not_held_at_the_door(saved, tool, args):
+    got = _call(saved, tool, args)
+
+    assert "this call stores something" not in str(got["result"])
 
 
 @pytest.mark.parametrize("tool, args", [
