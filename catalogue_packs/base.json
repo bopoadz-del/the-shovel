@@ -362,7 +362,7 @@
       "id": "tool:construction_advisor",
       "fingerprint": "sha256:bdb0915f581390b4",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Searches the curated construction knowledge base (rules, thresholds, reference designs and formulas for buildings, concrete, roads / earthworks / geotech and procurement); each match comes with its source and credibility tier. Given a formula's rule_id from an earlier result and the values the user stated (variable -> number), it evaluates that formula. A domain from earlier results narrows the search; top_k caps the matches (default 5).",
       "not_to_be_confused_with": [
         {
@@ -379,7 +379,7 @@
       "id": "tool:construction_calc",
       "fingerprint": "sha256:b4857385274ba83c",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Runs one of the platform's deterministic calculators, named by calculation, on the inputs given in params (or nested under input). Each figure goes in as the user wrote it, as a string with its sign and unit; the calculator reads the sign and unit, converts what it can and decides whether a negative or zero figure can be used. A required input left out is asked for; an optional one runs on the calculator's declared default, which the answer states. No value is to be invented.",
       "not_to_be_confused_with": [
         {
@@ -392,7 +392,7 @@
       "id": "tool:delegate_to_agent",
       "fingerprint": "sha256:26d8cf11a918fc25",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Hands a task (message) to a named specialist agent and returns that agent's answer and status. It refuses an unknown agent or one the caller may not use (naming the valid ones), a delegation past the maximum depth, and a delegation to an agent already in the chain."
     },
     {
@@ -416,7 +416,7 @@
       "id": "tool:list_memory",
       "fingerprint": "sha256:ea86eea6d8436760",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Lists the names of the working notes kept for this project, with each note's size and the date it was written. The notes hold how to work in the project and what the user told the agent to remember; they belong to this project only, and a note is not verified until the owner keeps it.",
       "not_to_be_confused_with": [
         {
@@ -429,7 +429,7 @@
       "id": "tool:list_project_documents",
       "fingerprint": "sha256:742640f70597bd12",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Lists the documents this project holds, newest first: the total, then a page of up to limit entries (default 100, at most 200; next_offset asks for the next), each with document id, file name, type and size. It reads no document's text; two entries with the same file name are told apart by id.",
       "not_to_be_confused_with": [
         {
@@ -446,7 +446,7 @@
       "id": "tool:read_memory",
       "fingerprint": "sha256:386b9dc692b560d7",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Returns the working note named name for this project, with the date it was written. A note is not verified until the owner keeps it: an answer that uses one says it comes from the notes and whether it is verified, and a figure the user told is shown as told by the user. Calculated figures come from the tools at answer time, never from a note.",
       "not_to_be_confused_with": [
         {
@@ -463,7 +463,7 @@
       "id": "tool:search_general_knowledge",
       "fingerprint": "sha256:bcc3ed5851ad4fef",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Searches the platform's general-knowledge library (standards, codes, guidance and training material), not this project's documents: one call searches every configured library and returns the best top_k passages by score (default 5, at most 20), each cited as general knowledge. With no library configured it returns an error that says so, not an empty search.",
       "not_to_be_confused_with": [
         {
@@ -480,7 +480,7 @@
       "id": "tool:search_project_documents",
       "fingerprint": "sha256:d222939976029a74",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Searches inside this project's documents (imported Drive files included) and returns the passages that best match the query in rank order, up to top_k (default 5): one result per document, made of its best-matching pages, so a larger top_k brings no more of one document. A ranked sample, never every row: no complete count or total. A figure the passages do not show is not yet found, never a claim of absence.",
       "not_to_be_confused_with": [
         {
@@ -501,7 +501,7 @@
       "id": "tool:table_rows_aggregate",
       "fingerprint": "sha256:f2d75478d8fd0fbc",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Counts the workbook rows named by id (ids from table_rows_read) and totals one column over them, or the product of two columns row by row (a quantity times its percent complete). A row whose cell is not a number is listed as not summed. Its count, sum and rows are reported as given, with no figure added by hand.",
       "not_to_be_confused_with": [
         {
@@ -518,7 +518,7 @@
       "id": "tool:table_rows_read",
       "fingerprint": "sha256:3fe6e0321a2da41e",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Reads a project workbook (.xlsx, .xls, .csv) row by row. Without sheet: its sheets, one line each (number, name, rows, columns, header rows). With sheet: that sheet's header rows once, then every row with its id and its cells by column letter, as stored, paged. With sheet and match: only the rows whose cells hold that text (case-insensitive; any column, or only match_column's), with the total number of matches and the cap on how many are shown; no match is a stated zero, not an error.",
       "feeds": [
         {
@@ -541,7 +541,7 @@
       "id": "tool:write_memory",
       "fingerprint": "sha256:e94b571f650ac43b",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Writes the whole working note named name for this project, as JSON text (an object or an array), replacing any note of that name; to add to a note, read it first. A note of what the user told carries told_by_user true and holds only what the user wrote: a figure the user did not write is refused. Notes belong to this project only.",
       "not_to_be_confused_with": [
         {
@@ -554,7 +554,7 @@
       "id": "workflow:esg_sustainability_report",
       "fingerprint": "sha256:5f4a7ac54da65850",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Produces an ESG report covering environment, social and governance indicators for a reporting period, run through run_workflow. For when the user asks for an ESG or sustainability report across carbon, waste, water, safety, workforce and governance. Needs the project's ESG data for the period (carbon, waste, water, safety records, manpower). Inputs (run_workflow params): ESG data (project_data), Reporting period (period), Bill of quantities (boq), Safety records (safety_records), Manpower records (manpower).",
       "not_to_be_confused_with": [
         {

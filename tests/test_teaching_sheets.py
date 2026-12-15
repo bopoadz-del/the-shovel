@@ -112,9 +112,15 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 #: under the 12 Dec policy; sheet 3's 33 formula, knowledge and skill lines on
 #: measurement. The base lines, the chains and the craft (no stage) teach every turn.
 #: 15 Dec: every line whose own check passed is on (tests/test_kernel_packs.py, APPROVED_LINES).
-_SHIPPED_ON_SHEET = {"sheet:money_and_contract": 31,
-                     "sheet:time_and_supply": 54,
-                     "sheet:measurement": 33, "sheet:design": 83, "sheet:site_quality_and_safety": 63}
+# Switched-on lines past the every-turn stage, per sheet, as shipped. The
+# construction kit gates the container's workflow/tool teaching lines, so a
+# profile without the kit holds fewer of them; both counts are pinned.
+_SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 45,
+                         "sheet:time_and_supply": 64,
+                         "sheet:measurement": 35, "sheet:design": 87, "sheet:site_quality_and_safety": 69}
+_SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 31,
+                            "sheet:time_and_supply": 56,
+                            "sheet:measurement": 35, "sheet:design": 86, "sheet:site_quality_and_safety": 63}
 
 
 def _held(sheet, packs, basis, layout):
@@ -135,7 +141,9 @@ def test_as_shipped_a_sheet_holds_its_switched_on_lines_and_no_turn_carries_them
     packs = kernel_packs.load()
     basis = kernel_packs._entries()
     held = _held(sheet, packs, basis, layout)
-    assert len(held) == _SHIPPED_ON_SHEET[sheet_id]
+    pinned = (_SHIPPED_ON_SHEET_KIT if "workflow:value_engineering" in basis
+              else _SHIPPED_ON_SHEET_NO_KIT)
+    assert len(held) == pinned[sheet_id]
     block = kernel_packs.sheet_block(sheet, packs, basis)
     every = kernel_packs.teaching_block(packs, basis)
     for line_id in held:

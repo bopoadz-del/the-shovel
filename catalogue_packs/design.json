@@ -356,7 +356,7 @@
     {
       "id": "formula:concrete_mix_design_sg",
       "fingerprint": "sha256:96f4df01384cd9b5",
-      "approved": false,
+      "approved": true,
       "purpose": "Mix quantities per cubic metre by the absolute-volume method: the cement is 1 / (w/c + 1/SG cement + fine ratio / SG fine + coarse ratio / SG coarse) tonnes, and water, fine and coarse aggregate follow from the ratios, each rounded to the kilogram. With the defaults (SG 3.15, 2.67 and 2.54, proportions 1:2:4) a w/c of 0.5 gives 318 kg cement, 159 litres of water, 636 kg fine and 1272 kg coarse, 2385 kg in all; 0.45 at 1:1.5:3 gives 398, 179, 597 and 1194. A w/c below 0.2 is refused. A dune-sand percentage other than 0 is refused, because no dune-sand gravity is defined. It does not give a strength.",
       "not_to_be_confused_with": [
         {
@@ -413,7 +413,7 @@
     {
       "id": "formula:composite_column_design",
       "fingerprint": "sha256:743191663ddf7d41",
-      "approved": false,
+      "approved": true,
       "purpose": "Compares two different columns of one diameter under an axial load, EN 1994-1-1 §6.7.3.2. A composite column is a structural steel section filled with or encased in concrete, worked from its steel section area (option A); a reinforced concrete column is rebar and concrete cast in a shutter, worked from its reinforcement area (option B). Neither stands in for the other: a column whose own steel is not given is named, not worked, and a call with neither names both missing. Cross-section resistance is Aa x fy + 0.85 x Ac x fck / 1.5 + As x fsk / 1.15; the recommendation is A, B, A or B, or NEITHER among the columns that were worked. For a 600 mm column of C60 with 10000 mm2 of steel and 3000 mm2 of bars, A is 14026 kN and B 10816 kN, so at 8000 kN A or B, at 12000 kN A, and at 20000 kN NEITHER. A section mass is not an area: the I-beam weight does not change the result, and use_i_beam false drops the steel area. Steel and bars larger than the section are refused. Slenderness and buckling are not in it.",
       "not_to_be_confused_with": [
         {
@@ -487,7 +487,7 @@
     {
       "id": "formula:seismic_base_shear",
       "fingerprint": "sha256:25c4a6fa5af2a56a",
-      "approved": false,
+      "approved": true,
       "purpose": "Equivalent lateral-force base shear, V = Cs x W. A seismic coefficient passed is Cs, to either code. Otherwise ASCE 7-16 by default: Cs = SDS x Ie / R; to Eurocode: Cs = ag/g x S x 2.5 / q x lambda. SDS and R (ASCE), and ag/g, S and q (Eurocode), belong to the site and the structural system: when the chosen code needs one and it is not given, the call is refused naming it, not guessed. Ie 1.0 (ASCE) and lambda 0.85 (Eurocode) carry a code default, shown as an assumption the caller can change. 5000 kN at SDS 0.8, R 5 and Ie 1.25 gives 0.2 and 1000.0 kN. To Eurocode at ag/g 0.2, S 1.0, q 3.0 and lambda 1.0 gives 0.1667 and 1666.67 kN. A coefficient of 0.1 on 10000 kN gives 1000.0 kN. Only the words ec, eurocode and en select the Eurocode: EC8 is refused in words, not computed to ASCE. The period, the limits on Cs and the distribution up the height are not in it.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -1250,7 +1250,7 @@
       "id": "workflow:carbon_footprint_calculator",
       "fingerprint": "sha256:61e420caee4f6094",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Produces an embodied-carbon report for the project's material quantities, run through run_workflow. For when the user asks for the embodied carbon of the works or its materials, not a wider ESG report. Needs the quantity of each material in the works. Inputs (run_workflow params): Material quantities (quantities).",
       "not_to_be_confused_with": [
         {

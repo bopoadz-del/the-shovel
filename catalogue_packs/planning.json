@@ -1146,7 +1146,7 @@
       "id": "tool:look_ahead",
       "fingerprint": "sha256:3ae2ac6eb4609a58",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Lists, from an uploaded Primavera programme (.xer) or listed activities, the activities whose dates overlap a look-ahead window (weeks or days from an as-of or data date), each with remaining duration, total float, critical flag, WBS and name. With no .xer resolved and no activities listed it returns an error asking for one; it never makes up rows.",
       "not_to_be_confused_with": [
         {
@@ -1159,7 +1159,7 @@
       "id": "tool:resource_histogram",
       "fingerprint": "sha256:2029c83322853b89",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Time-phases a Primavera P6 programme's (.xer) own resource assignments into periods as a manpower histogram, after a CPM run for the early dates. A programme with no resource loading gives an activity-count histogram, never a made-up labour split. A week period is the project's declared working days per week and a month period is a calendar month from the start date, so it needs the project's working week (work_weekdays and holidays, on the call or the project profile) and refuses naming it when none is declared. With no .xer resolved it returns an error.",
       "not_to_be_confused_with": [
         {
@@ -1172,14 +1172,14 @@
       "id": "workflow:daily_site_report",
       "fingerprint": "sha256:6758a5946e0a6fe8",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Produces a daily site report of the day's work, manpower, observations and photos, run through run_workflow. For when the user asks to write up a day on site from notes, voice recordings or photos. Needs the day's notes, voice recordings or site photos. Inputs (run_workflow params): Voice notes (voice_files), Site photos (photos), Report date (date), Site location (location), Supervisor (supervisor)."
     },
     {
       "id": "workflow:generate_wbs",
       "fingerprint": "sha256:d94fd7c2b6677ce0",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Produces a work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable, run through run_workflow. For when the user asks for a WBS, baseline programme or schedule for a project described in a brief. Needs a project brief; BOQ items refine it. Inputs (run_workflow params): Project type (project_type), Start date (start_date), BOQ items (boq_items), Currency (currency).",
       "not_to_be_confused_with": [
         {
@@ -1192,7 +1192,7 @@
       "id": "workflow:look_ahead",
       "fingerprint": "sha256:c07739d2dd4c7417",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Produces a three-to-four-week look-ahead of the activities due in the window, with float and critical flags, run through run_workflow. For when the user asks what work is coming up in the next weeks from the programme. Needs an uploaded Primavera programme (.xer) or its activities. Inputs (run_workflow params): Programme file (schedule_file), Window (weeks) (weeks), Data date (data_date).",
       "not_to_be_confused_with": [
         {

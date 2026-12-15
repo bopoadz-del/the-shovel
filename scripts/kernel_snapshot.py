@@ -61,7 +61,7 @@ def _load_reach_table() -> Any:
 
 
 reach_table = _load_reach_table()
-FILE_KIND, PACK_KIND = reach_table.FILE_KIND, reach_table.PACK_KIND
+FILE_KIND, PACK_KIND, STAGED_ONLY = reach_table.FILE_KIND, reach_table.PACK_KIND, reach_table.STAGED_ONLY
 
 SCHEMA = "kernel-snapshot/1"
 
@@ -150,7 +150,8 @@ def pack_items(packs: dict[str, dict[str, Any]], entries: dict[str, dict[str, An
                 if not line.get("approved"):
                     continue
                 key = f"{part}/{line['id']}"
-                head = {"key": f"pack {kernel_id}|{key}", "id": line["id"], "kind": PACK_KIND[part],
+                head = {"key": f"pack {kernel_id}|{key}", "id": line["id"],
+                        "kind": PACK_KIND.get(part) or STAGED_ONLY[part],
                         "source": f"pack {kernel_id}", "kernel": kernel_id, "part": part}
                 if key not in let:
                     left.append({**head, "why": STALE if key in stale else EXAMPLE})
