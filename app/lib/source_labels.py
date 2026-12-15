@@ -1017,9 +1017,9 @@ def _allowed_currencies(user: str, retrieval: str, supplied: Dict[str, Any],
                         result: Any, calculation: str) -> set:
     allowed = set()
     blob = f"{user or ''}\n{retrieval or ''}"
-    for code in _CURRENCY_CODES:
-        if re.search(rf"\b{code}\b", blob):
-            allowed.add(code)
+    # A code the user or a document wrote, in any case ("in sar"); a code that
+    # is also a word counts in capitals only (the one table's rule).
+    allowed.update(m.group(0).upper() for m in re.finditer(rf"\b(?:{CODE_PATTERN}|(?i:SR))\b", blob))
     for symbol in _CURRENCY_SYMBOLS:
         if symbol in blob:
             allowed.add(symbol)

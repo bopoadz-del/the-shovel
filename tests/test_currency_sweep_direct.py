@@ -102,3 +102,31 @@ async def test_process_office_document_dispatches_and_carries_the_boq_currency(m
     assert out["boq_summary"]["currency"] == currency
     assert out["doc_type"] == "bom"
     assert out["boq_items"]
+
+
+# app.lib.source_labels: the currency a supplied-input answer may show.
+
+@pytest.mark.parametrize("asked,allowed", [
+    ("Price the slab in sar please", {"SAR"}),
+    ("price it in TWD, all floors, from the top", {"TWD"}),
+    ("All rates are in CAD", {"CAD"}),
+    ("price all floors from the cad drawing", set()),
+    ("the rate is £40 per m3", {"£"}),
+])
+def test_allowed_currencies_reads_the_code_as_the_user_wrote_it(asked, allowed):
+    from app.lib.source_labels import _allowed_currencies
+
+    assert _allowed_currencies(asked, "", {}, "", {}) == allowed
+
+
+@pytest.mark.parametrize("text,allowed,units,known,expected", [
+    ("The total is SAR 500.", {"SAR"}, set(), set(), "The total is SAR 500."),
+    ("The total is SAR 500.", {"TWD"}, set(), set(), "The total is 500."),
+    ("The total is 750 EUR.", {"EUR"}, set(), set(), "The total is 750 EUR."),
+    ("The total is 750 EUR.", {"SAR"}, set(), set(), "The total is 750."),
+])
+def test_strip_ungrounded_qualifiers_keeps_only_the_currency_that_was_given(
+        text, allowed, units, known, expected):
+    from app.lib.source_labels import _strip_ungrounded_qualifiers
+
+    assert _strip_ungrounded_qualifiers(text, allowed, units, known) == expected
