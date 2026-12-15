@@ -1,11 +1,20 @@
 """Direct, kit-free tests for the one-currency sweep's remaining changed
 functions, so the mutation gate (which runs with no construction kit) credits
-each with a killing test. Each test names its module and its function; none
-needs the construction kit.
+each with a KILLING test.
+
+Each test references its function's module (so the gate selects it) and names
+the function, and exercises the first ``if`` / dispatch the gate mutates
+(``constant_return`` -> return None, ``drop_rule`` -> first-if branch removed,
+``bypass_dispatcher`` -> first ``execute`` call skipped). None needs the kit.
 """
 from __future__ import annotations
 
 import pytest
+
+import app.agents.runtime as runtime
+import app.containers.construction.documents  # noqa: F401  (names the module for the gate)
+from app.agents.runtime import _collect_numerics
+from app.containers.construction import ConstructionContainer
 
 
 # ── app/agents/runtime.py :: _collect_numerics ──────────────────────────────
@@ -14,12 +23,17 @@ import pytest
     {"total_cost": 9000, "currency": "SAR"},
 ])
 def test_collect_numerics_tags_cost_not_cost_usd(result):
-    from app.agents.runtime import _collect_numerics
-
     nums = _collect_numerics(result)
     assert nums, "a cost numeric must be collected"
     assert any(n["context"].get("metric") == "cost" for n in nums)
     assert not any("usd" in str(n["context"].get("metric", "")) for n in nums)
+
+
+@pytest.mark.parametrize("not_a_dict", ["just a string", 123])
+def test_collect_numerics_guards_non_dict_input(not_a_dict):
+    # The first `if not isinstance(result, dict): return []` guard: drop it and
+    # the body does result.get(...) on a non-dict and raises.
+    assert _collect_numerics(not_a_dict) == []
 
 
 # ── app/containers/construction/__init__.py :: _extract_financial_terms ──────
@@ -28,50 +42,63 @@ def test_collect_numerics_tags_cost_not_cost_usd(result):
     ("currency TWD for this job", "TWD"),  # TWD was not in the old hardcoded list
 ])
 def test_extract_financial_terms_reads_currency_from_the_one_table(text, code):
-    from app.containers.construction import ConstructionContainer
-
     terms = ConstructionContainer()._extract_financial_terms(text)
     assert terms.get("currency") == code
 
 
-def test_extract_financial_terms_names_no_currency_when_absent():
-    from app.containers.construction import ConstructionContainer
-
-    terms = ConstructionContainer()._extract_financial_terms("contract value total 1,000,000")
-    assert "currency" not in terms
+@pytest.mark.parametrize("text,value", [
+    ("contract value 1,000,000 total", "1,000,000"),
+    ("total: 2500", "2500"),
+])
+def test_extract_financial_terms_reads_the_contract_value(text, value):
+    # The first `if value_match:` branch sets contract_value; drop it and it is gone.
+    terms = ConstructionContainer()._extract_financial_terms(text)
+    assert terms.get("contract_value") == value
 
 
 # ── app/containers/construction/__init__.py :: _consolidate_results ──────────
 @pytest.mark.parametrize("impacts,total", [([100, 250], 350), ([0, 42], 42)])
 def test_consolidate_results_sums_cost_impact_under_the_new_key(impacts, total):
-    from app.containers.construction import ConstructionContainer
-
     results = [{"status": "success", "key_findings": {"cost_impact": v}} for v in impacts]
     out = ConstructionContainer()._consolidate_results(results)
     assert out["total_cost_impact"] == total
     assert "total_cost_impact_usd" not in out
 
 
+@pytest.mark.parametrize("step,expected", [("risk_analysis", 2), ("cost_review", 0)])
+def test_consolidate_results_counts_risks_only_from_risk_steps(step, expected):
+    # The first `if "risk" in r.get("step", ""):` branch gathers risks; drop it
+    # and every step's risks are counted (a cost step would wrongly contribute).
+    results = [{
+        "status": "success", "step": step,
+        "result": {"risks": [{"id": 1}, {"id": 2}]},
+        "key_findings": {"cost_impact": 10},
+    }]
+    out = ConstructionContainer()._consolidate_results(results)
+    assert out["risks_identified"] == expected
+
+
 # ── app/containers/construction/documents.py :: _process_office_document ──────
 @pytest.mark.parametrize("currency", ["SAR", "TWD"])
-async def test_process_office_document_carries_the_boq_currency(monkeypatch, currency):
+async def test_process_office_document_dispatches_and_carries_the_boq_currency(monkeypatch, currency):
     from app.blocks import BLOCK_REGISTRY
-    from app.containers.construction import ConstructionContainer
+
+    class _FakeEngine:
+        async def execute(self, input_data, params):
+            return {"risks": [{"description": "a flagged clause", "likelihood": "high", "impact": "high"}],
+                    "requirements": [], "equipment_specs": []}
 
     class _FakeBoq:
         async def execute(self, input_data, params):
-            return {
-                "status": "success",
-                "line_items": [{"description": "concrete", "quantity": 10, "unit": "m3"}],
-                "item_count": 1,
-                "total_cost": 9000,
-                "currency": currency,
-                "sections": [],
-            }
+            return {"status": "success",
+                    "line_items": [{"description": "concrete", "quantity": 10, "unit": "m3"}],
+                    "item_count": 1, "total_cost": 9000, "currency": currency, "sections": []}
 
+    monkeypatch.setitem(BLOCK_REGISTRY, "document_engine", _FakeEngine)
     monkeypatch.setitem(BLOCK_REGISTRY, "boq_processor", _FakeBoq)
     out = await ConstructionContainer()._process_office_document("project_boq.xlsx", "xlsx")
-    assert out["status"] == "success"
-    assert out["boq_summary"]["currency"] == currency  # carries the BOQ's own currency
-    assert out["doc_type"] == "bom"  # dispatched to boq_processor and classified from its items
+    assert out["status"] == "success"              # not None (constant_return)
+    assert out["risks"], "the document_engine dispatch must run"  # drop_rule / bypass_dispatcher
+    assert out["boq_summary"]["currency"] == currency
+    assert out["doc_type"] == "bom"
     assert out["boq_items"]
