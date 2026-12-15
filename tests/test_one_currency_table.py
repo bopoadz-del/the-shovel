@@ -120,6 +120,26 @@ async def test_procurement_item_carries_its_currency_only_when_benchmark_priced(
     assert items and items[0]["unit_cost_currency"] == expected_ccy
 
 
+@pytest.mark.parametrize("item,expect_rate", [("concrete", True), ("moon dust", False)])
+async def test_lookup_unit_cost_with_currency_carries_the_benchmark_currency(monkeypatch, item, expect_rate):
+    """app.containers.construction.boq._lookup_unit_cost_with_currency returns
+    (rate, currency) from the benchmark; (None, None) for an unknown item. The
+    benchmark block is handed in, so this runs with or without the kit."""
+    from app.blocks.historical_benchmark import BENCHMARK_CURRENCY, HistoricalBenchmarkBlock
+    from app.containers.construction import ConstructionContainer
+
+    c = ConstructionContainer()
+    monkeypatch.setattr(c, "_get_historical_benchmark_block", HistoricalBenchmarkBlock, raising=False)
+    rate, ccy = await c._lookup_unit_cost_with_currency(item, "m3")
+    if expect_rate:
+        assert rate is not None and ccy == BENCHMARK_CURRENCY
+    else:
+        assert (rate, ccy) == (None, None)
+    # no benchmark source at all -> (None, None), not a fabricated rate
+    monkeypatch.setattr(c, "_get_historical_benchmark_block", lambda: None)
+    assert await c._lookup_unit_cost_with_currency(item, "m3") == (None, None)
+
+
 @pytest.mark.parametrize("actual,average,impact", [(120, 100, 40), (90, 100, -20)])
 def test_cost_impact_names_no_currency(actual, average, impact):
     """app.blocks.sympy_reasoning: _compute_cost_impacts."""
