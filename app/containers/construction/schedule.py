@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .helpers import _safe_float, _safe_iso_date
+from .helpers import _safe_float, _safe_iso_date, as_rows
 from app.lib.pm_computations import duration_badge, duration_days_from_rate
 
 logger = logging.getLogger(__name__)
@@ -1162,7 +1162,10 @@ class ConstructionScheduleMixin:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
-        systems = p.get("systems") or data.get("systems") or data.get("equipment", [])
+        # A system may be given as a plain name; read it as the system's name
+        # rather than crashing on it.
+        systems = as_rows(p.get("systems") or data.get("systems")
+                          or data.get("equipment") or [], text_key="name")
         project_name = p.get("project_name", data.get("project_name", "Project"))
         handover_date = p.get("handover_date") or data.get("handover_date", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
         defects_liability_months = int(p.get("defects_liability_months", data.get("defects_liability_months", 12)))

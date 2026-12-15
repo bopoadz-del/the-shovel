@@ -1181,8 +1181,12 @@ class ConstructionBoqMixin:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
-        spec_sections = p.get("spec_sections") or data.get("specifications") or data.get("spec_sections", [])
-        boq = p.get("boq") or data.get("boq") or data.get("line_items", [])
+        # The card declares spec_sections and line_items; read either, from
+        # whichever channel, and read a plain-string item as its own text.
+        spec_sections = as_rows(p.get("spec_sections") or data.get("specifications")
+                                or data.get("spec_sections") or [])
+        boq = as_rows(p.get("boq") or data.get("boq")
+                      or p.get("line_items") or data.get("line_items") or [])
         project_name = p.get("project_name", data.get("project_name", "Project"))
         contract_start = p.get("contract_start_date")
 
@@ -1352,7 +1356,7 @@ class ConstructionBoqMixin:
         rfis = []
         rfi_num = p.get("start_number", 1)
 
-        for issue in issues[:20]:
+        for issue in as_rows(issues)[:20]:
             desc = issue.get("description", issue.get("context", str(issue)))[:300]
             category = issue.get("type", issue.get("category", "Design Clarification"))
             rfis.append({
