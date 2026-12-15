@@ -1,7 +1,7 @@
 // node --test src/pages/ProjectWorkspace.driverHeader.visible.test.mjs
-// Owner decision 5 Dec: every signed-in UI user answers on the catalogue
-// (driver) path. The backend runs DRIVER_MODE=request, so the UI chat
-// request must carry X-Fork-Driver: on. This proves the page puts the
+// Owner decisions 5 and 7 Dec: every signed-in UI user answers on the
+// model-led path with the working sheet. The backend runs DRIVER_MODE=request,
+// so the UI chat request must carry X-Fork-Driver: sheet. This proves the page puts the
 // header on the /v1/chat/stream request — and only there, not on the
 // page's other API calls.
 import assert from 'node:assert/strict'
@@ -112,14 +112,14 @@ async function ask(ws, text) {
 
 const chatRequests = () => stub.sent.filter((r) => r.method === 'POST' && r.path === '/v1/chat/stream')
 
-test('every chat request carries X-Fork-Driver: on', async () => {
+test('every chat request asks for the working sheet', async () => {
   const ws = await openWorkspace()
   await ask(ws, 'What is the invented pour sequence?')
   await ask(ws, 'List the invented crane lifts.')
   const chats = chatRequests()
   assert.equal(chats.length, 2, 'both questions reached /v1/chat/stream')
   for (const r of chats) {
-    assert.equal(r.driver, 'on', `chat request missing X-Fork-Driver: on (${r.path})`)
+    assert.equal(r.driver, 'sheet', `chat request missing X-Fork-Driver: sheet (${r.path})`)
   }
   ws.unmount()
 })
