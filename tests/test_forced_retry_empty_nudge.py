@@ -23,6 +23,36 @@ from tests._fixture_values import STUB_TOKEN_01
 from app.agents import runtime as rt
 from app.agents.runtime import _EMPTY_RESPONSE_FALLBACK, Agent
 
+
+@pytest.fixture(autouse=True)
+def _no_model(monkeypatch):
+    # _call_llm is faked per-test, but the delegated /v1/chat/stream turn also
+    # opens a secondary provider stream (the speculative stream the redirect
+    # cancels), which reached the real provider. In CI that call failed and was
+    # swallowed; the permanent net guard (tests/conftest.py) records it and fails
+    # the test at teardown. Stand in for "no provider" so nothing leaves: the
+    # swallowed side egresses raise, and the secondary stream yields nothing (the
+    # answer these tests assert on comes from the faked _call_llm, not this).
+    from app.core import llm_client
+    from app.core.llm_client import ProviderStreamError
+
+    def _no_provider(*_a, **_k):
+        raise RuntimeError("model disabled in tests (no provider configured)")
+
+    async def _no_stream(*_a, **_k):
+        # Raise ProviderStreamError before the first yield — exactly what the
+        # real provider_stream raises on a non-200/transport error, and exactly
+        # what the net guard's block becomes inside it (llm_client.py converts
+        # the connection error to ProviderStreamError). So the turn's handling is
+        # byte-for-byte the pre-guard path, but no socket opens and no attempt is
+        # recorded.
+        raise ProviderStreamError(0, "model disabled in tests (no provider configured)")
+        yield  # pragma: no cover - marks this an async generator
+
+    for _name in ("complete", "complete_json", "provider_post"):
+        monkeypatch.setattr(llm_client, _name, _no_provider, raising=False)
+    monkeypatch.setattr(llm_client, "provider_stream", _no_stream, raising=False)
+
 QUESTIONS = [
     "what is the retention on the Velmor pump skid order?",
     "which sheet shows the Ostrand culvert headwall?",
