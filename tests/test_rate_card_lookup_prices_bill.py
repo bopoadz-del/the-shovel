@@ -54,11 +54,11 @@ def test_resolve_card_ignores_case_and_blanks(asset, ccy):
     assert boq_pricing.resolve_card(asset.lower(), ccy) == (asset, ccy)
 
 
+@pytest.mark.parametrize("blank", [None, "", "  "])
 @pytest.mark.parametrize("asset", list(boq_pricing.available_assets()))
-def test_resolve_card_without_currency_takes_the_cards_first(asset):
-    first = boq_pricing.available_assets()[asset][0]
-    assert boq_pricing.resolve_card(asset) == (asset, first)
-    assert boq_pricing.resolve_card(asset, "") == (asset, first)
+def test_resolve_card_without_currency_never_chooses_between_two(asset, blank):
+    held = boq_pricing.available_assets()[asset]
+    assert boq_pricing.resolve_card(asset, blank) == (asset, held[0] if len(held) == 1 else None)
 
 
 @pytest.mark.parametrize("bad", ["", None, "no such asset type"])

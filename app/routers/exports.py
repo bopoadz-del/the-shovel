@@ -177,7 +177,7 @@ class PriceBoqRequest(BaseModel):
 
     ``document_id`` is an uploaded digital/xlsx BOQ whose rates are blank/0.
     ``asset_type`` selects the rate-card (e.g. "Buildings/Towers"); ``currency``
-    defaults to that asset's sole/first currency. The generated workbook is
+    may be left out only when the card holds that asset in one currency. The generated workbook is
     persisted + eager-indexed unless ``ingest`` is false."""
     document_id: str
     asset_type: str
@@ -933,6 +933,10 @@ async def price_boq(
             400, f"Unknown asset_type '{req.asset_type}'. Valid options: "
                  f"{ {a: c for a, c in assets.items()} }")
     currencies = assets[req.asset_type]
+    if not req.currency and len(currencies) > 1:
+        raise HTTPException(
+            400, f"The rate card holds '{req.asset_type}' in {' and '.join(currencies)}. "
+                 "Name the currency to price in.")
     currency = req.currency or currencies[0]
     if currency not in currencies:
         raise HTTPException(

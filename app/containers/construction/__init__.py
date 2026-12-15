@@ -2353,7 +2353,7 @@ class ConstructionContainer(
 
         # Live UI pack E4: leftover L6 aliased unnamed L×W×D to
         # excavation_volume (bank 900, waste missing). A concrete/raft ask
-        # pins concrete_volume and the documented 5% waste → 945 m3.
+        # pins concrete_volume; waste is added only as the percent given.
         from app.lib.construction_formulas_quantities import (
             resolve_concrete_volume_calc,
             resolve_fw_calc,
