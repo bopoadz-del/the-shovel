@@ -303,9 +303,9 @@
     },
     {
       "id": "skill:safety.s6",
-      "fingerprint": "sha256:dda5b8753f673776",
+      "fingerprint": "sha256:f4c9cc06f1a2f019",
       "approved": true,
-      "purpose": "Toolbox talk from a near miss: what happened in three sentences, why it matters for the crew's next task, the one control everyone applies from today, the question to ask the crew and the sign-in block; no individual is named or implied and no statistic is invented.",
+      "purpose": "A toolbox talk built from a near miss, to brief the crew before their next task.",
       "not_to_be_confused_with": [
         {
           "id": "skill:safety.s4",
