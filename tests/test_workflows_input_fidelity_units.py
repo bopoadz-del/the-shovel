@@ -15,7 +15,7 @@ import pytest
 # Import each submodule by name so the gate's module-reference check matches
 # app.containers.construction{,.boq,.schedule,.helpers,.documents}.
 from app.containers.construction import ConstructionContainer, boq, schedule, helpers, documents  # noqa: F401
-from app.containers.construction.boq import _variation_has_draft_facts
+from app.containers.construction.boq import _variation_has_draft_facts, _vo_line_amount
 from app.containers.construction.helpers import as_rows
 
 # NOT gated on the construction kit: the CI-M mutation gate runs under the
@@ -451,6 +451,68 @@ async def test_variation_status_paths(c, payload, status):
     assert out["status"] == status
     if status == "error" and not payload:
         assert "Provide vo_data" in out["error"]
+
+
+# ── boq._vo_line_amount: a line's cost is amount, else quantity x rate ──────
+@pytest.mark.parametrize("line,expected", [
+    ({"kind": "ADD", "amount": 1000}, 1000.0),                    # amount given directly
+    ({"kind": "ADD", "quantity": 12, "unit": "t", "rate": 3500}, 42000.0),  # qty x rate
+    ({"kind": "OMIT", "quantity": 2, "rate": 1000}, -2000.0),     # OMIT is negative
+    ({"kind": "OMIT", "amount": -500}, -500.0),                   # signed amount kept
+    ({"kind": "ADD", "description": "no cost"}, None),            # neither amount nor qty x rate
+    ({"kind": "ADD", "quantity": 5}, None),                       # rate missing → not priced
+    ("free text", None),                                          # non-dict line → None, no crash
+    (None, None),                                                 # non-dict line → None, no crash
+])
+def test_vo_line_amount(line, expected):
+    assert _vo_line_amount(line) == expected
+
+
+# ── boq.variation_order_manager: top-level schedule_impact_days ─────────────
+@pytest.mark.parametrize("days", [5, 12])
+@pytest.mark.asyncio
+async def test_variation_schedule_impact_top_level(c, days):
+    # The card offers schedule_impact_days at the top level; it must reach the
+    # result like description/amount, not be read only inside variation_data.
+    out = await c.variation_order_manager(
+        {"description": "fire doors", "amount": 42000, "schedule_impact_days": days}, {})
+    assert out["schedule_impact"]["days"] == float(days)
+
+
+@pytest.mark.parametrize("channel", ["input_data", "params"])
+@pytest.mark.asyncio
+async def test_variation_schedule_impact_either_channel(c, channel):
+    payload = {"description": "fire doors", "amount": 42000, "schedule_impact_days": 7}
+    out = (await c.variation_order_manager(payload, {})) if channel == "input_data" \
+        else (await c.variation_order_manager({}, payload))
+    assert out["schedule_impact"]["days"] == 7.0
+
+
+@pytest.mark.parametrize("payload", [
+    {"description": "fire doors", "amount": 42000},
+    {"variation_data": {"description": "extra rebar", "lines": [
+        {"kind": "ADD", "description": "rebar", "quantity": 4, "unit": "t", "rate": 2500}]}},
+])
+@pytest.mark.asyncio
+async def test_variation_schedule_impact_not_given(c, payload):
+    # Not given is reported as "not given", never a fabricated 0.
+    out = await c.variation_order_manager(payload, {})
+    assert out["status"] == "success"
+    assert out["schedule_impact"]["days"] == "not given"
+
+
+# ── boq.variation_order_manager: a qty x rate line is priced, not refused ───
+@pytest.mark.parametrize("qty,rate,net", [
+    (12, 3500, 42000.0),
+    (4, 2500, 10000.0),
+])
+@pytest.mark.asyncio
+async def test_variation_line_qty_rate_priced(c, qty, rate, net):
+    out = await c.variation_order_manager(
+        {"variation_data": {"description": "extra rebar", "lines": [
+            {"kind": "ADD", "description": "rebar", "quantity": qty, "unit": "t", "rate": rate}]}}, {})
+    assert out["status"] == "success"
+    assert out["net"] == net
 
 
 # ── schedule.warranty_maintenance_schedule ─────────────────────────────────

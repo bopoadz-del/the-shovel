@@ -186,7 +186,9 @@ APPROVED_LINES = {
         "chains": {"ceiling_works_scaffold", "rebar_bundle_to_crane_lift"},
     },
     "kernel:design": {
-        "formulas": {"formula:beam_deflection_cantilever_point_load", "formula:beam_deflection_cantilever_udl",
+        "formulas": {"formula:composite_column_design", "formula:concrete_mix_design_sg",
+            "formula:seismic_base_shear",
+            "formula:beam_deflection_cantilever_point_load", "formula:beam_deflection_cantilever_udl",
             "formula:beam_deflection_ss_point_load_midspan", "formula:beam_deflection_ss_udl",
             "formula:beam_governing_moment", "formula:beam_moment_fixed_udl",
             "formula:beam_moment_point_load", "formula:beam_moment_simple", "formula:beam_reactions",
@@ -1770,9 +1772,6 @@ def _signed_after(words, lead):
 #: The lines that stay off, each with its reason: held by the 15 Dec read-back until a code
 #: fix or until its assumed site values are asked for, or dropped from sheet 1 by the owner.
 KEPT_OFF = {
-    "formula:concrete_mix_design_sg": "held: the mix proportions print wrong",
-    "formula:composite_column_design": "held: assumes the designer's choices",
-    "formula:seismic_base_shear": "held: assumes the site's values",
     "formula:leed_points_estimate": "dropped from sheet 1 by the owner",
     "package_cost_per_area": "dropped from sheet 1 by the owner",
     "monthly_values_to_delay_damages": "dropped from sheet 1 by the owner",
@@ -1780,8 +1779,7 @@ KEPT_OFF = {
 
 
 @pytest.mark.parametrize("part,kept_off", [
-    ("formulas", {"formula:concrete_mix_design_sg", "formula:composite_column_design",
-                  "formula:seismic_base_shear", "formula:leed_points_estimate"}),
+    ("formulas", {"formula:leed_points_estimate"}),
     ("chains", {"package_cost_per_area", "monthly_values_to_delay_damages"}),
     ("knowledge", set()),
     ("skills", set()),

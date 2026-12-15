@@ -106,6 +106,37 @@ def _parse_vo_priced_lines(text: str) -> List[Dict[str, Any]]:
     return lines
 
 
+def _vo_line_amount(line: Any) -> Optional[float]:
+    """The signed cost of a supplied variation line.
+
+    A line states its cost either as ``amount`` directly, or as a
+    ``quantity`` and a ``rate`` to be multiplied. The card names those exact
+    fields, so a line given as {quantity, rate} (no amount) is priced here as
+    quantity x rate rather than refused as "no cost". OMIT/DELETE/DEDUCT lines
+    are negative. Returns None when neither an amount nor a usable
+    quantity x rate pair is present.
+    """
+    if not isinstance(line, dict):
+        return None
+    kind = str(line.get("kind") or "").upper()
+    sign = -1.0 if kind in {"OMIT", "OMISSION", "DELETE", "DEDUCT"} else 1.0
+    amt = line.get("amount")
+    if amt is not None and str(amt) != "":
+        val = _parse_money_str(amt) if isinstance(amt, str) else _safe_float(amt, None)
+        if val is not None:
+            # A signed amount keeps its sign; an unsigned magnitude takes the
+            # line's kind.
+            return val if val < 0 else sign * val
+    qty = line.get("quantity")
+    rate = line.get("rate")
+    if qty is not None and rate is not None:
+        q = _parse_money_str(qty) if isinstance(qty, str) else _safe_float(qty, None)
+        r = _parse_money_str(rate) if isinstance(rate, str) else _safe_float(rate, None)
+        if q is not None and r is not None and q != 0 and r != 0:
+            return round(sign * abs(q) * abs(r), 2)
+    return None
+
+
 def _variation_has_draft_facts(vo_data: Any, text: str) -> bool:
     """True when there is a works description and a positive cost.
 
@@ -113,10 +144,10 @@ def _variation_has_draft_facts(vo_data: Any, text: str) -> bool:
     ask1 used to refuse because only ``vo_data.direct_cost`` counted.
     """
     data = vo_data if isinstance(vo_data, dict) else {}
-    # Pre-supplied priced lines (e.g. built from a top-level `amount`) are draft
-    # facts in their own right.
+    # Pre-supplied priced lines (e.g. built from a top-level `amount`, or a line
+    # given as quantity x rate with no amount) are draft facts in their own right.
     if isinstance(data.get("lines"), list) and any(
-        _safe_float(l.get("amount")) for l in data["lines"] if isinstance(l, dict)
+        _vo_line_amount(l) for l in data["lines"] if isinstance(l, dict)
     ):
         return True
     desc = str(data.get("description") or "").strip()
@@ -2121,6 +2152,14 @@ class ConstructionBoqMixin:
                     "unit": None,
                     "description": str(top_desc or vo_data.get("description") or "variation"),
                 }]}
+        # `schedule_impact_days` is a card input at the top level too; read it
+        # from either channel like description/amount. Not given stays unset so
+        # the result can say "not given" rather than a fabricated 0.
+        top_sched = data.get("schedule_impact_days")
+        if top_sched is None:
+            top_sched = p.get("schedule_impact_days")
+        if top_sched is not None and vo_data.get("schedule_impact_days") is None:
+            vo_data = {**vo_data, "schedule_impact_days": top_sched}
         existing_vos = as_rows(data.get("existing_vos") or p.get("existing_vos") or [])
         contract_file = data.get("contract_file") or p.get("contract_file")
         contract_value = data.get("contract_value") or p.get("contract_value") or 0
@@ -2157,6 +2196,17 @@ class ConstructionBoqMixin:
                     ) if x
                 )
             )
+        # Each supplied line carries its cost either as `amount` or as a
+        # `quantity` and `rate` to multiply; price the latter here (card fields)
+        # so a qty x rate line is not refused as "no cost".
+        priced_lines = [
+            {**l, "amount": _vo_line_amount(l)} if isinstance(l, dict) else l
+            for l in priced_lines
+        ]
+        priced_lines = [
+            l for l in priced_lines
+            if not isinstance(l, dict) or l.get("amount") is not None
+        ]
         priced_net = (
             round(sum(float(l.get("amount") or 0) for l in priced_lines), 2)
             if priced_lines else None
@@ -2243,7 +2293,18 @@ class ConstructionBoqMixin:
             float(cumulative.get("percent_of_contract") or 0),
             vo_type,
         )
-        schedule_impact = vo_data.get("schedule_impact_days", 0)
+        # Schedule impact is the caller's figure when given (either channel,
+        # folded in above); when it is not given the result says "not given"
+        # rather than a fabricated 0 days.
+        _sched_raw = vo_data.get("schedule_impact_days")
+        if _sched_raw is None:
+            schedule_impact = "not given"
+        else:
+            _sched_num = (
+                _parse_money_str(_sched_raw) if isinstance(_sched_raw, str)
+                else _safe_float(_sched_raw, None)
+            )
+            schedule_impact = _sched_num if _sched_num is not None else _sched_raw
         vo_document = self._generate_vo_document(
             vo_number, vo_description, pricing, vo_type, lines=priced_lines,
         )

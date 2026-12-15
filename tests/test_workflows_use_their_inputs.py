@@ -123,6 +123,27 @@ async def test_variation_without_scope_or_cost_is_refused():
     assert out["ok"] is False
 
 
+@pytest.mark.asyncio
+async def test_variation_uses_top_level_schedule_impact_days():
+    # Given at the top level, the days reach the result; omitted, it says so.
+    a = _answer(await _run("variation_order_manager",
+                           {"description": "fire doors", "amount": 42000, "schedule_impact_days": 5}))
+    assert "'days': 5" in a or '"days": 5' in a or "days': 5.0" in a
+    b = _answer(await _run("variation_order_manager",
+                           {"description": "fire doors", "amount": 42000}))
+    assert "not given" in b.lower()
+
+
+@pytest.mark.asyncio
+async def test_variation_prices_a_quantity_times_rate_line():
+    # A line with a quantity and a rate and no amount is priced, not refused.
+    a = _answer(await _run("variation_order_manager",
+                           {"variation_data": {"description": "extra rebar", "lines": [
+                               {"kind": "ADD", "description": "rebar",
+                                "quantity": 12, "unit": "t", "rate": 3500}]}}))
+    assert "42000" in a.replace(",", "")   # 12 x 3500
+
+
 # ─────────────────────────────────────────────────────────────────────────
 # esg_sustainability_report
 # ─────────────────────────────────────────────────────────────────────────

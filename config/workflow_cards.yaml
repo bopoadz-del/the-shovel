@@ -274,11 +274,15 @@ variation_order_manager:
   use_when: The user asks to draft, issue or log a variation order for instructed changed work
   needs: The variation's scope and its cost
   inputs:
-    variation_data: Variation details
+    variation_data: >-
+      Variation details. May carry a `lines` list; each line is read by these
+      exact fields: kind (ADD or OMIT), description, quantity, unit, rate,
+      amount. A line's cost is its `amount`, or `quantity` x `rate` when both
+      are given and amount is omitted.
     description: Variation description
-    amount: Variation amount
+    amount: Variation amount (one priced line)
     contract_value: Contract value
-    schedule_impact_days: Schedule impact (days)
+    schedule_impact_days: Schedule impact in days (reported "not given" if omitted)
 
 warranty_maintenance_schedule:
   produces: A warranty register and planned maintenance schedule for installed systems
