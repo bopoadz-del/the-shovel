@@ -489,8 +489,11 @@ class ConstructionBoqMixin:
             rates = result.get("rates", {})
             factors = result.get("factors", {})
             currencies.add(rates.get("currency"))
-            base_rate = rates.get("base")
-            adjusted_rate = rates.get("adjusted")
+            # Backward-compat: a saved benchmark result may carry the old
+            # ``base_usd`` / ``adjusted_usd`` keys; read them when the new
+            # keys are absent (the figure keeps the currency it was saved in).
+            base_rate = rates.get("base", rates.get("base_usd"))
+            adjusted_rate = rates.get("adjusted", rates.get("adjusted_usd"))
             location_factor = factors.get("location_factor", 1.0)
             total = (quantity or 0) * (adjusted_rate or 0)
 

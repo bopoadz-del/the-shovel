@@ -123,9 +123,21 @@ def _load_ranges() -> Dict[str, Tuple[float, float]]:
                 if isinstance(state, dict):
                     overrides = state.get("ranges") or state
                     if isinstance(overrides, dict):
+                        applied: Dict[str, Tuple[float, float]] = {}
                         for k, v in overrides.items():
                             if isinstance(v, (list, tuple)) and len(v) == 2:
-                                _RANGES_CACHE[k] = (float(v[0]), float(v[1]))
+                                pair = (float(v[0]), float(v[1]))
+                                _RANGES_CACHE[k] = pair
+                                applied[k] = pair
+                        # Backward-compat: an override saved under an old
+                        # ``material.metric.CURRENCY`` key (or an old ``_usd``
+                        # metric name) is still found under the new
+                        # ``material.metric`` key, unless that new key is itself
+                        # overridden.
+                        for k, pair in applied.items():
+                            canon = _canonical_range_key(k)
+                            if canon != k and canon not in applied:
+                                _RANGES_CACHE[canon] = pair
     except Exception:
         logger.debug(
             "swallowed %s in _load_ranges() — continuing",
@@ -184,6 +196,21 @@ def _normalise_unit(unit: str) -> str:
         "hrs": "hour",
     }
     return mapping.get(unit.strip().lower(), unit.strip())
+
+
+def _canonical_range_key(key: str) -> str:
+    """The new ``material.metric`` form of a possibly-old range key.
+
+    The one table dropped the per-currency third segment (and the ``__none__``
+    slot) and the ``_usd`` marker in the metric name, so a learning_engine
+    override saved as ``concrete.rate_usd_per_m3.SAR`` (old) is read under
+    ``concrete.rate_per_m3`` (new). A key already in the new form is unchanged.
+    """
+    parts = str(key).split(".")
+    material = parts[0] if parts else ""
+    metric = parts[1] if len(parts) > 1 else ""
+    metric = metric.replace("rate_usd_per_", "rate_per_").replace("cost_usd", "cost")
+    return f"{material}.{metric}" if metric else material
 
 
 def _lookup_range(material: str, metric: str) -> Optional[Tuple[float, float]]:

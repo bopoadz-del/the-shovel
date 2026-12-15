@@ -257,6 +257,39 @@ async def test_empirical_no_range_available_is_skipped(block):
     assert "skipped" in _stage(result, "empirical")["reason"]
 
 
+@pytest.mark.parametrize("old,new", [
+    ("concrete.rate_usd_per_m3.SAR", "concrete.rate_per_m3"),
+    ("steel.rate_usd_per_kg.USD", "steel.rate_per_kg"),
+    ("__any__.cost_usd.EUR", "__any__.cost"),
+    ("concrete.rate_per_m3", "concrete.rate_per_m3"),
+])
+def test_old_range_key_maps_to_the_new_one(old, new):
+    from app.blocks.validation_pipeline import _canonical_range_key
+    assert _canonical_range_key(old) == new
+
+
+@pytest.mark.parametrize("old_key,expected", [
+    ("concrete.rate_usd_per_m3.SAR", (188.0, 1875.0)),
+    ("concrete.rate_usd_per_m3.__none__", (60.0, 600.0)),
+])
+def test_a_learning_engine_override_under_an_old_key_is_read_under_the_new_key(monkeypatch, old_key, expected):
+    """Backward-compat: an empirical-range override saved under an old
+    material.metric.CURRENCY key is found under the new material.metric key."""
+    import app.blocks.validation_pipeline as vp
+    from app.blocks import BLOCK_REGISTRY
+    from app.dependencies import block_instances
+
+    class _FakeLearningEngine:
+        def get_state(self, key):
+            return {"ranges": {old_key: list(expected)}} if key == "empirical_ranges" else {}
+
+    monkeypatch.setitem(BLOCK_REGISTRY, "learning_engine", BLOCK_REGISTRY.get("learning_engine", object))
+    monkeypatch.setitem(block_instances, "learning_engine", _FakeLearningEngine())
+    monkeypatch.setattr(vp, "_RANGES_CACHE", None)
+    monkeypatch.setattr(vp, "_RANGES_MTIME", 0.0)
+    assert vp._lookup_range("concrete", "rate_per_m3") == expected
+
+
 # ---------------------------------------------------------------------------
 # Stage 5: operational
 # ---------------------------------------------------------------------------

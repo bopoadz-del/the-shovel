@@ -82,6 +82,17 @@ async def test_recommendation_states_only_the_currency_given(currency, suffix):
     assert f"excess cost: 4,200{suffix} Immediate" in got["recommendation_text"]
 
 
+@pytest.mark.parametrize("amount", [4200, 9900])
+async def test_recommendation_reads_the_old_cost_impact_usd_key(amount):
+    """Backward-compat: a saved variance item carrying only the old
+    cost_impact_usd key is still read as cost_impact (figure keeps its currency)."""
+    from app.blocks.recommendation_template import RecommendationTemplateBlock
+
+    item = {"item": "slab", "variance_pct": 25, "cost_impact_usd": amount}  # old key only
+    got = await RecommendationTemplateBlock().process({"variance_data": [item]}, {})
+    assert f"{amount:,.0f}" in got["recommendation_text"]
+
+
 @pytest.mark.parametrize("item,priced", [("concrete", True), ("an unheard of thing", False)])
 async def test_cost_estimate_from_the_benchmark_carries_a_currency_only_when_priced(item, priced):
     """app.containers.construction.boq: no priced line, no currency."""

@@ -225,6 +225,15 @@ class RecommendationTemplateBlock(UniversalBlock):
         variance_data = data.get("variance_data", [])
         if isinstance(variance_data, dict):
             variance_data = [variance_data]
+        # Backward-compat: a saved variance item may carry the old
+        # ``cost_impact_usd`` key; read it as ``cost_impact`` when the new key
+        # is absent (the figure keeps whatever currency it was saved in).
+        variance_data = [
+            {**it, "cost_impact": it["cost_impact_usd"]}
+            if isinstance(it, dict) and "cost_impact" not in it and "cost_impact_usd" in it
+            else it
+            for it in variance_data
+        ]
 
         # Single rule application
         if rule_key and rule_key in self._rules and not variance_data:
