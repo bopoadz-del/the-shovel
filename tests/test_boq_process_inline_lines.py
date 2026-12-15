@@ -30,6 +30,27 @@ def test_inline_boq_lines_detected():
     )
 
 
+def test_inline_boq_detected_by_row_shape_without_any_fixture_marker():
+    # Structure only (decimal code, worded description, integer qty); no
+    # "synthetic"/"Item,Desc" fixture marker anywhere — two unrelated pastes.
+    from app.core.site_vocab import message_has_inline_boq_lines
+
+    assert message_has_inline_boq_lines(
+        "Price these:\n3.2, Tree removal, 5\n4.1, Excavation to formation, 20\n"
+    )
+    assert message_has_inline_boq_lines(
+        "7.10, Blockwork to boundary wall, 120\n7.20, Plaster two coats, 340\n"
+    )
+    # a named spreadsheet is an uploaded-file ask; plain prose carries no rows
+    assert not message_has_inline_boq_lines("Run boq_process on the attached bill.csv")
+    assert not message_has_inline_boq_lines("What is 2.5 plus 3 in m3 of concrete?")
+    # even when bill-shaped rows are present, a named file is an upload, not an
+    # inline paste — the file-extension guard must still refuse it
+    assert not message_has_inline_boq_lines(
+        "Process bill.csv:\n3.2, Tree removal, 5\n4.1, Excavation to formation, 20\n"
+    )
+
+
 def test_named_calculator_does_not_steal_inline_boq():
     from app.agents.runtime import _message_wants_named_calculator
 
