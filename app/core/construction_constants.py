@@ -25,6 +25,7 @@ DEFAULT_REBAR_RATIO_KG_PER_M3 = 120     # rebar-per-concrete-volume rule of thum
 # Cash-flow / cost defaults (when no project-specific data is supplied).
 DEFAULT_OVERHEAD_PCT = 0.10              # 10% project overhead
 DEFAULT_PROFIT_PCT = 0.08                # 8% profit
+DEFAULT_PRELIM_PCT = 0.15                # 15% preliminaries on varied works
 DEFAULT_CONTINGENCY_PCT = 0.05           # 5% contingency
 DEFAULT_RETENTION_PCT = 0.05             # 5% retention typical
 DEFAULT_ADVANCE_PAYMENT_PCT = 0.10       # 10% advance / mobilization
@@ -43,6 +44,43 @@ DEFAULT_HOURS_PER_WORKDAY = 8.0
 # These vary substantially by mix design; treat as ROM-only.
 DEFAULT_CONCRETE_KGCO2_PER_M3 = 250
 DEFAULT_STEEL_KGCO2_PER_KG = 2.3
+
+# Embodied-carbon factors (kgCO2e per unit) keyed by canonical material+unit.
+# These are published general-knowledge rules of thumb, NOT project data: a
+# reader that uses them must say so and must not silently price a material it
+# has no factor for. Named source so the deliverable can cite it.
+EMBODIED_CARBON_FACTOR_SOURCE = (
+    "Indicative cradle-to-gate embodied-carbon rules of thumb (ICE database / "
+    "RICS Whole Life Carbon ranges); confirm against project EPDs."
+)
+EMBODIED_CARBON_FACTORS: Dict[str, float] = {
+    "concrete_m3": 250.0,
+    "steel_kg": 2.3,
+    "rebar_kg": 1.9,
+    "timber_m3": -500.0,
+    "block_m2": 45.0,
+    "aluminum_kg": 11.0,
+    "glass_m2": 35.0,
+}
+
+# Typical manufacturer/contract warranty durations in months, by system family.
+# General-knowledge defaults (no project warranty schedule supplied); a reader
+# must cite this and must NOT silently assume a duration for a family it does
+# not hold. Named source so the deliverable can cite it.
+WARRANTY_PERIOD_SOURCE = (
+    "Typical manufacturer / main-contract warranty durations by system family; "
+    "confirm against the subcontract warranties and the contract DLP."
+)
+WARRANTY_PERIOD_MONTHS: Dict[str, int] = {
+    "mechanical": 24,
+    "electrical": 12,
+    "plumbing": 12,
+    "vertical_transport": 24,
+    "fire_protection": 12,
+    "architectural": 12,
+    "waterproofing": 60,
+    "structural": 120,
+}
 
 
 # ─────────────────────────────────────────────────────────────────────────

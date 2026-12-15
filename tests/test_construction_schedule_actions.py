@@ -295,17 +295,36 @@ async def test_warranty_maintenance_schedule_respects_input_data(container):
 
 @requires_construction_kit
 @pytest.mark.asyncio
-async def test_commissioning_checklist_default_systems(container):
-    result = await container.commissioning_checklist(
+async def test_commissioning_checklist_no_systems_is_honest_error(container):
+    # No system named → the handler does NOT invent a default pack of systems;
+    # it refuses and names the test types it actually holds.
+    refused = await container.commissioning_checklist(
         input_data={},
         params={"substantial_completion_date": "2025-01-01", "equipment_list": ["chiller", "ups"]},
+    )
+    assert refused["status"] == "error"
+    assert "held_test_types" in refused and refused["held_test_types"]
+
+
+@requires_construction_kit
+@pytest.mark.asyncio
+async def test_commissioning_checklist_explicit_systems(container):
+    result = await container.commissioning_checklist(
+        input_data={},
+        params={
+            "systems": [
+                "electrical", "hvac", "fire_protection", "elevators", "building_envelope",
+            ],
+            "substantial_completion_date": "2025-01-01",
+            "equipment_list": ["chiller", "ups"],
+        },
     )
     assert result["status"] == "success"
     assert result["action"] == "commissioning_checklist_generated"
     assert result["project_phase"] == "pre_handover"
     assert result["substantial_completion_target"] == "2025-01-01"
 
-    # 5 default systems * 2 weeks + 0 extra equipment (2 // 10 == 0) = 10 weeks
+    # 5 systems * 2 weeks + 0 extra equipment (2 // 10 == 0) = 10 weeks
     assert result["commissioning_period_weeks"] == 10
     assert result["completion_target"] == "2025-03-12T00:00:00"
 
@@ -337,7 +356,9 @@ async def test_commissioning_checklist_custom_systems(container):
     result = await container.commissioning_checklist(
         input_data={},
         params={
-            "systems": ["electrical", "mechanical", "fire"],
+            # Canonical held-type names — the handler does not synonym-match
+            # "mechanical"→hvac or "fire"→fire_protection.
+            "systems": ["electrical", "hvac", "fire_protection"],
             "equipment_list": list(range(15)),
             "substantial_completion_date": "2025-06-01",
         },

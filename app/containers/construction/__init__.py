@@ -1762,22 +1762,38 @@ class ConstructionContainer(
         return []
     def _identify_procurement_risks(self, plan: List[Dict]) -> List[Dict]:
         return []
-    def _score_governance(self, metrics: Dict) -> float:
-        score = 70
+    def _score_governance(self, metrics: Dict) -> Optional[float]:
+        # No governance field supplied → not assessed (None), never a 70 floor.
+        fields = ("anti_corruption", "ethics_training", "supplier_audits", "transparency")
+        if all(metrics.get(k) is None for k in fields):
+            return None
+        score = 50
         if metrics.get("anti_corruption"):
             score += 15
-        if metrics.get("ethics_training", 0) > 90:
+        et = metrics.get("ethics_training")
+        if et is not None and et > 90:
             score += 10
         return min(100, score)
     def _generate_esg_recommendations(self, scores: Dict, env: Dict, social: Dict) -> List[str]:
         recs = []
-        if scores["environmental"] < 70:
+        env_score = scores.get("environmental")
+        if env_score is not None and env_score < 70:
             recs.append("Improve waste diversion and recycled content targets")
-        if social.get("ltifr", 0) > 2:
+        ltifr = social.get("ltifr")
+        if ltifr is not None and ltifr > 2:
             recs.append("Strengthen safety training and monitoring")
         return recs
     def _generate_stakeholder_narrative(self, scores: Dict, env: Dict, social: Dict) -> str:
-        return f"This project demonstrates {'strong' if scores['overall'] >= 70 else 'moderate'} ESG performance with overall score {scores['overall']:.1f}."
+        overall = scores.get("overall")
+        if not overall:
+            return (
+                "ESG performance cannot be stated — no scorable environmental, "
+                "social or governance data was supplied."
+            )
+        return (
+            f"This project demonstrates {'strong' if overall >= 70 else 'moderate'} "
+            f"ESG performance with overall score {overall:.1f}."
+        )
     def _add_years_str(self, date_str: Optional[str], years: int) -> str:
         if not date_str:
             return "TBD"

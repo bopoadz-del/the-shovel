@@ -69,6 +69,14 @@ claims_builder:
 commissioning_checklist:
   produces: A commissioning checklist and test plan for building systems and equipment
   use_when: The user asks for commissioning steps, tests or witness points before handover
+  needs: The system(s) to commission, named from the held test types
+  inputs:
+    systems: >-
+      System(s) to commission. Held test types: electrical, hvac, fire_protection,
+      plumbing, elevators, building_envelope, waterproofing, reservoir, bms. A name
+      not in this list is reported back as not held, never mapped to a neighbour.
+    substantial_completion_date: Target substantial completion date
+    equipment_list: Equipment to be commissioned
   needs: The systems or equipment list, or the specification
   inputs:
     systems: Systems

@@ -390,9 +390,14 @@ class TestGenerateCarbonReport:
         )
         assert result["status"] == "success"
         assert result["action"] == "carbon_report"
-        assert result["total_embodied_carbon_kg"] == 100 * 250 + 1000 * 2.3 + 5 * 100
+        # An unknown material is NOT priced at a made-up default factor — it is
+        # named and excluded from the total (only the two known factors count).
+        assert result["total_embodied_carbon_kg"] == 100 * 250 + 1000 * 2.3
         assert result["total_tonnes_co2"] == round(result["total_embodied_carbon_kg"] / 1000, 2)
-        assert len(result["breakdown"]) == 3
+        assert result["unknown_materials"] == ["unknown_item"]
+        assert result["partial"] is True
+        assert result["factor_source"]
+        assert len(result["breakdown"]) == 3  # two priced + the named-unknown row
 
 
 class TestRiskRegisterAutoPopulate:
@@ -604,12 +609,18 @@ class TestESGSustainabilityReport:
     async def test_esg_sustainability_report(self, container):
         result = await container.esg_sustainability_report(
             {
-                "project_data": {"contract_value": 5_000_000},
+                # Governance + social data must be real for a full rating; the
+                # pillars are no longer scored off placeholder floors.
+                "project_data": {
+                    "contract_value": 5_000_000,
+                    "anti_corruption": True,
+                    "ethics_training": 95,
+                },
                 "boq": [
                     {"material_type": "concrete", "quantity": 1000, "unit": "m3", "total_cost": 150_000},
                     {"material_type": "steel", "quantity": 5000, "unit": "kg", "total_cost": 50_000},
                 ],
-                "manpower": {"total_workers": 50},
+                "manpower": {"total_workers": 50, "ltifr": 0, "local_percent": 85},
                 "safety_records": [],
             },
             {"period": "annual"},
@@ -621,6 +632,8 @@ class TestESGSustainabilityReport:
         assert "environmental" in result
         assert "social" in result
         assert "governance" in result
+        # Carbon is computed from the BOQ's material/quantity/unit lines.
+        assert result["environmental"]["carbon_emissions_tons"] is not None
         assert result["esg_scores"]["rating"] in {"A", "B", "C", "D"}
 
 
