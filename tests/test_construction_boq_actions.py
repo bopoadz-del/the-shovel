@@ -78,7 +78,7 @@ class TestProcurementItemFields:
     @pytest.mark.parametrize("src,expected", [
         ({"category": "Precast", "lead_time_weeks": 16, "supplier_type": "Precaster"},
          ("Precast", 16, "Precaster")),
-        ({"category": "Steelwork", "lead": 10, "supplier": "Fabricator"},
+        ({"category": "Steelwork", "lead_time": 10, "supplier": "Fabricator"},
          ("Steelwork", 10, "Fabricator")),
     ])
     def test_reads_the_callers_fields(self, container, src, expected):
