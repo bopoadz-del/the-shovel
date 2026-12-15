@@ -24,7 +24,7 @@ import threading
 import uuid
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 _LOG = logging.getLogger(__name__)
 _LOCK = threading.Lock()
@@ -210,16 +210,19 @@ def get_system(digest: str) -> Optional[str]:
 
 
 def stamp(record_id: str, by: str, path_right: bool, at: Optional[str] = None,
-          now: Optional[_dt.datetime] = None) -> Optional[Dict[str, Any]]:
+          now: Optional[_dt.datetime] = None,
+          may_open: Optional[Callable[[Dict[str, Any]], bool]] = None) -> Optional[Dict[str, Any]]:
     """The door a tester run or a user uses to stamp one saved record verified.
 
     Stamps the record ``record_id`` (``<day>/<uuid>``) by ``by``
     (``tester:<run>`` or ``user:<id>``) with ``path_right``, and persists the
     stamp in that day's file (the line is rewritten in place under the lock).
     Returns the stamped record, or None when no record of that id is there.
-    Raises ``ValueError`` for a verifier that is not a tester or a user, or a
-    non-bool ``path_right`` -- the model that wrote the answer can never stamp
-    it, whether or not the record is found."""
+    When ``may_open`` is given and returns False for the found record, nothing
+    is stamped and None is returned (the file is unchanged) -- a caller may not
+    stamp a chat it could not open. Raises ``ValueError`` for a verifier that
+    is not a tester or a user, or a non-bool ``path_right`` -- the model that
+    wrote the answer can never stamp it, whether or not the record is found."""
     from app.agents.driver import trace_record
 
     when = str(at) if at else (now or _dt.datetime.now(_dt.timezone.utc)).astimezone(
@@ -243,6 +246,8 @@ def stamp(record_id: str, by: str, path_right: bool, at: Optional[str] = None,
         stamped: Optional[Dict[str, Any]] = None
         for i, row in enumerate(rows):
             if isinstance(row, dict) and row.get("record_id") == rid:
+                if may_open is not None and not may_open(row):
+                    return None  # caller may not open this chat: refused, file unchanged
                 stamped = trace_record.stamp_verified(row, by, when, path_right)
                 rows[i] = stamped
                 break
@@ -256,13 +261,19 @@ def stamp(record_id: str, by: str, path_right: bool, at: Optional[str] = None,
     return stamped
 
 
-def export_rows(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+def export_rows(rows: Iterable[Dict[str, Any]],
+                may_open: Optional[Callable[[Dict[str, Any]], bool]] = None) -> Dict[str, Any]:
     """The export: provider-neutral training rows from ``rows``, one per
     exportable record (its messages with the system message put back from the
     store, the tools offered, and the target calls), and a refusal naming the
     gate(s) each other record fails. Nothing exportable is left out; no
     gated-out record (a held-back or unset question, an unverified or
-    wrong-path record, a figure with no source) becomes a row."""
+    wrong-path record, a figure with no source) becomes a row.
+
+    When ``may_open`` is given and returns False for a record, ``"access"`` is
+    named beside any gate it fails and the record is refused: its text, its
+    question and its tool results appear in no row and no refusal -- only its
+    id and the reasons. A record the caller may not open never becomes a row."""
     from app.agents.driver import trace_record
 
     kept: List[Dict[str, Any]] = []
@@ -270,7 +281,10 @@ def export_rows(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     for record in rows or []:
         if not isinstance(record, dict):
             continue
-        fails = trace_record.gate_failures(record)
+        fails: List[str] = []
+        if may_open is not None and not may_open(record):
+            fails.append("access")
+        fails += trace_record.gate_failures(record)
         if fails:
             refused.append({"record_id": record.get("record_id"), "gates": fails})
             continue

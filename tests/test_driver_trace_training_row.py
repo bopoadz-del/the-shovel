@@ -360,7 +360,9 @@ def test_the_admin_stamp_and_export_routes(monkeypatch, by):
         users_store.ensure_user_exists(uid, role=role, email=f"{uid}@local")
         return {"Authorization": f"Bearer {jwt_auth.create_token(uid)}"}
 
-    admin, user = headers("tr-admin", "admin"), headers("cp-user", "user")
+    # The caller at the doors is the project owner AND an admin, so it may open
+    # the chat; a separate non-admin covers the 403 path.
+    admin, other = headers("cp-user", "admin"), headers("cp-other", "user")
     on = store.create_project("sheet project", user_id="cp-user")["id"]
     _scripted(monkeypatch, [{"content": "Sheet answer."}])
     conv = f"ws-{on}-1700000000000"
@@ -370,13 +372,13 @@ def test_the_admin_stamp_and_export_routes(monkeypatch, by):
                           headers=admin).status_code == 200
         client.post("/v1/agents/project-assistant/chat/stream",
                     json={"message": "hello", "project_id": on, "conversation_id": conv},
-                    headers=user)
+                    headers=admin)
         rid = trace_store.records(_today(), conv)[0]["record_id"]
 
         # A non-admin cannot reach the door; the model never could.
         assert client.post("/v1/admin/trace-records/stamp",
                            json={"record_id": rid, "by": by, "path_right": True},
-                           headers=user).status_code == 403
+                           headers=other).status_code == 403
         # The model is refused by the verifier rule even with admin auth.
         assert client.post("/v1/admin/trace-records/stamp",
                            json={"record_id": rid, "by": "model:x", "path_right": True},
@@ -393,7 +395,7 @@ def test_the_admin_stamp_and_export_routes(monkeypatch, by):
 
         # The export writes the row; a non-admin cannot download it.
         assert client.get(f"/v1/admin/trace-records/export?day={_today()}",
-                          headers=user).status_code == 403
+                          headers=other).status_code == 403
         assert client.get("/v1/admin/trace-records/export?day=not-a-day",
                           headers=admin).status_code == 422
         exp = client.get(f"/v1/admin/trace-records/export?day={_today()}&conversation_id={conv}",

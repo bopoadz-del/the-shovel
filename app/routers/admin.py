@@ -386,6 +386,32 @@ def admin_set_driver_mode(body: Dict[str, Any] = Body(...), auth: dict = Depends
     return {"email": user["email"], "driver_mode": user["driver_mode"]}
 
 
+def _trace_record_may_open(record: Dict[str, Any], auth: Dict[str, Any]) -> bool:
+    """The ``may_open(record)`` check for the trace export and stamp doors: True
+    only when the caller (``auth``) could open the record's own chat, by the
+    same check ``carried_sheet`` uses (`_enforce_conversation_access`). A record
+    with no conversation id, or one the caller may not open, is False -- its
+    text never reaches an answer; only its id and the reason do. Admin role
+    alone does not open another user's chat."""
+    from fastapi import HTTPException as _HTTPException
+
+    from app.routers.agents import _enforce_conversation_access
+
+    conversation_id = str((record or {}).get("conversation") or "")
+    if not conversation_id:
+        return False
+    try:
+        _enforce_conversation_access(conversation_id, auth)
+    except _HTTPException as refused:
+        # Not an error: the caller may not open this chat, so the record is
+        # refused. Ids only (conversation id, status) -- never its words,
+        # the same as carried_sheet logs a refusal.
+        logger.info("trace access refused: conversation %s for user %s (%s)",
+                    conversation_id, auth.get("user_id"), getattr(refused, "status_code", ""))
+        return False
+    return True
+
+
 @router.get("/v1/admin/trace-records")
 def admin_trace_records(day: str = Query(..., description="UTC day, YYYY-MM-DD"),
                         conversation_id: Optional[str] = Query(None),
@@ -426,10 +452,13 @@ def admin_stamp_trace_record(body: Dict[str, Any] = Body(...), auth: dict = Depe
     if not isinstance(path_right, bool):
         raise HTTPException(422, "path_right must be true or false.")
     try:
-        stamped = trace_store.stamp(record_id, by, path_right, at=str(at) if at else None)
+        stamped = trace_store.stamp(record_id, by, path_right, at=str(at) if at else None,
+                                    may_open=lambda rec: _trace_record_may_open(rec, auth))
     except ValueError as why:
         raise HTTPException(422, str(why))
     if stamped is None:
+        # No such record, or the caller may not open that chat: 404 either way,
+        # the file unchanged and nothing of the record in the answer.
         raise HTTPException(404, f"No trace record {record_id!r}.")
     return {"record_id": record_id, "verified": stamped.get("verified"),
             "path_right": stamped.get("path_right"), "exportable": trace_record.exportable(stamped)}
@@ -451,7 +480,7 @@ def admin_export_trace_records(day: str = Query(..., description="UTC day, YYYY-
         rows = trace_store.records(day, conversation_id)
     except ValueError:
         raise HTTPException(422, "day must be a date written YYYY-MM-DD.")
-    out = trace_store.export_rows(rows)
+    out = trace_store.export_rows(rows, may_open=lambda rec: _trace_record_may_open(rec, auth))
     body = json.dumps({"day": day, "conversation_id": conversation_id,
                        "exported": len(out["rows"]), "rows": out["rows"],
                        "refused": out["refused"]}, ensure_ascii=False, default=str)

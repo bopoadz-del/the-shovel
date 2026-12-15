@@ -141,3 +141,117 @@ def test_the_day_download_never_serves_the_full_turn(monkeypatch, tmp_path, ques
         assert body["count"] == 1
         assert "full" not in body["records"][0]
         assert doc_secret not in r.text  # the document's text never rides out here
+
+
+def _ws_record(secret, pid, conv, owner="acc-owner"):
+    rec = trace_record.build(turn="t", question=secret, rounds=[], final_answer="A",
+                             figures=[{"source": "tool_result"}], ended="answer",
+                             question_set="teaching", seconds=1.0, provider="p", model="m",
+                             system="SYS",
+                             messages=[{"role": "user", "content": secret},
+                                       {"role": "tool", "name": "fetch", "content": secret}],
+                             target_calls=[])
+    trace_store.put_system(rec["full"]["system"], "SYS")
+    return trace_store.save(rec, conv, user_id=owner, project_id=pid)
+
+
+@pytest.mark.parametrize("secret", ["SECRET-ALPHA budget overrun", "SECRET-BETA penalty clause"])
+def test_the_export_and_stamp_doors_refuse_a_chat_the_caller_cannot_open(monkeypatch, tmp_path, secret):
+    """The export and stamp doors apply the same conversation access check
+    `carried_sheet` uses: a second admin who may not open the chat is refused
+    with "access" on export (the secret nowhere in the body) and gets 404 on
+    stamp (the file unchanged). The owner still gets the full row."""
+    from fastapi.testclient import TestClient
+
+    from app.core import jwt_auth
+    from app.core import projects as store
+    from app.core import users as users_store
+    from app.main import app
+
+    def headers(uid, role):
+        users_store.ensure_user_exists(uid, role=role, email=f"{uid}@local")
+        return {"Authorization": f"Bearer {jwt_auth.create_token(uid)}"}
+
+    owner, other = headers("acc-owner", "admin"), headers("acc-other", "admin")
+    pid = store.create_project("access project", user_id="acc-owner")["id"]
+    conv = f"ws-{pid}-1700000000000"
+    rid = _ws_record(secret, pid, conv)
+    day = rid.split("/")[0]
+
+    with TestClient(app) as client:
+        # The other admin may NOT open this chat.
+        r = client.post("/v1/admin/trace-records/stamp",
+                        json={"record_id": rid, "by": "tester:n", "path_right": True}, headers=other)
+        assert r.status_code == 404 and secret not in r.text
+        assert trace_store.records(day)[0].get("verified") is None  # file unchanged
+        exp = client.get(f"/v1/admin/trace-records/export?day={day}", headers=other)
+        assert exp.status_code == 200
+        b = exp.json()
+        assert b["exported"] == 0
+        assert b["refused"][0]["record_id"] == rid and "access" in b["refused"][0]["gates"]
+        assert secret not in exp.text  # no text of a chat the caller cannot open
+
+        # The owner may open it: stamp succeeds, then the export gives the row.
+        assert client.post("/v1/admin/trace-records/stamp",
+                           json={"record_id": rid, "by": "user:acc-owner", "path_right": True},
+                           headers=owner).status_code == 200
+        own = client.get(f"/v1/admin/trace-records/export?day={day}", headers=owner)
+        assert own.status_code == 200 and own.json()["exported"] == 1
+        assert secret in own.text  # the legitimate row carries the user's words, for the owner
+
+
+@pytest.mark.parametrize("conv", [None, ""])
+def test_the_export_refuses_a_record_with_no_conversation(monkeypatch, tmp_path, conv):
+    """A record with no conversation id cannot be access-checked, so it is
+    refused with "access" -- never exported."""
+    from fastapi.testclient import TestClient
+
+    from app.core import jwt_auth
+    from app.core import users as users_store
+    from app.main import app
+
+    def headers(uid, role):
+        users_store.ensure_user_exists(uid, role=role, email=f"{uid}@local")
+        return {"Authorization": f"Bearer {jwt_auth.create_token(uid)}"}
+
+    admin = headers("nc-admin", "admin")
+    secret = "SECRET no-conversation record"
+    rec = trace_record.build(turn="t", question=secret, rounds=[], final_answer="A",
+                             figures=[{"source": "tool_result"}], ended="answer",
+                             question_set="teaching", seconds=1.0, provider="p", model="m",
+                             system="SYS", messages=[{"role": "user", "content": secret}],
+                             target_calls=[])
+    trace_store.put_system(rec["full"]["system"], "SYS")
+    rid = trace_store.save(rec, conv, user_id="nc-user", project_id="nc-pid")
+    day = rid.split("/")[0]
+
+    with TestClient(app) as client:
+        exp = client.get(f"/v1/admin/trace-records/export?day={day}", headers=admin)
+        assert exp.status_code == 200
+        b = exp.json()
+        assert b["exported"] == 0
+        assert b["refused"][0]["record_id"] == rid and "access" in b["refused"][0]["gates"]
+        assert secret not in exp.text
+
+
+@pytest.mark.parametrize("conversation,allow,expected", [
+    ("ws-p-1", True, True),    # a chat the caller may open
+    ("", True, False),         # no conversation id -> cannot be access-checked
+    ("ws-p-2", False, False),  # a chat the caller may not open
+])
+def test_trace_record_may_open(monkeypatch, conversation, allow, expected):
+    """`_trace_record_may_open` is True only for a chat the caller can open.
+    No conversation id is False; a denied access is False (the guard matters,
+    even when the check would allow)."""
+    import app.routers.agents as agents
+    from fastapi import HTTPException
+
+    from app.routers.admin import _trace_record_may_open
+
+    if allow:
+        monkeypatch.setattr(agents, "_enforce_conversation_access", lambda c, a: None)
+    else:
+        def deny(c, a):
+            raise HTTPException(404, "Conversation not found")
+        monkeypatch.setattr(agents, "_enforce_conversation_access", deny)
+    assert _trace_record_may_open({"conversation": conversation}, {"user_id": "u"}) is expected
