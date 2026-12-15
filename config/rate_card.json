@@ -1,0 +1,5 @@
+{
+  "_comment": "The built-in rate card: the currency its published sources quote their figures in.",
+  "currency": "SAR",
+  "benchmark_currency": "USD"
+}

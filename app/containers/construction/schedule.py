@@ -2186,7 +2186,7 @@ class ConstructionScheduleMixin:
                     "status": "error",
                     "error": (
                         "Provide either per-event cost_impact values in `events`, "
-                        "or a positive `daily_rate` (USD/day) from your project's "
+                        "or a positive `daily_rate` (money per day) from your project's "
                         "preliminaries / site overhead records."
                     ),
                 }

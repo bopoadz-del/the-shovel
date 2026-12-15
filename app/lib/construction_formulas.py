@@ -1612,7 +1612,7 @@ def _extract_rebar_cost_from_ask(text: str, out: Dict[str, Any]) -> None:
                 out["quantity_kg"] = tonnes * 1000.0 if isinstance(tonnes, float) else tonnes
     if not _ask_present(out, "material_price_per_t"):
         match = re.search(
-            rf"{_ASK_NUM}\s*(?:SAR|USD|AED)?\s*/\s*t(?:onne)?s?\b",
+            rf"{_ASK_NUM}\s*(?:{CODE_OR_SYMBOL_PATTERN})?\s*/\s*t(?:onne)?s?\b",
             text, re.IGNORECASE,
         )
         if match:
@@ -2025,13 +2025,16 @@ def _bind_grade_labels(fn: Any, grades: List[Tuple[Tuple[int, int], str, float, 
             found[owners[0]] = formula_registry.grade_value(params[owners[0]], strength, label)
 
 
+from app.core.currencies import (
+    BEFORE_BOUNDARY, CODE_OR_SYMBOL_PATTERN, CODES, MONEY_CODE_BEFORE_NUMBER,
+)
 #: Currency codes and symbols written in front of a figure ("USD 150000",
 #: "$5,000"). Only these are dropped: three capitals before a number are
-#: otherwise a standard ("ACI 318") or a code and stay as written.
-_CURRENCY_CODES = ("USD", "EUR", "GBP", "SAR", "AED", "QAR", "KWD", "OMR", "BHD", "EGP", "JOD", "INR",
-                   "PKR", "CNY", "JPY", "KRW", "AUD", "NZD", "CAD", "CHF", "SGD", "HKD", "ZAR", "TRY",
-                   "MYR", "IDR", "THB", "PHP", "BRL", "MXN", "SEK", "NOK", "DKK", "PLN", "RUB", "NGN", "KES")
-_CURRENCY_BEFORE_RE = re.compile(r"(?<![A-Za-z])(?:(?:" + "|".join(_CURRENCY_CODES) + r")\s*|[$€£¥]\s*)(?=[+-]?\d)")
+#: otherwise a standard ("ACI 318"), a word-code before a measurement
+#: ("TOP 300") or a code and stay as written. A word-code is dropped only in
+#: front of a money-shaped figure (the one table draws that line).
+_CURRENCY_CODES = tuple(sorted(CODES))
+_CURRENCY_BEFORE_RE = re.compile(BEFORE_BOUNDARY + MONEY_CODE_BEFORE_NUMBER + r"\s*(?=[+-]?\d)")
 # A currency code written anywhere in the ask ("... in AED", "SAR 1,200"): read
 # from the ORIGINAL text, before _normalize_ask strips a currency that sits in
 # front of a figure. Used only to fill a currency label the data otherwise lacks.

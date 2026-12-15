@@ -12,6 +12,7 @@ chat block as a fallback; see ``app/blocks/chat.py``.
 
 from __future__ import annotations
 
+from app.core.currencies import CODE_PATTERN as _CUR_CODE_PATTERN
 from app.core.offload import off_loop as _off_loop
 from app.core.offload import to_thread_in as _to_thread_in
 from app.core.turn_timing import timed as _turn_timing_stage
@@ -5866,7 +5867,10 @@ def _sanitize_citation_labels(text: str) -> str:
 # soup; this gate does not, because that chunk is not rate-semantic and 450 does
 # not sit next to a currency/rate-unit. Flag-controlled (COST_GROUNDING_GATE,
 # default on); never raises (a gate must never break an answer).
-from app.lib.source_labels import CURRENCY_TOKEN as _CG_CURRENCY
+from app.core.currencies import (
+    AFTER_BOUNDARY as _CG_AFTER_B, BEFORE_BOUNDARY as _CG_BEFORE_B,
+    MONEY_CODE_AFTER_NUMBER as _CG_CUR_AFTER, MONEY_CODE_BEFORE_NUMBER as _CG_CUR_BEFORE,
+)
 # Pricing DENOMINATORS only (per-unit rate units), never bare dimensions like
 # mm/cm — a "450 mm" dimension must never read as a rate.
 _CG_RATE_UNIT = (
@@ -5876,16 +5880,17 @@ _CG_RATE_UNIT = (
 )
 _CG_NUM = r"\d[\d,]*(?:\.\d+)?"
 _CG_MONEY_RE = re.compile(
-    rf"{_CG_CURRENCY}\s*({_CG_NUM})"       # SAR 300 / $1,200
-    rf"|({_CG_NUM})\s*{_CG_CURRENCY}"      # 300 SAR
-    rf"|({_CG_NUM})\s*{_CG_RATE_UNIT}",    # 55 /m³ / 1,200 per day
+    rf"{_CG_BEFORE_B}{_CG_CUR_BEFORE}\s*({_CG_NUM})"   # SAR 300 / $1,200 / CAD 1,200.00
+    rf"|({_CG_NUM})\s*{_CG_CUR_AFTER}{_CG_AFTER_B}"    # 300 SAR
+    rf"|({_CG_NUM})\s*{_CG_RATE_UNIT}",                # 55 /m³ / 1,200 per day
     re.IGNORECASE,
 )
 # A chunk is rate-semantic if it carries currency or explicit rate/price
-# vocabulary. Drawing dimension-tables (pure numbers + BEND/PIPE/mm labels)
-# match none of these, so their numbers never ground a cost claim.
+# vocabulary. Drawing dimension-tables (pure numbers + BEND/PIPE/mm labels, and
+# capitalised word codes like TOP/ALL/TMT before a bare measurement) match none
+# of these, so their numbers never ground a cost claim.
 _CG_RATE_SEMANTIC_RE = re.compile(
-    rf"{_CG_CURRENCY}|\b(?:unit\s*rate|rate\b|priced?|pricing|tender\s*price|"
+    rf"{_CG_BEFORE_B}{_CG_CUR_BEFORE}|\b(?:unit\s*rate|rate\b|priced?|pricing|tender\s*price|"
     r"bill\s+of\s+quantit|boq|cost\s*/|/\s*m[23³²]|per\s+m[23³²]|per\s+tonne|"
     r"per\s+kg|sar/|usd/)\b",
     re.IGNORECASE,
@@ -7633,11 +7638,18 @@ _CALC_DEFAULTS_ASK_RE = re.compile(
     r"|cost_buildup_"
     r")"
 )
+from app.core.currencies import (
+    AFTER_BOUNDARY as _AFTER_B, BEFORE_BOUNDARY as _BEFORE_B,
+    MONEY_CODE_AFTER_NUMBER as _MONEY_AFTER, MONEY_CODE_BEFORE_NUMBER as _MONEY_BEFORE,
+)
+#: Currency words a bill prints as words, not ISO codes; always money.
+_DOC_CCY_WORDS = r"Dhs?|dirhams?|riyals?"
+# A money figure in a document, read through the one table: bounded, and a word
+# code (ALL, TOP, CAD, TMT, ...) counts only with a money-shaped number, so a
+# capitalised word before a measurement ("TOP 300 MM") is not a foreign cost.
 _DOC_COST_RE = re.compile(
-    r"(?i)(?:\b(?:SAR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR|Dhs?|dirhams?)\s*"
-    r"\d[\d,]*(?:\.\d+)?"
-    r"|\d[\d,]*(?:\.\d+)?\s*"
-    r"(?:SAR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR|Dhs?|dirhams?)\b)"
+    rf"(?i)(?:{_BEFORE_B}(?:{_MONEY_BEFORE}|{_DOC_CCY_WORDS})\s*\d[\d,]*(?:\.\d+)?"
+    rf"|\d[\d,]*(?:\.\d+)?\s*(?:{_MONEY_AFTER}|{_DOC_CCY_WORDS}){_AFTER_B})"
 )
 _COST_SELLING_UNITS = (
     ("selling_price_per_m3", "/m3"),
@@ -8220,7 +8232,7 @@ _DELAY_DAMAGES_ANSWER_RE = re.compile(r"(?i)delay\s+damages")
 # including VAT, then restated the elected including-VAT figure.
 _ACA_INCL_CLAIM_RE = re.compile(
     r"(?i)(?:the\s+)?accepted\s+contract\s+amount\s+including\s+vat\s+is\s+"
-    r"(SAR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR)\s*"
+    r"(" + _CUR_CODE_PATTERN + r")\s*"
     r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d{2})\.?",
 )
 # Time for Completion ask: graft prepended "…is 90 days." then the model stated 852.
@@ -13352,7 +13364,7 @@ def _collect_numerics(result: Any) -> list[dict[str, Any]]:
     # sympy_reasoning / recommendation_template / formula_executor_v2 shapes
     for key, ctx_extra in (
         ("variances",     {"metric": "percent",   "label": "variance_pct"}),
-        ("cost_impacts",  {"metric": "cost_usd",  "label": "cost_impact"}),
+        ("cost_impacts",  {"metric": "cost",      "label": "cost_impact"}),
     ):
         items = result.get(key)
         if isinstance(items, list):
@@ -13372,7 +13384,7 @@ def _collect_numerics(result: Any) -> list[dict[str, Any]]:
         out.append({
             "value": result["total_cost"],
             "unit": result.get("currency") or "",
-            "context": {"metric": "cost_usd", "currency": result.get("currency") or ""},
+            "context": {"metric": "cost", "currency": result.get("currency") or ""},
         })
 
     # formula_executor result envelope
@@ -13437,12 +13449,20 @@ async def _auto_validate(envelope: dict[str, Any]) -> None:
         if not isinstance(vr, dict):
             continue
         v_overall = vr.get("overall")
-        per.append({
+        entry = {
             "value": n.get("value"),
             "unit": n.get("unit"),
             "overall": v_overall,
             "first_failure": vr.get("first_failure"),
-        })
+        }
+        # Carry an out-of-band currency figure's advisory note (the sanity band
+        # does not fail the answer; the model judges it): band, source and the
+        # currency the band was published in.
+        emp = (vr.get("stages") or {}).get("empirical")
+        if isinstance(emp, dict) and emp.get("advisory"):
+            entry["advisory"] = emp["advisory"]
+            entry["advisory_note"] = emp.get("reason")
+        per.append(entry)
         if v_overall == "fail" and overall == "pass":
             overall = "fail"
             first_failure = vr.get("first_failure")
@@ -15350,7 +15370,7 @@ def _graft_complete_calc_answer(
                 return text
             if result.get("total_cost") is not None and result.get("duration") is not None:
                 line = format_productivity_cost_line(result, composed.get("currency") or "")
-                if line and re.search(r"\b(?:SAR|AED|USD|GBP|EUR)\b", line, re.I):
+                if line and re.search(r"\b" + _CUR_CODE_PATTERN + r"\b", line, re.I):
                     return line
             return composed["line"]
 

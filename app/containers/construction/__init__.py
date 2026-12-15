@@ -16,6 +16,7 @@ from .documents import ConstructionDocumentsMixin
 from .qto import ConstructionQtoMixin
 from .schedule import ConstructionScheduleMixin
 
+from app.core.currencies import CODE_PATTERN
 logger = logging.getLogger(__name__)
 
 
@@ -328,7 +329,7 @@ class ConstructionContainer(
         retention_match = re.search(r'(?:retention|retainage)[\s\w]{0,30}(\d+)%', text, re.IGNORECASE)
         if retention_match:
             terms["retention"] = f"{retention_match.group(1)}%"
-        currency_match = re.search(r'(?:currency|in|amounts)[\s\w]{0,20}(USD|EUR|GBP|AED|SAR|QAR)', text, re.IGNORECASE)
+        currency_match = re.search(r'(?:currency|in|amounts)[\s\w]{0,20}(' + CODE_PATTERN + r')\b', text, re.IGNORECASE)
         if currency_match:
             terms["currency"] = currency_match.group(1)
         return terms
@@ -1971,7 +1972,7 @@ class ConstructionContainer(
     
         return {
             "workflow_steps_completed": len(results),
-            "total_cost_impact_usd": total_cost_impact,
+            "total_cost_impact": total_cost_impact,
             "total_schedule_impact_days": total_schedule_impact,
             "risks_identified": len(all_risks),
             "critical_issues": len([r for r in results if r.get("status") == "error"]),

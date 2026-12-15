@@ -37,6 +37,7 @@ FIGURE_ALLOWED_TYPES = {"preference", "user_choice"}
 _FIGURE_RE = re.compile(r"\d")
 
 
+from app.core.currencies import CODE_OR_SYMBOL_PATTERN
 def value_figures(text: Any) -> List[str]:
     """The figures of ``text`` that are VALUES, as written.
 
@@ -57,7 +58,7 @@ def value_figures(text: Any) -> List[str]:
     from app.lib import construction_formulas as _cf
 
     unit = _cf._TEXT_UNIT_RE
-    ccy = rf"(?:{'|'.join(_cf._CURRENCY_CODES)}|[$€£¥])"
+    ccy = CODE_OR_SYMBOL_PATTERN
     num = r"\d[\d,]*(?:\.\d+)?"
     locator_edge = r"(?<![\w.,/$-])"
     patterns = [

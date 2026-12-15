@@ -190,7 +190,7 @@ class _HistoricalStub:
     async def process(self, data, params):
         self.calls.append(params)
         return {"status": "success", "item": params["item"],
-                "rates": {"adjusted_usd": self.rate}}
+                "rates": {"adjusted": self.rate}}
 
 
 @pytest.mark.asyncio
@@ -205,7 +205,7 @@ async def test_single_item_without_a_card_asset_is_labelled_historical(
     got = await container.benchmark_lookup({"item": "an item", "unit": "m3"}, params)
 
     assert got["status"] == "success"
-    assert got["rates"]["adjusted_usd"] == rate
+    assert got["rates"]["adjusted"] == rate
     assert len(stub.calls) == 1
     assert got["rate_basis"].startswith("historical benchmark book")
     assert got["rate_card_asset_types"] == boq_pricing.available_assets()

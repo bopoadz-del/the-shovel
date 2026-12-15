@@ -663,14 +663,19 @@ def tool_label(tool: str, inputs: Optional[Dict[str, Any]] = None) -> str:
     return name + (f" ({shown})" if shown else "")
 
 
-#: Currency tokens the cost gate already treats as money. One list, so a
+from app.core.currencies import (
+    CODE_PATTERN, CODES, MONEY_CODE_AFTER_NUMBER, MONEY_CODE_BEFORE_NUMBER, SYMBOL_PATTERN, SYMBOLS,
+)
+#: Currency tokens the cost gate already treats as money, read through the one
+#: table: a word code (ALL, TOP, CAD, TMT, ...) counts only with a money-shaped
+#: number, so a capitalised word before a measurement ("TOP 300 MM") is left
+#: alone. "SR" is a bill's short form for the Saudi riyal. One source, so a
 #: supplied-input answer and that gate agree on what a currency is.
-CURRENCY_TOKEN = r"(?:SAR|SR|USD|US\$|AED|EUR|GBP|QAR|KWD|OMR|BHD|﷼|\$|€|£)"
+CURRENCY_TOKEN_BEFORE = rf"(?:{MONEY_CODE_BEFORE_NUMBER}|SR)"
+CURRENCY_TOKEN_AFTER = rf"(?:{MONEY_CODE_AFTER_NUMBER}|SR)"
 
-_CURRENCY_CODES = frozenset({
-    "SAR", "SR", "USD", "AED", "EUR", "GBP", "QAR", "KWD", "OMR", "BHD",
-})
-_CURRENCY_SYMBOLS = frozenset({"$", "€", "£", "﷼", "US$"})
+_CURRENCY_CODES = CODES | {"SR"}
+_CURRENCY_SYMBOLS = frozenset(SYMBOLS)
 
 # A demonstrative comparison ("above that limit") whose noun was never
 # introduced. The noun is the kind of limit a sentence can point at.
@@ -1012,9 +1017,9 @@ def _allowed_currencies(user: str, retrieval: str, supplied: Dict[str, Any],
                         result: Any, calculation: str) -> set:
     allowed = set()
     blob = f"{user or ''}\n{retrieval or ''}"
-    for code in _CURRENCY_CODES:
-        if re.search(rf"\b{code}\b", blob, re.IGNORECASE):
-            allowed.add(code)
+    # A code the user or a document wrote, in any case ("in sar"); a code that
+    # is also a word counts in capitals only (the one table's rule).
+    allowed.update(m.group(0).upper() for m in re.finditer(rf"\b(?:{CODE_PATTERN}|(?i:SR))\b", blob))
     for symbol in _CURRENCY_SYMBOLS:
         if symbol in blob:
             allowed.add(symbol)
@@ -1064,13 +1069,13 @@ def _strip_ungrounded_qualifiers(text: str, allowed_ccy: set, allowed_units: set
         return ""
 
     text = re.sub(
-        rf"(?<![A-Za-z0-9])({CURRENCY_TOKEN})\s*(?=\d)",
+        rf"(?<![A-Za-z0-9])({CURRENCY_TOKEN_BEFORE})\s*(?=\d)",
         drop_currency,
         text,
         flags=re.IGNORECASE,
     )
     text = re.sub(
-        rf"(?<=\d)\s*({CURRENCY_TOKEN})(?![A-Za-z0-9])",
+        rf"(?<=\d)\s*({CURRENCY_TOKEN_AFTER})(?![A-Za-z0-9])",
         drop_currency,
         text,
         flags=re.IGNORECASE,

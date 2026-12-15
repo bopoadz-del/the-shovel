@@ -177,7 +177,7 @@ async def test_empirical_concrete_rate_in_range_passes(block):
     result = await _run(block, {
         "value": 200,
         "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_usd_per_m3"},
+        "context": {"material_type": "concrete", "metric": "rate_per_m3"},
     })
     assert _stage(result, "empirical")["pass"] is True
 
@@ -193,37 +193,39 @@ async def test_empirical_sar_currency_lookup(block):
 
 
 @pytest.mark.asyncio
-async def test_empirical_out_of_range_fails(block):
-    result = await _run(block, {
-        "value": 1_000_000,
-        "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_usd_per_m3"},
-    })
-    assert _stage(result, "empirical")["pass"] is False
-    assert result["first_failure"] == "empirical"
+@pytest.mark.parametrize("value,extra", [
+    (700, {}),
+    (1_000_000, {}),
+    (600, {"slack_factor": 0.5}),
+    (700, {"strict": True}),
+])
+async def test_empirical_cost_band_is_advisory_not_a_failure(block, value, extra):
+    # A cost band is a general figure published in one currency; outside it the
+    # check advises (band, source, the currency it was published in) and does
+    # NOT fail the answer. strict and slack do not apply to a currency band.
+    ctx = {"material_type": "concrete", "metric": "rate_per_m3", **extra}
+    result = await _run(block, {"value": value, "unit": "USD/m3", "context": ctx})
+    emp = _stage(result, "empirical")
+    assert emp["pass"] is True
+    assert result.get("first_failure") != "empirical"
+    assert emp["advisory"]["band"] == [50.0, 500.0]
+    assert emp["advisory"]["band_currency"] == "USD"
+    assert emp["advisory"]["source"]
 
 
 @pytest.mark.asyncio
-async def test_empirical_borderline_flagged(block):
+@pytest.mark.parametrize("value,unit", [(15000, "JPY/m3"), (350000, "VND/m3")])
+async def test_empirical_small_unit_currency_rate_is_advised_not_failed(block, value, unit):
+    # The yen/dong false-failure the sweep fixes: a small-unit-currency rate is
+    # far outside the USD band but must not fail -- it is advised; the model judges.
     result = await _run(block, {
-        "value": 700,
-        "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_usd_per_m3"},
+        "value": value, "unit": unit,
+        "context": {"material_type": "concrete", "metric": "rate_per_m3"},
     })
-    assert _stage(result, "empirical")["pass"] is True
-    assert _stage(result, "empirical").get("borderline") is True
-    assert result.get("borderline") is True
-
-
-@pytest.mark.asyncio
-async def test_empirical_strict_mode_rejects_borderline(block):
-    result = await _run(block, {
-        "value": 700,
-        "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_usd_per_m3", "strict": True},
-    })
-    assert _stage(result, "empirical")["pass"] is False
-    assert "strict" in _stage(result, "empirical")["reason"]
+    emp = _stage(result, "empirical")
+    assert emp["pass"] is True
+    assert result.get("first_failure") != "empirical"
+    assert emp["advisory"]["band"] == [50.0, 500.0]
 
 
 @pytest.mark.asyncio
@@ -234,17 +236,6 @@ async def test_empirical_explicit_range_overrides_file(block):
     })
     assert _stage(result, "empirical")["pass"] is False
     assert "empirical range [0, 100]" in _stage(result, "empirical")["reason"]
-
-
-@pytest.mark.asyncio
-async def test_empirical_slack_factor_clamped_below_one(block):
-    result = await _run(block, {
-        "value": 600,
-        "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_usd_per_m3", "slack_factor": 0.5},
-    })
-    # slack_factor < 1 is clamped to 1.0, so 600 is within [500, 500] -> actually 600 fails.
-    assert _stage(result, "empirical")["pass"] is False
 
 
 @pytest.mark.asyncio
@@ -264,6 +255,39 @@ async def test_empirical_no_range_available_is_skipped(block):
     result = await _run(block, {"value": 123, "context": {"material_type": "foo", "metric": "bar"}})
     assert _stage(result, "empirical")["pass"] is True
     assert "skipped" in _stage(result, "empirical")["reason"]
+
+
+@pytest.mark.parametrize("old,new", [
+    ("concrete.rate_usd_per_m3.SAR", "concrete.rate_per_m3"),
+    ("steel.rate_usd_per_kg.USD", "steel.rate_per_kg"),
+    ("__any__.cost_usd.EUR", "__any__.cost"),
+    ("concrete.rate_per_m3", "concrete.rate_per_m3"),
+])
+def test_old_range_key_maps_to_the_new_one(old, new):
+    from app.blocks.validation_pipeline import _canonical_range_key
+    assert _canonical_range_key(old) == new
+
+
+@pytest.mark.parametrize("old_key,expected", [
+    ("concrete.rate_usd_per_m3.SAR", (188.0, 1875.0)),
+    ("concrete.rate_usd_per_m3.__none__", (60.0, 600.0)),
+])
+def test_a_learning_engine_override_under_an_old_key_is_read_under_the_new_key(monkeypatch, old_key, expected):
+    """Backward-compat: an empirical-range override saved under an old
+    material.metric.CURRENCY key is found under the new material.metric key."""
+    import app.blocks.validation_pipeline as vp
+    from app.blocks import BLOCK_REGISTRY
+    from app.dependencies import block_instances
+
+    class _FakeLearningEngine:
+        def get_state(self, key):
+            return {"ranges": {old_key: list(expected)}} if key == "empirical_ranges" else {}
+
+    monkeypatch.setitem(BLOCK_REGISTRY, "learning_engine", BLOCK_REGISTRY.get("learning_engine", object))
+    monkeypatch.setitem(block_instances, "learning_engine", _FakeLearningEngine())
+    monkeypatch.setattr(vp, "_RANGES_CACHE", None)
+    monkeypatch.setattr(vp, "_RANGES_MTIME", 0.0)
+    assert vp._lookup_range("concrete", "rate_per_m3") == expected
 
 
 # ---------------------------------------------------------------------------
@@ -333,7 +357,7 @@ async def test_params_promoted_to_context(block):
         "value": 200,
         "unit": "USD/m3",
         "material_type": "concrete",
-        "metric": "rate_usd_per_m3",
+        "metric": "rate_per_m3",
     })
     assert result["overall"] == "pass"
 

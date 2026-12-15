@@ -425,12 +425,12 @@ class SymPyReasoningBlock(UniversalBlock):
             impacts.append(
                 {
                     "item_key": v["item_key"],
-                    "cost_impact_usd": round(impact, 2),
+                    "cost_impact": round(impact, 2),
                     "direction": "over" if impact > 0 else "under",
                     "severity": v["severity"],
                 }
             )
-        return sorted(impacts, key=lambda x: abs(x["cost_impact_usd"]), reverse=True)
+        return sorted(impacts, key=lambda x: abs(x["cost_impact"]), reverse=True)
 
     def _generate_recommendations(
         self, variances: List[Dict], spec_data: Dict, drawing_data: Dict
