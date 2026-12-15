@@ -1521,9 +1521,10 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          // Owner decision 5 Dec: every signed-in UI user answers on the
-          // catalogue (driver) path; DRIVER_MODE=request honours this header.
-          'X-Fork-Driver': 'on',
+          // Owner decisions 5 and 7 Dec: every signed-in UI user, in every
+          // project, answers on the model-led path with the working sheet.
+          // DRIVER_MODE=request honours this header.
+          'X-Fork-Driver': 'sheet',
           ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
         },
         body: JSON.stringify({
