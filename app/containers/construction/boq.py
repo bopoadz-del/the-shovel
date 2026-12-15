@@ -2562,8 +2562,9 @@ class ConstructionBoqMixin:
                 "scores": scores,
                 "total_score": total_score,
                 "scoring_basis": basis,
-                "lead_time_weeks": supplier.get("lead_time", 4),
-                "payment_terms": supplier.get("payment_terms", "net_30"),
+                # The supplier's own figures — not invented when unstated.
+                "lead_time_weeks": supplier.get("lead_time"),
+                "payment_terms": supplier.get("payment_terms"),
                 "certifications": supplier.get("certifications", []),
                 "geographic_location": supplier.get("location"),
                 "capabilities": supplier.get("capabilities", []),
@@ -2585,7 +2586,13 @@ class ConstructionBoqMixin:
             capable_suppliers = [s for s in scored_suppliers if material in s.get("capabilities", []) or not s.get("capabilities")]
             if capable_suppliers:
                 best = capable_suppliers[0]
-                order_date = self._subtract_weeks(required_date, best["lead_time_weeks"]) if required_date else "ASAP"
+                # No order date without a stated lead time — it is not invented.
+                if best["lead_time_weeks"] is None:
+                    order_date = None
+                elif required_date:
+                    order_date = self._subtract_weeks(required_date, best["lead_time_weeks"])
+                else:
+                    order_date = "ASAP"
                 procurement_plan.append({
                     "material": material,
                     "boq_item": item.get("id"),

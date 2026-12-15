@@ -1168,7 +1168,11 @@ class ConstructionScheduleMixin:
                           or data.get("equipment") or [], text_key="name")
         project_name = p.get("project_name", data.get("project_name", "Project"))
         handover_date = p.get("handover_date") or data.get("handover_date", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-        defects_liability_months = int(p.get("defects_liability_months", data.get("defects_liability_months", 12)))
+        # The DLP is a contract figure — the caller's. Not invented when absent.
+        _dlp = p.get("defects_liability_months")
+        if _dlp is None:
+            _dlp = data.get("defects_liability_months")
+        defects_liability_months = int(_dlp) if _dlp is not None else None
 
         if not systems:
             return {
@@ -1195,7 +1199,10 @@ class ConstructionScheduleMixin:
         except Exception:
             ho_date = datetime.now(timezone.utc)
 
-        dlp_expiry = (ho_date + timedelta(days=defects_liability_months * 30)).strftime("%Y-%m-%d")
+        dlp_expiry = (
+            (ho_date + timedelta(days=defects_liability_months * 30)).strftime("%Y-%m-%d")
+            if defects_liability_months is not None else None
+        )
 
         for system in systems:
             sys_type = system.get("type", "general")
@@ -1259,7 +1266,7 @@ class ConstructionScheduleMixin:
             "recommendations": [
                 "Register all warranties with suppliers within 30 days of handover",
                 "Set calendar reminders 60 days before warranty expiry for inspection",
-                f"Defects liability period expires {warranty_register[0]['dlp_expiry'] if warranty_register else 'TBD'} — conduct final inspection 30 days prior",
+                f"Defects liability period expires {(warranty_register[0]['dlp_expiry'] if warranty_register else None) or 'not set — provide defects_liability_months'} — conduct final inspection 30 days prior",
             ],
         }
     async def daily_site_report(self, input_data: Any, params: Dict) -> Dict:
