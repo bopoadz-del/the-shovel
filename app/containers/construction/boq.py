@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.construction_types import Measurement, SpecItem, RiskItem
 
-from .helpers import _parse_money_str, _safe_float, _safe_iso_date
+from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
 
 logger = logging.getLogger(__name__)
 
@@ -887,7 +887,11 @@ class ConstructionBoqMixin:
         p = params or {}
 
         quantities = p.get("quantities") or data.get("quantities") or {}
-        boq = p.get("boq") or data.get("boq") or data.get("line_items", [])
+        # The card declares both ``line_items`` and ``boq``; read either, from
+        # whichever channel carried it, and read a plain-string row as that
+        # row's description rather than crashing on it.
+        boq = as_rows(p.get("boq") or data.get("boq")
+                      or p.get("line_items") or data.get("line_items") or [])
         budget = _safe_float(p.get("budget") or data.get("summary", {}).get("total_estimate", 0))
         schedule_start = p.get("schedule_start_date") or data.get("schedule_start_date")
         location = p.get("location") or data.get("location")

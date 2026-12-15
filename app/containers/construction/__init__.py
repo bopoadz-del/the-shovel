@@ -2595,7 +2595,16 @@ class ConstructionContainer(
                 "known_actions": sorted(handlers.keys()),
             }
 
-        result = await handler(input_data, params)
+        # Converge the two input channels: a declared input may reach a handler
+        # in the envelope (``input_data``, the workflow path merges params into
+        # it) or only in ``params`` (the tool-adapter path). Union them so every
+        # handler sees each declared input under its card key, whichever door it
+        # came through. The envelope wins on a conflict (it is the curated,
+        # None-filtered primary); params only adds keys the envelope lacks. A
+        # non-dict ``input_data`` (raw message text) is passed through unchanged.
+        call_input = ({**(params or {}), **input_data}
+                      if isinstance(input_data, dict) else input_data)
+        result = await handler(call_input, params)
 
         # WRITE side of the construction learning loop (W6). Every container
         # action passes through here, so this is the one place that sees a

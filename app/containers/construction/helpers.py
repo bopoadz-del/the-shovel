@@ -70,6 +70,37 @@ def _parse_money_str(value: Any) -> Optional[float]:
         return None
 
 
+def as_rows(value: Any, text_key: str = "description") -> list:
+    """A declared list input as a list of dict rows, so a handler can ``.get``
+    each item without crashing on a plain string.
+
+    A declared list input (issues, bids, systems, BOQ line items, …) may reach
+    a handler as a list of dicts, a list that mixes dicts and plain strings, a
+    single dict, or a single string -- because the model, or the user, gave the
+    item as free text. Every string item becomes ``{text_key: item}``: the
+    item's own words are read as that field (its description / name), never
+    dropped and never replaced by an invented value. ``None`` / empty becomes
+    ``[]``. ``text_key`` is the field the calling handler reads the item's text
+    from (e.g. ``"name"`` for a system, ``"description"`` for a BOQ row)."""
+    if value is None or value == "":
+        return []
+    if isinstance(value, dict):
+        return [value]
+    if isinstance(value, str):
+        return [{text_key: value}]
+    if isinstance(value, (list, tuple)):
+        rows = []
+        for item in value:
+            if isinstance(item, dict):
+                rows.append(item)
+            elif item is None or item == "":
+                continue
+            else:
+                rows.append({text_key: str(item)})
+        return rows
+    return [{text_key: str(value)}]
+
+
 def _safe_iso_date(value: Any) -> Optional[datetime]:
     """Parse a date string tolerating common AEC formats.
 
