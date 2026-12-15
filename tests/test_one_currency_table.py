@@ -94,16 +94,51 @@ async def test_recommendation_reads_the_old_cost_impact_usd_key(amount):
 
 
 @pytest.mark.parametrize("item,priced", [("concrete", True), ("an unheard of thing", False)])
-async def test_cost_estimate_from_the_benchmark_carries_a_currency_only_when_priced(item, priced):
-    """app.containers.construction.boq: no priced line, no currency."""
-    from app.blocks.historical_benchmark import BENCHMARK_CURRENCY
+async def test_cost_estimate_from_the_benchmark_carries_a_currency_only_when_priced(item, priced, monkeypatch):
+    """app.containers.construction.boq.generate_cost_estimate: a priced line
+    carries the benchmark's one currency; an unpriced line leaves it None.
+
+    The targeted-tests CI job runs with no construction kit, so
+    ``get_block_instance('historical_benchmark')`` 503s. Load the block the way
+    the other construction tests do (instantiate it directly and resolve to it)
+    so the priced case has a real rate source — the assertion is not skipped.
+    """
+    from app.blocks.historical_benchmark import BENCHMARK_CURRENCY, HistoricalBenchmarkBlock
     from app.containers.construction import ConstructionContainer
+    from app.dependencies import get_block_instance as _real_get_block
+
+    benchmark = HistoricalBenchmarkBlock()
+
+    def _get(name: str):
+        if name == "historical_benchmark":
+            return benchmark
+        if name == "construction":
+            return ConstructionContainer()
+        return _real_get_block(name)
+
+    monkeypatch.setattr("app.dependencies.get_block_instance", _get)
 
     got = await ConstructionContainer().generate_cost_estimate(
         {}, {"quantities": {item: {"quantity": 2, "unit": "m3"}}})
     expected = BENCHMARK_CURRENCY if priced else None
     assert got["currency"] == expected
     assert got["summary"]["currency"] == expected
+
+
+@pytest.mark.parametrize("item", ["concrete", "an unheard of thing"])
+async def test_cost_estimate_without_a_benchmark_block_reports_currency_none(item, monkeypatch):
+    """app.containers.construction.boq.generate_cost_estimate: with no benchmark
+    block loaded, the estimate says so plainly and still carries currency None
+    instead of omitting the key."""
+    from app.containers.construction import ConstructionContainer
+
+    # Force the benchmark block to be unavailable regardless of the kit profile.
+    monkeypatch.setattr(ConstructionContainer, "_get_historical_benchmark_block", lambda self: None)
+
+    got = await ConstructionContainer().generate_cost_estimate(
+        {}, {"quantities": {item: {"quantity": 2, "unit": "m3"}}})
+    assert got["status"] == "error"
+    assert got["currency"] is None
 
 
 @pytest.mark.parametrize("line,expected_ccy", [
@@ -169,3 +204,76 @@ def test_prolongation_asks_for_a_daily_rate_in_no_named_currency(days):
     got = ConstructionContainer()._calculate_prolongation_costs(days, [], None)
     assert got["status"] == "error"
     assert "money per day" in got["error"] and "USD" not in got["error"]
+
+
+@pytest.mark.parametrize("impacts,total", [([1000.0, 2000.0], 3000.0), ([500.0], 500.0)])
+def test_prolongation_sums_real_event_costs_without_a_daily_rate(impacts, total):
+    """app.containers.construction.schedule: _calculate_prolongation_costs sums
+    per-event cost_impact values (no daily rate needed) — the event-sum branch."""
+    from app.containers.construction import ConstructionContainer
+
+    events = [{"cost_impact": v} for v in impacts]
+    got = ConstructionContainer()._calculate_prolongation_costs(30, events, None)
+    assert got.get("status") != "error"
+    assert got["calculation_mode"] == "event_sum"
+    assert got["total_claim"] == total
+
+
+@pytest.mark.parametrize("flat_actual", [100.0, 100.002])
+def test_cost_impact_drops_a_near_zero_variance(flat_actual):
+    """app.blocks.sympy_reasoning: _compute_cost_impacts leaves out a variance
+    whose impact rounds to nothing, and keeps a real one."""
+    from app.blocks.sympy_reasoning import SymPyReasoningBlock
+
+    got = SymPyReasoningBlock()._compute_cost_impacts([
+        {"item_key": "flat", "actual_cost": flat_actual, "benchmark_avg": 100,
+         "quantity": 2, "severity": "low"},
+        {"item_key": "real", "actual_cost": 150, "benchmark_avg": 100,
+         "quantity": 2, "severity": "low"},
+    ])
+    keys = [g["item_key"] for g in got]
+    assert "flat" not in keys and "real" in keys
+
+
+@pytest.mark.parametrize("description", ["xyzzy", "zzzzzz"])
+def test_estimate_cost_returns_unknown_for_an_unlisted_item(description):
+    """app.lib.construction_catalog: estimate_cost returns the UNKNOWN result
+    for a description the catalogue does not list, rather than pricing it."""
+    from app.lib.construction_catalog import UnifiedCatalog
+
+    got = UnifiedCatalog().estimate_cost(description, 10)
+    assert got["group"] == "UNKNOWN" and got["confidence"] == "none"
+    assert got["rate"] == 0 and got["total"] == 0
+
+
+# ── A money figure vs. a capitalised word on a drawing ──────────────────────
+# app/core/currencies: a word code (ALL, TOP, CAD, TMT, ...) in capitals on a
+# drawing or bill ("TOP 300 MM", "CAD 102") is a word before a measurement, not
+# money. The one table reads a figure as money only for a plain code/symbol, or
+# a word code with a money-shaped number; a code inside a word never counts.
+import re as _re
+from app.core.currencies import (
+    AFTER_BOUNDARY, BEFORE_BOUNDARY, MONEY_CODE_AFTER_NUMBER, MONEY_CODE_BEFORE_NUMBER,
+)
+
+_MONEY_FIGURE = _re.compile(
+    rf"{BEFORE_BOUNDARY}{MONEY_CODE_BEFORE_NUMBER}\s*\d[\d,]*(?:\.\d+)?"
+    rf"|\d[\d,]*(?:\.\d+)?\s*{MONEY_CODE_AFTER_NUMBER}{AFTER_BOUNDARY}"
+)
+
+
+@pytest.mark.parametrize("text", [
+    "TOP 300 MM OF SLAB",
+    "ALL 32 MM BARS",
+    "CUP 50 MM",
+    "TMT 16 MM BARS",
+    "CAD 102",
+    "the drawing gives 420 N/mm2",   # a code (VES) inside a word is never money
+])
+def test_a_capital_word_or_an_in_word_code_is_not_money(text):
+    assert _MONEY_FIGURE.search(text) is None
+
+
+@pytest.mark.parametrize("text", ["CAD 1,200.00", "SAR 500", "500 usd", "TWD 1,200"])
+def test_a_real_money_figure_is_still_read_as_money(text):
+    assert _MONEY_FIGURE.search(text) is not None

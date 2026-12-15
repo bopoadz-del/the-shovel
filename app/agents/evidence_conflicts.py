@@ -246,10 +246,15 @@ _RANGE_RE = re.compile(
 _UNIT_RES = [(re.compile(rf"^(?:{u})$", re.IGNORECASE if k in ("time", "percent") else 0), k, lo, hi)
              for u, k, lo, hi in _UNITS]
 
-from app.core.currencies import CODE_OR_SYMBOL_PATTERN
-_CURRENCY = CODE_OR_SYMBOL_PATTERN
+from app.core.currencies import BEFORE_BOUNDARY, AFTER_BOUNDARY, MONEY_CODE_BEFORE_NUMBER
+# A money figure, read through the one table: bounded so a code is not read
+# inside a word ("gi(ves) 420" is not VES 420), and for a word code it needs a
+# money-shaped number so a capitalised word before a measurement ("TOP 300 MM",
+# "CAD 102") on a drawing is not read as money. This reader only sees the code
+# before the number, so it uses the BEFORE token.
 _MONEY_RE = re.compile(
-    rf"(?P<cur>{_CURRENCY})\s?(?P<num>{_NUM})(?:\s?(?P<mult>(?i:million|mn|billion|bn|thousand)))?(?![A-Za-z0-9])")
+    rf"{BEFORE_BOUNDARY}(?P<cur>{MONEY_CODE_BEFORE_NUMBER})\s?(?P<num>{_NUM})"
+    rf"(?:\s?(?P<mult>(?i:million|mn|billion|bn|thousand)))?{AFTER_BOUNDARY}")
 _MULT = {"million": 1e6, "mn": 1e6, "billion": 1e9, "bn": 1e9, "thousand": 1e3}
 
 _MONTHS = {m: i for i, m in enumerate(

@@ -5867,7 +5867,10 @@ def _sanitize_citation_labels(text: str) -> str:
 # soup; this gate does not, because that chunk is not rate-semantic and 450 does
 # not sit next to a currency/rate-unit. Flag-controlled (COST_GROUNDING_GATE,
 # default on); never raises (a gate must never break an answer).
-from app.lib.source_labels import CURRENCY_TOKEN as _CG_CURRENCY
+from app.core.currencies import (
+    AFTER_BOUNDARY as _CG_AFTER_B, BEFORE_BOUNDARY as _CG_BEFORE_B,
+    MONEY_CODE_AFTER_NUMBER as _CG_CUR_AFTER, MONEY_CODE_BEFORE_NUMBER as _CG_CUR_BEFORE,
+)
 # Pricing DENOMINATORS only (per-unit rate units), never bare dimensions like
 # mm/cm — a "450 mm" dimension must never read as a rate.
 _CG_RATE_UNIT = (
@@ -5877,16 +5880,17 @@ _CG_RATE_UNIT = (
 )
 _CG_NUM = r"\d[\d,]*(?:\.\d+)?"
 _CG_MONEY_RE = re.compile(
-    rf"{_CG_CURRENCY}\s*({_CG_NUM})"       # SAR 300 / $1,200
-    rf"|({_CG_NUM})\s*{_CG_CURRENCY}"      # 300 SAR
-    rf"|({_CG_NUM})\s*{_CG_RATE_UNIT}",    # 55 /m³ / 1,200 per day
+    rf"{_CG_BEFORE_B}{_CG_CUR_BEFORE}\s*({_CG_NUM})"   # SAR 300 / $1,200 / CAD 1,200.00
+    rf"|({_CG_NUM})\s*{_CG_CUR_AFTER}{_CG_AFTER_B}"    # 300 SAR
+    rf"|({_CG_NUM})\s*{_CG_RATE_UNIT}",                # 55 /m³ / 1,200 per day
     re.IGNORECASE,
 )
 # A chunk is rate-semantic if it carries currency or explicit rate/price
-# vocabulary. Drawing dimension-tables (pure numbers + BEND/PIPE/mm labels)
-# match none of these, so their numbers never ground a cost claim.
+# vocabulary. Drawing dimension-tables (pure numbers + BEND/PIPE/mm labels, and
+# capitalised word codes like TOP/ALL/TMT before a bare measurement) match none
+# of these, so their numbers never ground a cost claim.
 _CG_RATE_SEMANTIC_RE = re.compile(
-    rf"{_CG_CURRENCY}|\b(?:unit\s*rate|rate\b|priced?|pricing|tender\s*price|"
+    rf"{_CG_BEFORE_B}{_CG_CUR_BEFORE}|\b(?:unit\s*rate|rate\b|priced?|pricing|tender\s*price|"
     r"bill\s+of\s+quantit|boq|cost\s*/|/\s*m[23³²]|per\s+m[23³²]|per\s+tonne|"
     r"per\s+kg|sar/|usd/)\b",
     re.IGNORECASE,
@@ -7634,10 +7638,18 @@ _CALC_DEFAULTS_ASK_RE = re.compile(
     r"|cost_buildup_"
     r")"
 )
-_DOC_MONEY = rf"(?:{_CUR_CODE_PATTERN}|Dhs?|dirhams?|riyals?)"
+from app.core.currencies import (
+    AFTER_BOUNDARY as _AFTER_B, BEFORE_BOUNDARY as _BEFORE_B,
+    MONEY_CODE_AFTER_NUMBER as _MONEY_AFTER, MONEY_CODE_BEFORE_NUMBER as _MONEY_BEFORE,
+)
+#: Currency words a bill prints as words, not ISO codes; always money.
+_DOC_CCY_WORDS = r"Dhs?|dirhams?|riyals?"
+# A money figure in a document, read through the one table: bounded, and a word
+# code (ALL, TOP, CAD, TMT, ...) counts only with a money-shaped number, so a
+# capitalised word before a measurement ("TOP 300 MM") is not a foreign cost.
 _DOC_COST_RE = re.compile(
-    rf"(?i)(?:\b{_DOC_MONEY}\s*\d[\d,]*(?:\.\d+)?"
-    rf"|\d[\d,]*(?:\.\d+)?\s*{_DOC_MONEY}\b)"
+    rf"(?i)(?:{_BEFORE_B}(?:{_MONEY_BEFORE}|{_DOC_CCY_WORDS})\s*\d[\d,]*(?:\.\d+)?"
+    rf"|\d[\d,]*(?:\.\d+)?\s*(?:{_MONEY_AFTER}|{_DOC_CCY_WORDS}){_AFTER_B})"
 )
 _COST_SELLING_UNITS = (
     ("selling_price_per_m3", "/m3"),

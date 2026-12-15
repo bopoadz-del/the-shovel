@@ -433,9 +433,12 @@ class ConstructionBoqMixin:
 
         block = self._get_historical_benchmark_block()
         if block is None:
+            # No benchmark source, so no figure and no currency to report —
+            # say so plainly with currency None rather than omit the key.
             return {
                 "status": "error",
                 "action": "cost_estimate",
+                "currency": None,
                 "error": (
                     "Benchmark rate source unavailable (construction kit not "
                     "loaded). Provide unit rates directly in the BOQ, or request "

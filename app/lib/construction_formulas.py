@@ -2025,12 +2025,16 @@ def _bind_grade_labels(fn: Any, grades: List[Tuple[Tuple[int, int], str, float, 
             found[owners[0]] = formula_registry.grade_value(params[owners[0]], strength, label)
 
 
-from app.core.currencies import CODE_OR_SYMBOL_PATTERN, CODES
+from app.core.currencies import (
+    BEFORE_BOUNDARY, CODE_OR_SYMBOL_PATTERN, CODES, MONEY_CODE_BEFORE_NUMBER,
+)
 #: Currency codes and symbols written in front of a figure ("USD 150000",
 #: "$5,000"). Only these are dropped: three capitals before a number are
-#: otherwise a standard ("ACI 318") or a code and stay as written.
+#: otherwise a standard ("ACI 318"), a word-code before a measurement
+#: ("TOP 300") or a code and stay as written. A word-code is dropped only in
+#: front of a money-shaped figure (the one table draws that line).
 _CURRENCY_CODES = tuple(sorted(CODES))
-_CURRENCY_BEFORE_RE = re.compile(r"(?<![A-Za-z])" + CODE_OR_SYMBOL_PATTERN + r"\s*(?=[+-]?\d)")
+_CURRENCY_BEFORE_RE = re.compile(BEFORE_BOUNDARY + MONEY_CODE_BEFORE_NUMBER + r"\s*(?=[+-]?\d)")
 # A currency code written anywhere in the ask ("... in AED", "SAR 1,200"): read
 # from the ORIGINAL text, before _normalize_ask strips a currency that sits in
 # front of a figure. Used only to fill a currency label the data otherwise lacks.

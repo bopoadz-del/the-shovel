@@ -52,3 +52,42 @@ _WORD_CODES = sorted(WORD_CODES)
 CODE_PATTERN = "(?:(?i:" + "|".join(_PLAIN_CODES) + ")|(?-i:" + "|".join(_WORD_CODES) + "))"
 SYMBOL_PATTERN = "(?:" + "|".join(re.escape(s) for s in SYMBOLS) + ")"
 CODE_OR_SYMBOL_PATTERN = f"(?:{CODE_PATTERN}|{SYMBOL_PATTERN})"
+
+# ── Reading a money FIGURE (a code or symbol next to a number) ────────────────
+# Reading a figure is not the same as reading a bare currency declaration
+# ("amounts in CAD"), which stays CODE_PATTERN. A figure reader has two extra
+# jobs, so that a three-letter code is not read as money inside a word, nor a
+# capitalised ordinary word on an all-caps drawing or bill read as money:
+#
+#   1. The currency token starts (and the figure ends) at a word boundary, so
+#      "gi(ves) 420" is not VES 420. Use BEFORE_BOUNDARY / AFTER_BOUNDARY; they
+#      are here so no figure reader can leave them out.
+#   2. A plain code or a symbol is money with any number ("SAR 500", "$5"). A
+#      WORD_CODE -- a code whose lower-case form is an ordinary word or a
+#      construction term -- is money only when the number is MONEY-SHAPED: it
+#      carries a thousands separator or a decimal part ("CAD 1,200.00"). Bare
+#      "TOP 300", "CAD 102", "TMT 16" on a drawing are a word before a
+#      measurement, not money. (A bare measurement like "300 mm" is never
+#      money-shaped, so a unit after the figure needs no separate reader.) This
+#      is the one place that line is drawn; a reader need only choose the
+#      direction (code before or after the number).
+BEFORE_BOUNDARY = r"(?<![A-Za-z0-9])"
+AFTER_BOUNDARY = r"(?![A-Za-z0-9])"
+#: A number carrying a thousands separator or a decimal part.
+MONEY_SHAPED_NUMBER = r"(?:\d{1,3}(?:,\d{3})+(?:\.\d*)?|\d+\.\d+)"
+#: Currency token for a figure with the code BEFORE the number: a plain code or
+#: symbol reads with any number; a WORD_CODE reads only when a money-shaped
+#: number follows (a lookahead — nothing is consumed, so the reader still
+#: captures the number itself).
+MONEY_CODE_BEFORE_NUMBER = (
+    "(?:(?i:" + "|".join(_PLAIN_CODES) + ")"
+    "|" + SYMBOL_PATTERN
+    + r"|(?-i:" + "|".join(_WORD_CODES) + r")(?=\s?" + MONEY_SHAPED_NUMBER + r"))"
+)
+#: Currency token for a figure with the code AFTER the number ("300,000 SAR").
+#: A word code after a bare number cannot be told from a word, and a
+#: variable-width look-behind is not allowed, so only plain codes and symbols
+#: read in this position.
+MONEY_CODE_AFTER_NUMBER = (
+    "(?:(?i:" + "|".join(_PLAIN_CODES) + ")|" + SYMBOL_PATTERN + ")"
+)
