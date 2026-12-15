@@ -673,7 +673,8 @@ def _gate_confidence_stamps(text: str, result: Any) -> str:
 # shaped, so it is never checked and never false-flagged. A fabricated
 # "SAR 1,200/day" that appears in a financial deliverable but nowhere in the
 # computed result is exactly what this catches.
-_CURRENCY = r"(?:SAR|USD|AED|EUR|GBP|QAR|KWD|OMR|BHD|\$|€|£)"
+from app.core.currencies import CODE_OR_SYMBOL_PATTERN
+_CURRENCY = CODE_OR_SYMBOL_PATTERN
 _RATE_UNIT = (r"(?:/|per\s+)\s*(?:day|month|week|year|hour|hr|man-?hour|m3|m²|m2|"
               r"m³|sqm|sq\s?m|kg|tonne|ton|t|lm|l\.?m|no\.?|unit|each|ea)")
 _NUM = r"\d[\d,]*(?:\.\d+)?"

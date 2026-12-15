@@ -663,14 +663,13 @@ def tool_label(tool: str, inputs: Optional[Dict[str, Any]] = None) -> str:
     return name + (f" ({shown})" if shown else "")
 
 
+from app.core.currencies import CODE_PATTERN, CODES, SYMBOL_PATTERN, SYMBOLS
 #: Currency tokens the cost gate already treats as money. One list, so a
 #: supplied-input answer and that gate agree on what a currency is.
-CURRENCY_TOKEN = r"(?:SAR|SR|USD|US\$|AED|EUR|GBP|QAR|KWD|OMR|BHD|﷼|\$|€|£)"
+CURRENCY_TOKEN = rf"(?:{CODE_PATTERN}|SR|{SYMBOL_PATTERN})"
 
-_CURRENCY_CODES = frozenset({
-    "SAR", "SR", "USD", "AED", "EUR", "GBP", "QAR", "KWD", "OMR", "BHD",
-})
-_CURRENCY_SYMBOLS = frozenset({"$", "€", "£", "﷼", "US$"})
+_CURRENCY_CODES = CODES | {"SR"}
+_CURRENCY_SYMBOLS = frozenset(SYMBOLS)
 
 # A demonstrative comparison ("above that limit") whose noun was never
 # introduced. The noun is the kind of limit a sentence can point at.
@@ -1013,7 +1012,7 @@ def _allowed_currencies(user: str, retrieval: str, supplied: Dict[str, Any],
     allowed = set()
     blob = f"{user or ''}\n{retrieval or ''}"
     for code in _CURRENCY_CODES:
-        if re.search(rf"\b{code}\b", blob, re.IGNORECASE):
+        if re.search(rf"\b{code}\b", blob):
             allowed.add(code)
     for symbol in _CURRENCY_SYMBOLS:
         if symbol in blob:

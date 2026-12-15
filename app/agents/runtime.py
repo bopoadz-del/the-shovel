@@ -12,6 +12,7 @@ chat block as a fallback; see ``app/blocks/chat.py``.
 
 from __future__ import annotations
 
+from app.core.currencies import CODE_PATTERN as _CUR_CODE_PATTERN
 from app.core.offload import off_loop as _off_loop
 from app.core.offload import to_thread_in as _to_thread_in
 from app.core.turn_timing import timed as _turn_timing_stage
@@ -7634,11 +7635,10 @@ _CALC_DEFAULTS_ASK_RE = re.compile(
     r"|cost_buildup_"
     r")"
 )
+_DOC_MONEY = rf"(?:{_CUR_CODE_PATTERN}|Dhs?|dirhams?|riyals?)"
 _DOC_COST_RE = re.compile(
-    r"(?i)(?:\b(?:SAR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR|Dhs?|dirhams?)\s*"
-    r"\d[\d,]*(?:\.\d+)?"
-    r"|\d[\d,]*(?:\.\d+)?\s*"
-    r"(?:SAR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR|Dhs?|dirhams?)\b)"
+    rf"(?i)(?:\b{_DOC_MONEY}\s*\d[\d,]*(?:\.\d+)?"
+    rf"|\d[\d,]*(?:\.\d+)?\s*{_DOC_MONEY}\b)"
 )
 _COST_SELLING_UNITS = (
     ("selling_price_per_m3", "/m3"),
@@ -8221,7 +8221,7 @@ _DELAY_DAMAGES_ANSWER_RE = re.compile(r"(?i)delay\s+damages")
 # including VAT, then restated the elected including-VAT figure.
 _ACA_INCL_CLAIM_RE = re.compile(
     r"(?i)(?:the\s+)?accepted\s+contract\s+amount\s+including\s+vat\s+is\s+"
-    r"(SAR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR)\s*"
+    r"(" + _CUR_CODE_PATTERN + r")\s*"
     r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d{2})\.?",
 )
 # Time for Completion ask: graft prepended "…is 90 days." then the model stated 852.
@@ -13353,7 +13353,7 @@ def _collect_numerics(result: Any) -> list[dict[str, Any]]:
     # sympy_reasoning / recommendation_template / formula_executor_v2 shapes
     for key, ctx_extra in (
         ("variances",     {"metric": "percent",   "label": "variance_pct"}),
-        ("cost_impacts",  {"metric": "cost_usd",  "label": "cost_impact"}),
+        ("cost_impacts",  {"metric": "cost",      "label": "cost_impact"}),
     ):
         items = result.get(key)
         if isinstance(items, list):
@@ -13373,7 +13373,7 @@ def _collect_numerics(result: Any) -> list[dict[str, Any]]:
         out.append({
             "value": result["total_cost"],
             "unit": result.get("currency") or "",
-            "context": {"metric": "cost_usd", "currency": result.get("currency") or ""},
+            "context": {"metric": "cost", "currency": result.get("currency") or ""},
         })
 
     # formula_executor result envelope
@@ -15351,7 +15351,7 @@ def _graft_complete_calc_answer(
                 return text
             if result.get("total_cost") is not None and result.get("duration") is not None:
                 line = format_productivity_cost_line(result, composed.get("currency") or "")
-                if line and re.search(r"\b(?:SAR|AED|USD|GBP|EUR)\b", line, re.I):
+                if line and re.search(r"\b" + _CUR_CODE_PATTERN + r"\b", line, re.I):
                     return line
             return composed["line"]
 

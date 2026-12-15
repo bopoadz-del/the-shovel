@@ -62,13 +62,14 @@ _EXCL_VAT_RE = re.compile(
     r"\bexcl\.?\s*vat\b|\bexclusive\s+of\s+vat\b",
 )
 
+from app.core.currencies import CODE_PATTERN
 _INCL_VAT_RE = re.compile(
     r"(?i)\binclud(?:ing|es|ed)\b.{0,12}\bvat\b|"
     r"\bincl\.?\s*vat\b|\binclusive\s+of\s+vat\b",
 )
 
 _MONEY_RE = re.compile(
-    r"(?i)\b(SAR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR)\s*"
+    r"(?i)\b(" + CODE_PATTERN + r")\s*"
     r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d{2})",
 )
 
@@ -928,7 +929,7 @@ _TYPED_DAILY_RATE_RE = re.compile(
     r"(?:per|a|/)\s*(?:calendar\s+|working\s+)?day\b",
 )
 
-_TYPED_CURRENCY = r"SAR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR"
+_TYPED_CURRENCY = CODE_PATTERN
 
 _TYPED_BASE_RE = re.compile(
     r"(?i)\b(?:accepted\s+contract\s+amount|"
@@ -975,7 +976,7 @@ _MILESTONE_RATE_RE = re.compile(
 )
 
 _UNBOUND_DD_NOTE_RE = re.compile(
-    r"(?i)0\s*%\s+of\s+(?:SAR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR)"
+    r"(?i)0\s*%\s+of\s+" + CODE_PATTERN +
     r"\s+0(?:\.00)?",
 )
 
@@ -1499,7 +1500,7 @@ _PRICED_TAKEOFF_VERB_RE = re.compile(
 )
 
 _USER_UNIT_RATE_RE = re.compile(
-    r"(?i)\b(SAR|USD|AED|QAR|EUR|GBP)\s*([\d,]+(?:\.\d+)?)\s*"
+    r"(?i)\b(" + CODE_PATTERN + r")\s*([\d,]+(?:\.\d+)?)\s*"
     r"(?:per|/)\s*(?:(?:cubic\s+)?m(?:³|3)|cubic\s+m(?:etre|eter)s?)\b",
 )
 

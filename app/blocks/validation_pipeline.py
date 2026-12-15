@@ -19,8 +19,8 @@ Input shape::
         "unit": "degC",                        # optional, Pint string
         "context": {
             "material_type": "concrete",       # picks the empirical range
-            "metric": "rate_usd_per_m3",       # picks the empirical range
-            "currency": "SAR",                 # optional; swaps the cost band
+            "metric": "rate_per_m3",       # picks the empirical range
+            "currency": str,                   # optional; carried, picks no band
             "slack_factor": 2.0,               # optional; empirical slack
             "strict": False,                   # optional; no slack at all
             "physical_min": 0,                 # optional override
@@ -61,15 +61,13 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+from app.core.currencies import CODE_PATTERN
 # Empirical sanity ranges live in config/empirical_ranges.json, keyed
-# as `"<material>.<metric>.<currency>": [min, max]`. The file is
+# as `"<material>.<metric>": [min, max]`. The file is
 # operator-editable; learning_engine state at key `empirical_ranges`
 # overrides the file when populated. Neither path requires a code
 # change to add or refine a band.
 #
-# Keys use `<material>.<metric>.<currency>` strings (vs runtime tuples)
-# so they survive JSON / DB round-trips cleanly. `__none__` is used as
-# the currency slot for non-cost metrics (temperature, volume, etc.);
 # `__any__` is the material wildcard for generic backstops.
 
 _RANGES_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config", "empirical_ranges.json")
@@ -139,7 +137,7 @@ def _load_ranges() -> Dict[str, Tuple[float, float]]:
 
 # Metrics that are inherently currency-denominated. Everything else is
 # physical and uses the "__none__" currency slot.
-_COST_METRICS = {"rate_usd_per_m3", "rate_usd_per_kg", "rate_usd_per_m2", "cost_usd"}
+_COST_METRICS = {"rate_per_m3", "rate_per_kg", "rate_per_m2", "cost"}
 
 # Lazy singleton so the (expensive) Pint UnitRegistry is created once. If the
 # environment cannot build it, we degrade gracefully instead of crashing.
@@ -188,31 +186,15 @@ def _normalise_unit(unit: str) -> str:
     return mapping.get(unit.strip().lower(), unit.strip())
 
 
-def _lookup_range(material: str, metric: str, currency: Optional[str]) -> Optional[Tuple[float, float]]:
-    """Return the empirical (min, max) for (material, metric, currency).
+def _lookup_range(material: str, metric: str) -> Optional[Tuple[float, float]]:
+    """The empirical (min, max) for a material and metric.
 
-    Lookup order on the flat string-keyed table:
-      1. <material>.<metric>.<currency>  — exact match if currency supplied
-      2. <material>.<metric>.USD          — USD baseline for cost metrics
-      3. <material>.<metric>.__none__     — non-cost metric
-      4. __any__.<metric>.<currency> -> __any__.<metric>.USD ->
-         __any__.<metric>.__none__       — generic backstops
+    One band per item and metric, applied to the figure as it is in whatever
+    currency it is written: nothing is converted. The material's own band
+    first, then the ``__any__`` backstop.
     """
     ranges = _load_ranges()
-    keys = []
-    if currency:
-        keys.append(f"{material}.{metric}.{currency.upper()}")
-    keys.append(f"{material}.{metric}.USD")
-    keys.append(f"{material}.{metric}.__none__")
-    if currency:
-        keys.append(f"__any__.{metric}.{currency.upper()}")
-    keys.append(f"__any__.{metric}.USD")
-    keys.append(f"__any__.{metric}.__none__")
-    for k in keys:
-        rng = ranges.get(k)
-        if rng:
-            return rng
-    return None
+    return ranges.get(f"{material}.{metric}") or ranges.get(f"__any__.{metric}")
 
 
 def _infer_metric(value: Any, unit: Optional[str], ctx: Dict[str, Any]) -> Optional[str]:
@@ -231,13 +213,13 @@ def _infer_metric(value: Any, unit: Optional[str], ctx: Dict[str, Any]) -> Optio
     u_compact = u_lower.replace(" ", "")
     if u_compact.endswith("/m3") or u_compact.endswith("/m**3") or u_compact.endswith("/cubicmeter"):
         if material in {"concrete", "excavation"}:
-            return "rate_usd_per_m3"
+            return "rate_per_m3"
     if u_compact.endswith("/kg"):
         if material in {"steel", "rebar"}:
-            return "rate_usd_per_kg"
+            return "rate_per_kg"
     if u_compact.endswith("/m2") or u_compact.endswith("/m**2"):
         if material == "formwork":
-            return "rate_usd_per_m2"
+            return "rate_per_m2"
 
     if u_lower in {"kg", "kilogram", "kilograms"} and material in {"steel", "rebar"}:
         return "weight_kg"
@@ -425,10 +407,7 @@ def _check_dimensional(value: Any, unit: Optional[str]) -> Dict[str, Any]:
     unit = _normalise_unit(unit)
 
     # Currency-only units are outside Pint's scope; treat them as valid.
-    currency_re = re.compile(
-        r"\b(USD|SAR|AED|EUR|GBP|JPY|CNY|AUD|CAD|KWD|QAR|BHD|OMR|INR|PKR)\b",
-        re.IGNORECASE,
-    )
+    currency_re = re.compile(r"\b" + CODE_PATTERN + r"\b")
     stripped = currency_re.sub("", unit)
     stripped = re.sub(r"^[/\s*·]+|[/\s*·]+$", "", stripped).strip("/ ")
     if stripped != unit and not stripped:
@@ -522,7 +501,7 @@ def _check_empirical(value: float, ctx: Dict[str, Any]) -> Dict[str, Any]:
         material = (ctx.get("material_type") or "").lower().strip()
         metric = (ctx.get("metric") or "").lower().strip()
         currency = ctx.get("currency")
-        rng = _lookup_range(material, metric, currency)
+        rng = _lookup_range(material, metric)
         if rng:
             emin = emin if emin is not None else rng[0]
             emax = emax if emax is not None else rng[1]

@@ -177,7 +177,7 @@ async def test_empirical_concrete_rate_in_range_passes(block):
     result = await _run(block, {
         "value": 200,
         "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_usd_per_m3"},
+        "context": {"material_type": "concrete", "metric": "rate_per_m3"},
     })
     assert _stage(result, "empirical")["pass"] is True
 
@@ -197,7 +197,7 @@ async def test_empirical_out_of_range_fails(block):
     result = await _run(block, {
         "value": 1_000_000,
         "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_usd_per_m3"},
+        "context": {"material_type": "concrete", "metric": "rate_per_m3"},
     })
     assert _stage(result, "empirical")["pass"] is False
     assert result["first_failure"] == "empirical"
@@ -208,7 +208,7 @@ async def test_empirical_borderline_flagged(block):
     result = await _run(block, {
         "value": 700,
         "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_usd_per_m3"},
+        "context": {"material_type": "concrete", "metric": "rate_per_m3"},
     })
     assert _stage(result, "empirical")["pass"] is True
     assert _stage(result, "empirical").get("borderline") is True
@@ -220,7 +220,7 @@ async def test_empirical_strict_mode_rejects_borderline(block):
     result = await _run(block, {
         "value": 700,
         "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_usd_per_m3", "strict": True},
+        "context": {"material_type": "concrete", "metric": "rate_per_m3", "strict": True},
     })
     assert _stage(result, "empirical")["pass"] is False
     assert "strict" in _stage(result, "empirical")["reason"]
@@ -241,7 +241,7 @@ async def test_empirical_slack_factor_clamped_below_one(block):
     result = await _run(block, {
         "value": 600,
         "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_usd_per_m3", "slack_factor": 0.5},
+        "context": {"material_type": "concrete", "metric": "rate_per_m3", "slack_factor": 0.5},
     })
     # slack_factor < 1 is clamped to 1.0, so 600 is within [500, 500] -> actually 600 fails.
     assert _stage(result, "empirical")["pass"] is False
@@ -333,7 +333,7 @@ async def test_params_promoted_to_context(block):
         "value": 200,
         "unit": "USD/m3",
         "material_type": "concrete",
-        "metric": "rate_usd_per_m3",
+        "metric": "rate_per_m3",
     })
     assert result["overall"] == "pass"
 

@@ -1544,8 +1544,9 @@ def closing_notes(answer: str, messages: list[dict[str, Any]] | None, *,
 # the calculator credit, retrieval records and user words above are what back
 # a figure here.
 
+from app.core.currencies import CODE_OR_SYMBOL_PATTERN
 _PROV_FIGURE_RE = re.compile(
-    r"(?<![\w.])(?P<pre>(?:SAR|AED|USD|EUR|GBP|QAR|KWD|OMR|BHD|\$|£|€)\s?)?"
+    r"(?<![\w.])(?P<pre>" + CODE_OR_SYMBOL_PATTERN + r"\s?)?"
     r"(?P<num>\d[\d,]*(?:\.\d+)?)"
     r"(?P<post>\s?(?:%|(?:mm|cm|km|m|m2|m²|m3|m³|kg|t|kN|kN/m|kN/m2|kN/m²|MPa|kPa|Pa|"
     r"N/mm2|N/mm²|psi|ksi|(?:working\s|calendar\s)?(?:days?|weeks?|hours?)|months?|years?|hrs?|mins?|kW|kWh|lux|lx|"

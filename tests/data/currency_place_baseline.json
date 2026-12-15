@@ -1,0 +1,79 @@
+[
+ {
+  "file": "app/agents/hats/planning/formulas/productivity_benchmarks.py",
+  "kind": "place",
+  "text": "GCC",
+  "count": 1,
+  "why": "The population a published productivity benchmark was measured on."
+ },
+ {
+  "file": "app/agents/runtime.py",
+  "kind": "place",
+  "text": "GCC",
+  "count": 1,
+  "why": "A named region inside text the model reads, not a rule; to be reworded with the agent prompts."
+ },
+ {
+  "file": "app/containers/construction/documents.py",
+  "kind": "place",
+  "text": "Saudi",
+  "count": 1,
+  "why": "Screen prompt text the fleet manager edits on their own branch."
+ },
+ {
+  "file": "app/core/construction_constants.py",
+  "kind": "place",
+  "text": "Saudi",
+  "count": 1,
+  "why": "The name of a standard or authority, cited so a document that names it is read."
+ },
+ {
+  "file": "app/core/construction_constants.py",
+  "kind": "place",
+  "text": "UK",
+  "count": 3,
+  "why": "The name of a standard or authority, cited so a document that names it is read."
+ },
+ {
+  "file": "app/core/rag/named_standard_attribution.py",
+  "kind": "place",
+  "text": "Dubai",
+  "count": 1,
+  "why": "The name of a standard or authority, cited so a document that names it is read."
+ },
+ {
+  "file": "app/core/standards_scanner.py",
+  "kind": "place",
+  "text": "KSA",
+  "count": 1,
+  "why": "The name of a standard or authority, cited so a document that names it is read."
+ },
+ {
+  "file": "app/core/standards_scanner.py",
+  "kind": "place",
+  "text": "UAE",
+  "count": 1,
+  "why": "The name of a standard or authority, cited so a document that names it is read."
+ },
+ {
+  "file": "app/lib/construction_catalog.py",
+  "kind": "place",
+  "text": "KSA",
+  "count": 3,
+  "why": "A published rate source, cited as the source of each figure."
+ },
+ {
+  "file": "app/lib/construction_catalog.py",
+  "kind": "place",
+  "text": "Saudi",
+  "count": 17,
+  "why": "A published rate source, cited as the source of each figure."
+ },
+ {
+  "file": "app/lib/construction_catalog.py",
+  "kind": "default",
+  "text": "SAR",
+  "count": 1,
+  "why": "The currency the rate card's sources quote; carried with each figure as data."
+ }
+]

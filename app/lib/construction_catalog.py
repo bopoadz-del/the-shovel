@@ -44,6 +44,10 @@ from typing import Dict, List, Optional, Tuple, Union
 #  BASE CLASSES
 # ═══════════════════════════════════════════════════════════════════════════
 
+#: The currency the rate sources quote these figures in: data about the rate
+#: card, carried with each figure and never converted.
+RATE_CARD_CURRENCY = "SAR"
+
 @dataclass
 class MaterialGroup:
     """A material category with keyword patterns and rate tiers."""
@@ -799,9 +803,10 @@ class UnifiedCatalog:
             rate = {"low": r.rate_low, "mid": r.rate_mid, "high": r.rate_high}.get(spec_level, r.rate_mid)
 
         return {
-            "rate_sar": rate,
+            "rate": rate,
+            "currency": RATE_CARD_CURRENCY,
             "quantity": quantity,
-            "total_sar": round(rate * quantity, 2),
+            "total": round(rate * quantity, 2),
             "group": r.matched_group,
             "type": r.group_type,
             "unit": r.unit,
@@ -879,11 +884,11 @@ if __name__ == "__main__":
         if r:
             type_label = r.group_type.upper()[:3]
             if r.group_type == "labour":
-                rate_str = f"{r.rate_mid:>6,.0f} SAR/day"
+                rate_str = f"{r.rate_mid:>6,.0f} {RATE_CARD_CURRENCY}/day"
             elif r.group_type == "equipment":
-                rate_str = f"{r.rate_low:>6,.0f} SAR/day  ({r.rate_mid:>8,.0f}/wk  {r.rate_high:>10,.0f}/mo)"
+                rate_str = f"{r.rate_low:>6,.0f} {RATE_CARD_CURRENCY}/day  ({r.rate_mid:>8,.0f}/wk  {r.rate_high:>10,.0f}/mo)"
             else:
-                rate_str = f"{r.rate_mid:>8,.0f} SAR/{r.unit}"
+                rate_str = f"{r.rate_mid:>8,.0f} {RATE_CARD_CURRENCY}/{r.unit}"
             print(f"  {type_label}  {desc[:45]:45s} → {r.matched_group:28s}  {rate_str}  ({r.confidence})")
         else:
             print(f"  ???  {desc[:45]:45s} → NOT FOUND")
@@ -921,11 +926,11 @@ if __name__ == "__main__":
         if r.matched_group != "UNKNOWN":
             type_label = r.group_type.upper()[:3]
             if r.group_type == "labour":
-                rate_str = f"{r.rate_mid:>6,.0f} SAR/day"
+                rate_str = f"{r.rate_mid:>6,.0f} {RATE_CARD_CURRENCY}/day"
             elif r.group_type == "equipment":
-                rate_str = f"{r.rate_low:>6,.0f} SAR/day"
+                rate_str = f"{r.rate_low:>6,.0f} {RATE_CARD_CURRENCY}/day"
             else:
-                rate_str = f"{r.rate_mid:>8,.0f} SAR/{r.unit}"
+                rate_str = f"{r.rate_mid:>8,.0f} {RATE_CARD_CURRENCY}/{r.unit}"
             print(f"  {type_label}  {desc[:42]:42s} → {r.matched_group:26s}  {rate_str}")
         else:
             print(f"  ???  {desc[:42]:42s} → NOT CLASSIFIED")
@@ -939,22 +944,22 @@ if __name__ == "__main__":
     # Material estimate
     e = catalog.estimate_cost("aluminium cladding", 2500, "mid")
     print(f"  Material: {e['group']:25s}  qty={e['quantity']:>8,.1f}  "
-          f"rate={e['rate_sar']:>10,.0f} SAR  total={e['total_sar']:>14,.0f} SAR")
+          f"rate={e['rate']:>10,.0f} {e['currency']}  total={e['total']:>14,.0f} {e['currency']}")
 
     # Labour estimate
     e = catalog.estimate_cost("certified welder", 180, "high")
     print(f"  Labour:   {e['group']:25s}  qty={e['quantity']:>8,.1f} days  "
-          f"rate={e['rate_sar']:>10,.0f} SAR  total={e['total_sar']:>14,.0f} SAR")
+          f"rate={e['rate']:>10,.0f} {e['currency']}  total={e['total']:>14,.0f} {e['currency']}")
 
     # Equipment estimate — monthly
     e = catalog.estimate_cost("20-ton excavator", 6, period="month")
     print(f"  Equipment:{e['group']:25s}  qty={e['quantity']:>8,.1f} mo   "
-          f"rate={e['rate_sar']:>10,.0f} SAR  total={e['total_sar']:>14,.0f} SAR")
+          f"rate={e['rate']:>10,.0f} {e['currency']}  total={e['total']:>14,.0f} {e['currency']}")
 
     # Equipment estimate — weekly
     e = catalog.estimate_cost("concrete boom pump", 8, period="week")
     print(f"  Equipment:{e['group']:25s}  qty={e['quantity']:>8,.1f} wk   "
-          f"rate={e['rate_sar']:>10,.0f} SAR  total={e['total_sar']:>14,.0f} SAR")
+          f"rate={e['rate']:>10,.0f} {e['currency']}  total={e['total']:>14,.0f} {e['currency']}")
 
     # ── Summary ───────────────────────────────────────────────────────────
     print()
@@ -965,7 +970,7 @@ if __name__ == "__main__":
     print(f"  ─────────────────────────")
     print(f"  Total:      {len(catalog._all_groups):2d} groups")
     print()
-    print("All rates in SAR.  1 SAR ≈ 0.27 USD (2025).")
+    print(f"All rates in {RATE_CARD_CURRENCY}, as their sources quote them.")
 
 
 # ═══════════════════════════════════════════════════════════════════════════

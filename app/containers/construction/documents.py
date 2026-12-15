@@ -1785,7 +1785,7 @@ class ConstructionDocumentsMixin:
                         boq_summary = {
                             "item_count": boq_result.get("item_count", 0),
                             "total_cost": boq_result.get("total_cost", 0),
-                            "currency": boq_result.get("currency", "USD"),
+                            "currency": boq_result.get("currency") or "",
                             "sections": boq_result.get("sections", []),
                         }
                     else:

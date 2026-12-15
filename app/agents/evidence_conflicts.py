@@ -246,8 +246,8 @@ _RANGE_RE = re.compile(
 _UNIT_RES = [(re.compile(rf"^(?:{u})$", re.IGNORECASE if k in ("time", "percent") else 0), k, lo, hi)
              for u, k, lo, hi in _UNITS]
 
-_CURRENCY = (r"AED|USD|EUR|GBP|SAR|QAR|KWD|OMR|BHD|INR|EGP|JOD|CAD|AUD|NZD|CHF|JPY|CNY|SGD|HKD|ZAR|"
-             r"US\$|\$|£|€")
+from app.core.currencies import CODE_OR_SYMBOL_PATTERN
+_CURRENCY = CODE_OR_SYMBOL_PATTERN
 _MONEY_RE = re.compile(
     rf"(?P<cur>{_CURRENCY})\s?(?P<num>{_NUM})(?:\s?(?P<mult>(?i:million|mn|billion|bn|thousand)))?(?![A-Za-z0-9])")
 _MULT = {"million": 1e6, "mn": 1e6, "billion": 1e9, "bn": 1e9, "thousand": 1e3}
