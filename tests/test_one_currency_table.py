@@ -106,6 +106,20 @@ async def test_cost_estimate_from_the_benchmark_carries_a_currency_only_when_pri
     assert got["summary"]["currency"] == expected
 
 
+@pytest.mark.parametrize("line,expected_ccy", [
+    ({"item": "steel beams", "quantity": 10, "unit": "t", "adjusted_rate": 900, "currency": "SAR", "total": 9000}, "SAR"),
+    ({"item": "steel beams", "quantity": 10, "unit": "t", "unit_price": 900, "total": 9000}, None),
+])
+async def test_procurement_item_carries_its_currency_only_when_benchmark_priced(line, expected_ccy):
+    """app.containers.construction.boq: a benchmark-priced procurement item
+    carries its currency; a user-stated price (currency unknown) carries None."""
+    from app.containers.construction import ConstructionContainer
+
+    got = await ConstructionContainer().procurement_list_generator({}, {"boq": [line]})
+    items = got["procurement_list"]
+    assert items and items[0]["unit_cost_currency"] == expected_ccy
+
+
 @pytest.mark.parametrize("actual,average,impact", [(120, 100, 40), (90, 100, -20)])
 def test_cost_impact_names_no_currency(actual, average, impact):
     """app.blocks.sympy_reasoning: _compute_cost_impacts."""

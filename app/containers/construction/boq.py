@@ -503,6 +503,7 @@ class ConstructionBoqMixin:
                 "unit": unit,
                 "base_rate": base_rate,
                 "adjusted_rate": adjusted_rate,
+                "currency": rates.get("currency"),
                 "location_factor": location_factor,
                 "basis": result.get("basis"),
                 "total": round(total, 2),
@@ -562,13 +563,14 @@ class ConstructionBoqMixin:
     ):
         """Delegate per-item unit-rate lookup to the historical_benchmark block.
 
-        Returns the location/project-adjusted rate (rates.adjusted) as a
-        float, or None when the block has no benchmark for the item. No fabricated
-        fallback — an unknown item honestly yields None.
+        Returns ``(adjusted_rate, currency)`` -- the location/project-adjusted
+        rate (rates.adjusted) as a float and the benchmark table's currency --
+        or ``(None, None)`` when the block has no benchmark for the item. No
+        fabricated fallback: an unknown item honestly yields ``(None, None)``.
         """
         block = self._get_historical_benchmark_block()
         if block is None:
-            return None
+            return None, None
 
         result = await block.process(
             {},
@@ -581,8 +583,9 @@ class ConstructionBoqMixin:
             },
         )
         if not isinstance(result, dict) or result.get("status") != "success":
-            return None
-        return result.get("rates", {}).get("adjusted")
+            return None, None
+        rates = result.get("rates", {})
+        return rates.get("adjusted"), rates.get("currency")
     @staticmethod
     def _normalize_measurements(measurements: Any) -> List[Dict]:
         """Normalise measurements into the list-of-dicts shape _calculate_quantities expects.
@@ -920,7 +923,8 @@ class ConstructionBoqMixin:
                 total = item.get("total") or (qty * unit_cost)
                 cat, lead, supplier = self._classify_procurement_item(name)
                 procurement_items.append(self._build_procurement_item(
-                    name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start
+                    name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
+                    currency=item.get("currency"),
                 ))
 
         # From BOQ list. Rows arrive under the names the sheet, the ingest
@@ -942,17 +946,19 @@ class ConstructionBoqMixin:
                 stated_total = item.get("total")
                 if isinstance(stated_total, bool) or not isinstance(stated_total, (int, float)):
                     stated_total = None
+                item_currency = None  # a user-stated price is in the user's own currency
                 if unit_cost is None and stated_total is not None and qty:
                     unit_cost = stated_total / qty
                 if unit_cost is None:
-                    unit_cost = await self._lookup_unit_cost(name, unit, location, project_type)
+                    unit_cost, item_currency = await self._lookup_unit_cost(name, unit, location, project_type)
                 if unit_cost is None and stated_total is not None:
                     total = stated_total
                 else:
                     total = qty * (unit_cost or 0)
                 cat, lead, supplier = self._classify_procurement_item(name)
                 procurement_items.append(self._build_procurement_item(
-                    name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start
+                    name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
+                    currency=item_currency,
                 ))
 
         # From quantities dict
@@ -972,11 +978,12 @@ class ConstructionBoqMixin:
                 if qty <= 0:
                     continue
                 clean_name = " ".join(str(item_name).split())  # collapse whitespace + newlines
-                unit_cost = await self._lookup_unit_cost(clean_name, unit, location, project_type)
+                unit_cost, item_currency = await self._lookup_unit_cost(clean_name, unit, location, project_type)
                 total = qty * (unit_cost or 0)
                 cat, lead, supplier = self._classify_procurement_item(clean_name)
                 procurement_items.append(self._build_procurement_item(
-                    clean_name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start
+                    clean_name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
+                    currency=item_currency,
                 ))
 
         procurement_items.sort(key=lambda x: x["lead_time_weeks"], reverse=True)
@@ -1014,7 +1021,7 @@ class ConstructionBoqMixin:
     def _build_procurement_item(
         self, name: str, qty: float, unit: str, unit_cost: float,
         total: float, category: str, lead: int, supplier: str,
-        schedule_start: Optional[str],
+        schedule_start: Optional[str], currency: Optional[str] = None,
     ) -> Dict:
         priority = "critical" if lead >= 12 else "high" if lead >= 6 else "normal"
         return {
@@ -1022,6 +1029,10 @@ class ConstructionBoqMixin:
             "quantity": qty,
             "unit": unit,
             "unit_cost": round(unit_cost or 0, 2),
+            # The currency a benchmark-priced item is in (the benchmark table's
+            # own currency), so it is not read beside a price the user stated in
+            # another currency; None when the price's currency is not known.
+            "unit_cost_currency": currency,
             "total_cost": round(total or 0, 2),
             "category": category,
             "lead_time_weeks": lead,
