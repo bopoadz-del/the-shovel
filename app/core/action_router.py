@@ -143,9 +143,10 @@ ACTION_HINTS: dict[str, str] = {
         "figures and the shortfall; do not invent drawing dimensions.",
     # Safety
     "safety_briefing":
-        "The user wants a live-haul-road / public-interface safety briefing. "
-        "Cover required signage, speed control, and pedestrian crossings "
-        "from the named diversion drawings. Do not invent an approved TMP.",
+        "The user wants a safety briefing for the works they describe. Draft it "
+        "from the given works only — state the hazards and their controls; do "
+        "not name a site, drawing or limit that was not given, and do not "
+        "invent an approved method statement, risk assessment or TMP.",
     "safety_compliance_audit":
         "The user is doing a safety / HSE compliance check. Reference OSHA "
         "or local regs where applicable; focus on hazards and PPE.",

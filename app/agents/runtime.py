@@ -6549,22 +6549,17 @@ def _format_om_outline(payload: dict[str, Any]) -> str:
 
 
 def _format_safety_briefing(payload: dict[str, Any]) -> str:
+    # The briefing is drafted by the container from the given works; render it
+    # as given. (15 Dec: the former haul-road / diversion / signage / speed /
+    # pedestrian default headings — one project's briefing — were removed; no
+    # section text is invented here when the payload does not carry it.)
     if payload.get("briefing"):
         return str(payload["briefing"])
-    lines = [
-        f"**{payload.get('title') or 'Live-haul-road safety briefing'}**",
-        "",
-        str(payload.get("note") or ""),
-        "",
-        "### Signage",
-        str(payload.get("signage") or "As shown on the diversion / haul-road drawings."),
-        "",
-        "### Speed control",
-        str(payload.get("speed") or "Enforce the posted site speed and the diversion speed limit."),
-        "",
-        "### Pedestrian crossing",
-        str(payload.get("pedestrian") or "Keep public crossings signed and marshalled at the interface."),
-    ]
+    lines = [f"**{payload.get('title') or 'Safety briefing'}**", ""]
+    if payload.get("note"):
+        lines.append(str(payload["note"]))
+    if payload.get("scope"):
+        lines += ["", f"Works: {payload['scope']}"]
     return "\n".join(lines).strip()
 
 

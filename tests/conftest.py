@@ -38,6 +38,29 @@ os.environ["RATE_LIMIT_PER_MINUTE"] = "0"
 # Tests of the production default (serve before warm-up) unset it themselves.
 os.environ.setdefault("WARM_MODELS_BLOCKING", "1")
 
+# ── permanent block on model and network calls ─────────────────────────────
+# Every test: an HTTP request to anything but this machine is refused at the
+# httpx transport before a byte leaves (tests/_net_guard.py), and any attempt
+# left unhandled — e.g. swallowed by the workflow's closing text step — fails
+# the test at its end. It holds with a provider key set, and leaves raw DB /
+# Redis sockets and client fakes (ASGI / mock transports) untouched.
+from tests import _net_guard  # noqa: E402
+
+_net_guard.install()
+
+
+@pytest.fixture(autouse=True)
+def _block_outgoing_network():
+    _net_guard.pop_attempts()  # ignore anything from collection / earlier tests
+    yield
+    leaked = _net_guard.pop_attempts()
+    assert not leaked, (
+        "a test attempted an outgoing model/network call that was not handled: "
+        + "; ".join(f"{m} {u}" for m, u in leaked)
+        + " — replace the client with a fake, or, if the block itself is under "
+        "test, consume the attempt with tests/_net_guard.pop_attempts()."
+    )
+
 # Drive dev-only behaviour (open registration, dev API key) from ENV, not from
 # detecting the pytest runner in sys.modules. That `"pytest" in sys.modules`
 # check shipped in production code (users.py, core/auth.py) and would open

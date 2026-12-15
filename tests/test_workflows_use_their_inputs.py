@@ -32,6 +32,27 @@ def _bootstrap():
     load_agents()
 
 
+@pytest.fixture(autouse=True)
+def _no_model(monkeypatch):
+    # These acceptance tests run "with no model and no API key" (see the module
+    # docstring): the delivered answer IS the deterministic render, and the LLM
+    # synthesis step (app/core/predefined_reasoning._synthesize_answer) is meant
+    # to be absent. The permanent net guard (tests/conftest.py) now refuses — and
+    # records — any real outgoing model call, and _synthesize_answer swallows the
+    # block in its except, so a test that let synthesis reach the provider would
+    # fail at teardown with a recorded, unhandled attempt. Replace the client
+    # with a fake that stands in for "no provider configured", so synthesis falls
+    # to its deterministic render exactly as it does in production with no key —
+    # and nothing leaves the box.
+    from app.core import llm_client
+
+    def _no_provider(*_a, **_k):
+        raise RuntimeError("model disabled in tests (no provider configured)")
+
+    monkeypatch.setattr(llm_client, "complete", _no_provider)
+    monkeypatch.setattr(llm_client, "complete_json", _no_provider, raising=False)
+
+
 async def _run(workflow: str, params: dict, message: str = "") -> dict:
     from app.agents.driver import routes
     return await routes.run(
@@ -254,3 +275,84 @@ async def test_rfi_uses_given_issue():
     a = _answer(await _run("rfi_generator",
                            {"issues": ["Opening in wall W3 is 900 on plan, 1000 on section"]}))
     assert "W3" in a
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# resource_histogram — the workflow time-phases a supplied schedule file and
+# uses the given working week (work_weekdays), via the container action.
+# ─────────────────────────────────────────────────────────────────────────
+import os as _os
+
+_XER = _os.path.join(_os.path.dirname(__file__), "fixtures", "resource_loaded.xer")
+
+
+@pytest.mark.asyncio
+async def test_resource_histogram_workflow_uses_schedule_file_and_work_weekdays():
+    # With a schedule file and the working week, the workflow time-phases the
+    # file into periods (it no longer builds a WBS from an empty brief and drops
+    # the working week).
+    a = _answer(await _run("resource_histogram",
+                           {"schedule_file": _XER, "period_unit": "week",
+                            "work_weekdays": [0, 1, 2, 3, 4], "holidays": []}))
+    assert "resource_histogram" in a or "histogram" in a.lower()
+    assert "W1" in a or "period" in a.lower() or "worker" in a.lower()
+
+
+@pytest.mark.asyncio
+async def test_resource_histogram_workflow_refuses_weekly_without_working_week():
+    # Weekly periods need the working week; without it the workflow refuses and
+    # names what it needs, never a fabricated calendar.
+    out = await _run("resource_histogram", {"schedule_file": _XER, "period_unit": "week"})
+    blob = json.dumps(out).lower()
+    assert out.get("ok") is False or "working week" in blob or "work_weekdays" in blob
+
+
+@pytest.mark.asyncio
+async def test_resource_histogram_workflow_and_tool_agree_on_periods(monkeypatch):
+    # The fix routes a schedule_file histogram through the SAME container action
+    # the tool uses, so the workflow carries work_weekdays through unchanged: the
+    # workflow and the tool build the same periods for the same file and week,
+    # and a different working week gives different periods (the working week is
+    # read through both doors, never dropped or assumed).
+    from app.core import predefined_reasoning as pr
+    from app.dependencies import get_block_instance
+
+    con = get_block_instance("construction")
+
+    # Capture the structured result the workflow computed, before synthesis — the
+    # workflow's delivered answer is prose, so the periods are read here instead.
+    captured: list = []
+
+    async def _spy(action, result, message):
+        captured.append(result)
+        return "render-stub"
+
+    monkeypatch.setattr(pr, "_synthesize_answer", _spy)
+
+    def _env(week):
+        return {"action": "resource_histogram", "schedule_file": _XER,
+                "period_unit": "week", "work_weekdays": week, "holidays": []}
+
+    def _params(week):
+        return {"schedule_file": _XER, "period_unit": "week",
+                "work_weekdays": week, "holidays": []}
+
+    week_a = [0, 1, 2, 3, 4]        # Mon–Fri
+    week_b = [0, 1, 2, 3, 4, 5, 6]  # a 7-day working week → a different phasing
+
+    tool_a = (await con.execute(_env(week_a)))["result"]
+    await _run("resource_histogram", _params(week_a))
+    wf_a = captured[-1]["result"]
+    # Same file + same working week: the workflow agrees with the tool,
+    # period for period, and both read the week that was given.
+    assert wf_a["periods"] == tool_a["periods"]
+    assert wf_a["work_weekdays"] == tool_a["work_weekdays"] == week_a
+
+    tool_b = (await con.execute(_env(week_b)))["result"]
+    await _run("resource_histogram", _params(week_b))
+    wf_b = captured[-1]["result"]
+    assert wf_b["periods"] == tool_b["periods"]
+    # A different working week changes the time-phasing through both doors —
+    # proving work_weekdays is used, not ignored.
+    assert wf_b["periods"] != wf_a["periods"]
+    assert tool_b["periods"] != tool_a["periods"]

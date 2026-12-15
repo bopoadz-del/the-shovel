@@ -30,6 +30,26 @@ def _stub_llm_key(monkeypatch):
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", STUB_TOKEN_02)
+    # _call_llm is patched per-test, but a side path (e.g. a construction
+    # predispatch's synthesis) can still reach llm_client.complete. The net
+    # guard (tests/conftest.py) records that swallowed call and fails the test
+    # at teardown, so block it here too — no model call leaves in these tests.
+    from app.core import llm_client
+
+    def _no_provider(*_a, **_k):
+        raise RuntimeError("model disabled in tests (no provider configured)")
+
+    # The tool-decision egresses are swallowed side paths — raising stands in for
+    # "no provider". The final-answer stream is consumed directly, so it yields
+    # nothing instead of raising: the turn completes and the end event is emitted
+    # (these tests assert on the tool badge, not the answer text). No socket opens.
+    async def _empty_stream(*_a, **_k):
+        return
+        yield  # pragma: no cover - makes this an (empty) async generator
+
+    for _name in ("complete", "complete_json", "provider_post"):
+        monkeypatch.setattr(llm_client, _name, _no_provider, raising=False)
+    monkeypatch.setattr(llm_client, "provider_stream", _empty_stream, raising=False)
 
 
 def _agent():

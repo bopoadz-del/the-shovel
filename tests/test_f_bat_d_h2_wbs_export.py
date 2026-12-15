@@ -42,6 +42,24 @@ from app.main import app
 from tests.conftest import requires_construction_kit
 from tests._dev_key import DEV_KEY
 
+
+@pytest.fixture(autouse=True)
+def _no_model(monkeypatch):
+    # A WBS/deliverable turn reaches the closing synthesis step
+    # (predefined_reasoning._synthesize_answer -> llm_client.complete). In CI
+    # there is no provider key, so it failed and the turn fell back to its
+    # deterministic render, which is what these tests assert on. The permanent
+    # net guard (tests/conftest.py) records that swallowed call and fails the
+    # test at teardown, so stand in for "no provider": raise before any socket
+    # opens and let the deterministic render stand.
+    from app.core import llm_client
+
+    def _no_provider(*_a, **_k):
+        raise RuntimeError("model disabled in tests (no provider configured)")
+
+    monkeypatch.setattr(llm_client, "complete", _no_provider)
+
+
 # Verbatim live H2 ask (UI-PHYS "Question (ask exactly)").
 H2_EXPORT_ASK = "Export F1 WBS as xlsx"
 

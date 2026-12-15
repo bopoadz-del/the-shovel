@@ -43,6 +43,24 @@ from app.lib.boq_schedule import (
 )
 from app.schemas.project_session import ProjectSession
 
+
+@pytest.fixture(autouse=True)
+def _no_model(monkeypatch):
+    # These generate_wbs/deliverable paths reach the closing synthesis step
+    # (predefined_reasoning._synthesize_answer -> llm_client.complete). In CI
+    # there is no provider key, so it failed and the workflow fell back to its
+    # deterministic render, which is what these tests assert on. The permanent
+    # net guard (tests/conftest.py) records that swallowed call and fails the
+    # test at teardown, so stand in for "no provider": raise before any socket
+    # opens and let the deterministic render stand.
+    from app.core import llm_client
+
+    def _no_provider(*_a, **_k):
+        raise RuntimeError("model disabled in tests (no provider configured)")
+
+    monkeypatch.setattr(llm_client, "complete", _no_provider)
+
+
 CATALOG = json.loads(
     (Path(__file__).parent / "fixtures" / "ui_phys" / "questions.json")
     .read_text(encoding="utf-8")

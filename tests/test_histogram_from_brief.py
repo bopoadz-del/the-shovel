@@ -85,15 +85,26 @@ class TestHistogramStepBridging:
 @requires_construction_kit
 class TestHistogramFromBrief:
     @pytest.mark.asyncio
-    async def test_prose_brief_yields_no_histogram_without_scope(self):
+    async def test_prose_brief_yields_no_histogram_without_scope(self, monkeypatch):
         """PR#3 (ORDERS_28OCT_0345Z/0415Z): the manpower histogram time-phased a
         WBS the generator built from the brief via the template scaffold, which
         is removed. A prose brief with no structured scope now yields no WBS, so
         the workflow honestly reports it could not build a histogram — no
         fabricated periods. Stage 2 (LLM extraction) restores brief->WBS and
         this becomes a periodised-histogram test again."""
+        from app.core import llm_client
         from app.core.predefined_reasoning import run_workflow
         from app.schemas.project_session import ProjectSession
+
+        # No provider in tests: the deliverable's closing synthesis step
+        # (predefined_reasoning._synthesize_answer) must not reach the model.
+        # The permanent net guard records that swallowed call and fails the
+        # test at teardown, so stand in for "no provider" and let the honest
+        # "could not build" deterministic answer stand.
+        def _no_provider(*_a, **_k):
+            raise RuntimeError("model disabled in tests (no provider configured)")
+
+        monkeypatch.setattr(llm_client, "complete", _no_provider)
 
         session = ProjectSession.new("t-hist", user_id="t")
         out = await run_workflow(
