@@ -20,7 +20,20 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "data" / "currency_place_baseline.json"
 TABLE = "app/core/currencies.py"
 #: Entries in the baseline when the check was written. Lower it as entries go.
-CEILING = 10
+CEILING = 8
+
+#: The RAG retrieval reader and the drawing-indexing classifier the owner left
+#: out of the one-currency sweep (15 Dec 2026: "Leave the RAG out of the
+#: sweep"). They keep their own currency lists on purpose, so this check does
+#: not scan them; every other file under app/ is still swept. A subsystem
+#: scope the owner set, not a per-name rescue.
+RAG_OUT = ("app/core/rag/", "app/core/drawing_chunk_classifier.py")
+
+
+def in_rag_out(name: str) -> bool:
+    """True for a path the RAG-out scope covers: a listed file, or anything
+    under a listed directory prefix."""
+    return any(name == p or name.startswith(p) for p in RAG_OUT)
 
 _PLACES = re.compile(
     r"\b(Saudi|KSA|Riyadh|Jeddah|UAE|Emirates|Dubai|Abu Dhabi|Gulf|GCC|Qatar|Doha|Oman|Kuwait|Bahrain|"
@@ -72,7 +85,7 @@ def scan() -> Counter:
     seen: Counter = Counter()
     for path in sorted((ROOT / "app").rglob("*.py")):
         name = path.relative_to(ROOT).as_posix()
-        if name == TABLE:
+        if name == TABLE or in_rag_out(name):
             continue
         for kind, text in findings(path.read_text(encoding="utf-8-sig")):
             seen[(name, kind, text)] += 1
@@ -95,6 +108,18 @@ def test_the_baseline_only_shrinks_and_says_why():
     entries = _baseline()
     assert len(entries) <= CEILING
     assert all(e["why"].strip() for e in entries)
+
+
+def test_the_rag_paths_are_left_out_of_the_sweep():
+    # The owner left the RAG out of the one-currency sweep (15 Dec), so the RAG
+    # reader and the drawing-indexing classifier keep their own currency lists;
+    # this check does not scan them. Non-RAG app code is still swept.
+    assert in_rag_out("app/core/rag/retriever.py")
+    assert in_rag_out("app/core/drawing_chunk_classifier.py")
+    assert not in_rag_out("app/core/currencies.py")
+    assert not in_rag_out("app/lib/construction_catalog.py")
+    scanned = {name for (name, _kind, _text) in scan()}
+    assert not any(in_rag_out(n) for n in scanned)
 
 
 @pytest.mark.parametrize("source, kind", [

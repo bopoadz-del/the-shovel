@@ -7721,9 +7721,8 @@ def answer_states_rate_only(text: str) -> bool:
 # ``340904 m2 31.00 10568024``. Compose from the isolated window
 # only. Do not invent: qty × rate must already equal the printed
 # amount.
-from app.core.currencies import CODE_PATTERN, SYMBOL_PATTERN
 _BOQ_CURRENCY_ATOM = (
-    rf"(?:{CODE_PATTERN}|SR|{SYMBOL_PATTERN}|riyal[s]?)"
+    r"(?:SAR|SR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR|EGP|CNY|INR|JPY|riyal[s]?)"
 )
 _BOQ_CURRENCY_PREFIX = rf"(?:{_BOQ_CURRENCY_ATOM}\s+)?"
 # Units are the bill's own column vocabulary: a weight column prints "t",
@@ -8155,14 +8154,14 @@ _CURRENCY_BESIDE_AMOUNT_RE = re.compile(
     rf"(?i)(?<![A-Za-z])({_BOQ_CURRENCY_ATOM})\s*$"
 )
 _UPPERCASE_CURRENCY_RE = re.compile(
-    rf"(?<![A-Za-z])({CODE_PATTERN}|SR)(?![A-Za-z])"
+    r"(?<![A-Za-z])(SAR|SR|AED|USD|EUR|GBP|QAR|BHD|KWD|OMR|EGP|CNY|INR|JPY)(?![A-Za-z])"
 )
 
 
 def _normalise_currency_token(token: str) -> str:
     if not token:
         return ""
-    return "riyal" if token.lower().startswith("riyal") else token.upper()
+    return "SAR" if token.lower().startswith("riyal") else token.upper()
 
 
 def _part_summary_currency(blob: str) -> str:
@@ -8171,7 +8170,7 @@ def _part_summary_currency(blob: str) -> str:
     if match:
         return match.group(1)
     word = re.search(r"(?i)\briyals?\b", blob or "")
-    return "riyal" if word else ""
+    return "SAR" if word else ""
 
 
 def _parse_part_summary_amount(raw: str) -> Optional[float]:

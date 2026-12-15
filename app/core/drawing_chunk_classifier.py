@@ -49,7 +49,6 @@ _COST_INDICATORS = [
     r"\bpayment\b", r"\binterim\b.*\bcertificate\b",
 ]
 
-from app.core.currencies import CODE_OR_SYMBOL_PATTERN
 # Number patterns common in dimension tables (measurements, not prices)
 _DIMENSION_NUMBER_RE = re.compile(
     r"\b\d+(?:\.\d+)?\s*(?:mm|cm|m|km|m2|m3|kg|t|ton|nos?|ea|lm)\b",
@@ -58,7 +57,7 @@ _DIMENSION_NUMBER_RE = re.compile(
 
 # Currency patterns that indicate a cost table
 _CURRENCY_RE = re.compile(
-    r"(?:" + CODE_OR_SYMBOL_PATTERN + r"|\xe2\x82\x91|\xd9\x81\xd9\x90)\s*\d+",
+    r"(?:SAR|USD|EUR|AED|QAR|BHD|OMR|KWD|\$|\xe2\x82\x91|\xd9\x81\xd9\x90)\s*\d+",
     re.IGNORECASE,
 )
 
