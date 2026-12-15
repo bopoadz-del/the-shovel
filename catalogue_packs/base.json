@@ -168,7 +168,7 @@
     {
       "id": "knowledge:construction_kb",
       "fingerprint": "sha256:65b18d553c5dc3cf",
-      "approved": false,
+      "approved": true,
       "purpose": "The index of the general construction knowledge base: its entries by domain (buildings, concrete, roads with earthworks and geotechnics, procurement), as site-experience priors rather than code design values. To read to find which entry holds a rule or figure; each value is checked against the project specification and the applicable standards before use.",
       "not_to_be_confused_with": [],
       "stage": 100,
@@ -176,8 +176,8 @@
     },
     {
       "id": "knowledge:cost_buildup_norms",
-      "fingerprint": "sha256:84c22050abb61b8d",
-      "approved": false,
+      "fingerprint": "sha256:106bfda507ab6bc8",
+      "approved": true,
       "purpose": "General build-up and planning norms for when no project document gives the figure: reinforcement per tonne, formwork per m2, structural concrete per m3, blinding, waterproofing, earthworks, lifting and planning, with the order of priority (the project's figure first, the user's figure wins) and the rules for every answer that uses a norm. Each norm used is shown with its source, and the user can change it.",
       "not_to_be_confused_with": [
         {
@@ -185,13 +185,13 @@
           "difference": "the market price files give dated, published prices of materials for one market; cost_buildup_norms gives labour, plant and build-up norms that carry no date and no market."
         }
       ],
-      "stage": 50,
+      "stage": 100,
       "verified_by": "read"
     },
     {
       "id": "knowledge:iso_management_systems_risk_assets",
       "fingerprint": "sha256:373e6a212e2eba1b",
-      "approved": false,
+      "approved": true,
       "purpose": "Citation-only pointers to the ISO organizational standards: quality, environmental, occupational health and safety, risk, energy, asset and facility management, auditing and project management. To read when one of these standards is to be named or placed; it reproduces no clauses, and an organizational standard does not replace the building-code design layer.",
       "not_to_be_confused_with": [],
       "stage": 100,
@@ -199,8 +199,8 @@
     },
     {
       "id": "knowledge:market_prices_ksa",
-      "fingerprint": "sha256:75bb2044675a1aaa",
-      "approved": false,
+      "fingerprint": "sha256:83430cbab2b8e2cb",
+      "approved": true,
       "purpose": "Dated, published market prices for a project priced in Saudi riyals: reinforcing steel per ton and ready-mixed concrete per m3, each row with its value, unit, publisher, period and basis. To use when the project's own documents give no price, stated with its publisher and period, in the project's currency with no conversion.",
       "not_to_be_confused_with": [
         {
@@ -208,13 +208,13 @@
           "difference": "market_prices_uae holds the prices and norms published for a project priced in UAE dirhams; this file holds those published in Saudi riyals."
         }
       ],
-      "stage": 50,
+      "stage": 100,
       "verified_by": "read"
     },
     {
       "id": "knowledge:market_prices_uae",
-      "fingerprint": "sha256:4aabab7c710717ac",
-      "approved": false,
+      "fingerprint": "sha256:34689693a5c3c68e",
+      "approved": true,
       "purpose": "Dated, published prices and norms for a project priced in UAE dirhams: material prices, composite installed rates, preliminaries with overheads and profit, labour rates, working hours, safety staffing, tender evaluation weights and concrete durability, each with its publisher and period. To use when the project's own documents give no figure, stated with its publisher and period, in the project's currency with no conversion.",
       "not_to_be_confused_with": [
         {
@@ -222,13 +222,13 @@
           "difference": "market_prices_ksa holds the prices published for a project priced in Saudi riyals; this file holds those published in UAE dirhams, and norms beside the prices."
         }
       ],
-      "stage": 50,
+      "stage": 100,
       "verified_by": "read"
     },
     {
       "id": "knowledge:where_to_find_it",
-      "fingerprint": "sha256:66f09413f6d9806e",
-      "approved": false,
+      "fingerprint": "sha256:256279b12df4d11a",
+      "approved": true,
       "purpose": "The source map: for each kind of figure (a rate, a quantity, a productivity, a duration, a price) it says which of the project's own documents usually holds it and how to work it out from the project's own programme and data. It holds no figures. To read first, before any norm or market price, so the project's own figure is found and used.",
       "not_to_be_confused_with": [
         {
@@ -236,7 +236,7 @@
           "difference": "cost_buildup_norms gives general figures to use when the project gives none; where_to_find_it gives no figure, only where the project keeps its own."
         }
       ],
-      "stage": 50,
+      "stage": 100,
       "verified_by": "read"
     }
   ],

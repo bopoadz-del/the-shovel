@@ -71,100 +71,181 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
 #: planning and procurement packs (owner, 12 Dec rulings), and the lines that
 #: meet the owner's standing policy of 12 Dec (POLICY P1 to P10, calls C1 to
 #: C3): every line of the quantities pack (sheet 3), and crane_planning with the
-#: chain whose steps are now all on. A line not listed here is not approved.
+#: chain whose steps are now all on; and, on the owner's word of 15 Dec ("do it all in one go"),
+#: every line whose own check passed: each formula's example run through the calculator, each
+#: chain run step by step, each knowledge and skill line's content found in the product. Kept off:
+#: KEPT_OFF below. A line not listed here is not approved.
 APPROVED_LINES = {
     "kernel:base": {
         "formulas": {"formula:arithmetic_step", "formula:backfill_volume", "formula:calendar_date_step",
-                     "formula:concrete_volume", "formula:cost_per_area",
-                     "formula:diaphragm_wall_panel_volume", "formula:excavation_volume",
-                     "formula:pe_unit_convert", "formula:productivity_rate",
-                     "formula:tolerance_check", "formula:unit_cost_total"},
-        "knowledge": set(), "skills": set(),
+            "formula:concrete_volume", "formula:cost_per_area", "formula:diaphragm_wall_panel_volume",
+            "formula:excavation_volume", "formula:pe_unit_convert", "formula:productivity_rate",
+            "formula:tolerance_check", "formula:unit_cost_total"},
+        "knowledge": {"knowledge:construction_kb", "knowledge:cost_buildup_norms",
+            "knowledge:iso_management_systems_risk_assets", "knowledge:market_prices_ksa",
+            "knowledge:market_prices_uae", "knowledge:where_to_find_it"},
+        "skills": set(),
         "chains": {"pit_dig_place_backfill"},
     },
     "kernel:commercial": {
-        "formulas": {"formula:calculate_evm", "formula:calculate_interim_payment",
-                     "formula:calculate_payment", "formula:interim_payment_to_date",
-                     "formula:break_even_point", "formula:cost_plus_additions",
-                     "formula:roi_calculator"},
-        # The interim payment flow goes in with the owner's sheet 1 wording
-        # (11 Dec); the 5 Dec wording did not.
-        "knowledge": {"knowledge:evm_thresholds_and_traffic_lights",
-                      "knowledge:procurement.interim_payment_flow"},
+        "formulas": {"formula:break_even_point", "formula:calculate_evm", "formula:calculate_interim_payment",
+            "formula:calculate_payment", "formula:cost_plus_additions", "formula:interim_payment_to_date",
+            "formula:roi_calculator"},
+        "knowledge": {"knowledge:boq_rate_card_reference", "knowledge:construction_catalog_rates_ksa_2025",
+            "knowledge:construction_rates_gulf_ksa_2025", "knowledge:evm_thresholds_and_traffic_lights",
+            "knowledge:indicative_rates_au_uk", "knowledge:procurement.interim_payment_flow"},
         "skills": {"skill:commercial.q1", "skill:commercial.q3", "skill:commercial.q4"},
-        "chains": {"measured_work_to_certificate", "measured_work_to_payment_due",
-                   "risk_cost_to_return"},
+        "chains": {"measured_work_to_certificate", "measured_work_to_payment_due", "risk_cost_to_return"},
     },
     "kernel:contracts": {
-        "formulas": {"formula:delay_damages_daily", "formula:enforce_critical_rules",
-                     "formula:generate_doc_number", "formula:next_ncr_status", "formula:score_risk"},
-        "knowledge": {"knowledge:fidic_2017_administration", "knowledge:procurement.change_management"},
-        "skills": {f"skill:contracts.c{n}" for n in range(1, 8)},
+        "formulas": {"formula:delay_damages_daily", "formula:enforce_critical_rules", "formula:generate_doc_number",
+            "formula:next_ncr_status", "formula:score_risk"},
+        "knowledge": {"knowledge:fidic_2017_administration", "knowledge:fidic_contracts_red_white",
+            "knowledge:fidic_golden_principles", "knowledge:ksa_construction_authorities",
+            "knowledge:procurement.change_management", "knowledge:supervision_proposal_structure",
+            "knowledge:uae_authority_noc_workflow", "knowledge:wbdg_operations_maintenance"},
+        "skills": {"skill:contracts.c1", "skill:contracts.c2", "skill:contracts.c3", "skill:contracts.c4",
+            "skill:contracts.c5", "skill:contracts.c6", "skill:contracts.c7"},
         "chains": {"delay_range_to_damages_exposure"},
     },
-    "kernel:qaqc": {
-        "formulas": {"formula:validate_design_status"},
-        "knowledge": set(), "skills": set(), "chains": set(),
-    },
     "kernel:planning": {
-        "formulas": {"formula:crew_sizing", "formula:productivity_manpower_duration",
-                     "formula:progress_kpi", "formula:progress_quantity",
-                     "formula:monte_carlo_cost_percentiles",
-                     # sheet 2 (owner, 12 Dec)
-                     "formula:cash_flow", "formula:cpm_network", "formula:critical_path_float",
-                     "formula:crew_days_from_rate_row",
-                     "formula:electrical_installation_sequence", "formula:floor_cycle_progress",
-                     "formula:manhours_scurve", "formula:monte_carlo_percentiles",
-                     "formula:plumbing_flow_programme", "formula:productivity_benchmark",
-                     "formula:supervision_ratio"},
-        "knowledge": {"knowledge:productivity_norms_planning_defaults"},
-        # l2 and l3: approved 5 Dec, and approved again under the hat's
-        # rewritten rule lines (owner, 10 Dec: "the planning rules, they are
-        # approved"); their fingerprints cover the hat's rules. l2 keeps its
-        # own words as on main (owner, 10 Dec: "for critical path it stays");
-        # it is re-stamped only because the hat's rules line it is written
-        # against changed.
-        # l1, l4 and l5: sheet 2 (owner, 12 Dec), their words now carrying
-        # the stored procedures' steps and refusals.
-        "skills": {"skill:planning.l1", "skill:planning.l2", "skill:planning.l3",
-                   "skill:planning.l4", "skill:planning.l5"},
-        # benchmark_rate_to_crews: sheet 2 (owner, 12 Dec), whole now that
-        # its step 0 productivity_benchmark is on.
-        "chains": {"benchmark_rate_to_crews", "crew_plan_to_productivity",
-                   "programme_to_crew_productivity"},
+        "formulas": {"formula:cash_flow", "formula:cpm_network", "formula:crew_days_from_rate_row",
+            "formula:crew_sizing", "formula:critical_path_float",
+            "formula:electrical_installation_sequence", "formula:floor_cycle_progress",
+            "formula:manhours_scurve", "formula:monte_carlo_cost_percentiles",
+            "formula:monte_carlo_percentiles", "formula:plumbing_flow_programme",
+            "formula:productivity_benchmark", "formula:productivity_manpower_duration",
+            "formula:progress_kpi", "formula:progress_quantity", "formula:supervision_ratio"},
+        "knowledge": {"knowledge:diaphragm_wall.panel_sequence", "knowledge:earthworks.equipment_by_haul",
+            "knowledge:earthworks.grader_volume_rate", "knowledge:earthworks.grading_area_rate",
+            "knowledge:earthworks.loader_buckets_per_truck",
+            "knowledge:earthworks.method_correction_lesson", "knowledge:earthworks.production_rates",
+            "knowledge:equipment.cycle_production", "knowledge:equipment.fleet_study_hourly_rate",
+            "knowledge:equipment.fleet_study_machines", "knowledge:equipment.machines_required",
+            "knowledge:equipment.required_daily_rate", "knowledge:equipment.required_hourly_rate",
+            "knowledge:equipment.shift_quantity", "knowledge:equipment.truck_cycle_time",
+            "knowledge:highrise.pt_floor_five_day_cycle_chart", "knowledge:mep.commissioning_sequence",
+            "knowledge:posttension.five_day_cycle", "knowledge:productivity.acrylic_emulsion_ceilings",
+            "knowledge:productivity.blockwork_walls",
+            "knowledge:productivity.ceiling_finishes_false_ceiling",
+            "knowledge:productivity.ceiling_painting_common_areas",
+            "knowledge:productivity.ceiling_plaster", "knowledge:productivity.ceramic_tiles_floors",
+            "knowledge:productivity.ceramic_tiles_walls",
+            "knowledge:productivity.emulsion_paint_walls_final_coat",
+            "knowledge:productivity.epoxy_paint_ceilings", "knowledge:productivity.epoxy_paint_floors",
+            "knowledge:productivity.floor_finishes_common_areas",
+            "knowledge:productivity.internal_wall_plaster",
+            "knowledge:productivity.wall_finishes_common_areas",
+            "knowledge:productivity.wall_paint_primer_and_stucco",
+            "knowledge:productivity_norms_planning_defaults", "knowledge:wbdg_project_management"},
+        "skills": {"skill:planning.l1", "skill:planning.l2", "skill:planning.l3", "skill:planning.l4",
+            "skill:planning.l5"},
+        "chains": {"benchmark_rate_to_crews", "crew_plan_to_productivity", "programme_to_crew_productivity"},
     },
     "kernel:procurement": {
-        "formulas": {"formula:bid_weighted_totals", "formula:evaluate_tender",
-                     "formula:crane_planning"},
+        "formulas": {"formula:bid_weighted_totals", "formula:crane_planning", "formula:evaluate_tender"},
         "knowledge": {"knowledge:procurement.tender_lifecycle", "knowledge:roads.heavy_lift_feasibility"},
-        # net_chart_capacity_to_cranes_needed stays off: its step 0,
-        # crane_lift_capacity, is in the safety pack and off (P8).
-        "skills": set(), "chains": {"rebar_mass_to_cranes_and_hire"},
+        "skills": set(),
+        "chains": {"net_chart_capacity_to_cranes_needed", "rebar_mass_to_cranes_and_hire"},
     },
-    # support_reaction_to_pad_bearing was on before stage 1 but its steps
-    # beam_shear_simple and foundation_bearing_pressure are off, so it is held
-    # off (P8: a chain is on only when every step is on).
+    "kernel:qaqc": {
+        "formulas": {"formula:bim_clash_tolerance", "formula:check_review_timeline", "formula:compaction_control",
+            "formula:concrete_curing_time", "formula:concrete_cylinders",
+            "formula:concrete_maturity_strength", "formula:concrete_shrinkage",
+            "formula:concrete_thermal_cracking_check", "formula:fineness_modulus",
+            "formula:formwork_striking_time", "formula:grout_pressure_calc", "formula:laser_scan_accuracy",
+            "formula:modulus_of_rupture", "formula:validate_design_status"},
+        "knowledge": {"knowledge:compaction.aashto_t180_ref", "knowledge:compaction.acceptance",
+            "knowledge:compaction.field_density", "knowledge:concrete.modulus_of_rupture_beam",
+            "knowledge:concrete.split_cylinder_tensile", "knowledge:concrete.target_mean_strength",
+            "knowledge:concrete.workability_water", "knowledge:design_review_procedure",
+            "knowledge:earthworks.dry_density", "knowledge:earthworks.moisture_content",
+            "knowledge:earthworks.sand_bulk_density", "knowledge:earthworks.sand_cone_hole_volume",
+            "knowledge:earthworks.wet_density", "knowledge:iso_protective_coatings_corrosion",
+            "knowledge:posttension.storage_checklist", "knowledge:rcc.compaction_95spd",
+            "knowledge:rcc.mix_design", "knowledge:thermal.core_temp_limit",
+            "knowledge:thermal.equilibrium_time", "knowledge:thermal.gradient_limit",
+            "knowledge:thermal.ice_cost_coeff", "knowledge:thermal.mass_pour_mockup_peak_temperatures",
+            "knowledge:thermal.monitoring_protocol", "knowledge:us_astm_construction_standards",
+            "knowledge:wbdg_building_commissioning"},
+        "skills": {"skill:qaqc.s1", "skill:qaqc.s2", "skill:qaqc.s3"},
+        "chains": {"maturity_strength_to_early_flexural", "maturity_strength_to_striking"},
+    },
+    "kernel:safety": {
+        "formulas": {"formula:case_rate_per_hours_worked", "formula:crane_lift_capacity",
+            "formula:fall_arrest_force", "formula:guardrail_top_rail_height",
+            "formula:scaffold_load_capacity", "formula:wind_load_on_formwork"},
+        "knowledge": {"knowledge:equipment.crane_rating_check",
+            "knowledge:ground_improvement.dynamic_compaction_vibration_radius",
+            "knowledge:osha_1926_crane_power_line_clearance", "knowledge:osha_1926_excavations",
+            "knowledge:osha_1926_fall_protection", "knowledge:osha_1926_scaffolds",
+            "knowledge:osha_1926_stairways_ladders", "knowledge:osha_focus_four_hazards",
+            "knowledge:uae_fire_life_safety_code", "knowledge:us_ifc", "knowledge:us_nfpa_30_497_499",
+            "knowledge:us_osha_1910"},
+        "skills": {"skill:safety.s4", "skill:safety.s5", "skill:safety.s6"},
+        "chains": {"ceiling_works_scaffold", "rebar_bundle_to_crane_lift"},
+    },
     "kernel:design": {
-        "formulas": set(), "knowledge": set(), "skills": set(), "chains": set(),
+        "formulas": {"formula:beam_deflection_cantilever_point_load", "formula:beam_deflection_cantilever_udl",
+            "formula:beam_deflection_ss_point_load_midspan", "formula:beam_deflection_ss_udl",
+            "formula:beam_governing_moment", "formula:beam_moment_fixed_udl",
+            "formula:beam_moment_point_load", "formula:beam_moment_simple", "formula:beam_reactions",
+            "formula:beam_shear_simple", "formula:bolt_shear_capacity",
+            "formula:carbon_footprint_concrete", "formula:column_axial_capacity",
+            "formula:concrete_mix_slip_form", "formula:dewatering_uplift_check",
+            "formula:dewatering_well_point_spacing", "formula:foundation_bearing_pressure",
+            "formula:live_load_reduction", "formula:masonry_wall_capacity",
+            "formula:modulus_of_elasticity_concrete", "formula:post_tensioning_force",
+            "formula:precast_beam_erection_check", "formula:rc_beam_moment_capacity",
+            "formula:rc_beam_shear_capacity", "formula:rebar_lap_length", "formula:shear_stress_check",
+            "formula:slab_thickness_min", "formula:slope_fos_simple", "formula:steel_tension_capacity",
+            "formula:thermal_shrinkage_equivalence", "formula:unit_weight_concrete",
+            "formula:weld_capacity", "formula:wind_pressure"},
+        "knowledge": {"knowledge:aci_318_metric_design_values", "knowledge:columns.coupler_rule",
+            "knowledge:columns.high_strength", "knowledge:columns.value_engineering_grade_up",
+            "knowledge:concrete.equivalent_temperature_drop", "knowledge:concrete.grade_selection",
+            "knowledge:dewatering.method_selection", "knowledge:enabling.tech_limits",
+            "knowledge:eu_eurocodes_basis_and_actions", "knowledge:eu_eurocodes_concrete_steel_composite",
+            "knowledge:eu_eurocodes_geotechnical_seismic",
+            "knowledge:eu_eurocodes_timber_masonry_aluminium", "knowledge:facade.sealant_joint_rules",
+            "knowledge:foundation.dewatering_stop_floors", "knowledge:foundation.floor_counterweight",
+            "knowledge:foundation.shrinkage_strip_1200mm", "knowledge:foundation.uplift_fos",
+            "knowledge:foundation.uplift_pressure",
+            "knowledge:foundation.uplift_remediation_tension_piles",
+            "knowledge:ground_improvement.dynamic_compaction", "knowledge:ground_improvement.taxonomy",
+            "knowledge:highrise.definition_contextual", "knowledge:iso_bim_information_management",
+            "knowledge:iso_building_sustainability_service_life", "knowledge:ksa_saudi_building_code",
+            "knowledge:roads.precast_ibeam_type4", "knowledge:roads.tunnel_cross_section",
+            "knowledge:slabs.flat_vs_drophead", "knowledge:stabilization.taxonomy",
+            "knowledge:steelwork.temporary_truss_min_fillet_weld", "knowledge:structure.axial_shortening",
+            "knowledge:uae_abu_dhabi_building_code", "knowledge:uae_al_safat",
+            "knowledge:uae_dubai_building_code", "knowledge:uae_estidama_pbrs_pcrs",
+            "knowledge:us_ada_icc_a117_1", "knowledge:us_aisc_360", "knowledge:us_api_standards",
+            "knowledge:us_asce_7", "knowledge:us_ashrae_90_1_62_1", "knowledge:us_fm_global",
+            "knowledge:us_ibc_irc", "knowledge:us_iecc", "knowledge:us_ipc_imc_ifgc",
+            "knowledge:us_nfpa_101", "knowledge:us_nfpa_13_72_70", "knowledge:wbdg_bim",
+            "knowledge:wbdg_building_systems", "knowledge:wbdg_building_types_civilian",
+            "knowledge:wbdg_design_objectives"},
+        "skills": set(),
+        "chains": {"poured_volume_to_embodied_carbon", "support_reaction_to_pad_bearing",
+            "support_shear_to_section_shear_stress"},
     },
-    # Sheet 3, whole, under the owner's standing policy (12 Dec).
     "kernel:quantities": {
         "formulas": {"formula:concrete_mix_proportions", "formula:cost_buildup_concrete",
-                     "formula:cost_buildup_formwork", "formula:cost_buildup_rebar",
-                     "formula:crane_cost_estimate", "formula:cut_fill_balance",
-                     "formula:interior_finishes_takeoff", "formula:material_consumption",
-                     "formula:mobilization_cost_estimate", "formula:rebar_by_area",
-                     "formula:rebar_weight", "formula:resource_line_cost"},
+            "formula:cost_buildup_formwork", "formula:cost_buildup_rebar", "formula:crane_cost_estimate",
+            "formula:cut_fill_balance", "formula:interior_finishes_takeoff",
+            "formula:material_consumption", "formula:mobilization_cost_estimate", "formula:rebar_by_area",
+            "formula:rebar_weight", "formula:resource_line_cost"},
         "knowledge": {"knowledge:asphalt.bitumen_budget", "knowledge:asphalt.bitumen_content",
-                      "knowledge:asphalt.compaction_trial_30m", "knowledge:asphalt.haul_ton_km",
-                      "knowledge:asphalt.marshall_stiffness", "knowledge:asphalt.material_overconsumption",
-                      "knowledge:asphalt.material_stock", "knowledge:asphalt.paving_hours",
-                      "knowledge:asphalt.plant_layout", "knowledge:asphalt.rolling_rules",
-                      "knowledge:asphalt.theoretical_bitumen", "knowledge:boq_units_of_measurement",
-                      "knowledge:cesmm4_classification_guide", "knowledge:earthworks.compacted_material",
-                      "knowledge:earthworks.compaction_water", "knowledge:earthworks.fill_layers",
-                      "knowledge:earthworks.material_properties_table",
-                      "knowledge:earthworks.swelling_factor", "knowledge:interior_finishes_process"},
+            "knowledge:asphalt.compaction_trial_30m", "knowledge:asphalt.haul_ton_km",
+            "knowledge:asphalt.marshall_stiffness", "knowledge:asphalt.material_overconsumption",
+            "knowledge:asphalt.material_stock", "knowledge:asphalt.paving_hours",
+            "knowledge:asphalt.plant_layout", "knowledge:asphalt.rolling_rules",
+            "knowledge:asphalt.theoretical_bitumen", "knowledge:boq_units_of_measurement",
+            "knowledge:cesmm4_classification_guide", "knowledge:earthworks.compacted_material",
+            "knowledge:earthworks.compaction_water", "knowledge:earthworks.fill_layers",
+            "knowledge:earthworks.material_properties_table", "knowledge:earthworks.swelling_factor",
+            "knowledge:interior_finishes_process"},
         "skills": {"skill:quantities.q2", "skill:quantities.q5"},
         "chains": {"slab_concrete_to_certificate_due", "slab_concrete_to_price", "slab_rebar_to_price"},
     },
@@ -1686,10 +1767,28 @@ def _signed_after(words, lead):
     return float(found.group(1))
 
 
-def test_qaqc_lines_other_than_formulas_are_not_approved_either(qaqc):
-    for part in ("knowledge", "skills", "chains"):
-        assert qaqc[part], part
-        assert not any(line["approved"] for line in qaqc[part]), f"{part}: nothing is approved yet"
+#: The lines that stay off, each with its reason: held by the 15 Dec read-back until a code
+#: fix or until its assumed site values are asked for, or dropped from sheet 1 by the owner.
+KEPT_OFF = {
+    "formula:concrete_mix_design_sg": "held: the mix proportions print wrong",
+    "formula:composite_column_design": "held: assumes the designer's choices",
+    "formula:seismic_base_shear": "held: assumes the site's values",
+    "formula:leed_points_estimate": "dropped from sheet 1 by the owner",
+    "package_cost_per_area": "dropped from sheet 1 by the owner",
+    "monthly_values_to_delay_damages": "dropped from sheet 1 by the owner",
+}
+
+
+def test_the_only_lines_off_are_the_held_and_the_owners_dropped(shipped):
+    off = {line["id"] for pack in shipped.values() for part in ("formulas", "knowledge", "skills", "chains")
+           for line in pack[part] if not line["approved"]}
+    assert off == set(KEPT_OFF)
+
+
+@pytest.mark.parametrize("part", ["knowledge", "skills", "chains"])
+def test_qaqc_lines_other_than_formulas_are_switched_on_with_how_they_were_verified(qaqc, part):
+    assert qaqc[part], part
+    assert all(line["approved"] and line.get("verified_by") in ("run", "read") for line in qaqc[part])
 
 
 @pytest.mark.parametrize("workshop,period", [("2026-11-16", 15), ("2026-11-23", 22)])

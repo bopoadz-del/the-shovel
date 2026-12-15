@@ -352,64 +352,71 @@
     },
     {
       "id": "knowledge:diaphragm_wall.panel_sequence",
-      "fingerprint": "sha256:be7a49a9d9cd27c6",
-      "approved": false,
+      "fingerprint": "sha256:b155d1d421cc6eee",
+      "approved": true,
       "purpose": "The reference construction sequence of a cast-in-situ diaphragm wall, panel by panel in primary and secondary order, with guide-wall geometry and the rule to prop before backfill. A site-experience reference.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.equipment_by_haul",
-      "fingerprint": "sha256:bfd47abd316a1424",
-      "approved": false,
+      "fingerprint": "sha256:ea8b9831c94611e9",
+      "approved": true,
       "purpose": "Choosing earthmoving equipment by haul distance: dozing, scrapers or trucks, to combine with the material before the spread is fixed. A site-experience reference.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.grader_volume_rate",
-      "fingerprint": "sha256:e0e4522447d5ed4a",
-      "approved": false,
+      "fingerprint": "sha256:168409b15bc87123",
+      "approved": true,
       "purpose": "A grader's output in volume from its area rate and the compacted layer thickness, to size graders against a volume target. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.grading_area_rate",
-      "fingerprint": "sha256:33069ea8f15bc7ee",
-      "approved": false,
+      "fingerprint": "sha256:657f27e41b4156db",
+      "approved": true,
       "purpose": "The area to grade and roll per working hour over the whole fill, from the layers, fill area, working days and hours; it leads to the graders and rollers needed. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.loader_buckets_per_truck",
-      "fingerprint": "sha256:8a9838d462a84c8d",
-      "approved": false,
+      "fingerprint": "sha256:60ef11215804c93a",
+      "approved": true,
       "purpose": "Loader passes needed to fill one truck: truck body capacity over bucket capacity, rounded up. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.method_correction_lesson",
-      "fingerprint": "sha256:d59d4134bb66cd9a",
-      "approved": false,
+      "fingerprint": "sha256:ba0b22cdd2e28f67",
+      "approved": true,
       "purpose": "A lesson on choosing the earthmoving method by material: confirm the actual ground before the loading method is fixed, because a method suited to loose dune sand fails on consolidated ground. A site-experience reference.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:earthworks.production_rates",
-      "fingerprint": "sha256:8cae105e6f56dbf3",
-      "approved": false,
+      "fingerprint": "sha256:2d1079e1cb5b59ec",
+      "approved": true,
       "purpose": "Indicative production rates and specifications of earthmoving equipment: dozers, scrapers, loaders, graders, trucks and rollers. A site-experience reference.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:equipment.cycle_production",
-      "fingerprint": "sha256:a3c8cdf2494f2fd6",
-      "approved": false,
+      "fingerprint": "sha256:5b30eec692c58885",
+      "approved": true,
       "purpose": "Hourly production of one machine from its cycle time and the quantity it moves per cycle, with any efficiency applied explicitly. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
         {
@@ -417,12 +424,13 @@
           "difference": "equipment.fleet_study_hourly_rate combines one machine's outputs at the study's three haul distances; this one gives the output for a single cycle time."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:equipment.fleet_study_hourly_rate",
-      "fingerprint": "sha256:4f125b105d3441f8",
-      "approved": false,
+      "fingerprint": "sha256:ea996499e171fdf8",
+      "approved": true,
       "purpose": "The course's fleet-study rate per hauling machine: its hourly outputs at the study's three haul distances, combined. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
         {
@@ -430,12 +438,13 @@
           "difference": "equipment.cycle_production gives one machine's output for a single haul; this one combines the outputs at three haul distances, by the course's fleet-study route."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:equipment.fleet_study_machines",
-      "fingerprint": "sha256:967a58a6672eb506",
-      "approved": false,
+      "fingerprint": "sha256:66a7ba090bcfd91f",
+      "approved": true,
       "purpose": "The course's fleet-study count of hauling machines: the required hourly rate over the combined rate per machine at three haul distances, rounded up. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
         {
@@ -443,12 +452,13 @@
           "difference": "equipment.machines_required sizes a fleet for a single haul from one machine's hourly production; this one uses the combined rate at the study's three haul distances."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:equipment.machines_required",
-      "fingerprint": "sha256:48d4ce2acd36d3a0",
-      "approved": false,
+      "fingerprint": "sha256:d86c901859687972",
+      "approved": true,
       "purpose": "Number of machines for a required hourly rate: the required rate over one machine's hourly production, rounded up to a whole machine. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
         {
@@ -456,44 +466,49 @@
           "difference": "equipment.fleet_study_machines counts hauling machines by the course's three-distance fleet study; this one divides by one machine's production for a single haul or a production norm."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:equipment.required_daily_rate",
-      "fingerprint": "sha256:32c4a702e7d5ae8c",
-      "approved": false,
+      "fingerprint": "sha256:aff40167186fa130",
+      "approved": true,
       "purpose": "Required daily output from the total quantity and the working days. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:equipment.required_hourly_rate",
-      "fingerprint": "sha256:0468371a7c15304c",
-      "approved": false,
+      "fingerprint": "sha256:c092dfd4db01f686",
+      "approved": true,
       "purpose": "Required hourly output from the total quantity, the working days and the working hours per day; it feeds the count of machines. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:equipment.shift_quantity",
-      "fingerprint": "sha256:03aa000238294c8c",
-      "approved": false,
+      "fingerprint": "sha256:798334aa5b26da19",
+      "approved": true,
       "purpose": "One shift's share of the daily output, in proportion to its hours. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:equipment.truck_cycle_time",
-      "fingerprint": "sha256:463171bb554b5cef",
-      "approved": false,
+      "fingerprint": "sha256:fbd61ebb59026369",
+      "approved": true,
       "purpose": "Haul truck cycle time from a fixed time and the loaded haul and empty return at their speeds; the fixed time is an input. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:highrise.pt_floor_five_day_cycle_chart",
-      "fingerprint": "sha256:9313689534b49f34",
-      "approved": false,
+      "fingerprint": "sha256:a25b7980d19090f1",
+      "approved": true,
       "purpose": "The bar positions of a printed five-day cycle chart for a post-tensioned floor, activity by activity, in quarter-day cells, with the rows the chart leaves blank recorded as such. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
         {
@@ -501,12 +516,13 @@
           "difference": "posttension.five_day_cycle states the reference floor cycle used for planning; this one records where each activity sits on one printed chart."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:mep.commissioning_sequence",
-      "fingerprint": "sha256:7160940bd9666d59",
-      "approved": false,
+      "fingerprint": "sha256:cdbfcc4d013fd3ee",
+      "approved": true,
       "purpose": "MEP commissioning sequenced by activity-interface charts that map the dependencies between trades and between MEP and the building fabric, commissioned static to dynamic in dependency order. A site-experience reference.",
       "not_to_be_confused_with": [
         {
@@ -514,12 +530,13 @@
           "difference": "wbdg_building_commissioning is the whole commissioning process, its documents and roles; this one orders MEP commissioning by the interfaces between trades."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:posttension.five_day_cycle",
-      "fingerprint": "sha256:c9adfaa9c4e403c0",
-      "approved": false,
+      "fingerprint": "sha256:97358784bc7ccb04",
+      "approved": true,
       "purpose": "A reference floor cycle for a post-tensioned slab high-rise, used for programme planning; the actual cycle depends on crew, formwork sets, early strength and the stressing schedule. A site-experience reference.",
       "not_to_be_confused_with": [
         {
@@ -527,127 +544,143 @@
           "difference": "highrise.pt_floor_five_day_cycle_chart records the bar positions of one printed cycle chart; this one states the reference cycle length used for planning."
         }
       ],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.acrylic_emulsion_ceilings",
-      "fingerprint": "sha256:8be96cbf30280c80",
-      "approved": false,
+      "fingerprint": "sha256:18d91f487cb0c19a",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for acrylic emulsion ceilings, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.blockwork_walls",
-      "fingerprint": "sha256:c24ce428e21bfdf8",
-      "approved": false,
+      "fingerprint": "sha256:20897f8fdc368c64",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for blockwork walls, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.ceiling_finishes_false_ceiling",
-      "fingerprint": "sha256:3a757fd7a5b4a85a",
-      "approved": false,
+      "fingerprint": "sha256:20c13d1ad32bed09",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for ceiling finishes false ceiling, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.ceiling_painting_common_areas",
-      "fingerprint": "sha256:db2cc37b19bf4f67",
-      "approved": false,
+      "fingerprint": "sha256:e6ada049a48d1c2f",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for ceiling painting common areas, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.ceiling_plaster",
-      "fingerprint": "sha256:2e6d693496045512",
-      "approved": false,
+      "fingerprint": "sha256:abf6e44873587fb4",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for ceiling plaster, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.ceramic_tiles_floors",
-      "fingerprint": "sha256:a6d0f9820b6f3d50",
-      "approved": false,
+      "fingerprint": "sha256:7a35b8883e8d46e4",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for ceramic tiles floors, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.ceramic_tiles_walls",
-      "fingerprint": "sha256:93a4394776dfaddf",
-      "approved": false,
+      "fingerprint": "sha256:2fbddc07c1c29df1",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for ceramic tiles walls, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.emulsion_paint_walls_final_coat",
-      "fingerprint": "sha256:ae4028e8b0ca9228",
-      "approved": false,
+      "fingerprint": "sha256:912f9f679d8eae43",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for emulsion paint walls final coat, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.epoxy_paint_ceilings",
-      "fingerprint": "sha256:f9a97a94e29da28b",
-      "approved": false,
+      "fingerprint": "sha256:4078063d97886214",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for epoxy paint ceilings, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.epoxy_paint_floors",
-      "fingerprint": "sha256:9525c98436c7e610",
-      "approved": false,
+      "fingerprint": "sha256:56f9f828199b1c61",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for epoxy paint floors, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.floor_finishes_common_areas",
-      "fingerprint": "sha256:37620126a47a70d2",
-      "approved": false,
+      "fingerprint": "sha256:4eddebeed2138700",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for floor finishes common areas, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.internal_wall_plaster",
-      "fingerprint": "sha256:e572303bd63d39d0",
-      "approved": false,
+      "fingerprint": "sha256:d5345f8153a2c445",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for internal wall plaster, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.wall_finishes_common_areas",
-      "fingerprint": "sha256:359a25fefba55eb9",
-      "approved": false,
+      "fingerprint": "sha256:d7d3b9be08abc24e",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for wall finishes common areas, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:productivity.wall_paint_primer_and_stucco",
-      "fingerprint": "sha256:8e5f7eef196d8a8a",
-      "approved": false,
+      "fingerprint": "sha256:edb139c63b01db78",
+      "approved": true,
       "purpose": "Planner-template production rate per crew-day for wall paint primer and stucco, an unverified benchmark, to read when a duration or crew is to be sized and the project has no rate of its own; the project's own rate comes first.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     },
     {
       "id": "knowledge:wbdg_project_management",
-      "fingerprint": "sha256:b007923d884fdbee",
-      "approved": false,
+      "fingerprint": "sha256:c2b3ff7a413fdd3d",
+      "approved": true,
       "purpose": "Construction project delivery and management: delivery methods, project phases, and cost and estimating discipline, which inform WBS build-up and schedule logic. General guidance; the client's contract and procedures govern, and quantities and durations come from the calculators, not prose.",
       "not_to_be_confused_with": [],
-      "stage": 100
+      "stage": 100,
+      "verified_by": "read"
     }
   ],
   "skills": [

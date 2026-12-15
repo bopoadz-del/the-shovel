@@ -52,10 +52,23 @@ def test_lookup_has_an_entry_for_a_sheet_only_when_it_holds_items(shipped, sheet
     assert (sheet_id in found) is held
 
 
-def test_some_shipped_sheet_holds_nothing_so_the_entry_check_has_both_sides(shipped):
+@pytest.mark.parametrize("sheet_id", [s["id"] for s in sheets.load()["sheets"]][:2])
+def test_a_sheet_with_every_line_off_holds_nothing_and_as_shipped_it_holds_something(shipped, sheet_id):
+    """Both sides of the entry check: as shipped (15 Dec) every sheet holds
+    switched-on lines; the same sheet with its kernels' lines off holds none."""
+    import copy
+
     packs, basis, layout = shipped
-    held = [bool(kernel_packs.sheet_teaching(s, packs, basis, layout)) for s in layout["sheets"]]
-    assert False in held
+    sheet = sheets.by_id(sheet_id, layout)
+    off = copy.deepcopy(packs)
+    for kid in sheet["kernels"]:
+        for part in kernel_packs.LINE_PARTS + ("chains",):
+            for line in off[kid].get(part) or []:
+                line["approved"] = False
+        for entry in off[kid].get("craft") or []:
+            entry["approved"] = False
+    assert (bool(kernel_packs.sheet_teaching(sheet, packs, basis, layout)),
+            bool(kernel_packs.sheet_teaching(sheet, off, basis, layout))) == (True, False)
 
 
 @pytest.mark.parametrize("kernel_id", _KERNELS)
