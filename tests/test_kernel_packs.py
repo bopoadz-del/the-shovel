@@ -2880,16 +2880,12 @@ _DESIGN_EXAMPLES_FIRST = [
     ("post_tensioning_force", dict(_PT, live_load_kn_m2=30), "tendon_force_kn", "gives the same "),
     ("post_tensioning_force", dict(_PT, eccentricity_ratio=0), "tendon_force_kn", "ratio of 0 gives "),
     ("post_tensioning_force", dict(_PT, eccentricity_ratio=0), "num_strands", "gives 0 kN and "),
-    ("composite_column_design", {"axial_load_kn": 8000, "column_diameter_mm": 600}, "option_a.capacity_kn",
-     "(the grade when none is passed) gives "),
-    ("composite_column_design", {"axial_load_kn": 8000, "column_diameter_mm": 600}, "option_b.capacity_kn",
-     "(the grade when none is passed) gives "),
+    # a bare call names both missing areas rather than working a column, so the
+    # worked-figure examples below give a steel section and rebar
     ("composite_column_design", dict(_COMP, axial_load_kn=8000), "option_a.capacity_kn", "A is "),
     ("composite_column_design", dict(_COMP, axial_load_kn=8000), "option_b.capacity_kn", "kN and B "),
     ("composite_column_design", dict(_COMP, axial_load_kn=8000, i_beam_weight_t=2), "option_a.capacity_kn",
      "A is "),
-    ("composite_column_design", dict(_COMP, axial_load_kn=8000, use_i_beam=False), "option_a.capacity_kn",
-     "kN and B "),
 ]
 
 # Each row: the formula, the call, the output, and the words in the formula's own
@@ -2938,15 +2934,12 @@ _DESIGN_EXAMPLES = _DESIGN_EXAMPLES_FIRST + [
     ("wind_pressure", {"wind_speed_m_s": 40, "code": "eurocode"}, "velocity_pressure_pa", "To Eurocode 40 m/s gives "),
     ("wind_pressure", {"wind_speed_m_s": 30, "code": "EN"}, "velocity_pressure_pa", "1000.0 Pa and 30 m/s "),
     ("wind_pressure", {"wind_speed_m_s": 0}, "velocity_pressure_pa", ". 0 m/s gives "),
-    ("seismic_base_shear", {"seismic_weight_kn": 10000}, "seismic_response_coefficient_cs", "10000 kN gives Cs "),
-    ("seismic_base_shear", {"seismic_weight_kn": 10000}, "base_shear_kn", "0.125 and "),
+    # seismic site/system values are refused when not given, so the no-value
+    # Cs/base-shear examples are gone; the examples below pass the site values.
     ("seismic_base_shear", {"seismic_weight_kn": 5000, "sds": 0.8, "r": 5, "ie": 1.25},
      "seismic_response_coefficient_cs", "Ie 1.25 gives "),
     ("seismic_base_shear", {"seismic_weight_kn": 5000, "sds": 0.8, "r": 5, "ie": 1.25}, "base_shear_kn",
      "gives 0.2 and "),
-    ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "eurocode"}, "seismic_response_coefficient_cs",
-     "To Eurocode 10000 kN gives "),
-    ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "eurocode"}, "base_shear_kn", "0.1962 and "),
     ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "ec", "ag_g": 0.2, "soil_factor_s": 1.0,
                             "behaviour_factor_q": 3.0, "lambda_factor": 1.0}, "base_shear_kn", "0.1667 and "),
     ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "ec", "seismic_coefficient": 0.1}, "base_shear_kn",

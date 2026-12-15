@@ -338,13 +338,13 @@ def test_carbon_footprint_concrete_model_aliases():
 
 def test_composite_column_design_model_aliases():
     canonical = _ok("composite_column_design", {
-        "axial_load_kn": 2000, "column_diameter_mm": 400,
+        "axial_load_kn": 2000, "column_diameter_mm": 400, "rebar_area_mm2": 4000,
     })
     aliased = _ok("composite_column_design", {
-        "load": 2000, "dia": 400,
+        "load": 2000, "dia": 400, "rebar_area_mm2": 4000,
     })
     assert aliased["recommended"] == canonical["recommended"]
-    via_p = _ok("composite_column_design", {"P": 2000, "column_dia": 400})
+    via_p = _ok("composite_column_design", {"P": 2000, "column_dia": 400, "rebar_area_mm2": 4000})
     assert via_p["recommended"] == canonical["recommended"]
 
 

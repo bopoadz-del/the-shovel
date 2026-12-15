@@ -570,10 +570,24 @@ def composite_column_design(
             f" The section mass of {written_in_full(i_beam_weight_t)} t is not an area and does not "
             "enter the resistance; the structural steel is taken from steel_area_mm2."
         )
+    safe = [k for k, o in options.items() if o.get("is_safe")]
+    if safe:
+        recommended = " or ".join(safe)
+    elif all("not_worked" not in o for o in options.values()):
+        # both columns were worked and neither reaches the load
+        recommended = "NEITHER"
+    else:
+        # at least one column was not worked: name which is not safe and which
+        # was not worked, rather than a bare NEITHER that hides the gap
+        recommended = "; ".join(
+            (f"{k} was not worked ({o['not_worked']})" if "not_worked" in o
+             else f"{k} is not safe")
+            for k, o in options.items()
+        )
     return {
         "option_a": options["A"],
         "option_b": options["B"],
-        "recommended": " or ".join(k for k, o in options.items() if o.get("is_safe")) or "NEITHER",
+        "recommended": recommended,
         "note": note,
         "concrete_area_mm2": round(gross - steel - rebar, 1),
     }

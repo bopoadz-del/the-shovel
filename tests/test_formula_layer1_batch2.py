@@ -186,18 +186,19 @@ def test_f12_m_seismic_missing_weight_asks(params):
 
 
 @pytest.mark.parametrize("w", [20_000, 12_000])
-def test_f12_m2_seismic_default_sds_is_flagged(w):
-    # Without SDS the calculator fills a default; it must at least be named.
-    r = _ok("seismic_base_shear", {"seismic_weight_kn": w, "r": 8, "ie": 1.0})
-    _flagged_default(r, "sds")
+def test_f12_m2_seismic_code_default_ie_is_flagged(w):
+    # SDS and R are site/system values and are given; Ie carries a code default
+    # of 1.0, which the answer must name as an assumption the caller can change.
+    r = _ok("seismic_base_shear", {"seismic_weight_kn": w, "sds": 0.6, "r": 8})
+    _flagged_default(r, "ie")
 
 
-@pytest.mark.xfail(strict=True, reason="suspected defect: SDS (a site value with no code default) "
-                   "is filled from a signature default of 1.0 instead of asked (plan rule: ask, do not guess)")
 @pytest.mark.parametrize("w", [20_000, 12_000])
 def test_f12_m3_seismic_missing_sds_asks(w):
-    # A default SDS of 1.0 gives Cs = 1.0/8 = 0.125 and V = 2,500 kN for W = 20,000:
-    # 67 % above the plan's 1,500 kN at SDS 0.6. Must ask for SDS instead.
+    # SDS is a site value with no code default. Not given, it is asked for, not
+    # filled from a guess of 1.0 (plan rule: ask, do not guess). A guessed 1.0
+    # would give Cs = 1.0/8 = 0.125 and V = 2,500 kN for W = 20,000, 67 % above
+    # the plan's 1,500 kN at SDS 0.6.
     _asks("seismic_base_shear", {"seismic_weight_kn": w, "r": 8, "ie": 1.0}, "sds", ("base_shear_kn",))
 
 

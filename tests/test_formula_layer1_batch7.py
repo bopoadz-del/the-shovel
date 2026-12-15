@@ -523,16 +523,17 @@ def test_f49_m(params, missing):
     _asks(F49, params, missing, ("option_a", "option_b"))
 
 
-@pytest.mark.parametrize("D, fck, n", [
-    # no steel at all: both options are plain 0.85 Ag fcd
-    # 0.85 x 282743.3 x 26.667 = 6408.8 kN
-    (600, 40, 6408.8),
-    # 0.85 x 125663.7 x 20 = 2136.3 kN
-    (400, 30, 2136.3),
+@pytest.mark.parametrize("D, fck, rebar, cap", [
+    # reinforced concrete column: 0.85 (Ag - As) fcd + As fy/1.15
+    # d600 C40: 0.85 x (282743.3 - 4000) x 26.667 + 4000 x 500/1.15 = 8057.4 kN
+    (600, 40, 4_000, 8057.4),
+    # d400 C30: 0.85 x (125663.7 - 2000) x 20 + 2000 x 500/1.15 = 2971.8 kN
+    (400, 30, 2_000, 2971.8),
 ])
-def test_f49_b_no_steel(D, fck, n):
+def test_f49_b_reinforced_column_from_its_rebar(D, fck, rebar, cap):
+    # rebar but no steel section: the reinforced concrete column (option B) is
+    # worked; the composite column (option A) is not worked, not guessed at zero
     r = _ok(F49, {"axial_load_kn": 1000, "column_diameter_mm": D,
-                  "concrete_grade_n_mm2": fck, "steel_area_mm2": 0,
-                  "rebar_area_mm2": 0})
-    assert _cap(r, "option_a") == pytest.approx(n, rel=_REL)
-    assert _cap(r, "option_b") == pytest.approx(n, rel=_REL)
+                  "concrete_grade_n_mm2": fck, "rebar_area_mm2": rebar})
+    assert r["option_a"]["not_worked"]
+    assert _cap(r, "option_b") == pytest.approx(cap, rel=_REL)

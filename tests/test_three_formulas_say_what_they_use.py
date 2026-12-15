@@ -26,21 +26,19 @@ def test_concrete_mix_prints_the_ratio_it_used(fine, coarse, shown):
     assert out["fine_aggregate_kg_m3"] == round(out["cement_kg_m3"] * fine, 0)
 
 
-# ── composite_column_design: an encased section needs its steel area ─────────
-@pytest.mark.parametrize("kwargs", [
-    {},                                             # bare: use_i_beam defaults True, no steel
-    {"use_i_beam": True, "steel_area_mm2": 0.0},    # encased asked, area zero
-])
-def test_composite_refuses_an_encased_section_without_a_steel_area(kwargs):
-    out = composite_column_design(5000, 600, **kwargs)
+# ── composite_column_design: each column is worked from its own steel ────────
+def test_composite_names_both_missing_areas_without_any_steel():
+    # no steel section and no rebar: both are named, not guessed at zero
+    out = composite_column_design(5000, 600)
     assert out.get("status") == "error"
-    assert "steel_area_mm2" in out["error"]
+    assert set(out["missing"]) == {"steel_area_mm2", "rebar_area_mm2"}
 
 
 @pytest.mark.parametrize("grade,shown", [(62.5, "C62.5"), (40.0, "C40")])
 def test_composite_prints_the_concrete_grade_it_used(grade, shown):
+    # the grade is printed in full (written_...), not int()/:.0f, so C62.5 keeps .5
     out = composite_column_design(5000, 600, grade, True, 0.0, 10_000, 355, 4_000, 500)
-    assert out["option_a"]["type"] == f"{shown}+encased steel"
+    assert shown in out["option_a"]["type"]
 
 
 # ── seismic_base_shear: site/system values are refused when not given ────────

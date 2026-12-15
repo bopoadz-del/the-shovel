@@ -536,22 +536,30 @@ def test_audit_compaction_control():
 # ── 16 composite_column_design ─────────────────────────────────────────────
 
 def test_audit_composite_column_design():
-    """EN 1994-1-1 §6.7.3.2: Npl,Rd = 0.85*Ag*fck/1.5 when no steel is given.
-    Hand: D=800 mm, fck=60, Ag=π×400²
-          N = 0.85×Ag×60/1.5/1000 = 17,090 kN.
-    A section mass is not an area, so 2 t does not raise it by 10 percent.
+    """EN 1994-1-1 §6.7.3.2. Each column is worked from its own steel; D=800 mm,
+    Ag=π×400². Composite (steel 10,000 mm2, C60): 10000×355 + 0.85×(Ag−10000)×60/1.5
+    = 20,300 kN. Reinforced (rebar 5,000 mm2, C60): 0.85×(Ag−5000)×60/1.5 +
+    5000×500/1.15 = 19,094 kN. A section mass is not an area, so 2 t does not
+    change the composite result.
     """
-    r = _ok("composite_column_design",
-            {"axial_load_kn": 5000, "column_diameter_mm": 800})
-    expect = 0.85 * math.pi * 400.0 ** 2 * 60 / 1.5 / 1000
-    assert r["option_a"]["capacity_kn"] == pytest.approx(expect, abs=1)
-    assert r["option_b"]["capacity_kn"] == pytest.approx(expect, abs=1)
-    assert r["recommended"] == "A or B"
+    ag = math.pi * 400.0 ** 2
+    composite = _ok("composite_column_design",
+                    {"axial_load_kn": 5000, "column_diameter_mm": 800, "steel_area_mm2": 10000})
+    expect_a = (10000 * 355 + 0.85 * (ag - 10000) * 60 / 1.5) / 1000
+    assert composite["option_a"]["capacity_kn"] == pytest.approx(expect_a, abs=1)
+    assert composite["option_b"]["not_worked"]           # no rebar: reinforced column not worked
 
+    reinforced = _ok("composite_column_design",
+                     {"axial_load_kn": 5000, "column_diameter_mm": 800, "rebar_area_mm2": 5000})
+    expect_b = (0.85 * (ag - 5000) * 60 / 1.5 + 5000 * 500 / 1.15) / 1000
+    assert reinforced["option_b"]["capacity_kn"] == pytest.approx(expect_b, abs=1)
+    assert reinforced["option_a"]["not_worked"]          # no steel section: composite not worked
+
+    # a section mass is not an area: 2 t does not change the composite capacity
     ib = _ok("composite_column_design",
-             {"axial_load_kn": 5000, "column_diameter_mm": 800,
-              "use_i_beam": True, "i_beam_weight_t": 2.0})
-    assert ib["option_a"]["capacity_kn"] == pytest.approx(expect, abs=1)
+             {"axial_load_kn": 5000, "column_diameter_mm": 800, "steel_area_mm2": 10000,
+              "i_beam_weight_t": 2.0})
+    assert ib["option_a"]["capacity_kn"] == pytest.approx(expect_a, abs=1)
 
     _err("composite_column_design",
          {"axial_load_kn": 5000, "column_diameter_mm": 0})
