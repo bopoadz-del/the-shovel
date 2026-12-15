@@ -486,7 +486,7 @@ def post_tensioning_force(
 @formula(
     owner='design',
     display_name='Composite column comparison',
-    description='Compares a composite column with an embedded steel section against a reinforced concrete column for a given axial load.',
+    description='Compares a composite column (a structural steel section filled with or encased in concrete) against a reinforced concrete column for a given axial load.',
     inputs={
         'axial_load_kn': Param('kN', 0, 1e7, label='axial load'),
         'column_diameter_mm': Param('mm', 100, 10000, label='column diameter'),
@@ -507,8 +507,15 @@ def composite_column_design(
     steel_area_mm2: float = 0.0, steel_fy_mpa: float = 355.0,
     rebar_area_mm2: float = 0.0, rebar_fy_mpa: float = 500.0,
 ) -> Dict[str, Any]:
-    """Squash resistance of a concrete-encased column, EN 1994-1-1 §6.7.3.2.
+    """Compares two different columns of one diameter under an axial load.
 
+    A composite column is a structural steel section filled with plain concrete
+    or encased in concrete: it is worked only from its steel section's area. A
+    reinforced concrete column is rebar and concrete cast in a shutter: it is
+    worked only from its reinforcement area. Neither stands in for the other,
+    so one whose own steel is not given is named, not worked.
+
+    Cross-section resistance, EN 1994-1-1 §6.7.3.2:
     Npl,Rd = Aa*fyd + 0.85*Ac*fcd + As*fsd, fcd = fck/γc (γc = 1.5),
     fyd = fy/γM0 (γM0 = 1.0), fsd = fsk/γs (γs = 1.15). Ac is the concrete
     area inside the gross section. A section mass is not an area, so
@@ -520,61 +527,55 @@ def composite_column_design(
         raise ValueError("axial_load_kn must be >= 0 and concrete_grade_n_mm2 must be > 0")
     if steel_area_mm2 < 0 or rebar_area_mm2 < 0 or steel_fy_mpa <= 0 or rebar_fy_mpa <= 0:
         raise ValueError("steel and reinforcement areas must be >= 0 and yields must be > 0")
-    # An encased-steel section is only a section once its steel area is known.
-    # Without it the "encased" option was worked at zero steel (= the plain
-    # reinforced column) and shown as if it stood for a steel section. Refuse by
-    # name; a section mass (i_beam_weight_t) is not an area and cannot stand in.
-    if use_i_beam and float(steel_area_mm2) <= 0:
-        return {
-            "status": "error",
-            "error": (
-                "An encased-steel column needs steel_area_mm2 (the structural "
-                "steel section area in mm2). Provide it, or set use_i_beam=false "
-                "for a reinforced-concrete column — a section mass "
-                "(i_beam_weight_t) is not an area and cannot stand in for it."
-            ),
-        }
     gross = math.pi * (column_diameter_mm / 2) ** 2
     steel = float(steel_area_mm2) if use_i_beam else 0.0
     rebar = float(rebar_area_mm2)
     if steel + rebar > gross:
         raise ValueError("steel plus reinforcement area exceeds the gross section")
-    concrete = gross - steel - rebar
+    if steel <= 0 and rebar <= 0:
+        return {
+            "status": "error",
+            "missing": ["steel_area_mm2", "rebar_area_mm2"],
+            "error": (
+                "A column is worked from its steel. Give steel_area_mm2 for a composite column (a "
+                "structural steel section filled with or encased in concrete), rebar_area_mm2 for a "
+                "reinforced concrete column, or both to compare them."
+            ),
+        }
     fcd = float(concrete_grade_n_mm2) / 1.5
+    grade = written_in_full(concrete_grade_n_mm2)
 
-    def resistance(steel_area: float) -> float:
-        ac = gross - steel_area - rebar
-        return (
+    def option(kind: str, steel_area: float, own_steel: float, needs: str) -> Dict[str, Any]:
+        if own_steel <= 0:
+            return {"type": kind, "not_worked": f"needs {needs}"}
+        capacity = (
             steel_area * float(steel_fy_mpa)
-            + 0.85 * ac * fcd
+            + 0.85 * (gross - steel_area - rebar) * fcd
             + rebar * (float(rebar_fy_mpa) / 1.15)
         ) / 1000.0
+        return {"type": kind, "capacity_kn": round(capacity, 0), "is_safe": capacity >= axial_load_kn}
 
-    cap_a = resistance(steel)
-    cap_b = resistance(0.0)
-    grade = written_in_full(concrete_grade_n_mm2)
-    note = "EN 1994-1-1 §6.7.3.2."
+    options = {
+        "A": option(f"composite column, structural steel section with C{grade} concrete",
+                    steel, steel, "steel_area_mm2"),
+        "B": option(f"reinforced concrete column, C{grade} with rebar", 0.0, rebar, "rebar_area_mm2"),
+    }
+    note = (
+        "EN 1994-1-1 §6.7.3.2, resistance of the cross-section to axial load only: buckling and "
+        "bending are separate checks. The concrete factor 0.85 is the one for an encased section; "
+        "the code allows 1.0 for a filled one."
+    )
     if float(i_beam_weight_t) > 0:
         note += (
-            f" The section mass of {written_in_full(i_beam_weight_t)} t is not "
-            "an area and does not enter the resistance; the structural steel is "
-            "taken from steel_area_mm2."
+            f" The section mass of {written_in_full(i_beam_weight_t)} t is not an area and does not "
+            "enter the resistance; the structural steel is taken from steel_area_mm2."
         )
     return {
-        "option_a": {
-            "type": f"C{grade}+encased steel",
-            "capacity_kn": round(cap_a, 0),
-            "is_safe": cap_a >= axial_load_kn,
-        },
-        "option_b": {
-            "type": f"C{grade}+rebar",
-            "capacity_kn": round(cap_b, 0),
-            "is_safe": cap_b >= axial_load_kn,
-        },
-        "recommended": "B" if cap_b >= axial_load_kn and not (cap_a >= axial_load_kn) else (
-            "A or B" if cap_a >= axial_load_kn and cap_b >= axial_load_kn else "A" if cap_a >= axial_load_kn else "NEITHER"),
+        "option_a": options["A"],
+        "option_b": options["B"],
+        "recommended": " or ".join(k for k, o in options.items() if o.get("is_safe")) or "NEITHER",
         "note": note,
-        "concrete_area_mm2": round(concrete if use_i_beam else gross - rebar, 1),
+        "concrete_area_mm2": round(gross - steel - rebar, 1),
     }
 
 #: Declared constants of foundation_bearing_pressure (D1 rule C).
