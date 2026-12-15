@@ -247,6 +247,7 @@ submittal_log_generator:
     spec_sections: Specification sections
     line_items: BOQ items
     contract_start_date: Contract start date
+    review_days: Engineer review period in days (held default 14 if omitted)
 
 tender_bid_analysis:
   produces: A weighted comparison of tender bids with a recommended bidder

@@ -72,23 +72,22 @@ class TestEstimateCosts:
         assert result["total"] == 2100.0
 
 
-class TestClassifyProcurementItem:
-    def test_structural_steel(self, container):
-        cat, lead, supplier = container._classify_procurement_item("Structural steel frame")
-        assert cat == "Structural Steel"
-        assert lead == 16
-        assert supplier == "Steel Fabricator"
+class TestProcurementItemFields:
+    # The keyword classifier was removed: category / lead time / supplier are the
+    # caller's, read from the item, else None — never guessed from the name.
+    @pytest.mark.parametrize("src,expected", [
+        ({"category": "Precast", "lead_time_weeks": 16, "supplier_type": "Precaster"},
+         ("Precast", 16, "Precaster")),
+        ({"category": "Steelwork", "lead": 10, "supplier": "Fabricator"},
+         ("Steelwork", 10, "Fabricator")),
+    ])
+    def test_reads_the_callers_fields(self, container, src, expected):
+        assert container._procurement_item_fields(src) == expected
 
-    def test_concrete(self, container):
-        cat, lead, supplier = container._classify_procurement_item("Ready-mix concrete")
-        assert cat == "Concrete"
-        assert lead == 2
-        assert supplier == "Ready-Mix Supplier"
-
-    def test_general_fallback(self, container):
-        cat, lead, supplier = container._classify_procurement_item("Office supplies")
-        assert cat == "General Materials"
-        assert lead == 4
+    def test_absent_fields_are_none_not_guessed(self, container):
+        # "panel" in the name must NOT make this Electrical.
+        cat, lead, supplier = container._procurement_item_fields({"description": "Precast panels"})
+        assert cat is None and lead is None and supplier is None
 
 
 class TestGenerateProcurementRecommendations:
@@ -642,8 +641,10 @@ class TestProcurementListGenerator:
     @pytest.mark.asyncio
     async def test_from_boq_with_rates(self, container):
         boq = [
-            {"item": "Concrete", "quantity": 100, "unit": "m3", "adjusted_rate": 150.0, "total": 15_000},
-            {"item": "Structural steel", "quantity": 50, "unit": "t", "adjusted_rate": 2500.0, "total": 125_000},
+            {"item": "Concrete", "quantity": 100, "unit": "m3", "adjusted_rate": 150.0, "total": 15_000,
+             "category": "Concrete"},
+            {"item": "Structural steel", "quantity": 50, "unit": "t", "adjusted_rate": 2500.0, "total": 125_000,
+             "category": "Structural Steel"},
         ]
         result = await container.procurement_list_generator({"boq": boq}, {"budget": 200_000})
         assert result["status"] == "success"
@@ -651,6 +652,7 @@ class TestProcurementListGenerator:
         assert result["total_items"] == 2
         assert result["total_procurement_cost"] == 140_000.0
         assert result["budget_variance"] == 60_000.0
+        # The category is the caller's, carried through verbatim.
         assert any(i["category"] == "Concrete" for i in result["procurement_list"])
 
     @requires_construction_kit
@@ -668,7 +670,9 @@ class TestProcurementListGenerator:
         assert result["status"] == "success"
         assert result["total_items"] == 2
         assert result["total_procurement_cost"] > 0
-        assert result["procurement_list"][0]["lead_time_weeks"] >= result["procurement_list"][-1]["lead_time_weeks"]
+        # No lead time was supplied with the quantities, so it is "not stated"
+        # (None) — not a keyword-guessed number.
+        assert all(i["lead_time_weeks"] is None for i in result["procurement_list"])
 
 
 class TestProcurementAnalysis:
