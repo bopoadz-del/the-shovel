@@ -218,14 +218,21 @@ def test_generate_procurement_insights(c, plan, has_insight):
 
 
 # ── boq.value_engineering (and nested _as_read) ────────────────────────────
-@pytest.mark.parametrize("params,shown", [
-    # The caller's figure is shown exactly as read — 0.15 stays 0.15, not "15%".
-    ({"boq": [{"material_type": "concrete", "amount": 100}], "target_reduction": 0.15}, 0.15),
-    ({"boq": [{"material_type": "concrete", "amount": 100}], "target_reduction": 12}, 12),
-    ({"boq": [{"material_type": "concrete", "amount": 100}]}, "not specified"),
+@pytest.mark.parametrize("target,shown", [
+    # A written percent is read as that percent, not dropped.
+    ("15%", "15%"),
+    # A bare number is shown as read with the unit the card states.
+    (0.15, "0.15 (as a fraction of project cost)"),
+    (12, "12 (as a fraction of project cost)"),
+    # Absent → not specified; unreadable text → named as given-but-unreadable.
+    (None, "not specified"),
+    ("soon", "given but could not be read: 'soon'"),
 ])
 @pytest.mark.asyncio
-async def test_value_engineering_target_display(c, params, shown):
+async def test_value_engineering_target_display(c, target, shown):
+    params = {"boq": [{"material_type": "concrete", "amount": 100}]}
+    if target is not None:
+        params["target_reduction"] = target
     out = await c.value_engineering(params, {})
     assert out["analysis_parameters"]["target_reduction"] == shown
 
@@ -268,6 +275,26 @@ async def test_esg_full_data_gives_letter_rating(c):
         "manpower": {"ltifr": 0, "local_percent": 85},
     }, {"period": "Q1"})
     assert out["esg_scores"]["rating"] in {"A", "B", "C", "D"}
+
+
+# ── boq._calculate_cumulative_variations / _determine_approval_workflow ────
+@pytest.mark.parametrize("contract_value,is_error", [
+    (0, True),            # no contract value → refused, not a divide
+    (1_000_000, False),   # given → a cumulative figure
+])
+def test_cumulative_variations_needs_contract_value(c, contract_value, is_error):
+    out = c._calculate_cumulative_variations([], 50_000, contract_value)
+    assert (out.get("status") == "error") is is_error
+    if not is_error:
+        assert out["percent_of_contract"] == 5.0
+
+
+@pytest.mark.parametrize("value,level", [
+    (5_000, "project_manager"),      # < 10k
+    (60_000, "director"),            # < 100k
+])
+def test_determine_approval_workflow(c, value, level):
+    assert c._determine_approval_workflow(value, 0, "addition")["level"] == level
 
 
 # ── boq.cash_flow_forecast (payment-terms basis) ───────────────────────────
@@ -320,17 +347,37 @@ async def test_submittal_due_dates_follow_contract_start(c, contract_start, due_
     assert any(s["due_date"] for s in out["submittal_register"]) is due_set
 
 
-# ── boq.tender string bids (shared normaliser) ─────────────────────────────
-@pytest.mark.parametrize("bids,names", [
-    (["Zeta Co", "Theta Co"], {"Zeta Co", "Theta Co"}),
-    ([{"contractor_name": "Alpha", "total_price": 1}, {"contractor_name": "Beta", "total_price": 2}],
-     {"Alpha", "Beta"}),
+# ── boq.tender: no invented award, missing price stays None ────────────────
+@pytest.mark.parametrize("bids,award,missing", [
+    # All priced → an award is possible, nothing missing.
+    ([{"contractor_name": "Alpha", "total_price": 100}, {"contractor_name": "Beta", "total_price": 120}],
+     True, set()),
+    # One bid has no price → no award, that bidder named as missing-price.
+    ([{"contractor_name": "Alpha", "total_price": 100}, {"contractor_name": "Beta"}],
+     False, {"Beta"}),
+    # Bare names (no price): the field still shows, no award, both named.
+    (["Zeta Co", "Theta Co"], False, {"Zeta Co", "Theta Co"}),
 ])
 @pytest.mark.asyncio
-async def test_tender_accepts_bare_name_bids(c, bids, names):
+async def test_tender_award_only_when_all_priced(c, bids, award, missing):
     out = await c.tender_bid_analysis({"bids": bids}, {})
     assert out["status"] == "success"
-    assert names <= {b["contractor"] for b in out["bid_comparison_matrix"]}
+    assert (out["recommendation"]["award_to"] is not None) is award
+    assert set(out["price_analysis"]["bids_missing_price"]) == missing
+    # A missing price is None, never 0.
+    assert all(b["bid_amount"] is not None for b in out["bid_comparison_matrix"]) is (not missing)
+
+
+@pytest.mark.parametrize("bids", [
+    # Wrong key names (contractor/price) are unreadable to the declared fields.
+    [{"contractor": "Zeta Co", "price": 900000}, {"contractor_name": "Beta", "total_price": 100}],
+    [{"note": "tbd"}, {"contractor_name": "Beta", "total_price": 100}],
+])
+@pytest.mark.asyncio
+async def test_tender_refuses_bid_with_no_name_or_price(c, bids):
+    out = await c.tender_bid_analysis({"bids": bids}, {})
+    assert out["status"] == "error"
+    assert "contractor_name" in out["error"] and "total_price" in out["error"]
 
 
 # ── boq._procurement_item_fields / _build_procurement_item ─────────────────

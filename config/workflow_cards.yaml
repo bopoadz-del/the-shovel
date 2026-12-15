@@ -252,9 +252,13 @@ submittal_log_generator:
 tender_bid_analysis:
   produces: A weighted comparison of tender bids with a recommended bidder
   use_when: The user asks to compare, evaluate or rank bids received from contractors
-  needs: At least two bids (contractor, price, duration and scores)
+  needs: At least two bids, each naming a contractor_name and, to be scored, a total_price
   inputs:
-    bids: Bids
+    bids: >-
+      A list of bids. Each bid is a dict read by these exact field names:
+      contractor_name, total_price, duration_days, experience_score,
+      financial_stability, safety_rating, quality_score, innovation_score. A
+      field not given is left unscored; a bid with no price gets no award.
     weights: Criteria weights
 
 value_engineering:

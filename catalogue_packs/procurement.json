@@ -271,7 +271,7 @@
     },
     {
       "id": "workflow:rfp_draft",
-      "fingerprint": "sha256:07f73d08527e015f",
+      "fingerprint": "sha256:9a27646addf246f2",
       "stage": 100,
       "approved": false,
       "purpose": "Produces a request for proposal or tender invitation to outside bidders for a package of work, run through run_workflow. For when the user asks to invite bids or proposals, before any bids are received. Needs the works scope in the message. Inputs (run_workflow params): Procedure title (procedure_title).",
@@ -288,10 +288,10 @@
     },
     {
       "id": "workflow:tender_bid_analysis",
-      "fingerprint": "sha256:2dfe1373f8f21dac",
+      "fingerprint": "sha256:a23dfab10e976751",
       "stage": 100,
       "approved": false,
-      "purpose": "Produces a weighted comparison of tender bids with a recommended bidder, run through run_workflow. For when the user asks to compare, evaluate or rank bids received from contractors. Needs at least two bids (contractor, price, duration and scores). Inputs (run_workflow params): Bids (bids), Criteria weights (weights).",
+      "purpose": "Produces a weighted comparison of tender bids with a recommended bidder, run through run_workflow. For when the user asks to compare, evaluate or rank bids received from contractors. Needs at least two bids, each naming a contractor_name and, to be scored, a total_price. Inputs (run_workflow params): Bids (bids), Criteria weights (weights).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:rfp_draft",

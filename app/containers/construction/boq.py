@@ -1764,10 +1764,25 @@ class ConstructionBoqMixin:
         scenarios = self._build_ve_scenarios(viable_alternatives, target_reduction)
         recommended = self._select_optimal_scenario(scenarios, cost_priority=not carbon_priority)
 
-        def _as_read(v):
-            # Show the caller's figure exactly as supplied — no guessing whether
-            # it is a fraction or a percent (its unit is stated once on the card).
-            return v if isinstance(v, (int, float)) and not isinstance(v, bool) else "not specified"
+        def _as_read(v, unit="a fraction of project cost"):
+            # Show the caller's figure as it was read, naming the unit the card
+            # states — never silently reinterpreting it. A written percent keeps
+            # its % sign; a bare number is shown with the unit it is read in; an
+            # unreadable value is named as given-but-unreadable; only a value
+            # that was not supplied is "not specified".
+            if v is None:
+                return "not specified"
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                # Written in full so the reader gets the same number back — no
+                # digit-dropping :g format.
+                from app.lib.formula_registry import written_in_full
+                return f"{written_in_full(v)} (as {unit})"
+            s = str(v).strip()
+            if re.fullmatch(r"-?\d+(?:\.\d+)?\s*%", s):
+                return s
+            if re.fullmatch(r"-?\d+(?:\.\d+)?", s):
+                return f"{s} (as {unit})"
+            return f"given but could not be read: {s!r}"
 
         return {
             "status": "success",
@@ -1880,33 +1895,48 @@ class ConstructionBoqMixin:
                 "bids_supplied": len(bids),
             }
 
-        # Normalize common aliases so callers can pass either total_price/amount
-        # or duration_days/duration without KeyError crashes.
-        normalized_bids = []
-        for bid in bids:
-            normalized_bids.append({
-                **bid,
-                "total_price": bid.get("total_price") if bid.get("total_price") is not None else bid.get("amount", 0),
-                "duration_days": bid.get("duration_days") if bid.get("duration_days") is not None else bid.get("duration", 0),
-            })
-        bids = normalized_bids
+        # Read ONLY the field names the card declares (contractor_name,
+        # total_price, duration_days, the score fields). A figure that was not
+        # given stays None — never 0 — so it is not scored and is left out of
+        # the price statistics. A bid with neither a readable name nor a price
+        # cannot be analysed, and is refused by the names the workflow reads.
+        def _num(v):
+            return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+        read_fields = ("contractor_name, total_price, duration_days, experience_score, "
+                       "financial_stability, safety_rating, quality_score, innovation_score")
+        unreadable = [
+            b for b in bids
+            if not (b.get("contractor_name") or _num(b.get("total_price")) is not None)
+        ]
+        if unreadable:
+            return {
+                "status": "error",
+                "action": "tender_bid_analysis",
+                "error": (
+                    f"{len(unreadable)} of {len(bids)} bids carry neither a contractor "
+                    f"name nor a price this workflow can read. Give each bid as a dict "
+                    f"with these field names: {read_fields}."
+                ),
+            }
+
+        all_prices = [pr for b in bids if (pr := _num(b.get("total_price"))) is not None]
+        all_durations = [d for b in bids if (d := _num(b.get("duration_days"))) is not None]
 
         analyzed_bids = []
         for bid in bids:
-            bidder_name = bid.get("contractor_name", "Unknown")
-            bid_price = bid.get("total_price", 0)
-            bid_duration = bid.get("duration_days", 0)
-            all_prices = [b.get("total_price", 0) for b in bids]
-            all_durations = [b.get("duration_days", 0) for b in bids]
-        
-            # Price and schedule are scored relative to the field of bids (from
-            # the given data). The subjective criteria come ONLY from the bid —
-            # a criterion the bid does not state is not scored (no invented
-            # default), and the weighting is renormalised over what was given.
-            scores = {
-                "price": self._score_price(bid_price, all_prices),
-                "schedule": self._score_schedule(bid_duration, all_durations),
-            }
+            bidder_name = bid.get("contractor_name") or "Unnamed bidder"
+            bid_price = _num(bid.get("total_price"))
+            bid_duration = _num(bid.get("duration_days"))
+
+            # Score only what was given. Price/schedule are scored relative to
+            # the priced/dated field; a missing figure is simply not scored (not
+            # 0), and the weighting is renormalised over the covered criteria.
+            scores = {}
+            if bid_price is not None:
+                scores["price"] = self._score_price(bid_price, all_prices)
+            if bid_duration is not None:
+                scores["schedule"] = self._score_schedule(bid_duration, all_durations)
             for crit, field in (
                 ("experience", "experience_score"),
                 ("financial", "financial_stability"),
@@ -1914,23 +1944,25 @@ class ConstructionBoqMixin:
                 ("quality", "quality_score"),
                 ("innovation", "innovation_score"),
             ):
-                v = bid.get(field)
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                v = _num(bid.get(field))
+                if v is not None:
                     scores[crit] = v
             covered_weight = sum(weights.get(k, 0.1) for k in scores) or 1.0
             weighted_score = (
                 sum(scores[k] * weights.get(k, 0.1) for k in scores) / covered_weight
+                if scores else 0
             )
             missing_criteria = [
-                c for c in ("experience", "financial", "safety", "quality", "innovation")
+                c for c in ("price", "schedule", "experience", "financial",
+                            "safety", "quality", "innovation")
                 if c not in scores
             ]
             risks = self._assess_bidder_risk(bid, scores)
 
             analyzed_bids.append({
                 "contractor": bidder_name,
-                "bid_amount": bid_price,
-                "duration_days": bid_duration,
+                "bid_amount": bid_price,          # None when no price was given
+                "duration_days": bid_duration,    # None when no duration was given
                 "unit_price_analysis": self._analyze_unit_prices(bid.get("boq", [])),
                 "scores": scores,
                 "scored_criteria": sorted(scores),
@@ -1943,15 +1975,21 @@ class ConstructionBoqMixin:
                 "alternatives_proposed": bid.get("alternatives", []),
                 "clarifications_required": self._identify_bid_clarifications(bid)
             })
-    
+
         analyzed_bids.sort(key=lambda x: x["weighted_score"], reverse=True)
         for i, bid in enumerate(analyzed_bids):
             bid["rank"] = i + 1
-    
-        best_value = analyzed_bids[0] if analyzed_bids else None
-        lowest_price = min(analyzed_bids, key=lambda x: x["bid_amount"]) if analyzed_bids else None
+
+        priced = [b for b in analyzed_bids if b["bid_amount"] is not None]
+        missing_price = [b["contractor"] for b in analyzed_bids if b["bid_amount"] is None]
+        # No award unless every bid carries a price — an award at a missing
+        # price would be an invented figure driving a real decision.
+        award_possible = bool(analyzed_bids) and not missing_price
+        best_value = analyzed_bids[0] if award_possible else None
+        lowest_price = min(priced, key=lambda x: x["bid_amount"]) if priced else None
+        highest_price = max(priced, key=lambda x: x["bid_amount"]) if priced else None
         negotiation = self._generate_negotiation_strategy(analyzed_bids)
-    
+
         return {
             "status": "success",
             "action": "tender_bid_analysis",
@@ -1971,11 +2009,18 @@ class ConstructionBoqMixin:
                 "third": analyzed_bids[2] if len(analyzed_bids) > 2 else None
             },
             "price_analysis": {
-                "lowest_bid": lowest_price["bid_amount"] if lowest_price else 0,
-                "highest_bid": max(analyzed_bids, key=lambda x: x["bid_amount"])["bid_amount"] if analyzed_bids else 0,
-                "average_bid": sum(b["bid_amount"] for b in analyzed_bids) / len(analyzed_bids) if analyzed_bids else 0,
-                "best_value_bid": best_value["bid_amount"] if best_value else 0,
-                "price_spread_percent": ((max(analyzed_bids, key=lambda x: x["bid_amount"])["bid_amount"] / min(analyzed_bids, key=lambda x: x["bid_amount"])["bid_amount"] - 1) * 100) if analyzed_bids and min(analyzed_bids, key=lambda x: x["bid_amount"])["bid_amount"] > 0 else 0
+                # Over the bids that actually carried a price — the rest are
+                # named in bids_missing_price, not counted as 0.
+                "bids_priced": len(priced),
+                "bids_missing_price": missing_price,
+                "lowest_bid": lowest_price["bid_amount"] if lowest_price else None,
+                "highest_bid": highest_price["bid_amount"] if highest_price else None,
+                "average_bid": (sum(b["bid_amount"] for b in priced) / len(priced)) if priced else None,
+                "best_value_bid": best_value["bid_amount"] if best_value else None,
+                "price_spread_percent": (
+                    (highest_price["bid_amount"] / lowest_price["bid_amount"] - 1) * 100
+                    if lowest_price and lowest_price["bid_amount"] > 0 else None
+                ),
             },
             "risk_assessment": {
                 "high_risk_bidders": [b["contractor"] for b in analyzed_bids if b["risk_level"] == "high"],
@@ -1983,11 +2028,20 @@ class ConstructionBoqMixin:
             },
             "recommendation": {
                 "award_to": best_value["contractor"] if best_value else None,
-                "confidence": "high" if best_value and best_value["weighted_score"] > 80 else "medium",
+                "confidence": ("high" if best_value and best_value["weighted_score"] > 80
+                               else "medium" if best_value else "none"),
+                "no_award_reason": (
+                    f"no price given for: {', '.join(missing_price)}" if missing_price else None
+                ),
                 "negotiation_strategy": negotiation,
                 "clarifications_needed": sum(len(b["clarifications_required"]) for b in analyzed_bids)
             },
-            "award_summary": f"Recommend award to {best_value['contractor']} at {best_value['bid_amount']}" if best_value else "No recommendation possible"
+            "award_summary": (
+                f"Recommend award to {best_value['contractor']} at {best_value['bid_amount']}"
+                if best_value else
+                ("No award — a price is missing for: " + ", ".join(missing_price)
+                 if missing_price else "No recommendation possible")
+            ),
         }
     def _score_price(self, price: float, all_prices: List[float]) -> float:
         if not all_prices or price <= 0:
