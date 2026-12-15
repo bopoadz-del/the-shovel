@@ -35,8 +35,10 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
 
@@ -45,8 +47,10 @@ from typing import Dict, List, Optional, Tuple, Union
 # ═══════════════════════════════════════════════════════════════════════════
 
 #: The currency the rate sources quote these figures in: data about the rate
-#: card, carried with each figure and never converted.
-RATE_CARD_CURRENCY = "SAR"
+#: card (config/rate_card.json), carried with each figure and never converted.
+RATE_CARD_CURRENCY = json.loads(
+    (Path(__file__).resolve().parents[2] / "config" / "rate_card.json").read_text(encoding="utf-8")
+)["currency"]
 
 @dataclass
 class MaterialGroup:

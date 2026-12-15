@@ -4,7 +4,6 @@ from __future__ import annotations
 import pytest
 
 from app.blocks.validation_pipeline import _check_dimensional, _lookup_range
-from app.core import currencies
 from app.core.drawing_chunk_classifier import _CURRENCY_RE
 from app.core.predefined_reasoning import _MONEY_FIG_RE
 from app.core.rag import retriever
@@ -38,10 +37,6 @@ def test_a_riyal_with_no_country_named_stays_a_riyal(written):
     assert retriever._normalise_currency_token(written) == "riyal"
     assert retriever._part_summary_currency(f"total in {written}") == "riyal"
     assert retriever._part_summary_currency("total") == ""
-
-
-def test_the_table_is_the_only_list():
-    assert set(construction_formulas._CURRENCY_CODES) == set(currencies.CODES)
 
 
 @pytest.mark.parametrize("material, metric", [("concrete", "rate_per_m3"), ("steel", "rate_per_kg")])

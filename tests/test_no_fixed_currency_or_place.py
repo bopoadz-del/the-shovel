@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "data" / "currency_place_baseline.json"
 TABLE = "app/core/currencies.py"
 #: Entries in the baseline when the check was written. Lower it as entries go.
-CEILING = 11
+CEILING = 10
 
 _PLACES = re.compile(
     r"\b(Saudi|KSA|Riyadh|Jeddah|UAE|Emirates|Dubai|Abu Dhabi|Gulf|GCC|Qatar|Doha|Oman|Kuwait|Bahrain|"

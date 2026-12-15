@@ -68,12 +68,5 @@
   "text": "Saudi",
   "count": 17,
   "why": "A published rate source, cited as the source of each figure."
- },
- {
-  "file": "app/lib/construction_catalog.py",
-  "kind": "default",
-  "text": "SAR",
-  "count": 1,
-  "why": "The currency the rate card's sources quote; carried with each figure as data."
  }
 ]
