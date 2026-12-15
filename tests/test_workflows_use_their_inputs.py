@@ -307,13 +307,15 @@ async def test_resource_histogram_workflow_refuses_weekly_without_working_week()
     assert out.get("ok") is False or "working week" in blob or "work_weekdays" in blob
 
 
+# Mon–Fri vs a 7-day working week: each case asserts the workflow agrees with
+# the tool for its own week, and that the OTHER week time-phases differently —
+# so work_weekdays is read through both doors, never dropped or assumed.
+@pytest.mark.parametrize("week,other", [
+    ([0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5, 6]),
+    ([0, 1, 2, 3, 4, 5, 6], [0, 1, 2, 3, 4]),
+])
 @pytest.mark.asyncio
-async def test_resource_histogram_workflow_and_tool_agree_on_periods(monkeypatch):
-    # The fix routes a schedule_file histogram through the SAME container action
-    # the tool uses, so the workflow carries work_weekdays through unchanged: the
-    # workflow and the tool build the same periods for the same file and week,
-    # and a different working week gives different periods (the working week is
-    # read through both doors, never dropped or assumed).
+async def test_resource_histogram_workflow_and_tool_agree_on_periods(monkeypatch, week, other):
     from app.core import predefined_reasoning as pr
     from app.dependencies import get_block_instance
 
@@ -329,30 +331,18 @@ async def test_resource_histogram_workflow_and_tool_agree_on_periods(monkeypatch
 
     monkeypatch.setattr(pr, "_synthesize_answer", _spy)
 
-    def _env(week):
+    def _env(wk):
         return {"action": "resource_histogram", "schedule_file": _XER,
-                "period_unit": "week", "work_weekdays": week, "holidays": []}
+                "period_unit": "week", "work_weekdays": wk, "holidays": []}
 
-    def _params(week):
-        return {"schedule_file": _XER, "period_unit": "week",
-                "work_weekdays": week, "holidays": []}
-
-    week_a = [0, 1, 2, 3, 4]        # Mon–Fri
-    week_b = [0, 1, 2, 3, 4, 5, 6]  # a 7-day working week → a different phasing
-
-    tool_a = (await con.execute(_env(week_a)))["result"]
-    await _run("resource_histogram", _params(week_a))
-    wf_a = captured[-1]["result"]
-    # Same file + same working week: the workflow agrees with the tool,
-    # period for period, and both read the week that was given.
-    assert wf_a["periods"] == tool_a["periods"]
-    assert wf_a["work_weekdays"] == tool_a["work_weekdays"] == week_a
-
-    tool_b = (await con.execute(_env(week_b)))["result"]
-    await _run("resource_histogram", _params(week_b))
-    wf_b = captured[-1]["result"]
-    assert wf_b["periods"] == tool_b["periods"]
-    # A different working week changes the time-phasing through both doors —
-    # proving work_weekdays is used, not ignored.
-    assert wf_b["periods"] != wf_a["periods"]
-    assert tool_b["periods"] != tool_a["periods"]
+    tool = (await con.execute(_env(week)))["result"]
+    await _run("resource_histogram", {"schedule_file": _XER, "period_unit": "week",
+                                      "work_weekdays": week, "holidays": []})
+    wf = captured[-1]["result"]
+    # Same file + same working week: the workflow agrees with the tool, period
+    # for period, and both read the week that was given.
+    assert wf["periods"] == tool["periods"]
+    assert wf["work_weekdays"] == tool["work_weekdays"] == week
+    # A different working week changes the time-phasing (the week is really used).
+    tool_other = (await con.execute(_env(other)))["result"]
+    assert tool["periods"] != tool_other["periods"]
