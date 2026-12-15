@@ -148,9 +148,9 @@
     },
     {
       "id": "knowledge:construction_catalog_rates_ksa_2025",
-      "fingerprint": "sha256:99027e436dadc332",
+      "fingerprint": "sha256:d3d63c30af17f72e",
       "approved": true,
-      "purpose": "Indicative Saudi material supply, labour day and equipment dry-hire rates for 2025, in riyals, to read as the general reference when the project has no priced bill of its own. The project's own rates come first, a supplier quote gives the firm price, and the source and year are cited.",
+      "purpose": "Indicative material supply, labour day and equipment dry-hire rates for 2025, to read as the general reference when the project has no priced bill of its own. The project's own rates come first, a supplier quote gives the firm price, the figure is stated in the currency the user asks for, or else the project's, and the source and year are cited.",
       "not_to_be_confused_with": [
         {
           "id": "knowledge:construction_rates_gulf_ksa_2025",
@@ -163,13 +163,13 @@
     },
     {
       "id": "knowledge:construction_rates_gulf_ksa_2025",
-      "fingerprint": "sha256:34435daba34f93ee",
+      "fingerprint": "sha256:6ef30f45acd99406",
       "approved": true,
-      "purpose": "Sourced 2025 cost benchmarks for Saudi Arabia and the Gulf: build cost per square metre by asset type, material prices, residential costs, labour rates across Gulf cities, market indicators and procurement lead times. To read when the project has no priced bill of its own; the figures are indicative, cited with source and year, and a supply rate is never added to an all-in build cost.",
+      "purpose": "Sourced 2025 cost benchmarks: build cost per square metre by asset type, material prices, residential costs, labour rates by city, market indicators and procurement lead times. To read when the project has no priced bill of its own; the figures are indicative, stated in the currency the user asks for, or else the project's, cited with source and year, and a supply rate is never added to an all-in build cost.",
       "not_to_be_confused_with": [
         {
           "id": "knowledge:construction_catalog_rates_ksa_2025",
-          "difference": "construction_catalog_rates_ksa_2025 holds material supply, labour day and dry-hire rates per unit; this one holds build costs per square metre and regional benchmarks."
+          "difference": "construction_catalog_rates_ksa_2025 holds material supply, labour day and dry-hire rates per unit; this one holds build costs per square metre and market benchmarks."
         }
       ],
       "when_not": "When a single supply, labour or hire rate is wanted: that is construction_catalog_rates_ksa_2025. A supply rate is never added to an all-in build cost. When the project has its own priced bill: it governs.",
@@ -178,16 +178,16 @@
     },
     {
       "id": "knowledge:indicative_rates_au_uk",
-      "fingerprint": "sha256:9eb217216fa34607",
+      "fingerprint": "sha256:bb7951a4351630bd",
       "approved": true,
-      "purpose": "The lowest rate layer: indicative rates from outside sources for Australia, the UK and the US (masonry, finishes, roofing and cladding, plumbing, electrical points, steel, waterproofing). To read only when the project's documents, the user, the client, the golden norms, the local market files and the reference files give no figure. Each figure is shown with its country, the source as quoted, its period and the label \"indicative only\".",
+      "purpose": "The lowest rate layer: indicative rates from outside sources (masonry, finishes, roofing and cladding, plumbing, electrical points, steel, waterproofing). To read only when the project's documents, the user, the client, the golden norms, the market price files and the reference files give no figure. Each figure is used as it is and stated in the currency the user asks for, or else the project's, with the source as quoted, its period and the label \"indicative only\".",
       "not_to_be_confused_with": [
         {
           "id": "knowledge:construction_catalog_rates_ksa_2025",
-          "difference": "construction_catalog_rates_ksa_2025 holds Saudi rates for the deployed market; this one holds other countries' rates, never presented as Saudi or UAE rates."
+          "difference": "construction_catalog_rates_ksa_2025 is the general reference for supply, labour and dry-hire rates; this one is the layer below it, read only when that file gives no figure."
         }
       ],
-      "when_not": "When any higher layer gives a figure: the project, the user, the client, the golden norms, the local market or the reference files govern. Never as a Saudi or UAE rate. Never converted or escalated without a stated index and its date.",
+      "when_not": "When any higher layer gives a figure: the project, the user, the client, the golden norms, the market price files or the reference files govern. Never converted or escalated without a stated index and its date.",
       "stage": 100,
       "verified_by": "read"
     }

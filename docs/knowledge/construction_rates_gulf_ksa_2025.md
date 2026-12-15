@@ -5,7 +5,7 @@ these as the GENERAL-KNOWLEDGE reference when the project has no priced BOQ of i
 own. Always cite the source and year, and state that a benchmark figure is
 indicative — a supplier quote or the client's own rate schedule takes precedence.
 
-Currency: SAR (Saudi Riyal); USD conversions approximate (~3.75 SAR/USD).
+A figure here is general: it is used as it is and stated in the currency the user asks for, or else the project's, never converted.
 
 ## Asset-type build cost — Saudi Arabia (SAR/m² and USD/m²)
 

@@ -984,7 +984,7 @@ def to_knowledge_markdown() -> str:
     lines.append(
         "INDICATIVE KSA construction rates (materials, labour, equipment) for use "
         "as the GENERAL-KNOWLEDGE reference when the project has no priced BOQ of "
-        "its own. All rates in SAR (~3.75 SAR/USD). A figure here is indicative — "
+        "its own. A figure here is general: it is used as it is and stated in the currency the user asks for, or else the project's, never converted. A figure here is indicative — "
         "the project's own priced BOQ / rate schedule takes precedence, and a "
         "supplier quote gives the firm price. Cite the source and year."
     )

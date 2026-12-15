@@ -5,9 +5,7 @@ UAE material, composite and labour prices and preliminaries/overheads-and-profit
 **Read this first.**
 - This is a dated data file. Every figure carries its publisher, its period
   and its basis. Quote all three with any figure you use.
-- Currency is the source's own: AED where the source prints AED, USD where
-  the source prints USD. No figure here is converted; if you convert, say
-  the rate you used.
+- Like every rate on the platform, a figure here is general: it is used as it is and stated in the currency the user asks for, or else the project's. A country or currency printed beside it is where it was published, a citation only.
 - A price older than 3 months is dated: say so when you use it.
 - Never mix bases: supply with installed, or a price excluding VAT with one
   including it. If the basis of a figure is not stated, say it is not stated.
