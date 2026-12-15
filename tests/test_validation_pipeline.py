@@ -193,37 +193,39 @@ async def test_empirical_sar_currency_lookup(block):
 
 
 @pytest.mark.asyncio
-async def test_empirical_out_of_range_fails(block):
-    result = await _run(block, {
-        "value": 1_000_000,
-        "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_per_m3"},
-    })
-    assert _stage(result, "empirical")["pass"] is False
-    assert result["first_failure"] == "empirical"
+@pytest.mark.parametrize("value,extra", [
+    (700, {}),
+    (1_000_000, {}),
+    (600, {"slack_factor": 0.5}),
+    (700, {"strict": True}),
+])
+async def test_empirical_cost_band_is_advisory_not_a_failure(block, value, extra):
+    # A cost band is a general figure published in one currency; outside it the
+    # check advises (band, source, the currency it was published in) and does
+    # NOT fail the answer. strict and slack do not apply to a currency band.
+    ctx = {"material_type": "concrete", "metric": "rate_per_m3", **extra}
+    result = await _run(block, {"value": value, "unit": "USD/m3", "context": ctx})
+    emp = _stage(result, "empirical")
+    assert emp["pass"] is True
+    assert result.get("first_failure") != "empirical"
+    assert emp["advisory"]["band"] == [50.0, 500.0]
+    assert emp["advisory"]["band_currency"] == "USD"
+    assert emp["advisory"]["source"]
 
 
 @pytest.mark.asyncio
-async def test_empirical_borderline_flagged(block):
+@pytest.mark.parametrize("value,unit", [(15000, "JPY/m3"), (350000, "VND/m3")])
+async def test_empirical_small_unit_currency_rate_is_advised_not_failed(block, value, unit):
+    # The yen/dong false-failure the sweep fixes: a small-unit-currency rate is
+    # far outside the USD band but must not fail -- it is advised; the model judges.
     result = await _run(block, {
-        "value": 700,
-        "unit": "USD/m3",
+        "value": value, "unit": unit,
         "context": {"material_type": "concrete", "metric": "rate_per_m3"},
     })
-    assert _stage(result, "empirical")["pass"] is True
-    assert _stage(result, "empirical").get("borderline") is True
-    assert result.get("borderline") is True
-
-
-@pytest.mark.asyncio
-async def test_empirical_strict_mode_rejects_borderline(block):
-    result = await _run(block, {
-        "value": 700,
-        "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_per_m3", "strict": True},
-    })
-    assert _stage(result, "empirical")["pass"] is False
-    assert "strict" in _stage(result, "empirical")["reason"]
+    emp = _stage(result, "empirical")
+    assert emp["pass"] is True
+    assert result.get("first_failure") != "empirical"
+    assert emp["advisory"]["band"] == [50.0, 500.0]
 
 
 @pytest.mark.asyncio
@@ -234,17 +236,6 @@ async def test_empirical_explicit_range_overrides_file(block):
     })
     assert _stage(result, "empirical")["pass"] is False
     assert "empirical range [0, 100]" in _stage(result, "empirical")["reason"]
-
-
-@pytest.mark.asyncio
-async def test_empirical_slack_factor_clamped_below_one(block):
-    result = await _run(block, {
-        "value": 600,
-        "unit": "USD/m3",
-        "context": {"material_type": "concrete", "metric": "rate_per_m3", "slack_factor": 0.5},
-    })
-    # slack_factor < 1 is clamped to 1.0, so 600 is within [500, 500] -> actually 600 fails.
-    assert _stage(result, "empirical")["pass"] is False
 
 
 @pytest.mark.asyncio

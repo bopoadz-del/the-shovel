@@ -13438,12 +13438,20 @@ async def _auto_validate(envelope: dict[str, Any]) -> None:
         if not isinstance(vr, dict):
             continue
         v_overall = vr.get("overall")
-        per.append({
+        entry = {
             "value": n.get("value"),
             "unit": n.get("unit"),
             "overall": v_overall,
             "first_failure": vr.get("first_failure"),
-        })
+        }
+        # Carry an out-of-band currency figure's advisory note (the sanity band
+        # does not fail the answer; the model judges it): band, source and the
+        # currency the band was published in.
+        emp = (vr.get("stages") or {}).get("empirical")
+        if isinstance(emp, dict) and emp.get("advisory"):
+            entry["advisory"] = emp["advisory"]
+            entry["advisory_note"] = emp.get("reason")
+        per.append(entry)
         if v_overall == "fail" and overall == "pass":
             overall = "fail"
             first_failure = vr.get("first_failure")

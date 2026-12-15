@@ -1,6 +1,8 @@
 {
-  "_comment": "Per-material, per-metric empirical sanity bands used by app/blocks/validation_pipeline. A band applies to the figure as written, whatever its currency; nothing is converted. Edit this file to update ranges without a code change. learning_engine state at key 'empirical_ranges' overrides this file when populated.",
+  "_comment": "Per-material, per-metric empirical sanity bands used by app/blocks/validation_pipeline. A band applies to the figure as written, whatever its currency; nothing is converted. For a cost metric the band is advisory only (it never fails the answer); when a figure falls outside, the check returns a note with the band, _source and _band_currency so the model can judge. Edit this file to update ranges without a code change. learning_engine state at key 'empirical_ranges' overrides this file when populated.",
   "_last_updated": "2026-12-15",
+  "_band_currency": "USD",
+  "_source": "rough order-of-magnitude industry sanity ranges, published in USD",
   "ranges": {
     "concrete.rate_per_m3":      [50.0, 500.0],
     "steel.rate_per_kg":         [0.5, 10.0],

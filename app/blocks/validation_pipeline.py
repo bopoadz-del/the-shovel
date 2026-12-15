@@ -483,35 +483,78 @@ def _check_physical(value: float, ctx: Dict[str, Any]) -> Dict[str, Any]:
     return {"pass": True, "reason": f"value {v} within physical bounds [{pmin}, {pmax}]"}
 
 
+def _band_meta() -> Dict[str, Optional[str]]:
+    """The source and the currency the file's sanity bands are published in,
+    as data (``_source`` / ``_band_currency`` in the ranges file). The
+    learning_engine override layer carries no meta, so the file's values
+    stand. Used only to annotate an out-of-band currency figure."""
+    import json
+    path = os.getenv(_RANGES_OVERRIDE_ENV) or _RANGES_PATH
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if isinstance(raw, dict):
+            return {"source": raw.get("_source"), "band_currency": raw.get("_band_currency")}
+    except (OSError, ValueError):
+        pass
+    return {"source": None, "band_currency": None}
+
+
 def _check_empirical(value: float, ctx: Dict[str, Any]) -> Dict[str, Any]:
-    """Rough industry sanity range with a tunable slack band.
+    """A rough industry sanity band.
 
-    Slack model:
-      * `slack_factor` (default 2.0): values inside `[emin/slack, emax*slack]`
-        pass but are flagged borderline if outside `[emin, emax]`.
-      * `strict=True`: slack disabled — anything outside `[emin, emax]` fails.
-
-    The previous implementation hard-coded a 5× slack, which let 1,500 USD/m³
-    concrete pass as "borderline" (3× the high end). Default 2× catches that
-    while still tolerating regional pricing wiggle.
+    A currency-denominated band (a cost metric) is a general figure published
+    in one currency and applied to the figure as written -- nothing is
+    converted -- so a small-unit currency (yen, dong) can fall outside without
+    being wrong. For those metrics the band NEVER fails the answer: outside the
+    band it returns an advisory note (the band, its source, the currency the
+    band was published in) and the model judges. A physical band (temperature,
+    percent, ...) is not currency, so a figure outside it is a real red flag and
+    still fails, with a tunable ``slack_factor`` (default 2.0) and a
+    ``strict=True`` opt-out of the slack.
     """
     emin = ctx.get("empirical_min")
     emax = ctx.get("empirical_max")
+    metric = (ctx.get("metric") or "").lower().strip()
+    from_file = False
     if emin is None or emax is None:
         material = (ctx.get("material_type") or "").lower().strip()
-        metric = (ctx.get("metric") or "").lower().strip()
-        currency = ctx.get("currency")
         rng = _lookup_range(material, metric)
         if rng:
             emin = emin if emin is not None else rng[0]
             emax = emax if emax is not None else rng[1]
+            from_file = True
         else:
             return {"pass": True, "reason": "no empirical range for (material, metric) — skipped"}
     try:
         v = float(value)
     except Exception:
-        return {"pass": False, "reason": "value not coercible to float for empirical check"}
+        return {"pass": True, "reason": "value not numeric for empirical check — skipped"}
 
+    # Currency band: advisory only. It does not fail the answer.
+    if metric in _COST_METRICS:
+        if emin <= v <= emax:
+            return {"pass": True, "reason": f"value {v} within sanity band [{emin}, {emax}]"}
+        meta = _band_meta() if from_file else {}
+        source, band_ccy = meta.get("source"), meta.get("band_currency")
+        advisory: Dict[str, Any] = {"band": [emin, emax]}
+        if source:
+            advisory["source"] = source
+        if band_ccy:
+            advisory["band_currency"] = band_ccy
+        pub = f" (published in {band_ccy})" if band_ccy else ""
+        src = f"; source: {source}" if source else ""
+        return {
+            "pass": True,
+            "advisory": advisory,
+            "reason": (
+                f"value {v} is outside the general sanity band [{emin}, {emax}]{pub}{src} — a "
+                "small-unit currency can fall outside without being wrong; the model judges, the "
+                "band does not fail the answer"
+            ),
+        }
+
+    # Physical band: a figure outside it is a real red flag and still fails.
     strict = bool(ctx.get("strict"))
     try:
         slack = float(ctx.get("slack_factor", 2.0))
@@ -529,10 +572,6 @@ def _check_empirical(value: float, ctx: Dict[str, Any]) -> Dict[str, Any]:
         slack_lo = emin / slack
         slack_hi = emax * slack
     else:
-        # Range spans or sits below zero (e.g. temperature -40..500). Widen
-        # additively by `(slack - 1)` of the span on each side so 2× slack
-        # = "twice the width," matching the multiplicative case for spans
-        # starting near zero.
         width = emax - emin
         slack_lo = emin - width * (slack - 1.0)
         slack_hi = emax + width * (slack - 1.0)
