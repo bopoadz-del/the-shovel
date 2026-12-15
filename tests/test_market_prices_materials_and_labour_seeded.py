@@ -20,7 +20,7 @@ import pytest
 
 from app.core.rag import vector_store as vs
 
-_NAME = "market_prices_uae.md"
+_NAME = "market_prices_materials_and_labour.md"
 
 
 def _knowledge_dir() -> str:

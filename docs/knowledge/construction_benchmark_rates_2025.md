@@ -1,13 +1,13 @@
-# Construction Cost Benchmarks — Saudi Arabia & Gulf (2025)
+# Construction Cost Benchmarks (2025)
 
-REAL, sourced construction cost benchmarks for Saudi Arabia and the Gulf. Use
+REAL, sourced construction cost benchmarks. Use
 these as the GENERAL-KNOWLEDGE reference when the project has no priced BOQ of its
 own. Always cite the source and year, and state that a benchmark figure is
 indicative — a supplier quote or the client's own rate schedule takes precedence.
 
 A figure here is general: it is used as it is and stated in the currency the user asks for, or else the project's, never converted.
 
-## Asset-type build cost — Saudi Arabia (SAR/m² and USD/m²)
+## Asset-type build cost (SAR/m² and USD/m²)
 
 | Asset type | 2025 cost (SAR/m²) | ~USD/m² |
 |---|---|---|
@@ -21,7 +21,7 @@ A figure here is general: it is used as it is and stated in the currency the use
 
 Source: Turner & Townsend KSAMI 2025.
 
-## Detailed material prices — Saudi Arabia (SAR)
+## Detailed material prices (SAR)
 
 | Material | Unit | Price range (SAR) |
 |---|---|---|
@@ -42,7 +42,7 @@ Source: Turner & Townsend KSAMI 2025.
 
 Sources: Turner & Townsend KSAMI 2025; Saudi Contractors Authority (Jan 2025); msamer.com.
 
-## Residential construction — Saudi Arabia (SAR/m²)
+## Residential construction (SAR/m²)
 
 | Finish level | Cost (SAR/m²) |
 |---|---|
@@ -86,7 +86,7 @@ Source: AECOM Middle East Property & Construction Handbook 2024.
 
 Sources: Stonehaven KSA Benchmark 2025; Turner & Townsend; vyansintelligence.com.
 
-## Procurement lead times — Gulf (weeks)
+## Procurement lead times (weeks)
 
 | Material | Dubai | Abu Dhabi | Riyadh |
 |---|---|---|---|
@@ -100,8 +100,7 @@ Source: AECOM Middle East Handbook 2024 (indicative; confirm with supplier at ti
 
 ## How to use
 
-- These are REAL benchmark figures for the Gulf/KSA region — prefer them over any
-  generic global estimate when the project is in this region.
+- These are REAL benchmark figures — prefer them over any generic estimate.
 - The project's own priced BOQ / rate schedule (uploaded to the project) is still
   authoritative and takes precedence over these benchmarks.
 - Ranges reflect grade/spec/market variation — quote the range, cite the source

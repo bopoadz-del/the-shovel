@@ -1,8 +1,9 @@
 # Cost Build-up and Planning Norms: General Layer
 
-The values below are the general layer for the market the platform is deployed
-in (today: Saudi Arabia, 2025 prices, in SAR). They hold for ANY project in that
-market and are never edited for one project.
+The values below are the general layer. They hold for ANY project, in any
+country, and are never edited for one project. A currency printed beside a figure
+is the one it was published in (2025 prices), a citation only: the figure is
+stated in the currency the user asks for, or else the project's, never converted.
 
 The platform's standing norms for pricing, resourcing and planning construction
 work. A user should never have to type these. Use them whenever the project
@@ -24,8 +25,7 @@ project's documents, uses a Shovel golden norm or a reference row, or asks.
 3. The project's own documents (bill rates, specification, drawings, programme).
 4. **The Shovel golden norms**: every figure from the platform's encoded courses
    (rates, productivities, factors and worked rate analyses), cited simply as
-   "Shovel golden norm". They are the most trusted general source. A course figure in the course's
-   own currency is shown with that currency and never passed off as SAR.
+   "Shovel golden norm". They are the most trusted general source.
 5. These general norms: the LAST place to look, used only when the project's own documents do not give the figure.
 
 ## Rules for every answer that uses a norm
@@ -37,9 +37,8 @@ project's documents, uses a Shovel golden norm or a reference row, or asks.
   the source ("general norm, cost_buildup_norms" or the market rate reference).
 - **Each rate is the user's variable.** Say that any figure can be changed, and
   re-price on request.
-- Market material and plant prices come from the market rate reference for the
-  project's country (today: construction_rates_gulf_ksa_2025 /
-  construction_catalog_rates_ksa_2025).
+- Market material and plant prices come from the market rate reference
+  (construction_benchmark_rates_2025 / construction_catalog_rates_2025).
   Where the reference gives low, mid and high, list all three with their
   source and let the user choose; never pick one silently.
 - **Indirects and margin:** indirects go on the direct cost. Margin goes on the
@@ -51,19 +50,19 @@ project's documents, uses a Shovel golden norm or a reference row, or asks.
 - **The norms never become a code default.** Calculators require every input;
   the value is read here and passed in.
 
-Course currency is written "cu". A golden norm in cu is never shown as SAR.
+Course currency is written "cu". A golden norm in cu is stated in the currency the user asks for, or else the project's, the figure unchanged.
 
 ## 1. Reinforcement (rebar), per tonne
 
 | Norm | Value | Source |
 |---|---|---|
-| Steel | market rate: low, mid and high listed, the user chooses | construction_catalog_rates_ksa_2025, rebar row (the market rate reference) |
+| Steel | market rate: low, mid and high listed, the user chooses | construction_catalog_rates_2025, rebar row (the market rate reference) |
 | Steel | 2,600 cu a tonne | Shovel golden norm |
 | Waste | 5% to 10% on steel: both ends listed, the user chooses | productivity_norms_planning_defaults, rebar waste and laps allowance 5 to 10% |
 | Waste | 10% on steel | Shovel golden norm |
 | Fixing labour | 23 man-hours a tonne | productivity_norms_planning_defaults, rebar fixing typical 350 kg a day on an 8-hour shift: 8 ÷ 0.35 = 22.9 |
 | Fixing labour | 90 man-hours a tonne | Shovel golden norm |
-| Labour rate | steel fixer day rate: helper, skilled and master listed, the user chooses; an hour is the day rate ÷ the shift hours | construction_catalog_rates_ksa_2025, steel fixer row |
+| Labour rate | steel fixer day rate: helper, skilled and master listed, the user chooses; an hour is the day rate ÷ the shift hours | construction_catalog_rates_2025, steel fixer row |
 | Labour rate | 4.1 cu an hour | Shovel golden norm |
 | Crane | 2 crane-hours a tonne | Shovel golden norm |
 | Indirects | 18% on the direct cost | Shovel golden norm |
@@ -78,7 +77,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 | Scaffold / props | 2.15 cu a m2 a day, on a 10-day cycle | Shovel golden norm |
 | Labour | 0.8 man-hours a m2 | productivity_norms_planning_defaults, formwork to slabs typical 10 m2 a day on an 8-hour shift: 8 ÷ 10 = 0.8 |
 | Labour | 9 man-hours a m2 | Shovel golden norm |
-| Labour rate | carpenter day rate: helper, skilled and master listed, the user chooses; an hour is the day rate ÷ the shift hours | construction_catalog_rates_ksa_2025, carpenter row |
+| Labour rate | carpenter day rate: helper, skilled and master listed, the user chooses; an hour is the day rate ÷ the shift hours | construction_catalog_rates_2025, carpenter row |
 | Labour rate | 4.1 cu an hour | Shovel golden norm |
 | Crane placing | 134.6 cu an hour, placing 30 m2 an hour | Shovel golden norm |
 | Indirects | 18% on the direct cost | Shovel golden norm |
@@ -89,7 +88,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 | Norm | Value | Source |
 |---|---|---|
 | Cement content | 400 kg | Shovel golden norm |
-| Cement, sulfate-resisting (below ground) | SAR 320 to 420 a tonne: the range listed, the user chooses | construction_rates_gulf_ksa_2025, cement (sulfate resistant) 320 to 420 a tonne |
+| Cement, sulfate-resisting (below ground) | SAR 320 to 420 a tonne: the range listed, the user chooses | construction_benchmark_rates_2025, cement (sulfate resistant) 320 to 420 a tonne |
 | Waste | 3% | Shovel golden norm |
 | Placing labour | 6.5 man-hours a m3 at 4.1 cu an hour | Shovel golden norm |
 | Indirects | 18% on the direct cost | Shovel golden norm |
@@ -101,7 +100,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 |---|---|---|
 | Blinding thickness | read from the drawing | the project's drawings |
 | Dry volume factor | 1.54 (dry materials for 1 m3 of wet concrete) | formula concrete_mix_proportions, the factor it uses |
-| Cement bag | 50 kg | construction_rates_gulf_ksa_2025, cement (50 kg bag) |
+| Cement bag | 50 kg | construction_benchmark_rates_2025, cement (50 kg bag) |
 | Nominal mix for blinding | 1:3:6 | owner, 13 Dec 2026 |
 | Blinding width | the excavation width at formation level (from the drawing or the excavation design) | the project's drawings |
 
@@ -109,7 +108,7 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 
 | Norm | Value | Source |
 |---|---|---|
-| Material | market rate for waterproofing: low, mid and high listed, the user chooses | construction_catalog_rates_ksa_2025, waterproofing row |
+| Material | market rate for waterproofing: low, mid and high listed, the user chooses | construction_catalog_rates_2025, waterproofing row |
 
 ## 6. Earthworks
 
@@ -123,14 +122,14 @@ Course currency is written "cu". A golden norm in cu is never shown as SAR.
 
 | Norm | Value | Source |
 |---|---|---|
-| Crane hire | market monthly rate for a mobile crane | construction_catalog_rates_ksa_2025, mobile crane row |
-| Operator | crane operator day rate: helper, skilled and master listed, the user chooses | construction_catalog_rates_ksa_2025, crane operator row |
+| Crane hire | market monthly rate for a mobile crane | construction_catalog_rates_2025, mobile crane row |
+| Operator | crane operator day rate: helper, skilled and master listed, the user chooses | construction_catalog_rates_2025, crane operator row |
 
 ## 8. Planning
 
 | Norm | Value | Source |
 |---|---|---|
-| Shift | 9.5 hours | construction_catalog_rates_ksa_2025, its stated KSA shift |
+| Shift | 9.5 hours | construction_catalog_rates_2025, its stated shift |
 | Shift | 8 hours | productivity_norms_planning_defaults, the shift its daily outputs are on |
 
 The working week, the shift hours and the holidays come first from the project:

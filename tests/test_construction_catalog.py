@@ -12,7 +12,7 @@ import pytest
 from app.lib import construction_catalog as cat
 
 _NOTE = Path(__file__).resolve().parents[1] / "docs" / "knowledge" / \
-    "construction_catalog_rates_ksa_2025.md"
+    "construction_catalog_rates_2025.md"
 
 
 @pytest.fixture
@@ -79,6 +79,6 @@ def test_committed_note_matches_generator():
     if not generated.endswith("\n"):
         generated += "\n"
     assert on_disk == generated, (
-        "docs/knowledge/construction_catalog_rates_ksa_2025.md is stale — "
+        "docs/knowledge/construction_catalog_rates_2025.md is stale — "
         "regenerate it from construction_catalog.to_knowledge_markdown()."
     )

@@ -147,44 +147,44 @@
       "verified_by": "read"
     },
     {
-      "id": "knowledge:construction_catalog_rates_ksa_2025",
-      "fingerprint": "sha256:d3d63c30af17f72e",
+      "id": "knowledge:construction_catalog_rates_2025",
+      "fingerprint": "sha256:8503cfe7d37abf56",
       "approved": true,
       "purpose": "Indicative material supply, labour day and equipment dry-hire rates for 2025, to read as the general reference when the project has no priced bill of its own. The project's own rates come first, a supplier quote gives the firm price, the figure is stated in the currency the user asks for, or else the project's, and the source and year are cited.",
       "not_to_be_confused_with": [
         {
-          "id": "knowledge:construction_rates_gulf_ksa_2025",
-          "difference": "construction_rates_gulf_ksa_2025 holds build costs per square metre by asset type, Gulf labour comparisons, market indicators and lead times; this one holds supply, labour and dry-hire rates per unit."
+          "id": "knowledge:construction_benchmark_rates_2025",
+          "difference": "construction_benchmark_rates_2025 holds build costs per square metre by asset type, labour comparisons, market indicators and lead times; this one holds supply, labour and dry-hire rates per unit."
         }
       ],
-      "when_not": "When an all-in build cost per square metre is wanted: that is construction_rates_gulf_ksa_2025. When the project has its own rates or a supplier quote: they govern.",
+      "when_not": "When an all-in build cost per square metre is wanted: that is construction_benchmark_rates_2025. When the project has its own rates or a supplier quote: they govern.",
       "stage": 100,
       "verified_by": "read"
     },
     {
-      "id": "knowledge:construction_rates_gulf_ksa_2025",
-      "fingerprint": "sha256:6ef30f45acd99406",
+      "id": "knowledge:construction_benchmark_rates_2025",
+      "fingerprint": "sha256:10b94ac2729a3035",
       "approved": true,
       "purpose": "Sourced 2025 cost benchmarks: build cost per square metre by asset type, material prices, residential costs, labour rates by city, market indicators and procurement lead times. To read when the project has no priced bill of its own; the figures are indicative, stated in the currency the user asks for, or else the project's, cited with source and year, and a supply rate is never added to an all-in build cost.",
       "not_to_be_confused_with": [
         {
-          "id": "knowledge:construction_catalog_rates_ksa_2025",
-          "difference": "construction_catalog_rates_ksa_2025 holds material supply, labour day and dry-hire rates per unit; this one holds build costs per square metre and market benchmarks."
+          "id": "knowledge:construction_catalog_rates_2025",
+          "difference": "construction_catalog_rates_2025 holds material supply, labour day and dry-hire rates per unit; this one holds build costs per square metre and market benchmarks."
         }
       ],
-      "when_not": "When a single supply, labour or hire rate is wanted: that is construction_catalog_rates_ksa_2025. A supply rate is never added to an all-in build cost. When the project has its own priced bill: it governs.",
+      "when_not": "When a single supply, labour or hire rate is wanted: that is construction_catalog_rates_2025. A supply rate is never added to an all-in build cost. When the project has its own priced bill: it governs.",
       "stage": 100,
       "verified_by": "read"
     },
     {
-      "id": "knowledge:indicative_rates_au_uk",
-      "fingerprint": "sha256:bb7951a4351630bd",
+      "id": "knowledge:indicative_reference_rates",
+      "fingerprint": "sha256:f3110059e9bc0638",
       "approved": true,
       "purpose": "The lowest rate layer: indicative rates from outside sources (masonry, finishes, roofing and cladding, plumbing, electrical points, steel, waterproofing). To read only when the project's documents, the user, the client, the golden norms, the market price files and the reference files give no figure. Each figure is used as it is and stated in the currency the user asks for, or else the project's, with the source as quoted, its period and the label \"indicative only\".",
       "not_to_be_confused_with": [
         {
-          "id": "knowledge:construction_catalog_rates_ksa_2025",
-          "difference": "construction_catalog_rates_ksa_2025 is the general reference for supply, labour and dry-hire rates; this one is the layer below it, read only when that file gives no figure."
+          "id": "knowledge:construction_catalog_rates_2025",
+          "difference": "construction_catalog_rates_2025 is the general reference for supply, labour and dry-hire rates; this one is the layer below it, read only when that file gives no figure."
         }
       ],
       "when_not": "When any higher layer gives a figure: the project, the user, the client, the golden norms, the market price files or the reference files govern. Never converted or escalated without a stated index and its date.",

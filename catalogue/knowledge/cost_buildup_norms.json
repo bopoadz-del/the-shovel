@@ -4,7 +4,7 @@
   "kind": "knowledge",
   "facts": {
     "name": "Cost Build-up and Planning Norms: General Layer",
-    "described_as": "The values below are the general layer for the market the platform is deployed",
+    "described_as": "The values below are the general layer. They hold for ANY project, in any",
     "inputs": [],
     "outputs": [],
     "call": {

@@ -130,8 +130,8 @@ def _words(text: str) -> set:
 
 def _declared_references() -> list:
     """The market rate references the norms file declares in its own prose
-    ("the market rate reference for the project's country (today: a / b)")."""
-    found = re.search(r"market rate reference for the project's country \(today: ([^)]*)\)", _flat(NORMS))
+    ("the market rate reference (a / b)")."""
+    found = re.search(r"come from the market rate reference \(([^)]*)\)", _flat(NORMS))
     assert found, "the norms file no longer declares its market rate reference"
     return [name.strip() for name in found.group(1).split("/") if name.strip()]
 

@@ -118,3 +118,41 @@ def test_seed_knowledge_does_not_insert_docs_without_project(fresh_db, monkeypat
     from app.core.knowledge_seed import seed_knowledge
     seed_knowledge()
     assert added == []
+
+
+@pytest.mark.parametrize("old", ["market_prices_ksa.md", "indicative_rates_au_uk.md"])
+def test_a_renamed_note_leaves_the_index_under_its_old_name(fresh_db, monkeypatch, old):
+    """A live index seeded before the rename holds the note under its old name;
+    the next boot leaves it there once, under the new one, and touches nothing else."""
+    monkeypatch.setenv("RAG_GENERAL_KNOWLEDGE_PROJECTS", "training_material")
+    import app.core.doc_index as di
+    from app.core import knowledge_seed
+
+    monkeypatch.setattr(di, "index_document", lambda pid, did, **kw: {"indexed": 1})
+    gk = knowledge_seed._gk_project_id()
+    projects_mod.add_document(gk, old, f"x_{old}", "x", 1, content_sha256="old-note")
+    projects_mod.add_document(gk, "a_users_own_upload.md", "y", "y", 1, content_sha256="upload")
+
+    knowledge_seed.seed_knowledge()
+    names = [d.get("original_name") or d.get("name") for d in projects_mod.list_documents(gk, all_sessions=True)]
+    new = knowledge_seed._renamed_files()[old]
+    assert old not in names and names.count(new) == 1
+    assert "a_users_own_upload.md" in names
+
+
+@pytest.mark.parametrize("old", ["market_prices_uae.md", "construction_rates_gulf_ksa_2025.md"])
+def test_an_old_note_stays_while_its_new_name_is_not_in_the_index(fresh_db, monkeypatch, old):
+    from app.core import knowledge_seed
+
+    gk = "training_material"
+    projects_mod.add_document(gk, old, f"x_{old}", "x", 1, content_sha256="old-note")
+    assert knowledge_seed._drop_renamed(projects_mod, gk) == 0
+    assert [d.get("original_name") or d.get("name") for d in projects_mod.list_documents(gk, all_sessions=True)] == [old]
+
+
+def test_every_renamed_note_ships_under_its_new_name_only():
+    from app.core import knowledge_seed
+
+    shipped = {os.path.basename(p) for p in glob.glob(os.path.join(knowledge_seed.KNOWLEDGE_DIR, "*.md"))}
+    renamed = knowledge_seed._renamed_files()
+    assert renamed and set(renamed.values()) <= shipped and not set(renamed) & shipped

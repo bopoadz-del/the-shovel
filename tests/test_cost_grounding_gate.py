@@ -30,7 +30,7 @@ _DRAWING_SOUP = (
 )
 _FABRICATED_ANSWER = (
     "The unit rate for ready-mix concrete (250 kg/cm2) in Saudi Arabia is "
-    "450 SAR per m3.\n\nSource: construction_rates_gulf_ksa_2025.md, chunk 52."
+    "450 SAR per m3.\n\nSource: construction_benchmark_rates_2025.md, chunk 52."
 )
 
 

@@ -1,6 +1,6 @@
-# Market prices and norms, United Arab Emirates (UAE): Dubai and Abu Dhabi
+# Market prices and norms: materials, installed rates, labour and preliminaries
 
-UAE material, composite and labour prices and preliminaries/overheads-and-profit percentages, each with its publisher and period, beside the UAE norms: labour-law working hours, Dubai safety staffing, tender evaluation weights and Dubai concrete durability rules.
+Material, composite and labour prices and preliminaries/overheads-and-profit percentages, each with its publisher and period, beside the published norms: labour-law working hours, safety staffing, tender evaluation weights and concrete durability rules, each cited by the authority that issued it.
 
 **Read this first.**
 - This is a dated data file. Every figure carries its publisher, its period

@@ -176,12 +176,12 @@
     },
     {
       "id": "knowledge:cost_buildup_norms",
-      "fingerprint": "sha256:837b6939aee4e7b6",
+      "fingerprint": "sha256:715e28c3c48f7467",
       "approved": true,
       "purpose": "General build-up and planning norms for when no project document gives the figure: reinforcement per tonne, formwork per m2, structural concrete per m3, blinding, waterproofing, earthworks, lifting and planning, with the order of priority (the project's figure first, the user's figure wins) and the rules for every answer that uses a norm. Each norm used is shown with its source, and the user can change it.",
       "not_to_be_confused_with": [
         {
-          "id": "knowledge:market_prices_ksa",
+          "id": "knowledge:market_prices_rebar_and_concrete",
           "difference": "the market price files give dated, published prices of materials; cost_buildup_norms gives labour, plant and build-up norms that carry no date."
         }
       ],
@@ -198,28 +198,28 @@
       "verified_by": "read"
     },
     {
-      "id": "knowledge:market_prices_ksa",
-      "fingerprint": "sha256:deda1d576d7ccf44",
+      "id": "knowledge:market_prices_rebar_and_concrete",
+      "fingerprint": "sha256:e36ae027f7991fef",
       "approved": true,
       "purpose": "Dated, published market prices of reinforcing steel per ton and ready-mixed concrete per m3, each row with its value, unit, publisher, period and basis. To use on any project whose own documents give no price: the figure as it is, stated with its publisher and period, in the currency the user asks for, or else the project's, with no conversion.",
       "not_to_be_confused_with": [
         {
-          "id": "knowledge:market_prices_uae",
-          "difference": "market_prices_uae holds other publishers' material prices, installed rates, labour rates and norms; this file holds a statistics bulletin's prices of reinforcing steel and ready-mixed concrete. When both give a figure for the same item, both are listed with their sources and the user chooses."
+          "id": "knowledge:market_prices_materials_and_labour",
+          "difference": "market_prices_materials_and_labour holds other publishers' material prices, installed rates, labour rates and norms; this file holds a statistics bulletin's prices of reinforcing steel and ready-mixed concrete. When both give a figure for the same item, both are listed with their sources and the user chooses."
         }
       ],
       "stage": 100,
       "verified_by": "read"
     },
     {
-      "id": "knowledge:market_prices_uae",
-      "fingerprint": "sha256:e7b7984e7bd8b7e4",
+      "id": "knowledge:market_prices_materials_and_labour",
+      "fingerprint": "sha256:68c2c167432e9c8c",
       "approved": true,
       "purpose": "Dated, published prices and norms: material prices, composite installed rates, preliminaries with overheads and profit, labour rates, working hours, safety staffing, tender evaluation weights and concrete durability, each with its publisher and period. To use on any project whose own documents give no figure: the figure as it is, stated with its publisher and period, in the currency the user asks for, or else the project's, with no conversion.",
       "not_to_be_confused_with": [
         {
-          "id": "knowledge:market_prices_ksa",
-          "difference": "market_prices_ksa holds a statistics bulletin's prices of reinforcing steel and ready-mixed concrete; this file holds other publishers' prices and rates, and norms beside them. When both give a figure for the same item, both are listed with their sources and the user chooses."
+          "id": "knowledge:market_prices_rebar_and_concrete",
+          "difference": "market_prices_rebar_and_concrete holds a statistics bulletin's prices of reinforcing steel and ready-mixed concrete; this file holds other publishers' prices and rates, and norms beside them. When both give a figure for the same item, both are listed with their sources and the user chooses."
         }
       ],
       "stage": 100,
@@ -227,7 +227,7 @@
     },
     {
       "id": "knowledge:where_to_find_it",
-      "fingerprint": "sha256:256279b12df4d11a",
+      "fingerprint": "sha256:cb7c081d9aff6239",
       "approved": true,
       "purpose": "The source map: for each kind of figure (a rate, a quantity, a productivity, a duration, a price) it says which of the project's own documents usually holds it and how to work it out from the project's own programme and data. It holds no figures. To read first, before any norm or market price, so the project's own figure is found and used.",
       "not_to_be_confused_with": [

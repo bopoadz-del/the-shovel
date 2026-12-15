@@ -979,10 +979,10 @@ def to_knowledge_markdown() -> str:
     """Render the default KSA catalog as a GK knowledge note (indicative rates,
     cited per row; the project's priced BOQ still takes precedence)."""
     lines: List[str] = []
-    lines.append("# Construction Materials, Labour & Equipment Rates — Saudi Arabia (2025)")
+    lines.append("# Construction Materials, Labour & Equipment Rates (2025)")
     lines.append("")
     lines.append(
-        "INDICATIVE KSA construction rates (materials, labour, equipment) for use "
+        "INDICATIVE construction rates (materials, labour, equipment) for use "
         "as the GENERAL-KNOWLEDGE reference when the project has no priced BOQ of "
         "its own. A figure here is general: it is used as it is and stated in the currency the user asks for, or else the project's, never converted. A figure here is indicative — "
         "the project's own priced BOQ / rate schedule takes precedence, and a "
@@ -999,7 +999,7 @@ def to_knowledge_markdown() -> str:
             f"{m.rate_mid:,.0f} | {m.rate_high:,.0f} | {m.source} |"
         )
     lines.append("")
-    lines.append("## Labour rates (SAR per day, 9.5-hour KSA shift)")
+    lines.append("## Labour rates (SAR per day, 9.5-hour shift)")
     lines.append("")
     lines.append("| Trade | Helper | Skilled | Master/specialist | Source |")
     lines.append("|---|---|---|---|---|")
@@ -1022,8 +1022,8 @@ def to_knowledge_markdown() -> str:
     lines.append("## How to use")
     lines.append("")
     lines.append(
-        "- These are INDICATIVE KSA rates — prefer them over a generic global "
-        "estimate for a Saudi project, but the project's own priced BOQ wins."
+        "- These are INDICATIVE rates — prefer them over a generic estimate, "
+        "but the project's own priced BOQ wins."
     )
     lines.append(
         "- Quote the range/spec tier, cite the source + year, and recommend a "

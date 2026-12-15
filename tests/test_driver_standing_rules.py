@@ -51,8 +51,8 @@ def test_every_item_the_question_asks_for_is_answered_or_named_missing():
 
 import pytest  # noqa: E402
 
-_RATE_FILES = ("indicative_rates_au_uk.md", "market_prices_ksa.md", "market_prices_uae.md",
-               "construction_catalog_rates_ksa_2025.md", "construction_rates_gulf_ksa_2025.md")
+_RATE_FILES = ("indicative_reference_rates.md", "market_prices_rebar_and_concrete.md", "market_prices_materials_and_labour.md",
+               "construction_catalog_rates_2025.md", "construction_benchmark_rates_2025.md")
 
 
 @pytest.mark.parametrize("words", [

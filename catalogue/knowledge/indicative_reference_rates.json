@@ -1,6 +1,6 @@
 {
   "schema": "catalogue-file/1",
-  "id": "knowledge:indicative_rates_au_uk",
+  "id": "knowledge:indicative_reference_rates",
   "kind": "knowledge",
   "facts": {
     "name": "Indicative reference rates from outside sources",
@@ -12,12 +12,12 @@
       "arguments": {}
     },
     "cites": {
-      "document": "docs/knowledge/indicative_rates_au_uk.md",
+      "document": "docs/knowledge/indicative_reference_rates.md",
       "title": "Indicative reference rates from outside sources"
     },
     "source": {
       "registry": "knowledge",
-      "file": "docs/knowledge/indicative_rates_au_uk.md",
+      "file": "docs/knowledge/indicative_reference_rates.md",
       "sections": [
         "Masonry / blockwork: Australia, indicative only (as quoted: AIQS Current Construction Costs, Sep 2026)",
         "Internal finishes: UK, indicative only (as quoted: RIBA Journal / Turner & Townsend Alinea, Q1 2026)",

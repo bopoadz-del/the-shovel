@@ -13,15 +13,18 @@ block boot.
 """
 import glob
 import hashlib
+import json
 import logging
 import os
 import uuid
+from typing import Dict
 
 logger = logging.getLogger(__name__)
 
 # repo root = app/core/knowledge_seed.py -> app/core -> app -> root
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 KNOWLEDGE_DIR = os.path.join(_ROOT, "docs", "knowledge")
+RENAMED_PATH = os.path.join(_ROOT, "config", "knowledge_renamed.json")
 
 
 def _gk_project_id() -> str:
@@ -49,6 +52,28 @@ def _heal_gk_share(store, project_id: str) -> None:
         logger.warning(
             "knowledge seed: heal GK project '%s' failed: %s", project_id, e
         )
+
+
+def _renamed_files() -> Dict[str, str]:
+    """Old file name -> the name it ships under now (``RENAMED_PATH``). The index holds a note under its file name, so a renamed note
+    would otherwise stay there twice."""
+    with open(RENAMED_PATH, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _drop_renamed(store, gk: str) -> int:
+    """Remove each note still indexed under an old name once the same note is
+    indexed under its new one. A note whose new name is not in yet is kept."""
+    renamed = _renamed_files()
+    docs = store.list_documents(gk, all_sessions=True) if renamed else []
+    held = {d.get("original_name") or d.get("name") for d in docs}
+    dropped = 0
+    for d in docs:
+        new = renamed.get(d.get("original_name") or d.get("name"))
+        if new is not None and new in held:
+            store.delete_document(d["id"])
+            dropped += 1
+    return dropped
 
 
 def seed_knowledge() -> None:
@@ -138,6 +163,9 @@ def seed_knowledge() -> None:
             except Exception as e:  # noqa: BLE001 — one bad file must not stop the rest
                 logger.warning("knowledge seed: failed on '%s': %s", os.path.basename(path), e)
 
+        dropped = _drop_renamed(store, gk)
+        if dropped:
+            logger.info("knowledge seed: %d renamed note(s) removed under the old name", dropped)
         if seeded:
             logger.info("knowledge seed: %d knowledge doc(s) ingested into '%s'", seeded, gk)
     except Exception:  # noqa: BLE001 — seeding must never break startup

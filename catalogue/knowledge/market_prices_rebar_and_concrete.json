@@ -1,10 +1,10 @@
 {
   "schema": "catalogue-file/1",
-  "id": "knowledge:market_prices_ksa",
+  "id": "knowledge:market_prices_rebar_and_concrete",
   "kind": "knowledge",
   "facts": {
-    "name": "Market prices, Saudi Arabia (KSA): rebar and ready-mix concrete",
-    "described_as": "Dated market prices for rebar and ready-mix concrete in Saudi Arabia, each row with its value, its unit, its publisher, its period and its basis.",
+    "name": "Market prices: rebar and ready-mix concrete",
+    "described_as": "Dated market prices for rebar and ready-mix concrete, each row with its value, its unit, its publisher, its period and its basis.",
     "inputs": [],
     "outputs": [],
     "call": {
@@ -12,12 +12,12 @@
       "arguments": {}
     },
     "cites": {
-      "document": "docs/knowledge/market_prices_ksa.md",
-      "title": "Market prices, Saudi Arabia (KSA): rebar and ready-mix concrete"
+      "document": "docs/knowledge/market_prices_rebar_and_concrete.md",
+      "title": "Market prices: rebar and ready-mix concrete"
     },
     "source": {
       "registry": "knowledge",
-      "file": "docs/knowledge/market_prices_ksa.md",
+      "file": "docs/knowledge/market_prices_rebar_and_concrete.md",
       "sections": [
         "GASTAT average prices, October 2026 (primary source)",
         "Reinforcing iron (rebar), SAR per ton, October 2026",

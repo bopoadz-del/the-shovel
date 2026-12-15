@@ -1,6 +1,6 @@
-# Construction Materials, Labour & Equipment Rates — Saudi Arabia (2025)
+# Construction Materials, Labour & Equipment Rates (2025)
 
-INDICATIVE KSA construction rates (materials, labour, equipment) for use as the GENERAL-KNOWLEDGE reference when the project has no priced BOQ of its own. A figure here is general: it is used as it is and stated in the currency the user asks for, or else the project's, never converted. A figure here is indicative — the project's own priced BOQ / rate schedule takes precedence, and a supplier quote gives the firm price. Cite the source and year.
+INDICATIVE construction rates (materials, labour, equipment) for use as the GENERAL-KNOWLEDGE reference when the project has no priced BOQ of its own. A figure here is general: it is used as it is and stated in the currency the user asks for, or else the project's, never converted. A figure here is indicative — the project's own priced BOQ / rate schedule takes precedence, and a supplier quote gives the firm price. Cite the source and year.
 
 ## Material supply rates (SAR per unit)
 
@@ -36,7 +36,7 @@ INDICATIVE KSA construction rates (materials, labour, equipment) for use as the 
 | security access control | m2 | 85 | 180 | 450 | AECOM Middle East Handbook 2024 |
 | insulation waterproofing | m2 | 65 | 120 | 280 | Turner & Townsend KSAMI 2025 |
 
-## Labour rates (SAR per day, 9.5-hour KSA shift)
+## Labour rates (SAR per day, 9.5-hour shift)
 
 | Trade | Helper | Skilled | Master/specialist | Source |
 |---|---|---|---|---|
@@ -81,5 +81,5 @@ INDICATIVE KSA construction rates (materials, labour, equipment) for use as the 
 
 ## How to use
 
-- These are INDICATIVE KSA rates — prefer them over a generic global estimate for a Saudi project, but the project's own priced BOQ wins.
+- These are INDICATIVE rates — prefer them over a generic estimate, but the project's own priced BOQ wins.
 - Quote the range/spec tier, cite the source + year, and recommend a supplier quote for a firm price. Do not present an indicative rate as a firm one.

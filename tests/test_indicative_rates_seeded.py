@@ -28,7 +28,7 @@ import pytest
 
 from app.core.rag import vector_store as vs
 
-_NAME = "indicative_rates_au_uk.md"
+_NAME = "indicative_reference_rates.md"
 _LABEL = "indicative only"
 _ASKS = ("what does 200 mm blockwork cost", "price of a 200mm block wall per m2")
 _LABEL_CASES = (

@@ -1,10 +1,10 @@
 {
   "schema": "catalogue-file/1",
-  "id": "knowledge:market_prices_uae",
+  "id": "knowledge:market_prices_materials_and_labour",
   "kind": "knowledge",
   "facts": {
-    "name": "Market prices and norms, United Arab Emirates (UAE): Dubai and Abu Dhabi",
-    "described_as": "UAE material, composite and labour prices and preliminaries/overheads-and-profit percentages, each with its publisher and period, beside the UAE norms: labour-…",
+    "name": "Market prices and norms: materials, installed rates, labour and preliminaries",
+    "described_as": "Material, composite and labour prices and preliminaries/overheads-and-profit percentages, each with its publisher and period, beside the published norms: labou…",
     "inputs": [],
     "outputs": [],
     "call": {
@@ -12,12 +12,12 @@
       "arguments": {}
     },
     "cites": {
-      "document": "docs/knowledge/market_prices_uae.md",
-      "title": "Market prices and norms, United Arab Emirates (UAE): Dubai and Abu Dhabi"
+      "document": "docs/knowledge/market_prices_materials_and_labour.md",
+      "title": "Market prices and norms: materials, installed rates, labour and preliminaries"
     },
     "source": {
       "registry": "knowledge",
-      "file": "docs/knowledge/market_prices_uae.md",
+      "file": "docs/knowledge/market_prices_materials_and_labour.md",
       "sections": [
         "Material prices, 2025 (Turner & Townsend)",
         "Composite (installed) rates, Dubai, 2025 (Turner & Townsend)",
