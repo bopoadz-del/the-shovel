@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "data" / "currency_place_baseline.json"
 TABLE = "app/core/currencies.py"
 #: Entries in the baseline when the check was written. Lower it as entries go.
-CEILING = 8
+CEILING = 4
 
 #: The RAG retrieval reader and the drawing-indexing classifier the owner left
 #: out of the one-currency sweep (15 Dec 2026: "Leave the RAG out of the

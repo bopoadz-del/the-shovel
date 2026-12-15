@@ -1,19 +1,5 @@
 [
  {
-  "file": "app/agents/hats/planning/formulas/productivity_benchmarks.py",
-  "kind": "place",
-  "text": "GCC",
-  "count": 1,
-  "why": "The population a published productivity benchmark was measured on."
- },
- {
-  "file": "app/agents/runtime.py",
-  "kind": "place",
-  "text": "GCC",
-  "count": 1,
-  "why": "A named region inside text the model reads, not a rule; to be reworded with the agent prompts."
- },
- {
   "file": "app/core/construction_constants.py",
   "kind": "place",
   "text": "Saudi",
@@ -25,20 +11,6 @@
   "kind": "place",
   "text": "UK",
   "count": 3,
-  "why": "The name of a standard or authority, cited so a document that names it is read."
- },
- {
-  "file": "app/core/standards_scanner.py",
-  "kind": "place",
-  "text": "KSA",
-  "count": 1,
-  "why": "The name of a standard or authority, cited so a document that names it is read."
- },
- {
-  "file": "app/core/standards_scanner.py",
-  "kind": "place",
-  "text": "UAE",
-  "count": 1,
   "why": "The name of a standard or authority, cited so a document that names it is read."
  },
  {

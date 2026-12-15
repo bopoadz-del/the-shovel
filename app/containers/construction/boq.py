@@ -563,11 +563,23 @@ class ConstructionBoqMixin:
     ):
         """Delegate per-item unit-rate lookup to the historical_benchmark block.
 
-        Returns ``(adjusted_rate, currency)`` -- the location/project-adjusted
-        rate (rates.adjusted) as a float and the benchmark table's currency --
-        or ``(None, None)`` when the block has no benchmark for the item. No
-        fabricated fallback: an unknown item honestly yields ``(None, None)``.
+        Returns the location/project-adjusted rate (rates.adjusted) as a float,
+        or None when the block has no benchmark for the item. No fabricated
+        fallback: an unknown item honestly yields None. Use
+        ``_lookup_unit_cost_with_currency`` when the figure's currency is needed.
         """
+        rate, _currency = await self._lookup_unit_cost_with_currency(
+            item_name, unit, location, project_type)
+        return rate
+
+    async def _lookup_unit_cost_with_currency(
+        self, item_name: str, unit: str,
+        location: Optional[str] = None,
+        project_type: str = "general_building",
+    ):
+        """Like ``_lookup_unit_cost`` but returns ``(adjusted_rate, currency)``
+        -- the benchmark table's own currency beside the rate -- or
+        ``(None, None)`` when the block has no benchmark for the item."""
         block = self._get_historical_benchmark_block()
         if block is None:
             return None, None
@@ -950,7 +962,7 @@ class ConstructionBoqMixin:
                 if unit_cost is None and stated_total is not None and qty:
                     unit_cost = stated_total / qty
                 if unit_cost is None:
-                    unit_cost, item_currency = await self._lookup_unit_cost(name, unit, location, project_type)
+                    unit_cost, item_currency = await self._lookup_unit_cost_with_currency(name, unit, location, project_type)
                 if unit_cost is None and stated_total is not None:
                     total = stated_total
                 else:
@@ -978,7 +990,7 @@ class ConstructionBoqMixin:
                 if qty <= 0:
                     continue
                 clean_name = " ".join(str(item_name).split())  # collapse whitespace + newlines
-                unit_cost, item_currency = await self._lookup_unit_cost(clean_name, unit, location, project_type)
+                unit_cost, item_currency = await self._lookup_unit_cost_with_currency(clean_name, unit, location, project_type)
                 total = qty * (unit_cost or 0)
                 cat, lead, supplier = self._classify_procurement_item(clean_name)
                 procurement_items.append(self._build_procurement_item(
