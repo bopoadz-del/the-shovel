@@ -295,7 +295,7 @@ async def test_warranty_maintenance_schedule_respects_input_data(container):
 
 @requires_construction_kit
 @pytest.mark.asyncio
-async def test_commissioning_checklist_no_systems_is_honest_error(container):
+async def test_commissioning_checklist_default_systems(container):
     # No system named → the handler does NOT invent a default pack of systems;
     # it refuses and names the test types it actually holds.
     refused = await container.commissioning_checklist(
@@ -305,10 +305,7 @@ async def test_commissioning_checklist_no_systems_is_honest_error(container):
     assert refused["status"] == "error"
     assert "held_test_types" in refused and refused["held_test_types"]
 
-
-@requires_construction_kit
-@pytest.mark.asyncio
-async def test_commissioning_checklist_explicit_systems(container):
+    # With the held types named explicitly, the full checklist builds.
     result = await container.commissioning_checklist(
         input_data={},
         params={

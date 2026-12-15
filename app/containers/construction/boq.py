@@ -1733,12 +1733,16 @@ class ConstructionBoqMixin:
         recommended = self._select_optimal_scenario(scenarios, cost_priority=not carbon_priority)
 
         def _pct(v):
-            return f"{v*100:g}%" if isinstance(v, (int, float)) else "not specified"
+            if not isinstance(v, (int, float)) or isinstance(v, bool):
+                return "not specified"
+            # Accept either a fraction (0.10) or a whole percent (10): a value at
+            # or below 1 is read as a fraction, above 1 as already a percentage.
+            return f"{v*100:g}%" if v <= 1 else f"{v:g}%"
 
         return {
             "status": "success",
             "action": "value_engineering_analysis",
-            "current_project_cost": sum(_safe_float(i.get("total_cost", 0)) for i in current_boq),
+            "current_project_cost": sum(self._boq_line_cost(i) for i in current_boq),
             "analysis_parameters": {
                 "cost_overrun_threshold": _pct(cost_overrun_threshold),
                 "target_reduction": _pct(target_reduction),
@@ -1767,6 +1771,24 @@ class ConstructionBoqMixin:
             "implementation_roadmap": self._generate_ve_roadmap(recommended),
             "approvals_required": self._identify_ve_approvals(recommended)
         }
+    @staticmethod
+    def _boq_line_cost(item: Dict) -> float:
+        """A priced line's value, however the caller spelled it: an explicit
+        total (total_cost / total / amount), else quantity × a unit rate
+        (unit_price / unit_cost / rate). Never invents a figure."""
+        if not isinstance(item, dict):
+            return 0.0
+        for k in ("total_cost", "total", "amount"):
+            v = item.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                return float(v)
+        qty = item.get("quantity")
+        for k in ("unit_price", "unit_cost", "rate"):
+            rate = item.get(k)
+            if (isinstance(qty, (int, float)) and not isinstance(qty, bool)
+                    and isinstance(rate, (int, float)) and not isinstance(rate, bool)):
+                return float(qty) * float(rate)
+        return 0.0
     def _find_value_engineering_alternatives(self, boq_item: Dict, carbon_priority: bool) -> List[Dict]:
         # Read the material the caller actually gave; do NOT assume concrete for
         # an item with no material — an unknown material yields no alternatives.
@@ -1777,7 +1799,7 @@ class ConstructionBoqMixin:
             or ""
         ).lower()
         quantity = boq_item.get("quantity", 0)
-        current_cost = boq_item.get("total_cost", 0)
+        current_cost = self._boq_line_cost(boq_item)
         alternatives = []
     
         if "concrete" in material:
@@ -2758,8 +2780,18 @@ class ConstructionBoqMixin:
                 continue
             key = f"{str(material).strip().lower()}_{str(unit).strip().lower()}"
             quantities.setdefault(key, qty)
-        total_carbon = None
-        if quantities:
+        def _first(*names):
+            for n in names:
+                v = project.get(n)
+                if v is not None:
+                    return v
+            return None
+
+        # A caller may give the embodied carbon total directly (tonnes CO2);
+        # use it. Otherwise compute it from the material quantities read above.
+        total_carbon = _first("carbon_tonnes", "total_carbon", "carbon")
+        total_carbon = _safe_float(total_carbon) if total_carbon is not None else None
+        if total_carbon is None and quantities:
             carbon_data = await self.carbon_footprint_calculator({"quantities": quantities}, {})
             if carbon_data.get("status") == "success":
                 total_carbon = (carbon_data.get("total_embodied_carbon_kg") or 0) / 1000
@@ -2773,12 +2805,12 @@ class ConstructionBoqMixin:
         return {
             "total_carbon": total_carbon,
             "carbon_per_value": carbon_per_value,
-            "energy": project.get("energy_mwh"),
-            "water": project.get("water_m3"),
-            "waste": project.get("waste_tons"),
-            "waste_diversion": project.get("waste_diversion_percent"),
-            "recycled_content": project.get("recycled_materials_percent"),
-            "local_content": project.get("local_materials_percent"),
+            "energy": _first("energy_mwh", "energy"),
+            "water": _first("water_m3", "water"),
+            "waste": _first("waste_tons", "waste_tonnes", "waste"),
+            "waste_diversion": _first("waste_diversion_percent", "waste_diversion"),
+            "recycled_content": _first("recycled_materials_percent", "recycled_content"),
+            "local_content": _first("local_materials_percent", "local_content"),
         }
     def _calculate_social_metrics(self, manpower: Dict, safety: List) -> Dict:
         # Read the supplied manpower / safety data; a field that was not given
