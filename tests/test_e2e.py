@@ -246,7 +246,7 @@ class TestConstructionBlocks:
         r = await c.benchmark_lookup({"item": "Concrete C40", "unit": "m3"}, {})
         assert r["status"] == "success"
         assert "rates" in r
-        assert r["rates"].get("adjusted_usd") is not None
+        assert r["rates"].get("adjusted") is not None
 
     @pytest.mark.asyncio
     async def test_extract_quantities_accepts_dict_measurements(self):
@@ -344,8 +344,8 @@ class TestReasoningBlocks:
         b = RecommendationTemplateBlock()
         r = await b.execute({
             "variance_data": [
-                {"item": "concrete_c35", "variance_pct": 22, "cost_impact_usd": 50000},
-                {"item": "rebar_500",    "variance_pct": 8,  "cost_impact_usd": 5000},
+                {"item": "concrete_c35", "variance_pct": 22, "cost_impact": 50000},
+                {"item": "rebar_500",    "variance_pct": 8,  "cost_impact": 5000},
             ]
         }, {})
         assert r["status"] == "success"
@@ -535,7 +535,7 @@ class TestAPIEndpoints:
         body = r.json()
         assert body.get("status") == "success" or body.get("result", {}).get("status") == "success", body
         result = body.get("result", body)
-        assert result.get("rates", {}).get("adjusted_usd") is not None
+        assert result.get("rates", {}).get("adjusted") is not None
 
     @pytest.mark.asyncio
     async def test_execute_endpoint_requires_auth(self, client):

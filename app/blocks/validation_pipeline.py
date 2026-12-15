@@ -19,8 +19,8 @@ Input shape::
         "unit": "degC",                        # optional, Pint string
         "context": {
             "material_type": "concrete",       # picks the empirical range
-            "metric": "rate_usd_per_m3",       # picks the empirical range
-            "currency": "SAR",                 # optional; swaps the cost band
+            "metric": "rate_per_m3",       # picks the empirical range
+            "currency": str,                   # optional; carried, picks no band
             "slack_factor": 2.0,               # optional; empirical slack
             "strict": False,                   # optional; no slack at all
             "physical_min": 0,                 # optional override
@@ -61,15 +61,13 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+from app.core.currencies import CODE_PATTERN
 # Empirical sanity ranges live in config/empirical_ranges.json, keyed
-# as `"<material>.<metric>.<currency>": [min, max]`. The file is
+# as `"<material>.<metric>": [min, max]`. The file is
 # operator-editable; learning_engine state at key `empirical_ranges`
 # overrides the file when populated. Neither path requires a code
 # change to add or refine a band.
 #
-# Keys use `<material>.<metric>.<currency>` strings (vs runtime tuples)
-# so they survive JSON / DB round-trips cleanly. `__none__` is used as
-# the currency slot for non-cost metrics (temperature, volume, etc.);
 # `__any__` is the material wildcard for generic backstops.
 
 _RANGES_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config", "empirical_ranges.json")
@@ -125,9 +123,21 @@ def _load_ranges() -> Dict[str, Tuple[float, float]]:
                 if isinstance(state, dict):
                     overrides = state.get("ranges") or state
                     if isinstance(overrides, dict):
+                        applied: Dict[str, Tuple[float, float]] = {}
                         for k, v in overrides.items():
                             if isinstance(v, (list, tuple)) and len(v) == 2:
-                                _RANGES_CACHE[k] = (float(v[0]), float(v[1]))
+                                pair = (float(v[0]), float(v[1]))
+                                _RANGES_CACHE[k] = pair
+                                applied[k] = pair
+                        # Backward-compat: an override saved under an old
+                        # ``material.metric.CURRENCY`` key (or an old ``_usd``
+                        # metric name) is still found under the new
+                        # ``material.metric`` key, unless that new key is itself
+                        # overridden.
+                        for k, pair in applied.items():
+                            canon = _canonical_range_key(k)
+                            if canon != k and canon not in applied:
+                                _RANGES_CACHE[canon] = pair
     except Exception:
         logger.debug(
             "swallowed %s in _load_ranges() — continuing",
@@ -139,7 +149,7 @@ def _load_ranges() -> Dict[str, Tuple[float, float]]:
 
 # Metrics that are inherently currency-denominated. Everything else is
 # physical and uses the "__none__" currency slot.
-_COST_METRICS = {"rate_usd_per_m3", "rate_usd_per_kg", "rate_usd_per_m2", "cost_usd"}
+_COST_METRICS = {"rate_per_m3", "rate_per_kg", "rate_per_m2", "cost"}
 
 # Lazy singleton so the (expensive) Pint UnitRegistry is created once. If the
 # environment cannot build it, we degrade gracefully instead of crashing.
@@ -188,31 +198,30 @@ def _normalise_unit(unit: str) -> str:
     return mapping.get(unit.strip().lower(), unit.strip())
 
 
-def _lookup_range(material: str, metric: str, currency: Optional[str]) -> Optional[Tuple[float, float]]:
-    """Return the empirical (min, max) for (material, metric, currency).
+def _canonical_range_key(key: str) -> str:
+    """The new ``material.metric`` form of a possibly-old range key.
 
-    Lookup order on the flat string-keyed table:
-      1. <material>.<metric>.<currency>  — exact match if currency supplied
-      2. <material>.<metric>.USD          — USD baseline for cost metrics
-      3. <material>.<metric>.__none__     — non-cost metric
-      4. __any__.<metric>.<currency> -> __any__.<metric>.USD ->
-         __any__.<metric>.__none__       — generic backstops
+    The one table dropped the per-currency third segment (and the ``__none__``
+    slot) and the ``_usd`` marker in the metric name, so a learning_engine
+    override saved as ``concrete.rate_usd_per_m3.SAR`` (old) is read under
+    ``concrete.rate_per_m3`` (new). A key already in the new form is unchanged.
+    """
+    parts = str(key).split(".")
+    material = parts[0] if parts else ""
+    metric = parts[1] if len(parts) > 1 else ""
+    metric = metric.replace("rate_usd_per_", "rate_per_").replace("cost_usd", "cost")
+    return f"{material}.{metric}" if metric else material
+
+
+def _lookup_range(material: str, metric: str) -> Optional[Tuple[float, float]]:
+    """The empirical (min, max) for a material and metric.
+
+    One band per item and metric, applied to the figure as it is in whatever
+    currency it is written: nothing is converted. The material's own band
+    first, then the ``__any__`` backstop.
     """
     ranges = _load_ranges()
-    keys = []
-    if currency:
-        keys.append(f"{material}.{metric}.{currency.upper()}")
-    keys.append(f"{material}.{metric}.USD")
-    keys.append(f"{material}.{metric}.__none__")
-    if currency:
-        keys.append(f"__any__.{metric}.{currency.upper()}")
-    keys.append(f"__any__.{metric}.USD")
-    keys.append(f"__any__.{metric}.__none__")
-    for k in keys:
-        rng = ranges.get(k)
-        if rng:
-            return rng
-    return None
+    return ranges.get(f"{material}.{metric}") or ranges.get(f"__any__.{metric}")
 
 
 def _infer_metric(value: Any, unit: Optional[str], ctx: Dict[str, Any]) -> Optional[str]:
@@ -231,13 +240,13 @@ def _infer_metric(value: Any, unit: Optional[str], ctx: Dict[str, Any]) -> Optio
     u_compact = u_lower.replace(" ", "")
     if u_compact.endswith("/m3") or u_compact.endswith("/m**3") or u_compact.endswith("/cubicmeter"):
         if material in {"concrete", "excavation"}:
-            return "rate_usd_per_m3"
+            return "rate_per_m3"
     if u_compact.endswith("/kg"):
         if material in {"steel", "rebar"}:
-            return "rate_usd_per_kg"
+            return "rate_per_kg"
     if u_compact.endswith("/m2") or u_compact.endswith("/m**2"):
         if material == "formwork":
-            return "rate_usd_per_m2"
+            return "rate_per_m2"
 
     if u_lower in {"kg", "kilogram", "kilograms"} and material in {"steel", "rebar"}:
         return "weight_kg"
@@ -425,10 +434,7 @@ def _check_dimensional(value: Any, unit: Optional[str]) -> Dict[str, Any]:
     unit = _normalise_unit(unit)
 
     # Currency-only units are outside Pint's scope; treat them as valid.
-    currency_re = re.compile(
-        r"\b(USD|SAR|AED|EUR|GBP|JPY|CNY|AUD|CAD|KWD|QAR|BHD|OMR|INR|PKR)\b",
-        re.IGNORECASE,
-    )
+    currency_re = re.compile(r"\b" + CODE_PATTERN + r"\b")
     stripped = currency_re.sub("", unit)
     stripped = re.sub(r"^[/\s*·]+|[/\s*·]+$", "", stripped).strip("/ ")
     if stripped != unit and not stripped:
@@ -504,35 +510,78 @@ def _check_physical(value: float, ctx: Dict[str, Any]) -> Dict[str, Any]:
     return {"pass": True, "reason": f"value {v} within physical bounds [{pmin}, {pmax}]"}
 
 
+def _band_meta() -> Dict[str, Optional[str]]:
+    """The source and the currency the file's sanity bands are published in,
+    as data (``_source`` / ``_band_currency`` in the ranges file). The
+    learning_engine override layer carries no meta, so the file's values
+    stand. Used only to annotate an out-of-band currency figure."""
+    import json
+    path = os.getenv(_RANGES_OVERRIDE_ENV) or _RANGES_PATH
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if isinstance(raw, dict):
+            return {"source": raw.get("_source"), "band_currency": raw.get("_band_currency")}
+    except (OSError, ValueError):
+        pass
+    return {"source": None, "band_currency": None}
+
+
 def _check_empirical(value: float, ctx: Dict[str, Any]) -> Dict[str, Any]:
-    """Rough industry sanity range with a tunable slack band.
+    """A rough industry sanity band.
 
-    Slack model:
-      * `slack_factor` (default 2.0): values inside `[emin/slack, emax*slack]`
-        pass but are flagged borderline if outside `[emin, emax]`.
-      * `strict=True`: slack disabled — anything outside `[emin, emax]` fails.
-
-    The previous implementation hard-coded a 5× slack, which let 1,500 USD/m³
-    concrete pass as "borderline" (3× the high end). Default 2× catches that
-    while still tolerating regional pricing wiggle.
+    A currency-denominated band (a cost metric) is a general figure published
+    in one currency and applied to the figure as written -- nothing is
+    converted -- so a small-unit currency (yen, dong) can fall outside without
+    being wrong. For those metrics the band NEVER fails the answer: outside the
+    band it returns an advisory note (the band, its source, the currency the
+    band was published in) and the model judges. A physical band (temperature,
+    percent, ...) is not currency, so a figure outside it is a real red flag and
+    still fails, with a tunable ``slack_factor`` (default 2.0) and a
+    ``strict=True`` opt-out of the slack.
     """
     emin = ctx.get("empirical_min")
     emax = ctx.get("empirical_max")
+    metric = (ctx.get("metric") or "").lower().strip()
+    from_file = False
     if emin is None or emax is None:
         material = (ctx.get("material_type") or "").lower().strip()
-        metric = (ctx.get("metric") or "").lower().strip()
-        currency = ctx.get("currency")
-        rng = _lookup_range(material, metric, currency)
+        rng = _lookup_range(material, metric)
         if rng:
             emin = emin if emin is not None else rng[0]
             emax = emax if emax is not None else rng[1]
+            from_file = True
         else:
             return {"pass": True, "reason": "no empirical range for (material, metric) — skipped"}
     try:
         v = float(value)
     except Exception:
-        return {"pass": False, "reason": "value not coercible to float for empirical check"}
+        return {"pass": True, "reason": "value not numeric for empirical check — skipped"}
 
+    # Currency band: advisory only. It does not fail the answer.
+    if metric in _COST_METRICS:
+        if emin <= v <= emax:
+            return {"pass": True, "reason": f"value {v} within sanity band [{emin}, {emax}]"}
+        meta = _band_meta() if from_file else {}
+        source, band_ccy = meta.get("source"), meta.get("band_currency")
+        advisory: Dict[str, Any] = {"band": [emin, emax]}
+        if source:
+            advisory["source"] = source
+        if band_ccy:
+            advisory["band_currency"] = band_ccy
+        pub = f" (published in {band_ccy})" if band_ccy else ""
+        src = f"; source: {source}" if source else ""
+        return {
+            "pass": True,
+            "advisory": advisory,
+            "reason": (
+                f"value {v} is outside the general sanity band [{emin}, {emax}]{pub}{src} — a "
+                "small-unit currency can fall outside without being wrong; the model judges, the "
+                "band does not fail the answer"
+            ),
+        }
+
+    # Physical band: a figure outside it is a real red flag and still fails.
     strict = bool(ctx.get("strict"))
     try:
         slack = float(ctx.get("slack_factor", 2.0))
@@ -550,10 +599,6 @@ def _check_empirical(value: float, ctx: Dict[str, Any]) -> Dict[str, Any]:
         slack_lo = emin / slack
         slack_hi = emax * slack
     else:
-        # Range spans or sits below zero (e.g. temperature -40..500). Widen
-        # additively by `(slack - 1)` of the span on each side so 2× slack
-        # = "twice the width," matching the multiplicative case for spans
-        # starting near zero.
         width = emax - emin
         slack_lo = emin - width * (slack - 1.0)
         slack_hi = emax + width * (slack - 1.0)

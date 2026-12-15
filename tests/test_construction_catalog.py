@@ -53,7 +53,7 @@ def test_bulk_classify_mixed_list(catalog):
 
 def test_estimate_cost_totals(catalog):
     est = catalog.estimate_cost("ready mix concrete cast in situ", quantity=100, spec_level="mid")
-    assert est["total_sar"] == pytest.approx(est["rate_sar"] * 100, rel=1e-6)
+    assert est["total"] == pytest.approx(est["rate"] * 100, rel=1e-6)
 
 
 # ── GK knowledge export ─────────────────────────────────────────────────────

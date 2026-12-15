@@ -213,7 +213,7 @@ class BOQProcessorBlock(UniversalBlock):
             "type": "table",
             "fields": [
                 {"name": "item_count", "type": "number", "label": "Line Items"},
-                {"name": "total_cost", "type": "number", "unit": "USD", "label": "Total Cost"},
+                {"name": "total_cost", "type": "number", "unit": "currency", "label": "Total Cost"},
                 {"name": "line_items", "type": "list", "label": "Line Items"},
                 {"name": "cost_breakdown", "type": "json", "label": "Cost Breakdown"},
             ],
@@ -639,12 +639,13 @@ class BOQProcessorBlock(UniversalBlock):
         'Amount (USD)', 'Qty.', 'Item No.' against the short alias list.
         """
         import re
+        from app.core.currencies import CODE_PATTERN
         n = name.strip()
         # Strip any (...) suffix — usually a currency or unit qualifier.
         n = re.sub(r"\s*\([^)]*\)\s*$", "", n)
         # Strip trailing currency tokens with optional punctuation.
         n = re.sub(
-            r"[\s,;:]+(SAR|USD|AED|EUR|GBP|JPY|CNY|AUD|CAD|KWD|QAR|BHD|OMR)\b\.?$",
+            r"[\s,;:]+" + CODE_PATTERN + r"\b\.?$",
             "",
             n,
             flags=re.IGNORECASE,

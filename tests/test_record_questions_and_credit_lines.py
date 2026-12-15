@@ -37,7 +37,8 @@ from app.lib.construction_formulas import (
 )
 from app.lib.formula_registry import all_specs
 from app.lib.source_labels import (
-    CURRENCY_TOKEN,
+    CURRENCY_TOKEN_AFTER,
+    CURRENCY_TOKEN_BEFORE,
     calculator_label,
     guard_supplied_input_wording,
 )
@@ -485,7 +486,9 @@ def test_currency_default_cases_are_generated():
 def test_shown_currency_default_is_stated(name, display, code, inputs, env):
     ask = f"Calculate the {display.lower()} for " + ", ".join(
         f"{k.replace('_', ' ')} {v:g}" for k, v in inputs.items()) + "."
-    assert re.search(CURRENCY_TOKEN, ask) is None
+    # No currency is written beside any figure of the ask, on either side.
+    assert re.search(rf"(?<![A-Za-z0-9]){CURRENCY_TOKEN_BEFORE}\s*\d", ask) is None
+    assert re.search(rf"\d\s*{CURRENCY_TOKEN_AFTER}(?![A-Za-z0-9])", ask) is None
     figure = _first_figure(env["result"])
     answer = f"The {display.lower()} is {code} {_shown(figure)}."
     with _install(name, code):

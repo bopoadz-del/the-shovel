@@ -44,7 +44,7 @@ class TestMultiCountry:
                                      "location": "Germany"})
         assert r["status"] == "success"
         assert r["factors"]["location_matched"] is True
-        assert r["rates"]["adjusted_usd"] > 150.0  # 150 × 1.30
+        assert r["rates"]["adjusted"] > 150.0  # 150 × 1.30
 
     @pytest.mark.asyncio
     async def test_unknown_location_flagged_not_silent(self, block):
@@ -53,7 +53,7 @@ class TestMultiCountry:
         assert r["status"] == "success"
         # priced at US base (1.0) but the fallback is DISCLOSED, not silent
         assert r["factors"]["location_matched"] is False
-        assert r["rates"]["adjusted_usd"] == 150.0
+        assert r["rates"]["adjusted"] == 150.0
         assert "not in the location index" in r["source_note"]
 
     @pytest.mark.asyncio
