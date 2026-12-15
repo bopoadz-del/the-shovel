@@ -3,8 +3,8 @@
   "id": "knowledge:indicative_rates_au_uk",
   "kind": "knowledge",
   "facts": {
-    "name": "Indicative rates, Australia, UK and US (outside the deployed market)",
-    "described_as": "These are indicative only rates for Australia, the UK and the US, the lowest layer, used only when every layer above them gives no figure.",
+    "name": "Indicative reference rates from outside sources",
+    "described_as": "These are indicative only rates from outside sources, the lowest layer, used only when every layer above them gives no figure.",
     "inputs": [],
     "outputs": [],
     "call": {
@@ -13,7 +13,7 @@
     },
     "cites": {
       "document": "docs/knowledge/indicative_rates_au_uk.md",
-      "title": "Indicative rates, Australia, UK and US (outside the deployed market)"
+      "title": "Indicative reference rates from outside sources"
     },
     "source": {
       "registry": "knowledge",
