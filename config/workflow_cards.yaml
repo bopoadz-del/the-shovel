@@ -69,6 +69,14 @@ claims_builder:
 commissioning_checklist:
   produces: A commissioning checklist and test plan for building systems and equipment
   use_when: The user asks for commissioning steps, tests or witness points before handover
+  needs: The system(s) to commission, named from the held test types
+  inputs:
+    systems: >-
+      System(s) to commission. Held test types: electrical, hvac, fire_protection,
+      plumbing, elevators, building_envelope, waterproofing, reservoir, bms. A name
+      not in this list is reported back as not held, never mapped to a neighbour.
+    substantial_completion_date: Target substantial completion date
+    equipment_list: Equipment to be commissioned
   needs: The systems or equipment list, or the specification
   inputs:
     systems: Systems
@@ -239,13 +247,18 @@ submittal_log_generator:
     spec_sections: Specification sections
     line_items: BOQ items
     contract_start_date: Contract start date
+    review_days: Engineer review period in days (held default 14 if omitted)
 
 tender_bid_analysis:
   produces: A weighted comparison of tender bids with a recommended bidder
   use_when: The user asks to compare, evaluate or rank bids received from contractors
-  needs: At least two bids (contractor, price, duration and scores)
+  needs: At least two bids, each naming a contractor_name and, to be scored, a total_price
   inputs:
-    bids: Bids
+    bids: >-
+      A list of bids. Each bid is a dict read by these exact field names:
+      contractor_name, total_price, duration_days, experience_score,
+      financial_stability, safety_rating, quality_score, innovation_score. A
+      field not given is left unscored; a bid with no price gets no award.
     weights: Criteria weights
 
 value_engineering:
@@ -254,7 +267,7 @@ value_engineering:
   needs: A priced BOQ
   inputs:
     boq: Priced bill of quantities
-    target_reduction: Target reduction
+    target_reduction: Target cost reduction as a fraction of the project cost (e.g. 0.15 for 15%)
 
 variation_order_manager:
   produces: A variation order drafted with its value, pricing method and schedule impact, tracked against the contract

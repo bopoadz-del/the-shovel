@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .helpers import _safe_float, _safe_iso_date
+from .helpers import _safe_float, _safe_iso_date, as_rows
 from app.lib.pm_computations import duration_badge, duration_days_from_rate
 
 logger = logging.getLogger(__name__)
@@ -1162,10 +1162,17 @@ class ConstructionScheduleMixin:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
-        systems = p.get("systems") or data.get("systems") or data.get("equipment", [])
+        # A system may be given as a plain name; read it as the system's name
+        # rather than crashing on it.
+        systems = as_rows(p.get("systems") or data.get("systems")
+                          or data.get("equipment") or [], text_key="name")
         project_name = p.get("project_name", data.get("project_name", "Project"))
         handover_date = p.get("handover_date") or data.get("handover_date", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-        defects_liability_months = int(p.get("defects_liability_months", data.get("defects_liability_months", 12)))
+        # The DLP is a contract figure — the caller's. Not invented when absent.
+        _dlp = p.get("defects_liability_months")
+        if _dlp is None:
+            _dlp = data.get("defects_liability_months")
+        defects_liability_months = int(_dlp) if _dlp is not None else None
 
         if not systems:
             return {
@@ -1179,12 +1186,12 @@ class ConstructionScheduleMixin:
 
         warranty_register = []
         maintenance_tasks = []
+        unknown_types = []
 
-        warranty_periods = {
-            "mechanical": 24, "electrical": 12, "plumbing": 12,
-            "vertical_transport": 24, "fire_protection": 12,
-            "architectural": 12, "waterproofing": 60, "structural": 120,
-        }
+        from app.core.construction_constants import (
+            WARRANTY_PERIOD_MONTHS,
+            WARRANTY_PERIOD_SOURCE,
+        )
 
         from datetime import timedelta
         try:
@@ -1192,11 +1199,32 @@ class ConstructionScheduleMixin:
         except Exception:
             ho_date = datetime.now(timezone.utc)
 
+        dlp_expiry = (
+            (ho_date + timedelta(days=defects_liability_months * 30)).strftime("%Y-%m-%d")
+            if defects_liability_months is not None else None
+        )
+
         for system in systems:
             sys_type = system.get("type", "general")
-            warranty_months = warranty_periods.get(sys_type, 12)
-            expiry = (ho_date + timedelta(days=warranty_months * 30)).strftime("%Y-%m-%d")
-            dlp_expiry = (ho_date + timedelta(days=defects_liability_months * 30)).strftime("%Y-%m-%d")
+            # Caller-stated warranty wins; else the general-knowledge duration
+            # for this system family; else we do not know it — name it, never
+            # assume a silent 12 months.
+            stated = system.get("warranty_months")
+            if stated is not None:
+                warranty_months = int(stated)
+                basis = "caller"
+            elif sys_type in WARRANTY_PERIOD_MONTHS:
+                warranty_months = WARRANTY_PERIOD_MONTHS[sys_type]
+                basis = "knowledge"
+            else:
+                warranty_months = None
+                basis = "unknown"
+                unknown_types.append(sys_type)
+
+            expiry = (
+                (ho_date + timedelta(days=warranty_months * 30)).strftime("%Y-%m-%d")
+                if warranty_months is not None else None
+            )
 
             warranty_register.append({
                 "system": system.get("name", system.get("description", "Unknown")),
@@ -1204,9 +1232,12 @@ class ConstructionScheduleMixin:
                 "supplier": system.get("supplier", "TBD"),
                 "handover_date": handover_date,
                 "warranty_months": warranty_months,
+                "warranty_basis": basis,
                 "warranty_expiry": expiry,
                 "dlp_expiry": dlp_expiry,
                 "status": "Active",
+                **({"note": "warranty period not known for this system type — provide warranty_months"}
+                   if warranty_months is None else {}),
             })
 
             for freq, task in self._get_maintenance_tasks(sys_type):
@@ -1227,12 +1258,15 @@ class ConstructionScheduleMixin:
             "warranty_register": warranty_register,
             "maintenance_schedule": maintenance_tasks[:50],
             "early_expiries": [
-                w for w in warranty_register if w["warranty_months"] <= 12
+                w for w in warranty_register
+                if w["warranty_months"] is not None and w["warranty_months"] <= 12
             ],
+            "warranty_period_source": WARRANTY_PERIOD_SOURCE,
+            "unknown_warranty_types": unknown_types,
             "recommendations": [
                 "Register all warranties with suppliers within 30 days of handover",
                 "Set calendar reminders 60 days before warranty expiry for inspection",
-                f"Defects liability period expires {warranty_register[0]['dlp_expiry'] if warranty_register else 'TBD'} — conduct final inspection 30 days prior",
+                f"Defects liability period expires {(warranty_register[0]['dlp_expiry'] if warranty_register else None) or 'not set — provide defects_liability_months'} — conduct final inspection 30 days prior",
             ],
         }
     async def daily_site_report(self, input_data: Any, params: Dict) -> Dict:
@@ -1245,9 +1279,12 @@ class ConstructionScheduleMixin:
         # passes it as input_data, so a params-only read would miss the project
         # location resolved by chat.py. (Same convention as every other action.)
         site_location = p.get("location") or data.get("location")
-        date = p.get("date", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-        supervisor = p.get("supervisor", "Site Manager")
-        project_name = p.get("project_name", "Project")
+        # Read the card's inputs from either channel (see the note above): a
+        # params-only read missed the date given on the workflow path, so the
+        # report was dated today instead of the day it covers.
+        date = p.get("date") or data.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        supervisor = p.get("supervisor") or data.get("supervisor") or "Site Manager"
+        project_name = p.get("project_name") or data.get("project_name") or "Project"
     
         transcriptions = []
         for voice_file in voice_notes:
@@ -1374,30 +1411,53 @@ class ConstructionScheduleMixin:
         p = params or {}
         spec_file = data.get("spec_file") or p.get("spec_file")
         equipment_list = data.get("equipment_list") or p.get("equipment_list", [])
-        systems = p.get("systems") or data.get("systems", ["electrical", "mechanical", "fire", "lift", "facade"])
+        raw_systems = p.get("systems") or data.get("systems") or []
+        if isinstance(raw_systems, str):
+            raw_systems = [raw_systems]
         substantial_completion = p.get("substantial_completion_date") or data.get("substantial_completion_date")
-    
+
+        # Canonical registry of the system types this handler actually holds a
+        # standard test list for — an exact-name lookup, NOT word/synonym
+        # matching. A requested name that is not a held type is reported by name,
+        # never silently mapped to a neighbour. (Prose→system inference, if any,
+        # happens upstream in the orchestrator, not here.)
+        generators = {
+            "electrical": self._generate_electrical_commissioning,
+            "hvac": self._generate_hvac_commissioning,
+            "fire_protection": self._generate_fire_commissioning,
+            "plumbing": self._generate_plumbing_commissioning,
+            "elevators": self._generate_elevator_commissioning,
+            "building_envelope": self._generate_facade_commissioning,
+            "waterproofing": self._generate_waterproofing_commissioning,
+            "reservoir": self._generate_reservoir_commissioning,
+            "bms": self._generate_bms_commissioning,
+        }
+        held_types = sorted(generators)
+
+        if not raw_systems:
+            # No system named — do not invent a default pack of systems.
+            return {
+                "status": "error",
+                "action": "commissioning_checklist",
+                "error": (
+                    "Name the system(s) to commission — a commissioning checklist "
+                    "is not invented for an unnamed scope."
+                ),
+                "held_test_types": held_types,
+            }
+
         checklists = {}
-        for system in systems:
-            if system in ("electrical",):
-                checklists["electrical"] = self._generate_electrical_commissioning()
-            elif system in ("mechanical", "hvac"):
-                checklists["hvac"] = self._generate_hvac_commissioning()
-            elif system in ("fire", "fire_protection"):
-                checklists["fire_protection"] = self._generate_fire_commissioning()
-            elif system in ("plumbing",):
-                checklists["plumbing"] = self._generate_plumbing_commissioning()
-            elif system in ("lift", "elevator"):
-                checklists["elevators"] = self._generate_elevator_commissioning()
-            elif system in ("facade", "envelope"):
-                checklists["building_envelope"] = self._generate_facade_commissioning()
-            elif system in ("waterproofing", "waterproof", "membrane"):
-                checklists["waterproofing"] = self._generate_waterproofing_commissioning()
-            elif system in ("reservoir", "pwps", "wet_test", "hydraulic", "concrete"):
-                checklists["reservoir"] = self._generate_reservoir_commissioning()
-            elif system in ("bms", "automation"):
-                checklists["bms"] = self._generate_bms_commissioning()
-    
+        recognized = []
+        unrecognized = []
+        for system in raw_systems:
+            key = str(system).strip().lower()
+            gen = generators.get(key)
+            if gen is None:
+                unrecognized.append(str(system))
+                continue
+            checklists[key] = gen()
+            recognized.append(key)
+
         all_tests = []
         for system, checklist in checklists.items():
             for test in checklist:
@@ -1406,11 +1466,24 @@ class ConstructionScheduleMixin:
                 all_tests.append(test)
     
         total_tests = len(all_tests)
+        if total_tests == 0:
+            # Every named system was an unheld type — do not return an empty
+            # checklist as a success.
+            return {
+                "status": "error",
+                "action": "commissioning_checklist",
+                "error": (
+                    "No standard test list held for the named system(s): "
+                    + ", ".join(unrecognized)
+                ),
+                "unrecognized_systems": unrecognized,
+                "held_test_types": held_types,
+            }
         passed = 0
         failed = 0
         pending = total_tests
-        commissioning_duration = self._estimate_commissioning_duration(systems, len(equipment_list))
-    
+        commissioning_duration = self._estimate_commissioning_duration(recognized, len(equipment_list))
+
         return {
             "status": "success",
             "action": "commissioning_checklist_generated",
@@ -1418,9 +1491,15 @@ class ConstructionScheduleMixin:
             "substantial_completion_target": substantial_completion,
             "commissioning_period_weeks": commissioning_duration,
             "completion_target": self._add_weeks(substantial_completion, commissioning_duration) if substantial_completion else None,
+            # Say which held types were used and name any requested type we do
+            # not hold a test list for — never silently drop it.
+            "systems_requested": [str(s) for s in raw_systems],
+            "systems_covered_list": recognized,
+            "unrecognized_systems": unrecognized,
+            "held_test_types": held_types,
             "summary": {
                 "total_tests": total_tests,
-                "systems_covered": len(systems),
+                "systems_covered": len(recognized),
                 "passed": passed,
                 "failed": failed,
                 "pending": pending,
@@ -1430,8 +1509,8 @@ class ConstructionScheduleMixin:
             "master_test_schedule": all_tests,
             "witness_required": [t for t in all_tests if t.get("witness_required")],
             "third_party_testing": [t for t in all_tests if t.get("third_party_required")],
-            "documentation_required": self._list_commissioning_docs(systems),
-            "training_requirements": self._generate_training_requirements(systems),
+            "documentation_required": self._list_commissioning_docs(recognized),
+            "training_requirements": self._generate_training_requirements(recognized),
             "deficiency_tracking": [],
             "final_sign_off": {
                 "mechanical_contractor": "pending",

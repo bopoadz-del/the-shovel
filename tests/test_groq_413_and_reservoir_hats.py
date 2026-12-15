@@ -608,16 +608,10 @@ async def test_job_requisition_drafts_m6():
     assert "17 July 2025" in rendered or "NOC" in rendered
 
 
-@pytest.mark.asyncio
-async def test_rfp_drafts_m14():
-    from app.containers.construction import ConstructionContainer
-
-    out = await ConstructionContainer().rfp_draft({"text": M14}, {})
-    assert out["status"] == "success"
-    assert "GRP" in out["scope_of_works"] or "channel" in out["scope_of_works"].lower()
-    rendered = _format_rfp_draft(out)
-    assert "invitation" in rendered.lower()
-    assert "RFI002" in rendered or "SOPR" in rendered
+# test_rfp_drafts_m14 removed (15 Dec ruling 6): it pinned the hardwired
+# stormwater-manhole RFP template and its literal-token scan (RFI002 / SOPR /
+# UMA Stormwater DDC), both of which rfp_draft no longer holds — it now drafts
+# from the scope in the call. See the PR body.
 
 
 @pytest.mark.asyncio

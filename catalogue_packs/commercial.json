@@ -532,10 +532,10 @@
     },
     {
       "id": "workflow:value_engineering",
-      "fingerprint": "sha256:39ec67b25a192b57",
+      "fingerprint": "sha256:c2a9f097a77a73ca",
       "stage": 100,
       "approved": false,
-      "purpose": "Produces value-engineering alternatives with savings and their quality and schedule impact, run through run_workflow. For when the user asks how to reduce the cost of priced work without losing function. Needs a priced BOQ. Inputs (run_workflow params): Priced bill of quantities (boq), Target reduction (target_reduction)."
+      "purpose": "Produces value-engineering alternatives with savings and their quality and schedule impact, run through run_workflow. For when the user asks how to reduce the cost of priced work without losing function. Needs a priced BOQ. Inputs (run_workflow params): Priced bill of quantities (boq), Target reduction as a fraction of the project cost (target_reduction)."
     }
   ]
 }

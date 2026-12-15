@@ -144,13 +144,16 @@ class TestProcurementListDeliver:
         """100 m3 × 150 + 50 t × 2500 = 15_000 + 125_000 = 140_000.
 
         Budget 200_000 → variance 60_000.
-        'Structural steel frame' classifies as Structural Steel, lead 16 → critical.
-        'Ready-mix concrete' classifies as Concrete, lead 2 → normal.
-        Sort is lead_time descending, so steel is first.
+        Category, lead time and priority come from the caller's own fields (the
+        keyword classifier was removed): the steel line states lead 16 → critical,
+        the concrete line states lead 2 → normal. Sort is lead descending, so
+        steel is first.
         """
         boq = [
-            {"item": "Ready-mix concrete", "quantity": 100, "unit": "m3", "adjusted_rate": 150.0, "total": 15_000},
-            {"item": "Structural steel frame", "quantity": 50, "unit": "t", "adjusted_rate": 2500.0, "total": 125_000},
+            {"item": "Ready-mix concrete", "quantity": 100, "unit": "m3", "adjusted_rate": 150.0,
+             "total": 15_000, "category": "Concrete", "lead_time_weeks": 2},
+            {"item": "Structural steel frame", "quantity": 50, "unit": "t", "adjusted_rate": 2500.0,
+             "total": 125_000, "category": "Structural Steel", "lead_time_weeks": 16},
         ]
         result = await container.procurement_list_generator({"boq": boq}, {"budget": 200_000})
         assert result["status"] == "success"

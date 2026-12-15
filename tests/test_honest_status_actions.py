@@ -126,9 +126,11 @@ class TestDailySiteReportIncompleteSections:
 class TestTenderBidAnalysisGaps:
     @pytest.mark.asyncio
     async def test_analysis_gaps_declared(self, container):
+        # Field names the workflow actually reads (contractor_name / total_price
+        # / duration_days) — the card declares these exact names.
         bids = [
-            {"contractor": "Alpha", "bid_amount": 1_000_000, "schedule_days": 300},
-            {"contractor": "Beta", "bid_amount": 1_100_000, "schedule_days": 280},
+            {"contractor_name": "Alpha", "total_price": 1_000_000, "duration_days": 300},
+            {"contractor_name": "Beta", "total_price": 1_100_000, "duration_days": 280},
         ]
         result = await container.tender_bid_analysis({"bids": bids}, {})
         assert result["status"] == "success"

@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.construction_types import Measurement, SpecItem, RiskItem
 
-from .helpers import _parse_money_str, _safe_float, _safe_iso_date
+from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +113,12 @@ def _variation_has_draft_facts(vo_data: Any, text: str) -> bool:
     ask1 used to refuse because only ``vo_data.direct_cost`` counted.
     """
     data = vo_data if isinstance(vo_data, dict) else {}
+    # Pre-supplied priced lines (e.g. built from a top-level `amount`) are draft
+    # facts in their own right.
+    if isinstance(data.get("lines"), list) and any(
+        _safe_float(l.get("amount")) for l in data["lines"] if isinstance(l, dict)
+    ):
+        return True
     desc = str(data.get("description") or "").strip()
     joined = " ".join(x for x in (desc, text) if x)
     if _parse_vo_priced_lines(joined):
@@ -915,7 +921,11 @@ class ConstructionBoqMixin:
         p = params or {}
 
         quantities = p.get("quantities") or data.get("quantities") or {}
-        boq = p.get("boq") or data.get("boq") or data.get("line_items", [])
+        # The card declares both ``line_items`` and ``boq``; read either, from
+        # whichever channel carried it, and read a plain-string row as that
+        # row's description rather than crashing on it.
+        boq = as_rows(p.get("boq") or data.get("boq")
+                      or p.get("line_items") or data.get("line_items") or [])
         budget = _safe_float(p.get("budget") or data.get("summary", {}).get("total_estimate", 0))
         schedule_start = p.get("schedule_start_date") or data.get("schedule_start_date")
         location = p.get("location") or data.get("location")
@@ -936,7 +946,7 @@ class ConstructionBoqMixin:
                     else _safe_float(unit_cost_raw)
                 )
                 total = item.get("total") or (qty * unit_cost)
-                cat, lead, supplier = self._classify_procurement_item(name)
+                cat, lead, supplier = self._procurement_item_fields(item)
                 procurement_items.append(self._build_procurement_item(
                     name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
                     currency=item.get("currency"),
@@ -970,7 +980,7 @@ class ConstructionBoqMixin:
                     total = stated_total
                 else:
                     total = qty * (unit_cost or 0)
-                cat, lead, supplier = self._classify_procurement_item(name)
+                cat, lead, supplier = self._procurement_item_fields(item)
                 procurement_items.append(self._build_procurement_item(
                     name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
                     currency=item_currency,
@@ -995,13 +1005,18 @@ class ConstructionBoqMixin:
                 clean_name = " ".join(str(item_name).split())  # collapse whitespace + newlines
                 unit_cost, item_currency = await self._lookup_unit_cost_with_currency(clean_name, unit, location, project_type)
                 total = qty * (unit_cost or 0)
-                cat, lead, supplier = self._classify_procurement_item(clean_name)
+                cat, lead, supplier = self._procurement_item_fields(
+                    qty_data if isinstance(qty_data, dict) else {})
                 procurement_items.append(self._build_procurement_item(
                     clean_name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
                     currency=item_currency,
                 ))
 
-        procurement_items.sort(key=lambda x: x["lead_time_weeks"], reverse=True)
+        # Items with no stated lead time sort last (their lead is unknown, not 0).
+        procurement_items.sort(
+            key=lambda x: (x["lead_time_weeks"] is not None, x["lead_time_weeks"] or 0),
+            reverse=True,
+        )
         critical = [i for i in procurement_items if i["priority"] == "critical"]
         total_cost = round(sum(i["total_cost"] for i in procurement_items), 2)
 
@@ -1035,10 +1050,18 @@ class ConstructionBoqMixin:
         }
     def _build_procurement_item(
         self, name: str, qty: float, unit: str, unit_cost: float,
-        total: float, category: str, lead: int, supplier: str,
+        total: float, category: Optional[str], lead: Optional[int], supplier: Optional[str],
         schedule_start: Optional[str], currency: Optional[str] = None,
     ) -> Dict:
-        priority = "critical" if lead >= 12 else "high" if lead >= 6 else "normal"
+        # Priority and order date follow a stated lead time; with none, they are
+        # not known (not assumed urgent or non-urgent).
+        if isinstance(lead, (int, float)) and not isinstance(lead, bool):
+            priority = "critical" if lead >= 12 else "high" if lead >= 6 else "normal"
+            order_by = self._calculate_order_date(schedule_start, lead)
+        else:
+            lead = None
+            priority = "not stated"
+            order_by = None
         return {
             "item": name,
             "quantity": qty,
@@ -1049,53 +1072,24 @@ class ConstructionBoqMixin:
             # another currency; None when the price's currency is not known.
             "unit_cost_currency": currency,
             "total_cost": round(total or 0, 2),
-            "category": category,
+            "category": category or "not stated",
             "lead_time_weeks": lead,
-            "supplier_type": supplier,
-            "order_by": self._calculate_order_date(schedule_start, lead),
+            "supplier_type": supplier or "not stated",
+            "order_by": order_by,
             "priority": priority,
         }
-    def _classify_procurement_item(self, name: str):
-        n = name.lower()
-        if any(k in n for k in ["structural steel", "steel frame", "steel beam", "steel column"]):
-            return "Structural Steel", 16, "Steel Fabricator"
-        if any(k in n for k in ["curtain wall", "facade", "curtain_wall"]):
-            return "Glazing / Facades", 22, "Specialist Glazier"
-        if any(k in n for k in ["glass", "glazing"]):
-            return "Glazing", 18, "Glazing Supplier"
-        if any(k in n for k in ["lift", "elevator", "escalator"]):
-            return "Vertical Transport", 28, "OEM / Specialist"
-        if any(k in n for k in ["hvac", "ductwork", "air handling", "chiller", "cooling"]):
-            return "Mechanical / HVAC", 16, "MEP Contractor"
-        if any(k in n for k in ["switchgear", "transformer", "generator", "hv cable"]):
-            return "HV Electrical", 20, "Electrical Contractor"
-        if any(k in n for k in ["electrical", "panel", "cable", "lighting", "power"]):
-            return "Electrical", 10, "Electrical Contractor"
-        if any(k in n for k in ["pump", "chilled water", "fire suppression"]):
-            return "Mechanical Plant", 14, "MEP Contractor"
-        if any(k in n for k in ["plumbing", "pipe", "sanitary", "drain"]):
-            return "Plumbing", 8, "Plumbing Contractor"
-        if any(k in n for k in ["stone", "marble", "granite", "cladding"]):
-            return "Stone / Cladding", 20, "Stone Supplier"
-        if any(k in n for k in ["rebar", "reinforcement"]):
-            return "Rebar / Steel", 6, "Steel Stockholder"
-        if any(k in n for k in ["concrete", "cement"]):
-            return "Concrete", 2, "Ready-Mix Supplier"
-        if any(k in n for k in ["steel", "structural"]):
-            return "Structural Steel", 14, "Steel Fabricator"
-        if any(k in n for k in ["pile", "piling", "foundation"]):
-            return "Groundworks", 8, "Specialist Piling"
-        if any(k in n for k in ["door", "window", "joinery", "frame"]):
-            return "Joinery / Openings", 10, "Joinery Supplier"
-        if any(k in n for k in ["tile", "floor", "finish", "paint", "plaster", "ceiling"]):
-            return "Finishes", 6, "Finishing Contractor"
-        if any(k in n for k in ["formwork", "shuttering", "scaffold"]):
-            return "Temporary Works", 3, "Plant Hire"
-        if any(k in n for k in ["waterproof", "membrane", "roof"]):
-            return "Waterproofing / Roofing", 8, "Specialist Subcontractor"
-        if any(k in n for k in ["insulation"]):
-            return "Insulation", 6, "Insulation Supplier"
-        return "General Materials", 4, "General Supplier"
+    @staticmethod
+    def _procurement_item_fields(src: Dict):
+        """Category, lead time and supplier are the caller's — read from the
+        item, never guessed from words in its name. Absent → None."""
+        if not isinstance(src, dict):
+            return None, None, None
+        category = src.get("category")
+        lead = src.get("lead_time_weeks", src.get("lead_time"))
+        if isinstance(lead, bool) or not isinstance(lead, (int, float)):
+            lead = None
+        supplier = src.get("supplier_type") or src.get("supplier")
+        return category, lead, supplier
     def _calculate_order_date(self, schedule_start: Optional[str], lead_time_weeks: int) -> Optional[str]:
         if not schedule_start:
             return None
@@ -1136,7 +1130,7 @@ class ConstructionBoqMixin:
             recs.append(
                 "Spend > $1M — obtain minimum 3 quotes per major category"
             )
-        long_lead = [i for i in items if i["lead_time_weeks"] >= 20]
+        long_lead = [i for i in items if i["lead_time_weeks"] is not None and i["lead_time_weeks"] >= 20]
         if long_lead:
             recs.append(
                 f"{len(long_lead)} items have lead times ≥ 20 weeks — "
@@ -1165,72 +1159,121 @@ class ConstructionBoqMixin:
                 ),
             }
 
-        carbon_factors = {
-            "concrete_m3": 250.0,
-            "steel_kg": 2.3,
-            "rebar_kg": 1.9,
-            "timber_m3": -500.0,
-            "block_m2": 45.0,
-            "aluminum_kg": 11.0,
-            "glass_m2": 35.0
-        }
-    
-        total_carbon = 0
+        from app.core.construction_constants import (
+            EMBODIED_CARBON_FACTORS,
+            EMBODIED_CARBON_FACTOR_SOURCE,
+        )
+
+        # Mass given in tonnes maps onto the per-kg factor (× 1000); no other
+        # unit is guessed. Keeps "900 t rebar" and "900000 kg rebar" equal.
+        def _normalise(material: str, quantity: float):
+            key = str(material).strip().lower()
+            # A tonnes key maps onto the per-kg factor (× 1000). A key already in
+            # the table ends in no tonnes suffix, so it falls straight through —
+            # no redundant early return.
+            for suffix in ("_t", "_tonne", "_tonnes", "_ton", "_tons"):
+                if key.endswith(suffix):
+                    kg_key = key[: -len(suffix)] + "_kg"
+                    if kg_key in EMBODIED_CARBON_FACTORS:
+                        return kg_key, quantity * 1000.0
+            return key, quantity
+
+        total_carbon = 0.0
         breakdown = []
-    
+        unknown_materials = []
+
         for material, qty_data in quantities.items():
             if isinstance(qty_data, dict):
-                quantity = qty_data.get("quantity", 0)
+                quantity = _safe_float(qty_data.get("quantity", 0))
             else:
-                quantity = qty_data
-        
-            factor = carbon_factors.get(material, 100.0)
+                quantity = _safe_float(qty_data)
+
+            key, quantity = _normalise(material, quantity)
+            factor = EMBODIED_CARBON_FACTORS.get(key)
+            if factor is None:
+                # No factor held for this material/unit — name it, never apply
+                # a made-up default factor.
+                unknown_materials.append(str(material))
+                breakdown.append({
+                    "material": material,
+                    "quantity": quantity,
+                    "factor_kg_co2_per_unit": None,
+                    "total_kg_co2": None,
+                    "note": "no embodied-carbon factor held for this material/unit",
+                })
+                continue
+
             carbon = quantity * factor
             total_carbon += carbon
-        
             breakdown.append({
                 "material": material,
+                "normalised_as": key,
                 "quantity": quantity,
                 "factor_kg_co2_per_unit": factor,
-                "total_kg_co2": round(carbon, 2)
+                "total_kg_co2": round(carbon, 2),
             })
-    
+
+        if not any(b["total_kg_co2"] is not None for b in breakdown):
+            return {
+                "status": "error",
+                "action": "carbon_report",
+                "error": (
+                    "No embodied-carbon factor held for any supplied material/unit: "
+                    + ", ".join(unknown_materials)
+                    + ". Provide a factor per material, or use one of: "
+                    + ", ".join(sorted(EMBODIED_CARBON_FACTORS))
+                ),
+                "unknown_materials": unknown_materials,
+            }
+
         return {
             "status": "success",
             "action": "carbon_report",
             "total_embodied_carbon_kg": round(total_carbon, 2),
             "total_tonnes_co2": round(total_carbon / 1000, 2),
             "breakdown": breakdown,
-            "benchmark": "Typical office building: 350-500 kg CO2/m²",
+            # The factors are published rules of thumb, not project EPDs — say so.
+            "factor_source": EMBODIED_CARBON_FACTOR_SOURCE,
+            "unknown_materials": unknown_materials,
+            "partial": bool(unknown_materials),
             "recommendations": [
                 "Consider low-carbon concrete mixes",
                 "Optimize steel tonnage through efficient design",
-                "Specify recycled content where possible"
-            ]
+                "Specify recycled content where possible",
+            ],
         }
     async def submittal_log_generator(self, input_data: Any, params: Dict) -> Dict:
         """Generate a submittal register from specification or BOQ data."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
-        spec_sections = p.get("spec_sections") or data.get("specifications") or data.get("spec_sections", [])
-        boq = p.get("boq") or data.get("boq") or data.get("line_items", [])
+        # The card declares spec_sections and line_items; read either, from
+        # whichever channel, and read a plain-string item as its own text.
+        spec_sections = as_rows(p.get("spec_sections") or data.get("specifications")
+                                or data.get("spec_sections") or [])
+        boq = as_rows(p.get("boq") or data.get("boq")
+                      or p.get("line_items") or data.get("line_items") or [])
         project_name = p.get("project_name", data.get("project_name", "Project"))
-        contract_start = p.get("contract_start_date")
+        contract_start = p.get("contract_start_date") or data.get("contract_start_date")
+        # The Engineer review period is the caller's when supplied, else a held
+        # standard value, shown in the result as changeable. Arithmetic unchanged.
+        _rd = p.get("review_days") if p.get("review_days") is not None else data.get("review_days")
+        review_days = int(_rd) if isinstance(_rd, (int, float)) and not isinstance(_rd, bool) else 14
+        review_days_basis = "caller" if _rd is not None else "held_default"
 
         submittals = []
 
         # From spec sections
         for section in spec_sections[:40]:
             item = section.get("value") or section.get("description") or str(section)
-            submittals.append(self._create_submittal_item(item, "Material Submittal", contract_start))
+            submittals.append(self._create_submittal_item(item, "Material Submittal", contract_start, review_days))
 
         # From BOQ
         for i, item in enumerate(boq[:30]):
             name = item.get("description") or item.get("item") or f"Item {i+1}"
-            submittals.append(self._create_submittal_item(name, "Shop Drawing", contract_start))
+            submittals.append(self._create_submittal_item(name, "Shop Drawing", contract_start, review_days))
             if any(k in name.lower() for k in ["steel", "concrete", "pipe", "cable"]):
-                submittals.append(self._create_submittal_item(name + " — Test Certificate", "Inspection & Test Plan", contract_start))
+                submittals.append(self._create_submittal_item(name + " — Test Certificate", "Inspection & Test Plan", contract_start, review_days))
 
         if not submittals:
             return {
@@ -1250,13 +1293,19 @@ class ConstructionBoqMixin:
             "total_submittals": len(submittals),
             "by_type": self._group_submittals_by_type(submittals),
             "submittal_register": submittals,
+            "review_days": review_days,
+            "review_days_basis": review_days_basis,
+            "review_days_source": (
+                "Engineer review period: the caller's review_days when supplied, "
+                f"else a held standard of 14 days — changeable."
+            ),
             "recommendations": [
                 f"Submit all pre-construction documents within 21 days of contract award",
-                f"Allow minimum 14 days for Engineer review per contract",
+                f"Allow minimum {review_days} days for Engineer review (per contract; changeable via review_days)",
                 f"{len([s for s in submittals if s['type'] == 'Shop Drawing'])} shop drawings required — appoint drafting resource immediately",
             ],
         }
-    def _create_submittal_item(self, name: str, sub_type: str, contract_start: Optional[str]) -> Dict:
+    def _create_submittal_item(self, name: str, sub_type: str, contract_start: Optional[str], review_days: int = 14) -> Dict:
         from datetime import timedelta
         import hashlib
         # Python's built-in `hash()` is PYTHONHASHSEED-randomized, so the same
@@ -1285,7 +1334,7 @@ class ConstructionBoqMixin:
             "type": sub_type,
             "status": "Not Submitted",
             "due_date": due_date,
-            "review_days": 14,
+            "review_days": review_days,
         }
     async def risk_register_auto_populate(self, input_data: Any, params: Dict) -> Dict:
         """Auto-populate a risk register from document content, specs, or schedule."""
@@ -1384,7 +1433,7 @@ class ConstructionBoqMixin:
         rfis = []
         rfi_num = p.get("start_number", 1)
 
-        for issue in issues[:20]:
+        for issue in as_rows(issues)[:20]:
             desc = issue.get("description", issue.get("context", str(issue)))[:300]
             category = issue.get("type", issue.get("category", "Design Clarification"))
             rfis.append({
@@ -1687,10 +1736,14 @@ class ConstructionBoqMixin:
     async def value_engineering(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        current_boq = data.get("boq") or p.get("boq", [])
-        cost_overrun_threshold = p.get("overrun_threshold", 0.10)
-        target_reduction = p.get("target_reduction", 0.15)
-        carbon_priority = p.get("carbon_priority", False)
+        # A priced item may arrive as a plain string; normalise so the cost
+        # sums below cannot crash on it.
+        current_boq = as_rows(data.get("boq") or p.get("boq") or [])
+        # Thresholds are the caller's variable — not invented. Left unset when
+        # not supplied, and named as such; they only label the scenarios.
+        cost_overrun_threshold = p.get("overrun_threshold", data.get("overrun_threshold"))
+        target_reduction = p.get("target_reduction", data.get("target_reduction"))
+        carbon_priority = bool(p.get("carbon_priority", data.get("carbon_priority", False)))
 
         if not current_boq:
             return {
@@ -1710,16 +1763,43 @@ class ConstructionBoqMixin:
         viable_alternatives = [a for a in alternatives if a.get("viability_score", 0) > 0.7]
         scenarios = self._build_ve_scenarios(viable_alternatives, target_reduction)
         recommended = self._select_optimal_scenario(scenarios, cost_priority=not carbon_priority)
-    
+
+        def _as_read(v, unit="a fraction of project cost"):
+            # Show the caller's figure as it was read, naming the unit the card
+            # states — never silently reinterpreting it. A written percent keeps
+            # its % sign; a bare number is shown with the unit it is read in; an
+            # unreadable value is named as given-but-unreadable; only a value
+            # that was not supplied is "not specified".
+            if v is None:
+                return "not specified"
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                # Written in full so the reader gets the same number back — no
+                # digit-dropping :g format.
+                from app.lib.formula_registry import written_in_full
+                return f"{written_in_full(v)} (as {unit})"
+            s = str(v).strip()
+            if re.fullmatch(r"-?\d+(?:\.\d+)?\s*%", s):
+                return s
+            if re.fullmatch(r"-?\d+(?:\.\d+)?", s):
+                return f"{s} (as {unit})"
+            return f"given but could not be read: {s!r}"
+
         return {
             "status": "success",
             "action": "value_engineering_analysis",
-            "current_project_cost": sum(i.get("total_cost", 0) for i in current_boq),
+            "current_project_cost": sum(self._boq_line_cost(i) for i in current_boq),
             "analysis_parameters": {
-                "cost_overrun_threshold": f"{cost_overrun_threshold*100}%",
-                "target_reduction": f"{target_reduction*100}%",
+                "cost_overrun_threshold": _as_read(cost_overrun_threshold),
+                "target_reduction": _as_read(target_reduction),
                 "carbon_priority": carbon_priority
             },
+            # The substitution options below are indicative general-knowledge VE
+            # moves (e.g. GGBS/fly-ash cement replacement, EAF steel); their cost
+            # and carbon deltas must be confirmed against project rates / EPDs.
+            "catalogue_basis": (
+                "Indicative general-knowledge value-engineering substitutions; "
+                "confirm cost and carbon deltas against project rates and EPDs."
+            ),
             "alternatives_identified": len(alternatives),
             "viable_alternatives": len(viable_alternatives),
             "by_category": self._group_ve_by_category(viable_alternatives),
@@ -1736,10 +1816,35 @@ class ConstructionBoqMixin:
             "implementation_roadmap": self._generate_ve_roadmap(recommended),
             "approvals_required": self._identify_ve_approvals(recommended)
         }
+    @staticmethod
+    def _boq_line_cost(item: Dict) -> float:
+        """A priced line's value, however the caller spelled it: an explicit
+        total (total_cost / total / amount), else quantity × a unit rate
+        (unit_price / unit_cost / rate). Never invents a figure."""
+        if not isinstance(item, dict):
+            return 0.0
+        for k in ("total_cost", "total", "amount"):
+            v = item.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                return float(v)
+        qty = item.get("quantity")
+        for k in ("unit_price", "unit_cost", "rate"):
+            rate = item.get(k)
+            if (isinstance(qty, (int, float)) and not isinstance(qty, bool)
+                    and isinstance(rate, (int, float)) and not isinstance(rate, bool)):
+                return float(qty) * float(rate)
+        return 0.0
     def _find_value_engineering_alternatives(self, boq_item: Dict, carbon_priority: bool) -> List[Dict]:
-        material = boq_item.get("material_type", "concrete_c30")
+        # Read the material the caller actually gave; do NOT assume concrete for
+        # an item with no material — an unknown material yields no alternatives.
+        material = str(
+            boq_item.get("material_type")
+            or boq_item.get("material")
+            or boq_item.get("description")
+            or ""
+        ).lower()
         quantity = boq_item.get("quantity", 0)
-        current_cost = boq_item.get("total_cost", 0)
+        current_cost = self._boq_line_cost(boq_item)
         alternatives = []
     
         if "concrete" in material:
@@ -1768,7 +1873,10 @@ class ConstructionBoqMixin:
     async def tender_bid_analysis(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        bids = data.get("bids") or p.get("bids", [])
+        # A bid may arrive as a bare contractor name; normalise so the dict
+        # reads below cannot crash on a string. A name-only bid carries no
+        # figures and is simply scored on nothing until they are supplied.
+        bids = as_rows(data.get("bids") or p.get("bids") or [], text_key="contractor_name")
         evaluation_criteria = p.get("criteria", ["price", "schedule", "experience", "financial", "safety", "quality", "innovation"])
         project_type = p.get("project_type", "general_construction")
         weights = p.get("weights", {"price": 0.30, "schedule": 0.20, "experience": 0.15, "financial": 0.15, "safety": 0.10, "quality": 0.10})
@@ -1787,43 +1895,78 @@ class ConstructionBoqMixin:
                 "bids_supplied": len(bids),
             }
 
-        # Normalize common aliases so callers can pass either total_price/amount
-        # or duration_days/duration without KeyError crashes.
-        normalized_bids = []
-        for bid in bids:
-            normalized_bids.append({
-                **bid,
-                "total_price": bid.get("total_price") if bid.get("total_price") is not None else bid.get("amount", 0),
-                "duration_days": bid.get("duration_days") if bid.get("duration_days") is not None else bid.get("duration", 0),
-            })
-        bids = normalized_bids
+        # Read ONLY the field names the card declares (contractor_name,
+        # total_price, duration_days, the score fields). A figure that was not
+        # given stays None — never 0 — so it is not scored and is left out of
+        # the price statistics. A bid with neither a readable name nor a price
+        # cannot be analysed, and is refused by the names the workflow reads.
+        def _num(v):
+            return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+        read_fields = ("contractor_name, total_price, duration_days, experience_score, "
+                       "financial_stability, safety_rating, quality_score, innovation_score")
+        unreadable = [
+            b for b in bids
+            if not (b.get("contractor_name") or _num(b.get("total_price")) is not None)
+        ]
+        if unreadable:
+            return {
+                "status": "error",
+                "action": "tender_bid_analysis",
+                "error": (
+                    f"{len(unreadable)} of {len(bids)} bids carry neither a contractor "
+                    f"name nor a price this workflow can read. Give each bid as a dict "
+                    f"with these field names: {read_fields}."
+                ),
+            }
+
+        all_prices = [pr for b in bids if (pr := _num(b.get("total_price"))) is not None]
+        all_durations = [d for b in bids if (d := _num(b.get("duration_days"))) is not None]
 
         analyzed_bids = []
         for bid in bids:
-            bidder_name = bid.get("contractor_name", "Unknown")
-            bid_price = bid.get("total_price", 0)
-            bid_duration = bid.get("duration_days", 0)
-            all_prices = [b.get("total_price", 0) for b in bids]
-            all_durations = [b.get("duration_days", 0) for b in bids]
-        
-            scores = {
-                "price": self._score_price(bid_price, all_prices),
-                "schedule": self._score_schedule(bid_duration, all_durations),
-                "experience": bid.get("experience_score", 70),
-                "financial": bid.get("financial_stability", 80),
-                "safety": bid.get("safety_rating", 75),
-                "quality": bid.get("quality_score", 75),
-                "innovation": bid.get("innovation_score", 60)
-            }
-            weighted_score = sum(scores[k] * weights.get(k, 0.1) for k in scores)
+            bidder_name = bid.get("contractor_name") or "Unnamed bidder"
+            bid_price = _num(bid.get("total_price"))
+            bid_duration = _num(bid.get("duration_days"))
+
+            # Score only what was given. Price/schedule are scored relative to
+            # the priced/dated field; a missing figure is simply not scored (not
+            # 0), and the weighting is renormalised over the covered criteria.
+            scores = {}
+            if bid_price is not None:
+                scores["price"] = self._score_price(bid_price, all_prices)
+            if bid_duration is not None:
+                scores["schedule"] = self._score_schedule(bid_duration, all_durations)
+            for crit, field in (
+                ("experience", "experience_score"),
+                ("financial", "financial_stability"),
+                ("safety", "safety_rating"),
+                ("quality", "quality_score"),
+                ("innovation", "innovation_score"),
+            ):
+                v = _num(bid.get(field))
+                if v is not None:
+                    scores[crit] = v
+            covered_weight = sum(weights.get(k, 0.1) for k in scores) or 1.0
+            weighted_score = (
+                sum(scores[k] * weights.get(k, 0.1) for k in scores) / covered_weight
+                if scores else 0
+            )
+            missing_criteria = [
+                c for c in ("price", "schedule", "experience", "financial",
+                            "safety", "quality", "innovation")
+                if c not in scores
+            ]
             risks = self._assess_bidder_risk(bid, scores)
-        
+
             analyzed_bids.append({
                 "contractor": bidder_name,
-                "bid_amount": bid_price,
-                "duration_days": bid_duration,
+                "bid_amount": bid_price,          # None when no price was given
+                "duration_days": bid_duration,    # None when no duration was given
                 "unit_price_analysis": self._analyze_unit_prices(bid.get("boq", [])),
                 "scores": scores,
+                "scored_criteria": sorted(scores),
+                "unscored_criteria": missing_criteria,
                 "weighted_score": round(weighted_score, 2),
                 "rank": 0,
                 "risk_level": risks["level"],
@@ -1832,15 +1975,21 @@ class ConstructionBoqMixin:
                 "alternatives_proposed": bid.get("alternatives", []),
                 "clarifications_required": self._identify_bid_clarifications(bid)
             })
-    
+
         analyzed_bids.sort(key=lambda x: x["weighted_score"], reverse=True)
         for i, bid in enumerate(analyzed_bids):
             bid["rank"] = i + 1
-    
-        best_value = analyzed_bids[0] if analyzed_bids else None
-        lowest_price = min(analyzed_bids, key=lambda x: x["bid_amount"]) if analyzed_bids else None
+
+        priced = [b for b in analyzed_bids if b["bid_amount"] is not None]
+        missing_price = [b["contractor"] for b in analyzed_bids if b["bid_amount"] is None]
+        # No award unless every bid carries a price — an award at a missing
+        # price would be an invented figure driving a real decision.
+        award_possible = bool(analyzed_bids) and not missing_price
+        best_value = analyzed_bids[0] if award_possible else None
+        lowest_price = min(priced, key=lambda x: x["bid_amount"]) if priced else None
+        highest_price = max(priced, key=lambda x: x["bid_amount"]) if priced else None
         negotiation = self._generate_negotiation_strategy(analyzed_bids)
-    
+
         return {
             "status": "success",
             "action": "tender_bid_analysis",
@@ -1860,11 +2009,18 @@ class ConstructionBoqMixin:
                 "third": analyzed_bids[2] if len(analyzed_bids) > 2 else None
             },
             "price_analysis": {
-                "lowest_bid": lowest_price["bid_amount"] if lowest_price else 0,
-                "highest_bid": max(analyzed_bids, key=lambda x: x["bid_amount"])["bid_amount"] if analyzed_bids else 0,
-                "average_bid": sum(b["bid_amount"] for b in analyzed_bids) / len(analyzed_bids) if analyzed_bids else 0,
-                "best_value_bid": best_value["bid_amount"] if best_value else 0,
-                "price_spread_percent": ((max(analyzed_bids, key=lambda x: x["bid_amount"])["bid_amount"] / min(analyzed_bids, key=lambda x: x["bid_amount"])["bid_amount"] - 1) * 100) if analyzed_bids and min(analyzed_bids, key=lambda x: x["bid_amount"])["bid_amount"] > 0 else 0
+                # Over the bids that actually carried a price — the rest are
+                # named in bids_missing_price, not counted as 0.
+                "bids_priced": len(priced),
+                "bids_missing_price": missing_price,
+                "lowest_bid": lowest_price["bid_amount"] if lowest_price else None,
+                "highest_bid": highest_price["bid_amount"] if highest_price else None,
+                "average_bid": (sum(b["bid_amount"] for b in priced) / len(priced)) if priced else None,
+                "best_value_bid": best_value["bid_amount"] if best_value else None,
+                "price_spread_percent": (
+                    (highest_price["bid_amount"] / lowest_price["bid_amount"] - 1) * 100
+                    if lowest_price and lowest_price["bid_amount"] > 0 else None
+                ),
             },
             "risk_assessment": {
                 "high_risk_bidders": [b["contractor"] for b in analyzed_bids if b["risk_level"] == "high"],
@@ -1872,11 +2028,20 @@ class ConstructionBoqMixin:
             },
             "recommendation": {
                 "award_to": best_value["contractor"] if best_value else None,
-                "confidence": "high" if best_value and best_value["weighted_score"] > 80 else "medium",
+                "confidence": ("high" if best_value and best_value["weighted_score"] > 80
+                               else "medium" if best_value else "none"),
+                "no_award_reason": (
+                    f"no price given for: {', '.join(missing_price)}" if missing_price else None
+                ),
                 "negotiation_strategy": negotiation,
                 "clarifications_needed": sum(len(b["clarifications_required"]) for b in analyzed_bids)
             },
-            "award_summary": f"Recommend award to {best_value['contractor']} at {best_value['bid_amount']}" if best_value else "No recommendation possible"
+            "award_summary": (
+                f"Recommend award to {best_value['contractor']} at {best_value['bid_amount']}"
+                if best_value else
+                ("No award — a price is missing for: " + ", ".join(missing_price)
+                 if missing_price else "No recommendation possible")
+            ),
         }
     def _score_price(self, price: float, all_prices: List[float]) -> float:
         if not all_prices or price <= 0:
@@ -1892,11 +2057,13 @@ class ConstructionBoqMixin:
         return 40
     def _assess_bidder_risk(self, bid: Dict, scores: Dict) -> Dict:
         factors = []
-        if scores["financial"] < 60:
+        # A criterion the bid did not state is absent from scores — only flag a
+        # concern on a score that was actually given.
+        if scores.get("financial") is not None and scores["financial"] < 60:
             factors.append("Financial stability concerns")
-        if scores["safety"] < 70:
+        if scores.get("safety") is not None and scores["safety"] < 70:
             factors.append("Below average safety record")
-        if scores["experience"] < 50:
+        if scores.get("experience") is not None and scores["experience"] < 50:
             factors.append("Limited relevant experience")
         boq = bid.get("boq", [])
         if boq:
@@ -1933,8 +2100,28 @@ class ConstructionBoqMixin:
     async def variation_order_manager(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        vo_data = data.get("variation_data") or p.get("variation_data", {})
-        existing_vos = data.get("existing_vos") or p.get("existing_vos", [])
+        vo_data = data.get("variation_data") or p.get("variation_data") or {}
+        if not isinstance(vo_data, dict):
+            vo_data = {}
+        # The card declares `description` and `amount` at the top level, not only
+        # nested in `variation_data`. Fold them in from either channel. A given
+        # `amount` is the variation's value, so it becomes a single priced line
+        # (no markup loaded on top of a figure the caller already stated).
+        top_desc = data.get("description") or p.get("description")
+        if top_desc and not vo_data.get("description"):
+            vo_data = {**vo_data, "description": str(top_desc)}
+        top_amount = data.get("amount") if data.get("amount") is not None else p.get("amount")
+        if top_amount is not None and not vo_data.get("lines") and vo_data.get("direct_cost") is None:
+            amt = _parse_money_str(top_amount) if isinstance(top_amount, str) else _safe_float(top_amount)
+            if amt:
+                vo_data = {**vo_data, "lines": [{
+                    "kind": "OMIT" if amt < 0 else "ADD",
+                    "amount": amt,
+                    "quantity": None,
+                    "unit": None,
+                    "description": str(top_desc or vo_data.get("description") or "variation"),
+                }]}
+        existing_vos = as_rows(data.get("existing_vos") or p.get("existing_vos") or [])
         contract_file = data.get("contract_file") or p.get("contract_file")
         contract_value = data.get("contract_value") or p.get("contract_value") or 0
         ask_text = " ".join(
@@ -2010,15 +2197,17 @@ class ConstructionBoqMixin:
 
         category = self._categorize_variation(vo_description)
         if priced_lines and priced_net is not None:
-            # Operator-stated ADD/OMIT rates are the draft; do not reload
-            # prelim / OH / profit on top (live MATCH is the line net).
+            # Operator-stated ADD/OMIT rates are the draft; prelim / OH / profit
+            # were NOT given on top of the net line rates, so they are reported
+            # as "not given" — not as 0.0, which would read as "zero markup".
             pricing = {
                 "direct": priced_net,
-                "indirect": 0.0,
-                "overhead": 0.0,
-                "profit": 0.0,
+                "indirect": None,
+                "overhead": None,
+                "profit": None,
                 "total": priced_net,
                 "breakdown": vo_data.get("resource_breakdown", {}),
+                "markup_basis": "not given — stated line rates are net; preliminaries/overhead/profit not provided",
             }
         else:
             pricing = self._calculate_variation_price(vo_data, vo_type)
@@ -2074,7 +2263,12 @@ class ConstructionBoqMixin:
                 "overhead": pricing["overhead"],
                 "profit": pricing["profit"],
                 "total_value": pricing["total"],
-                "breakdown_by_resource": pricing["breakdown"]
+                "breakdown_by_resource": pricing["breakdown"],
+                # Present on the priced-net path; names overhead/profit as not
+                # given rather than implying a zero markup.
+                **({"markup_basis": pricing["markup_basis"]} if pricing.get("markup_basis") else {}),
+                **({"rates_basis": pricing["rates_basis"], "rates_source": pricing["rates_source"]}
+                   if pricing.get("rates_basis") else {}),
             },
             "cumulative_impact": cumulative,
             "approval_workflow": workflow,
@@ -2122,17 +2316,59 @@ class ConstructionBoqMixin:
             return "prolongation"
         return "scope_addition"
     def _calculate_variation_price(self, vo_data: Dict, vo_type: str) -> Dict:
+        # Preliminaries / overhead / profit rates are the contract's commercial
+        # rates when the caller supplies them; otherwise the general-knowledge
+        # defaults from construction_constants, flagged as such so the reader
+        # knows to confirm them against the contract. Never silent inline magic.
+        from app.core.construction_constants import (
+            DEFAULT_OVERHEAD_PCT,
+            DEFAULT_PROFIT_PCT,
+            DEFAULT_PRELIM_PCT,
+        )
         base_cost = vo_data.get("direct_cost", 0)
         quantity = vo_data.get("quantity", 1)
         direct = base_cost * quantity
-        prelim_percent = 0.15 if vo_type != "omission" else 0
+
+        def _rate(key, default):
+            v = vo_data.get(key)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                return float(v), "caller"
+            return default, "knowledge"
+
+        prelim_rate, prelim_src = _rate("prelim_percent", DEFAULT_PRELIM_PCT)
+        oh_rate, oh_src = _rate("overhead_percent", DEFAULT_OVERHEAD_PCT)
+        profit_rate, profit_src = _rate("profit_percent", DEFAULT_PROFIT_PCT)
+
+        prelim_percent = prelim_rate if vo_type != "omission" else 0
         indirect = direct * prelim_percent
-        oh_percent = vo_data.get("overhead_percent", 0.10)
-        profit_percent = vo_data.get("profit_percent", 0.08)
-        overhead = (direct + indirect) * oh_percent if vo_type != "omission" else -(direct * oh_percent)
-        profit = (direct + indirect) * profit_percent if vo_type != "omission" else -(direct * profit_percent)
+        overhead = (direct + indirect) * oh_rate if vo_type != "omission" else -(direct * oh_rate)
+        profit = (direct + indirect) * profit_rate if vo_type != "omission" else -(direct * profit_rate)
         total = direct + indirect + overhead + profit
-        return {"direct": round(direct, 2), "indirect": round(indirect, 2), "overhead": round(overhead, 2), "profit": round(profit, 2), "total": round(total, 2), "breakdown": vo_data.get("resource_breakdown", {})}
+        return {
+            "direct": round(direct, 2),
+            "indirect": round(indirect, 2),
+            "overhead": round(overhead, 2),
+            "profit": round(profit, 2),
+            "total": round(total, 2),
+            "breakdown": vo_data.get("resource_breakdown", {}),
+            # Which rates were applied and whether each came from the caller or a
+            # general-knowledge default (confirm the latter against the contract).
+            "rates_applied": {
+                "preliminaries_percent": prelim_rate,
+                "overhead_percent": oh_rate,
+                "profit_percent": profit_rate,
+            },
+            "rates_basis": {
+                "preliminaries": prelim_src,
+                "overhead": oh_src,
+                "profit": profit_src,
+            },
+            "rates_source": (
+                "Preliminaries/overhead/profit percentages are general-knowledge "
+                "defaults — confirm against the contract's commercial rates."
+                if "knowledge" in (prelim_src, oh_src, profit_src) else "caller-supplied"
+            ),
+        }
     def _calculate_cumulative_variations(self, existing: List[Dict], new_amount: float, contract_value: float = 0) -> Dict:
         if not contract_value or contract_value <= 0:
             return {"status": "error", "error": "contract_value required for variation calculations"}
@@ -2192,7 +2428,25 @@ class ConstructionBoqMixin:
         fig = _cashflow_figures_from_message(" ".join(seen))
         contract_value = (data.get("contract_value") or p.get("contract_value", 0)
                           or fig.get("contract_value", 0))
-        payment_terms = p.get("payment_terms", {"advance_payment": 0.10, "retention": 0.10, "payment_delay_days": 30, "mobilization_duration": 2})
+        # Each payment term is the caller's figure when supplied, else a held
+        # standard-commercial default. The arithmetic below is unchanged; the
+        # result states the basis of each term and that the held ones are
+        # changeable (pass payment_terms to override).
+        _PT_HELD = {"advance_payment": 0.10, "retention": 0.10, "payment_delay_days": 30, "mobilization_duration": 2}
+        _caller_pt = p.get("payment_terms") or data.get("payment_terms")
+        _caller_pt = _caller_pt if isinstance(_caller_pt, dict) else {}
+        payment_terms = {
+            k: (_caller_pt[k] if _caller_pt.get(k) is not None else v)
+            for k, v in _PT_HELD.items()
+        }
+        payment_terms_basis = {
+            k: ("caller" if _caller_pt.get(k) is not None else "held_default")
+            for k in _PT_HELD
+        }
+        payment_terms_source = (
+            "Held standard-commercial payment terms (advance 10%, retention 10%, "
+            "net-30, 2-month mobilisation) — changeable: pass payment_terms to override."
+        )
         project_start = p.get("project_start_date", datetime.now(timezone.utc).isoformat())
 
         if not contract_value or contract_value <= 0:
@@ -2310,7 +2564,9 @@ class ConstructionBoqMixin:
                 "contract_value": contract_value,
                 "duration_months": project_duration_months,
                 "start_date": project_start,
-                "payment_terms": payment_terms
+                "payment_terms": payment_terms,
+                "payment_terms_basis": payment_terms_basis,
+                "payment_terms_source": payment_terms_source,
             },
             "s_curve_data": monthly_forecast,
             "summary_metrics": {
@@ -2362,7 +2618,7 @@ class ConstructionBoqMixin:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
         boq = data.get("boq") or p.get("boq", [])
-        suppliers = data.get("suppliers") or p.get("suppliers", [])
+        suppliers = as_rows(data.get("suppliers") or p.get("suppliers") or [], text_key="name")
         constraints = p.get("constraints", {"max_suppliers": 5, "geographic_limit": None, "quality_threshold": 80, "payment_terms_preference": "net_30"})
     
         # Score ONLY what the caller supplied.
@@ -2420,8 +2676,9 @@ class ConstructionBoqMixin:
                 "scores": scores,
                 "total_score": total_score,
                 "scoring_basis": basis,
-                "lead_time_weeks": supplier.get("lead_time", 4),
-                "payment_terms": supplier.get("payment_terms", "net_30"),
+                # The supplier's own figures — not invented when unstated.
+                "lead_time_weeks": supplier.get("lead_time"),
+                "payment_terms": supplier.get("payment_terms"),
                 "certifications": supplier.get("certifications", []),
                 "geographic_location": supplier.get("location"),
                 "capabilities": supplier.get("capabilities", []),
@@ -2443,7 +2700,13 @@ class ConstructionBoqMixin:
             capable_suppliers = [s for s in scored_suppliers if material in s.get("capabilities", []) or not s.get("capabilities")]
             if capable_suppliers:
                 best = capable_suppliers[0]
-                order_date = self._subtract_weeks(required_date, best["lead_time_weeks"]) if required_date else "ASAP"
+                # No order date without a stated lead time — it is not invented.
+                if best["lead_time_weeks"] is None:
+                    order_date = None
+                elif required_date:
+                    order_date = self._subtract_weeks(required_date, best["lead_time_weeks"])
+                else:
+                    order_date = "ASAP"
                 procurement_plan.append({
                     "material": material,
                     "boq_item": item.get("id"),
@@ -2479,8 +2742,8 @@ class ConstructionBoqMixin:
             "bundle_recommendations": self._suggest_bundling(procurement_plan, scored_suppliers),
             "risk_mitigation": risks,
             "timeline": {
-                "earliest_order": min((p["order_date"] for p in procurement_plan if p["order_date"] != "ASAP"), default="N/A"),
-                "latest_order": max((p["order_date"] for p in procurement_plan if p["order_date"] != "ASAP"), default="N/A")
+                "earliest_order": min((p["order_date"] for p in procurement_plan if p["order_date"] and p["order_date"] != "ASAP"), default="N/A"),
+                "latest_order": max((p["order_date"] for p in procurement_plan if p["order_date"] and p["order_date"] != "ASAP"), default="N/A")
             }
         }
     def _generate_procurement_insights(self, plan: List[Dict], suppliers: List[Dict]) -> List[str]:
@@ -2516,28 +2779,23 @@ class ConstructionBoqMixin:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
         project_data = data.get("project_data") or p.get("project_data", {})
-        boq = data.get("boq") or p.get("boq", [])
+        boq = as_rows(data.get("boq") or p.get("boq") or [])
         manpower_data = data.get("manpower") or p.get("manpower", {})
         safety_records = data.get("safety_records") or p.get("safety_records", [])
-        reporting_period = p.get("period", "annual")
-    
+        # The reporting period is the caller's — not assumed "annual".
+        reporting_period = p.get("period") or data.get("period") or "not specified"
+
         env_metrics = await self._calculate_environmental_metrics(boq, project_data)
         social_metrics = self._calculate_social_metrics(manpower_data, safety_records)
         gov_metrics = self._calculate_governance_metrics(project_data)
 
-        # Score a pillar ONLY when its inputs were supplied. Social/governance
-        # metrics are placeholder zeros without project data; scoring them anyway
-        # invents a rating — _score_social returns 80 for ltifr==0 (which means
-        # "no data", not "zero injuries") and _score_governance a flat 70 — and
-        # folds that fiction into the composite + letter grade. (V2)
-        env_available = bool(boq)
-        social_available = bool(manpower_data or safety_records)
-        gov_available = bool(project_data)
-
+        # Each scorer returns None when its pillar has no scorable supplied data,
+        # so a pillar is never scored off invented placeholder numbers — the
+        # metric functions read what the caller gave and leave the rest None.
         pillar_scores = {
-            "environmental": self._score_environmental(env_metrics) if env_available else None,
-            "social": self._score_social(social_metrics) if social_available else None,
-            "governance": self._score_governance(gov_metrics) if gov_available else None,
+            "environmental": self._score_environmental(env_metrics),
+            "social": self._score_social(social_metrics),
+            "governance": self._score_governance(gov_metrics),
         }
         assessed = {k: v for k, v in pillar_scores.items() if v is not None}
         overall = (sum(assessed.values()) / len(assessed)) if assessed else None
@@ -2548,7 +2806,15 @@ class ConstructionBoqMixin:
         scores = {k: (v if v is not None else 0) for k, v in pillar_scores.items()}
         scores["overall"] = overall if overall is not None else 0
 
-        benchmarks = {"industry_average": 65, "best_practice": 85, "your_score": scores["overall"]}
+        # Benchmarks are the caller's referenced figures, if supplied — not
+        # invented industry/best-practice numbers.
+        supplied_benchmarks = (project_data or {}).get("esg_benchmarks") or {}
+        benchmarks = {"your_score": overall, **supplied_benchmarks}
+        if not supplied_benchmarks:
+            benchmarks["note"] = (
+                "Industry-average / best-practice ESG benchmarks require a cited "
+                "source; supply project_data.esg_benchmarks to compare."
+            )
         certifications = self._check_certification_eligibility(scores, env_metrics)
         sdg_alignment = self._map_to_sdgs(env_metrics, social_metrics)
     
@@ -2580,115 +2846,183 @@ class ConstructionBoqMixin:
             },
             "environmental": {
                 "carbon_emissions_tons": env_metrics.get("total_carbon", 0),
-                "carbon_intensity": env_metrics.get("carbon_per_value", 0),
-                "energy_consumption_mwh": env_metrics.get("energy", 0),
-                "water_usage_m3": env_metrics.get("water", 0),
-                "waste_generated_tons": env_metrics.get("waste", 0),
-                "waste_diversion_percent": env_metrics.get("waste_diversion", 0),
-                "recycled_materials_percent": env_metrics.get("recycled_content", 0),
-                "local_materials_percent": env_metrics.get("local_content", 0)
+                "carbon_intensity": env_metrics.get("carbon_per_value"),
+                "energy_consumption_mwh": env_metrics.get("energy"),
+                "water_usage_m3": env_metrics.get("water"),
+                "waste_generated_tons": env_metrics.get("waste"),
+                "waste_diversion_percent": env_metrics.get("waste_diversion"),
+                "recycled_materials_percent": env_metrics.get("recycled_content"),
+                "local_materials_percent": env_metrics.get("local_content")
             },
             "social": {
-                "total_workforce": social_metrics.get("total_workers", 0),
-                "local_hire_percent": social_metrics.get("local_percent", 0),
-                "safety_incidents": social_metrics.get("incidents", 0),
-                "lost_time_injury_rate": social_metrics.get("ltifr", 0),
-                "training_hours": social_metrics.get("training_hours", 0),
-                "community_investment": social_metrics.get("community_spend", 0),
-                "gender_diversity_percent": social_metrics.get("gender_diversity", 0),
-                "local_business_engagement_percent": social_metrics.get("local_procurement", 0)
+                "total_workforce": social_metrics.get("total_workers"),
+                "local_hire_percent": social_metrics.get("local_percent"),
+                "safety_incidents": social_metrics.get("incidents"),
+                "lost_time_injury_rate": social_metrics.get("ltifr"),
+                "training_hours": social_metrics.get("training_hours"),
+                "community_investment": social_metrics.get("community_spend"),
+                "gender_diversity_percent": social_metrics.get("gender_diversity"),
+                "local_business_engagement_percent": social_metrics.get("local_procurement")
             },
             "governance": {
-                "ethics_training_compliance": gov_metrics.get("ethics_training", 0),
-                "anti_corruption_policies": gov_metrics.get("anti_corruption", True),
-                "supply_chain_audit_percent": gov_metrics.get("supplier_audits", 0),
-                "transparency_score": gov_metrics.get("transparency", 70)
+                "ethics_training_compliance": gov_metrics.get("ethics_training"),
+                "anti_corruption_policies": gov_metrics.get("anti_corruption"),
+                "supply_chain_audit_percent": gov_metrics.get("supplier_audits"),
+                "transparency_score": gov_metrics.get("transparency")
             },
             "benchmarking": benchmarks,
             "certification_eligibility": certifications,
             "sdg_alignment": sdg_alignment,
             "recommendations": self._generate_esg_recommendations(scores, env_metrics, social_metrics),
-            "improvement_targets": {
-                "carbon_reduction_target_2030": "50% reduction",
-                "net_zero_target": "2050",
-                "zero_incident_target": "Ongoing"
-            },
+            # Decarbonisation targets are the client's own commitments; carry the
+            # caller's if supplied, otherwise name them as to be provided.
+            "improvement_targets": (
+                (project_data or {}).get("esg_targets")
+                or {"note": "Decarbonisation / net-zero / incident targets are client "
+                            "commitments — supply project_data.esg_targets to state them."}
+            ),
             "stakeholder_disclosure": self._generate_stakeholder_narrative(scores, env_metrics, social_metrics)
         }
     async def _calculate_environmental_metrics(self, boq: List[Dict], project: Dict) -> Dict:
-        carbon_data = await self.carbon_footprint_calculator({"boq": boq}, {})
-        total_carbon = carbon_data.get("summary", {}).get("total_embodied_carbon_kg", 0) / 1000
-        total_value = sum(i.get("total_cost", 0) for i in boq)
+        project = project or {}
+        # Embodied carbon is computed from a material quantities mapping. Read an
+        # explicit project.quantities if given; otherwise build one from the BOQ
+        # lines that actually carry a material + quantity + unit (reading what
+        # was supplied — not guessing a figure for a line that lacks them).
+        quantities = dict(project.get("quantities") or {})
+        for item in (boq or []):
+            if not isinstance(item, dict):
+                continue
+            material = (item.get("material_type") or item.get("material")
+                        or str(item.get("description") or "").strip().split(" ")[0])
+            unit = item.get("unit")
+            qty = item.get("quantity")
+            if not material or not unit or not isinstance(qty, (int, float)) or isinstance(qty, bool):
+                continue
+            key = f"{str(material).strip().lower()}_{str(unit).strip().lower()}"
+            quantities.setdefault(key, qty)
+        def _first(*names):
+            for n in names:
+                v = project.get(n)
+                if v is not None:
+                    return v
+            return None
+
+        # A caller may give the embodied carbon total directly (tonnes CO2);
+        # use it. Otherwise compute it from the material quantities read above.
+        total_carbon = _first("carbon_tonnes", "total_carbon", "carbon")
+        total_carbon = _safe_float(total_carbon) if total_carbon is not None else None
+        if total_carbon is None and quantities:
+            carbon_data = await self.carbon_footprint_calculator({"quantities": quantities}, {})
+            if carbon_data.get("status") == "success":
+                total_carbon = (carbon_data.get("total_embodied_carbon_kg") or 0) / 1000
+        total_value = sum(_safe_float(i.get("total_cost", 0)) for i in boq) if boq else 0
+        carbon_per_value = (
+            total_carbon / total_value
+            if (total_carbon is not None and total_value) else None
+        )
+        # Energy / water / waste / diversion / recycled / local all need measured
+        # project environmental data. Read what was supplied; invent nothing.
         return {
             "total_carbon": total_carbon,
-            "carbon_per_value": total_carbon / total_value if total_value else 0,
-            "energy": total_value * 0.0005,
-            "water": total_value * 0.5,
-            "waste": total_carbon * 0.1,
-            "waste_diversion": 60,
-            "recycled_content": 15,
-            "local_content": 70
+            "carbon_per_value": carbon_per_value,
+            "energy": _first("energy_mwh", "energy"),
+            "water": _first("water_m3", "water"),
+            "waste": _first("waste_tons", "waste_tonnes", "waste"),
+            "waste_diversion": _first("waste_diversion_percent", "waste_diversion"),
+            "recycled_content": _first("recycled_materials_percent", "recycled_content"),
+            "local_content": _first("local_materials_percent", "local_content"),
         }
     def _calculate_social_metrics(self, manpower: Dict, safety: List) -> Dict:
-        # Return numeric defaults so downstream scoring comparisons never
-        # fail with "'<' not supported between instances of 'str' and 'int'".
+        # Read the supplied manpower / safety data; a field that was not given
+        # stays None (not a placeholder zero that would read as real).
+        manpower = manpower or {}
+        safety = safety if isinstance(safety, list) else []
+        incidents = len(safety) if safety else manpower.get("incidents")
+
+        def _g(*names):
+            for n in names:
+                if manpower.get(n) is not None:
+                    return manpower.get(n)
+            return None
+
         return {
-            "total_workers": 0,
-            "local_percent": 0,
-            "incidents": 0,
-            "ltifr": 0,
-            "training_hours": 0,
-            "community_spend": 0,
-            "gender_diversity": 0,
-            "local_procurement": 0,
-            "note": "Field requires project-specific data; not auto-computed.",
+            "total_workers": _g("total_workers", "total_workforce"),
+            "local_percent": _g("local_hire_percent", "local_percent"),
+            "incidents": incidents,
+            "ltifr": _g("ltifr", "lost_time_injury_rate"),
+            "training_hours": _g("training_hours"),
+            "community_spend": _g("community_investment", "community_spend"),
+            "gender_diversity": _g("gender_diversity_percent", "gender_diversity"),
+            "local_procurement": _g("local_business_engagement_percent", "local_procurement"),
         }
     def _calculate_governance_metrics(self, project: Dict) -> Dict:
+        # Read governance fields the caller supplied — under a project_data
+        # .governance subdict or flat on project_data, by either the metric name
+        # or the disclosure name. A field not given stays None (never a
+        # placeholder that scores as real).
+        project = project or {}
+        gov = project.get("governance") if isinstance(project.get("governance"), dict) else {}
+
+        def _g(*names):
+            for src in (gov, project):
+                for n in names:
+                    if src.get(n) is not None:
+                        return src.get(n)
+            return None
+
         return {
-            "ethics_training": 0,
-            "anti_corruption": False,
-            "supplier_audits": 0,
-            "transparency": 50,
-            "note": "Field requires project-specific data; not auto-computed.",
+            "ethics_training": _g("ethics_training", "ethics_training_compliance"),
+            "anti_corruption": _g("anti_corruption", "anti_corruption_policies"),
+            "supplier_audits": _g("supplier_audits", "supply_chain_audit_percent"),
+            "transparency": _g("transparency", "transparency_score"),
         }
-    def _score_environmental(self, metrics: Dict) -> float:
+    def _score_environmental(self, metrics: Dict) -> Optional[float]:
+        # No scorable environmental data → not assessed (None), never a floor.
+        ci = metrics.get("carbon_per_value")
+        wd = metrics.get("waste_diversion")
+        rc = metrics.get("recycled_content")
+        if ci is None and wd is None and rc is None:
+            return None
         score = 50
-        ci = metrics.get("carbon_per_value", 0)
-        if ci < 0.1:
-            score += 20
-        elif ci < 0.2:
+        if ci is not None:
+            score += 20 if ci < 0.1 else 10 if ci < 0.2 else 0
+        if wd is not None and wd > 70:
             score += 10
-        if metrics.get("waste_diversion", 0) > 70:
-            score += 10
-        if metrics.get("recycled_content", 0) > 20:
+        if rc is not None and rc > 20:
             score += 10
         return min(100, score)
-    def _score_social(self, metrics: Dict) -> float:
+    def _score_social(self, metrics: Dict) -> Optional[float]:
+        ltifr = metrics.get("ltifr")
+        lp = metrics.get("local_percent")
+        if ltifr is None and lp is None:
+            return None
         score = 60
-        ltifr = metrics.get("ltifr", 0)
-        if ltifr == 0:
-            score += 20
-        elif ltifr < 2:
-            score += 10
-        if metrics.get("local_percent", 0) > 80:
+        if ltifr is not None:
+            score += 20 if ltifr == 0 else 10 if ltifr < 2 else 0
+        if lp is not None and lp > 80:
             score += 10
         return min(100, score)
     def _check_certification_eligibility(self, scores: Dict, env: Dict) -> List[Dict]:
         certs = []
-        if scores["environmental"] >= 75:
+        ci = env.get("carbon_per_value")
+        if scores.get("environmental", 0) >= 75:
             certs.append({"certification": "LEED Gold", "eligible": scores["overall"] >= 70, "next_steps": "Submit for review" if scores["overall"] >= 70 else "Improve energy metrics"})
-        if env.get("carbon_per_value", 999) < 0.15:
+        if ci is not None and ci < 0.15:
             certs.append({"certification": "BREEAM Excellent", "eligible": True, "next_steps": "Engage BREEAM assessor"})
-        if scores["overall"] >= 80:
+        if scores.get("overall", 0) >= 80:
             certs.append({"certification": "WELL Building", "eligible": True, "next_steps": "Focus on occupant wellness features"})
         return certs
     def _map_to_sdgs(self, env: Dict, social: Dict) -> List[Dict]:
         sdgs = []
-        if env.get("carbon_per_value", 0) < 0.2:
+        ci = env.get("carbon_per_value")
+        lp = social.get("local_percent")
+        wd = env.get("waste_diversion")
+        if ci is not None and ci < 0.2:
             sdgs.append({"goal": 13, "name": "Climate Action", "contribution": "Low carbon construction"})
-        if social.get("local_percent", 0) > 70:
+        if lp is not None and lp > 70:
             sdgs.append({"goal": 8, "name": "Decent Work", "contribution": "Local employment"})
-        if env.get("waste_diversion", 0) > 50:
+        if wd is not None and wd > 50:
             sdgs.append({"goal": 12, "name": "Responsible Consumption", "contribution": "Waste reduction"})
         return sdgs
     async def extract_measurements(self, input_data: Any, params: Dict) -> Dict:

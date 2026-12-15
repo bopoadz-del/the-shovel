@@ -266,12 +266,13 @@ async def handle_procurement_list_generator(call: ToolCall) -> dict:
     nested = args.get("params")
     if isinstance(nested, dict):
         params.update(nested)
-    for key in (
-        "quantities", "boq", "budget", "location", "project_type",
-        "schedule_start_date",
-    ):
-        if args.get(key) is not None:
-            params.setdefault(key, args.get(key))
+    # Every declared input the call carries reaches the container under its own
+    # key -- not a hand-picked subset that silently drops one (the card lists
+    # line_items; it was omitted here). Control keys are not inputs.
+    for key, value in args.items():
+        if key in ("params", "input", "action", "message") or value is None:
+            continue
+        params.setdefault(key, value)
     input_data = args.get("input")
     if not isinstance(input_data, dict):
         input_data = {}

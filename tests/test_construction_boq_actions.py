@@ -72,23 +72,22 @@ class TestEstimateCosts:
         assert result["total"] == 2100.0
 
 
-class TestClassifyProcurementItem:
-    def test_structural_steel(self, container):
-        cat, lead, supplier = container._classify_procurement_item("Structural steel frame")
-        assert cat == "Structural Steel"
-        assert lead == 16
-        assert supplier == "Steel Fabricator"
+class TestProcurementItemFields:
+    # The keyword classifier was removed: category / lead time / supplier are the
+    # caller's, read from the item, else None — never guessed from the name.
+    @pytest.mark.parametrize("src,expected", [
+        ({"category": "Precast", "lead_time_weeks": 16, "supplier_type": "Precaster"},
+         ("Precast", 16, "Precaster")),
+        ({"category": "Steelwork", "lead_time": 10, "supplier": "Fabricator"},
+         ("Steelwork", 10, "Fabricator")),
+    ])
+    def test_reads_the_callers_fields(self, container, src, expected):
+        assert container._procurement_item_fields(src) == expected
 
-    def test_concrete(self, container):
-        cat, lead, supplier = container._classify_procurement_item("Ready-mix concrete")
-        assert cat == "Concrete"
-        assert lead == 2
-        assert supplier == "Ready-Mix Supplier"
-
-    def test_general_fallback(self, container):
-        cat, lead, supplier = container._classify_procurement_item("Office supplies")
-        assert cat == "General Materials"
-        assert lead == 4
+    def test_absent_fields_are_none_not_guessed(self, container):
+        # "panel" in the name must NOT make this Electrical.
+        cat, lead, supplier = container._procurement_item_fields({"description": "Precast panels"})
+        assert cat is None and lead is None and supplier is None
 
 
 class TestGenerateProcurementRecommendations:
@@ -390,9 +389,14 @@ class TestGenerateCarbonReport:
         )
         assert result["status"] == "success"
         assert result["action"] == "carbon_report"
-        assert result["total_embodied_carbon_kg"] == 100 * 250 + 1000 * 2.3 + 5 * 100
+        # An unknown material is NOT priced at a made-up default factor — it is
+        # named and excluded from the total (only the two known factors count).
+        assert result["total_embodied_carbon_kg"] == 100 * 250 + 1000 * 2.3
         assert result["total_tonnes_co2"] == round(result["total_embodied_carbon_kg"] / 1000, 2)
-        assert len(result["breakdown"]) == 3
+        assert result["unknown_materials"] == ["unknown_item"]
+        assert result["partial"] is True
+        assert result["factor_source"]
+        assert len(result["breakdown"]) == 3  # two priced + the named-unknown row
 
 
 class TestRiskRegisterAutoPopulate:
@@ -604,12 +608,18 @@ class TestESGSustainabilityReport:
     async def test_esg_sustainability_report(self, container):
         result = await container.esg_sustainability_report(
             {
-                "project_data": {"contract_value": 5_000_000},
+                # Governance + social data must be real for a full rating; the
+                # pillars are no longer scored off placeholder floors.
+                "project_data": {
+                    "contract_value": 5_000_000,
+                    "anti_corruption": True,
+                    "ethics_training": 95,
+                },
                 "boq": [
                     {"material_type": "concrete", "quantity": 1000, "unit": "m3", "total_cost": 150_000},
                     {"material_type": "steel", "quantity": 5000, "unit": "kg", "total_cost": 50_000},
                 ],
-                "manpower": {"total_workers": 50},
+                "manpower": {"total_workers": 50, "ltifr": 0, "local_percent": 85},
                 "safety_records": [],
             },
             {"period": "annual"},
@@ -621,6 +631,8 @@ class TestESGSustainabilityReport:
         assert "environmental" in result
         assert "social" in result
         assert "governance" in result
+        # Carbon is computed from the BOQ's material/quantity/unit lines.
+        assert result["environmental"]["carbon_emissions_tons"] is not None
         assert result["esg_scores"]["rating"] in {"A", "B", "C", "D"}
 
 
@@ -629,8 +641,10 @@ class TestProcurementListGenerator:
     @pytest.mark.asyncio
     async def test_from_boq_with_rates(self, container):
         boq = [
-            {"item": "Concrete", "quantity": 100, "unit": "m3", "adjusted_rate": 150.0, "total": 15_000},
-            {"item": "Structural steel", "quantity": 50, "unit": "t", "adjusted_rate": 2500.0, "total": 125_000},
+            {"item": "Concrete", "quantity": 100, "unit": "m3", "adjusted_rate": 150.0, "total": 15_000,
+             "category": "Concrete"},
+            {"item": "Structural steel", "quantity": 50, "unit": "t", "adjusted_rate": 2500.0, "total": 125_000,
+             "category": "Structural Steel"},
         ]
         result = await container.procurement_list_generator({"boq": boq}, {"budget": 200_000})
         assert result["status"] == "success"
@@ -638,6 +652,7 @@ class TestProcurementListGenerator:
         assert result["total_items"] == 2
         assert result["total_procurement_cost"] == 140_000.0
         assert result["budget_variance"] == 60_000.0
+        # The category is the caller's, carried through verbatim.
         assert any(i["category"] == "Concrete" for i in result["procurement_list"])
 
     @requires_construction_kit
@@ -655,7 +670,9 @@ class TestProcurementListGenerator:
         assert result["status"] == "success"
         assert result["total_items"] == 2
         assert result["total_procurement_cost"] > 0
-        assert result["procurement_list"][0]["lead_time_weeks"] >= result["procurement_list"][-1]["lead_time_weeks"]
+        # No lead time was supplied with the quantities, so it is "not stated"
+        # (None) — not a keyword-guessed number.
+        assert all(i["lead_time_weeks"] is None for i in result["procurement_list"])
 
 
 class TestProcurementAnalysis:
