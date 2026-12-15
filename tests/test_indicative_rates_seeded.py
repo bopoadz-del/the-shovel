@@ -177,14 +177,14 @@ def test_every_section_heading_carries_the_label(heading):
 
 @pytest.mark.parametrize("words", [
     _LABEL,
-    "Never present one as a Saudi or UAE rate.",
+    "a figure here is general: it is used as it is and stated in the currency the user asks for, or else the project's",
 ])
 def test_the_file_carries_the_label(words):
     assert words in _text()
 
 
 @pytest.mark.parametrize("layer", [
-    "project's documents", "the user", "the client", "golden norms", "local market",
+    "project's documents", "the user", "the client", "golden norms", "market price files",
 ])
 def test_the_file_sits_below_every_other_layer(layer):
     lead = _text().split("\n## ", 1)[0]
@@ -192,10 +192,10 @@ def test_the_file_sits_below_every_other_layer(layer):
 
 
 @pytest.mark.parametrize("rule", [
-    r"Never convert the currency or escalate in time unless the user gives the index and its date",
-    r"its country, the source as quoted, its period",
+    r"Never convert a figure or escalate it in time unless the user gives the index and its date",
+    r"with the source as quoted, its period",
 ])
-def test_the_file_states_country_source_period_and_no_conversion(rule):
+def test_the_file_states_source_period_and_no_conversion(rule):
     assert re.search(rule, _text()), rule
 
 

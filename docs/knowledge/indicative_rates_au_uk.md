@@ -1,13 +1,13 @@
-# Indicative rates, Australia, UK and US (outside the deployed market)
+# Indicative reference rates from outside sources
 
-These are indicative only rates for Australia, the UK and the US, the lowest layer, used only when every layer above them gives no figure.
+These are indicative only rates from outside sources, the lowest layer, used only when every layer above them gives no figure.
 
 **Read this first.**
-- These are INDICATIVE figures, given to the platform from an outside review. They have not been checked against the primary publications, and they are for other countries.
-- Use them only when the project's documents, the user, the client, the Shovel golden norms and the local market files give no figure.
-- Always show each one with its country, the source as quoted, its period, and the label "indicative only".
-- Never present one as a Saudi or UAE rate.
-- Never convert the currency or escalate in time unless the user gives the index and its date. If asked, say what is needed.
+- These are INDICATIVE figures, given to the platform from an outside review. They have not been checked against the primary publications.
+- Use them only when the project's documents, the user, the client, the Shovel golden norms and the market price files give no figure.
+- Always show each one with the source as quoted, its period, and the label "indicative only".
+- Like every rate on the platform, a figure here is general: it is used as it is and stated in the currency the user asks for, or else the project's. A country or currency printed beside it is where it was published, a citation only.
+- Never convert a figure or escalate it in time unless the user gives the index and its date. If asked, say what is needed.
 - Every figure here is a variable the user may replace.
 
 ## Masonry / blockwork: Australia, indicative only (as quoted: AIQS Current Construction Costs, Sep 2026)
