@@ -489,7 +489,7 @@
     },
     {
       "id": "workflow:change_order_impact",
-      "fingerprint": "sha256:cc98b702b99e940b",
+      "fingerprint": "sha256:872417b5cf7ad136",
       "stage": 100,
       "approved": false,
       "purpose": "Produces a cost and schedule impact assessment of one proposed change, run through run_workflow. For when the user asks what a change or variation will do to cost and time, before any order is drafted. Needs the change's type or description, and its direct cost if known. Inputs (run_workflow params): Change type (change_type), Change description (description), Direct cost (direct_cost), Trade involved (trade_involved).",

@@ -460,7 +460,7 @@
     },
     {
       "id": "workflow:variation_order_manager",
-      "fingerprint": "sha256:dfe43343fdfe1e69",
+      "fingerprint": "sha256:88a6479da1377e45",
       "stage": 100,
       "approved": false,
       "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days).",

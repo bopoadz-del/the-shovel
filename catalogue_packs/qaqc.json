@@ -726,10 +726,10 @@
     },
     {
       "id": "workflow:submittal_log_generator",
-      "fingerprint": "sha256:60d99c3378542f74",
+      "fingerprint": "sha256:cd0dd584ed667e86",
       "stage": 100,
       "approved": false,
-      "purpose": "Produces a submittal register of the documents and samples the contractor must submit for approval, run through run_workflow. For when the user asks for a submittal log or register from the specification or BOQ. Needs specification sections or BOQ items. Inputs (run_workflow params): Specification sections (spec_sections), BOQ items (line_items), Contract start date (contract_start_date)."
+      "purpose": "Produces a submittal register of the documents and samples the contractor must submit for approval, run through run_workflow. For when the user asks for a submittal log or register from the specification or BOQ. Needs specification sections or BOQ items. Inputs (run_workflow params): Specification sections (spec_sections), BOQ items (line_items), Contract start date (contract_start_date), Engineer review period in days (review_days)."
     },
     {
       "id": "workflow:warranty_maintenance_schedule",
