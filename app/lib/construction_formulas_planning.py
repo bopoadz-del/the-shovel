@@ -43,17 +43,18 @@ _PROD_COST_ASK_RE = re.compile(
 
 _QTY_M2_RE = re.compile(rf"(?i)({SIGNED_FIGURE})\s*m2\b")
 
+from app.core.currencies import CODE_PATTERN
 _PER_GANG_DAY_RE = re.compile(
     rf"(?i)({SIGNED_FIGURE})\s*m2\s+per\s+(?:gang|crew)[- ]?day"
 )
 
 _GANG_DAY_COST_RE = re.compile(
-    r"(?i)(?:(?:gang|crew).{0,32}(?:costs?|at)\s*)?(?:SAR|AED|USD|GBP|EUR)\s*"
+    r"(?i)(?:(?:gang|crew).{0,32}(?:costs?|at)\s*)?" + CODE_PATTERN + r"\s*"
     rf"({SIGNED_FIGURE})\s*per\s+day"
     r"|(?:gang|crew).{0,24}(?:costs?|at)\s*(\d[\d,]*(?:\.\d+)?)"
 )
 
-_CURRENCY_RE = re.compile(r"\b(SAR|AED|USD|GBP|EUR)\b", re.IGNORECASE)
+_CURRENCY_RE = re.compile(r"\b(" + CODE_PATTERN + r")\b")
 
 def looks_like_productivity_cost_ask(text: str) -> bool:
     """True when the operator asked for cost from gang-day productivity."""

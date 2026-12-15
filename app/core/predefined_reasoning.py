@@ -673,15 +673,21 @@ def _gate_confidence_stamps(text: str, result: Any) -> str:
 # shaped, so it is never checked and never false-flagged. A fabricated
 # "SAR 1,200/day" that appears in a financial deliverable but nowhere in the
 # computed result is exactly what this catches.
-_CURRENCY = r"(?:SAR|USD|AED|EUR|GBP|QAR|KWD|OMR|BHD|\$|€|£)"
-_RATE_UNIT = (r"(?:/|per\s+)\s*(?:day|month|week|year|hour|hr|man-?hour|m3|m²|m2|"
-              r"m³|sqm|sq\s?m|kg|tonne|ton|t|lm|l\.?m|no\.?|unit|each|ea)")
+from app.core.currencies import (
+    AFTER_BOUNDARY, BEFORE_BOUNDARY, MONEY_CODE_AFTER_NUMBER, MONEY_CODE_BEFORE_NUMBER, PRICE_UNIT,
+)
+_RATE_UNIT = PRICE_UNIT
 _NUM = r"\d[\d,]*(?:\.\d+)?"
-# money figure with the currency on either side, OR a number followed by a rate unit.
+# money figure with the currency on either side, OR a number followed by a rate
+# unit. Read through the one table: bounded so a code is not read inside a word
+# ("gi(ves) 420" is not VES 420), and a word code (ALL, TOP, CAD, TMT, ...) is
+# money only with a money-shaped number, so a capitalised word before a
+# measurement ("TOP 300 MM", "CAD 102") on a drawing is not money. A number with
+# a rate unit ("1,200 /day") is a price whatever the code.
 _MONEY_FIG_RE = re.compile(
-    rf"{_CURRENCY}\s*({_NUM})"                      # $ 1,200  / SAR 300,000
-    rf"|({_NUM})\s*{_CURRENCY}"                     # 300,000 SAR
-    rf"|({_NUM})\s*{_RATE_UNIT}",                   # 1,200 /day  / 55 per m³
+    rf"{BEFORE_BOUNDARY}{MONEY_CODE_BEFORE_NUMBER}\s*({_NUM})"   # $ 1,200 / SAR 300,000 / CAD 1,200.00
+    rf"|({_NUM})\s*{MONEY_CODE_AFTER_NUMBER}{AFTER_BOUNDARY}"    # 300,000 SAR
+    rf"|({_NUM})\s*{_RATE_UNIT}",                                # 1,200 /day / 55 per m³
     re.IGNORECASE,
 )
 _NUM_IN_TEXT_RE = re.compile(_NUM)

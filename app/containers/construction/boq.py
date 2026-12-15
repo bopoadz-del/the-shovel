@@ -433,9 +433,12 @@ class ConstructionBoqMixin:
 
         block = self._get_historical_benchmark_block()
         if block is None:
+            # No benchmark source, so no figure and no currency to report —
+            # say so plainly with currency None rather than omit the key.
             return {
                 "status": "error",
                 "action": "cost_estimate",
+                "currency": None,
                 "error": (
                     "Benchmark rate source unavailable (construction kit not "
                     "loaded). Provide unit rates directly in the BOQ, or request "
@@ -446,6 +449,7 @@ class ConstructionBoqMixin:
         _UNIT_SUFFIXES = {"_m3": "m3", "_m2": "m2", "_kg": "kg", "_lm": "lm", "_ea": "ea", "_nr": "nr"}
 
         line_items = []
+        currencies = set()
         unpriced_items = []
         for item_name, qty_data in quantities.items():
             if isinstance(qty_data, dict):
@@ -487,8 +491,12 @@ class ConstructionBoqMixin:
 
             rates = result.get("rates", {})
             factors = result.get("factors", {})
-            base_rate = rates.get("base_usd")
-            adjusted_rate = rates.get("adjusted_usd")
+            currencies.add(rates.get("currency"))
+            # Backward-compat: a saved benchmark result may carry the old
+            # ``base_usd`` / ``adjusted_usd`` keys; read them when the new
+            # keys are absent (the figure keeps the currency it was saved in).
+            base_rate = rates.get("base", rates.get("base_usd"))
+            adjusted_rate = rates.get("adjusted", rates.get("adjusted_usd"))
             location_factor = factors.get("location_factor", 1.0)
             total = (quantity or 0) * (adjusted_rate or 0)
 
@@ -498,11 +506,15 @@ class ConstructionBoqMixin:
                 "unit": unit,
                 "base_rate": base_rate,
                 "adjusted_rate": adjusted_rate,
+                "currency": rates.get("currency"),
                 "location_factor": location_factor,
                 "basis": result.get("basis"),
                 "total": round(total, 2),
             })
 
+        # Every benchmark rate is in the table's one currency; with no priced
+        # line there is no figure for a currency to belong to.
+        currency = currencies.pop() if len(currencies) == 1 else None
         subtotal = sum(item["total"] for item in line_items if item["total"] is not None)
         overhead = subtotal * 0.10
         profit = subtotal * 0.08
@@ -531,6 +543,7 @@ class ConstructionBoqMixin:
             "line_items": line_items,
             "unpriced_items": unpriced_items,
             "rate_source": "indicative_benchmark_fallback",
+            "currency": currency,
             "bases_used": sorted(priced_bases),
             "mixed_basis": mixed_basis,
             "basis_warning": basis_warning,
@@ -539,7 +552,8 @@ class ConstructionBoqMixin:
                 "overhead": round(overhead, 2),
                 "profit": round(profit, 2),
                 "contingency": round(contingency, 2),
-                "total_estimate": round(total, 2)
+                "total_estimate": round(total, 2),
+                "currency": currency,
             },
             "confidence": "low",
             "note": ("Priced from indicative general-knowledge benchmark rates — "
@@ -552,13 +566,26 @@ class ConstructionBoqMixin:
     ):
         """Delegate per-item unit-rate lookup to the historical_benchmark block.
 
-        Returns the location/project-adjusted USD rate (rates.adjusted_usd) as a
-        float, or None when the block has no benchmark for the item. No fabricated
-        fallback — an unknown item honestly yields None.
+        Returns the location/project-adjusted rate (rates.adjusted) as a float,
+        or None when the block has no benchmark for the item. No fabricated
+        fallback: an unknown item honestly yields None. Use
+        ``_lookup_unit_cost_with_currency`` when the figure's currency is needed.
         """
+        rate, _currency = await self._lookup_unit_cost_with_currency(
+            item_name, unit, location, project_type)
+        return rate
+
+    async def _lookup_unit_cost_with_currency(
+        self, item_name: str, unit: str,
+        location: Optional[str] = None,
+        project_type: str = "general_building",
+    ):
+        """Like ``_lookup_unit_cost`` but returns ``(adjusted_rate, currency)``
+        -- the benchmark table's own currency beside the rate -- or
+        ``(None, None)`` when the block has no benchmark for the item."""
         block = self._get_historical_benchmark_block()
         if block is None:
-            return None
+            return None, None
 
         result = await block.process(
             {},
@@ -571,8 +598,9 @@ class ConstructionBoqMixin:
             },
         )
         if not isinstance(result, dict) or result.get("status") != "success":
-            return None
-        return result.get("rates", {}).get("adjusted_usd")
+            return None, None
+        rates = result.get("rates", {})
+        return rates.get("adjusted"), rates.get("currency")
     @staticmethod
     def _normalize_measurements(measurements: Any) -> List[Dict]:
         """Normalise measurements into the list-of-dicts shape _calculate_quantities expects.
@@ -910,7 +938,8 @@ class ConstructionBoqMixin:
                 total = item.get("total") or (qty * unit_cost)
                 cat, lead, supplier = self._classify_procurement_item(name)
                 procurement_items.append(self._build_procurement_item(
-                    name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start
+                    name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
+                    currency=item.get("currency"),
                 ))
 
         # From BOQ list. Rows arrive under the names the sheet, the ingest
@@ -932,17 +961,19 @@ class ConstructionBoqMixin:
                 stated_total = item.get("total")
                 if isinstance(stated_total, bool) or not isinstance(stated_total, (int, float)):
                     stated_total = None
+                item_currency = None  # a user-stated price is in the user's own currency
                 if unit_cost is None and stated_total is not None and qty:
                     unit_cost = stated_total / qty
                 if unit_cost is None:
-                    unit_cost = await self._lookup_unit_cost(name, unit, location, project_type)
+                    unit_cost, item_currency = await self._lookup_unit_cost_with_currency(name, unit, location, project_type)
                 if unit_cost is None and stated_total is not None:
                     total = stated_total
                 else:
                     total = qty * (unit_cost or 0)
                 cat, lead, supplier = self._classify_procurement_item(name)
                 procurement_items.append(self._build_procurement_item(
-                    name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start
+                    name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
+                    currency=item_currency,
                 ))
 
         # From quantities dict
@@ -962,11 +993,12 @@ class ConstructionBoqMixin:
                 if qty <= 0:
                     continue
                 clean_name = " ".join(str(item_name).split())  # collapse whitespace + newlines
-                unit_cost = await self._lookup_unit_cost(clean_name, unit, location, project_type)
+                unit_cost, item_currency = await self._lookup_unit_cost_with_currency(clean_name, unit, location, project_type)
                 total = qty * (unit_cost or 0)
                 cat, lead, supplier = self._classify_procurement_item(clean_name)
                 procurement_items.append(self._build_procurement_item(
-                    clean_name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start
+                    clean_name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
+                    currency=item_currency,
                 ))
 
         procurement_items.sort(key=lambda x: x["lead_time_weeks"], reverse=True)
@@ -1004,7 +1036,7 @@ class ConstructionBoqMixin:
     def _build_procurement_item(
         self, name: str, qty: float, unit: str, unit_cost: float,
         total: float, category: str, lead: int, supplier: str,
-        schedule_start: Optional[str],
+        schedule_start: Optional[str], currency: Optional[str] = None,
     ) -> Dict:
         priority = "critical" if lead >= 12 else "high" if lead >= 6 else "normal"
         return {
@@ -1012,6 +1044,10 @@ class ConstructionBoqMixin:
             "quantity": qty,
             "unit": unit,
             "unit_cost": round(unit_cost or 0, 2),
+            # The currency a benchmark-priced item is in (the benchmark table's
+            # own currency), so it is not read beside a price the user stated in
+            # another currency; None when the price's currency is not known.
+            "unit_cost_currency": currency,
             "total_cost": round(total or 0, 2),
             "category": category,
             "lead_time_weeks": lead,

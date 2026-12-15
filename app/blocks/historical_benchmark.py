@@ -7,12 +7,16 @@ Rates can be overridden per-item via the learning_engine / record action so
 the platform accumulates real project data over time.
 """
 
+import json
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 from app.core.universal_base import UniversalBlock
 
 
-# Base USD rates for frequently-estimated construction items.
+# Base rates for frequently-estimated construction items, in the currency their
+# sources quote (data: config/rate_card.json), carried with each figure and never
+# converted.
 # INDICATIVE US-national-average general-knowledge figures — a day-one FALLBACK,
 # not a priced rate book. Every response flags them as indicative and recommends
 # loading the project's own rates / supplier quotes.
@@ -22,41 +26,45 @@ from app.core.universal_base import UniversalBlock
 #   "material"     — supply only (no placing/fixing labour)
 #   "all_in"       — supply-and-fix / in-place (material + labour)
 #   "plant_labour" — plant + labour only (no material)
+BENCHMARK_CURRENCY = json.loads(
+    (Path(__file__).resolve().parents[2] / "config" / "rate_card.json").read_text(encoding="utf-8")
+)["benchmark_currency"]
+
 _BASIS_NOTE = {
     "material": "supply only — placing/fixing labour NOT included",
     "all_in": "supply-and-fix (material + labour) in place",
     "plant_labour": "plant + labour only — no material",
 }
 _BASE_RATES: Dict[str, Dict[str, Any]] = {
-    "concrete": {"unit": "m3", "base_usd": 150.0, "basis": "material",
+    "concrete": {"unit": "m3", "base": 150.0, "basis": "material",
                  "note": "Ready-mix concrete supply, ~30 MPa (excl. place/pour/finish)."},
-    "ready-mix concrete": {"unit": "m3", "base_usd": 150.0, "basis": "material",
+    "ready-mix concrete": {"unit": "m3", "base": 150.0, "basis": "material",
                  "note": "Ready-mix concrete supply, ~30 MPa (excl. place/pour/finish)."},
-    "steel": {"unit": "kg", "base_usd": 1.0, "basis": "material",
+    "steel": {"unit": "kg", "base": 1.0, "basis": "material",
               "note": "Reinforcing steel / rebar supply (excl. cut/bend/fix)."},
-    "rebar": {"unit": "kg", "base_usd": 1.0, "basis": "material",
+    "rebar": {"unit": "kg", "base": 1.0, "basis": "material",
               "note": "Reinforcing steel / rebar supply (excl. cut/bend/fix)."},
-    "reinforcing steel": {"unit": "kg", "base_usd": 1.0, "basis": "material",
+    "reinforcing steel": {"unit": "kg", "base": 1.0, "basis": "material",
               "note": "Reinforcing steel / rebar supply (excl. cut/bend/fix)."},
-    "structural steel": {"unit": "kg", "base_usd": 2.5, "basis": "material",
+    "structural steel": {"unit": "kg", "base": 2.5, "basis": "material",
               "note": "Fabricated structural steel sections supply (excl. erection)."},
-    "formwork": {"unit": "m2", "base_usd": 35.0, "basis": "all_in",
+    "formwork": {"unit": "m2", "base": 35.0, "basis": "all_in",
               "note": "Traditional formwork, incl. labour for erection/stripping."},
-    "blockwork": {"unit": "m2", "base_usd": 45.0, "basis": "all_in",
+    "blockwork": {"unit": "m2", "base": 45.0, "basis": "all_in",
               "note": "CMU blockwork, supply and lay."},
-    "plaster": {"unit": "m2", "base_usd": 18.0, "basis": "all_in",
+    "plaster": {"unit": "m2", "base": 18.0, "basis": "all_in",
               "note": "Internal plaster finish, applied."},
-    "paint": {"unit": "m2", "base_usd": 12.0, "basis": "all_in",
+    "paint": {"unit": "m2", "base": 12.0, "basis": "all_in",
               "note": "Emulsion paint, two coats, applied."},
-    "tiles": {"unit": "m2", "base_usd": 60.0, "basis": "all_in",
+    "tiles": {"unit": "m2", "base": 60.0, "basis": "all_in",
               "note": "Ceramic floor/wall tiles, incl. fixing."},
-    "backfill": {"unit": "m3", "base_usd": 20.0, "basis": "all_in",
+    "backfill": {"unit": "m3", "base": 20.0, "basis": "all_in",
               "note": "Imported granular backfill and compaction."},
-    "asphalt": {"unit": "m2", "base_usd": 40.0, "basis": "all_in",
+    "asphalt": {"unit": "m2", "base": 40.0, "basis": "all_in",
               "note": "Asphalt paving, 50 mm, laid."},
-    "excavation": {"unit": "m3", "base_usd": 15.0, "basis": "plant_labour",
+    "excavation": {"unit": "m3", "base": 15.0, "basis": "plant_labour",
               "note": "Bulk excavation, machine (plant + operator)."},
-    "earthworks": {"unit": "m3", "base_usd": 15.0, "basis": "plant_labour",
+    "earthworks": {"unit": "m3", "base": 15.0, "basis": "plant_labour",
               "note": "Bulk earthworks (plant + labour)."},
 }
 
@@ -231,7 +239,7 @@ class HistoricalBenchmarkBlock(UniversalBlock):
         base = _BASE_RATES[key]
         loc_factor, loc_matched = _location_factor(location)
         proj_factor = _project_factor(project_type)
-        adjusted = round(base["base_usd"] * loc_factor * proj_factor, 2)
+        adjusted = round(base["base"] * loc_factor * proj_factor, 2)
         basis = base.get("basis", "all_in")
 
         return {
@@ -244,8 +252,9 @@ class HistoricalBenchmarkBlock(UniversalBlock):
             "location_matched": loc_matched,
             "unit": unit or base.get("unit"),
             "rates": {
-                "base_usd": base["base_usd"],
-                "adjusted_usd": adjusted,
+                "base": base["base"],
+                "adjusted": adjusted,
+                "currency": BENCHMARK_CURRENCY,
             },
             "factors": {
                 "location_factor": loc_factor,

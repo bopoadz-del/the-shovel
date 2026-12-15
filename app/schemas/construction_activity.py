@@ -75,7 +75,7 @@ class CostMeta(BaseModel):
     actual: float = 0.0
     forecast: float = 0.0
     variance: float = 0.0
-    currency: str = "USD"
+    currency: str = ""
     cost_account: str = ""  # e.g. BOQ line item reference
 
 
