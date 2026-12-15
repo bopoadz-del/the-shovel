@@ -199,8 +199,8 @@ def test_the_file_states_country_source_period_and_no_conversion(rule):
     assert re.search(rule, _text()), rule
 
 
-@pytest.mark.parametrize("field, value", [("approved", False), ("stage", 100)])
-def test_the_line_enters_unapproved_at_stage_100(field, value):
+@pytest.mark.parametrize("field, value", [("approved", True), ("stage", 100), ("verified_by", "read")])
+def test_the_line_is_on_at_stage_100_and_says_how_it_was_verified(field, value):
     import json
     from app.agents.driver.kernel_packs import packs_dir
     with open(os.path.join(packs_dir(), "commercial.json"), encoding="utf-8") as fh:
