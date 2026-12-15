@@ -15,7 +15,7 @@ _RULE_DB: Dict[str, Dict] = {
     # Cost variance rules
     "cost_over_critical": {
         "condition": {"field": "variance_pct", "op": "gt", "value": 20},
-        "template": "CRITICAL OVERRUN: {item} exceeds benchmark by {variance_pct:.1f}%. Estimated excess cost: {cost_impact_usd:,.0f} USD. Immediate action required.",
+        "template": "CRITICAL OVERRUN: {item} exceeds benchmark by {variance_pct:.1f}%. Estimated excess cost: {cost_impact:,.0f}{currency_suffix}. Immediate action required.",
         "severity": "critical",
         "action_items": [
             "Suspend procurement pending cost review",
@@ -173,7 +173,7 @@ class RecommendationTemplateBlock(UniversalBlock):
     ui_schema = {
         "input": {
             "type": "json",
-            "placeholder": '{"variance_data": [{"item": "concrete_c30", "variance_pct": 18.5, "cost_impact_usd": 42000}], "rule_key": "cost_over_high"}',
+            "placeholder": '{"variance_data": [{"item": "concrete_c30", "variance_pct": 18.5, "cost_impact": 42000}], "rule_key": "cost_over_high"}',
             "multiline": True,
         },
         "output": {
@@ -302,7 +302,9 @@ class RecommendationTemplateBlock(UniversalBlock):
 
     def _render(self, rule_key: str, rule: Dict, item: Dict, params: Dict) -> Optional[Dict]:
         try:
-            text = rule["template"].format_map(_DefaultDict(item))
+            currency = item.get("currency")
+            values = {**item, "currency_suffix": f" {currency}" if currency else ""}
+            text = rule["template"].format_map(_DefaultDict(values))
         except Exception:
             text = rule["template"]
 

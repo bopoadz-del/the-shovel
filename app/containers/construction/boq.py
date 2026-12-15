@@ -446,6 +446,7 @@ class ConstructionBoqMixin:
         _UNIT_SUFFIXES = {"_m3": "m3", "_m2": "m2", "_kg": "kg", "_lm": "lm", "_ea": "ea", "_nr": "nr"}
 
         line_items = []
+        currencies = set()
         unpriced_items = []
         for item_name, qty_data in quantities.items():
             if isinstance(qty_data, dict):
@@ -487,8 +488,9 @@ class ConstructionBoqMixin:
 
             rates = result.get("rates", {})
             factors = result.get("factors", {})
-            base_rate = rates.get("base_usd")
-            adjusted_rate = rates.get("adjusted_usd")
+            currencies.add(rates.get("currency"))
+            base_rate = rates.get("base")
+            adjusted_rate = rates.get("adjusted")
             location_factor = factors.get("location_factor", 1.0)
             total = (quantity or 0) * (adjusted_rate or 0)
 
@@ -503,6 +505,9 @@ class ConstructionBoqMixin:
                 "total": round(total, 2),
             })
 
+        # Every benchmark rate is in the table's one currency; with no priced
+        # line there is no figure for a currency to belong to.
+        currency = currencies.pop() if len(currencies) == 1 else None
         subtotal = sum(item["total"] for item in line_items if item["total"] is not None)
         overhead = subtotal * 0.10
         profit = subtotal * 0.08
@@ -531,6 +536,7 @@ class ConstructionBoqMixin:
             "line_items": line_items,
             "unpriced_items": unpriced_items,
             "rate_source": "indicative_benchmark_fallback",
+            "currency": currency,
             "bases_used": sorted(priced_bases),
             "mixed_basis": mixed_basis,
             "basis_warning": basis_warning,
@@ -539,7 +545,8 @@ class ConstructionBoqMixin:
                 "overhead": round(overhead, 2),
                 "profit": round(profit, 2),
                 "contingency": round(contingency, 2),
-                "total_estimate": round(total, 2)
+                "total_estimate": round(total, 2),
+                "currency": currency,
             },
             "confidence": "low",
             "note": ("Priced from indicative general-knowledge benchmark rates — "
@@ -552,7 +559,7 @@ class ConstructionBoqMixin:
     ):
         """Delegate per-item unit-rate lookup to the historical_benchmark block.
 
-        Returns the location/project-adjusted USD rate (rates.adjusted_usd) as a
+        Returns the location/project-adjusted rate (rates.adjusted) as a
         float, or None when the block has no benchmark for the item. No fabricated
         fallback — an unknown item honestly yields None.
         """
@@ -572,7 +579,7 @@ class ConstructionBoqMixin:
         )
         if not isinstance(result, dict) or result.get("status") != "success":
             return None
-        return result.get("rates", {}).get("adjusted_usd")
+        return result.get("rates", {}).get("adjusted")
     @staticmethod
     def _normalize_measurements(measurements: Any) -> List[Dict]:
         """Normalise measurements into the list-of-dicts shape _calculate_quantities expects.

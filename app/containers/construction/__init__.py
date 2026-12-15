@@ -1956,7 +1956,7 @@ class ConstructionContainer(
     
         return {
             "workflow_steps_completed": len(results),
-            "total_cost_impact_usd": total_cost_impact,
+            "total_cost_impact": total_cost_impact,
             "total_schedule_impact_days": total_schedule_impact,
             "risks_identified": len(all_risks),
             "critical_issues": len([r for r in results if r.get("status") == "error"]),

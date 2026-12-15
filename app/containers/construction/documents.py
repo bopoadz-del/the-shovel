@@ -2161,7 +2161,7 @@ class ConstructionDocumentsMixin:
             if panel["type"] == "cost_estimate":
                 summary = panel.get("data", {})
                 if summary.get("total_estimate"):
-                    chat_context_parts.append(f"Total cost estimate: ${summary['total_estimate']:,.0f}")
+                    chat_context_parts.append(f"Total cost estimate: {summary['total_estimate']:,.0f} {summary.get('currency') or ''}".rstrip())
         if extracted_text:
             chat_context_parts.append(f"\nExtracted text (first 3000 chars):\n{extracted_text[:3000]}")
 

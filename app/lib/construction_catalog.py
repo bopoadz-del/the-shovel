@@ -998,7 +998,7 @@ def to_knowledge_markdown() -> str:
         "supplier quote gives the firm price. Cite the source and year."
     )
     lines.append("")
-    lines.append("## Material supply rates (SAR per unit)")
+    lines.append(f"## Material supply rates ({RATE_CARD_CURRENCY} per unit)")
     lines.append("")
     lines.append("| Material group | Unit | Low | Mid | High | Source |")
     lines.append("|---|---|---|---|---|---|")
@@ -1008,7 +1008,7 @@ def to_knowledge_markdown() -> str:
             f"{m.rate_mid:,.0f} | {m.rate_high:,.0f} | {m.source} |"
         )
     lines.append("")
-    lines.append("## Labour rates (SAR per day, 9.5-hour KSA shift)")
+    lines.append(f"## Labour rates ({RATE_CARD_CURRENCY} per day, 9.5-hour KSA shift)")
     lines.append("")
     lines.append("| Trade | Helper | Skilled | Master/specialist | Source |")
     lines.append("|---|---|---|---|---|")
@@ -1018,7 +1018,7 @@ def to_knowledge_markdown() -> str:
             f"{lb.rate_skilled:,.0f} | {lb.rate_master:,.0f} | {lb.source} |"
         )
     lines.append("")
-    lines.append("## Equipment dry-hire rates (SAR, without operator)")
+    lines.append(f"## Equipment dry-hire rates ({RATE_CARD_CURRENCY}, without operator)")
     lines.append("")
     lines.append("| Equipment | Per day | Per week | Per month | Source |")
     lines.append("|---|---|---|---|---|")
