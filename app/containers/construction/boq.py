@@ -1728,20 +1728,18 @@ class ConstructionBoqMixin:
         scenarios = self._build_ve_scenarios(viable_alternatives, target_reduction)
         recommended = self._select_optimal_scenario(scenarios, cost_priority=not carbon_priority)
 
-        def _pct(v):
-            if not isinstance(v, (int, float)) or isinstance(v, bool):
-                return "not specified"
-            # Accept either a fraction (0.10) or a whole percent (10): a value at
-            # or below 1 is read as a fraction, above 1 as already a percentage.
-            return f"{v*100:g}%" if v <= 1 else f"{v:g}%"
+        def _as_read(v):
+            # Show the caller's figure exactly as supplied — no guessing whether
+            # it is a fraction or a percent (its unit is stated once on the card).
+            return v if isinstance(v, (int, float)) and not isinstance(v, bool) else "not specified"
 
         return {
             "status": "success",
             "action": "value_engineering_analysis",
             "current_project_cost": sum(self._boq_line_cost(i) for i in current_boq),
             "analysis_parameters": {
-                "cost_overrun_threshold": _pct(cost_overrun_threshold),
-                "target_reduction": _pct(target_reduction),
+                "cost_overrun_threshold": _as_read(cost_overrun_threshold),
+                "target_reduction": _as_read(target_reduction),
                 "carbon_priority": carbon_priority
             },
             # The substitution options below are indicative general-knowledge VE

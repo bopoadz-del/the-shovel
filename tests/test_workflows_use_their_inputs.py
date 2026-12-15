@@ -76,10 +76,10 @@ async def test_carbon_unknown_material_is_named_not_priced():
 async def test_value_engineering_uses_given_boq_and_target():
     a = _answer(await _run("value_engineering", {
         "boq": [{"description": "Concrete C40", "quantity": 500, "unit": "m3", "amount": 200000}],
-        "target_reduction": 12,
+        "target_reduction": 0.12,
     }))
     assert "200000" in a.replace(",", "")   # the priced line's amount
-    assert "12%" in a                        # the given target, not an invented 15%
+    assert "0.12" in a                       # the given target shown as read, not 15% or 12%
 
 
 @pytest.mark.asyncio

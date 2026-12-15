@@ -263,7 +263,7 @@ value_engineering:
   needs: A priced BOQ
   inputs:
     boq: Priced bill of quantities
-    target_reduction: Target reduction
+    target_reduction: Target cost reduction as a fraction of the project cost (e.g. 0.15 for 15%)
 
 variation_order_manager:
   produces: A variation order drafted with its value, pricing method and schedule impact, tracked against the contract
