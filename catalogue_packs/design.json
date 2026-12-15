@@ -412,9 +412,9 @@
     },
     {
       "id": "formula:composite_column_design",
-      "fingerprint": "sha256:1c7e1034b22027b4",
+      "fingerprint": "sha256:743191663ddf7d41",
       "approved": false,
-      "purpose": "Squash resistance of a round column, EN 1994-1-1: option A with the encased steel section, Aa x fy + 0.85 x Ac x fck / 1.5 + As x fsk / 1.15, against option B with the same reinforcement and no steel section, each safe when it reaches the axial load; the recommendation is A, B, A or B, or NEITHER. Without a steel area both options are the same: a 600 mm column of C60 (the grade when none is passed) gives 9613 kN. With 10000 mm2 of steel and 3000 mm2 of bars, A is 14026 kN and B 10816 kN, so at 8000 kN A or B, at 12000 kN A, and at 20000 kN NEITHER. A section mass is not an area: the I-beam weight does not change the result, and use_i_beam false drops the steel area. Steel and bars larger than the section are refused. Slenderness and buckling are not in it.",
+      "purpose": "Compares two different columns of one diameter under an axial load, EN 1994-1-1 §6.7.3.2. A composite column is a structural steel section filled with or encased in concrete, worked from its steel section area (option A); a reinforced concrete column is rebar and concrete cast in a shutter, worked from its reinforcement area (option B). Neither stands in for the other: a column whose own steel is not given is named, not worked, and a call with neither names both missing. Cross-section resistance is Aa x fy + 0.85 x Ac x fck / 1.5 + As x fsk / 1.15; the recommendation is A, B, A or B, or NEITHER among the columns that were worked. For a 600 mm column of C60 with 10000 mm2 of steel and 3000 mm2 of bars, A is 14026 kN and B 10816 kN, so at 8000 kN A or B, at 12000 kN A, and at 20000 kN NEITHER. A section mass is not an area: the I-beam weight does not change the result, and use_i_beam false drops the steel area. Steel and bars larger than the section are refused. Slenderness and buckling are not in it.",
       "not_to_be_confused_with": [
         {
           "id": "formula:column_axial_capacity",
@@ -486,9 +486,9 @@
     },
     {
       "id": "formula:seismic_base_shear",
-      "fingerprint": "sha256:a50243c3ed3c5108",
+      "fingerprint": "sha256:25c4a6fa5af2a56a",
       "approved": false,
-      "purpose": "Equivalent lateral-force base shear, V = Cs x W. A seismic coefficient passed is Cs, to either code. Otherwise ASCE 7-16 by default: Cs = SDS x Ie / R, with SDS 1.0, Ie 1.0 and R 8.0 when none is passed; to Eurocode: Cs = ag/g x S x 2.5 / q x lambda, with 0.3, 1.2, 3.9 and 0.85 when none is passed. 10000 kN gives Cs 0.125 and 1250.0 kN; 5000 kN at SDS 0.8, R 5 and Ie 1.25 gives 0.2 and 1000.0 kN. To Eurocode 10000 kN gives 0.1962 and 1961.54 kN, and at ag/g 0.2, S 1.0, q 3.0 and lambda 1.0 gives 0.1667 and 1666.67 kN. A coefficient of 0.1 on 10000 kN gives 1000.0 kN. Only the words ec, eurocode and en select the Eurocode: EC8 is refused in words, not computed to ASCE. The period, the limits on Cs and the distribution up the height are not in it.",
+      "purpose": "Equivalent lateral-force base shear, V = Cs x W. A seismic coefficient passed is Cs, to either code. Otherwise ASCE 7-16 by default: Cs = SDS x Ie / R; to Eurocode: Cs = ag/g x S x 2.5 / q x lambda. SDS and R (ASCE), and ag/g, S and q (Eurocode), belong to the site and the structural system: when the chosen code needs one and it is not given, the call is refused naming it, not guessed. Ie 1.0 (ASCE) and lambda 0.85 (Eurocode) carry a code default, shown as an assumption the caller can change. 5000 kN at SDS 0.8, R 5 and Ie 1.25 gives 0.2 and 1000.0 kN. To Eurocode at ag/g 0.2, S 1.0, q 3.0 and lambda 1.0 gives 0.1667 and 1666.67 kN. A coefficient of 0.1 on 10000 kN gives 1000.0 kN. Only the words ec, eurocode and en select the Eurocode: EC8 is refused in words, not computed to ASCE. The period, the limits on Cs and the distribution up the height are not in it.",
       "not_to_be_confused_with": [],
       "stage": 50,
       "when_not": "When the period, the limits on Cs or the distribution of the force up the height are wanted: none is in it.",
@@ -569,7 +569,7 @@
     },
     {
       "id": "formula:column_axial_capacity",
-      "fingerprint": "sha256:a96d4941e0efdd93",
+      "fingerprint": "sha256:debe2a8eeeb7e4aa",
       "approved": true,
       "purpose": "Axial capacity of a reinforced concrete column. ACI 318-19 by default: 0.85 x fc x (Ag - Ast) + fy x Ast, times 0.80 and 0.65 when tied (the default) or 0.85 and 0.75 when spiral; to Eurocode: fc / 1.5 x (Ag - As) + fy / 1.15 x As. 160000 mm2 with 3200 mm2 of 420 MPa bar at 30 MPa gives 2778.0 kN tied, 3405.8 kN spiral and 4304.7 kN to Eurocode; 250000 mm2 with 5000 mm2 of 500 MPa bar at 40 MPa gives 5631.6 kN; with no steel the first gives 2121.6 kN. Steel equal to the gross area is refused. Slenderness is assessed only when the unsupported length and the radius of gyration are both passed, and it does not lower the capacity: k x lu / r against a limit of 22 when none is passed, 3000 mm on 120 mm giving 25.0 and slender, with an Euler load of 26017.1 kN from EI = 0.4 x 4700 x sqrt(fc) x Ag x r^2; 2640 mm gives 22.0, not slender, and 2650 mm 22.08, slender. With an applied load of 1500 kN the magnifier Cm / (1 - Pu / (0.75 x Pc)) is 1.083; at 100000 kN, past 0.75 x Pc, it is inf, not a refusal. To Eurocode with 1500 kN the limit is 20 x 0.7 x 1.1 x 0.7 / sqrt(n), 15.59, and no Euler load or magnifier is given. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2 is refused in words, not computed to ACI. Moments are not in it.",
       "not_to_be_confused_with": [

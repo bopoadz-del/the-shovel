@@ -144,9 +144,12 @@ def test_wind_pressure_is_the_stated_velocity_pressure(kw, pa):
 
 # V = Cs W; ASCE Cs = SDS Ie / R; EN Cs = (ag S 2.5 / q) lambda; a stated Cs governs.
 @pytest.mark.parametrize("kw,cs,v", [
-    (dict(seismic_weight_kn=10000), 0.125, 1250.0),
+    # SDS/R (ASCE) and ag_g/S/q (EN) are given explicitly: they belong to the
+    # site and the system, so the formula no longer assumes them silently.
+    (dict(seismic_weight_kn=10000, sds=1.0, r=8.0), 0.125, 1250.0),
     (dict(seismic_weight_kn=8000, sds=0.6, ie=1.25, r=5.0), 0.15, 1200.0),
-    (dict(seismic_weight_kn=10000, code="eurocode"), 0.1962, 1961.54),
+    (dict(seismic_weight_kn=10000, code="eurocode", ag_g=0.3, soil_factor_s=1.2,
+          behaviour_factor_q=3.9), 0.1962, 1961.54),
     (dict(seismic_weight_kn=6000, code="EC", ag_g=0.2, soil_factor_s=1.0,
           behaviour_factor_q=1.5, lambda_factor=1.0), 0.3333, 2000.0),
     (dict(seismic_weight_kn=5000, seismic_coefficient=0.08), 0.08, 400.0),

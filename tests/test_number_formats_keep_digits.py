@@ -25,7 +25,6 @@ DISPLAY_ONLY = [
     ('app/agents/hats/contracts/formulas/construction_formulas_commercial.py', 'f"{pct:g}% of {_money(base)} = {_money(daily)} "'),
     ('app/agents/hats/contracts/formulas/construction_formulas_commercial.py', 'out["note"] += f" Over {n_days:g} days: {_money(total)}."'),
     ('app/agents/hats/design/formulas/construction_formulas.py', 'f"i_mm4={i_mm4:g} is too small to be mm4 -- a value this size is "'),
-    ('app/agents/hats/design/formulas/construction_formulas.py', 'f"{i_beam_weight_t:g} t is not an area; pass steel_area_mm2."'),
     ('app/agents/hats/planning/formulas/construction_formulas_planning.py', '"error": f"The {label} must be greater than zero; {value:g} was given, so it cannot be used.",'),
     ('app/agents/hats/planning/formulas/construction_formulas_planning.py', 'f"{float(quantity):g} / {float(daily_production):g} = "'),
     ('app/agents/hats/planning/formulas/construction_formulas_planning.py', 'f"{results[\'duration\']:g} days"'),

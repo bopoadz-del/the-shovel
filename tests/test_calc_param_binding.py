@@ -121,12 +121,12 @@ def test_compaction_control_canonical_and_aliases():
 
 def test_composite_column_design_canonical_and_aliases():
     canonical = _ok("composite_column_design", {
-        "axial_load_kn": 2000, "column_diameter_mm": 400,
+        "axial_load_kn": 2000, "column_diameter_mm": 400, "rebar_area_mm2": 4000,
     })
     assert "recommended" in canonical
 
     aliased = _ok("composite_column_design", {
-        "axial_load": 2000, "diameter": 400,
+        "axial_load": 2000, "diameter": 400, "rebar_area_mm2": 4000,
     })
     assert aliased["recommended"] == canonical["recommended"]
 

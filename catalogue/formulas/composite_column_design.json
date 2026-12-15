@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Composite column comparison",
-    "described_as": "Compares a composite column with an embedded steel section against a reinforced concrete column for a given axial load.",
+    "described_as": "Compares a composite column (a structural steel section filled with or encased in concrete) against a reinforced concrete column for a given axial load.",
     "inputs": [
       {
         "name": "axial_load_kn",

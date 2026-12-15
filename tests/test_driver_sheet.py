@@ -1079,15 +1079,20 @@ def test_a_planning_chain_states_the_default_utilisation_beside_the_crane_count(
 
 
 @pytest.mark.parametrize("weight", [1000.0, 5200.0])
-def test_seven_defaults_taken_are_all_recorded(weight):
-    s = _sheet_with([{"id": "g1", "value": weight, "unit": "kN"}],
+def test_code_defaults_are_recorded_but_given_site_values_are_not(weight):
+    # SDS and R are site/system values and are given here (they are asked, never
+    # assumed); Ie and lambda carry code defaults and must be recorded as taken.
+    s = _sheet_with([{"id": "g1", "value": weight, "unit": "kN"},
+                     {"id": "g2", "value": 0.6, "unit": "-"},
+                     {"id": "g3", "value": 8.0, "unit": "-"}],
                     [{"id": "s1", "entry": "formula:seismic_base_shear",
-                      "inputs": {"seismic_weight_kn": "g1"}, "output": "base_shear_kn"}])
+                      "inputs": {"seismic_weight_kn": "g1", "sds": "g2", "r": "g3"},
+                      "output": "base_shear_kn"}])
     step = _steps(ws.run_step(s, "s1", "c1"))["s1"]
     assert step["status"] == "done"
     taken = {r["parameter"] for r in step["defaults_used"]}
-    assert {"sds", "r", "ie", "ag_g", "soil_factor_s", "behaviour_factor_q", "lambda_factor"} <= taken
-    assert "seismic_coefficient" not in taken and "seismic_weight_kn" not in taken
+    assert {"ie", "lambda_factor"} <= taken
+    assert not ({"sds", "r", "seismic_weight_kn", "seismic_coefficient"} & taken)
 
 
 @pytest.mark.parametrize("entry,inputs,output", [

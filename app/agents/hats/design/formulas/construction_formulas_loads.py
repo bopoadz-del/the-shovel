@@ -35,6 +35,23 @@ def _code_refusal(code) -> dict:
                      f"takes as the Eurocode ({', '.join(_EC_SPELLINGS)}). It is refused, not computed to "
                      "the US code. Give the Eurocode in one of those forms, or name the US code."}
 
+
+def _site_values_refusal(code: str, standard: str, missing: list) -> dict:
+    """Refuse a base-shear run whose site/system values the chosen code needs
+    were not given, naming exactly those and nothing else — they belong to the
+    site and the structural system, not to a default."""
+    return {
+        "status": "error",
+        "code": code,
+        "error": (
+            f"{standard} base shear needs the site and structural-system "
+            f"value(s) {', '.join(missing)}, which belong to the site and the "
+            "chosen lateral system and are not assumed. Provide them, or give "
+            "seismic_coefficient (Cs) directly."
+        ),
+        "missing": missing,
+    }
+
 @formula(
     owner='design',
     display_name='Wind pressure',
@@ -109,14 +126,14 @@ def wind_pressure(
 def seismic_base_shear(
     seismic_weight_kn: float,
     code: str = _ACI,
-    sds: float = 1.0,
-    r: float = 8.0,
+    sds: Optional[float] = None,
+    r: Optional[float] = None,
     ie: float = 1.0,
-    ag_g: float = 0.3,
-    soil_factor_s: float = 1.2,
-    behaviour_factor_q: float = 3.9,
+    ag_g: Optional[float] = None,
+    soil_factor_s: Optional[float] = None,
+    behaviour_factor_q: Optional[float] = None,
     lambda_factor: float = 0.85,
-    seismic_coefficient: float = None,
+    seismic_coefficient: Optional[float] = None,
 ) -> dict:
     """Equivalent lateral-force base shear V = Cs * W.
 
@@ -124,6 +141,12 @@ def seismic_base_shear(
     ASCE 7-16 §12.8.1: Cs = SDS * Ie / R.
     EN 1998-1 §4.3.3.2: Cs = (ag/g * S * 2.5 / q) * lambda  (design spectral
     acceleration on the plateau, as a fraction of g).
+
+    SDS, R, ag/g, the soil factor S and the behaviour factor q belong to the
+    site and the structural system, so they are not assumed: when the chosen
+    code needs one and it is not given, the call is refused naming it. Ie
+    (ASCE) and lambda (EN) carry their code default, shown as an assumption the
+    caller can change.
     """
     cc = _norm_code(code)
     if cc is None:
@@ -134,11 +157,18 @@ def seismic_base_shear(
         std = "supplied seismic coefficient"
         expr = f"Cs = {cs}"
     elif cc == _EC:
+        missing = [n for n, v in (("ag_g", ag_g), ("soil_factor_s", soil_factor_s),
+                                  ("behaviour_factor_q", behaviour_factor_q)) if v is None]
+        if missing:
+            return _site_values_refusal(cc, "EN 1998-1", missing)
         cs = (ag_g * soil_factor_s * 2.5 / behaviour_factor_q) * lambda_factor
         std = "EN 1998-1 §4.3.3.2 (plateau Sd, lambda)"
         expr = (f"Cs = (ag/g*S*2.5/q)*lambda = ({ag_g}*{soil_factor_s}*2.5/"
                 f"{behaviour_factor_q})*{lambda_factor}")
     else:
+        missing = [n for n, v in (("sds", sds), ("r", r)) if v is None]
+        if missing:
+            return _site_values_refusal(cc, "ASCE 7-16", missing)
         cs = sds * ie / r
         std = "ASCE 7-16 §12.8.1.1"
         expr = f"Cs = SDS*Ie/R = {sds}*{ie}/{r}"

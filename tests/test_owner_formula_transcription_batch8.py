@@ -186,13 +186,17 @@ def test_composite_column_squash_resistance(load, rec, a_safe, b_safe):
 
 @pytest.mark.parametrize("load,dia,fck,rebar,cap,rec", [
     # D 400, C30: gross 125,663.7; Ac 123,663.7 x 0.85 x 20 = 2,102.3 kN; + 2,000 x 434.78 = 869.6
-    (2_500, 400, 30, 2_000, 2_972, "A or B"),
+    (2_500, 400, 30, 2_000, 2_972, "B"),
     # D 500, C40: gross 196,349.5; Ac 193,349.5 x 0.85 x 26.667 = 4,382.6 kN; + 3,000 x 434.78 = 1,304.3
-    (6_000, 500, 40, 3_000, 5_687, "NEITHER"),
+    (6_000, 500, 40, 3_000, 5_687, "A was not worked (needs steel_area_mm2); B is not safe"),
 ])
-def test_composite_column_without_steel_section(load, dia, fck, rebar, cap, rec):
+def test_reinforced_column_without_a_steel_section(load, dia, fck, rebar, cap, rec):
+    # use_i_beam false drops the steel area: no steel section, so the composite
+    # column (option A) is not worked; the reinforced concrete column (option B)
+    # carries the rebar result
     out = composite_column_design(load, dia, fck, False, 3.0, 9_000, 355, rebar, 500)
-    assert out["option_a"]["capacity_kn"] == out["option_b"]["capacity_kn"] == cap
+    assert out["option_a"]["not_worked"]
+    assert out["option_b"]["capacity_kn"] == cap
     assert out["recommended"] == rec
 
 
