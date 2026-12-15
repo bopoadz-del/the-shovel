@@ -206,6 +206,45 @@ def test_the_stamp_door_stamps_and_persists_for_a_tester_or_a_user(by):
     assert [r for r in trace_store.records(day) if r["record_id"] == rid][0]["verified"]["by"] == by
 
 
+# --- the full turn never leaves on the ungated scorer download --------------
+
+@pytest.mark.parametrize("question_set,doc_secret", [
+    ("held_back", "CONFIDENTIAL penalty clause 7.3"),
+    ("unset", "TENANT-ONLY cost breakdown"),
+])
+def test_masked_records_strips_the_full_turn_from_the_scorer_download(question_set, doc_secret):
+    """The scorer download (`masked_records`) carries the masked form only: the
+    full turn -- here a document's text handed back in a tool result -- is
+    stripped, even for a gated-out record. Only the gated export puts it back.
+    The full record (`records`) still carries it for that export."""
+    rec = trace_record.build(turn="t", question="what is the budget",
+                             rounds=[{"calls": [{"tool": "fetch"}]}], final_answer="A",
+                             figures=[{"source": "tool_result"}], ended="answer",
+                             question_set=question_set, seconds=1.0, provider="p", model="m",
+                             system="SYS",
+                             messages=[{"role": "user", "content": "what is the budget"},
+                                       {"role": "tool", "name": "fetch", "content": doc_secret}],
+                             target_calls=[])
+    trace_store.put_system(rec["full"]["system"], "SYS")
+    rid = trace_store.save(rec, "conv-leak", user_id="u1", project_id="pr1")
+    day = rid.split("/")[0]
+
+    masked = trace_store.masked_records(day)
+    assert len(masked) == 1
+    assert "full" not in masked[0]  # the full turn is gone from the download
+    # the document text the full turn carried does not ride out in the masked form
+    assert doc_secret not in json.dumps(masked[0])
+    # the masked form is otherwise intact (its own fields stay)
+    assert masked[0]["rounds"] == [{"calls": [{"tool": "fetch"}]}]
+    assert masked[0]["question_set"] == question_set
+
+    # The full record is still there for the gated export, which refuses this
+    # gated-out record rather than leaking it.
+    assert "full" in trace_store.records(day)[0]
+    out = trace_store.export_rows(trace_store.records(day))
+    assert out["rows"] == [] and out["refused"][0]["record_id"] == rid
+
+
 # --- part 3: the one export, refusing gated-out records ---------------------
 
 @pytest.mark.parametrize("question_set", ["teaching", "frozen"])

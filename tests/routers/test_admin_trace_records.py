@@ -15,9 +15,10 @@ import pytest
 from app.agents.driver import trace_record, trace_store
 # Named for the mutation gate's test selection (module ref + function name);
 # the behaviour is exercised through the route below.
-from app.routers.admin import admin_export_trace_records, admin_stamp_trace_record
+from app.routers.admin import (admin_export_trace_records, admin_stamp_trace_record,
+                               admin_trace_records)
 
-assert admin_stamp_trace_record and admin_export_trace_records  # referenced, not called directly
+assert admin_stamp_trace_record and admin_export_trace_records and admin_trace_records
 
 
 @pytest.fixture(autouse=True)
@@ -97,3 +98,46 @@ def test_admin_stamp_then_export_through_the_route(monkeypatch, tmp_path, by):
         body = exp.json()
         assert body["exported"] == 1 and body["refused"] == []
         assert body["rows"][0]["messages"][0] == {"role": "system", "content": "SYS-ADMIN"}
+
+
+@pytest.mark.parametrize("question_set,doc_secret", [
+    ("held_back", "CONFIDENTIAL penalty clause 7.3"),
+    ("unset", "TENANT-ONLY cost breakdown"),
+])
+def test_the_day_download_never_serves_the_full_turn(monkeypatch, tmp_path, question_set, doc_secret):
+    """`GET /v1/admin/trace-records` (admin_trace_records) serves the masked
+    form only: a gated-out record's full turn -- here a document's text handed
+    back in a tool result -- is not in the download. The full turn leaves only
+    through the gated export."""
+    from fastapi.testclient import TestClient
+
+    from app.core import jwt_auth
+    from app.core import users as users_store
+    from app.main import app
+
+    def headers(uid, role):
+        users_store.ensure_user_exists(uid, role=role, email=f"{uid}@local")
+        return {"Authorization": f"Bearer {jwt_auth.create_token(uid)}"}
+
+    admin, user = headers("tr3-admin", "admin"), headers("tr3-user", "user")
+    rec = trace_record.build(turn="t", question="what is the budget", rounds=[], final_answer="A",
+                             figures=[{"source": "tool_result"}], ended="answer",
+                             question_set=question_set, seconds=1.0, provider="p", model="m",
+                             system="SYS",
+                             messages=[{"role": "user", "content": "what is the budget"},
+                                       {"role": "tool", "name": "fetch", "content": doc_secret}],
+                             target_calls=[])
+    trace_store.put_system(rec["full"]["system"], "SYS")
+    trace_store.save(rec, "conv-leak", user_id="u1", project_id="pr1")
+
+    with TestClient(app) as client:
+        assert client.get(f"/v1/admin/trace-records?day={_today()}",
+                          headers=user).status_code == 403
+        assert client.get("/v1/admin/trace-records?day=not-a-day",
+                          headers=admin).status_code == 422
+        r = client.get(f"/v1/admin/trace-records?day={_today()}", headers=admin)
+        assert r.status_code == 200
+        body = r.json()
+        assert body["count"] == 1
+        assert "full" not in body["records"][0]
+        assert doc_secret not in r.text  # the document's text never rides out here

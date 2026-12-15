@@ -98,8 +98,25 @@ def _rows(day: str) -> Iterator[Dict[str, Any]]:
 
 def records(day: str, conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """The records of one UTC day (``YYYY-MM-DD``), in the order written;
-    only one conversation's when ``conversation_id`` is given."""
+    only one conversation's when ``conversation_id`` is given. These carry the
+    full turn (the user's own words and their documents' text): for internal
+    use -- the gated export (``export_rows``) and the carried sheet -- never a
+    download. A scorer's download takes ``masked_records``."""
     return [r for r in _rows(day) if not conversation_id or r.get("conversation") == conversation_id]
+
+
+def masked_records(day: str, conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The records a scorer downloads: the masked ``rounds`` form, with the
+    full turn stripped. The full turn never travels on this ungated path --
+    only through the gated export, which puts the user's own words and their
+    documents' text behind the four gates. Stripping it here is why a record
+    is safe to hand to any tester."""
+    out: List[Dict[str, Any]] = []
+    for record in records(day, conversation_id):
+        masked = dict(record)
+        masked.pop("full", None)
+        out.append(masked)
+    return out
 
 
 def last_sheet(conversation_id: Optional[str], user_id: Optional[str] = None,

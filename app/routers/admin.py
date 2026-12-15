@@ -392,11 +392,13 @@ def admin_trace_records(day: str = Query(..., description="UTC day, YYYY-MM-DD")
                         auth: dict = Depends(require_api_key)):
     """The trace records (schema trace/1) of catalogue-path turns on one UTC
     day, optionally one conversation's, as a JSON download for the owner and
-    the testers."""
+    the testers. The masked form only: the full turn (the user's own words and
+    their documents' text) is stripped here and leaves only through the gated
+    export (`/v1/admin/trace-records/export`)."""
     _require_admin(auth)
     from app.agents.driver import trace_store
     try:
-        rows = trace_store.records(day, conversation_id)
+        rows = trace_store.masked_records(day, conversation_id)
     except ValueError:
         raise HTTPException(422, "day must be a date written YYYY-MM-DD.")
     body = json.dumps({"day": day, "conversation_id": conversation_id, "count": len(rows),
