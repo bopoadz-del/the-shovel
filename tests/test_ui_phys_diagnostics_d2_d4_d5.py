@@ -99,13 +99,11 @@ def test_d4_the_battery_question_parses_to_45_days_and_a_rerun():
     [
         "Remove trees and shrubs",   # inflection: removal->remove, trees->tree
         "Tree Removal",              # exact, different case
-        "Site clearance — Hall A",   # CESMM family alias
-        "Site Clearance - Hall B",
     ],
 )
 def test_d4_tree_removal_matches_how_the_wbs_actually_names_it(activity):
-    """This is the whole defect: the override parsed fine and matched
-    nothing, so the re-run silently returned the original durations."""
+    """The override must match a row that shares its words, by stem, so the
+    re-run does not silently return the original durations."""
     assert activity_matches_override(activity, "tree removal") is True
 
 
@@ -118,20 +116,12 @@ def test_d4_unrelated_activities_are_not_swept_up(activity):
     assert activity_matches_override(activity, "tree removal") is False
 
 
-def test_d4_mutation_probe_dropping_the_alias_reopens_the_defect():
-    """MUTATION PROBE. Without the family alias, the CESMM row that folds
-    tree work into site clearance stops matching and F2 fails again."""
-    import app.lib.wbs_duration_overrides as w
-
-    original = dict(w._MATCH_ALIASES)
-    try:
-        w._MATCH_ALIASES.clear()
-        assert activity_matches_override("Site clearance — Hall A", "tree removal") is False
-    finally:
-        w._MATCH_ALIASES.clear()
-        w._MATCH_ALIASES.update(original)
-    # restored
-    assert activity_matches_override("Site clearance — Hall A", "tree removal") is True
+def test_d4_tree_removal_does_not_sweep_a_word_unrelated_site_clearance_row():
+    """The 'tree removal' -> 'site clearance' family alias was deleted in the
+    hardwiring sweep. An override reaches only rows that share its words, so a
+    'Site clearance' row naming neither 'tree' nor 'removal' is not swept up."""
+    assert activity_matches_override("Site clearance — Hall A", "tree removal") is False
+    assert activity_matches_override("Site Clearance - Hall B", "tree removal") is False
 
 
 # ── D2: a filename collision must not steal a Contract Data question ─────

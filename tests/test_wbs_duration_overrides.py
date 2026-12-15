@@ -98,46 +98,38 @@ def test_apply_overrides_only_matching_names():
     assert unmatched == []
 
 
-def test_tree_removal_override_hits_remove_trees_and_site_clearance():
-    """UI-PHYS F2 / D4: override parsed as 'tree removal' must not 0-update.
-
-    Live WBS rows were named 'Site clearance — Hall A/B'. A BOQ-shaped
-    name 'Remove trees from sidewalks' also failed because 'removal' is
-    not a substring of 'remove'. Neither is state loss nor a fuzzy floor.
+@pytest.mark.parametrize("activity,matched", [
+    ("Remove trees from sidewalks", True),   # stem: trees->tree, removal->remove
+    ("D290.1 Tree removal", True),
+    ("Site clearance — Hall A", False),      # deleted alias no longer links these
+    ("Steel column erection", False),
+])
+def test_tree_removal_override_matches_by_word_stem_not_the_deleted_alias(activity, matched):
+    """An override reaches only activities that share its words by stem. The
+    'tree removal' -> 'site clearance' alias was deleted in the hardwiring
+    sweep, so a 'Site clearance' row sharing none of those words is not swept.
     """
     assert parse_duration_overrides(
         "Use 45 days for the tree-removal activity and re-run."
     )[0]["match"] == "tree removal"
+    assert activity_matches_override(activity, "tree removal") is matched
 
-    assert activity_matches_override(
-        "Remove trees from sidewalks", "tree removal"
-    )
-    assert activity_matches_override(
-        "D290.1 Tree removal", "tree removal"
-    )
-    assert activity_matches_override(
-        "Site clearance — Hall A", "tree removal"
-    )
-    assert activity_matches_override(
-        "Site clearance — Hall B", "tree removal"
-    )
-    assert not activity_matches_override(
-        "Steel column erection", "tree removal"
-    )
 
+@pytest.mark.parametrize("override_match,updated", [
+    ("tree removal", 2),    # hits the two tree/remove rows by stem
+    ("steel column", 1),    # hits only the steel row
+])
+def test_duration_override_applies_only_to_word_matching_rows(override_match, updated):
     acts = [
-        {"id": "A", "name": "Site clearance — Hall A", "duration_days": 10},
-        {"id": "B", "name": "Site clearance — Hall B", "duration_days": 10},
+        {"id": "A", "name": "D290.1 Tree removal", "duration_days": 10},
+        {"id": "B", "name": "Remove trees from sidewalks", "duration_days": 10},
         {"id": "C", "name": "Steel column erection", "duration_days": 21},
     ]
     out, applied, unmatched = apply_duration_overrides(
-        acts, [{"match": "tree removal", "days": 45}]
+        acts, [{"match": override_match, "days": 45}]
     )
     assert unmatched == []
-    assert applied[0]["activities_updated"] == 2
-    assert out[0]["duration_days"] == 45
-    assert out[1]["duration_days"] == 45
-    assert out[2]["duration_days"] == 21
+    assert applied[0]["activities_updated"] == updated
 
 
 @pytest.mark.asyncio

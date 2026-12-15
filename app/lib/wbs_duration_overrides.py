@@ -76,10 +76,6 @@ _TOKEN_STEMS = {
     "clearing": "clear",
     "cleared": "clear",
 }
-_MATCH_ALIASES: Dict[str, Tuple[str, ...]] = {
-    "tree removal": ("site clearance", "remove tree"),
-    "remove tree": ("tree removal", "site clearance"),
-}
 
 _RERUN_RE = re.compile(
     r"\b(re-?run|re-?generat\w*|re-?calculat\w*|re-?comput\w*|"
@@ -335,14 +331,9 @@ def _stem_token(token: str) -> str:
 
 
 def _match_phrases(match: str) -> Tuple[str, ...]:
-    """Return the match plus any explicit family aliases."""
+    """Return the match word(s) the user gave."""
     m = (match or "").strip().lower()
-    if not m:
-        return ()
-    aliases = _MATCH_ALIASES.get(m) or _MATCH_ALIASES.get(_normalize_match(m) or "")
-    if aliases:
-        return (m,) + tuple(a for a in aliases if a != m)
-    return (m,)
+    return (m,) if m else ()
 
 
 def activity_matches_override(name: str, match: str) -> bool:

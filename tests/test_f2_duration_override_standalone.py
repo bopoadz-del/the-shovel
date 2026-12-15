@@ -257,27 +257,29 @@ async def test_predispatch_still_fires_when_the_user_bubble_was_rag_folded(
 
 
 @pytest.mark.asyncio
-async def test_generate_wbs_standalone_f2_applies_45_days_to_site_clearance():
-    """The BOQ scope carries 'General site clearance'; the D4 alias maps
-    tree-removal onto it (and the direct 'Removal of trees' row). Do not invent
-    a new activity row."""
+@pytest.mark.parametrize("message,days", [
+    (LIVE_F2, 45),
+    ("Use 30 days for tree removal and re-run.", 30),
+])
+async def test_generate_wbs_standalone_f2_tree_removal_override_is_not_painted_on_site_clearance(
+    message, days,
+):
+    """The 'tree removal' -> 'site clearance' family alias was deleted in the
+    hardwiring sweep. The BOQ scope names 'General site clearance' and 'Removal
+    of ... chain link fence' — neither shares both the override's words — so the
+    override is not silently painted onto a site-clearance row."""
     container = ConstructionContainer()
     result = await container.generate_wbs(
         {"brief": _F2_BOQ_ASK, "boq_items": _F2_BOQ_ITEMS},
         {
             "target_count": 40,
-            "user_message": LIVE_F2,
+            "user_message": message,
         },
     )
     assert result.get("status") == "success"
-    applied = result.get("duration_overrides_applied") or []
-    assert applied, result.get("duration_overrides_unmatched")
-    assert applied[0]["days"] == 45
-    assert applied[0]["match"] == "tree removal"
-    assert applied[0]["activities_updated"] >= 1
     cleared = [
         a for a in result["activities"]
         if "site clearance" in a["name"].lower()
     ]
-    assert cleared
-    assert all(a["duration_days"] == 45 for a in cleared)
+    # the override no longer repaints a word-unrelated site-clearance row
+    assert all(a["duration_days"] != days for a in cleared)
