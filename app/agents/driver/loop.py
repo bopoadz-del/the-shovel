@@ -3,6 +3,7 @@ configured number of steps. Events have the shapes the chat stream already
 uses (status, tool_call, tool_result, token, end)."""
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -608,6 +609,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # Per call, in trace order: args, the result as the model was handed it,
     # ms. For the trace record only, never the DRIVER_TURN log line.
     kept: List[Dict[str, Any]] = []
+    # The full turn kept beside the masked trace (trace_record.full_turn): the
+    # tools offered this turn (each once, first seen), and the model's tool
+    # calls with their real arguments, in call order. Record only.
+    offered_specs: Dict[str, Dict[str, Any]] = {}
+    turn_calls: List[Dict[str, Any]] = []
     # Workflows that refused for a missing input and have not run since.
     # Record only: the refusal went back to the model as the tool result and
     # the model places it; what the model writes is what is shown.
@@ -633,6 +639,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             offered = offered + tools.sheet_schemas()
         elif round_msg is not None:
             round_msg["content"] = _round_note(step + 1, time.monotonic() - t0)
+        for spec in offered:
+            nm = (spec.get("function") or {}).get("name")
+            if nm and nm not in offered_specs:
+                offered_specs[nm] = spec
         trace.append({"step": step + 1, "hat": hat, "offered": len(offered),
                       "workflows": _offered_workflows(offered), "calls": []})
         # Streamed: each finished sentence is checked and sent while the model
@@ -740,6 +750,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             name = (call.get("function") or {}).get("name") or ""
             args, unreadable = _args(call)
             started, sent_args = time.monotonic(), _bounded(args, 2)
+            # The model's own call, with its real arguments, for the full turn
+            # (trace_record.full_turn) -- the masked form keeps sent_args.
+            turn_calls.append({"tool": name, "args": copy.deepcopy(args)})
             input_facts: List[str] = []
             yield turn_progress.tool_call({"type": "tool_call", "tool": name, "name": name,
                                             "args_preview": json.dumps(args)[:200]})
@@ -1134,7 +1147,14 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             temperature=llm.DECISION_TEMPERATURE, seed=llm.DECISION_SEED,
             build_sha=_build_sha(), project_setting=driver.CATALOGUE,
             index_offered=catalogue.offered_ids(msgs[0].get("content")),
-            entries_looked_up=trace_record.looked_up(trace), sheet=work)
+            entries_looked_up=trace_record.looked_up(trace), sheet=work,
+            system=str(msgs[0].get("content") or ""),
+            tools_offered=list(offered_specs.values()), messages=msgs[1:],
+            target_calls=turn_calls)
+        # The system message is kept once, under its hash; the record carries
+        # only the reference (record["full"]["system"]).
+        await off_loop(trace_store.put_system, record["full"]["system"],
+                       str(msgs[0].get("content") or ""))
         record_id = await off_loop(trace_store.save, record, conversation_id,
                                    user_id=user_id, project_id=project_id)
     _LOG.info("DRIVER_TURN %s", json.dumps({

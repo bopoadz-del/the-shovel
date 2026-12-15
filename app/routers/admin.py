@@ -405,6 +405,58 @@ def admin_trace_records(day: str = Query(..., description="UTC day, YYYY-MM-DD")
                     headers={"Content-Disposition": f'attachment; filename="trace_records_{day}.json"'})
 
 
+@router.post("/v1/admin/trace-records/stamp")
+def admin_stamp_trace_record(body: Dict[str, Any] = Body(...), auth: dict = Depends(require_api_key)):
+    """The door a tester run (or a user, through a tester tool) uses to stamp
+    one trace record verified: ``record_id``, ``by`` (``tester:<run>`` or
+    ``user:<id>``) and ``path_right`` (true/false), with an optional ``at``.
+    The stamp is persisted with the record. The model has no path here and
+    could not stamp even if it did: a verifier that is not a tester or a user
+    is refused."""
+    _require_admin(auth)
+    from app.agents.driver import trace_record, trace_store
+    record_id = str((body or {}).get("record_id") or "").strip()
+    by = str((body or {}).get("by") or "").strip()
+    path_right = (body or {}).get("path_right")
+    at = (body or {}).get("at")
+    if not record_id:
+        raise HTTPException(422, "Give the record_id to stamp.")
+    if not isinstance(path_right, bool):
+        raise HTTPException(422, "path_right must be true or false.")
+    try:
+        stamped = trace_store.stamp(record_id, by, path_right, at=str(at) if at else None)
+    except ValueError as why:
+        raise HTTPException(422, str(why))
+    if stamped is None:
+        raise HTTPException(404, f"No trace record {record_id!r}.")
+    return {"record_id": record_id, "verified": stamped.get("verified"),
+            "path_right": stamped.get("path_right"), "exportable": trace_record.exportable(stamped)}
+
+
+@router.get("/v1/admin/trace-records/export")
+def admin_export_trace_records(day: str = Query(..., description="UTC day, YYYY-MM-DD"),
+                               conversation_id: Optional[str] = Query(None),
+                               auth: dict = Depends(require_api_key)):
+    """The provider-neutral training rows of one UTC day's exportable trace
+    records (optionally one conversation's): each row's messages (the system
+    message put back from the store), the tools offered, and the target calls.
+    Every record that fails a gate is refused, with the gate(s) it failed
+    named under ``refused`` -- a held-back or unset question, an unverified or
+    wrong-path record, or a figure with no source never becomes a row."""
+    _require_admin(auth)
+    from app.agents.driver import trace_store
+    try:
+        rows = trace_store.records(day, conversation_id)
+    except ValueError:
+        raise HTTPException(422, "day must be a date written YYYY-MM-DD.")
+    out = trace_store.export_rows(rows)
+    body = json.dumps({"day": day, "conversation_id": conversation_id,
+                       "exported": len(out["rows"]), "rows": out["rows"],
+                       "refused": out["refused"]}, ensure_ascii=False, default=str)
+    return Response(content=body, media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="training_rows_{day}.json"'})
+
+
 _USER_PAGE_MAX = 50
 _USER_OFFSET_MAX = 10_000
 _USER_QUERY_MAX = 200
