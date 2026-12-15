@@ -1779,10 +1779,16 @@ KEPT_OFF = {
 }
 
 
-def test_the_only_lines_off_are_the_held_and_the_owners_dropped(shipped):
-    off = {line["id"] for pack in shipped.values() for part in ("formulas", "knowledge", "skills", "chains")
-           for line in pack[part] if not line["approved"]}
-    assert off == set(KEPT_OFF)
+@pytest.mark.parametrize("part,kept_off", [
+    ("formulas", {"formula:concrete_mix_design_sg", "formula:composite_column_design",
+                  "formula:seismic_base_shear", "formula:leed_points_estimate"}),
+    ("chains", {"package_cost_per_area", "monthly_values_to_delay_damages"}),
+    ("knowledge", set()),
+    ("skills", set()),
+])
+def test_the_only_lines_off_are_the_held_and_the_owners_dropped(shipped, part, kept_off):
+    off = {line["id"] for pack in shipped.values() for line in pack[part] if not line["approved"]}
+    assert off == kept_off and kept_off <= set(KEPT_OFF)
 
 
 @pytest.mark.parametrize("part", ["knowledge", "skills", "chains"])
