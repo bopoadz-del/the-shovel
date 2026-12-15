@@ -86,3 +86,34 @@ async def test_cost_estimate_from_the_benchmark_carries_a_currency_only_when_pri
     expected = BENCHMARK_CURRENCY if priced else None
     assert got["currency"] == expected
     assert got["summary"]["currency"] == expected
+
+
+@pytest.mark.parametrize("actual,average,impact", [(120, 100, 40), (90, 100, -20)])
+def test_cost_impact_names_no_currency(actual, average, impact):
+    """app.blocks.sympy_reasoning: _compute_cost_impacts."""
+    from app.blocks.sympy_reasoning import SymPyReasoningBlock
+
+    got = SymPyReasoningBlock()._compute_cost_impacts([
+        {"item_key": "k", "actual_cost": actual, "benchmark_avg": average,
+         "quantity": 2, "severity": "low"}])
+    assert got[0]["cost_impact"] == impact
+    assert not [key for key in got[0] if key.endswith("_usd")]
+
+
+@pytest.mark.parametrize("text", ["TWD 750", "750 TWD"])
+def test_memory_reads_a_figure_written_with_any_code(text):
+    """app.core.shovel_memory: value_figures."""
+    from app.core.shovel_memory import value_figures
+
+    assert "750" in " ".join(value_figures(text))
+    assert value_figures("chunk 750") == []
+
+
+@pytest.mark.parametrize("days", [3, 40])
+def test_prolongation_asks_for_a_daily_rate_in_no_named_currency(days):
+    """app.containers.construction.schedule: _calculate_prolongation_costs."""
+    from app.containers.construction import ConstructionContainer
+
+    got = ConstructionContainer()._calculate_prolongation_costs(days, [], None)
+    assert got["status"] == "error"
+    assert "money per day" in got["error"] and "USD" not in got["error"]
