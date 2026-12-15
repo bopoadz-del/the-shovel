@@ -1,12 +1,16 @@
-"""Every reader of money takes its currencies from app/core/currencies.py."""
+"""Every non-RAG reader of money takes its currencies from app/core/currencies.py.
+
+The RAG retrieval reader (app/core/rag/retriever.py) and the drawing-indexing
+classifier (app/core/drawing_chunk_classifier.py) are out of the one-currency
+sweep (owner, 15 Dec: "Leave the RAG out of the sweep"); they keep their own
+currency handling on main and are not asserted here.
+"""
 from __future__ import annotations
 
 import pytest
 
 from app.blocks.validation_pipeline import _check_dimensional, _lookup_range
-from app.core.drawing_chunk_classifier import _CURRENCY_RE
 from app.core.predefined_reasoning import _MONEY_FIG_RE
-from app.core.rag import retriever
 from app.lib import construction_formulas, construction_formulas_planning, source_labels
 from app.lib.construction_catalog import RATE_CARD_CURRENCY, UnifiedCatalog
 
@@ -17,26 +21,29 @@ BOTH = ["TWD", "SAR", "USD"]
 @pytest.mark.parametrize("code", BOTH)
 def test_every_reader_knows_the_code(code):
     text = f"{code} 1,200"
-    assert _CURRENCY_RE.search(text)
     assert _MONEY_FIG_RE.search(text)
     assert construction_formulas._normalize_ask(text) == "1,200"
     assert construction_formulas_planning._CURRENCY_RE.search(text).group(1) == code
-    assert retriever._part_summary_currency(text) == code
     assert code in source_labels._allowed_currencies(text, "", {}, {}, "")
     assert _check_dimensional(5.0, code)["pass"]
 
 
-@pytest.mark.parametrize("word", ["all 5", "try 3", "top 10"])
+@pytest.mark.parametrize("word", ["all 5", "try 3", "top 10", "cad 500", "rub 500", "tmt 500"])
 def test_an_ordinary_word_in_lower_case_is_not_a_code(word):
-    assert not _CURRENCY_RE.search(word)
+    # A code whose lower-case form is an ordinary word or a construction term
+    # (WORD_CODES: all/try/top; cad = CAD software; rub; tmt = reinforcement) is
+    # money only in capitals -- in lower case it stays the word.
     assert construction_formulas._normalize_ask(word) == word
+    assert not construction_formulas_planning._CURRENCY_RE.search(word)
 
 
-@pytest.mark.parametrize("written", ["riyal", "Riyals"])
-def test_a_riyal_with_no_country_named_stays_a_riyal(written):
-    assert retriever._normalise_currency_token(written) == "riyal"
-    assert retriever._part_summary_currency(f"total in {written}") == "riyal"
-    assert retriever._part_summary_currency("total") == ""
+@pytest.mark.parametrize("code,written", [("SAR", "sar 500"), ("JPY", "jpy 1,200")])
+def test_a_lower_case_code_is_still_read_as_money(code, written):
+    # "Nothing read today stops being read": a lower-case code that is not an
+    # ordinary word is still money ("sar 500", "jpy 1,200").
+    assert _MONEY_FIG_RE.search(written)
+    assert construction_formulas._normalize_ask(written) == written.split()[1]
+    assert construction_formulas_planning._CURRENCY_RE.search(written).group(1).upper() == code
 
 
 @pytest.mark.parametrize("material, metric", [("concrete", "rate_per_m3"), ("steel", "rate_per_kg")])
