@@ -153,6 +153,11 @@ def test_each_round_owes_its_instruction_once(flags, tools):
 def _stub_llm_key(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", STUB_TOKEN_02)
+    # _call_llm is scripted per-test, but a turn's final-answer stream still
+    # reaches the real provider and the net guard records it. Stand in for "no
+    # provider" so nothing leaves (the asserted answer comes from the script).
+    from tests import _no_provider
+    _no_provider.install(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

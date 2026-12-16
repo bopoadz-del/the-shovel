@@ -24,6 +24,15 @@ from PIL import Image
 
 from app.main import app
 from tests.conftest import is_extended_boot, requires_construction_kit
+
+
+@pytest.fixture(autouse=True)
+def _no_provider_egress(monkeypatch):
+    # These chained surfaces drive agent turns / workflows whose final model
+    # egress reaches the real provider; the net guard records it. Stand in for
+    # "no provider" so nothing leaves (see tests/_no_provider).
+    from tests import _no_provider
+    _no_provider.install(monkeypatch)
 from tests._dev_key import DEV_KEY
 from tests._fixture_values import PW_03
 

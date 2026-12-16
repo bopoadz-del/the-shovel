@@ -58,6 +58,8 @@ def test_unknown_action_falls_through_to_agent():
 
 
 def test_document_driven_injects_procurement_and_offers_doc_endpoint(monkeypatch):
+    _wbs_fakes.install(monkeypatch)
+
     async def fake_feed(ids):
         return ([{"equipment": "Generator", "lead_time_days": 200}],
                 [{"name": "RFS", "target_date": "2027-12-01"}])

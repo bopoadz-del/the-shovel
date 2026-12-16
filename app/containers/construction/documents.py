@@ -82,41 +82,37 @@ def _om_outline_from_text(text: str) -> Optional[Dict[str, Any]]:
 
 
 def _safety_briefing_from_text(text: str) -> Optional[Dict[str, Any]]:
-    t = text or ""
-    if not re.search(
-        r"safety briefing|haul[- ]road|public-interface|road diversion",
-        t,
-        re.I,
-    ):
+    """Draft a safety briefing from the works the caller describes.
+
+    (15 Dec: the former hardwired "Green Village diversion" briefing and its
+    haul-road/diversion keyword scan were removed whole — a safety briefing is
+    for the works the caller describes, not one named site; nothing is keyed on
+    wording and no project's own content lives in the code.)
+    """
+    scope = (text or "").strip()
+    if not scope:
         return None
+    headline = scope.splitlines()[0].strip()
     briefing = (
-        "Live-haul-road and public-interface safety briefing "
-        "for the Green Village diversion.\n\n"
-        "### Signage\n"
-        "Install and maintain the diversion / haul-road signs shown on "
-        "the Green Village road-diversion safety-signage drawing and the "
-        "Access and Haul Road Site Modifications revision. Keep warning, "
-        "direction, and temporary-works signs visible at every public interface.\n\n"
-        "### Speed control\n"
-        "Enforce the posted site and diversion speed limits. Place speed "
-        "repeater signs on the live haul road and at the village interface. "
-        "No overtaking in the diversion throat.\n\n"
-        "### Pedestrian crossing\n"
-        "Keep public crossings signed, lit if used after dusk, and marshalled "
-        "while haul traffic is running. Do not leave an unsigned gap between "
-        "the haul road and the village edge.\n\n"
-        "This briefing is drafted from the operator-named drawings. It is not "
-        "a substitute for the approved TMP."
+        "Safety briefing for the works described below. State the hazards of "
+        "these works and the control for each, the people at risk, the PPE and "
+        "any permits required, and the emergency arrangements; brief every "
+        "worker and record attendance. This is a draft from the operator brief "
+        "— not a substitute for the approved method statement, risk assessment "
+        "or traffic management plan, and it invents no site-specific control.\n\n"
+        f"Works: {scope}"
     )
     return {
         "status": "success",
         "action": "safety_briefing",
-        "title": "Live-haul-road safety briefing — Green Village diversion",
-        "signage": "Diversion and haul-road signs per the named drawings.",
-        "speed": "Posted site / diversion speed; no overtaking in the throat.",
-        "pedestrian": "Signed, marshalled crossings at the village interface.",
+        "title": f"Safety briefing — {headline[:80]}" if headline else "Safety briefing",
+        "scope": scope,
         "briefing": briefing,
-        "note": "Draft from operator-named drawings — not an approved TMP.",
+        "note": (
+            "Draft from the operator-described works — not an approved method "
+            "statement, risk assessment or TMP. Hazards and controls not "
+            "supplied are to be assessed on site, never invented."
+        ),
     }
 
 
@@ -805,8 +801,19 @@ class ConstructionDocumentsMixin:
 
         as_built_file = data.get("as_built_file") or p.get("as_built_file")
         design_file = data.get("design_file") or p.get("design_file")
-        tolerance_mm = float(p.get("tolerance_mm", 10))
-        element_type = p.get("element_type", "general")
+        # tolerance_mm and element_type are read from either channel (the
+        # deliverable dispatch may carry card inputs in input_data, not params),
+        # so a given tolerance actually reaches the comparison. 10 mm is the
+        # fallback only when none is given.
+        _tol = _first_given(data, p, "tolerance_mm")
+        tolerance_mm = float(_tol) if _tol is not None else 10.0
+        # Name which tolerance judged the comparison: the given value, or the
+        # assumed 10 mm default when none was given (never silent).
+        tolerance_basis = (
+            "given" if _tol is not None
+            else "assumed default 10 mm — none given; supply tolerance_mm to change it"
+        )
+        element_type = _first_given(data, p, "element_type") or "general"
 
         text = " ".join(
             str(x)
@@ -868,6 +875,7 @@ class ConstructionDocumentsMixin:
             "status": "success",
             "action": "as_built_deviation_report",
             "tolerance_mm": tolerance_mm,
+            "tolerance_basis": tolerance_basis,
             "element_type": element_type,
             "deviation_summary": {
                 "total_deviations": len(deviations),
@@ -2488,16 +2496,24 @@ class ConstructionDocumentsMixin:
         return {
             "status": "error",
             "action": "safety_briefing",
-            "error": "No haul-road / diversion / safety-briefing ask in the operator text.",
+            "error": (
+                "Provide the works or activity in the message — cannot draft a "
+                "safety briefing with no facts"
+            ),
         }
 
     async def job_requisition(self, input_data: Any, params: Dict) -> Dict:
-        """Draft a job requisition from operator facts.
+        """Draft a job requisition from the given title and scope.
 
-        Live M6: contracts-manager called wir_form then Groq 413'd. This
-        drafts the JR from the stated scope (NOC, poles, signage) without
-        inventing commercial terms that were not supplied.
+        Reads the works scope from the operator message and the title the card
+        offers (``procedure_title``); it invents no commercial terms, and what
+        is not given is named "not stated". (15 Dec: the former street-lighting
+        scope text and the NOC/pole/signage keyword and regex scans were
+        removed whole — a job requisition is for any works, not street
+        lighting; nothing is keyed on wording.)
         """
+        data = input_data if isinstance(input_data, dict) else {}
+        p = params or {}
         text = self._joined_operator_text(input_data, params)
         if not (text or "").strip():
             return {
@@ -2508,46 +2524,12 @@ class ConstructionDocumentsMixin:
                     "a job requisition with no facts"
                 ),
             }
-        noc = ""
-        noc_m = re.search(
-            r"(AM Rev Design NOC[^.]{0,80}|NOC[^.]*?expir\w+\s+\d{1,2}\s+\w+\s+\d{4})",
-            text,
-            re.IGNORECASE,
-        )
-        if noc_m:
-            noc = noc_m.group(1).strip()
-        poles = ""
-        poles_m = re.search(
-            r"(solar\s+6\s+to\s+8\s*m[^.]{0,80}|1x120W[^.]{0,60})",
-            text,
-            re.IGNORECASE,
-        )
-        if poles_m:
-            poles = poles_m.group(1).strip()
-        expiry = ""
-        exp_m = re.search(
-            r"expir\w+\s+(\d{1,2}\s+\w+\s+\d{4})",
-            text,
-            re.IGNORECASE,
-        )
-        if exp_m:
-            expiry = exp_m.group(1)
-        scope_bits = []
-        if re.search(r"street[-\s]?light", text, re.I):
-            scope_bits.append("Street-lighting installation")
-        if poles:
-            scope_bits.append(poles)
-        if re.search(r"traffic signage", text, re.I):
-            scope_bits.append("Traffic signage")
-        if re.search(r"road markings", text, re.I):
-            scope_bits.append("Road markings")
-        if re.search(r"grand mosque", text, re.I):
-            scope_bits.append("Grand Mosque Phase 2 VO items")
-        scope = "; ".join(scope_bits) or (
-            "Works described in the operator message"
-        )
         from app.core.procedure_actions import procedure_metadata
         meta = procedure_metadata("job_requisition", project_id=_project_id_of(input_data, params))
+        # The scope is the works the caller describes; no scope is assumed.
+        scope = text.strip()
+        title_input = str(p.get("procedure_title") or data.get("procedure_title") or "").strip()
+        headline = title_input or (scope.splitlines()[0].strip() if scope else "")
         return {
             "status": "success",
             "action": "job_requisition",
@@ -2555,29 +2537,26 @@ class ConstructionDocumentsMixin:
             "procedure_id": meta["procedure_id"],
             "jr_number": "DRAFT-JR",
             "issued": False,
-            "title": (
-                "Job requisition — street-lighting installation"
-                if re.search(r"street[-\s]?light", text, re.I)
-                else "Job requisition"
-            ),
+            "title": f"Job requisition — {headline[:80]}" if headline else "Job requisition",
             "scope": scope,
-            "noc": noc,
-            "noc_expiry": expiry,
+            # Commercial references not supplied as inputs are named, not invented.
+            "noc": "not stated",
+            "noc_expiry": "not stated",
             "prequalification": [
-                "Valid lighting / electrical contractor classification",
-                "Evidence of similar street-lighting or solar-pole installations",
-                "HSE plan covering live-road and public-interface works",
-                "Capacity to supply and install the stated pole type and wattage",
+                "Relevant experience in works of this type and scale",
+                "Method statement and inspection-and-test plan for the works",
+                "Health, safety and environment record and resources",
             ],
             "shortlist_rubric": [
-                {"criterion": "Technical compliance with NOC and VO items", "weight": "40%"},
-                {"criterion": "Programme and mobilisation to the stated expiry", "weight": "20%"},
-                {"criterion": "HSE / live-road method", "weight": "20%"},
+                {"criterion": "Technical compliance with the stated scope", "weight": "40%"},
+                {"criterion": "Programme and mobilisation", "weight": "20%"},
+                {"criterion": "HSE / method", "weight": "20%"},
                 {"criterion": "Commercial offer (when priced)", "weight": "20%"},
             ],
             "note": (
-                "Draft job requisition from operator-supplied facts — not an "
-                "issued purchase order. Missing commercial terms are left blank."
+                "Draft job requisition from the operator-supplied scope — not an "
+                "issued purchase order. A NOC or commercial term not supplied is "
+                "left as 'not stated', never invented."
             ),
             "procedure_context": {
                 "orchestrator_action": "job_requisition",

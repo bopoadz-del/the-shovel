@@ -27,6 +27,14 @@ import pytest
 from app.agents import runtime
 
 
+@pytest.fixture(autouse=True)
+def _no_provider_egress(monkeypatch):
+    # A driven agent turn's final model egress reaches the real provider and the
+    # net guard records it. Stand in for "no provider" so nothing leaves.
+    from tests import _no_provider
+    _no_provider.install(monkeypatch)
+
+
 # ---------------------------------------------------------------- F31
 
 

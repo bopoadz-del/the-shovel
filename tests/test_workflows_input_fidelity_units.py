@@ -28,6 +28,25 @@ def c():
     return ConstructionContainer()
 
 
+@pytest.fixture(autouse=True)
+def _no_model(monkeypatch):
+    # A few container methods here (e.g. daily_site_report's narrative) call the
+    # model for prose; in CI there is no provider key, so that call failed and
+    # the method fell back to its deterministic output — which is what these
+    # input-fidelity tests assert on. The permanent net guard (tests/conftest.py)
+    # refuses and RECORDS a model/provider call even when it is swallowed,
+    # failing the test at teardown. Stand in for "no provider": raise before any
+    # socket opens, so the deterministic output stands and nothing leaves.
+    # (The guard is scoped to the provider egress, so daily_site_report's live
+    # weather lookup — a general third-party call — is left untouched here.)
+    from app.core import llm_client
+
+    def _no_provider(*_a, **_k):
+        raise RuntimeError("model disabled in tests (no provider configured)")
+
+    monkeypatch.setattr(llm_client, "complete", _no_provider)
+
+
 # ── helpers.as_rows ────────────────────────────────────────────────────────
 @pytest.mark.parametrize("value,expected", [
     ("beam", [{"description": "beam"}]),
@@ -612,3 +631,87 @@ async def test_commissioning_held_vs_unheld(c, systems, status):
     assert out["status"] == status
     if status == "success":
         assert "reservoir" in out["checklists_by_system"]
+
+
+# ── documents.as_built_deviation_report: judges by the given tolerance_mm ───
+@pytest.mark.parametrize("tol,has_deviation", [(5, True), (10, False)])
+@pytest.mark.parametrize("channel", ["input_data", "params"])
+@pytest.mark.asyncio
+async def test_as_built_judges_by_given_tolerance(c, tol, has_deviation, channel):
+    # A 7 mm deviation is outside a 5 mm tolerance and inside a 10 mm one; the
+    # given tolerance reaches the comparison from either channel.
+    payload = {"measurements": [{"point": "P1", "value": 107}],
+               "design_measurements": [{"point": "P1", "value": 100}],
+               "tolerance_mm": tol}
+    out = (await c.as_built_deviation_report(payload, {})) if channel == "input_data" \
+        else (await c.as_built_deviation_report({}, payload))
+    assert out["status"] == "success"
+    assert out["tolerance_mm"] == float(tol)
+    assert out["tolerance_basis"] == "given"
+    assert (out["deviation_summary"]["total_deviations"] > 0) is has_deviation
+
+
+@pytest.mark.parametrize("meas,design", [
+    ([{"point": "P1", "value": 107}], [{"point": "P1", "value": 100}]),
+    ([{"point": "A", "value": 212}], [{"point": "A", "value": 210}]),
+])
+@pytest.mark.asyncio
+async def test_as_built_names_assumed_tolerance_when_none_given(c, meas, design):
+    # With no tolerance given, the result says which value was used (10 mm) and
+    # that it was assumed — never a silent default — whatever the measurements.
+    out = await c.as_built_deviation_report(
+        {"measurements": meas, "design_measurements": design}, {})
+    assert out["status"] == "success"
+    assert out["tolerance_mm"] == 10.0
+    assert "assumed" in out["tolerance_basis"].lower()
+
+
+# ── documents.job_requisition: uses the given title and scope, nothing canned ─
+@pytest.mark.parametrize("title,scope", [
+    ("Site Engineer", "Requisition for formwork carpenters for the tower core"),
+    ("Steel Fixer", "Supply and fix rebar to the raft foundation"),
+])
+@pytest.mark.asyncio
+async def test_job_requisition_uses_given_title_and_scope(c, title, scope):
+    out = await c.job_requisition({"message": scope, "procedure_title": title}, {})
+    assert out["status"] == "success"
+    assert title in out["title"]           # the given title, not a canned one
+    assert scope in out["scope"]           # the given scope, verbatim
+    # The street-lighting scope and its keywords are gone from the code.
+    blob = json.dumps(out).lower()
+    assert "street-light" not in blob and "solar" not in blob
+    # A NOC not supplied is named, never invented.
+    assert out["noc"] == "not stated"
+
+
+@pytest.mark.parametrize("payload", [{}, {"noc": "pending"}])
+@pytest.mark.asyncio
+async def test_job_requisition_refuses_without_scope(c, payload):
+    # Nothing to work from (no scope), through either empty shape → refused.
+    out = await c.job_requisition(payload, {})
+    assert out["status"] == "error"
+
+
+# ── documents.safety_briefing: drafts from the given works, nothing canned ──
+@pytest.mark.parametrize("scope", [
+    "Deep excavation next to a live carriageway on night shift",
+    "Working at height on the facade with a mast climber",
+])
+@pytest.mark.asyncio
+async def test_safety_briefing_uses_given_scope_not_a_canned_site(c, scope):
+    out = await c.safety_briefing({"message": scope}, {})
+    assert out["status"] == "success"
+    assert scope in out["briefing"]            # drafted from the given works
+    blob = json.dumps(out).lower()
+    # the former hardwired single-project briefing is gone from the code
+    assert "green village" not in blob
+    assert "safety-signage drawing" not in blob
+    assert "access and haul road" not in blob
+
+
+@pytest.mark.parametrize("payload", [{}, {"message": ""}])
+@pytest.mark.asyncio
+async def test_safety_briefing_refuses_without_facts(c, payload):
+    # No works described (absent or empty) → refused, never a canned briefing.
+    out = await c.safety_briefing(payload, {})
+    assert out["status"] == "error"

@@ -13,6 +13,16 @@ from fastapi.testclient import TestClient
 from app.main import app
 from tests._dev_key import DEV_KEY
 
+
+@pytest.fixture(autouse=True)
+def _no_provider_egress(monkeypatch):
+    # The schedule-from-document / brief endpoints synthesise via the provider;
+    # the net guard records that call. Stand in for "no provider" so nothing
+    # leaves. A per-test complete_json fake (for the brief->WBS path) still wins,
+    # because it is applied after this autouse fixture.
+    from tests import _no_provider
+    _no_provider.install(monkeypatch)
+
 H = {"Authorization": "Bearer " + DEV_KEY}
 _XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 

@@ -14,6 +14,14 @@ import app.routers.chat as chat_mod
 from tests._dev_key import DEV_KEY
 from tests import _wbs_fakes
 
+
+@pytest.fixture(autouse=True)
+def _no_provider_egress(monkeypatch):
+    # A predefined /v1/chat/stream turn's final-answer stream reaches the real
+    # provider; the net guard records it. Stand in for "no provider".
+    from tests import _no_provider
+    _no_provider.install(monkeypatch)
+
 H = {"Authorization": "Bearer " + DEV_KEY}
 
 

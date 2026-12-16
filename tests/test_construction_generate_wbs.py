@@ -19,6 +19,14 @@ import pytest
 
 from app.containers.construction import ConstructionContainer
 
+
+@pytest.fixture(autouse=True)
+def _no_provider_egress(monkeypatch):
+    # The deliverable's closing synthesis reaches the real provider; the net
+    # guard records it. Stand in for "no provider" (see tests/_no_provider).
+    from tests import _no_provider
+    _no_provider.install(monkeypatch)
+
 # A WBS-outline + BOQ ask elects the BOQ scope path; boq_items are the measured
 # rows (one package + activity per row). Each row carries a STATED productivity
 # rate so its duration is kernel-derived (the shipped norm table is empty until
