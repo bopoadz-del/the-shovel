@@ -37,6 +37,11 @@ def _stub_llm_key(monkeypatch):
     # iter-0 and force synthesis immediately. These tests pin the older
     # "model calls the tool, THEN we lock" path.
     monkeypatch.setenv("AGENT_COMMISSIONING_PREDISPATCH", "0")
+    # _call_llm is scripted per-test, but a turn's final-answer stream still
+    # reaches the real provider and the net guard records it. Stand in for "no
+    # provider" so nothing leaves (the asserted answer comes from the script).
+    from tests import _no_provider
+    _no_provider.install(monkeypatch)
 
 
 def _pa_agent():
