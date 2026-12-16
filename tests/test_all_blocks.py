@@ -10,6 +10,17 @@ import time
 from typing import Dict, List, Tuple
 from datetime import datetime
 
+
+@pytest.fixture(autouse=True)
+def _no_provider_egress(monkeypatch):
+    # A block that reaches the model would leak the provider call the net guard
+    # records; stand in for "no provider" so nothing leaves. General third-party
+    # block calls (web, search, OneDrive) are not provider hosts and are left
+    # untouched (see tests/_no_provider).
+    from tests import _no_provider
+    _no_provider.install(monkeypatch)
+
+
 # Add project root to path
 sys.path.insert(0, '/workspaces/SSDPPG')
 

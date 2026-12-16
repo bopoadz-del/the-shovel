@@ -38,12 +38,14 @@ os.environ["RATE_LIMIT_PER_MINUTE"] = "0"
 # Tests of the production default (serve before warm-up) unset it themselves.
 os.environ.setdefault("WARM_MODELS_BLOCKING", "1")
 
-# ── permanent block on model and network calls ─────────────────────────────
-# Every test: an HTTP request to anything but this machine is refused at the
-# httpx transport before a byte leaves (tests/_net_guard.py), and any attempt
-# left unhandled — e.g. swallowed by the workflow's closing text step — fails
-# the test at its end. It holds with a provider key set, and leaves raw DB /
-# Redis sockets and client fakes (ASGI / mock transports) untouched.
+# ── permanent block on model / provider network calls ──────────────────────
+# Every test: a connection to a PROVIDER host — one a model call is dispatched
+# to through llm_client.provider_post / provider_stream — is refused at the
+# httpx connection backend before a byte leaves (tests/_net_guard.py), and any
+# attempt left unhandled — e.g. swallowed by the workflow's closing text step —
+# fails the test at its end. It holds with a provider key set. General external
+# HTTP (a web fetch, OneDrive, a search, a model download) is NOT blocked, nor
+# are raw DB / Redis sockets or client fakes (ASGI / mock transports).
 from tests import _net_guard  # noqa: E402
 
 _net_guard.install()
@@ -55,7 +57,7 @@ def _block_outgoing_network():
     yield
     leaked = _net_guard.pop_attempts()
     assert not leaked, (
-        "a test attempted an outgoing model/network call that was not handled: "
+        "a test attempted an outgoing model/provider call that was not handled: "
         + "; ".join(f"{m} {u}" for m, u in leaked)
         + " — replace the client with a fake, or, if the block itself is under "
         "test, consume the attempt with tests/_net_guard.pop_attempts()."

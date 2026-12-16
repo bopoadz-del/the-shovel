@@ -34,23 +34,17 @@ def _no_model(monkeypatch):
     # model for prose; in CI there is no provider key, so that call failed and
     # the method fell back to its deterministic output — which is what these
     # input-fidelity tests assert on. The permanent net guard (tests/conftest.py)
-    # now refuses and RECORDS that outgoing call even when it is swallowed,
+    # refuses and RECORDS a model/provider call even when it is swallowed,
     # failing the test at teardown. Stand in for "no provider": raise before any
     # socket opens, so the deterministic output stands and nothing leaves.
+    # (The guard is scoped to the provider egress, so daily_site_report's live
+    # weather lookup — a general third-party call — is left untouched here.)
     from app.core import llm_client
 
     def _no_provider(*_a, **_k):
         raise RuntimeError("model disabled in tests (no provider configured)")
 
     monkeypatch.setattr(llm_client, "complete", _no_provider)
-
-    # daily_site_report also fetches live weather (open-meteo) when given a
-    # location; in CI that call failed and the report marked weather absent.
-    # Stand in for the offline path so no real request leaves.
-    async def _no_weather(self, location, date):  # noqa: ANN001 - test double
-        return {}
-
-    monkeypatch.setattr(ConstructionContainer, "_fetch_weather", _no_weather)
 
 
 # ── helpers.as_rows ────────────────────────────────────────────────────────

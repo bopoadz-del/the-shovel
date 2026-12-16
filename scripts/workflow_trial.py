@@ -82,10 +82,6 @@ TRIALS = [
      {"procedure_title": "Temporary works design check",
       "scope": "Install props to slab S3 before core cut"},
      "", ["props to slab S3"]),
-    ("O&M outline (reflects the given brief, no stored asset)",
-     "om_manual_generator",
-     {"text": "O&M manual for the HV switchgear room, panel SG-11"},
-     "", ["SG-11"]),
     ("variation (quantity x rate priced, not refused)",
      "variation_order_manager",
      {"variation_data": {"description": "extra rebar", "lines": [

@@ -21,6 +21,15 @@ from app.agents.runtime import Agent
 from app.core import turn_progress
 from tests._fixture_values import STUB_TOKEN_02
 
+
+@pytest.fixture(autouse=True)
+def _no_provider_egress(monkeypatch):
+    # _call_llm is scripted per-test; a streamed turn's final-answer stream
+    # still reaches the real provider and the net guard records it. Stand in
+    # for "no provider" so nothing leaves (see tests/_no_provider).
+    from tests import _no_provider
+    _no_provider.install(monkeypatch)
+
 _TOOL = "tally_widget_rows"
 _QUERY = "orange gaskets on level nine"
 
