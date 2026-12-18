@@ -103,6 +103,19 @@ TRIALS = [
      "om_manual_generator",
      {"text": "O&M manual outline for the passenger lifts and the escalators"},
      "", ["passenger lifts", "escalators"]),
+    # Two UNRELATED WIR jobs, model blocked: the form reflects the activity,
+    # facts and (given) location in the brief — no one-project location
+    # vocabulary (Boulevard / Zone / station code) is matched or invented.
+    ("WIR (blinding pour, week + class + volume)",
+     "wir_form",
+     {"text": "Raise a work inspection request for the blinding concrete "
+              "pour, Week 12, C-25 OPC, 15 m3"},
+     "", ["blinding concrete pour", "Week 12"]),
+    ("WIR (manhole collar pour, numbering + supplier)",
+     "wir_form",
+     {"text": "Raise an inspection request for the manhole collar pour, "
+              "6 manholes MH-7 to MH-12, C-40 SRC, supplier Acme"},
+     "", ["manhole collar pour", "MH-7 to MH-12", "supplier Acme"]),
 ]
 
 

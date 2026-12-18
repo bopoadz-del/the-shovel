@@ -78,7 +78,19 @@ async def test_inspection_request_routes_to_wir_form_not_photo_qa():
     assert result.get("action") == "wir_form"
     assert result.get("error") != "No inspection image provided"
     assert result["hold_points"]
-    assert "zone b" in (result.get("location") or "").lower()
+    # The fixed Boulevard / Zone / station-code location vocabulary was removed:
+    # an inline location is no longer guessed from the free text, so the form
+    # points back to the operator's message instead of inventing one.
+    assert result.get("location") == "as stated by the operator"
+    # A location given as a field still flows through unchanged (the general
+    # channel, not a one-project vocabulary).
+    with_loc = await ConstructionContainer().route(
+        "inspection_request",
+        {"text": "inspection request for the blinding concrete pour",
+         "location": "North yard, bay 3"},
+        {"action": "inspection_request"},
+    )
+    assert with_loc.get("location") == "North yard, bay 3"
 
 
 @requires_construction_kit
@@ -93,6 +105,23 @@ async def test_empty_inspection_request_still_drafts_skeleton():
     assert result.get("action") == "wir_form"
     assert result["wir_number"] == "DRAFT-WIR"
     assert result["issued"] is False
+
+
+@requires_construction_kit
+@pytest.mark.parametrize("brief", [
+    "Work inspection request. Week 9, C-25, 10 m3.",
+    "Inspection request raised today. 12 m3, supplier Beta.",
+])
+@pytest.mark.asyncio
+async def test_wir_activity_reads_not_stated_when_brief_names_none(brief):
+    from app.containers.construction import ConstructionContainer
+
+    # Facts are given (week, class, volume, supplier) but the work itself is not
+    # named — the activity reads "not stated", never a sentence guessed from a
+    # keyword.
+    result = await ConstructionContainer().wir_form({"text": brief}, {})
+    assert result["status"] == "success"
+    assert result["activity"] == "not stated"
 
 
 def test_message_wants_wir_form_m15_not_definition():
