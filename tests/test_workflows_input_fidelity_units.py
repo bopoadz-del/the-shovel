@@ -706,12 +706,12 @@ def test_as_built_volume_note_is_none_without_two_figures():
     ("Work Inspection Request for the blinding concrete pour, Week 12, "
      "C-25 OPC, 15 m3",
      {"week": "12", "mix": "C-25OPC", "volume_m3": "15",
-      "activity": "Blinding concrete pour"}),
-    ("Inspection request for 6 manholes MH-7 to MH-12, collar pour, "
-     "C-40 SRC, 22 m3, supplier Acme",
+      "activity": "blinding concrete pour"}),
+    ("Inspection request for the manhole collar pour, 6 manholes "
+     "MH-7 to MH-12, C-40 SRC, 22 m3, supplier Acme",
      {"manhole_count": 6, "manhole_range": "MH-7 to MH-12", "mix": "C-40 SRC",
       "volume_m3": "22", "supplier": "Acme",
-      "activity": "Stormwater manhole collar concrete pour"}),
+      "activity": "manhole collar pour"}),
 ])
 def test_wir_facts_read_as_given_with_no_invented_location(c, text, expected):
     # Two unrelated WIR briefs give two different fact sets, each read from what
@@ -723,9 +723,43 @@ def test_wir_facts_read_as_given_with_no_invented_location(c, text, expected):
     for key, value in expected.items():
         assert facts.get(key) == value
     assert "location" not in facts
+    # The activity is a verbatim phrase of the brief — every word of it was in
+    # the brief; no sentence was invented.
+    assert all(w in text.lower() for w in facts["activity"].lower().split())
     blob = json.dumps(facts).lower()
     for canned in ("boulevard", "zone ", "pwps"):
         assert canned not in blob
+
+
+# ── documents._wir_facts_from_text: activity is the caller's words, never a
+#    fixed sentence chosen by a keyword ────────────────────────────────────
+@pytest.mark.parametrize("text,activity", [
+    # Both briefs contain "collar"; the first is a pipe collar — not a manhole
+    # and not stormwater — so a keyword map that said "Stormwater manhole collar
+    # concrete pour" would invent three words it never used.
+    ("Raise an inspection request for the pipe collar weld, C-30, 4 m3",
+     "pipe collar weld"),
+    ("Raise an inspection request for the manhole collar pour, 6 manholes "
+     "MH-7 to MH-12, C-40 SRC",
+     "manhole collar pour"),
+])
+def test_wir_activity_is_the_callers_words_not_a_keyword_sentence(c, text, activity):
+    facts = c._wir_facts_from_text(text)
+    assert facts.get("activity") == activity
+    # made only of words the brief used
+    assert all(w in text.lower() for w in activity.lower().split())
+    # the removed keyword map's invented words never appear unless the brief did
+    if "stormwater" not in text.lower():
+        assert "stormwater" not in (facts.get("activity") or "").lower()
+    if "manhole" not in text.lower():
+        assert "manhole" not in (facts.get("activity") or "").lower()
+
+
+def test_wir_activity_absent_when_brief_names_none(c):
+    # A brief that names no work gives no activity (the form then reads "not
+    # stated"); nothing is guessed from a keyword.
+    facts = c._wir_facts_from_text("Work inspection request. Week 9, C-25, 10 m3.")
+    assert "activity" not in facts
 
 
 # ── documents.job_requisition: uses the given title and scope, nothing canned ─

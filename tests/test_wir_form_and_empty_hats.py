@@ -107,6 +107,23 @@ async def test_empty_inspection_request_still_drafts_skeleton():
     assert result["issued"] is False
 
 
+@requires_construction_kit
+@pytest.mark.parametrize("brief", [
+    "Work inspection request. Week 9, C-25, 10 m3.",
+    "Inspection request raised today. 12 m3, supplier Beta.",
+])
+@pytest.mark.asyncio
+async def test_wir_activity_reads_not_stated_when_brief_names_none(brief):
+    from app.containers.construction import ConstructionContainer
+
+    # Facts are given (week, class, volume, supplier) but the work itself is not
+    # named — the activity reads "not stated", never a sentence guessed from a
+    # keyword.
+    result = await ConstructionContainer().wir_form({"text": brief}, {})
+    assert result["status"] == "success"
+    assert result["activity"] == "not stated"
+
+
 def test_message_wants_wir_form_m15_not_definition():
     assert _message_wants_wir_form(M15)
     assert _message_wants_wir_form(

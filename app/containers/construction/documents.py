@@ -2245,7 +2245,7 @@ class ConstructionDocumentsMixin:
         template = facts.get("template") or ""
         wir_number = facts.get("wir_number") or "DRAFT-WIR"
         location = facts.get("location") or "as stated by the operator"
-        activity = facts.get("activity") or "Works described in the operator message"
+        activity = facts.get("activity") or "not stated"
         mix = facts.get("mix") or ""
         volume = facts.get("volume_m3")
         volume_s = f"{volume} m³" if volume not in (None, "") else ""
@@ -2407,13 +2407,25 @@ class ConstructionDocumentsMixin:
         # than inventing one. The week, volume, concrete class, manhole count and
         # numbering, and supplier below are read as given, not from any fixed
         # project vocabulary.)
-        if re.search(r"\b(collar|collars|blinding|pour)\b", t, re.I):
-            if re.search(r"\bcollar", t, re.I):
-                facts["activity"] = "Stormwater manhole collar concrete pour"
-            elif re.search(r"\bblinding\b", t, re.I):
-                facts["activity"] = "Blinding concrete pour"
-            else:
-                facts["activity"] = "Concrete pour"
+        # The activity is the caller's own words for the work — the phrase of the
+        # brief that names what is being inspected, taken verbatim — or left
+        # unset (the form then reads "not stated"). No fixed activity sentence is
+        # chosen by a keyword and no word is added that the brief did not use.
+        # (18 Dec: the "collar"/"blinding"/"pour" → fixed-sentence map was
+        # removed; it turned any "collar" into a "stormwater manhole … pour" the
+        # caller never wrote — a sewer, pipe or column collar became a stormwater
+        # manhole. The phrase after "inspection request … for [the]" is read as
+        # written instead.)
+        act = re.search(
+            r"(?:work inspection request|inspection request)"
+            r"[^,.;:\n]*?\bfor\s+(?:the\s+|a\s+|an\s+)?([^,.;:\n]+)",
+            t,
+            re.IGNORECASE,
+        )
+        if act:
+            phrase = act.group(1).strip(" -–—\t")
+            if phrase:
+                facts["activity"] = phrase
         for token in re.findall(r"\S+\.(?:docx|doc|xlsx)", t, re.IGNORECASE):
             if "wir" in token.lower():
                 facts["template"] = token.strip(".,;:()")

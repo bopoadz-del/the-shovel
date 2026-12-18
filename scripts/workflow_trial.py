@@ -110,12 +110,12 @@ TRIALS = [
      "wir_form",
      {"text": "Raise a work inspection request for the blinding concrete "
               "pour, Week 12, C-25 OPC, 15 m3"},
-     "", ["Blinding concrete pour", "Week 12"]),
+     "", ["blinding concrete pour", "Week 12"]),
     ("WIR (manhole collar pour, numbering + supplier)",
      "wir_form",
      {"text": "Raise an inspection request for the manhole collar pour, "
               "6 manholes MH-7 to MH-12, C-40 SRC, supplier Acme"},
-     "", ["MH-7 to MH-12", "supplier Acme"]),
+     "", ["manhole collar pour", "MH-7 to MH-12", "supplier Acme"]),
 ]
 
 
