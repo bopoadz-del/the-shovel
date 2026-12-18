@@ -87,7 +87,7 @@
     },
     {
       "id": "formula:excavation_volume",
-      "fingerprint": "sha256:2eda6765c25937f8",
+      "fingerprint": "sha256:5b8fd14d509218bf",
       "approved": true,
       "purpose": "In-situ (bank) volume of soil dug from a rectangular pit or trench, and the loose volume after bulking (bank times bulking_factor, 1.25 for 25 percent), for haulage and disposal. The factor is never assumed: without it only the bank volume is given and the result says the factor is needed; a figure below 1, or a bulking_percent, is refused with the factor form named.",
       "not_to_be_confused_with": [
@@ -101,7 +101,8 @@
         }
       ],
       "stage": 50,
-      "verified_by": "read"
+      "verified_by": "read",
+      "when_not": "A trench or pit with sloped sides: it takes straight sides only, and on a sloped section it gives too little. Work the sloped section in arithmetic steps: the top width is the bottom width plus twice the depth times the side slope's run for one of rise, the section area is the mean of top and bottom width times the depth, and the bank volume is that area times the length."
     },
     {
       "id": "formula:pe_unit_convert",
@@ -227,9 +228,9 @@
     },
     {
       "id": "knowledge:where_to_find_it",
-      "fingerprint": "sha256:256279b12df4d11a",
+      "fingerprint": "sha256:dea81975e9c7f6fe",
       "approved": true,
-      "purpose": "The source map: for each kind of figure (a rate, a quantity, a productivity, a duration, a price) it says which of the project's own documents usually holds it and how to work it out from the project's own programme and data. It holds no figures. To read first, before any norm or market price, so the project's own figure is found and used.",
+      "purpose": "The source map: for each kind of figure (a rate, a quantity, a productivity, a duration, a price) it says which of the project's own documents usually holds it and how to work it out from the project's own programme and data. It holds no figures. To read first, before any norm or market price, so the project's own figure is found and used. In short: a rate for an item of work is in the priced bill; a duration is in the programme; dimensions, thicknesses, grades and bar sizes are on the drawings, then in the specification; crews and plant on site are in the daily reports; quantities done are in the progress records; payment, retention and damages are in the contract; what is inspected and how often is in the inspection and test plan.",
       "not_to_be_confused_with": [
         {
           "id": "knowledge:cost_buildup_norms",

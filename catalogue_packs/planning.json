@@ -23,7 +23,7 @@
     },
     {
       "id": "formula:cpm_network",
-      "fingerprint": "sha256:f2bb92fb938ad926",
+      "fingerprint": "sha256:dccc32a5d2396890",
       "approved": true,
       "purpose": "Forward and backward pass over a whole activity network with its links and lags: early and late dates, total and free float of every activity, the project duration and the critical path.",
       "not_to_be_confused_with": [
@@ -33,7 +33,7 @@
         }
       ],
       "stage": 50,
-      "when_not": "When the dates of one activity are already known and only its float is wanted: that is critical_path_float. It assumes no durations or logic; they are supplied. Calendar dates come only with a project start and the project's working week (calendar work_weekdays): with a start and no working week it asks for one and assumes none.",
+      "when_not": "When the dates of one activity are already known and only its float is wanted: that is critical_path_float. It assumes no durations or logic; they are supplied. Calendar dates come only with a project start and the project's working week (calendar work_weekdays): with a start and no working week it asks for one and assumes none. As a step on the working sheet it keeps one value, the project duration: the critical path and every activity's dates and floats are a table, and a table is read by calling the calculator itself, not from a sheet step.",
       "feeds": [
         {
           "id": "formula:critical_path_float",
