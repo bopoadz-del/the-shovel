@@ -106,10 +106,16 @@ def _safety_briefing_from_text(text: str) -> Optional[Dict[str, Any]]:
 
 
 def _as_built_volume_facts_from_text(text: str) -> Optional[Dict[str, Any]]:
-    """Draft an as-built volume note from planned vs poured figures.
+    """Draft an as-built volume note from the planned vs poured figures given.
 
-    Live M12: planned 350 m3 versus poured 310 m3 — no drawing pair, so
-    ``as_built_deviation_report`` used to error and the hat then 413'd.
+    When a volume ask carries a planned and a poured (or actual / as-built)
+    figure but no drawing pair, ``as_built_deviation_report`` cannot run a
+    dimensional comparison; this reads the two figures as given and states the
+    shortfall from them, saying plainly it is not a drawing-to-drawing check.
+    The figures, dates and element are whatever the caller wrote — nothing is
+    assumed. (18 Dec: the one-project station-code location pattern and the
+    one-case figures in this docstring were removed; the location now reads
+    "not stated" unless the caller gives one elsewhere.)
     """
     t = text or ""
     planned = re.search(
@@ -143,13 +149,12 @@ def _as_built_volume_facts_from_text(text: str) -> Optional[Dict[str, Any]]:
         r"\b(\d{1,2}\s+\w+\s+\d{4})\b",
         t,
     )
-    loc = re.search(r"\b(PWPS[-\s]?\d+[^\s,]*)\b", t, re.IGNORECASE)
     return {
         "status": "success",
         "action": "as_built_deviation_report",
         "execution_mode": "drafted",
         "element_type": "volume",
-        "location": loc.group(1) if loc else "",
+        "location": "not stated",
         "planned_m3": p_m3,
         "poured_m3": a_m3,
         "shortfall_m3": shortfall,

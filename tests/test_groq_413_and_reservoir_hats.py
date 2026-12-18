@@ -534,13 +534,14 @@ def test_as_built_and_claim_helpers_parse_operator_facts():
     )
 
     vs = _as_built_volume_facts_from_text(
-        "PWPS-09 blinding 350 m3 versus 310 m3 on 7 January 2025"
+        "concrete blinding 350 m3 versus 310 m3 on 7 January 2025"
     )
     assert vs["planned_m3"] == 350
     assert vs["poured_m3"] == 310
     assert vs["shortfall_m3"] == 40
     assert vs["shortfall_percent"] == 11.43
-    assert vs["location"].startswith("PWPS")
+    # No location was given, so none is invented — the station-code pattern is gone.
+    assert vs["location"] == "not stated"
     assert _as_built_volume_facts_from_text("no volumes here") is None
 
     facts = _delay_claim_facts_from_text(M9)
