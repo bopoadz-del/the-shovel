@@ -700,6 +700,34 @@ def test_as_built_volume_note_is_none_without_two_figures():
     assert documents._as_built_volume_facts_from_text("no volumes here") is None
 
 
+# ── documents.ConstructionContainer._wir_facts_from_text: facts as given, no
+#    invented location ──────────────────────────────────────────────────────
+@pytest.mark.parametrize("text,expected", [
+    ("Work Inspection Request for the blinding concrete pour, Week 12, "
+     "C-25 OPC, 15 m3",
+     {"week": "12", "mix": "C-25OPC", "volume_m3": "15",
+      "activity": "Blinding concrete pour"}),
+    ("Inspection request for 6 manholes MH-7 to MH-12, collar pour, "
+     "C-40 SRC, 22 m3, supplier Acme",
+     {"manhole_count": 6, "manhole_range": "MH-7 to MH-12", "mix": "C-40 SRC",
+      "volume_m3": "22", "supplier": "Acme",
+      "activity": "Stormwater manhole collar concrete pour"}),
+])
+def test_wir_facts_read_as_given_with_no_invented_location(c, text, expected):
+    # Two unrelated WIR briefs give two different fact sets, each read from what
+    # the caller wrote (week, concrete class, volume, manhole count/numbering,
+    # supplier, activity). No location is invented — the one-project Boulevard /
+    # Zone / station-code vocabulary is gone, so "location" is absent unless the
+    # caller supplies it as a field.
+    facts = c._wir_facts_from_text(text)
+    for key, value in expected.items():
+        assert facts.get(key) == value
+    assert "location" not in facts
+    blob = json.dumps(facts).lower()
+    for canned in ("boulevard", "zone ", "pwps"):
+        assert canned not in blob
+
+
 # ── documents.job_requisition: uses the given title and scope, nothing canned ─
 @pytest.mark.parametrize("title,scope", [
     ("Site Engineer", "Requisition for formwork carpenters for the tower core"),

@@ -2399,13 +2399,14 @@ class ConstructionDocumentsMixin:
         supplier = re.search(r"\bsupplier\s+([A-Za-z0-9][A-Za-z0-9._-]*)", t, re.I)
         if supplier:
             facts["supplier"] = supplier.group(1).rstrip(".,;:")
-        loc = re.search(
-            r"\b(Boulevard [^,.;]+|Zone [A-Za-z0-9]+|PWPS[-\s]?\d+)\b",
-            t,
-            re.IGNORECASE,
-        )
-        if loc:
-            facts["location"] = loc.group(1).strip()
+        # (18 Dec: the one-project location vocabulary — "Boulevard …", "Zone …"
+        # and the "PWPS…" station code — was removed. The WIR no longer guesses a
+        # location by matching one project's place names in the free text; a
+        # location is used only when the caller gives it as a `location` field,
+        # and otherwise the form points back to the operator's message rather
+        # than inventing one. The week, volume, concrete class, manhole count and
+        # numbering, and supplier below are read as given, not from any fixed
+        # project vocabulary.)
         if re.search(r"\b(collar|collars|blinding|pour)\b", t, re.I):
             if re.search(r"\bcollar", t, re.I):
                 facts["activity"] = "Stormwater manhole collar concrete pour"
