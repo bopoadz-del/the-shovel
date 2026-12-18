@@ -715,3 +715,45 @@ async def test_safety_briefing_refuses_without_facts(c, payload):
     # No works described (absent or empty) → refused, never a canned briefing.
     out = await c.safety_briefing(payload, {})
     assert out["status"] == "error"
+
+
+# ── documents._om_outline_from_text: the asset the caller describes, nothing canned ─
+_OM_A = ("Operations and maintenance manual outline for the rooftop solar "
+         "array and its string inverters")
+_OM_B = ("O&M manual for the district cooling pipework and its isolation valves")
+
+
+@pytest.mark.parametrize("brief,other", [
+    (_OM_A, _OM_B),
+    (_OM_B, _OM_A),
+])
+def test_om_outline_reflects_given_brief_not_a_canned_asset(brief, other):
+    # Two unrelated O&M briefs give two different outlines: section 1 is the
+    # brief as given, every other section reads "not stated", and no pump
+    # station / reservoir / wet-test / spec-volume / live-road-permit / pour-
+    # record content from the old fixed outline survives. The title is the
+    # neutral deliverable name for both — it carries no asset or location.
+    out = documents._om_outline_from_text(brief)
+    assert out is not None
+    sections = out["sections"]
+    assert len(sections) == 10
+    assert out["title"] == "Operations and Maintenance manual outline"
+    assert out["location"] == "not stated"
+    # Section 1 echoes THIS job's brief, not the other job's.
+    assert sections[0]["content"] == brief
+    assert sections[0]["content"] != other
+    other_out = documents._om_outline_from_text(other)
+    assert sections[0]["content"] != other_out["sections"][0]["content"]
+    # Every section past the brief carries no supplied content.
+    assert all(s["content"].startswith("not stated") for s in sections[1:])
+    blob = json.dumps(out).lower()
+    for canned in ("pwps", "reservoir", "wet test", "pump station",
+                   "specification vol", "live-road", "pour record"):
+        assert canned not in blob
+
+
+def test_om_outline_ignores_text_without_an_om_cue():
+    # No O&M cue in the text → None, so om_manual_generator refuses honestly
+    # rather than emitting a generic outline for an unrelated request.
+    assert documents._om_outline_from_text("Prepare a traffic diversion plan") is None
+    assert documents._om_outline_from_text("") is None
