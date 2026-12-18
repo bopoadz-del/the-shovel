@@ -23,60 +23,49 @@ def _project_id_of(input_data: Any, params: Optional[Dict]) -> Optional[str]:
 
 
 def _om_outline_from_text(text: str) -> Optional[Dict[str, Any]]:
-    """O&M outline from the operator brief — no invented equipment tags."""
-    t = text or ""
+    """O&M outline for the asset the caller describes — no invented content.
+
+    (18 Dec: the fixed pump-station / reservoir outline was removed whole — the
+    one-project station-code location pattern, the "Specification Vol 2 Existing
+    Services" reference, the reservoir / wet-test / pumping sections given for
+    any asset, and the live-road-permit and pour-record sections. The outline is
+    now for whatever asset the brief describes: section 1 is the brief as given,
+    and every section with nothing supplied reads "not stated". No asset, system
+    type, facility, location or permit is invented here; the real manual is built
+    from equipment_list by om_manual_generator.)
+    """
+    t = (text or "").strip()
     if not re.search(
         r"operations and maintenance|o\s*&\s*m\b|o and m|maintenance manual",
         t,
         re.I,
     ):
         return None
-    loc = ""
-    m = re.search(r"\b(PWPS[-\s]?\d+[^\s,]*)\b", t, re.I)
-    if m:
-        loc = m.group(1)
-    title = (
-        f"Operations and Maintenance manual outline"
-        + (f" — {loc}" if loc else "")
-    )
+    NS = "not stated — supply equipment_list, specifications or a BIM extract"
     sections = [
-        {"section": "1. Purpose and scope",
-         "content": f"O&M coverage for {loc or 'the stated facility'} as requested by the operator."},
-        {"section": "2. Existing-services interfaces",
-         "content": "Interfaces from Specification Vol 2 Existing Services — do not invent utility owners."},
-        {"section": "3. Environmental constraints",
-         "content": "Environmental requirements and pre-mobilisation environmental obligations stated in the project documents."},
-        {"section": "4. Reservoir / wet-test operations",
-         "content": "First wet test, isolation, fill and drawdown — watertightness only, not a membrane electrical test."},
-        {"section": "5. Mechanical / pumping",
-         "content": "Pump station plant as named in the project documents; tags left blank if not supplied."},
-        {"section": "6. Electrical and controls",
-         "content": "Power, isolation, and instrumentation referenced in the brief."},
-        {"section": "7. Permits and NOCs",
-         "content": "Keep live-road / diversion permits with the O&M pack when they affect access."},
-        {"section": "8. Spares and consumables",
-         "content": "Do not invent a spares list — attach manufacturer schedules when supplied."},
-        {"section": "9. Maintenance frequencies",
-         "content": "Manufacturer + specifier frequencies only; otherwise mark TBD."},
-        {"section": "10. Handover records",
-         "content": "As-built volumes, pour records, and commissioning certificates."},
-        {"section": "11. Emergency contacts",
-         "content": "Engineer, contractor, and Employer contacts from Contract Data when present."},
-        {"section": "12. Training",
-         "content": "Operator training against this outline once equipment data exists."},
-        {"section": "13. Review cycle",
-         "content": "Update after first wet test and at taking-over."},
+        {"section": "1. Purpose and scope", "content": t},
+        {"section": "2. Systems and equipment", "content": NS},
+        {"section": "3. Operation", "content": NS},
+        {"section": "4. Maintenance frequencies", "content": NS},
+        {"section": "5. Spares and consumables", "content": NS},
+        {"section": "6. Safety and permits", "content": NS},
+        {"section": "7. Handover records", "content": NS},
+        {"section": "8. Emergency contacts", "content": NS},
+        {"section": "9. Training", "content": NS},
+        {"section": "10. Review cycle", "content": NS},
     ]
     return {
         "status": "success",
         "action": "om_manual_generated",
         "execution_mode": "outline",
-        "title": title,
-        "location": loc,
+        "title": "Operations and Maintenance manual outline",
+        "location": "not stated",
         "sections": sections,
         "note": (
-            "Outline from the operator brief — equipment tags were not invented. "
-            "Supply equipment_list or a BIM extract to expand each system."
+            "Outline from the operator brief — no equipment, system type, "
+            "facility or location was invented. Supply equipment_list or a BIM "
+            "extract to build the manual; sections with nothing supplied read "
+            "'not stated'."
         ),
     }
 

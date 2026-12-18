@@ -108,9 +108,8 @@ M2 = (
     "State monthly drawdown, cumulative, and net after advance recovery."
 )
 M13 = (
-    "Generate an operations and maintenance manual outline for PWPS-09 "
-    "(potable water pump station and reservoir). Cover existing-services "
-    "interfaces from Specification Vol 2 Existing Services."
+    "Generate an operations and maintenance manual outline for the chilled "
+    "water plant and its air handling units."
 )
 M16 = (
     "Produce a live-haul-road and public-interface safety briefing for the "
@@ -791,11 +790,16 @@ def test_format_cash_om_safety_and_recover():
     )
     om = {
         "action": "om_manual_generated",
-        "title": "Operations and Maintenance manual outline — PWPS-09",
-        "sections": [{"section": "1. Purpose and scope", "content": "O&M"}],
+        "title": "Operations and Maintenance manual outline",
+        "sections": [
+            {"section": "1. Purpose and scope",
+             "content": "Chilled water plant and air handling units"},
+        ],
         "note": "Outline from the operator brief",
     }
-    assert "PWPS-09" in _format_om_outline(om)
+    rendered_om = _format_om_outline(om)
+    assert "Operations and Maintenance" in rendered_om
+    assert "air handling units" in rendered_om
     safety = {
         "action": "safety_briefing",
         "briefing": "Signage, speed control, and pedestrian crossing.",
@@ -807,7 +811,7 @@ def test_format_cash_om_safety_and_recover():
     assert "1,754,504,456.25" in recovered_cash or "1754504456.25" in (
         recovered_cash.replace(",", "")
     )
-    assert "PWPS-09" in _recover_answer_from_tool_messages(
+    assert "air handling units" in _recover_answer_from_tool_messages(
         "", [{"role": "tool", "content": json.dumps(om)}]
     )
     assert "Signage" in _recover_answer_from_tool_messages(
@@ -821,9 +825,17 @@ async def test_om_outline_and_safety_briefing_from_operator_text():
 
     om = await ConstructionContainer().om_manual_generator({"text": M13}, {})
     assert om["status"] == "success"
-    assert len(om.get("sections") or []) == 13
-    assert "PWPS" in (om.get("title") or "") or om.get("location")
+    sections = om.get("sections") or []
+    assert len(sections) == 10
+    # The outline carries no asset, facility or location that the caller did
+    # not give — the title is the neutral deliverable name and section 1 is
+    # the brief as given, not a canned pump-station / reservoir outline.
+    assert om.get("title") == "Operations and Maintenance manual outline"
+    assert "chilled water plant" in (sections[0].get("content") or "").lower()
     blob = json.dumps(om).lower()
+    assert "pwps" not in blob
+    assert "reservoir" not in blob
+    assert "wet test" not in blob
     assert "holiday" not in blob
     assert "spark" not in blob
 

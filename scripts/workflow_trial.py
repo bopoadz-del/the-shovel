@@ -92,6 +92,17 @@ TRIALS = [
      {"schedule_file": _XER, "period_unit": "week",
       "work_weekdays": [0, 1, 2, 3, 4], "holidays": []},
      "", []),
+    # Two UNRELATED O&M jobs, model blocked: the outline reflects the asset the
+    # caller describes — no pump-station / reservoir / wet-test canned outline.
+    ("O&M outline (standby generators + fuel day tank)",
+     "om_manual_generator",
+     {"text": "Operations and maintenance manual outline for the standby "
+              "diesel generators and the fuel day tank"},
+     "", ["standby", "diesel generators"]),
+    ("O&M outline (passenger lifts + escalators)",
+     "om_manual_generator",
+     {"text": "O&M manual outline for the passenger lifts and the escalators"},
+     "", ["passenger lifts", "escalators"]),
 ]
 
 
