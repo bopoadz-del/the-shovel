@@ -666,6 +666,40 @@ async def test_as_built_names_assumed_tolerance_when_none_given(c, meas, design)
     assert "assumed" in out["tolerance_basis"].lower()
 
 
+# ── documents._as_built_volume_facts_from_text: the figures the caller gave ──
+@pytest.mark.parametrize("text,planned,poured,shortfall,pct,severity", [
+    ("blinding layer planned 820 m3, poured 790 m3 on 3 March 2025",
+     820.0, 790.0, 30.0, 3.66, "minor"),
+    ("mass concrete 50 m3 versus 44 m3",
+     50.0, 44.0, 6.0, 12.0, "major"),
+])
+def test_as_built_volume_note_reads_given_figures_not_a_canned_job(
+    text, planned, poured, shortfall, pct, severity):
+    # Two unrelated volume asks give two different notes: the planned/poured
+    # figures, the shortfall, the percentage and the severity are computed from
+    # what the caller wrote. No location is invented (the station-code pattern
+    # is gone) and no figure that was not given appears.
+    out = documents._as_built_volume_facts_from_text(text)
+    assert out is not None
+    assert out["planned_m3"] == planned
+    assert out["poured_m3"] == poured
+    assert out["shortfall_m3"] == shortfall
+    assert out["shortfall_percent"] == pct
+    assert out["deviations"][0]["severity"] == severity
+    assert out["location"] == "not stated"
+    blob = json.dumps(out).lower()
+    assert "pwps" not in blob
+    # The note states only the figures given, not a canned pair.
+    assert f"{planned:g}" in out["note"] and f"{poured:g}" in out["note"]
+
+
+def test_as_built_volume_note_is_none_without_two_figures():
+    # One figure, or none, is not a planned-vs-poured pair → no note, so the
+    # handler falls through to its honest no-comparison gate.
+    assert documents._as_built_volume_facts_from_text("poured 310 m3 today") is None
+    assert documents._as_built_volume_facts_from_text("no volumes here") is None
+
+
 # ── documents.job_requisition: uses the given title and scope, nothing canned ─
 @pytest.mark.parametrize("title,scope", [
     ("Site Engineer", "Requisition for formwork carpenters for the tower core"),
