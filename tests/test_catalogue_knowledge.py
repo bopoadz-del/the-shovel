@@ -477,11 +477,23 @@ def test_every_shipped_kb_entry_has_one_entry_read_as_it_is(monkeypatch, field, 
     built = {e["id"]: e for e in catalogue.entries() if e["kind"] == "knowledge"}
     # A knowledge item with an approved pack line is read by that line's purpose
     # (catalogue.entries reads approved, non-stale pack lines in); the rest by the base.
+    # Changed 19 Dec 2026 (ON-2): a purpose too long for the index line no longer
+    # replaces a base statement that fits whole and is said in the approved
+    # teaching; the long purpose is then carried whole by the teaching.
     packed = _approved_knowledge_purposes()
+
+    def said(text):
+        return " ".join(str(text or "").split())
+
     for kb in shipped:
         e = built["knowledge:" + kb["id"]]
         if read == "for" and e["id"] in packed:
-            assert e[read] == catalogue._one_line(packed[e["id"]])
+            purpose, base = packed[e["id"]], catalogue._one_line(kb[field])
+            teaching = said(" ".join(e.get("teaching") or []))
+            keep_base = (len(said(purpose)) > catalogue.FOR_CHARS
+                         and len(base) < catalogue.FOR_CHARS and said(base) in teaching)
+            assert e[read] == (base if keep_base else catalogue._one_line(purpose))
+            assert said(purpose) in teaching  # the pack's purpose is never lost
         else:
             assert e[read] == (kb[field] if read == "name" else catalogue._one_line(kb[field]))
         assert e["code"] == {"tool": "construction_advisor", "rule_id": kb["id"]}

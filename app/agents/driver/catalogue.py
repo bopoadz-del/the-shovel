@@ -473,6 +473,47 @@ def _packs_or_empty() -> Dict[str, Any]:
         return {}
 
 
+def switched_off() -> frozenset:
+    """Every catalogue id (``tool:x``, ``workflow:x``, ``formula:x`` ...) that
+    has a line in a shipped kernel pack, loaded here, and no line of it says
+    ``approved``: the owner's switch alone. A stale line (its fingerprint no
+    longer that of the code facts) is a fault the pack check reports; its
+    teaching is not used (``kernel_packs.approved_lines``), but it does not
+    switch the item off. The one source both the teaching and the offer read: what this names is not
+    offered to the model. An id with no pack line is not named here. Built
+    once per state of the packs and the registries."""
+    from app.agents.driver import kernel_packs
+
+    from app.agents.core import tool_registry
+    from app.agents.driver import routes
+    from app.lib import formula_registry
+
+    # Keyed on what this reads and nothing more: the packs, and the
+    # registries that say which lines are loaded here. The whole catalogue
+    # state (``_state_key``) also stats every catalogue and knowledge file,
+    # and this is asked on every step of a turn.
+    tool_registry.load()
+    key = ("switched_off", kernel_packs.identity(),
+           tuple((s.name, id(s)) for s in formula_registry.all_specs()),
+           tuple((n, id(t)) for n, t in sorted(tool_registry._TOOLS.items())),
+           tuple(routes.catalogue()))
+    if key not in _CACHE:
+        for old in [k for k in _CACHE if isinstance(k, tuple) and k[:1] == ("switched_off",)]:
+            del _CACHE[old]
+        packs = _packs_or_empty()
+        basis = kernel_packs._entries() if packs else {}
+        lined, on = set(), set()
+        for pack in packs.values():
+            for part, line in kernel_packs._lines(pack):
+                lined.add(line["id"])
+                if line["approved"]:
+                    on.add(line["id"])
+            away = {ref.split("/", 1)[1] for ref in kernel_packs.not_loaded(pack, basis)}
+            lined -= away
+        _CACHE[key] = frozenset(lined - on)
+    return _CACHE[key]
+
+
 def registry_entries() -> List[Dict[str, Any]]:
     """Every entry as the registries alone declare it, no file's hint and no
     pack line read in, in the fixed order: what a catalogue file's facts are

@@ -728,6 +728,20 @@ def _add_teaching(entry: Dict[str, Any], line: Dict[str, Any], text: str) -> Non
     entry.setdefault("teaching", []).append(text)
 
 
+def _whole_approved_shown(entry: Dict[str, Any], purpose: str) -> bool:
+    """True when the entry's ``for`` is already an approved text shown whole
+    (it fits the index line and is said word for word in the approved
+    teaching lookup returns) and ``purpose`` would be cut in the index: a
+    cut line never replaces a whole one. The longer purpose is not lost: the
+    pack line's teaching, which lookup returns whole, carries it."""
+    from app.agents.driver import catalogue
+
+    current = _said(entry.get("for"))
+    if not current or len(_said(purpose)) <= catalogue.FOR_CHARS or len(current) > catalogue.FOR_CHARS - 1:
+        return False
+    return current in _said(" ".join(entry.get("teaching") or []))
+
+
 def apply_pack_lines(entries: List[Dict[str, Any]],
                      packs: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The entries with the packs' teaching lines, as copies, in the same
@@ -741,7 +755,9 @@ def apply_pack_lines(entries: List[Dict[str, Any]],
     ``when_not`` where they are still empty (``when_not`` with the line's own
     "not for" words first, then its neighbours) (a registry's or an approved
     file hint's own declaration is never replaced) and its purpose becomes
-    the entry's ``for``, cut to one line the way every ``for`` is. A line
+    the entry's ``for``, cut to one line the way every ``for`` is, unless
+    the entry already shows an approved purpose whole and this one would be
+    cut (``_whole_approved_shown``). A line
     that is not approved, or stale, has no effect at all; a chain is not a
     catalogue entry and feeds none. Nothing here reads a question or picks
     a tool."""
@@ -768,7 +784,7 @@ def apply_pack_lines(entries: List[Dict[str, Any]],
                 if not_for:
                     entry["when_not"] = entry["when_not"] or not_for
                 purpose = catalogue._one_line(line["purpose"])
-                if purpose:
+                if purpose and not _whole_approved_shown(entry, line["purpose"]):
                     entry["for"] = purpose
                 _add_teaching(entry, line, kernel_packs.line_text(line))
                 entry["gaps"] = [g for g in entry["gaps"]

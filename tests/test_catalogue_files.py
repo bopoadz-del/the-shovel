@@ -965,3 +965,20 @@ def test_some_shipped_files_carry_an_example():
 @pytest.mark.parametrize("entry_id", _WITH_EXAMPLE)
 def test_every_shipped_example_gives_what_it_says(shipped, entry_id):
     assert cf.example_problems(shipped[entry_id]) == []
+
+
+@pytest.mark.parametrize("short,long_", [
+    ("Reads a ledger row by row.", "Reads a ledger. " * 20),
+    ("Totals a column of figures.", "Totals figures in a column, then " * 10),
+])
+def test_whole_approved_shown_keeps_a_whole_approved_line_over_a_cut_one(short, long_):
+    """``_whole_approved_shown``: a whole approved ``for`` (said in the
+    teaching) is not replaced by a purpose the index would cut; a short
+    purpose, or a ``for`` that is not approved teaching, is."""
+    from app.agents.driver import catalogue_files as cf
+
+    taught = {"for": short, "teaching": [f"Purpose: {short} More."]}
+    assert cf._whole_approved_shown(taught, long_)
+    assert not cf._whole_approved_shown(taught, short + " Also.")
+    assert not cf._whole_approved_shown({"for": short, "teaching": []}, long_)
+    assert not cf._whole_approved_shown({"for": "", "teaching": [short]}, long_)
