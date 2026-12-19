@@ -212,10 +212,12 @@ def test_retrieve_with_filter_master_corpus_selected_directly_is_own(monkeypatch
 
 @pytest.mark.parametrize("active, k", [(PROJ_A, 5), (PROJ_B, 9)])
 def test_retrieve_with_filter_asks_the_master_corpus_for_k_passages(monkeypatch, active, k):
-    """The corpus's vector search is asked for ``k`` passages, not the
-    general-knowledge over-fetch: a filtered vector search reads in proportion
-    to the rows it must return, and a company corpus can be most of the
-    chunk table (CI's per-statement database budget measures it)."""
+    """The corpus's vector search is asked for ``k`` passages without the
+    query text, so the store runs no hybrid search for it (whose vector leg
+    fetches its own fixed number): a filtered vector search reads in
+    proportion to the rows it must return over the corpus's share of the
+    table (CI's per-statement database budget measures it). The general
+    knowledge keeps its over-fetch and its query text."""
     ret = _install(monkeypatch, _corpora())
     from app.core.rag import vector_store as vs
 
@@ -223,13 +225,13 @@ def test_retrieve_with_filter_asks_the_master_corpus_for_k_passages(monkeypatch,
     asked_k: dict = {}
 
     def sized(self, project_id, qvec, k, query_text=None):
-        asked_k.setdefault(project_id, k)
+        asked_k.setdefault(project_id, (k, query_text))
         return real(self, project_id, qvec, k, query_text=query_text)
 
     monkeypatch.setattr("app.core.rag.vector_store.VectorStore.search", sized)
     ret.retrieve_with_filter("neutral query", active, k=k)
-    assert asked_k[MC] == k
-    assert asked_k[GK] == max(k * 12, 80)
+    assert asked_k[MC] == (k, None)
+    assert asked_k[GK] == (max(k * 12, 80), "neutral query")
 
 
 @pytest.mark.parametrize("active, own_id", [(PROJ_A, "a_own"), (PROJ_B, "b_own")])

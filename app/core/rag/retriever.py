@@ -9812,18 +9812,20 @@ def retrieve_with_filter(
     from app.core.projects import company_corpus_id
 
     #
-    # Its semantic leg fetches ``k`` passages, not the general-knowledge
-    # over-fetch: that one is sized for a small curated library, while a
-    # company corpus can be most of the chunk table, where a filtered vector
-    # search reads in proportion to the rows it must return. The corpus's
-    # exact identifier and lexical hits still enter through the rescue
-    # passes below, which search it with the project's own.
+    # Its vector search is the plain semantic one for ``k`` passages, without
+    # the query text: with the text, the store runs its hybrid search, whose
+    # vector leg always fetches its own fixed number of candidates. A company
+    # corpus is a minority of a shared chunk table, and a filtered HNSW walk
+    # reads in proportion to the rows it must return over the corpus's share
+    # of the table, so the fetch is held to ``k``. The corpus's identifier and
+    # lexical hits still enter through the rescue passes below, which search
+    # it with the project's own and run no vector search.
     mc_id = company_corpus_id(project_id)
     mc_ids = [mc_id] if mc_id else []
     raw_mc: List[Chunk] = []
     for mc_pid in mc_ids:
         try:
-            raw_mc.extend(store.search(mc_pid, query_vec, k=k, query_text=query))
+            raw_mc.extend(store.search(mc_pid, query_vec, k=k))
         except Exception as exc:  # noqa: BLE001 — never let the layer break primary path
             logger.warning(
                 "master-corpus retrieval for %s failed: %s; primary results stand",
