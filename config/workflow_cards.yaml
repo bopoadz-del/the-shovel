@@ -139,15 +139,17 @@ generate_wbs:
 job_requisition:
   produces: A job requisition, the internal request that a stated piece of work be carried out
   use_when: The user asks to raise a job requisition inside the organisation, not to invite outside bids
-  needs: The works scope in the message
+  needs: The works scope, in your own words from what the user and the documents state
   inputs:
+    scope: "The works scope, as it is to be written in the document"
     procedure_title: Procedure title
 
 look_ahead:
   produces: A three-to-four-week look-ahead of the activities due in the window, with float and critical flags
   use_when: The user asks what work is coming up in the next weeks from the programme
-  needs: An uploaded Primavera programme (.xer) or its activities
+  needs: The programme's activities with their start and finish dates, read from the project's programme document, or an uploaded Primavera programme (.xer)
   inputs:
+    activities: "Activities, a list of rows read from the programme: name, start (YYYY-MM-DD), finish (YYYY-MM-DD)"
     schedule_file: Programme file
     weeks: Window (weeks)
     data_date: Data date
@@ -197,10 +199,13 @@ procurement_optimizer:
     constraints: Constraints
 
 resource_histogram:
-  produces: A manpower histogram of crews per period, estimated from a norms-based WBS
+  produces: A manpower histogram of workers per period, from the activities given or else estimated from a norms-based WBS of a brief
   use_when: The user asks how many workers or crews are needed over time and has no resource-loaded programme
-  needs: A project brief
+  needs: The activities with their durations and the workers on each, read from the project's programme and crew documents; or else the measured BOQ scope; and the project's working week
   inputs:
+    activities: "Activities, a list of rows: id, name, duration (whole working days), predecessors (list of ids), resources ({trade: headcount})"
+    boq_items: "BOQ items, the measured scope to plan when no activities are given"
+    work_weekdays: "The project's working weekdays (Monday=0)"
     project_type: Project type
     start_date: Start date
 
@@ -217,8 +222,9 @@ rfi_generator:
 rfp_draft:
   produces: A request for proposal or tender invitation to outside bidders for a package of work
   use_when: The user asks to invite bids or proposals, before any bids are received
-  needs: The works scope in the message
+  needs: The works scope, in your own words from what the user and the documents state
   inputs:
+    scope: "The works scope, as it is to be written in the document"
     procedure_title: Procedure title
 
 risk_register_auto_populate:

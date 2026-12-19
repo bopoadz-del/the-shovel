@@ -215,9 +215,9 @@ async def run(args: Dict[str, Any], user_message: str, project_id: Optional[str]
     out = await run_workflow(action, context, session)
     if not out.get("handled"):
         return {"ok": False, "error": f"The workflow {action!r} could not run."}
-    if out.get("status") == "error":
-        # The workflow ran and refused: an input it needs is missing. Its own
-        # words say which; the documents may hold it.
+    if out.get("status") == "error" or out.get("built") is False:
+        # The workflow ran and refused, or ran and built nothing: an input it
+        # needs is missing. Its own words say which; the documents may hold it.
         card = cards().get(action) or {}
         return {"ok": False, "workflow": action, "missing": out.get("answer"),
                 # The door's own words for why nothing was built (a refused

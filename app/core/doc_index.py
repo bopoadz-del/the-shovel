@@ -5307,7 +5307,10 @@ def _search_project_documents_traced(
     # iterating documents through ``index_document`` once. That call (and
     # not ``index_project``) is the one that fires ``_rag.index_chunks``,
     # which populates the ``chunks`` table the hybrid retriever queries.
-    if not chunks and _load_index(project_id) is None:
+    # Only the project's OWN rows say it is indexed: the company's Master
+    # Corpus layer answers every project, an unindexed one too.
+    own = [c for c in chunks if (getattr(c, "layer", None) or "own") == "own"]
+    if not own and _load_index(project_id) is None:
         try:
             for doc in _projects.list_documents(project_id, all_sessions=True):
                 try:

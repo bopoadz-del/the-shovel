@@ -234,23 +234,26 @@ async def handle_list_project_documents(call: ToolCall) -> dict:
     from app.agents.driver.loop import _TOOL_RESULT_CHARS
     from app.core import document_ref
     from app.core import projects as _projects_store
-    # The pilot's master-corpus project is an alias with no documents
-    # of its own — list the backing corpus, like the chat path does.
-    resolved_pid = ((await _off_loop(_projects_store._master_corpus_source, project_id))
-                    or project_id)
-    # Sliced here: the store drops rows after its query, so no query offset.
-    docs = (await _off_loop(_projects_store.list_documents, resolved_pid, limit=None, newest_first=True))
-    page = [
-        {
-            "document_id": d.get("id"),
-            "filename": d.get("original_name"),
-            "doc_type": d.get("doc_type"),
-            "size_bytes": d.get("size"),
-        }
-        for d in docs[offset:offset + limit]
-    ]
-    result = {"total_documents": len(docs), "offset": offset, "returned": len(page),
-              "next_offset": None, "documents": page}
+    # The project's own documents first (``own_documents`` of them), then its
+    # company's Master Corpus, each of those entries labelled with that
+    # layer; an own entry keeps the register's four fields, so a page holds
+    # as many of them as before. The Master Corpus project selected directly
+    # lists its own corpus (the store resolves its alias to the backing id)
+    # and has no second layer. Sliced here: the store drops rows after its
+    # query, so no query offset.
+    docs: list[dict] = []
+    own = 0
+    for owner, layer in (await _off_loop(document_ref.places, project_id)):
+        listed = await _off_loop(_projects_store.list_documents, owner, limit=None, newest_first=True)
+        label = {"layer": layer}
+        if layer == document_ref.OWN:
+            own, label = len(listed), {}
+        docs += [{"document_id": d.get("id"), "filename": d.get("original_name"),
+                  "doc_type": d.get("doc_type"), "size_bytes": d.get("size"), **label}
+                 for d in listed]
+    page = docs[offset:offset + limit]
+    result = {"total_documents": len(docs), "own_documents": own, "offset": offset,
+              "returned": len(page), "next_offset": None, "documents": page}
     reply = {"name": "list_project_documents", "ok": True, "result": result}
     # A page is what the model can be sent whole; the rest is the next page.
     while True:
@@ -269,6 +272,7 @@ async def handle_list_project_documents(call: ToolCall) -> dict:
 async def handle_fetch_document(call: ToolCall) -> dict:
     """The ``fetch_document`` tool."""
     from app.agents.runtime import (  # noqa: F401 -- runtime helpers, imported at call time
+        _fetch_corpora,
         _fetch_document_content,
         _off_loop,
     )
@@ -300,8 +304,9 @@ async def handle_fetch_document(call: ToolCall) -> dict:
         }
     content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename))
     if err == document_ref.NOT_FOUND:
+        searched = [(project_id, document_ref.OWN), *(await _off_loop(_fetch_corpora, project_id))]
         return {"name": name, "ok": False, "result": (
-            await _off_loop(document_ref.no_such_document, project_id, doc_id or filename))}
+            await _off_loop(document_ref.no_such_document, project_id, doc_id or filename, searched))}
     if err:
         return {"name": name, "ok": False, "result": {"status": "error", "error": err}}
     return {
@@ -311,6 +316,9 @@ async def handle_fetch_document(call: ToolCall) -> dict:
             "document_id": doc.get("id"),
             "filename": doc.get("original_name"),
             "doc_type": doc.get("doc_type"),
+            # Which corpus the document was opened from: the project's own,
+            # the company's Master Corpus or a general-knowledge library.
+            "layer": content["layer"],
             # The read's flags come before the text: past the tool-result cap
             # the message keeps only the head of this object, and how much of
             # the document was read must survive the cut.

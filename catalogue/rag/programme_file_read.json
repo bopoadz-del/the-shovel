@@ -1,0 +1,58 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "tool:programme_file_read",
+  "kind": "rag",
+  "facts": {
+    "name": "Programme file read",
+    "described_as": "Reads a Primavera programme file (.xer) of this project: the project's dates, the count of activities, milestones and work-breakdown nodes, and each activity with its code, name, dates, durations, float and logic, a page at a time. It reads what the file holds and judges nothing.",
+    "inputs": [
+      {
+        "name": "document_id",
+        "label": "document id",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": "",
+        "described_as": "The document: one the project holds or one the user attached to this message, by the id given for it (a search, the document list or the attached-documents note) or its file name."
+      },
+      {
+        "name": "page",
+        "label": "page of the list",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Which page of the list, from 1. The reply states how many pages there are."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "unit": "",
+        "kind": "search"
+      }
+    ],
+    "call": {
+      "tool": "programme_file_read",
+      "arguments": {}
+    },
+    "cites": {
+      "result": "search",
+      "passages_are_sources": true,
+      "reason_codes": []
+    },
+    "source": {
+      "registry": "tool",
+      "owner": "base",
+      "file": "app/agents/base/project_files.py"
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": [],
+    "question_kinds": []
+  }
+}

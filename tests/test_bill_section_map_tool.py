@@ -99,6 +99,7 @@ async def test_each_section_carries_the_documents_own_name(monkeypatch, chunks, 
     monkeypatch.setattr(projects, "document_names", lambda ids: {i: name for i in ids})
     out = await _call(project_id, {"document_id": doc_id})
     assert {hit["filename"] for hit in out["result"]["results"]} == {name}
+    assert "note" not in out["result"]
 
 
 @pytest.mark.asyncio
@@ -112,6 +113,9 @@ async def test_a_document_with_no_heading_maps_to_an_empty_list(chunks):
     out = await _call(project_id, {"document_id": doc_id})
     assert out["ok"] is True
     assert out["result"]["results"] == []
+    # the empty list is said in words, and points at the reader a workbook bill needs
+    assert "prints no bill section heading" in out["result"]["note"]
+    assert "bill rows reader" in out["result"]["note"]
 
 
 @pytest.mark.asyncio

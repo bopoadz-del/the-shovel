@@ -32,14 +32,14 @@ THE CLASSES
                      form, or a chunk that is mostly placeholders. The
                      template-as-contract class. A template can sit in ANY layer, including the
                      project's own folder, so it is decided before layer.
-``master_corpus``    the disclosed empty/thin fallback corpus (STEP 0b).
+``master_corpus``    the company's Master Corpus layer: the company's
+                     documents, retrieved by every project after its own.
 
 The owner named three classes. ``master_corpus`` is a fourth because the
-alternatives are both wrong: calling it ``project_corpus`` licenses another
-project's documents as this one's own words, and calling it
-``knowledge_base`` would strip the attributions off every answer on the
-fallback path, which is a working, disclosed feature. It is named for what
-it is instead.
+alternatives are both wrong: calling it ``project_corpus`` licenses the
+company's other documents as this project's own words, and calling it
+``knowledge_base`` would strip the attributions off every answer that uses
+the company's documents. It is named for what it is instead.
 """
 
 from __future__ import annotations

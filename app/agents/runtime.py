@@ -5027,13 +5027,39 @@ def _partial_read_note_for_doc(doc: dict[str, Any] | None) -> str | None:
     return partial_read_note(doc.get("pages_ocrd"), doc.get("pages_in_file"))
 
 
+def _fetch_corpora(project_id: str) -> list[tuple[str, str]]:
+    """The corpora besides the project's own that ``fetch_document`` opens a
+    document named in ``project_id`` from, in order, as ``(owning project
+    id, layer)``: the configured general-knowledge libraries, then the
+    company's Master Corpus (:func:`app.core.document_ref.places`) -- every
+    corpus retrieval merges into a turn, and no other project. A
+    general-knowledge configuration that cannot be read leaves the libraries
+    out, never the Master Corpus."""
+    from app.core import document_ref
+
+    libraries: list[tuple[str, str]] = []
+    try:
+        from app.core.rag import retriever as _rag_retriever
+
+        libraries = [(pid, "general_knowledge")
+                     for pid in _rag_retriever._general_knowledge_project_ids()
+                     if pid and pid != project_id]
+    except Exception:  # noqa: BLE001 — retrieval config unavailable: no libraries
+        _LOG.warning(
+            "could not resolve general-knowledge corpora for fetch_document; "
+            "reading the project and its Master Corpus only", exc_info=True,
+        )
+    return libraries + document_ref.places(project_id)[1:]
+
+
 def _fetch_document_content(
     project_id: str, doc_id: str, filename: str
 ) -> tuple:
     """Resolve one project document and return its text content.
 
     Returns ``(content, doc, error)`` where ``content`` is
-    ``{"text", "truncated", "source"}`` and exactly one of
+    ``{"text", "truncated", "source", "layer"}`` (``layer``: the corpus the
+    document was read from, :func:`_fetch_corpora`) and exactly one of
     ``content``/``error`` is set. The document is found by its key or its
     exact stored name (``app.core.document_ref``); no similar name stands in.
     """
@@ -5046,7 +5072,7 @@ def _fetch_document_content(
 
     # Every document the RETRIEVER can cite must be fetchable, not just the
     # active project's own. Retrieval merges general-knowledge projects and
-    # (for a thin project) the Master-Corpus fallback into the context, so the
+    # the company's Master Corpus layer into the context, so the
     # model routinely sees a [doc_id=...] marker for a document that
     # list_documents(project_id) does not contain. It would then call
     # fetch_document, get "no document with id X in this project", and report
@@ -5058,35 +5084,19 @@ def _fetch_document_content(
     # Each extra corpus is recorded with the project id it lives under, because
     # the chunk lookup below is project-scoped: querying GK chunks under the
     # ACTIVE project id silently returns nothing.
-    doc_sources: list[tuple] = [(project_id, docs)]
-    try:
-        from app.core.rag import retriever as _rag_retriever
-
-        extra_pids = list(_rag_retriever._general_knowledge_project_ids())
-        fallback_pid = _rag_retriever._master_corpus_fallback_id()
-        if fallback_pid:
-            extra_pids.append(fallback_pid)
-        for pid in extra_pids:
-            if not pid or pid == project_id:
-                continue
-            try:
-                extra_docs = _projects.list_documents(pid) or []
-            except Exception:  # noqa: BLE001 — one bad corpus must not break the tool
-                continue
-            if extra_docs:
-                doc_sources.append((pid, extra_docs))
-    except Exception:  # noqa: BLE001 — retrieval config unavailable: active only
-        _LOG.warning(
-            "could not resolve general-knowledge corpora for fetch_document; "
-            "falling back to the active project only", exc_info=True,
-        )
+    doc_sources: list[tuple] = [(project_id, document_ref.OWN, docs)]
+    for owner_pid, layer in _fetch_corpora(project_id):
+        try:
+            doc_sources.append((owner_pid, layer, _projects.list_documents(owner_pid) or []))
+        except Exception:  # noqa: BLE001 — one bad corpus must not break the tool
+            _LOG.debug("fetch_document: corpus %s could not be listed", owner_pid, exc_info=True)
 
     # The active project's documents are asked first, then the merged corpora.
-    doc, doc_project_id = None, project_id
-    for owner_pid, doc_list in doc_sources:
+    doc, doc_project_id, doc_layer = None, project_id, document_ref.OWN
+    for owner_pid, layer, doc_list in doc_sources:
         doc = document_ref.resolve(doc_list, doc_id or filename)
         if doc:
-            doc_project_id = owner_pid
+            doc_project_id, doc_layer = owner_pid, layer
             break
     if doc is None:
         return None, None, document_ref.NOT_FOUND
@@ -5131,7 +5141,7 @@ def _fetch_document_content(
     truncated = len(text) > fetch_cap
     if truncated:
         text = text[:fetch_cap]
-    content = {"text": text, "truncated": truncated, "source": source}
+    content = {"text": text, "truncated": truncated, "source": source, "layer": doc_layer}
     if partial_note:
         # The ledger says this document was partially read; the answer for it
         # must say so too, never present the OCR'd prefix as the whole file.
@@ -8278,16 +8288,6 @@ def _standards_advisory(
         return text
 
 
-# STEP 0b — visible disclosure prepended to any answer that fell back to the
-# Master Corpus because the active project has no usable documents of its own.
-# The sources panel is separately tagged (see _build_sources_from_audit); this
-# is the in-answer half of "fallback VISIBLE in response + sources panel."
-_MASTER_CORPUS_FALLBACK_NOTE = (
-    "_This project has no documents of its own for this question — "
-    "answering from the Master Corpus._\n\n"
-)
-
-
 _MISSING_PARTICULAR_RE = re.compile(
     r"(?i)could not (?:confirm|find)|did not find|what i did not find|"
     r"none of (?:the|which)|not among the excerpts|"
@@ -9450,10 +9450,6 @@ _PART_SUMMARY_MISS_RE = re.compile(
     r"(?i)part\s+summary|priced\s+boq|not\s+found|could\s+not\s+find|"
     r"cannot\s+find|no\s+(?:printed\s+)?total",
 )
-_MILESTONES_ONLY_RE = re.compile(
-    r"(?i)milestones?\s+1\s*[–-]\s*5\s+only|none of those are\s+"
-    r"northern|no northern",
-)
 
 
 def _graft_combined_part_summary_total(
@@ -9569,7 +9565,6 @@ def _graft_named_community_tfc_span(
             or body == _EMPTY_RESPONSE_FALLBACK
             or _GENERIC_ACK_RE.search(body)
             or _MISSING_PARTICULAR_RE.search(body)
-            or _MILESTONES_ONLY_RE.search(body)
             or re.search(
                 r"(?i)cannot (?:answer|confirm|find)|could not|"
                 r"not in the (?:retrieved )?excerpts",
@@ -10827,9 +10822,10 @@ def _postprocess_answer(
     deviation note). Order matters — don't annotate a refusal for cost figures
     it no longer contains.
 
-    When ``fallback_used`` is set (the retriever answered from the Master Corpus
-    because the project is empty/thin), a one-line disclosure banner is
-    prepended so the fallback is visible in the answer itself."""
+    ``fallback_used`` is the audit flag "a Master Corpus excerpt was handed
+    this turn". It adds no wording: the Master Corpus is a standing layer,
+    labelled on each excerpt and in the Sources panel, not a fallback the
+    answer has to announce."""
     from app.agents import answer_exit
 
     answer_exit.note_evidence(rag_sys_msg, messages)
@@ -10889,22 +10885,6 @@ def _postprocess_answer(
     text = withhold_party_names(
         text, (rag_sys_msg or {}).get("content", "") if rag_sys_msg else "",
     )
-    # Disclosure banner goes on AFTER the scrub so it's never mangled, and only
-    # when the banner isn't already present (idempotent across retries).
-    ask = _latest_operator_ask(messages) or ""
-    if not ask:
-        ask = str((audit_rec or {}).get("user_message_preview") or "")
-    pid = project_id or (audit_rec or {}).get("project_id")
-    calc_ran = _turn_already_ran_construction_calc(messages)
-    if should_suppress_master_corpus_fallback(pid, ask) or (
-        calc_ran and not project_is_master_corpus(pid)
-    ):
-        text = _strip_master_corpus_preamble(text)
-    elif fallback_used and _MASTER_CORPUS_FALLBACK_NOTE.strip() not in text:
-        # Formula / user-FIXTURE calculator asks must not wear the
-        # Master Corpus banner even if retrieve leaked a fallback chunk.
-        # Live: pe_unit_convert ran and the answer still opened with it.
-        text = _MASTER_CORPUS_FALLBACK_NOTE + text
     from app.core.rag.coverage_honesty import apply_coverage_honesty
     # Name the tier that actually answered. An answer is "attached" tier when
     # this turn read a document, whether or not the answer repeats its name;
@@ -11265,7 +11245,7 @@ def _working_document_sources(
 #: The Sources panel's label for each retrieval layer (STEP 0b).
 _SOURCE_LAYER_LABELS = {
     "own": "Project document",
-    "master_corpus": "Master Corpus (fallback)",
+    "master_corpus": "Master Corpus",
     "general_knowledge": "Knowledge base",
 }
 
@@ -11448,13 +11428,6 @@ def _build_sources_from_audit(
 
     calc_row = _platform_calculator_source(final_text)
     chunks = (audit_rec or {}).get("chunks") or []
-    ask = str((audit_rec or {}).get("user_message_preview") or "")
-    pid = (audit_rec or {}).get("project_id")
-    if chunks and should_suppress_master_corpus_fallback(pid, ask):
-        chunks = [
-            c for c in chunks
-            if (c.get("layer") or "own") != "master_corpus"
-        ]
     if not chunks:
         return _finish([calc_row] if calc_row else [])
 
@@ -11549,9 +11522,8 @@ def _build_sources_from_audit(
                 out.append(s)
         return out
 
-    # STEP 0b — human-readable layer labels for the sources panel so a
-    # Master-Corpus fallback (and disclosed general-knowledge context) is
-    # visible per-source, not just in the answer banner.
+    # Human-readable layer labels for the sources panel, so a Master Corpus
+    # or general-knowledge source is labelled as that layer per source.
     _LAYER_LABELS = _SOURCE_LAYER_LABELS
 
     def _format(chunk_meta: dict[str, Any], doc_name: str) -> dict[str, Any]:
@@ -13737,17 +13709,6 @@ def _message_is_schedule_or_programme_deliverable(text: str) -> bool:
     )
 
 
-def _turn_already_ran_construction_calc(messages: list | None) -> bool:
-    """True when this turn already invoked construction_calc (predispatch)."""
-    for m in messages or []:
-        content = str((m or {}).get("content") or "")
-        if content.lstrip().startswith("PLATFORM PRE-DISPATCH: construction_calc"):
-            return True
-        if (m or {}).get("name") == "construction_calc":
-            return True
-    return False
-
-
 #: A symbol raised to a power inside a stated formula ("c*T^9", "k*x**9",
 #: "a*d³"). A letter after "/" is a unit ("kN/m^9"), and a bare unit symbol
 #: ("mm^9", "m²") is not a formula.
@@ -14167,86 +14128,6 @@ def message_wants_formula_calculator(text: str) -> bool:
     return _message_is_formula_style_ask(text)
 
 
-def project_is_master_corpus(project_id: str | None) -> bool:
-    """True when ``project_id`` is the Master Corpus alias or its source."""
-    pid = (project_id or "").strip()
-    if not pid:
-        return False
-    if pid == "master_corpus":
-        return True
-    try:
-        from app.core.projects import (
-            MASTER_CORPUS_PROJECT_ID,
-            MASTER_CORPUS_SOURCE_PROJECT_ID,
-        )
-        if pid in (MASTER_CORPUS_PROJECT_ID, MASTER_CORPUS_SOURCE_PROJECT_ID):
-            return True
-    except Exception:  # noqa: BLE001
-        _LOG.debug("master-corpus id table unavailable", exc_info=True)
-    src = (os.getenv("MASTER_CORPUS_SOURCE_PROJECT_ID") or "").strip()
-    return bool(src) and pid == src
-
-
-def project_is_user_fixture(project_id: str | None) -> bool:
-    """True when the active project is a user FIXTURE (not Master Corpus).
-
-    Live UI ids are short hex slugs (``0a1b2c3d``-shaped); the FIXTURE- prefix lives
-    on the project name. Synthetic test pids embed ``fixture`` too.
-    """
-    pid = (project_id or "").strip()
-    if not pid or project_is_master_corpus(pid):
-        return False
-    low = pid.lower()
-    if low.startswith("fixture") or "fixture" in low:
-        return True
-    try:
-        from app.core.projects import get_project
-        rec = get_project(pid, user_id=None, include_admin_approved=True)
-        name = str((rec or {}).get("name") or "").strip().lower()
-        return name.startswith("fixture")
-    except Exception:  # noqa: BLE001
-        _LOG.debug("user-fixture name lookup skipped", exc_info=True)
-        return False
-
-
-def should_suppress_master_corpus_fallback(
-    project_id: str | None, text: str | None,
-) -> bool:
-    """True when a calculator-shaped ask must not use Master Corpus RAG.
-
-    Any non-master project (including a user FIXTURE whose id is a hex
-    slug) skips fallback / banner / MC sources for formula-style and
-    named_calculator asks. Operator-selected Master Corpus is unchanged.
-    """
-    raw = (text or "").strip()
-    if not raw:
-        return False
-    if project_is_master_corpus(project_id):
-        return False
-    if _message_is_formula_style_ask(raw):
-        return True
-    if _message_wants_named_calculator(raw):
-        return True
-    return False
-
-
-_MC_BLEED_PREAMBLE_RE = re.compile(
-    r"^\s*_?This project has no documents of its own for this question\s+"
-    r"[—–-]\s+answering from the Master Corpus\.?_?\s*",
-    re.IGNORECASE,
-)
-
-
-def _strip_master_corpus_preamble(text: str) -> str:
-    """Drop the official banner and the model's copy of the same line."""
-    raw = text or ""
-    if _MASTER_CORPUS_FALLBACK_NOTE.strip() in raw:
-        raw = raw.replace(_MASTER_CORPUS_FALLBACK_NOTE, "")
-        raw = raw.replace(_MASTER_CORPUS_FALLBACK_NOTE.strip(), "")
-    cleaned = _MC_BLEED_PREAMBLE_RE.sub("", raw, count=1)
-    return cleaned.lstrip()
-
-
 _CALC_ASK_BLOB_KEYS = ("text", "formula", "message")
 
 
@@ -14347,7 +14228,7 @@ def _formula_predispatch_instruction(calc_name: str | None, result: Any) -> str:
     ran_calculation = bool(calc_name or str(inner.get("calculation") or "").strip())
     if ran_calculation and ok:
         return ("construction_calc has already been run. Answer from that "
-                "result. Do not answer from Master Corpus excerpts.")
+                "result; no retrieved excerpt replaces it.")
     question = str(inner.get("question") or "").strip()
     if inner.get("status") == "not_run" and str(inner.get("reason") or "").strip():
         return str(inner["reason"]).strip()
@@ -14368,7 +14249,7 @@ def _formula_predispatch_instruction(calc_name: str | None, result: Any) -> str:
             "construction_calc with that name. Otherwise compute the answer "
             "once from the operator's own figures, show the working, and state "
             "a single result: no alternative scenarios, allowances or figures "
-            "the operator did not give. Do not answer from Master Corpus excerpts.")
+            "the operator did not give.")
 
 
 def _formula_not_run_bubble(calc_name: str | None, result: Any) -> str:
