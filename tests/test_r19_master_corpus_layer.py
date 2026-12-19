@@ -558,3 +558,49 @@ def test_build_sources_from_audit_without_an_audit_record(final_text, expected):
     from app.agents.runtime import _build_sources_from_audit
 
     assert [s["doc_name"] for s in _build_sources_from_audit(None, final_text)] == expected
+
+
+# ── the rescue passes search the company corpus too ──────────────────────
+
+@pytest.mark.parametrize("active, query", [
+    (PROJ_A, "manhole chamber benching gradient"),
+    (PROJ_B, "geotextile separator overlap width"),
+])
+def test_a_corpus_passage_only_the_lexical_rescue_finds_comes_back_labelled(monkeypatch, active, query):
+    """No semantic hit carries the asked words; the corpus passage that does is
+    found only by the lexical rescue, and is returned in the master_corpus layer."""
+    ret = _install(monkeypatch, _corpora())
+    rescued = _chunk("mc_rescued", MC, 0.0, text=f"clause on {query} as built")
+    asked: list = []
+
+    def identifier_search(self, project_id, pairs, k=10):
+        asked.append(project_id)
+        return [rescued] if project_id == MC else []
+
+    monkeypatch.setattr("app.core.rag.vector_store.VectorStore.identifier_search",
+                        identifier_search, raising=False)
+    chunks, _ = ret.retrieve_with_filter(query, active, k=5)
+    assert MC in asked and active in asked
+    assert ("mc_rescued", "master_corpus") in [(c.chunk_id, c.layer) for c in chunks]
+
+
+@pytest.mark.parametrize("active", [PROJ_A, PROJ_B])
+def test_the_recall_passes_are_handed_the_company_corpus(monkeypatch, active):
+    """The recall passes after the semantic leg fetch from the same corpora it
+    searched: the general knowledge and the company's Master Corpus."""
+    ret = _install(monkeypatch, _corpora())
+    seen: dict = {}
+    real_quantity, real_titled = ret.recall_asked_quantity_chunks, ret.recall_titled_documents
+
+    def quantity(*a, **kw):
+        seen["quantity"] = list(kw.get("extra_pids") or [])
+        return real_quantity(*a, **kw)
+
+    def titled(*a, **kw):
+        seen["titled"] = list(kw.get("extra_pids") or [])
+        return real_titled(*a, **kw)
+
+    monkeypatch.setattr(ret, "recall_asked_quantity_chunks", quantity)
+    monkeypatch.setattr(ret, "recall_titled_documents", titled)
+    ret.retrieve_with_filter("neutral query", active, k=5)
+    assert seen["quantity"] == [GK, MC] and seen["titled"] == [GK, MC]
