@@ -521,3 +521,16 @@ def test_search_project_documents_traced_blank_query_returns_nothing(query):
 
     rows, _trace = doc_index._search_project_documents_traced(PROJ_A, query, 5)
     assert rows == []
+
+
+@pytest.mark.parametrize("final_text, expected", [
+    ("The cover is 40 mm.", []),
+    ("Lap is 800 mm.\nSource: Rebar lap length — platform calculator (bar 20 mm)",
+     ["Rebar lap length — platform calculator (bar 20 mm)"]),
+])
+def test_build_sources_from_audit_without_an_audit_record(final_text, expected):
+    """No retrieval record (a turn with no excerpts): no document sources,
+    only the calculator row the answer credits."""
+    from app.agents.runtime import _build_sources_from_audit
+
+    assert [s["doc_name"] for s in _build_sources_from_audit(None, final_text)] == expected
