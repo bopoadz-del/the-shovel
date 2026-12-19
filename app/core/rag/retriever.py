@@ -1178,26 +1178,32 @@ def question_framed_in_project(query: str, project_id: str, scored, names: Dict[
     return False
 
 
-#: Position of each retrieval layer in what retrieval hands on: the project's
-#: own documents govern, the company's Master Corpus follows, general
-#: knowledge is last.
-LAYER_ORDER: Tuple[str, ...] = ("own", "master_corpus", "general_knowledge")
-
-
 def order_by_layer(chunks: Iterable[Any]) -> List[Any]:
-    """``chunks`` with the project's own first, then the company's Master
-    Corpus, then general knowledge; each layer keeps its incoming (rank)
-    order. A chunk with no layer is the searched project's own (the same
-    reading every consumer of ``Chunk.layer`` gives it); a layer outside
-    ``LAYER_ORDER`` goes after all three.
+    """``chunks`` with every passage of the company's Master Corpus placed
+    after the project's own and ahead of the general knowledge that follows
+    them: own first, then the Master Corpus, then general knowledge. Each
+    layer keeps its incoming (rank) order.
+
+    The project's own documents govern, so a Master Corpus passage never
+    leads one of them, however it scored. General knowledge keeps its place
+    on merit (a curated reference may lead on a standards question, by the
+    rules that ranked it); only the general knowledge ranked below the
+    project's last own passage moves below the Master Corpus. A chunk with no
+    layer is the searched project's own (the same reading every consumer of
+    ``Chunk.layer`` gives it).
 
     A layer rule: it reads only ``Chunk.layer``, never a chunk's text, a
     document's name or a project id. Where both the project and the Master
     Corpus state a figure, both stay in the list with their sources; this
     only decides which is read first.
     """
-    rank = {layer: i for i, layer in enumerate(LAYER_ORDER)}
-    return sorted(chunks, key=lambda c: rank.get(getattr(c, "layer", None) or "own", len(rank)))
+    items = list(chunks)
+    layer = [getattr(c, "layer", None) or "own" for c in items]
+    company = [c for c, name in zip(items, layer) if name == "master_corpus"]
+    rest = [(c, name) for c, name in zip(items, layer) if name != "master_corpus"]
+    own_at = [i for i, (_c, name) in enumerate(rest) if name == "own"]
+    cut = own_at[-1] + 1 if own_at else 0
+    return [c for c, _n in rest[:cut]] + company + [c for c, _n in rest[cut:]]
 
 
 def _keep_project_layer_first(query: str, project_id: str, scored, gk_id_set) -> None:
@@ -10406,11 +10412,11 @@ def retrieve_with_filter(
         project_id, follow.finish([c for _, c in scored], kept_before_rerank, kept),
     )
 
-    # Last, after the rerank and every reserved row: the project's own
-    # documents lead, then the company's Master Corpus, then general
-    # knowledge, each layer in its rank order. Selection above stays on
-    # merit (a Master Corpus passage that scored into the top k reaches the
-    # model); only its position is below the project's own.
+    # Last, after the rerank and every reserved row: no Master Corpus
+    # passage leads one of the project's own (see ``order_by_layer``).
+    # Selection above stays on merit (a Master Corpus passage that scored
+    # into the top k reaches the model); only its position is held below
+    # the project's own.
     return order_by_layer(kept), noise_dropped
 
 

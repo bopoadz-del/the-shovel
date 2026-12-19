@@ -128,11 +128,19 @@ class _L:
 @pytest.mark.parametrize(
     "layers, expected",
     [
-        (["general_knowledge", "master_corpus", "own"], ["own", "master_corpus", "general_knowledge"]),
+        (["master_corpus", "own"], ["own", "master_corpus"]),
         (["master_corpus", "own", "master_corpus", "own"],
          ["own", "own", "master_corpus", "master_corpus"]),
+        # general knowledge that outranked an own passage keeps its place
+        (["general_knowledge", "master_corpus", "own"],
+         ["general_knowledge", "own", "master_corpus"]),
+        # general knowledge below the last own passage follows the Master Corpus
+        (["own", "general_knowledge", "master_corpus"],
+         ["own", "master_corpus", "general_knowledge"]),
+        # no own passage: the Master Corpus leads general knowledge
+        (["general_knowledge", "master_corpus"], ["master_corpus", "general_knowledge"]),
         ([None, "general_knowledge", "master_corpus"], [None, "master_corpus", "general_knowledge"]),
-        (["other", "own"], ["own", "other"]),
+        (["general_knowledge", "own"], ["general_knowledge", "own"]),
     ],
 )
 def test_order_by_layer(layers, expected):
@@ -145,15 +153,15 @@ def test_order_by_layer(layers, expected):
 
 @pytest.mark.parametrize("layers", [
     ["master_corpus", "own", "master_corpus", "own"],
-    ["own", "general_knowledge", "own"],
+    ["own", "general_knowledge", "own", "master_corpus", "master_corpus"],
 ])
 def test_order_by_layer_keeps_rank_order_inside_a_layer(layers):
     from app.core.rag.retriever import order_by_layer
 
     items = [_L(f"c{i}", layer) for i, layer in enumerate(layers)]
-    own_in = [c.name for c in items if c.layer == "own"]
-    own_out = [c.name for c in order_by_layer(items) if c.layer == "own"]
-    assert own_out == own_in
+    out = order_by_layer(items)
+    for name in ("own", "master_corpus"):
+        assert [c.name for c in out if c.layer == name] == [c.name for c in items if c.layer == name]
 
 
 # ── retrieve_with_filter: two unrelated projects, one company corpus ─────
@@ -450,3 +458,66 @@ def test_fetch_document_content_without_a_company_corpus_does_not_open_it(mc_doc
     content, _doc, err = _fetch_document_content(PROJ_A, mc_document["id"], "")
     assert content is None
     assert err
+
+
+# ── edges the layer change touches ───────────────────────────────────────
+
+@pytest.mark.parametrize("extra, owner, expected_tail", [
+    (["x_owner"], "y_owner", ["x_owner", "y_owner"]),
+    ([], "z_owner", ["z_owner"]),
+])
+def test_late_scan_project_ids_add_cited_owners(monkeypatch, extra, owner, expected_tail):
+    from app.core.rag.retriever import _late_scan_project_ids
+
+    monkeypatch.setenv("MASTER_CORPUS_SOURCE_PROJECT_ID", MC)
+    fused = {"c1": (_chunk("c1", owner, 0.5), 0.5, 0.0)}
+    assert _late_scan_project_ids(PROJ_A, extra, fused) == [PROJ_A, MC] + expected_tail
+
+
+@pytest.mark.parametrize("role", ["assistant", "user"])
+def test_tool_passage_records_read_tool_messages_only(role):
+    from app.agents.citation_provenance import _tool_passage_records
+
+    payload = json.dumps({"result": {"results": [{
+        "document_id": "d1", "filename": "f.pdf", "snippet": "body text",
+        "score": 0.7, "origin": "master_corpus",
+    }]}})
+    assert _tool_passage_records([{"role": role, "content": payload}]) == []
+
+
+@pytest.mark.parametrize("total", [0, 3])
+def test_format_chunks_as_system_message_with_no_chunks_is_empty(total):
+    from app.core.rag.inject import format_chunks_as_system_message
+
+    assert format_chunks_as_system_message([], total_candidates=total) == {
+        "role": "system", "content": "",
+    }
+
+
+@pytest.mark.parametrize("layer, bootstraps", [("master_corpus", True), ("own", False)])
+def test_search_project_documents_traced_bootstraps_on_own_rows_only(monkeypatch, layer, bootstraps):
+    """An unindexed project still gets its lazy index build when the only
+    hits are the company's Master Corpus layer (that layer answers every
+    project); a project with its own rows does not."""
+    from app.core import doc_index
+    from app.core.rag import retriever as ret
+
+    hit = _chunk("h1", MC if layer == "master_corpus" else PROJ_A, 0.7)
+    hit.layer = layer
+    monkeypatch.setattr(ret, "retrieve_with_filter", lambda q, pid, k=5, **kw: ([hit], 0))
+    monkeypatch.setattr(ret, "_doc_name_for_id", lambda _id: f"{_id}.pdf", raising=False)
+    monkeypatch.setattr(doc_index, "_load_index", lambda pid: None)
+    monkeypatch.setattr(doc_index._projects, "list_documents", lambda pid, **kw: [{"id": "d_new"}])
+    indexed: list = []
+    monkeypatch.setattr(doc_index, "index_document", lambda pid, did: indexed.append((pid, did)))
+    rows, _trace = doc_index._search_project_documents_traced(PROJ_A, "neutral query", 5)
+    assert (indexed == [(PROJ_A, "d_new")]) is bootstraps
+    assert [r["origin"] for r in rows] == [layer]
+
+
+@pytest.mark.parametrize("query", ["", "   "])
+def test_search_project_documents_traced_blank_query_returns_nothing(query):
+    from app.core import doc_index
+
+    rows, _trace = doc_index._search_project_documents_traced(PROJ_A, query, 5)
+    assert rows == []

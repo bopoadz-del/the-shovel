@@ -1500,9 +1500,8 @@ def rag_inject(
         tie_key=lambda c: tie_break_key(c, _tie_terms))
     kept, total_tokens = apply_token_cap(
         handed_pool, query=user_message or "", reasons=drop_reasons)
-    # The handed set and the cap above order by score; the model reads the
-    # project's own excerpts first, then the company's Master Corpus, then
-    # general knowledge (each layer in that score order).
+    # The handed set and the cap above order by score; the model reads no
+    # Master Corpus excerpt ahead of the project's own (``order_by_layer``).
     kept = order_by_layer(kept)
     sys_msg = format_chunks_as_system_message(
         kept, total_candidates=len(chunks), query=user_message or "",
