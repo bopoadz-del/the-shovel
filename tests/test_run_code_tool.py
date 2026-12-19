@@ -330,6 +330,14 @@ def test_guarded_getattr_refuses_a_denied_name_in_the_servers_own_jail(code, nam
     assert out.success is False and out.error == f"'{name}' is not available in the sandbox"
 
 
+@pytest.mark.parametrize("module, name", [("numpy", "loadtxt"), ("numpy", "save")])
+def test_guarded_getattr_refuses_a_denied_name_on_any_object(module, name):
+    import importlib
+    from app.core.sandbox import _guarded_getattr
+    with pytest.raises(AttributeError, match=f"'{name}' is not available in the sandbox"):
+        _guarded_getattr(importlib.import_module(module), name)
+
+
 @pytest.mark.parametrize("obj, name, toward", [
     ("module:app", "lib", True),
     ("module:numpy", "lib", False),
