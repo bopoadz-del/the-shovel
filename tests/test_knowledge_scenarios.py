@@ -13,9 +13,7 @@ import pytest
 from app.core import construction_knowledge as ck
 from scripts.generate_knowledge_scenarios import (
     gen_doc_numbers,
-    gen_design_statuses,
     gen_ncr_workflow,
-    gen_review_timeline,
     gen_score_risk,
     gen_payment,
     gen_evm,
@@ -75,43 +73,6 @@ def test_doc_numbers_cover_year_variants():
     ncr_year_rows = [r for r in rows if "NCR" in r["instruction"] and "year 2025" in r["instruction"]]
     assert ncr_year_rows
     assert "NCR-2025-" in ncr_year_rows[0]["response"]
-
-
-# ── Design statuses ───────────────────────────────────────────────────────
-
-
-def test_design_statuses_separates_valid_and_forbidden():
-    rows = list(gen_design_statuses())
-    # Every valid status produces an "is valid" affirmation.
-    for valid in ck.VALID_DESIGN_STATUSES:
-        hits = [r for r in rows if valid in r["instruction"]]
-        assert hits, f"missing row for valid status {valid}"
-        assert "valid" in hits[0]["response"].lower()
-    # Every forbidden status produces a rejection citing the design review procedure.
-    for forb in ck.FORBIDDEN_DESIGN_STATUSES:
-        hits = [r for r in rows if forb in r["instruction"]]
-        assert hits, f"missing row for forbidden status {forb}"
-        assert "design review and acceptance procedure" in hits[0]["response"]
-
-
-# ── check_review_timeline — boundary correctness ─────────────────────────
-
-
-def test_review_timeline_boundary_seven_days_is_compliant():
-    rows = list(gen_review_timeline())
-    # The 7-day window case must mark the timeline compliant — that is
-    # exactly the design-review minimum.
-    seven = [r for r in rows if "2026-01-08" in r["instruction"]]
-    assert seven
-    assert "compliant" in seven[0]["response"].lower()
-    assert "non-compliant" not in seven[0]["response"].lower()
-
-
-def test_review_timeline_under_minimum_is_flagged():
-    rows = list(gen_review_timeline())
-    five_day = [r for r in rows if "2026-01-06" in r["instruction"]]
-    assert five_day
-    assert "non-compliant" in five_day[0]["response"].lower()
 
 
 # ── NCR workflow — transitions are real ──────────────────────────────────
@@ -197,11 +158,13 @@ def test_tender_recommendation_matches_actual_winner():
 
 
 # ── No shipped procedure rule becomes a training row ─────────────────────
-# (19 Dec, Job 4b: the shipped CRITICAL_RULES catalogue left the product, so its
-# rows and the detector rows that pinned it left the generator.)
+# (19 Dec, Jobs 4b and 4c: the shipped CRITICAL_RULES catalogue and the shipped
+# design statuses and review period left the product, so their rows left the
+# generator.)
 
 
-@pytest.mark.parametrize("word", ["CRITICAL_RULES", "enforce_critical_rules"])
+@pytest.mark.parametrize("word", ["CRITICAL_RULES", "enforce_critical_rules",
+                                  "validate_design_status", "check_review_timeline"])
 def test_no_row_is_built_from_a_shipped_procedure_rule(word):
     assert not any(word in r["source"] for r in generate_all())
 

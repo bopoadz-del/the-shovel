@@ -126,11 +126,13 @@ _FORBIDDEN_STATUS_RES = [
         r"not\s+to\s+be\s+used|never\s+(?:to\s+be\s+)?used)",
         re.IGNORECASE,
     ),
+    # "do not use the word 'SIGNED OFF'": a quoted status is read whole, up to
+    # its closing quote; an unquoted one is a single word.
     re.compile(
         r"(?:do\s+not|don'?t|never|shall\s+not|must\s+not)\s+use\s+"
         r"(?:the\s+(?:word|term|status|stamp)\s+)?"
-        r"['\"\u2018\u2019\u201c\u201d]?([A-Za-z][A-Za-z \-/]{1,40}?)"
-        r"['\"\u2018\u2019\u201c\u201d]?(?=[\s.,;:]|$)",
+        r"(?:['\"\u2018\u2019\u201c\u201d]([A-Za-z][A-Za-z \-/]{0,40}?)['\"\u2018\u2019\u201c\u201d]"
+        r"|([A-Za-z][A-Za-z\-/]{1,40})(?=[\s.,;:]|$))",
         re.IGNORECASE,
     ),
     # Passive / negated-modal form: "'REJECTED' must not be used",
@@ -150,6 +152,19 @@ _REVIEW_PERIOD_RE = re.compile(
     r"(?:before|prior\s+to|ahead\s+of)\b",
     re.IGNORECASE,
 )
+# "The review statuses are FOR COMMENT, ACCEPTANCE and BUY-OFF": the list a
+# procedure gives of the statuses a design document may carry.
+_ALLOWED_STATUSES_RE = re.compile(
+    r"statuses\s+(?:are|shall\s+be|will\s+be|:)\s*(?:one\s+of\s*:?\s*)?([^.\n]{2,200})",
+    re.IGNORECASE,
+)
+
+
+def _status_token(raw: str) -> str:
+    """A status word as written, without quotes or surrounding space."""
+    return str(raw or "").strip().strip("'\"\u2018\u2019\u201c\u201d").strip()
+
+
 # A procedure excerpt is read for a design-review rule only when it is about
 # design-document review — so an unrelated "do not use" sentence elsewhere is
 # not read as a design-status prohibition.
@@ -163,9 +178,9 @@ def design_review_rule_from_text(procedure_text: str) -> Dict[str, Any]:
     """What a procedure document STATES about design-review status words and the
     review-package distribution period, read verbatim from its own text.
 
-    Returns ``{"forbidden_statuses": [str, ...], "review_period": (n, unit) | None}``.
-    Nothing is shipped or assumed: a document that states neither returns an
-    empty list and ``None``. The excerpt must be about design-document review
+    Returns ``{"forbidden_statuses": [str, ...], "allowed_statuses": [str, ...],
+    "review_period": (n, unit) | None}``. Nothing is shipped or assumed: a
+    document that states none of them returns empty lists and ``None``. The excerpt must be about design-document review
     for a prohibition in it to count (so an unrelated prohibition is not read
     as a design-status rule).
     """
@@ -175,20 +190,30 @@ def design_review_rule_from_text(procedure_text: str) -> Dict[str, Any]:
         n in low for n in _DESIGN_REVIEW_NOUNS
     )
     forbidden: List[str] = []
+    allowed: List[str] = []
     if is_design_review:
         for rx in _FORBIDDEN_STATUS_RES:
             for m in rx.finditer(t):
-                tok = m.group(1).strip().strip("'\"\u2018\u2019\u201c\u201d").strip()
-                # a status is a single controlled word (e.g. "APPROVED"), not a clause
-                if tok and len(tok.split()) <= 2 and tok.lower() not in (
+                tok = _status_token(next(g for g in m.groups() if g))
+                # a status is a short controlled term (e.g. "APPROVED", "SIGNED
+                # OFF"), not a clause
+                if tok and len(tok.split()) <= 3 and tok.lower() not in (
                     f.lower() for f in forbidden
                 ):
                     forbidden.append(tok)
+        for m in _ALLOWED_STATUSES_RE.finditer(t):
+            for part in re.split(r",|;|\bor\b|\band\b", m.group(1), flags=re.IGNORECASE):
+                tok = _status_token(part)
+                if tok and len(tok.split()) <= 3 and tok.lower() not in (
+                    a.lower() for a in allowed
+                ):
+                    allowed.append(tok)
     period = None
     pm = _REVIEW_PERIOD_RE.search(t)
     if pm:
         period = (int(pm.group(1)), (pm.group(2) or "calendar").lower())
-    return {"forbidden_statuses": forbidden, "review_period": period}
+    return {"forbidden_statuses": forbidden, "allowed_statuses": allowed,
+            "review_period": period}
 
 
 def generate_doc_number(doc_type: str, sequence: int, year: Optional[int] = None) -> str:
@@ -215,57 +240,75 @@ def generate_doc_number(doc_type: str, sequence: int, year: Optional[int] = None
     }
     return templates.get(doc_type.upper(), f"{doc_type.upper()}-{sequence:04d}")
 
-VALID_DESIGN_STATUSES = {"FOR_COMMENT", "ACCEPTANCE", "BUY_OFF", "PENDING_DEBRIEF", "SUPERSEDED"}
+def _status_key(word: str) -> str:
+    """A status compared the way it is written in any of its forms:
+    'for comment', 'For-Comment' and 'FOR_COMMENT' are one status."""
+    return re.sub(r"[\s_\-]+", " ", str(word or "")).strip().upper()
 
-FORBIDDEN_DESIGN_STATUSES = {"APPROVED", "APPROVAL", "SIGN_OFF"}
 
-def validate_design_status(status: str) -> Tuple[bool, str]:
-    """
-    Validate a design review status.
-    Returns (is_valid, message).
-    """
-    s = status.upper().replace(" ", "_").replace("-", "_")
-    if s in FORBIDDEN_DESIGN_STATUSES:
-        return (
-            False,
-            f"'{status}' is forbidden on design documents (design review and acceptance procedure). "
-            f"Use one of: {', '.join(VALID_DESIGN_STATUSES)}"
-        )
-    if s not in VALID_DESIGN_STATUSES:
-        return (
-            False,
-            f"'{status}' is not a valid design review status. "
-            f"Valid statuses: {', '.join(VALID_DESIGN_STATUSES)}"
-        )
-    return True, f"Status '{status}' is valid."
+def validate_design_status(status: str, procedure_text: str) -> Tuple[Optional[bool], str]:
+    """Whether ``status`` may be written on a design document under the
+    project's own design-review procedure (``procedure_text``), read with
+    ``design_review_rule_from_text``. Returns ``(valid, message)``.
 
-def check_review_timeline(distribution_date: str, workshop_date: str) -> Tuple[bool, str]:
+    A status the procedure forbids is not valid. Where the procedure lists the
+    statuses a design document may carry, a status outside that list is not
+    valid. Where it forbids some and lists none, any other status is not
+    forbidden by it. A procedure that states neither gives ``(None, message)``:
+    there is nothing to check against. Nothing is shipped.
     """
-    Check that the review distribution period meets the design review procedure.
-    distribution_date and workshop_date: 'YYYY-MM-DD' strings.
-    Returns (compliant, message).
+    rule = design_review_rule_from_text(procedure_text)
+    given = _status_key(status)
+    forbidden = rule["forbidden_statuses"]
+    allowed = rule["allowed_statuses"]
+    for word in forbidden:
+        if _status_key(word) == given:
+            return False, f"The project's design-review procedure does not permit '{word}' on design documents."
+    if allowed:
+        for word in allowed:
+            if _status_key(word) == given:
+                return True, f"'{word}' is a status the project's design-review procedure lists."
+        return False, ("'" + str(status).strip() + "' is not among the statuses the project's "
+                       "design-review procedure lists: " + ", ".join(allowed) + ".")
+    if forbidden:
+        return True, ("The project's design-review procedure lists no allowed statuses; it forbids "
+                      + ", ".join(forbidden) + ", and not '" + str(status).strip() + "'.")
+    return None, "The procedure text given states no design-document status rule."
+
+
+def check_review_timeline(distribution_date: str, workshop_date: str,
+                          procedure_text: str) -> Tuple[Optional[bool], str]:
+    """Whether the days between a design review package's distribution and the
+    workshop meet the distribution period the project's own design-review
+    procedure (``procedure_text``) states, read with
+    ``design_review_rule_from_text``. Dates are 'YYYY-MM-DD'. Returns
+    ``(compliant, message)``.
+
+    A period in calendar days is counted in calendar days. A period in working
+    or business days gives ``(None, message)``: which days are working days is
+    not stated, so no verdict is formed. A procedure that states no period
+    gives ``(None, message)``. Nothing is shipped.
     """
-    from datetime import date, timedelta
+    from datetime import date
+
     try:
         dist = date.fromisoformat(distribution_date)
         workshop = date.fromisoformat(workshop_date)
-        delta = (workshop - dist).days
-        if delta < 7:
-            return (
-                False,
-                f"Only {delta} calendar days between distribution and workshop. "
-                f"The design review procedure requires minimum 7 days. Workshop must be no earlier than "
-                f"{(dist + timedelta(days=7)).isoformat()}."
-            )
-        if delta > 14:
-            return (
-                True,
-                f"Distribution period is {delta} days. The design review procedure maximum is 14 days - "
-                f"consider whether the package can be issued closer to the workshop."
-            )
-        return True, f"Timeline compliant: {delta} calendar days distribution period."
-    except Exception as e:
+    except ValueError as e:
         return False, f"Could not parse dates: {e}"
+    delta = (workshop - dist).days
+    period = design_review_rule_from_text(procedure_text)["review_period"]
+    if period is None:
+        return None, "The procedure text given states no review-package distribution period."
+    need, unit = period
+    if unit != "calendar":
+        return None, (f"The project's procedure gives {need} {unit} days; which days are "
+                      f"{unit} days is not stated, so the {delta} calendar days are not judged.")
+    if delta < need:
+        return False, (f"{delta} calendar days between distribution and workshop; the project's "
+                       f"design-review procedure requires at least {need}.")
+    return True, (f"{delta} calendar days between distribution and workshop; the project's "
+                  f"design-review procedure requires at least {need}.")
 
 VALID_NCR_DISPOSITIONS = {"USE_AS_IS", "REPAIR", "REJECT", "CONCESSION"}
 
@@ -309,8 +352,8 @@ class ConstructionKnowledge:
         from app.core.construction_knowledge import ConstructionKnowledge
         ck = ConstructionKnowledge()
 
-        # Validate design status
-        ok, msg = ck.validate_design_status("APPROVED")  # -> False, violation message
+        # Validate a design status against the project's own procedure text
+        ok, msg = ck.validate_design_status("APPROVED", procedure_text)
 
         # Generate a doc number
         num = ck.generate_doc_number("NCR", 1, year=2024)  # -> "NCR-2024-001"
@@ -325,11 +368,12 @@ class ConstructionKnowledge:
         prompt = ck.get_system_prompt()
     """
 
-    def validate_design_status(self, status: str) -> Tuple[bool, str]:
-        return validate_design_status(status)
+    def validate_design_status(self, status: str, procedure_text: str) -> Tuple[Optional[bool], str]:
+        return validate_design_status(status, procedure_text)
 
-    def check_review_timeline(self, distribution_date: str, workshop_date: str) -> Tuple[bool, str]:
-        return check_review_timeline(distribution_date, workshop_date)
+    def check_review_timeline(self, distribution_date: str, workshop_date: str,
+                              procedure_text: str) -> Tuple[Optional[bool], str]:
+        return check_review_timeline(distribution_date, workshop_date, procedure_text)
 
     def validate_ncr_disposition(self, disposition: str) -> Tuple[bool, str]:
         return validate_ncr_disposition(disposition)

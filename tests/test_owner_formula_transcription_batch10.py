@@ -47,6 +47,7 @@ from app.agents.hats.quantities.formulas.construction_formulas_quantities import
     resource_line_cost,
 )
 from app.lib.construction_formulas import run_calculation
+from tests import design_review_procedures as _drp
 
 TOL = 0.011
 _PROCEDURES = Path(__file__).resolve().parents[1] / "app" / "data" / "procedures" / "procedures_db.json"
@@ -454,23 +455,25 @@ def test_tolerance_check(m, s, plus, minus, within, dev, margin):
     _close(out["margin"], margin, 1e-6)
 
 
-# --- validate_design_status: the design review procedure ---------------------
-@pytest.mark.parametrize("status", ["for comment", "Buy-Off", "acceptance"])
-def test_design_status_valid(status):
-    assert _get(validate_design_status(status), "valid") is True
+# --- validate_design_status: the project's own procedure text ----------------
+# 19 Dec (Job 4c): the shipped status sets (VALID_DESIGN_STATUSES,
+# FORBIDDEN_DESIGN_STATUSES) left the code; the tests that pinned them were
+# deleted. The calculator now needs the project's procedure text and gives the
+# verdict that text states.
+@pytest.mark.parametrize("blank", [None, "", "   "])
+@pytest.mark.parametrize("status", ["for comment", "Approved"])
+def test_design_status_needs_the_procedure(status, blank):
+    out = _fields(validate_design_status(status, blank))
+    assert out.get("needs_input") == ["procedure_text"]
+    assert "valid" not in out
 
 
-@pytest.mark.parametrize("status,word", [
-    ("Approved", "forbidden"),
-    ("sign-off", "forbidden"),
-    ("released", "not a valid"),
+@pytest.mark.parametrize("status,allows,refuses", [
+    ("for comment", _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF, _drp.LISTS_IFC_IFR_IFI),
+    ("Buy-Off", _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF, _drp.LISTS_PENDING_DEBRIEF),
+    ("Approved", _drp.FORBIDS_REJECTED, _drp.FORBIDS_APPROVED),
+    ("released", _drp.LISTS_PENDING_DEBRIEF, _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF),
 ])
-def test_design_status_not_valid(status, word):
-    out = validate_design_status(status)
-    assert _get(out, "valid") is False
-    assert word in _get(out, "message")
-
-
-def test_design_status_review_statuses_are_in_the_procedure_record():
-    from app.core.construction_knowledge import VALID_DESIGN_STATUSES
-    assert set(_procedure("design_review")["review_statuses"]) <= VALID_DESIGN_STATUSES
+def test_design_status_two_procedures_two_verdicts(status, allows, refuses):
+    assert _get(validate_design_status(status, allows), "valid") is True
+    assert _get(validate_design_status(status, refuses), "valid") is False

@@ -22,13 +22,13 @@
     },
     {
       "id": "formula:enforce_critical_rules",
-      "fingerprint": "sha256:9501aae56f0faa92",
+      "fingerprint": "sha256:ed25952b168307b5",
       "approved": false,
       "purpose": "Checks document text against the project's own design-review procedure text, which the caller gives with it: it reads the status words that procedure forbids on design documents and lists each one the text uses, naming the procedure's word. It checks only what the given procedure states, carries no procedure of its own, and with no procedure text it asks for it; nothing is rewritten.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",
-          "difference": "validate_design_status checks one status word written on a design document against the allowed and forbidden statuses; enforce_critical_rules checks free text against the status words the project's own procedure text, given by the caller, forbids."
+          "difference": "validate_design_status checks one status word written on a design document against the statuses the project's own procedure text allows and forbids; enforce_critical_rules checks free text against the status words the project's own procedure text, given by the caller, forbids."
         }
       ],
       "stage": 50,

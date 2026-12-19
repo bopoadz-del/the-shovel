@@ -14,6 +14,8 @@ import math
 
 import pytest
 
+from tests import design_review_procedures as _drp
+
 from app.lib.construction_formulas import available_calculations, run_calculation
 from tests.example_project_rates import (
     CONCRETE_RATES, ELECTRICAL_STAGE_RATES, FORMWORK_RATES, REBAR_RATES,
@@ -1350,15 +1352,25 @@ def test_audit_crew_sizing(qty, days, rate, hours, want_crews, want_up, want_cd,
 
 # ── procedure-rule checks in the A-F range ──────────────────────────────────
 
-@pytest.mark.parametrize("dist, workshop, days, compliant", [
-    ("2026-04-01", "2026-04-06", 5, False),
-    ("2026-04-01", "2026-04-13", 12, True),
+# 19 Dec, Job 4c: the period is the one the project's own procedure text,
+# given by the caller, states; the same dates meet one procedure and not another.
+@pytest.mark.parametrize("dist, workshop, days, strict, loose", [
+    ("2026-04-01", "2026-04-06", 5, _drp.PERIOD_7_CALENDAR, _drp.PERIOD_3_CALENDAR),
+    ("2026-04-01", "2026-04-13", 12, _drp.PERIOD_14_CALENDAR, _drp.PERIOD_7_CALENDAR),
 ])
-def test_audit_check_review_timeline(dist, workshop, days, compliant):
-    r = _ok("check_review_timeline", {"distribution_date": dist, "workshop_date": workshop})
-    assert r["distribution_period_days"] == days
-    assert r["compliant"] is compliant
-    _err("check_review_timeline", {"distribution_date": "1st April", "workshop_date": workshop})
+def test_audit_check_review_timeline(dist, workshop, days, strict, loose):
+    for procedure, compliant in ((strict, False), (loose, True)):
+        r = _ok("check_review_timeline", {"distribution_date": dist, "workshop_date": workshop,
+                                          "procedure_text": procedure})
+        assert r["distribution_period_days"] == days
+        assert r["compliant"] is compliant
+    _err("check_review_timeline", {"distribution_date": "1st April", "workshop_date": workshop,
+                                   "procedure_text": strict})
+    # No procedure text: asked for, no verdict.
+    env = _err("check_review_timeline", {"distribution_date": dist, "workshop_date": workshop},
+               expect="needs_input")
+    assert env["missing"] == ["procedure_text"]
+    assert "result" not in env
 
 
 @pytest.mark.parametrize("body, count", [
