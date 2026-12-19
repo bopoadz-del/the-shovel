@@ -5027,13 +5027,39 @@ def _partial_read_note_for_doc(doc: dict[str, Any] | None) -> str | None:
     return partial_read_note(doc.get("pages_ocrd"), doc.get("pages_in_file"))
 
 
+def _fetch_corpora(project_id: str) -> list[tuple[str, str]]:
+    """The corpora besides the project's own that ``fetch_document`` opens a
+    document named in ``project_id`` from, in order, as ``(owning project
+    id, layer)``: the configured general-knowledge libraries, then the
+    company's Master Corpus (:func:`app.core.document_ref.places`) -- every
+    corpus retrieval merges into a turn, and no other project. A
+    general-knowledge configuration that cannot be read leaves the libraries
+    out, never the Master Corpus."""
+    from app.core import document_ref
+
+    libraries: list[tuple[str, str]] = []
+    try:
+        from app.core.rag import retriever as _rag_retriever
+
+        libraries = [(pid, "general_knowledge")
+                     for pid in _rag_retriever._general_knowledge_project_ids()
+                     if pid and pid != project_id]
+    except Exception:  # noqa: BLE001 — retrieval config unavailable: no libraries
+        _LOG.warning(
+            "could not resolve general-knowledge corpora for fetch_document; "
+            "reading the project and its Master Corpus only", exc_info=True,
+        )
+    return libraries + document_ref.places(project_id)[1:]
+
+
 def _fetch_document_content(
     project_id: str, doc_id: str, filename: str
 ) -> tuple:
     """Resolve one project document and return its text content.
 
     Returns ``(content, doc, error)`` where ``content`` is
-    ``{"text", "truncated", "source"}`` and exactly one of
+    ``{"text", "truncated", "source", "layer"}`` (``layer``: the corpus the
+    document was read from, :func:`_fetch_corpora`) and exactly one of
     ``content``/``error`` is set. The document is found by its key or its
     exact stored name (``app.core.document_ref``); no similar name stands in.
     """
@@ -5058,35 +5084,19 @@ def _fetch_document_content(
     # Each extra corpus is recorded with the project id it lives under, because
     # the chunk lookup below is project-scoped: querying GK chunks under the
     # ACTIVE project id silently returns nothing.
-    doc_sources: list[tuple] = [(project_id, docs)]
-    try:
-        from app.core.rag import retriever as _rag_retriever
-
-        extra_pids = list(_rag_retriever._general_knowledge_project_ids())
-        company_pid = _projects.company_corpus_id(project_id)
-        if company_pid:
-            extra_pids.append(company_pid)
-        for pid in extra_pids:
-            if not pid or pid == project_id:
-                continue
-            try:
-                extra_docs = _projects.list_documents(pid) or []
-            except Exception:  # noqa: BLE001 — one bad corpus must not break the tool
-                continue
-            if extra_docs:
-                doc_sources.append((pid, extra_docs))
-    except Exception:  # noqa: BLE001 — retrieval config unavailable: active only
-        _LOG.warning(
-            "could not resolve general-knowledge corpora for fetch_document; "
-            "falling back to the active project only", exc_info=True,
-        )
+    doc_sources: list[tuple] = [(project_id, document_ref.OWN, docs)]
+    for owner_pid, layer in _fetch_corpora(project_id):
+        try:
+            doc_sources.append((owner_pid, layer, _projects.list_documents(owner_pid) or []))
+        except Exception:  # noqa: BLE001 — one bad corpus must not break the tool
+            _LOG.debug("fetch_document: corpus %s could not be listed", owner_pid, exc_info=True)
 
     # The active project's documents are asked first, then the merged corpora.
-    doc, doc_project_id = None, project_id
-    for owner_pid, doc_list in doc_sources:
+    doc, doc_project_id, doc_layer = None, project_id, document_ref.OWN
+    for owner_pid, layer, doc_list in doc_sources:
         doc = document_ref.resolve(doc_list, doc_id or filename)
         if doc:
-            doc_project_id = owner_pid
+            doc_project_id, doc_layer = owner_pid, layer
             break
     if doc is None:
         return None, None, document_ref.NOT_FOUND
@@ -5131,7 +5141,7 @@ def _fetch_document_content(
     truncated = len(text) > fetch_cap
     if truncated:
         text = text[:fetch_cap]
-    content = {"text": text, "truncated": truncated, "source": source}
+    content = {"text": text, "truncated": truncated, "source": source, "layer": doc_layer}
     if partial_note:
         # The ledger says this document was partially read; the answer for it
         # must say so too, never present the OCR'd prefix as the whole file.

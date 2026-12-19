@@ -133,9 +133,12 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                 "name": "list_project_documents",
                 "description": (
                     "List this project's document register: each document's "
-                    "document_id, filename, type, and size. Use this when the user asks "
-                    "WHAT documents/files the project has. To search INSIDE "
-                    "document content use search_project_documents."
+                    "document_id, filename, type and size -- the project's own "
+                    "documents first (own_documents of them), then the documents of the "
+                    "company's Master Corpus, each labelled layer master_corpus, which the "
+                    "project can open by name too. Use "
+                    "this when the user asks WHAT documents/files the project has. To "
+                    "search INSIDE document content use search_project_documents."
                 ),
                 "parameters": {
                     "type": "object",
@@ -161,7 +164,10 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                 "name": "fetch_document",
                 "description": (
                     "Fetch the content of ONE specific project document by "
-                    "document_id or filename. Use this when the user refers to a "
+                    "document_id or filename. A document of the company's Master "
+                    "Corpus opens the same way and is labelled with its layer "
+                    "(master_corpus); the project's own document is read first when "
+                    "both hold the name. Use this when the user refers to a "
                     "specific or attached file. For open-ended questions across "
                     "the corpus use search_project_documents instead."
                 ),
