@@ -114,3 +114,38 @@ def test_cash_flow_uses_the_duration_and_start_it_is_given_wherever_they_arrive(
     assert result["project_parameters"]["duration_months"] == months
     assert result["project_parameters"]["start_date"] == start
     assert len(result["s_curve_data"]) == months
+
+
+@pytest.mark.parametrize("rows, wanted", [
+    ([{"id": "A", "name": "Dig", "duration": 10, "resources": {"excavation": 12}},
+      {"id": "B", "duration_days": 5, "predecessors": ["A"], "wbs": "1.2",
+       "resources": [{"trade": " concrete ", "count": 8}]}],
+     [("A", "Dig", 10, "", [], [("excavation", 12.0)]),
+      ("B", "", 5, "1.2", ["A"], [("concrete", 8.0)])]),
+    ([{"id": " C1 ", "name": "Pour", "duration": 3}],
+     [("C1", "Pour", 3, "", [], [])]),
+])
+def test_given_rows_become_cpm_input_as_given(rows, wanted):
+    from app.core.plan_executor import _given_cpm_input
+
+    got = _given_cpm_input(rows)
+    assert [(a.id, a.name, a.duration, a.wbs_code,
+             [d.predecessor_id for d in a.predecessors],
+             [(r.trade, r.count) for r in a.resources]) for a in got.activities] == wanted
+
+
+@pytest.mark.parametrize("rows, said", [
+    ([], "activities must be a list of rows"),
+    ([{"name": "x", "duration": 1}], "activity 1 has no id"),
+    ([{"id": "A", "duration": 2.5}], "activity A: duration must be a whole number"),
+    ([{"id": "A", "duration": 1, "resources": {"": 2}}], "activity A: resources must give each trade"),
+    ([{"id": "A", "duration": 1, "predecessors": "B"}], "activity A: predecessors must be a list"),
+    ([{"id": "A", "duration": 1, "predecessors": [{"predecessor_id": "B", "type": "XX"}]}],
+     "activities could not be read"),
+])
+def test_a_given_row_that_cannot_be_read_is_refused_by_id_and_field(rows, said):
+    from app.core.plan_executor import PlanExecutionError, _given_cpm_input
+
+    with pytest.raises(PlanExecutionError) as err:
+        _given_cpm_input(rows)
+    assert said in str(err.value)

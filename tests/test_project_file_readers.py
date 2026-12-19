@@ -13,7 +13,9 @@ from app.agents.base.project_files import (
 from app.agents.core import tool_registry
 from app.core import projects as store
 
-pytestmark = pytest.mark.skipif(
+#: The real file readers are construction-kit blocks: tests that read a real
+#: file need the kit. The stand-in tests at the end need no kit.
+_KIT = pytest.mark.skipif(
     not __import__("os").environ.get("CEREBRUM_DOMAIN_KITS"),
     reason="requires CEREBRUM_DOMAIN_KITS=construction")
 
@@ -75,6 +77,7 @@ TWO = [("A10", "Excavate", 40), ("A20", "Blind", 16)]
 FOUR = [("B1", "Pile", 80), ("B2", "Cap", 40), ("B3", "Column", 24), ("B4", "Slab", 56)]
 
 
+@_KIT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("activities", [TWO, FOUR])
 async def test_the_programme_reader_gives_the_files_own_activities(project, activities):
@@ -89,6 +92,7 @@ async def test_the_programme_reader_gives_the_files_own_activities(project, acti
     assert (result["page"], result["pages"]) == (1, 1)
 
 
+@_KIT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("count", [PAGE_ROWS + 3, 2 * PAGE_ROWS + 1])
 async def test_a_long_programme_comes_a_page_at_a_time_and_every_activity_once(project, count):
@@ -113,6 +117,7 @@ SLAB = [("SLAB", [(0, 0), (12, 0), (12, 8), (0, 8)], True), ("WALL", [(0, 0), (1
 PAD = [("PAD", [(0, 0), (3, 0), (3, 2), (0, 2)], True), ("PAD", [(5, 0), (9, 0), (9, 5), (5, 5)], True)]
 
 
+@_KIT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("shapes, units, areas, lengths", [
     (SLAB, 6, {"SLAB": 96.0}, {"SLAB": 40.0, "WALL": 12.0}),          # drawn in metres
@@ -132,6 +137,7 @@ async def test_the_drawing_reader_gives_lengths_and_areas_by_layer_in_the_drawin
     assert {name: row["length_m"] for name, row in layers.items()} == pytest.approx(lengths)
 
 
+@_KIT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("shapes", [SLAB, PAD])
 async def test_the_drawing_reader_states_no_volume_and_no_height(project, shapes):
@@ -144,6 +150,7 @@ async def test_the_drawing_reader_states_no_volume_and_no_height(project, shapes
     assert "volume" not in text and "height" not in text
 
 
+@_KIT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("handler, name, wrong_file", [
     (handle_programme_file_read, PROGRAMME, "plan.dxf"),
@@ -156,6 +163,7 @@ async def test_a_file_of_another_kind_is_refused_by_name(project, handler, name,
     assert out["ok"] is False and wrong_file in out["result"]["error"]
 
 
+@_KIT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("handler, name", [
     (handle_programme_file_read, PROGRAMME), (handle_drawing_measures_read, DRAWING)])
@@ -168,6 +176,7 @@ async def test_a_call_the_tool_cannot_read_says_which_input(project, handler, na
     assert out["ok"] is False and said in out["result"]["error"]
 
 
+@_KIT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("handler, name", [
     (handle_programme_file_read, PROGRAMME), (handle_drawing_measures_read, DRAWING)])
@@ -181,6 +190,7 @@ async def test_a_document_of_another_project_is_not_read(project, handler, name)
     assert "Excavate" not in str(out)
 
 
+@_KIT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("handler, name, filename, write, seen", [
     (handle_programme_file_read, PROGRAMME, "shared.xer",
@@ -204,3 +214,139 @@ async def test_a_shared_general_document_is_read_from_any_project(
         out = await _call(handler, name, project_id, {"document_id": wanted})
         assert out["ok"] is True, out
         assert seen in str(out["result"])
+
+
+# -- stand-in readers: what the tools do with a reader's reply, no kit needed --
+
+class _Block:
+    """Stands in for a file-reading block: returns ``reply`` or raises."""
+
+    def __init__(self, reply=None, raises=False):
+        self.reply, self.raises = reply, raises
+
+    async def process(self, input_data, params):
+        if self.raises:
+            raise RuntimeError("reader broke")
+        return self.reply
+
+
+@pytest.fixture
+def stand_in(monkeypatch, project):
+    from app import dependencies
+
+    blocks: dict = {}
+    monkeypatch.setattr(dependencies, "get_block_instance", lambda name: blocks[name])
+    return project, blocks
+
+
+def _activities(n):
+    return [{"id": f"A{i}", "name": f"work {i}", "duration": i % 7 + 1} for i in range(n)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count, page, rows, pages", [(PAGE_ROWS + 3, 2, 3, 2), (5, 1, 5, 1)])
+async def test_a_stand_in_programme_is_paged_with_its_own_facts(stand_in, count, page, rows, pages):
+    (pid, add), blocks = stand_in
+    doc = add("plan.xer", lambda path: path.write_text("x"))
+    blocks["primavera_parser"] = _Block({
+        "status": "success", "activities": _activities(count), "milestones": [{"id": "M1"}],
+        "schedule_data": {"project": {"name": "P"}, "activity_count": count, "wbs_count": 2,
+                          "project_start": "2027-01-04", "project_finish": "2027-06-30"}})
+    out = await _call(handle_programme_file_read, PROGRAMME, pid,
+                      {"document_id": doc["id"], "page": str(page)})
+    assert out["ok"] is True and out["name"] == PROGRAMME
+    got = out["result"]
+    assert (got["page"], got["pages"], len(got["activities"])) == (page, pages, rows)
+    assert got["activities"][0]["id"] == f"A{(page - 1) * PAGE_ROWS}"
+    assert got["counts"] == {"activity_count": count, "wbs_count": 2}
+    assert (got["project_start"], got["project_finish"]) == ("2027-01-04", "2027-06-30")
+    assert got["milestones"] == [{"id": "M1"}] and got["filename"] == "plan.xer"
+    past = await _call(handle_programme_file_read, PROGRAMME, pid,
+                       {"document_id": doc["id"], "page": str(pages + 1)})
+    assert past["result"]["error"] == f"page {pages + 1} is past the last page ({pages})"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("measures, shapes, layers", [
+    ([{"layer": "WALL", "length_m": 2.5}, {"layer": "WALL", "length_m": 1.25}],
+     [{"layer": "SLAB", "area_m2": 12.0}],
+     [{"layer": "WALL", "lines": 2, "length_m": 3.75, "closed_shapes": 0, "area_m2": 0.0},
+      {"layer": "SLAB", "lines": 0, "length_m": 0.0, "closed_shapes": 1, "area_m2": 12.0}]),
+    ([{"layer": "PIPE", "length_m": 10.0}, {"layer": "PIPE", "length_m": None}],
+     [{"layer": "PIPE", "area_m2": 3.5}, {"layer": "PIT", "area_m2": 1.5}],
+     [{"layer": "PIPE", "lines": 1, "length_m": 10.0, "closed_shapes": 1, "area_m2": 3.5},
+      {"layer": "PIT", "lines": 0, "length_m": 0.0, "closed_shapes": 1, "area_m2": 1.5}]),
+])
+async def test_a_stand_in_drawing_is_totalled_by_layer(stand_in, measures, shapes, layers):
+    (pid, add), blocks = stand_in
+    doc = add("plan.dxf", lambda path: path.write_text("x"))
+    blocks["drawing_qto"] = _Block({"status": "success", "measurements": measures,
+                                    "areas": shapes, "drawing_units": "m", "entity_count": 9})
+    out = await _call(handle_drawing_measures_read, DRAWING, pid, {"document_id": doc["id"]})
+    assert out["ok"] is True and out["name"] == DRAWING
+    got = out["result"]
+    assert got["layers"] == layers
+    assert got["reading"] == {"drawing_units": "m", "entity_count": 9}
+    assert (got["page"], got["pages"], "rooms" in got) == (1, 1, False)
+    assert len(got["lines"]) == len(measures) and len(got["closed_shapes"]) == len(shapes)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler, name, block, filename", [
+    (handle_programme_file_read, PROGRAMME, "primavera_parser", "plan.xer"),
+    (handle_drawing_measures_read, DRAWING, "drawing_qto", "plan.dxf"),
+])
+@pytest.mark.parametrize("reader, said", [
+    (_Block(raises=True), "the file reader failed on {f} (RuntimeError); nothing is known about its content"),
+    (_Block({"status": "error", "error": "bad header"}), "{f} could not be read: bad header"),
+])
+async def test_a_reader_that_fails_is_reported_by_name(stand_in, handler, name, block, filename, reader, said):
+    (pid, add), blocks = stand_in
+    doc = add(filename, lambda path: path.write_text("x"))
+    blocks[block] = reader
+    out = await _call(handler, name, pid, {"document_id": doc["id"]})
+    assert out == {"name": name, "ok": False,
+                   "result": {"status": "error", "error": said.format(f=filename)}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("page, said", [
+    ("0", "page is a whole number from 1"), ("two", "page is a whole number from 1"),
+    ("", None), (None, None),
+])
+async def test_the_page_asked_for_is_a_whole_number_from_one(stand_in, page, said):
+    (pid, add), blocks = stand_in
+    doc = add("plan.xer", lambda path: path.write_text("x"))
+    blocks["primavera_parser"] = _Block({"status": "success", "activities": _activities(3)})
+    out = await _call(handle_programme_file_read, PROGRAMME, pid,
+                      {"document_id": doc["id"], "page": page})
+    if said:
+        assert out == {"name": PROGRAMME, "ok": False, "result": {"status": "error", "error": said}}
+    else:
+        assert out["ok"] is True and out["result"]["page"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("in_shared, found", [(True, True), (False, False)])
+async def test_a_document_is_found_in_the_project_then_in_the_shared_documents(
+        monkeypatch, stand_in, tmp_path, in_shared, found):
+    from app.core.rag import retriever
+
+    (pid, add), blocks = stand_in
+    shared = f"shared-{pid}"
+    store.create_project("Shared", user_id="u1", project_id=shared)
+    monkeypatch.setattr(retriever, "_general_knowledge_project_ids", lambda: [shared])
+    name = "common.xer" if in_shared else "elsewhere.xer"
+    path = tmp_path / name
+    path.write_text("x")
+    other = shared if in_shared else f"other-{pid}"
+    if not in_shared:
+        store.create_project("Other", user_id="u1", project_id=other)
+    doc = store.add_document(project_id=other, original_name=name, stored_as=name,
+                             file_path=str(path))
+    blocks["primavera_parser"] = _Block({"status": "success", "activities": _activities(1)})
+    out = await _call(handle_programme_file_read, PROGRAMME, pid, {"document_id": doc["id"]})
+    assert out["ok"] is found
+    if found:
+        assert out["result"]["document_id"] == doc["id"]
+

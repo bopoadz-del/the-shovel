@@ -6,14 +6,9 @@ block at all) both used to answer "PASS" / "compliant". They now refuse and
 say why; a photograph the detector did look at and found clean still passes.
 """
 import asyncio
-import os
 
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    "construction" not in os.environ.get("CEREBRUM_DOMAIN_KITS", ""),
-    reason="construction kit not loaded",
-)
 
 
 class _Image:
