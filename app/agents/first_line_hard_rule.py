@@ -153,7 +153,15 @@ _REFUSAL_RE = re.compile(
     r"|\b(?:i do not have|i don't have)\b"
     r")"
 )
-_REPORT_ID_RE = re.compile(r"(?i)\b(RSM)\s*[-_]?\s*(\d{3,})\b")
+# A document register id: any organisation's uppercase prefix (two or more
+# letters) and a run of digits, e.g. "RSM 15492", "DOC-00123", "QA/2025 014".
+# (19 Dec: the single hardwired "RSM" prefix was generalised — the Shovel
+# credits any organisation's document by the id the document itself carries.
+# The uppercase prefix + the three-digit-minimum run keep a concrete class
+# ("C 35"), a manhole tag ("MH 3") or a lowercase prose word out; the id is
+# read only where it opens a line (see _opening_report_id) or from the
+# document's filename, never free-scanned from the body.)
+_REPORT_ID_RE = re.compile(r"\b([A-Z]{2,})\s*[-_/]?\s*(\d{3,})\b")
 _LAB_ASIDE_RE = re.compile(r"(?i)\blaboratory\s+reference\b|\bcited\s+in\b")
 _REV_ONLY_RE = re.compile(r"(?i)^rev(?:ision)?\.?\s*\d*$")
 # Negation that governs the condition phrase, not a later "not" in the

@@ -336,3 +336,37 @@ def test_refusal_stands_when_no_handed_chunk_matches():
         _msgs(P1A_CASES[2][1]),
     )
     assert out == REFUSAL
+
+
+# ── N11: the document-id recogniser credits any organisation's prefix ────────
+# (19 Dec: `_REPORT_ID_RE` held one hardwired prefix, "RSM". The source-credit
+# mechanism now reads whatever id the document itself carries — any uppercase
+# prefix + digits — from the line that opens the chunk or from the filename,
+# never free-scanned from the body. No id → "" (the caller then credits by
+# section and file name).)
+from app.agents.first_line_hard_rule import _document_id, _opening_report_id
+
+
+@pytest.mark.parametrize("text,source,expected", [
+    # RSM is still read exactly as before...
+    ("RSM-15492\nAt least twenty (20) cm of material placed.", "RSM-15492.pdf", "RSM 15492"),
+    # ...and so is any other organisation's prefix, from the cover line...
+    ("DOC-00123\nFirst line of the report.", "report.pdf", "DOC 00123"),
+    # ...or, when the body carries no opening id, from the filename.
+    ("No identifier opens this chunk.", "QA-2025-014.pdf", "QA 2025"),
+])
+def test_document_id_credits_any_organisations_prefix(text, source, expected):
+    assert _document_id(text, source) == expected
+    if _opening_report_id(text):
+        assert _opening_report_id(text) == expected
+
+
+@pytest.mark.parametrize("text,source", [
+    ("Just prose, no identifier here.", "specification.pdf"),
+    ("The mix is C 35 and manhole MH 3 was inspected.", "site-notes.pdf"),
+])
+def test_document_id_empty_when_no_id_so_caller_uses_section_and_file(text, source):
+    # No uppercase-prefix+digits id in the chunk or the filename — a concrete
+    # class ("C 35") and a manhole tag ("MH 3") are not document ids. The empty
+    # string tells the caller to credit by section and file name instead.
+    assert _document_id(text, source) == ""
