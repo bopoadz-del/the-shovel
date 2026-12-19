@@ -350,3 +350,30 @@ async def test_a_document_is_found_in_the_project_then_in_the_shared_documents(
     if found:
         assert out["result"]["document_id"] == doc["id"]
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler, name", [
+    (handle_programme_file_read, PROGRAMME), (handle_drawing_measures_read, DRAWING)])
+async def test_a_call_with_no_project_says_so(handler, name):
+    tool_registry.load()
+    out = await handler(tool_registry.ToolCall(agent=None, name=name, args={"document_id": "x"},
+                                               project_id=None))
+    assert out == {"name": name, "ok": False,
+                   "result": {"status": "error", "error": "no project in scope"}}
+
+
+@pytest.mark.parametrize("where", ["own", "shared"])
+def test_find_looks_in_the_project_first_then_in_the_shared_documents(monkeypatch, project, tmp_path, where):
+    from app.agents.base.project_files import _find
+    from app.core.rag import retriever
+
+    pid, add = project
+    shared = f"shared-{pid}"
+    store.create_project("Shared", user_id="u1", project_id=shared)
+    monkeypatch.setattr(retriever, "_general_knowledge_project_ids", lambda: [shared])
+    path = tmp_path / "plan.xer"
+    path.write_text("x")
+    doc = store.add_document(project_id=pid if where == "own" else shared, original_name="plan.xer",
+                             stored_as="plan.xer", file_path=str(path))
+    assert _find(pid, doc["id"])["id"] == doc["id"]
+    assert _find(pid, "no-such-document") is None

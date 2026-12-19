@@ -85,3 +85,27 @@ def test_safety_audit_counts_only_the_photos_the_detector_looked_at(photos, seen
     assert out["photos_analyzed"] == len(seen)
     assert [c["photo"] for c in out["compliant_items"]] == seen
     assert [n["photo"] for n in out["photos_not_analysed"]] == [p for p in photos if p not in seen]
+
+
+@pytest.mark.parametrize("action", ["qa_qc_inspection", "safety_compliance_audit"])
+def test_both_photo_actions_are_the_documents_modules_own(action):
+    """The actions tested above are the ones app.containers.construction.documents
+    defines, reached through the container; _analyze_safety_photo reads each photo."""
+    from app.containers.construction import ConstructionContainer, documents
+
+    assert getattr(ConstructionContainer, action).__module__ == documents.__name__
+    assert documents.__name__ == "app.containers.construction.documents"
+
+
+@pytest.mark.parametrize("photo", ["gate.jpg", "trench.png"])
+def test_one_photo_given_as_a_file_is_audited(photo):
+    out = _run(_container(_Image(ran=True)).safety_compliance_audit({"file_path": photo}, {}))
+    assert out["status"] == "success" and out["photos_analyzed"] == 1
+    assert [c["photo"] for c in out["compliant_items"]] == [photo]
+
+
+@pytest.mark.parametrize("args", [{}, {"file_path": ""}])
+def test_an_inspection_with_no_image_says_so(args):
+    out = _run(_container(_Image(ran=True)).qa_qc_inspection(args, {}))
+    assert out == {"status": "error", "error": "No inspection image provided"}
+

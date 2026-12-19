@@ -149,3 +149,22 @@ def test_a_given_row_that_cannot_be_read_is_refused_by_id_and_field(rows, said):
     with pytest.raises(PlanExecutionError) as err:
         _given_cpm_input(rows)
     assert said in str(err.value)
+
+
+@pytest.mark.parametrize("built, wanted, element", [
+    ([{"type": "width", "value": 312, "unit": "mm"}, {"type": "height", "value": 600, "unit": "mm"}],
+     [{"type": "height", "value": 600, "unit": "mm"}, {"type": "width", "value": 300, "unit": "mm"}],
+     "width"),
+    ([{"type": "cover", "value": 40, "unit": "mm"}, {"type": "depth", "value": 520, "unit": "mm"}],
+     [{"type": "depth", "value": 500, "unit": "mm"}, {"type": "cover", "value": 40, "unit": "mm"}],
+     "depth"),
+])
+def test_labelled_measurements_pair_by_type_not_by_position(built, wanted, element):
+    """app.containers.construction.documents: _compare_measurement_sets pairs a
+    labelled figure with the design figure of the same type."""
+    from app.containers.construction import ConstructionContainer
+
+    compared = []
+    out = ConstructionContainer()._compare_measurement_sets(built, wanted, 10, compared)
+    assert len(compared) == 2
+    assert [d["element"] for d in out] == [element]
