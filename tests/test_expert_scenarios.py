@@ -55,25 +55,43 @@ def test_generator_is_deterministic():
 # ── Critical-rule sentences quote the source verbatim ─────────────────────
 
 
+# The shipped design-review sentences ("NEVER use the word "approved"...",
+# the 7/14-day distribution period, the CRITICAL RULES block) left the prompt
+# on 19 Dec (Job 4c: the design-review check reads the project's own
+# procedure text, no organisation's procedure is shipped). The generator reads
+# the prompt, so it must no longer produce them.
+_REMOVED_SHIPPED_SENTENCES = (
+    'NEVER use the word "approved" for design documents.',
+    "Never use \"APPROVED\" for design documents.",
+    "Minimum review distribution period before a workshop: 7 calendar days.",
+    "A design review package must be distributed at least 7 calendar days before the workshop.",
+    "No work resumption after a STOP WORK order without PMC Project Director written sign-off.",
+)
+
+
 def test_critical_rules_quote_source_verbatim():
     source = load_source_text()
-    # Pick a load-bearing single-line rule from the file.
-    target = (
-        'NEVER use the word "approved" for design documents. '
-        'The correct terms are "accepted" or "for comment".'
-    )
-    assert target in source, "sanity: chosen rule sentence is not actually in the source"
     rows = list(gen_critical_rules())
-    assert any(target in r["response"] for r in rows), (
-        "expected the verbatim NEVER-use-approved sentence to appear in at least one "
-        "gen_critical_rules row's response"
-    )
-    # Spot-check a second rule from the explicit CRITICAL RULES block.
-    target2 = "An RFM is NOT a Variation Order."
-    assert target2 in source
-    assert any(target2 in r["response"] for r in rows), (
-        f"expected verbatim '{target2}' in some critical-rules response"
-    )
+    assert rows, "gen_critical_rules produced no rows"
+    # Two load-bearing rules still in the prompt are quoted verbatim.
+    for target in (
+        "A DD does NOT constitute a Variation Settlement or Variation Order.",
+        "No work on any instruction may proceed until the DD has been approved by the Employer.",
+    ):
+        assert target in source, f"sanity: {target!r} is not in the source"
+        assert any(r["response"] == target for r in rows), target
+
+
+def test_removed_shipped_design_review_sentences_are_not_produced():
+    source = load_source_text()
+    rows = generate_all()
+    text = " ".join(r["response"] for r in rows)
+    assert "CRITICAL RULES" not in source
+    for sentence in _REMOVED_SHIPPED_SENTENCES:
+        assert sentence not in source, sentence
+        assert sentence not in text, sentence
+    # No row is tagged as part of the removed numbered CRITICAL RULES block.
+    assert not [r for r in rows if r["source"].startswith("construction_expert.txt:rules:numbered")]
 
 
 # ── Procedure coverage: every procedure-kind section appears in some tag ──
@@ -105,8 +123,10 @@ def test_prc_procedures_floor():
 
 
 def test_critical_rules_floor():
+    # 45 = 15 rule bullets x 3 angles: the 7-rule CRITICAL RULES block and the
+    # two shipped design-review bullets left the prompt 19 Dec (Job 4c).
     rows = list(gen_critical_rules())
-    assert len(rows) >= 60, f"critical_rules produced {len(rows)} rows, expected >=60"
+    assert len(rows) >= 45, f"critical_rules produced {len(rows)} rows, expected >=45"
 
 
 def test_document_numbering_floor():
@@ -137,16 +157,21 @@ def test_document_numbering_covers_each_doc_type():
         assert code in text, f"doc type {code} missing from gen_document_numbering responses"
 
 
-# ── Spot-check: timeframes include the "7 calendar days" rule ─────────────
+# ── Spot-check: timeframes carry no shipped review period ───────────────
+#
+# The "7 calendar days" minimum / "14 calendar days" maximum distribution
+# period left the prompt 19 Dec (Job 4c): the period is the project's own
+# procedure's, read from its text. A timeframe the prompt still states (the
+# workshop duration) is still produced.
 
 
-def test_timeframes_include_seven_calendar_days():
+def test_timeframes_carry_no_shipped_review_distribution_period():
     rows = list(gen_formulas_and_timeframes())
     text = " ".join(r["response"] for r in rows)
-    assert "7 calendar days" in text, (
-        "expected the design-review minimum-distribution timeframe to appear verbatim "
-        "in some formulas_and_timeframes response"
-    )
+    assert "7 calendar days" not in text
+    assert "14 calendar days" not in text
+    assert "min 7 days before workshop" not in text
+    assert "Workshop duration: 1-2 days." in text
 
 
 # ── Responses are substrings of the source file (modulo wrapped lines) ────

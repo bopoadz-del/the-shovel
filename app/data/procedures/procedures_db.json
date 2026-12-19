@@ -157,7 +157,6 @@
       "roles": {
         "process_owner": "PMC QA/QC Manager / PQR",
         "approver": "Employer's Representative",
-        "participant_signatory": "PMC Project Director",
         "informed": "PMC Delivery Manager / Concerned Manager / Engineer"
       }
     },
@@ -344,8 +343,7 @@
       ],
       "stop_work": {
         "who_can_issue": "Any team member",
-        "trigger": "Immediate life-safety risk",
-        "resumption_authority": "PMC Project Director written sign-off required"
+        "trigger": "Immediate life-safety risk"
       }
     },
     "design_review": {

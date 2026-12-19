@@ -20,6 +20,7 @@ import pytest
 
 import app.agents.runtime as rt
 from app.lib import formula_registry
+from tests import design_review_procedures as _drp
 
 
 def _agent():
@@ -181,26 +182,43 @@ def test_an_unknown_ncr_status_is_an_error_not_a_blank_answer(given):
     assert given in env["error"] and "RAISED" in env["error"]
 
 
-@pytest.mark.parametrize("given, valid", [
-    ("approved", False),
-    ("for comment", True),
+# 19 Dec (Job 4c): the design-review rule is the project's own procedure
+# text, given by the caller; the same status (or dates) under two unrelated
+# procedures gives two verdicts, and no procedure text is asked for.
+@pytest.mark.parametrize("given, refuses, allows", [
+    ("approved", _drp.FORBIDS_APPROVED, _drp.FORBIDS_REJECTED),
+    ("for comment", _drp.LISTS_IFC_IFR_IFI, _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF),
 ])
-def test_design_status_through_dispatch(given, valid):
-    env = _calc("validate_design_status", {"design_status": given})
-    assert env["status"] == "success", env
-    assert env["result"]["valid"] is valid
+def test_design_status_through_dispatch(given, refuses, allows):
+    for procedure, valid in ((refuses, False), (allows, True)):
+        env = _calc("validate_design_status", {"design_status": given, "procedure_text": procedure})
+        assert env["status"] == "success", env
+        assert env["result"]["valid"] is valid
 
 
-@pytest.mark.parametrize("dist, workshop, days, compliant", [
-    ("2026-03-01", "2026-03-05", 4, False),
-    ("2026-03-01", "2026-03-10", 9, True),
+@pytest.mark.parametrize("dist, workshop, days, fails, meets", [
+    ("2026-03-01", "2026-03-05", 4, _drp.PERIOD_7_CALENDAR, _drp.PERIOD_3_CALENDAR),
+    ("2026-03-01", "2026-03-10", 9, _drp.PERIOD_14_CALENDAR, _drp.PERIOD_7_CALENDAR),
 ])
-def test_review_timeline_through_dispatch(dist, workshop, days, compliant):
-    env = _calc("check_review_timeline",
-                {"distribution_date": dist, "workshop_date": workshop})
-    assert env["status"] == "success", env
-    assert env["result"]["distribution_period_days"] == days
-    assert env["result"]["compliant"] is compliant
+def test_review_timeline_through_dispatch(dist, workshop, days, fails, meets):
+    for procedure, compliant in ((fails, False), (meets, True)):
+        env = _calc("check_review_timeline",
+                    {"distribution_date": dist, "workshop_date": workshop,
+                     "procedure_text": procedure})
+        assert env["status"] == "success", env
+        assert env["result"]["distribution_period_days"] == days
+        assert env["result"]["compliant"] is compliant
+
+
+@pytest.mark.parametrize("calculation, params", [
+    ("validate_design_status", {"design_status": "approved"}),
+    ("check_review_timeline", {"distribution_date": "2026-03-01", "workshop_date": "2026-03-10"}),
+])
+def test_a_design_review_check_without_a_procedure_asks_for_it(calculation, params):
+    env = _calc(calculation, params)
+    assert env["status"] == "needs_input", env
+    assert env["missing"] == ["procedure_text"]
+    assert "result" not in env
 
 
 @pytest.mark.parametrize("dist, workshop", [
@@ -209,7 +227,8 @@ def test_review_timeline_through_dispatch(dist, workshop, days, compliant):
 ])
 def test_an_unreadable_date_is_an_error(dist, workshop):
     env = _calc("check_review_timeline",
-                {"distribution_date": dist, "workshop_date": workshop})
+                {"distribution_date": dist, "workshop_date": workshop,
+                 "procedure_text": _drp.PERIOD_7_CALENDAR})
     assert env["status"] == "error"
     assert "YYYY-MM-DD" in env["error"]
 
@@ -241,16 +260,20 @@ def test_ncr_tracker_alias(given, following):
 
 # -- the rule functions themselves are unchanged -------------------------
 
-@pytest.mark.parametrize("doc, seq, number, status, valid, ncr, following", [
-    ("VO", 15, "VO-015", "APPROVED", False, "CLOSED", None),
-    ("JR", 3, "JR-0003", "ACCEPTANCE", True, "RAISED", "ACKNOWLEDGED"),
+@pytest.mark.parametrize("doc, seq, number, status, procedure, valid, ncr, following", [
+    ("VO", 15, "VO-015", "APPROVED", _drp.FORBIDS_APPROVED, False, "CLOSED", None),
+    ("JR", 3, "JR-0003", "ACCEPTANCE", _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF, True,
+     "RAISED", "ACKNOWLEDGED"),
 ])
-def test_the_knowledge_functions_keep_their_own_contract(doc, seq, number, status, valid,
-                                                          ncr, following):
+def test_the_knowledge_functions_keep_their_own_contract(doc, seq, number, status, procedure,
+                                                          valid, ncr, following):
     from app.core import construction_knowledge as ck
     assert ck.generate_doc_number(doc, seq) == number
-    ok, message = ck.validate_design_status(status)
+    ok, message = ck.validate_design_status(status, procedure)
     assert ok is valid and isinstance(message, str)
+    # a procedure that states no status rule gives no verdict
+    ok, message = ck.validate_design_status(status, _drp.STATES_NO_RULE)
+    assert ok is None and message
     assert ck.next_ncr_status(ncr) == following
     assert isinstance(ck.enforce_critical_rules("approved design drawing", _PROC_A), list)
 
@@ -273,7 +296,7 @@ def test_an_ncr_status_written_with_spaces_or_hyphens_is_read(given, following):
 ])
 def test_review_dates_with_surrounding_spaces_are_read(dist, workshop, days):
     from app.agents.hats.qaqc.formulas.design_review_rules import check_review_timeline
-    out = check_review_timeline(dist, workshop)
+    out = check_review_timeline(dist, workshop, _drp.PERIOD_7_CALENDAR)
     assert out["distribution_period_days"] == days
     assert "error" not in out
 
@@ -283,8 +306,12 @@ def test_a_blank_rule_input_is_an_error_never_a_verdict(blank):
     from app.agents.hats.contracts.formulas import document_rules as dr
     from app.agents.hats.qaqc.formulas import design_review_rules as qr
     for out in (dr.generate_doc_number(blank, 3), dr.enforce_critical_rules(blank, _PROC_A),
-                dr.next_ncr_status(blank), qr.validate_design_status(blank)):
+                dr.next_ncr_status(blank),
+                qr.validate_design_status(blank, _drp.FORBIDS_APPROVED),
+                qr.validate_design_status("APPROVED", blank),
+                qr.check_review_timeline("2026-03-01", "2026-03-10", blank)):
         assert isinstance(out.get("error"), str) and out["error"], out
+        assert "valid" not in out and "compliant" not in out, out
 
 
 # -- a truly unknown name still answers 'unknown calculation' -------------

@@ -18,9 +18,9 @@
     },
     {
       "id": "formula:check_review_timeline",
-      "fingerprint": "sha256:1b3a4e196c705919",
-      "approved": true,
-      "purpose": "Calendar days between a design review package's distribution and the review workshop (write each date as a calendar date, 2026-11-01; 20261101 and the week date 2026-W44-7 are read as the same day, and a week with no day, 2026-W44, is read as the Monday of that week; pass no other form: some are refused, such as 2026-305 and 01/11/2026, and some are read with no warning as a date the user did not write, such as 2026110199, which is read as 2026-11-01), and whether the design review procedure's 7-day minimum is met: 6 days is not met, and 7 days is met. A period above the 14-day recommended maximum is still compliant; the message advises issuing closer to the workshop at 15 days, and not at 14 days.",
+      "fingerprint": "sha256:17e26f3b37ca9fc8",
+      "approved": false,
+      "purpose": "Calendar days between a design review package's distribution and the review workshop (write each date as a calendar date, 2026-11-01; 20261101 and the week date 2026-W44-7 are read as the same day, and a week with no day, 2026-W44, is read as the Monday of that week; pass no other form: some are refused, such as 2026-305 and 01/11/2026, and some are read with no warning as a date the user did not write, such as 2026110199, which is read as 2026-11-01), and whether the distribution period that the project's own design-review procedure text, which the caller gives with it, states is met: a period in calendar days is checked in calendar days; a period in working days is not judged, because which days are working days is not stated. It checks only what the given procedure states; with no procedure text it asks for it.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",
@@ -28,10 +28,10 @@
         }
       ],
       "stage": 50,
-      "when_not": "When the status written on a document is to be checked: that is validate_design_status. When a workshop date is to be chosen: it reports days and whether the 7-day minimum is met, it picks no date.",
+      "when_not": "When the status written on a document is to be checked: that is validate_design_status. When a workshop date is to be chosen: it reports days and whether the procedure's period is met, it picks no date.",
       "example": {
-        "given": "distribution_date 2026-11-01, workshop_date 2026-11-05",
-        "result": "distribution_period_days 4, compliant False (calculator run); 2026-11-01 and 2026-11-08 give 7 days, compliant True (calculator run)"
+        "given": "distribution_date 2026-11-01, workshop_date 2026-11-05, procedure_text stating at least 7 calendar days before the workshop",
+        "result": "distribution_period_days 4, compliant False (calculator run); with a procedure stating at least 3 calendar days, compliant True (calculator run)"
       },
       "verified_by": "run"
     },
@@ -239,9 +239,9 @@
     },
     {
       "id": "formula:validate_design_status",
-      "fingerprint": "sha256:006bf09995341af1",
-      "approved": true,
-      "purpose": "Whether a status may be written on a design document under the design review procedure: FOR_COMMENT, ACCEPTANCE, BUY_OFF, PENDING_DEBRIEF and SUPERSEDED are valid (for comment and For-Comment are read as FOR_COMMENT); APPROVED, APPROVAL and SIGN_OFF are forbidden; pass a status named here: REVIEWED is not valid, and pendıng_debrıef, written with a dotless ı, is read as PENDING_DEBRIEF and is valid. An empty status is asked for.",
+      "fingerprint": "sha256:d5df2f480a575e71",
+      "approved": false,
+      "purpose": "Whether a status may be written on a design document under the project's own design-review procedure text, which the caller gives with it: a status the procedure forbids is not valid; where the procedure lists the statuses a design document may carry, a status outside that list is not valid; spaces, hyphens and underscores are read alike (for comment and For-Comment are FOR_COMMENT). It checks only what the given procedure states; with no procedure text it asks for it, and a procedure that states no status rule gives no verdict. An empty status is asked for.",
       "not_to_be_confused_with": [
         {
           "id": "formula:check_review_timeline",
@@ -249,10 +249,10 @@
         }
       ],
       "stage": 50,
-      "when_not": "When the review period is to be checked: that is check_review_timeline. When a status is not named in the procedure: it is not valid, it is not guessed.",
+      "when_not": "When the review period is to be checked: that is check_review_timeline. When a status is not named in the procedure: where the procedure lists the allowed statuses it is not valid, and it is not guessed.",
       "example": {
-        "given": "design_status FOR_COMMENT",
-        "result": "valid True (calculator run); APPROVED gives valid False, forbidden (calculator run)"
+        "given": "design_status APPROVED, procedure_text forbidding 'APPROVED' on design documents",
+        "result": "valid False (calculator run); with a procedure forbidding only 'REJECTED', valid True (calculator run)"
       },
       "verified_by": "run"
     }

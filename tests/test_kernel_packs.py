@@ -10,6 +10,7 @@ import os
 import pytest
 
 from app.agents.driver import kernel_packs as kp
+from tests import design_review_procedures as _drp
 
 
 @pytest.fixture(scope="module")
@@ -151,12 +152,15 @@ APPROVED_LINES = {
         "chains": {"net_chart_capacity_to_cranes_needed", "rebar_mass_to_cranes_and_hire"},
     },
     "kernel:qaqc": {
-        "formulas": {"formula:bim_clash_tolerance", "formula:check_review_timeline", "formula:compaction_control",
+        # formula:check_review_timeline and formula:validate_design_status left
+        # the set 19 Dec (Job 4c): words changed when the shipped procedure
+        # went; off (KEPT_OFF).
+        "formulas": {"formula:bim_clash_tolerance", "formula:compaction_control",
             "formula:concrete_curing_time", "formula:concrete_cylinders",
             "formula:concrete_maturity_strength", "formula:concrete_shrinkage",
             "formula:concrete_thermal_cracking_check", "formula:fineness_modulus",
             "formula:formwork_striking_time", "formula:grout_pressure_calc", "formula:laser_scan_accuracy",
-            "formula:modulus_of_rupture", "formula:validate_design_status"},
+            "formula:modulus_of_rupture"},
         "knowledge": {"knowledge:compaction.aashto_t180_ref", "knowledge:compaction.acceptance",
             "knowledge:compaction.field_density", "knowledge:concrete.modulus_of_rupture_beam",
             "knowledge:concrete.split_cylinder_tensile", "knowledge:concrete.target_mean_strength",
@@ -1666,22 +1670,34 @@ def test_qaqc_maturity_below_the_datum_is_taken_as_the_words_say(qaqc, cold, ind
     assert maturity([above, warm]) == (above - datum) * 24 + index
 
 
+# 19 Dec (Job 4c): the line's words name no status set; they say the rule is
+# the project's own procedure text, given by the caller. Each check gives the
+# same status to two unrelated procedures and sees two verdicts.
 @pytest.mark.parametrize("pad", ["", "  "])
 def test_qaqc_design_status_forbidden_list_is_the_one_the_words_name(qaqc, pad):
-    import re
-
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(qaqc, "formula:validate_design_status")
-    forbidden = re.search(r"; (\w+), (\w+) and (\w+) are forbidden;", words).groups()
-    valid = re.search(r"procedure: ((?:\w+, )+\w+) and (\w+) are valid", words).groups()
-    for status in forbidden:
-        envelope = run_calculation("validate_design_status", {"design_status": pad + status + pad})
+    assert "a status the procedure forbids is not valid" in words
+    assert ("where the procedure lists the statuses a design document may carry, a status "
+            "outside that list is not valid") in words
+
+    def valid(status, procedure):
+        envelope = run_calculation("validate_design_status",
+                                   {"design_status": pad + status + pad, "procedure_text": procedure})
         assert envelope["status"] == "success", envelope
-        assert envelope["result"]["valid"] is False and "forbidden" in envelope["result"]["message"], status
-    for status in valid[0].split(", ") + [valid[1]]:
-        envelope = run_calculation("validate_design_status", {"design_status": pad + status + pad})
-        assert envelope["result"]["valid"] is True, status
+        return envelope["result"]["valid"]
+
+    # forbidden by one procedure, not by another
+    assert valid("APPROVED", _drp.FORBIDS_APPROVED) is False
+    assert valid("APPROVED", _drp.FORBIDS_REJECTED) is True
+    assert valid("REJECTED", _drp.FORBIDS_REJECTED) is False
+    assert valid("REJECTED", _drp.FORBIDS_APPROVED) is True
+    # outside one procedure's list, inside another's
+    assert valid("IFC", _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF) is False
+    assert valid("IFC", _drp.LISTS_IFC_IFR_IFI) is True
+    assert valid("ACCEPTANCE", _drp.LISTS_IFC_IFR_IFI) is False
+    assert valid("ACCEPTANCE", _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF) is True
 
 
 @pytest.mark.parametrize("pad", ["", "  "])
@@ -1690,23 +1706,46 @@ def test_qaqc_design_status_examples_the_words_name(qaqc, pad):
 
     from app.lib.construction_formulas import run_calculation
 
-    words = _purpose(qaqc, "formula:validate_design_status")
+    line = next(ln for ln in qaqc["formulas"] if ln["id"] == "formula:validate_design_status")
+    words = line["purpose"]
 
-    def valid(status):
-        envelope = run_calculation("validate_design_status", {"design_status": pad + status + pad})
+    def valid(status, procedure):
+        params = {"design_status": pad + status + pad}
+        if procedure is not None:
+            params["procedure_text"] = procedure
+        envelope = run_calculation("validate_design_status", params)
         return envelope["status"], (envelope.get("result") or {}).get("valid")
 
-    read = re.search(r"\((.+?) and (.+?) are read as (\w+)\)", words).groups()
-    assert valid(read[0]) == valid(read[1]) == valid(read[2]) == ("success", True)
-    bad = re.search(r"pass a status named here: (\w+) is not valid", words).group(1)
-    assert valid(bad) == ("success", False)
-    assert "upper-cases" not in words                 # the words name the example, not what the code does to all
-    upper = re.search(r"and (\S+), written with a dotless \S+, is read as (\w+) and is valid", words).groups()
-    assert upper[0] != upper[1] and upper[0].upper() == upper[1]
-    assert "ı" in upper[0] and upper[0].replace("ı", "i") != upper[0]   # the example holds the dotless letter it names
-    assert valid(upper[0]) == valid(upper[1]) == ("success", True)
+    # "spaces, hyphens and underscores are read alike (a and b are C)": the
+    # three forms get one verdict, valid under a procedure listing the status
+    # and not valid under one that does not.
+    read = re.search(r"\((.+?) and (.+?) are (\w+)\)", words).groups()
+    lists_it = ("Design review procedure: the review statuses are "
+                + read[2].replace("_", " ") + ", RELEASED and SUPERSEDED.")
+    assert [valid(f, lists_it) for f in read] == [("success", True)] * 3
+    assert [valid(f, _drp.LISTS_IFC_IFR_IFI) for f in read] == [("success", False)] * 3
+    # "with no procedure text it asks for it"
+    assert "with no procedure text it asks for it" in words
+    assert valid(read[2], None) == ("needs_input", None)
+    assert valid(read[2], "   ")[1] is None
+    # "a procedure that states no status rule gives no verdict"
+    assert "a procedure that states no status rule gives no verdict" in words
+    assert valid(read[2], _drp.STATES_NO_RULE) == ("error", None)
+    # The example: one status, two procedures, two verdicts.
+    status, first = re.search(r"design_status (\S+), procedure_text forbidding '(\w+)'",
+                              line["example"]["given"]).groups()
+    second = re.search(r"forbidding only '(\w+)'", line["example"]["result"]).group(1)
+    assert first != second
+
+    def forbidding(word):
+        return f"Design review procedure: do not use the word '{word}' on a design document."
+
+    assert valid(status, forbidding(first)) == ("success", False)
+    assert valid(status, forbidding(second)) == ("success", True)
     assert "An empty status is asked for." in words
-    assert run_calculation("validate_design_status", {"design_status": pad + " "})["status"] == "needs_input"
+    assert run_calculation("validate_design_status",
+                           {"design_status": pad + " ",
+                            "procedure_text": _drp.FORBIDS_APPROVED})["status"] == "needs_input"
 
 
 @pytest.mark.parametrize("fraction,refused", [(1.0, True), (0.99, False), (0.5, False)])
@@ -1779,11 +1818,16 @@ KEPT_OFF = {
     "monthly_values_to_delay_damages": "dropped from sheet 1 by the owner",
     "formula:enforce_critical_rules": ("19 Dec, Job 4b: its words changed when it lost the shipped "
                                        "procedure; off until the fleet manager proves it"),
+    "formula:check_review_timeline": ("19 Dec, Job 4c: words changed when the shipped procedure "
+                                      "went; off until the fleet manager proves it"),
+    "formula:validate_design_status": ("19 Dec, Job 4c: words changed when the shipped procedure "
+                                       "went; off until the fleet manager proves it"),
 }
 
 
 @pytest.mark.parametrize("part,kept_off", [
-    ("formulas", {"formula:leed_points_estimate", "formula:enforce_critical_rules"}),
+    ("formulas", {"formula:leed_points_estimate", "formula:enforce_critical_rules",
+                  "formula:check_review_timeline", "formula:validate_design_status"}),
     ("chains", {"package_cost_per_area", "monthly_values_to_delay_damages"}),
     ("knowledge", set()),
     ("skills", set()),
@@ -1810,7 +1854,8 @@ def test_qaqc_review_timeline_takes_the_date_forms_the_words_name(qaqc, workshop
 
     def days(distribution):
         envelope = run_calculation("check_review_timeline",
-                                   {"distribution_date": distribution, "workshop_date": workshop})
+                                   {"distribution_date": distribution, "workshop_date": workshop,
+                                    "procedure_text": _drp.PERIOD_7_CALENDAR})
         return envelope["status"], (envelope.get("result") or {}).get("distribution_period_days")
 
     # The words name one calendar date to write and two forms read as the same day.
@@ -1837,19 +1882,35 @@ def test_qaqc_review_timeline_takes_the_date_forms_the_words_name(qaqc, workshop
     assert loose != read_as and days(loose) == days(read_as) == ("success", period), loose
 
 
-@pytest.mark.parametrize("workshop,compliant", [("2026-11-08", True), ("2026-11-07", False),
-                                                ("2026-11-15", True), ("2026-11-16", True)])
-def test_qaqc_review_timeline_minimum_is_the_one_the_words_name(qaqc, workshop, compliant):
+# 19 Dec (Job 4c): the words name no shipped minimum or maximum; the period
+# is the one the caller's procedure text states. The same dates meet one
+# procedure and fail another; a working-day period is not judged; no
+# procedure text is asked for.
+@pytest.mark.parametrize("workshop,days", [("2026-11-08", 7), ("2026-11-07", 6),
+                                           ("2026-11-15", 14), ("2026-11-16", 15)])
+def test_qaqc_review_timeline_minimum_is_the_one_the_words_name(qaqc, workshop, days):
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(qaqc, "formula:check_review_timeline")
-    minimum = _figure_after(words, "procedure's")             # "procedure's 7-day minimum"
-    maximum = _figure_after(words, "above the")               # "above the 14-day recommended maximum"
-    result = run_calculation("check_review_timeline",
-                             {"distribution_date": "2026-11-01", "workshop_date": workshop})["result"]
-    days = result["distribution_period_days"]
-    assert result["compliant"] is compliant is (days >= minimum)
-    assert ("closer to the workshop" in result["message"]) is (days > maximum)
+    assert "a period in calendar days is checked in calendar days" in words
+    assert "a period in working days is not judged" in words
+    assert "with no procedure text it asks for it" in words
+    assert "14-day" not in words and "7-day" not in words
+
+    def run(procedure):
+        params = {"distribution_date": "2026-11-01", "workshop_date": workshop}
+        if procedure is not None:
+            params["procedure_text"] = procedure
+        return run_calculation("check_review_timeline", params)
+
+    for procedure, need in ((_drp.PERIOD_7_CALENDAR, 7), (_drp.PERIOD_14_CALENDAR, 14)):
+        result = run(procedure)["result"]
+        assert result["distribution_period_days"] == days
+        assert result["compliant"] is (days >= need)
+    working = run(_drp.PERIOD_10_WORKING)
+    assert working["status"] == "error" and "result" not in working
+    asked = run(None)
+    assert asked["status"] == "needs_input" and asked["missing"] == ["procedure_text"]
 
 
 @pytest.mark.parametrize("core,surface,core_ok,delta_ok", [
@@ -1995,28 +2056,47 @@ def test_qaqc_rupture_aci_form_is_the_one_the_words_give(qaqc, fck):
 
 @pytest.mark.parametrize("distribution", ["2026-11-01", "2026-11-20"])
 def test_qaqc_review_timeline_bounds_are_the_ones_the_words_name(qaqc, distribution):
+    # 19 Dec (Job 4c): the bounds are the periods the line's example gives its
+    # two procedures; each is met on its own figure and one day past it, and
+    # not one day short of it.
     import datetime
     import re
 
     from app.lib.construction_formulas import run_calculation
 
-    words = _purpose(qaqc, "formula:check_review_timeline")
-    short, met = (int(x) for x in re.search(r"minimum is met: (\d+) days is not met, and (\d+) days is met",
-                                            words).groups())
-    advised, quiet = (int(x) for x in re.search(r"closer to the workshop at (\d+) days, and not at (\d+) days",
-                                                words).groups())
-    start = datetime.date.fromisoformat(distribution)
+    line = next(ln for ln in qaqc["formulas"] if ln["id"] == "formula:check_review_timeline")
+    example = line["example"]
+    given_dist, given_work = re.search(r"distribution_date (\S+), workshop_date (\S+),",
+                                       example["given"]).groups()
+    strict = int(re.search(r"stating at least (\d+) calendar days", example["given"]).group(1))
+    loose = int(re.search(r"stating at least (\d+) calendar days", example["result"]).group(1))
+    period = int(re.search(r"distribution_period_days (\d+)", example["result"]).group(1))
+    assert strict != loose
 
-    def result(days):
-        workshop = (start + datetime.timedelta(days=days)).isoformat()
-        out = run_calculation("check_review_timeline", {"distribution_date": distribution, "workshop_date": workshop})
-        assert out["result"]["distribution_period_days"] == days, out
+    def procedure(n):
+        return ("Design review procedure: the package shall be distributed at least "
+                f"{n} calendar days before the workshop.")
+
+    def result(start, workshop, n):
+        out = run_calculation("check_review_timeline", {"distribution_date": start,
+                                                        "workshop_date": workshop,
+                                                        "procedure_text": procedure(n)})
+        assert out["status"] == "success", out
         return out["result"]
 
-    assert (result(short)["compliant"], result(met)["compliant"], result(met + 1)["compliant"]) == (False, True, True)
-    assert "closer to the workshop" in result(advised)["message"]
-    assert "closer to the workshop" not in result(quiet)["message"]
-    assert (short, advised) == (met - 1, quiet + 1)
+    # the example as written: the same dates, two procedures, two verdicts
+    assert result(given_dist, given_work, strict)["distribution_period_days"] == period
+    assert result(given_dist, given_work, strict)["compliant"] is (period >= strict) is False
+    assert result(given_dist, given_work, loose)["compliant"] is (period >= loose) is True
+    start = datetime.date.fromisoformat(distribution)
+    for n in (strict, loose):
+        verdicts = []
+        for days in (n - 1, n, n + 1):
+            workshop = (start + datetime.timedelta(days=days)).isoformat()
+            out = result(distribution, workshop, n)
+            assert out["distribution_period_days"] == days, out
+            verdicts.append(out["compliant"])
+        assert verdicts == [False, True, True], n
 
 
 @pytest.mark.parametrize("load", [500, 320])

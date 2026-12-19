@@ -29,6 +29,7 @@ from app.agents.hats.qaqc.formulas.construction_formulas_reference_tables import
     bim_clash_tolerance,
 )
 from app.agents.hats.qaqc.formulas.design_review_rules import check_review_timeline
+from tests import design_review_procedures as _drp
 
 TOL = 0.011
 
@@ -146,24 +147,34 @@ def test_cash_flow_refuses_empty_or_mismatched_series(value, cost):
     assert "error" in cash_flow(value, cost, 10, 5, 15)
 
 
-# --- check_review_timeline: minimum 7 days, maximum 14 (advisory) --------------
-@pytest.mark.parametrize("dist,workshop,days,ok,word", [
-    ("2026-03-01", "2026-03-07", 6, False, "minimum 7"),
-    ("2026-03-01", "2026-03-08", 7, True, "compliant"),
-    ("2026-02-25", "2026-03-04", 7, True, "compliant"),     # across a 28-day February
-    ("2026-03-01", "2026-03-15", 14, True, "compliant"),
-    ("2026-03-01", "2026-03-16", 15, True, "maximum is 14"),
+# --- check_review_timeline: the period the caller's procedure states ----------
+# 19 Dec (Job 4c): the shipped 7-day minimum / 14-day advisory maximum left
+# the code (no organisation's procedure is carried); the window tests of that
+# rule were deleted. The calculator now needs the project's procedure text and
+# judges the calendar days against the period that text states.
+@pytest.mark.parametrize("dist,workshop", [("2026-03-01", "2026-03-10"), ("2026-02-25", "2026-03-04")])
+@pytest.mark.parametrize("blank", [None, "", "   "])
+def test_review_timeline_needs_the_procedure(dist, workshop, blank):
+    out = check_review_timeline(dist, workshop, blank)
+    assert out.get("needs_input") == ["procedure_text"]
+    assert "compliant" not in out
+
+
+@pytest.mark.parametrize("dist,workshop,days,meets,fails", [
+    ("2026-03-01", "2026-03-08", 7, _drp.PERIOD_7_CALENDAR, _drp.PERIOD_14_CALENDAR),
+    ("2026-02-25", "2026-03-04", 7, _drp.PERIOD_3_CALENDAR, _drp.PERIOD_14_CALENDAR),  # 28-day Feb
+    ("2026-03-01", "2026-03-07", 6, _drp.PERIOD_3_CALENDAR, _drp.PERIOD_7_CALENDAR),
 ])
-def test_review_timeline_window(dist, workshop, days, ok, word):
-    out = check_review_timeline(dist, workshop)
-    assert out["distribution_period_days"] == days
-    assert out["compliant"] is ok
-    assert word in out["message"]
+def test_review_timeline_two_procedures_two_verdicts(dist, workshop, days, meets, fails):
+    for procedure, ok in ((meets, True), (fails, False)):
+        out = check_review_timeline(dist, workshop, procedure)
+        assert out["distribution_period_days"] == days
+        assert out["compliant"] is ok
 
 
 @pytest.mark.parametrize("dist,workshop", [("01/03/2026", "2026-03-10"), ("2026-03-01", "next week")])
 def test_review_timeline_refuses_unparsed_dates(dist, workshop):
-    assert "error" in check_review_timeline(dist, workshop)
+    assert "error" in check_review_timeline(dist, workshop, _drp.PERIOD_7_CALENDAR)
 
 
 # --- composite_column_design: Npl = Aa fy + 0.85 Ac fck/1.5 + As fsk/1.15 -----

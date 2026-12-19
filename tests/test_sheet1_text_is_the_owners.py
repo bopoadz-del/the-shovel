@@ -28,6 +28,15 @@ APPROVED_WITH_THE_SHEET = {
     "formula:validate_design_status": ("qaqc", {"formula:enforce_critical_rules"}),
 }
 
+#: Names off the sheet, approved with it (above), whose words a later order
+#: changed: with their pack, the sheet lines that point at them and the order.
+#: They are off until re-approved, so a sheet line may point at them unapproved.
+OFF_SHEET_CHANGED_SINCE_THE_SHEET = {
+    "formula:validate_design_status": (
+        "qaqc", {"formula:enforce_critical_rules"},
+        "19 Dec, Job 4c: the check lost the shipped procedure and reads the caller's procedure text"),
+}
+
 #: Sheet lines whose words a later order changed, with the order: their pack text
 #: no longer equals the owner's 11 Dec text, and they are off until re-approved.
 CHANGED_SINCE_THE_SHEET = {
@@ -174,14 +183,26 @@ def _unapproved_names_off_the_sheet():
 @pytest.mark.parametrize("owner", OWNER, ids=[o["id"] for o in OWNER])
 def test_no_sheet_line_points_at_an_unapproved_name_off_the_sheet(owner):
     found = {n for n, (_, who) in _unapproved_names_off_the_sheet().items() if owner["id"] in who}
-    assert found == set()
+    # only a name a later order changed and switched off (OFF_SHEET_CHANGED_SINCE_THE_SHEET)
+    allowed = {n for n, (_, who, _) in OFF_SHEET_CHANGED_SINCE_THE_SHEET.items() if owner["id"] in who}
+    assert found == allowed
+
+
+def test_the_unapproved_names_off_the_sheet_are_exactly_the_ones_changed_since():
+    found = _unapproved_names_off_the_sheet()
+    assert set(found) == set(OFF_SHEET_CHANGED_SINCE_THE_SHEET)
+    for name, (pack, who, _) in OFF_SHEET_CHANGED_SINCE_THE_SHEET.items():
+        assert found[name] == (pack, who), name
 
 
 @pytest.mark.parametrize("name", sorted(APPROVED_WITH_THE_SHEET))
 def test_a_name_off_the_sheet_that_sheet_lines_point_at_is_approved_in_its_own_pack(name):
     pack, who = APPROVED_WITH_THE_SHEET[name]
     holder, _, line = {**PACKS, **ELSEWHERE}[name]
-    assert holder == pack and line["approved"] is True
+    # approved with the sheet, unless a later order changed it and it is off
+    assert holder == pack and line["approved"] is (name not in OFF_SHEET_CHANGED_SINCE_THE_SHEET)
+    if name in OFF_SHEET_CHANGED_SINCE_THE_SHEET:
+        assert OFF_SHEET_CHANGED_SINCE_THE_SHEET[name][:2] == (pack, who)
     pointing = {o["id"] for o in OWNER
                 if name in _names_a_line_points_at(PACKS[o["id"]][2]) | {n[0] for n in o["neighbours"]}}
     assert pointing == who
