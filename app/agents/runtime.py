@@ -8178,11 +8178,26 @@ _ANSWER_DESIGN_CONTEXT_RE = re.compile(
 )
 
 
-def _answer_makes_design_status_claim(text: str) -> bool:
+_ANSWER_DISTRIBUTION_RE = re.compile(r"(?i)\b(?:distribut|circulat|issu)\w*")
+_ANSWER_REVIEW_PACKAGE_RE = re.compile(r"(?i)\breview\b|\bpackage\b")
+_ANSWER_DAYS_BEFORE_RE = re.compile(
+    r"(?i)(\d+)\s*(?:calendar|working|business)?\s*days?\s+(?:before|prior\s+to|ahead\s+of)"
+)
+
+
+def _answer_is_about_design_review(text: str) -> bool:
+    """True when the answer makes a design-document-status claim, or states a
+    distribution period for the design review package. Only such an answer is
+    checked against the project's procedure; everything else goes back
+    untouched."""
     low = text or ""
-    return bool(_ANSWER_DESIGN_STATUS_RE.search(low)) and bool(
+    status_claim = bool(_ANSWER_DESIGN_STATUS_RE.search(low)) and bool(
         _ANSWER_DESIGN_CONTEXT_RE.search(low)
     )
+    period_claim = bool(_ANSWER_DISTRIBUTION_RE.search(low)) and bool(
+        _ANSWER_REVIEW_PACKAGE_RE.search(low)
+    ) and bool(_ANSWER_DAYS_BEFORE_RE.search(low))
+    return status_claim or period_claim
 
 
 def _standards_advisory(
@@ -8201,9 +8216,9 @@ def _standards_advisory(
             return text
         if not _standards_note_relevant(question):
             return text
-        # Nothing to check unless the answer itself asserts a design-document
-        # status — this keeps every other answer untouched.
-        if not _answer_makes_design_status_claim(text):
+        # Nothing to check unless the answer itself is about design-document
+        # review — this keeps every other answer untouched.
+        if not _answer_is_about_design_review(text):
             return text
         from app.agents.citation_provenance import _retrieval_records
         from app.core.construction_knowledge import design_review_rule_from_text
@@ -8223,38 +8238,37 @@ def _standards_advisory(
 
         answer_low = text.lower()
         lines: list[str] = []
-        if sourced:
-            for name, rule in sourced:
-                for status in rule["forbidden_statuses"]:
-                    if re.search(
-                        r"\b" + re.escape(status.lower()) + r"\b", answer_low
-                    ):
-                        lines.append(
-                            f"> - Per **{name}**, the status '{status}' is not used "
-                            f"on design documents — the answer uses it."
-                        )
-                if rule["review_period"]:
-                    n, unit = rule["review_period"]
-                    am = re.search(
-                        r"(\d+)\s*(?:calendar|working|business)?\s*days?\s+"
-                        r"(?:before|prior to|ahead of)",
-                        answer_low,
+        for name, rule in sourced:
+            for status in rule["forbidden_statuses"]:
+                if re.search(r"\b" + re.escape(status.lower()) + r"\b", answer_low):
+                    lines.append(
+                        f"> - Per **{name}**, the status '{status}' is not used "
+                        f"on design documents — the answer uses it."
                     )
+            if rule["review_period"]:
+                n, unit = rule["review_period"]
+                # The period in the answer counts only where the same sentence is
+                # about distributing / issuing the review package — never any other
+                # "N days before" (e.g. a curing time before striking formwork).
+                for sent in re.split(r"(?<=[.;\n])\s+", text):
+                    sl = sent.lower()
+                    if not _ANSWER_DISTRIBUTION_RE.search(sl):
+                        continue
+                    if not _ANSWER_REVIEW_PACKAGE_RE.search(sl):
+                        continue
+                    am = _ANSWER_DAYS_BEFORE_RE.search(sl)
                     if am and int(am.group(1)) < n:
                         lines.append(
                             f"> - Per **{name}**, the review package is distributed at "
                             f"least {n} {unit} days before the workshop — the answer "
                             f"states {am.group(1)}."
                         )
-            if not lines:
-                # The project's procedure was found and the answer does not
-                # deviate from it — nothing to flag.
-                return text
-        else:
-            lines.append(
-                "> - The project's design-review procedure was not found in the "
-                "retrieved documents, so no procedure check was applied."
-            )
+                        break
+        # Nothing found in the project's procedure to flag → nothing added; the
+        # answer goes back untouched. (Saying a procedure "cannot be found" is the
+        # model's own answer when the user asks for it; this code adds no line.)
+        if not lines:
+            return text
         return text + (
             "\n\n> **Standards note (advisory — flagging, not blocking):**\n"
             + "\n".join(lines)

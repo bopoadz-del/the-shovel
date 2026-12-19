@@ -32,7 +32,11 @@ def test_clean_answer_is_untouched():
 
 def test_advisory_disabled_by_env(monkeypatch):
     monkeypatch.setenv("STANDARDS_ADVISORY", "0")
-    assert _standards_advisory(_DEVIATION) == _DEVIATION
+    # A project procedure that WOULD flag this answer is present; the env switch
+    # still suppresses the note entirely (the answer comes back verbatim).
+    rag = _rag(_PROC_CASES[0][0], _PROC_CASES[0][1])
+    assert _standards_advisory(_DEVIATION, rag_sys_msg=rag) == _DEVIATION
+    assert "Standards note" not in _standards_advisory(_DEVIATION, rag_sys_msg=rag)
 
 
 _LIGHTING_ASK = (
@@ -130,14 +134,39 @@ def test_advisory_is_built_from_the_projects_own_procedure(src, procedure, statu
     _DEVIATION,
     "The design submission was REJECTED at the review.",
 ])
-def test_no_project_procedure_says_cannot_be_found(answer):
-    # A design-status answer, but the project's procedure is not among the
-    # retrieved documents → the advisory says so and applies no shipped rule.
+def test_no_project_procedure_leaves_the_answer_untouched(answer):
+    # Nothing found, nothing added: with the project's procedure not among the
+    # retrieved documents, the answer goes back untouched. Saying a procedure
+    # "cannot be found" is the model's own answer when the user asks for it, not
+    # a line this code bolts onto an unrelated answer.
     out = _standards_advisory(answer, question=_PRC_ASK, rag_sys_msg=None)
-    assert out.startswith(answer)
-    assert "was not found in the retrieved documents" in out
-    assert "design review and acceptance procedure" not in out
-    assert "contractually prohibited" not in out
+    assert out == answer
+
+
+_PERIOD_PROC = (
+    "Project A Design Review Procedure.pdf",
+    "The design review package shall be distributed at least 7 calendar days "
+    "before the workshop.",
+)
+
+
+@pytest.mark.parametrize("answer,flagged", [
+    # A shorter period in a sentence about the review package → flagged, cited.
+    ("The design review package was distributed 3 days before the workshop.", True),
+    # A smaller "N days before" about something else (a curing time) → untouched.
+    ("The approved design drawing must cure 2 days before striking the formwork.", False),
+])
+def test_review_period_flags_only_the_review_package_sentence(answer, flagged):
+    src, proc = _PERIOD_PROC
+    out = _standards_advisory(answer, question=_PRC_ASK, rag_sys_msg=_rag(src, proc))
+    if flagged:
+        assert out.startswith(answer)
+        assert "Standards note" in out
+        assert src in out
+        assert "states 3" in out
+    else:
+        # nothing in the project's procedure matched this answer → untouched
+        assert out == answer
 
 
 @pytest.mark.parametrize("answer", [
