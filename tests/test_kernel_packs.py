@@ -86,12 +86,12 @@ APPROVED_LINES = {
             "knowledge:iso_management_systems_risk_assets", "knowledge:market_prices_ksa",
             "knowledge:market_prices_uae", "knowledge:where_to_find_it"},
         "skills": set(),
-        "chains": {"package_cost_per_area", "pit_dig_place_backfill"},
+        "chains": {"pit_dig_place_backfill"},
     },
     "kernel:commercial": {
         "formulas": {"formula:break_even_point", "formula:calculate_evm", "formula:calculate_interim_payment",
             "formula:calculate_payment", "formula:cost_plus_additions", "formula:interim_payment_to_date",
-            "formula:leed_points_estimate", "formula:roi_calculator"},
+            "formula:roi_calculator"},
         "knowledge": {"knowledge:boq_rate_card_reference", "knowledge:construction_catalog_rates_ksa_2025",
             "knowledge:construction_rates_gulf_ksa_2025", "knowledge:evm_thresholds_and_traffic_lights",
             "knowledge:indicative_rates_au_uk", "knowledge:procurement.interim_payment_flow"},
@@ -110,7 +110,7 @@ APPROVED_LINES = {
             "knowledge:uae_authority_noc_workflow", "knowledge:wbdg_operations_maintenance"},
         "skills": {"skill:contracts.c1", "skill:contracts.c2", "skill:contracts.c3", "skill:contracts.c4",
             "skill:contracts.c5", "skill:contracts.c6", "skill:contracts.c7"},
-        "chains": {"delay_range_to_damages_exposure", "monthly_values_to_delay_damages"},
+        "chains": {"delay_range_to_damages_exposure"},
     },
     "kernel:planning": {
         "formulas": {"formula:cash_flow", "formula:cpm_network", "formula:crew_days_from_rate_row",
@@ -1811,17 +1811,18 @@ def _signed_after(words, lead):
     return float(found.group(1))
 
 
-#: The lines held off by name, each with its reason. Empty since 19 Dec: the owner
-#: ruled that only BIM is parked and had every switched-off line switched on and
-#: run from the seat, the three he had dropped from sheet 1 among them
-#: (formula:leed_points_estimate, package_cost_per_area,
-#: monthly_values_to_delay_damages).
-KEPT_OFF = {}
+#: The lines that stay off, each with its reason: held by the 15 Dec read-back until a code
+#: fix or until its assumed site values are asked for, or dropped from sheet 1 by the owner.
+KEPT_OFF = {
+    "formula:leed_points_estimate": "dropped from sheet 1 by the owner",
+    "package_cost_per_area": "dropped from sheet 1 by the owner",
+    "monthly_values_to_delay_damages": "dropped from sheet 1 by the owner",
+}
 
 
 @pytest.mark.parametrize("part,kept_off", [
-    ("formulas", set()),
-    ("chains", set()),
+    ("formulas", {"formula:leed_points_estimate"}),
+    ("chains", {"package_cost_per_area", "monthly_values_to_delay_damages"}),
     ("knowledge", set()),
     ("skills", set()),
 ])

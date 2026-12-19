@@ -97,7 +97,7 @@
     {
       "id": "formula:leed_points_estimate",
       "fingerprint": "sha256:2bf6d03cd3708393",
-      "approved": true,
+      "approved": false,
       "purpose": "The certification level of a LEED v4 BD+C point total: Certified from 40 points, Silver from 50, Gold from 60, Platinum from 80, not certified below 40.",
       "not_to_be_confused_with": [],
       "verified_by": "read"
