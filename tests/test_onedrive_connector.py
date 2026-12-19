@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
+from fastapi import BackgroundTasks
 from fastapi.testclient import TestClient
 
 from app.core import cloud_import, drive_auth
@@ -287,3 +288,50 @@ def test_block_list_uses_the_same_escaped_search_and_reads_graph_items(ms, query
     else:
         assert out["status"] == "success" and out["total"] == 1
         assert (out["files"][0]["name"], out["files"][0]["type"]) == (item["name"], "folder")
+
+
+@pytest.mark.parametrize("include,want", [
+    ([".txt"], ["rebar-cover.txt", "slab-pour.txt"]),
+    ([".csv"], []),
+])
+def test_folder_job_narrows_the_allowlist_and_the_source_lists_and_downloads(
+        ms, monkeypatch, include, want):
+    import asyncio
+    _configure(monkeypatch)
+    ms.tree = {"A": [_file("a1", "slab-pour.txt"), _folder("A2", "deeper")],
+               "A2": [_file("a2", "rebar-cover.txt")]}
+    ms.files = {"a1": b"Pour sequence one.", "a2": b"Cover 40 mm."}
+    with TestClient(app) as c:
+        _sign_in(c)
+        pid = _project(c, "Narrowed")
+    token = asyncio.run(onedrive.get_access_token(USER))
+    src = onedrive._source(token, ("d1", "A"))
+
+    async def _list_and_fetch():
+        async with src.open_client() as client:
+            entries = await src.list_children(client, ("d1", "A"))
+            files = [e for e in entries if not e.is_folder]
+            return entries, await src.download(client, files[0])
+    entries, (raw, name) = asyncio.run(_list_and_fetch())
+    assert [(e.name, e.is_folder, e.source_id) for e in entries] == [
+        ("slab-pour.txt", False, "d1!a1"), ("deeper", True, "d1!A2")]
+    assert (raw, name) == (b"Pour sequence one.", "slab-pour.txt")
+
+    job_id = f"narrow-{include[0][1:]}"
+    onedrive._ONEDRIVE_FOLDER_JOBS[job_id] = {"job_id": job_id, "status": "queued"}
+    req = onedrive.OneDriveIndexFolderRequest(folder_id="A", drive_id="d1",
+                                              include_extensions=include)
+    asyncio.run(onedrive._run_index_folder_bg(project_id=pid, user_id=USER, req=req,
+                                              job_id=job_id))
+    job = onedrive._ONEDRIVE_FOLDER_JOBS.pop(job_id)
+    assert job["status"] == "done" and job["imported_count"] == len(want)
+    with TestClient(app) as c:
+        assert _doc_names(c, pid) == want
+
+    # The same walk, called directly, finds everything already there.
+    bg = BackgroundTasks()
+    again = asyncio.run(cloud_import.walk_into_project(
+        onedrive._source(token, ("d1", "A")), project_id=pid, user_id=USER,
+        allowed_extensions=set(include), background_tasks=bg))
+    assert again["imported_count"] == 0
+    assert asyncio.run(cloud_import.drain_index_tasks(bg)) == []
