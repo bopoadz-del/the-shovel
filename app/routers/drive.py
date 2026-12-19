@@ -6,12 +6,8 @@ so it is protected by the signed OAuth `state` value instead.
 """
 import asyncio
 import base64
-import hashlib
-import hmac
-import json
 import logging
 import os
-import secrets
 import time
 import uuid
 from typing import Any, Dict, Optional, Tuple
@@ -22,7 +18,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from app.dependencies import require_user
-from app.core import audit, byte_store, doc_index, drive_auth, jwt_auth, privileges, projects as store
+from app.core import audit, byte_store, cloud_import, doc_index, drive_auth, privileges, projects as store
 from app.routers.projects import ALLOWED_DOC_EXTENSIONS
 
 router = APIRouter()
@@ -31,8 +27,6 @@ _AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
 _SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 _DRIVE_API = "https://www.googleapis.com/drive/v3"
-
-_STATE_TTL = 600  # seconds — OAuth states expire after 10 minutes.
 
 # Replay guard for already-consumed states. Best-effort and process-local by
 # design: the state itself is stateless (HMAC-signed, survives restarts and
@@ -46,71 +40,23 @@ _consumed_states: Dict[str, float] = {}
 _DRIVE_FOLDER_JOBS: Dict[str, Dict[str, Any]] = {}
 
 
-def _sign_state(raw: str) -> str:
-    return hmac.new(jwt_auth.signing_secret().encode("utf-8"),
-                    raw.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
-
-
 def _make_state(user_id: str, return_to: str = "") -> str:
-    """Self-contained signed state: base64(payload).sig — no server storage.
-
-    Carries the user this consent flow belongs to, an expiry, and the SPA
-    path to send the user back to, all authenticated by the app secret."""
-    payload = {
-        "p": "drive_oauth",
-        "u": user_id,
-        "t": int(time.time()),
-        "n": secrets.token_urlsafe(8),
-        "r": return_to,
-    }
-    raw = base64.urlsafe_b64encode(
-        json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    ).rstrip(b"=").decode("ascii")
-    return f"{raw}.{_sign_state(raw)}"
+    return cloud_import.make_state("drive_oauth", user_id, return_to)
 
 
 def _verify_state(state: str) -> Tuple[Optional[Dict[str, Any]], str]:
     """Return (payload, "") if valid, else (None, reason-slug)."""
-    if not state or "." not in state:
-        return None, "invalid_state"
-    raw, sig = state.rsplit(".", 1)
-    if not hmac.compare_digest(_sign_state(raw), sig):
-        return None, "invalid_state"
-    try:
-        pad = "=" * (-len(raw) % 4)
-        payload = json.loads(base64.urlsafe_b64decode(raw + pad))
-    except (ValueError, TypeError):
-        return None, "invalid_state"
-    if payload.get("p") != "drive_oauth":
-        return None, "invalid_state"
-    if time.time() - float(payload.get("t", 0)) > _STATE_TTL:
-        return None, "expired_state"
-    now = time.time()
-    for s, seen in list(_consumed_states.items()):
-        if now - seen > _STATE_TTL:
-            del _consumed_states[s]
-    if state in _consumed_states:
-        return None, "invalid_state"
-    _consumed_states[state] = now
-    return payload, ""
+    return cloud_import.verify_state(state, "drive_oauth", _consumed_states)
 
 
-def _safe_return_to(value: str) -> str:
-    """Only same-app absolute paths — no scheme, no host, no protocol-relative."""
-    if value and value.startswith("/") and not value.startswith("//"):
-        return value
-    return "/"
+_STATE_TTL = cloud_import.STATE_TTL
+_safe_return_to = cloud_import.safe_return_to
+_frontend_url = cloud_import.frontend_url
 
 
 def _redirect_uri() -> str:
     return os.getenv("GOOGLE_REDIRECT_URI",
                      "http://localhost:8000/v1/drive/callback")
-
-
-def _frontend_url() -> str:
-    # NOTE: if FRONTEND_URL is a different origin, ensure it is included in the
-    # CORS allow_origins list in app/main.py.
-    return os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
 
 
 def _configured() -> bool:
@@ -171,17 +117,7 @@ async def drive_connect(return_to: str = Query("", description="SPA path to land
 
 
 def _back_to_app(return_to: str, outcome: str, reason: str = "") -> RedirectResponse:
-    """302 back INTO the SPA — the callback must never strand the user on a
-    bare JSON error page outside the app (that is what read as 'the OAuth
-    round-trip boots me out'). The app session (localStorage JWT) is untouched
-    by this whole flow, so landing back on an app path keeps them logged in."""
-    from urllib.parse import urlencode
-    q = {"drive": outcome}
-    if reason:
-        q["reason"] = reason
-    path = _safe_return_to(return_to)
-    return RedirectResponse(
-        f"{_frontend_url()}{path}?{urlencode(q)}", status_code=302)
+    return cloud_import.back_to_app("drive", return_to, outcome, reason)
 
 
 @router.get("/v1/drive/callback")
@@ -462,16 +398,11 @@ async def _walk_drive_folder_into_project(
     if include_extensions:
         allowed &= {ext.lower() for ext in include_extensions}
     folder_mt = "application/vnd.google-apps.folder"
-    imported: list[Dict[str, Any]] = []
-    skipped: list[Dict[str, Any]] = []
+    auth_h = {"Authorization": f"Bearer {access_token}"}
 
-    # Track folder path while recursing so each imported file carries its
-    # Drive location as provenance metadata.
-    folder_paths: Dict[str, str] = {}
-
-    async def _list_folder(client: httpx.AsyncClient, fid: str) -> list[Dict[str, Any]]:
+    async def _list_folder(client: httpx.AsyncClient, fid: str) -> list[cloud_import.CloudEntry]:
         q = f"'{fid}' in parents and trashed=false"
-        out: list[Dict[str, Any]] = []
+        out: list[cloud_import.CloudEntry] = []
         page_token: str | None = None
         while True:
             params: Dict[str, Any] = {
@@ -484,189 +415,78 @@ async def _walk_drive_folder_into_project(
             }
             if page_token:
                 params["pageToken"] = page_token
-            r = await client.get(
-                f"{_DRIVE_API}/files",
-                headers={"Authorization": f"Bearer {access_token}"},
-                params=params,
-            )
+            r = await client.get(f"{_DRIVE_API}/files", headers=auth_h, params=params)
             r.raise_for_status()
             payload = r.json()
-            out.extend(payload.get("files", []))
+            for f in payload.get("files", []):
+                mime = f.get("mimeType", "")
+                out.append(cloud_import.CloudEntry(
+                    ref=f["id"], source_id=f["id"],
+                    name=f.get("name") or "unnamed",
+                    is_folder=mime == folder_mt,
+                    # Native Google types are exported to a supported ext.
+                    converted=mime.startswith("application/vnd.google-apps."),
+                ))
             page_token = payload.get("nextPageToken")
             if not page_token:
                 break
         return out
 
-    async def _download_bytes(client: httpx.AsyncClient, file_id: str, mime: str, name: str):
+    async def _download(client: httpx.AsyncClient, entry: cloud_import.CloudEntry):
         """Native Google Docs/Sheets/Slides need /export?mimeType=...; everything
-        else uses ?alt=media. Returns (bytes, exported_extension)."""
+        else uses ?alt=media. Returns (bytes, stored name)."""
         from app.core import drive_mime
 
+        file_id = entry.ref
         meta = await client.get(
-            f"{_DRIVE_API}/files/{file_id}",
-            headers={"Authorization": f"Bearer {access_token}"},
+            f"{_DRIVE_API}/files/{file_id}", headers=auth_h,
             params={"fields": "mimeType,name,shortcutDetails", "supportsAllDrives": "true"},
         )
         meta.raise_for_status()
         meta_json = meta.json()
-        mime = meta_json.get("mimeType", mime)
-        name = meta_json.get("name", name) or name
+        mime = meta_json.get("mimeType", "")
 
         # Follow Drive shortcuts so approved folders that contain shortcuts to
         # documents still import the target file.
         if mime == "application/vnd.google-apps.shortcut":
             sd = meta_json.get("shortcutDetails") or {}
             target_id = sd.get("targetId")
-            target_mime = sd.get("targetMimeType") or ""
             if not target_id:
                 raise ValueError("shortcut has no target")
             file_id = target_id
-            mime = target_mime
+            mime = sd.get("targetMimeType") or ""
 
         target = drive_mime.export_target(mime)
         if target is not None:
             export_mime, ext = target
             r = await client.get(
-                f"{_DRIVE_API}/files/{file_id}/export",
-                headers={"Authorization": f"Bearer {access_token}"},
+                f"{_DRIVE_API}/files/{file_id}/export", headers=auth_h,
                 params={"mimeType": export_mime, "supportsAllDrives": "true"},
             )
             r.raise_for_status()
-            return r.content, ext
+            return r.content, f"{os.path.splitext(entry.name)[0]}{ext}"
         r = await client.get(
-            f"{_DRIVE_API}/files/{file_id}",
-            headers={"Authorization": f"Bearer {access_token}"},
+            f"{_DRIVE_API}/files/{file_id}", headers=auth_h,
             params={"alt": "media", "supportsAllDrives": "true"},
         )
         r.raise_for_status()
-        return r.content, os.path.splitext(name)[1].lower()
+        return r.content, entry.name
 
-    def _schedule_index(doc_id: str) -> None:
-        if background_tasks is not None:
-            background_tasks.add_task(doc_index.maybe_eager_index, project_id, doc_id)
-        else:
-            doc_index.maybe_eager_index(project_id, doc_id)
-
-    # Drive file id -> the visible document imported from it, read ONCE.
-    imported_from: Dict[str, str] = {}
-    for d in store.list_documents(project_id):
-        if d.get("retrieval_visible", True):
-            fid = store.extract_document_source_pointers(d).get("drive_file_id")
-            if fid:
-                imported_from[fid] = d["id"]
-
-    async with httpx.AsyncClient(timeout=60) as client:
-        start = folder_id or "root"
-        folder_paths[start] = ""
-        stack: list[tuple[str, int, str]] = [(start, 0, "")]
-        while stack and len(imported) < max_files:
-            fid, depth, path_prefix = stack.pop(0)
-            try:
-                children = await _list_folder(client, fid)
-            except Exception as e:
-                skipped.append({"folder_id": fid, "reason": f"list failed: {str(e)[:80]}"})
-                continue
-            for child in children:
-                if len(imported) >= max_files:
-                    skipped.append({"name": child.get("name"), "reason": "max_files cap"})
-                    continue
-                child_name = child.get("name") or "unnamed"
-                child_path = f"{path_prefix}/{child_name}".lstrip("/")
-                if child.get("mimeType") == folder_mt:
-                    if depth + 1 <= max_depth:
-                        folder_paths[child["id"]] = child_path
-                        stack.append((child["id"], depth + 1, child_path))
-                    else:
-                        skipped.append({"name": child.get("name"), "reason": "max_depth cap"})
-                    continue
-                # Pre-flight extension check (override for native Google types).
-                mime = child.get("mimeType", "")
-                name_raw = child.get("name") or "unnamed"
-                pre_ext = os.path.splitext(name_raw.lower())[1]
-                if mime.startswith("application/vnd.google-apps."):
-                    # Will be exported to a supported ext below; skip the
-                    # pre-check.
-                    pass
-                elif pre_ext not in allowed:
-                    skipped.append({"name": name_raw, "mime": mime, "reason": f"extension {pre_ext} not in allowlist"})
-                    continue
-                try:
-                    raw_bytes, exported_ext = await _download_bytes(
-                        client, child["id"], mime, name_raw,
-                    )
-                except Exception as e:
-                    skipped.append({"name": name_raw, "reason": f"download failed: {str(e)[:80]}"})
-                    continue
-                # A 0-byte file was stored and indexed as a document that can
-                # never answer anything. Say so instead.
-                if not raw_bytes:
-                    skipped.append({"name": name_raw, "reason": "empty file (0 bytes)"})
-                    continue
-                # Re-validate the post-export extension for native Google types.
-                if exported_ext and exported_ext not in allowed:
-                    skipped.append({"name": name_raw, "reason": f"exported ext {exported_ext} not allowed"})
-                    continue
-                # Same storage path as upload/import.
-                stored_basename = name_raw
-                if mime.startswith("application/vnd.google-apps.") and exported_ext:
-                    # Strip any old extension, append the exported one so
-                    # downstream parsers recognise the format.
-                    root, _ = os.path.splitext(name_raw)
-                    stored_basename = f"{root}{exported_ext}"
-                stored_basename = os.path.basename(stored_basename.replace("\\", "/"))
-                # SHA-256 dedupe: skip files whose bytes are already in the
-                # project so a re-walk doesn't re-encrypt/re-index them.
-                import hashlib as _hashlib
-                content_sha = _hashlib.sha256(raw_bytes).hexdigest()
-                existing = store.find_document_by_sha(project_id, content_sha)
-                if existing:
-                    skipped.append({
-                        "name": stored_basename,
-                        "reason": f"unchanged (sha {content_sha[:12]}...)",
-                    })
-                    continue
-                # The SAME Drive file with new bytes replaces what was imported
-                # from it: the old version was kept searchable next to the new
-                # one, so an answer could come from either. Superseded, never
-                # deleted (see store.add_document reingest_of).
-                previous = imported_from.get(child["id"])
-                file_uuid = str(uuid.uuid4())[:8]
-                stored_as = f"{file_uuid}_{stored_basename}"
-                filepath = byte_store.allocate_path(stored_as)
-                byte_store.write_bytes(filepath, raw_bytes)
-                doc = store.add_document(
-                    project_id, stored_basename, stored_as,
-                    filepath, len(raw_bytes),
-                    content_sha256=content_sha,
-                    reingest_of=previous,
-                    metadata={
-                        "drive_file_id": child["id"],
-                        "drive_path": child_path,
-                        "source": "drive_oauth_folder",
-                    },
-                )
-                await audit.arecord("document.added", project_id=project_id,
-                             document_id=doc["id"], name=stored_basename,
-                             size=len(raw_bytes), user_id=user_id,
-                             source="drive_walker")
-                imported_from[child["id"]] = doc["id"]
-                _schedule_index(doc["id"])
-                imported.append({
-                    "drive_id": child["id"],
-                    "name": stored_basename,
-                    "doc_id": doc["id"],
-                    "size": len(raw_bytes),
-                    "doc_type": doc.get("doc_type"),
-                })
-
-    return {
-        "status": "ok",
-        "imported_count": len(imported),
-        "skipped_count": len(skipped),
-        "imported": imported,
-        "skipped": skipped[:50],
-        "readiness": store.compute_readiness(project_id),
-    }
+    src = cloud_import.CloudSource(
+        root=folder_id or "root",
+        list_children=_list_folder,
+        download=_download,
+        open_client=lambda: httpx.AsyncClient(timeout=60),
+        id_key="drive_file_id",
+        path_key="drive_path",
+        source_label="drive_oauth_folder",
+        audit_source="drive_walker",
+        existing_id=lambda d: store.extract_document_source_pointers(d).get("drive_file_id") or "",
+    )
+    return await cloud_import.walk_into_project(
+        src, project_id=project_id, user_id=user_id, allowed_extensions=allowed,
+        max_files=max_files, max_depth=max_depth, background_tasks=background_tasks,
+    )
 
 
 @router.post("/v1/projects/{project_id}/drive/import", status_code=201)
