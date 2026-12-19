@@ -1,0 +1,58 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "tool:drawing_measures_read",
+  "kind": "rag",
+  "facts": {
+    "name": "Drawing measures read",
+    "described_as": "Reads the geometry of a drawing file (.dxf, .dwg or .pdf) of this project: the unit the drawing declares, its layers, and each line and closed shape with its layer, length and area, a page at a time, with the totals. It gives lengths and areas only; a volume needs a thickness or height from the drawing's notes or the user, through a calculator.",
+    "inputs": [
+      {
+        "name": "document_id",
+        "label": "document id",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": "",
+        "described_as": "The document: one the project holds or one the user attached to this message, by the id given for it (a search, the document list or the attached-documents note) or its file name."
+      },
+      {
+        "name": "page",
+        "label": "page of the list",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Which page of the list, from 1. The reply states how many pages there are."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "unit": "",
+        "kind": "search"
+      }
+    ],
+    "call": {
+      "tool": "drawing_measures_read",
+      "arguments": {}
+    },
+    "cites": {
+      "result": "search",
+      "passages_are_sources": true,
+      "reason_codes": []
+    },
+    "source": {
+      "registry": "tool",
+      "owner": "base",
+      "file": "app/agents/base/project_files.py"
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": [],
+    "question_kinds": []
+  }
+}
