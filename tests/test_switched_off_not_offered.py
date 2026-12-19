@@ -72,3 +72,29 @@ def test_a_line_switched_off_is_not_offered_and_on_is(monkeypatch, kind):
     names, flows = _offered_tool_and_workflow_names()
     assert name not in (names if kind == "tool" else flows)
     catalogue._CACHE.clear()
+
+
+@pytest.mark.parametrize("kind", ["tool", "workflow"])
+def test_a_stale_line_that_is_approved_is_not_switched_off(monkeypatch, kind):
+    """Staleness is a fault the pack check reports, not the owner's switch:
+    an approved line whose fingerprint no longer matches stays offered."""
+    names, flows = _offered_tool_and_workflow_names()
+    name = _a_lined(kind, names if kind == "tool" else flows)
+    packs = copy.deepcopy(kernel_packs.load())
+    hit = 0
+    for pack in packs.values():
+        for _part, line in kernel_packs._lines(pack):
+            if line["id"] == f"{kind}:{name}":
+                line["approved"] = True
+                line["fingerprint"] = "sha256:" + "0" * 16
+                hit += 1
+    assert hit
+    monkeypatch.setattr(catalogue, "_packs_or_empty", lambda: packs)
+    catalogue._CACHE.clear()
+    stale = {ref.split("/", 1)[1] for pack in packs.values()
+             for ref in kernel_packs.stale(pack, kernel_packs._entries())}
+    assert f"{kind}:{name}" in stale
+    assert f"{kind}:{name}" not in catalogue.switched_off()
+    names, flows = _offered_tool_and_workflow_names()
+    assert name in (names if kind == "tool" else flows)
+    catalogue._CACHE.clear()

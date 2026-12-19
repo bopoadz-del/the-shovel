@@ -475,9 +475,11 @@ def _packs_or_empty() -> Dict[str, Any]:
 
 def switched_off() -> frozenset:
     """Every catalogue id (``tool:x``, ``workflow:x``, ``formula:x`` ...) that
-    has a line in a shipped kernel pack and no line of it is switched on
-    (``kernel_packs.approved_lines``: approved, not stale, loaded here). The
-    one source both the teaching and the offer read: what this names is not
+    has a line in a shipped kernel pack, loaded here, and no line of it says
+    ``approved``: the owner's switch alone. A stale line (its fingerprint no
+    longer that of the code facts) is a fault the pack check reports; its
+    teaching is not used (``kernel_packs.approved_lines``), but it does not
+    switch the item off. The one source both the teaching and the offer read: what this names is not
     offered to the model. An id with no pack line is not named here. Built
     once per catalogue state (``_state_key``)."""
     from app.agents.driver import kernel_packs
@@ -492,7 +494,8 @@ def switched_off() -> frozenset:
         for pack in packs.values():
             for part, line in kernel_packs._lines(pack):
                 lined.add(line["id"])
-            on.update(ref.split("/", 1)[1] for ref in kernel_packs.approved_lines(pack, basis))
+                if line["approved"]:
+                    on.add(line["id"])
             away = {ref.split("/", 1)[1] for ref in kernel_packs.not_loaded(pack, basis)}
             lined -= away
         _CACHE[key] = frozenset(lined - on)

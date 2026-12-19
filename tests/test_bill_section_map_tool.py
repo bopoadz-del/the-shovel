@@ -212,7 +212,10 @@ def test_the_tool_is_offered_on_the_driver_path_and_listed_in_the_catalogue(hat)
     line = [ln for pack in kernel_packs.load().values()
             for _p, ln in kernel_packs._lines(pack) if ln["id"] == f"tool:{NAME}"]
     assert line and all(ln["approved"] for ln in line)
-    assert entry["for"] == line[0]["purpose"]
+    assert entry["for"] == catalogue._one_line(line[0]["purpose"])
+    # the index line is one line; lookup returns the approved words whole
+    taught = " ".join(catalogue.lookup([f"tool:{NAME}"])["entries"][0].get("teaching") or [])
+    assert " ".join(line[0]["purpose"].split()) in " ".join(taught.split())
     assert entry["when_to_use"] and entry["when_not"]
     assert [i["name"] for i in entry["inputs"]] == ["document_id"]
     assert "params" not in entry["gaps"]
