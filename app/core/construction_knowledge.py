@@ -171,6 +171,91 @@ def enforce_critical_rules(text: str, document_names: Optional[List[str]] = None
             v["procedure_id"] = resolve_procedure(kind, document_names)["procedure_id"]
     return violations
 
+
+# ── Project-sourced design-review rule (universal) ───────────────────────────
+# The design-review advisory on the answer path is built from what the ACTIVE
+# project's own procedure document states, read at run time — never from a
+# shipped rule. These readers extract, from a procedure document's own text,
+# only what it states: the status word(s) it forbids on design documents, and
+# the minimum review-package distribution period it gives. They invent nothing;
+# a document that states neither yields neither. (The CRITICAL_RULES /
+# enforce_critical_rules / validate_design_status formulas above are the owner's
+# transcribed knowledge and are not touched — they are opt-in calculators, not
+# the every-project advisory.)
+_FORBIDDEN_STATUS_RES = [
+    re.compile(
+        r"(?:word|term|status|label|stamp)\s*['\"\u2018\u2019\u201c\u201d]?"
+        r"([A-Za-z][A-Za-z \-/]{1,40}?)['\"\u2018\u2019\u201c\u201d]?\s+"
+        r"(?:is|are|shall\s+be|must\s+be|will\s+be|be)\s+(?:contractually\s+)?"
+        r"(?:prohibited|forbidden|not\s+permitted|not\s+allowed|"
+        r"not\s+to\s+be\s+used|never\s+(?:to\s+be\s+)?used)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:do\s+not|don'?t|never|shall\s+not|must\s+not)\s+use\s+"
+        r"(?:the\s+(?:word|term|status|stamp)\s+)?"
+        r"['\"\u2018\u2019\u201c\u201d]?([A-Za-z][A-Za-z \-/]{1,40}?)"
+        r"['\"\u2018\u2019\u201c\u201d]?(?=[\s.,;:]|$)",
+        re.IGNORECASE,
+    ),
+    # Passive / negated-modal form: "'REJECTED' must not be used",
+    # "APPROVED is not permitted", "'X' may not be applied".
+    re.compile(
+        r"['\"\u2018\u2019\u201c\u201d]([A-Za-z][A-Za-z \-/]{1,40}?)"
+        r"['\"\u2018\u2019\u201c\u201d]\s+"
+        r"(?:is|are|shall|must|may|should|will|can|to)\s+not\s+(?:be\s+)?"
+        r"(?:used|permitted|allowed|applied|accepted)\b",
+        re.IGNORECASE,
+    ),
+]
+_REVIEW_PERIOD_RE = re.compile(
+    r"(?:distribut|circulat|issu|submit)\w*[^.\n]{0,80}?"
+    r"(?:at\s+least|a\s+minimum\s+of|no\s+less\s+than|minimum\s+of|minimum)\s*"
+    r"(\d+)\s*(calendar|working|business)?\s*days?\s+"
+    r"(?:before|prior\s+to|ahead\s+of)\b",
+    re.IGNORECASE,
+)
+# A procedure excerpt is read for a design-review rule only when it is about
+# design-document review — so an unrelated "do not use" sentence elsewhere is
+# not read as a design-status prohibition.
+_DESIGN_REVIEW_CONTEXT_RE = re.compile(
+    r"design", re.IGNORECASE,
+)
+_DESIGN_REVIEW_NOUNS = ("document", "drawing", "review", "status", "package", "submission")
+
+
+def design_review_rule_from_text(procedure_text: str) -> Dict[str, Any]:
+    """What a procedure document STATES about design-review status words and the
+    review-package distribution period, read verbatim from its own text.
+
+    Returns ``{"forbidden_statuses": [str, ...], "review_period": (n, unit) | None}``.
+    Nothing is shipped or assumed: a document that states neither returns an
+    empty list and ``None``. The excerpt must be about design-document review
+    for a prohibition in it to count (so an unrelated prohibition is not read
+    as a design-status rule).
+    """
+    t = procedure_text or ""
+    low = t.lower()
+    is_design_review = bool(_DESIGN_REVIEW_CONTEXT_RE.search(t)) and any(
+        n in low for n in _DESIGN_REVIEW_NOUNS
+    )
+    forbidden: List[str] = []
+    if is_design_review:
+        for rx in _FORBIDDEN_STATUS_RES:
+            for m in rx.finditer(t):
+                tok = m.group(1).strip().strip("'\"\u2018\u2019\u201c\u201d").strip()
+                # a status is a single controlled word (e.g. "APPROVED"), not a clause
+                if tok and len(tok.split()) <= 2 and tok.lower() not in (
+                    f.lower() for f in forbidden
+                ):
+                    forbidden.append(tok)
+    period = None
+    pm = _REVIEW_PERIOD_RE.search(t)
+    if pm:
+        period = (int(pm.group(1)), (pm.group(2) or "calendar").lower())
+    return {"forbidden_statuses": forbidden, "review_period": period}
+
+
 def generate_doc_number(doc_type: str, sequence: int, year: Optional[int] = None) -> str:
     """
     Generate a correctly formatted document number.

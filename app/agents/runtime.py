@@ -8167,37 +8167,94 @@ def _standards_note_relevant(question: str | None) -> bool:
     return bool(_DESIGN_STATUS_QUESTION_RE.search(question))
 
 
-def _standards_advisory(text: str, question: str | None = None) -> str:
+# A design-status claim in the answer: a status word used in a design-document
+# context. Only such an answer is checked against the project's procedure — a
+# clean answer that makes no design-status claim is never annotated.
+_ANSWER_DESIGN_STATUS_RE = re.compile(
+    r"(?i)\b(approved|approval|accepted|for\s+comment|buy[- ]?off|rejected|sign[- ]?off)\b"
+)
+_ANSWER_DESIGN_CONTEXT_RE = re.compile(
+    r"(?i)\b(design|drawing|document|package|submission)\b"
+)
+
+
+def _answer_makes_design_status_claim(text: str) -> bool:
+    low = text or ""
+    return bool(_ANSWER_DESIGN_STATUS_RE.search(low)) and bool(
+        _ANSWER_DESIGN_CONTEXT_RE.search(low)
+    )
+
+
+def _standards_advisory(
+    text: str, question: str | None = None, rag_sys_msg: dict | None = None
+) -> str:
+    """Flag a design-document-status deviation from the ACTIVE PROJECT's own
+    procedure, as retrieved for the turn, and cite that document — never a
+    shipped rule. When the answer makes a design-status claim but the project's
+    procedure is not among the retrieved documents, say it cannot be found and
+    apply nothing. (18 Dec: the shipped CRITICAL_RULES design-review rule that
+    fired on every project was removed from this path; the owner's transcribed
+    enforce_critical_rules / validate_design_status formulas are untouched —
+    they are opt-in calculators, not this every-project advisory.)"""
     try:
         if not _standards_advisory_enabled() or not text or not text.strip():
             return text
         if not _standards_note_relevant(question):
             return text
-        from app.core.construction_knowledge import enforce_critical_rules
-        violations = enforce_critical_rules(text)
-        if not violations:
+        # Nothing to check unless the answer itself asserts a design-document
+        # status — this keeps every other answer untouched.
+        if not _answer_makes_design_status_claim(text):
             return text
-        seen: set = set()
-        lines: list[str] = []
-        for v in violations:
-            rid = v.get("rule_id")
-            if rid in seen:
-                continue
-            seen.add(rid)
-            # The live procedure document's code when the corpus has one,
-            # else the catalogue kind's label -- never a shipped code.
-            kind = str(v.get("procedure") or "").split("/")[0]
-            pid = v.get("procedure_id") or kind
-            if pid == kind and kind:
-                from app.core.procedure_catalogue import label as _proc_label
+        from app.agents.citation_provenance import _retrieval_records
+        from app.core.construction_knowledge import design_review_rule_from_text
 
-                proc = _proc_label(kind)
-            else:
-                proc = pid
-            msg = v.get("violation_message") or v.get("rule", "")
-            lines.append(f"> - **{proc}** — {msg}" if proc else f"> - {msg}")
-        if not lines:
-            return text
+        # Only the active project's own documents source the rule (never the
+        # master corpus / general knowledge).
+        recs = [
+            r for r in _retrieval_records(rag_sys_msg)
+            if (getattr(r, "source_class", "") or "").lower()
+            in ("project_corpus", "project", "")
+        ]
+        sourced = []  # (source_name, rule)
+        for r in recs:
+            rule = design_review_rule_from_text(r.text or "")
+            if rule["forbidden_statuses"] or rule["review_period"]:
+                sourced.append((r.source_name or "the project's procedure", rule))
+
+        answer_low = text.lower()
+        lines: list[str] = []
+        if sourced:
+            for name, rule in sourced:
+                for status in rule["forbidden_statuses"]:
+                    if re.search(
+                        r"\b" + re.escape(status.lower()) + r"\b", answer_low
+                    ):
+                        lines.append(
+                            f"> - Per **{name}**, the status '{status}' is not used "
+                            f"on design documents — the answer uses it."
+                        )
+                if rule["review_period"]:
+                    n, unit = rule["review_period"]
+                    am = re.search(
+                        r"(\d+)\s*(?:calendar|working|business)?\s*days?\s+"
+                        r"(?:before|prior to|ahead of)",
+                        answer_low,
+                    )
+                    if am and int(am.group(1)) < n:
+                        lines.append(
+                            f"> - Per **{name}**, the review package is distributed at "
+                            f"least {n} {unit} days before the workshop — the answer "
+                            f"states {am.group(1)}."
+                        )
+            if not lines:
+                # The project's procedure was found and the answer does not
+                # deviate from it — nothing to flag.
+                return text
+        else:
+            lines.append(
+                "> - The project's design-review procedure was not found in the "
+                "retrieved documents, so no procedure check was applied."
+            )
         return text + (
             "\n\n> **Standards note (advisory — flagging, not blocking):**\n"
             + "\n".join(lines)
@@ -10794,7 +10851,9 @@ def _postprocess_answer(
     # input, calculator, project document or general knowledge; a figure with
     # no source is not stated. Enforced on turns that ran a need plan.
     text = _record_figure_provenance(text, rag_sys_msg, messages, audit_rec)
-    text = _standards_advisory(text, question=_latest_operator_ask(messages))
+    text = _standards_advisory(
+        text, question=_latest_operator_ask(messages), rag_sys_msg=rag_sys_msg
+    )
     text = _ensure_ingestion_handoff(text, messages, agent_name)
     # P4b: project 30 minutes must not be stated as NFPA's (same shape for
     # a named authority or code the excerpts are not). Runs before the
