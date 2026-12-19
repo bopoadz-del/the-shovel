@@ -20,6 +20,7 @@ from __future__ import annotations
 import builtins as _py_builtins
 import copy
 import logging
+import operator
 import warnings
 from types import ModuleType
 from typing import Any, Dict, Mapping, Optional
@@ -48,9 +49,9 @@ from RestrictedPython.PrintCollector import PrintCollector
 #: ``scipy`` is whitelisted for the numeric methods closed-form formulas lack
 #: (root finding, optimisation, interpolation, integration, ODE solvers), but
 #: only through :data:`ALLOWED_SUBPACKAGES`.
-#: Note: numpy exposes a handful of file-touching helpers (``loadtxt``,
-#: ``savetxt``, ``fromfile``) — RestrictedPython's attribute guard is the
-#: backstop, but treat this as a deliberate widening of the attack surface.
+#: Note: numpy exposes file-touching helpers (``loadtxt``, ``savetxt``,
+#: ``fromfile``, …); every one is refused by name (:data:`_DENIED_ATTRS`), and
+#: on Linux the child process the tool runs in is kept off files by the kernel.
 ALLOWED_MODULES: frozenset[str] = frozenset(
     {
         "app.lib.pm_computations",
@@ -58,6 +59,15 @@ ALLOWED_MODULES: frozenset[str] = frozenset(
         "math",
         "statistics",
         "datetime",
+        # Pure working modules a date, a table or an exact sum reaches for.
+        # None opens a file or a connection; ``time`` is what ``strftime``
+        # itself imports, and a sleep is bounded by the caller's time limit.
+        "time",
+        "calendar",
+        "decimal",
+        "fractions",
+        "itertools",
+        "collections",
         "json",
         "numpy",
         "scipy",
@@ -84,6 +94,34 @@ ALLOWED_SUBPACKAGES: Mapping[str, frozenset[str]] = {
             "stats",
         }
     ),
+}
+
+#: Attribute and import names refused to sandboxed code, whatever module holds
+#: them: the routes by which an allowed library opens, writes or fetches a
+#: file (numpy's readers and writers, its ``lib``, ``DataSource``,
+#: ``ctypeslib``, ``f2py`` and ``testing``; an array's ``tofile`` and
+#: ``dump``; sympy's ``preview``, ``autowrap``, ``codegen`` and ``ufuncify``;
+#: pint's ``load_definitions``) and by which sympy parses a text as code
+#: (``parse_expr``, ``parsing``). A name on the way to a module the policy
+#: lists by its full dotted path (``app.lib.pm_computations``) passes. On
+#: Linux the operating system is the first line (``app.core.sandbox_child``,
+#: which also stops ``lambdify`` and every sympy text from running as code);
+#: this list is the second, and the only one where the kernel cannot lock a
+#: run in.
+_DENIED_ATTRS: frozenset[str] = frozenset(
+    {
+        "loadtxt", "genfromtxt", "fromfile", "fromregex", "load", "save", "savez",
+        "savez_compressed", "savetxt", "memmap", "DataSource", "lib", "ctypeslib",
+        "f2py", "testing", "tofile", "dump", "preview", "autowrap", "codegen",
+        "ufuncify", "load_definitions", "parse_expr", "parsing",
+    }
+)
+
+#: The in-place operators sandboxed code may write (``total += x``), by the
+#: name RestrictedPython hands ``_inplacevar_``.
+_INPLACE = {
+    "+=": operator.iadd, "-=": operator.isub, "*=": operator.imul, "/=": operator.itruediv,
+    "//=": operator.ifloordiv, "%=": operator.imod, "**=": operator.ipow,
 }
 
 #: Builtins that are never exposed, even if RestrictedPython would allow them.
@@ -178,14 +216,27 @@ def _deny_module(name: str) -> ImportError:
     )
 
 
+def _toward_a_listed_module(obj: Any, name: str) -> bool:
+    """Whether ``obj.name`` is a step to a module :data:`ALLOWED_MODULES`
+    lists by its full dotted path (``app`` then ``lib`` on the way to
+    ``app.lib.pm_computations``): only then does a denied name pass."""
+    if not isinstance(obj, ModuleType):
+        return False
+    path = f"{obj.__name__}.{name}"
+    return any(entry == path or entry.startswith(path + ".") for entry in ALLOWED_MODULES)
+
+
 def _guarded_getattr(obj: Any, name: str, default: Any = None) -> Any:
     """``_getattr_`` for sandboxed code: :func:`safer_getattr`, plus the
     import policy for any module the attribute yields.
 
     Packages load subpackages lazily on attribute access (``scipy.io``), which
     never passes through ``__import__``; without this check a whitelisted
-    root would open every subpackage under it.
+    root would open every subpackage under it. A name in
+    :data:`_DENIED_ATTRS` is refused on any object.
     """
+    if name in _DENIED_ATTRS and not _toward_a_listed_module(obj, name):
+        raise AttributeError(f"'{name}' is not available in the sandbox")
     value = safer_getattr(obj, name, default)
     if isinstance(value, ModuleType) and not _module_reachable(value.__name__):
         raise _deny_module(value.__name__)
@@ -213,6 +264,8 @@ def _guarded_import(
     # `from scipy import io` binds a subpackage without a dotted import
     # name; the names it binds pass the same policy.
     for item in fromlist or ():
+        if item in _DENIED_ATTRS:
+            raise ImportError(f"'{item}' is not available in the sandbox")
         value = getattr(module, item, None)
         if isinstance(value, ModuleType) and not module_allowed(value.__name__):
             raise _deny_module(value.__name__)
@@ -259,6 +312,14 @@ def _deepcopy_state(state: Dict[str, Any]) -> Dict[str, Any]:
     return copied
 
 
+def _inplace(op: str, target: Any, value: Any) -> Any:
+    """``target <op>= value`` for the operators in :data:`_INPLACE`; any
+    other is refused."""
+    if op not in _INPLACE:
+        raise SyntaxError(f"the operator {op} is not available in the sandbox")
+    return _INPLACE[op](target, value)
+
+
 def _build_globals(state: Dict[str, Any]) -> Dict[str, Any]:
     """Assemble the exec globals: restricted builtins, RestrictedPython
     guards, and the injected session ``state``."""
@@ -272,6 +333,8 @@ def _build_globals(state: Dict[str, Any]) -> Dict[str, Any]:
         "_iter_unpack_sequence_": guarded_iter_unpack_sequence,
         "_unpack_sequence_": guarded_unpack_sequence,
         "_write_": full_write_guard,
+        # ``total += x``: RestrictedPython rewrites it to call this by name.
+        "_inplacevar_": _inplace,
     }
     # Inject session state as ordinary, mutable variables.
     glb.update(state)
