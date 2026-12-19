@@ -257,7 +257,7 @@ def test_a_later_turn_changes_one_figure_and_says_old_and_new(monkeypatch, tmp_p
     assert f"Total duration days: 25 before, {finish_days} now." in out["answer"]
 
 
-@pytest.mark.parametrize("bad", [-3, 0])
+@pytest.mark.parametrize("bad", [-3, -0.5])  # 0 is a milestone since SCHED-1 (19 Dec 2026)
 def test_a_later_turn_change_the_row_cannot_take_is_refused_once_and_the_row_kept(monkeypatch, tmp_path, bad):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     install_driver_stream(monkeypatch)

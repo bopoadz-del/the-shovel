@@ -26,15 +26,22 @@ def _positive(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
 
 
-def _figure(row: Dict[str, Any], key: str, problems: List[str]) -> Optional[float]:
-    """The value of ``row[key]`` when it is a positive number with a basis."""
+#: The four relationship types a link may carry (the CPM engine's own set).
+LINK_TYPES = ("FS", "SS", "FF", "SF")
+
+
+def _figure(row: Dict[str, Any], key: str, problems: List[str],
+            zero_ok: bool = False) -> Optional[float]:
+    """The value of ``row[key]`` when it is a positive number with a basis
+    (or zero, where ``zero_ok``: a stated duration of zero is a milestone)."""
     fig = row.get(key)
     if fig is None:
         return None
     name = key.replace("_", " ")  # the words a person reads, not the field name
-    if not isinstance(fig, dict) or not isinstance(fig.get("value"), (int, float)) \
-            or isinstance(fig.get("value"), bool) or not math.isfinite(fig["value"]) or fig["value"] <= 0:
-        problems.append(f"{name} is not a positive number")
+    value = fig.get("value") if isinstance(fig, dict) else None
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) \
+            or value < 0 or (value == 0 and not zero_ok):
+        problems.append(f"{name} is not a positive number" + (" or zero (a milestone)" if zero_ok else ""))
         return None
     basis = fig.get("basis")
     if not isinstance(basis, dict) or not (basis.get("assumed") or basis.get("by_user")
@@ -50,7 +57,7 @@ def _figure(row: Dict[str, Any], key: str, problems: List[str]) -> Optional[floa
 def row_duration(row: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], List[str]]:
     """(working days, man-hours or None, problems) for one row."""
     problems: List[str] = []
-    stated = _figure(row, "duration_days", problems)
+    stated = _figure(row, "duration_days", problems, zero_ok=True)
     qty = _figure(row, "quantity", problems)
     norm = _figure(row, "norm", problems)
     crew = _figure(row, "crew", problems)
@@ -60,7 +67,8 @@ def row_duration(row: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], L
     if qty is None and norm is None:
         if stated is None:
             return None, None, ["no duration route: send quantity, norm, crew and shift_hours, or duration_days"]
-        return max(1, round(stated)), None, []
+        # zero is a milestone; a part day of work is still a day on the programme
+        return (0 if stated == 0 else max(1, round(stated))), None, []
     if stated is not None:
         return None, None, ["send one duration route: duration_days, or the quantity route, not both"]
     unit = (row.get("norm") or {}).get("unit")
@@ -163,28 +171,23 @@ def build_from_rows(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
                       **({"total_manhours": mh} if _positive(mh) else {}),
                       "wbs_phase": " / ".join(str(p) for p in row.get("wbs") or []),
                       "predecessors": [], "links": [], "resources": [], "row": row}
-    changed = True
-    while changed:  # a row whose predecessor was not built cannot be placed
-        changed = False
-        for rid, act in list(built.items()):
-            links = act["row"].get("predecessors") or []
-            gone = [str(p.get("id")) for p in links if isinstance(p, dict) and str(p.get("id")) not in built]
-            bad_lag = [str(p.get("id")) for p in links if isinstance(p, dict) and not (
-                p.get("lag_days") is None or (isinstance(p["lag_days"], (int, float))
-                                              and not isinstance(p["lag_days"], bool)
-                                              and math.isfinite(p["lag_days"])))]
-            if bad_lag:
-                refused[rid] = [f"the lag on predecessor {', '.join(bad_lag)} is not a number of days"]
-                del built[rid]
-                changed = True
-            elif gone:
-                refused[rid] = [f"predecessor {', '.join(gone)} is not a built row"]
-                del built[rid]
-                changed = True
-            else:
-                act["predecessors"] = [str(p["id"]) for p in links]
-                act["links"] = [{"id": str(p["id"]), "type": p.get("type") or "FS",
-                                 "lag_days": int(p.get("lag_days") or 0)} for p in links]
+    untyped: List[str] = []
+    for rid, act in list(built.items()):
+        links, problems, no_type = read_links(act["row"].get("predecessors"))
+        if problems:
+            refused[rid] = problems
+            del built[rid]
+        else:
+            act["links"] = links
+            act["predecessors"] = [l["id"] for l in links]
+            untyped += [f"{rid} after {p}" for p in no_type]
+    _drop_unplaceable(built, refused)
+    loop = _in_a_loop(built)
+    for rid in loop:
+        refused[rid] = [f"its links make a loop among {', '.join(sorted(loop))}"]
+        del built[rid]
+    _drop_unplaceable(built, refused)
+    untyped = [u for u in untyped if u.split(" after ")[0] in built]
     counts: Dict[str, int] = {"assumed": 0}
     assumed: List[Dict[str, Any]] = []
     for act in built.values():
@@ -202,8 +205,86 @@ def build_from_rows(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
                 label = str(basis["label"]).strip()
                 counts[label] = counts.get(label, 0) + 1
     assumed.sort(key=lambda a: -(a["manhours"] or 0))
+    for act in built.values():
+        act["milestone"] = act["duration_days"] == 0
     return {"activities": list(built.values()), "refused": refused,
-            "basis_counts": counts, "assumed_figures": assumed}
+            "basis_counts": counts, "assumed_figures": assumed, "links_without_type": untyped}
+
+
+def read_links(given: Any) -> Tuple[List[Dict[str, Any]], List[str], List[str]]:
+    """(links, problems, predecessor ids that came with no type) for one row's
+    ``predecessors``. A link is a predecessor id, or ``{"id", "type", "lag_days"}``
+    with ``type`` one of FS, SS, FF, SF and ``lag_days`` a whole number of
+    working days (negative is a lead). A link with no type is read as FS and
+    named back; a link with no lag has none. Anything else is a problem."""
+    if given is None:
+        return [], [], []
+    if not isinstance(given, list):
+        return [], ["predecessors must be a list"], []
+    links: List[Dict[str, Any]] = []
+    problems: List[str] = []
+    no_type: List[str] = []
+    for p in given:
+        p = {"id": p} if isinstance(p, (str, int)) and not isinstance(p, bool) else p
+        pid = str(p.get("id") or "").strip() if isinstance(p, dict) else ""
+        if not pid:
+            problems.append(f"predecessor {p!r} names no row id")
+            continue
+        kind = p.get("type")
+        kind = kind.strip().upper() if isinstance(kind, str) and kind.strip() else None
+        if kind is not None and kind not in LINK_TYPES:
+            problems.append(f"the link type {p.get('type')!r} on predecessor {pid} is not one of "
+                            f"{', '.join(LINK_TYPES)}")
+            continue
+        lag = p.get("lag_days")
+        if lag is not None and (not isinstance(lag, (int, float)) or isinstance(lag, bool)
+                                or not math.isfinite(lag) or lag != int(lag)):
+            problems.append(f"the lag on predecessor {pid} is not a whole number of working days")
+            continue
+        if kind is None:
+            no_type.append(pid)
+        links.append({"id": pid, "type": kind or "FS", "lag_days": int(lag or 0)})
+    return links, problems, no_type
+
+
+def _drop_unplaceable(built: Dict[str, Dict[str, Any]], refused: Dict[str, List[str]]) -> None:
+    """Refuse, by id, every row whose predecessor was not built, until none is left."""
+    changed = True
+    while changed:
+        changed = False
+        for rid, act in list(built.items()):
+            gone = [l["id"] for l in act["links"] if l["id"] not in built]
+            if gone:
+                refused[rid] = [f"predecessor {', '.join(gone)} is not a built row"]
+                del built[rid]
+                changed = True
+
+
+def _in_a_loop(built: Dict[str, Dict[str, Any]]) -> set:
+    """The ids that lie on a loop of links (a row that, through its links, follows itself)."""
+    preds = {rid: [l["id"] for l in act["links"]] for rid, act in built.items()}
+    left = dict(preds)
+    done: set = set()
+    while True:  # peel off rows whose predecessors are all placed
+        ready = [rid for rid, ps in left.items() if all(p in done for p in ps)]
+        if not ready:
+            break
+        for rid in ready:
+            done.add(rid)
+            del left[rid]
+
+    def reaches_itself(start: str) -> bool:
+        seen, stack = set(), list(left.get(start, []))
+        while stack:
+            cur = stack.pop()
+            if cur == start:
+                return True
+            if cur in left and cur not in seen:
+                seen.add(cur)
+                stack.extend(left[cur])
+        return False
+
+    return {rid for rid in left if reaches_itself(rid)}
 
 
 def run_network(activities: List[Dict[str, Any]], start_date: Optional[str] = None,
@@ -308,7 +389,13 @@ def schedule_from_rows(args: Dict[str, Any], conversation_id: Optional[str],
     result = {"status": "success" if acts else "error", "action": "generate_wbs",
               "activities": acts, "summary": summary, "start_date": start,
               "rows_built": len(acts), "refused": built["refused"],
-              "basis_counts": built["basis_counts"], "assumed_figures": built["assumed_figures"]}
+              "basis_counts": built["basis_counts"], "assumed_figures": built["assumed_figures"],
+              "milestones": [a["id"] for a in acts if a["milestone"]]}
+    if built["links_without_type"]:  # read as FS, and said so: nothing is defaulted in silence
+        result["links_without_type"] = built["links_without_type"]
+        result["links_note"] = (f"{len(built['links_without_type'])} link(s) came with no type and were "
+                                "read as finish-to-start (FS); send the type (FS, SS, FF or SF) "
+                                "on any that is not.")
     if calendar is not None:  # a later call on the staged rows keeps the week
         result["working_week"] = calendar.model_dump(mode="json")
     if changes is not None:

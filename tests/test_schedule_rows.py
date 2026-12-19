@@ -59,7 +59,7 @@ def test_two_zones_two_rates_two_durations(rate, days):
     ({"value": 5, "basis": {}}, "no basis"),
     ({"value": 5, "basis": {"label": "  "}}, "no basis"),
     ({"value": 5, "basis": {"assumed": True}}, "no reason"),
-    ({"value": 0, "basis": {"label": "doc"}}, "positive"),
+    ({"value": -1, "basis": {"label": "doc"}}, "positive"),  # 0 is a milestone since SCHED-1
     ({"value": True, "basis": {"label": "doc"}}, "positive"),
 ])
 def test_a_figure_without_a_usable_basis_is_refused_by_row(bad, reason):
