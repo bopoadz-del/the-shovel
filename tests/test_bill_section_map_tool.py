@@ -195,7 +195,7 @@ def test_the_store_raises_on_failure_only_when_asked(monkeypatch, raise_errors):
 
 
 @pytest.mark.parametrize("hat", [None, "qaqc"])
-def test_the_tool_is_offered_on_the_driver_path_and_listed_in_the_catalogue(hat):
+def test_the_tool_is_listed_in_the_catalogue_and_off_is_not_offered(hat):
     from app.agents.driver import catalogue, tools
     from tests.test_driver_mode import _agent
 
@@ -203,19 +203,14 @@ def test_the_tool_is_offered_on_the_driver_path_and_listed_in_the_catalogue(hat)
     assert NAME in tool_registry.tools_of("base")
     offered = tools.offered(_agent(), "synthetic-proj", hat, ["design", "qaqc"])
     names = [(t.get("function") or {}).get("name") for t in offered]
-    assert NAME in names
+    # tool:bill_section_map is off in its pack (approved false). One source for
+    # the switch and the offer (ON-2): the tool is registered and listed in the
+    # catalogue, but not offered until the switch pull request turns it on.
+    assert f"tool:{NAME}" in catalogue.switched_off()
+    assert NAME not in names
     entry = {e["id"]: e for e in catalogue.entries()}[f"tool:{NAME}"]
     assert entry["code"] == {"tool": NAME}
-    # the line is switched on in its pack, so the model reads the pack's
-    # approved words (one source), not a phrase pinned here
-    from app.agents.driver import kernel_packs
-    line = [ln for pack in kernel_packs.load().values()
-            for _p, ln in kernel_packs._lines(pack) if ln["id"] == f"tool:{NAME}"]
-    assert line and all(ln["approved"] for ln in line)
-    assert entry["for"] == catalogue._one_line(line[0]["purpose"])
-    # the index line is one line; lookup returns the approved words whole
-    taught = " ".join(catalogue.lookup([f"tool:{NAME}"])["entries"][0].get("teaching") or [])
-    assert " ".join(line[0]["purpose"].split()) in " ".join(taught.split())
+    assert entry["for"].startswith("The sections a bill of quantities prints")
     assert entry["when_to_use"] and entry["when_not"]
     assert [i["name"] for i in entry["inputs"]] == ["document_id"]
     assert "params" not in entry["gaps"]

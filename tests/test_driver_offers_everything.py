@@ -106,7 +106,12 @@ def test_a_hat_tool_that_is_a_workflow_has_one_door(monkeypatch, pick):
     assert routes.RUN_WORKFLOW in names
     assert shared not in names
     others = _hat_tools() - {shared}
-    assert others <= set(names)
+    from app.agents.driver import catalogue
+    # One source for the switch and the offer (ON-2): a hat tool whose pack line
+    # is off is not offered until its switch pull request. Nothing off is offered.
+    off_tools = {i.split(":", 1)[1] for i in catalogue.switched_off() if i.startswith("tool:")}
+    assert (others - off_tools) <= set(names)
+    assert not (off_tools & set(names))
 
 
 @pytest.mark.parametrize("name", ["invented_driver_tool_a", "invented_driver_tool_b"])
