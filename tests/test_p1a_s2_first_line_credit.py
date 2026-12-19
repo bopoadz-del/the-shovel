@@ -351,7 +351,11 @@ def test_refusal_stands_when_no_handed_chunk_matches():
 # register field on the record (the chunk's `drawing_number` is itself parsed
 # from the file name). So a figure is credited by its clause / specification
 # section and by the document's file name as stored, whole — never a fragment.)
-from app.agents.first_line_hard_rule import _Hit, _credit, _state_line
+import types
+
+from app.agents.first_line_hard_rule import (
+    _Hit, _credit, _state_line, _figure_hits, _handed_subject, _opening_credits,
+)
 
 
 @pytest.mark.parametrize("clause,spec_section,expected", [
@@ -390,3 +394,29 @@ def test_no_clause_credits_by_whole_filename_alone():
     line = _state_line("cover", hit, "specification")
     assert "()" not in line
     assert "in IP-INF-054-0000-AIC-SCH-PC-000001.pdf." in line
+
+
+# ── Guards that must stay live (kill the drop-first-if mutants on the changed
+#    functions) ───────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("text", [
+    "The concrete cover is 40 mm.",
+    "Minimum concrete cover shall be 50 mm.",
+])
+def test_figure_hits_skips_a_record_with_no_source(text):
+    # A retrieved record with no source name yields no hit — a figure can only
+    # be credited to a named document.
+    rec = types.SimpleNamespace(source_name="", text=text)
+    assert _figure_hits("cover", "specification", [rec]) == []
+
+
+def test_handed_subject_is_none_when_no_hit_matches():
+    # No hit whose condition is the asked subject → nothing is handed.
+    assert _handed_subject("cover", [], "subgrade under the road") is None
+
+
+def test_opening_credits_false_when_the_figure_is_not_on_the_line():
+    # The opening line must carry the figure itself; a line that names only the
+    # document does not already credit the figure.
+    hit = _Hit(figure="40 mm", source="geotech-report.pdf", is_class=False)
+    first = "See geotech-report.pdf for the governing value."
+    assert _opening_credits(first, hit, [hit], "specification") is False

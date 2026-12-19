@@ -409,9 +409,10 @@ def _handed_subject(topic: str, hits: list[_Hit], ask: str) -> _Hit | None:
     None when nothing matches, or when two figures match and the caller
     must not pick between them.
     """
+    # No separate empty-ask guard: `_condition_matches` already returns False
+    # for an empty `asked`, so an ask that names no subject yields no match
+    # below and returns None there.
     asked = _labels_in(topic, ask or "")
-    if not asked:
-        return None
     matched = [
         hit for hit in hits
         if not hit.negated
