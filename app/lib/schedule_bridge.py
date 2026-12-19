@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from app.lib.pm_excel import activity_links
+
 # Rule-of-thumb heads per assigned trade. A guess, surfaced in ``assumptions``
 # so a reader sees the basis rather than trusting a fabricated headcount.
 DEFAULT_CREW_PER_TRADE = 4
@@ -112,7 +114,7 @@ def bridge_activity(
         "name": a.get("name") or a.get("activity") or "",
         "wbs": _wbs(a),
         "duration": dur,
-        "predecessors": _links_as_given(a.get("predecessors")),
+        "predecessors": _links_as_given(activity_links(a)),
         "manpower": mp,
     }
     # Carry man-hours through when the activity was planned in them (BOQ-derived
