@@ -206,7 +206,13 @@ def test_the_tool_is_offered_on_the_driver_path_and_listed_in_the_catalogue(hat)
     assert NAME in names
     entry = {e["id"]: e for e in catalogue.entries()}[f"tool:{NAME}"]
     assert entry["code"] == {"tool": NAME}
-    assert entry["for"].startswith("The sections a bill of quantities prints")
+    # the line is switched on in its pack, so the model reads the pack's
+    # approved words (one source), not a phrase pinned here
+    from app.agents.driver import kernel_packs
+    line = [ln for pack in kernel_packs.load().values()
+            for _p, ln in kernel_packs._lines(pack) if ln["id"] == f"tool:{NAME}"]
+    assert line and all(ln["approved"] for ln in line)
+    assert entry["for"] == line[0]["purpose"]
     assert entry["when_to_use"] and entry["when_not"]
     assert [i["name"] for i in entry["inputs"]] == ["document_id"]
     assert "params" not in entry["gaps"]
