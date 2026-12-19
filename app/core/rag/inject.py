@@ -1507,8 +1507,8 @@ def rag_inject(
         kept, total_candidates=len(chunks), query=user_message or "",
     )
 
-    # Recompute against the injected set: the token cap may have dropped the
-    # master-corpus chunk, in which case the answer is NOT a fallback answer.
+    # Recompute against the injected set: the token cap may have dropped
+    # every Master Corpus chunk, and the audit records what was handed.
     kept_fallback_used = any(
         getattr(c, "layer", "own") == "master_corpus" for c in kept
     )
