@@ -96,3 +96,68 @@ def test_long_printed_output_is_cut_and_says_by_how_much(length):
 def test_a_value_json_cannot_carry_comes_back_as_its_text():
     out = _run({"code": "import decimal\nresult = [decimal.Decimal('1.10') + decimal.Decimal('2.20')]"})
     assert out["result"]["result"] == ["3.30"]
+
+
+def run(code, values=None):
+    return _run({"code": code} if values is None else {"code": code, "values": values})
+
+
+def _children():
+    import psutil
+    return [c for c in psutil.Process().children(recursive=True) if c.is_running()]
+
+
+@pytest.mark.parametrize("code, error_type, said", [
+    ("while True:\n    pass", "TimeoutError", "did not finish"),
+    ("x = []\nwhile True:\n    x.append('a' * 10_000_000)", "MemoryError", "memory limit"),
+])
+def test_a_run_that_would_hold_the_server_is_killed_and_leaves_no_process(monkeypatch, code, error_type, said):
+    import time
+    monkeypatch.setattr(cr, "TIME_LIMIT_S", 8 if error_type == "MemoryError" else 2)
+    before = {c.pid for c in _children()}
+    out = run(code)
+    assert out["ok"] is False
+    assert out["result"]["error_type"] == error_type and said in out["result"]["error"]
+    time.sleep(0.5)
+    assert {c.pid for c in _children()} - before == set()
+
+
+@pytest.mark.parametrize("name", ["SECRET_KEY", "DATABASE_URL"])
+def test_the_run_has_no_secret_in_its_environment(monkeypatch, name):
+    import subprocess
+    from app.core import sandbox_process
+    monkeypatch.setenv(name, "kept-in-the-server")
+    seen = {}
+    real = subprocess.Popen
+
+    def spy(*args, **kwargs):
+        seen["env"] = kwargs.get("env")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(sandbox_process.subprocess, "Popen", spy)
+    out = run("result = 2 + 2")
+    assert out["ok"] is True and out["result"]["result"] == 4
+    assert seen["env"] is not None and name not in seen["env"]
+
+
+@pytest.mark.parametrize("rows", [100_000, 60_000])
+def test_a_result_too_large_to_return_is_refused_with_its_size(rows):
+    out = run(f"result = list(range({rows}))")
+    assert out["ok"] is False and out["result"]["error_type"] == "ResultTooLarge"
+    assert "return a summary" in out["result"]["error"]
+    small = run("result = sum(range(n))", values={"n": rows})
+    assert small["ok"] is True and small["result"]["result"] == rows * (rows - 1) // 2
+
+
+def test_more_runs_than_the_limit_are_refused_not_queued_without_end(monkeypatch):
+    from app.core import sandbox_process
+    monkeypatch.setattr(sandbox_process, "BUSY_WAIT_S", 0.2)
+    held = [sandbox_process._slots.acquire(timeout=1) for _ in range(sandbox_process.AT_ONCE)]
+    try:
+        out = run("result = 1")
+    finally:
+        for got in held:
+            if got:
+                sandbox_process._slots.release()
+    assert out["ok"] is False and out["result"]["error_type"] == "Busy"
+    assert run("result = 1")["ok"] is True
