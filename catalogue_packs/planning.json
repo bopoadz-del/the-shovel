@@ -1133,7 +1133,7 @@
       "id": "tool:generate_wbs",
       "fingerprint": "sha256:9a911f11e8bd4173",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Generates a CPM-ready work breakdown structure from a project brief through the construction container: deterministic and template-based by project type, the activity count scaled toward target_count (default 200), each activity carrying CPM early and late dates, total float and a critical flag. Durations are rule-of-thumb working-day defaults; duration overrides the user states are applied before CPM. Given scope rows instead, it schedules those rows, added to the staged rows or started new. Calendar dates come only on the project's declared working week (work_weekdays and holidays, on the call or the project profile); with a start date and no week the activities stay in working days and the answer asks for the week. It returns the counts, summary and a sample of 15 activities, and refuses a Contract Data lookup (time for completion, milestones), which is answered from the contract.",
       "not_to_be_confused_with": [
         {
@@ -1205,7 +1205,7 @@
       "id": "workflow:resource_histogram",
       "fingerprint": "sha256:53db899f0a7f8bf0",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Produces a manpower histogram, the workers needed in each period, run through run_workflow. From activities given in the call (each with its duration, its predecessors and its workers by trade) it time-phases exactly those figures by their logic and adds nothing; from bill items or a brief it first builds the work breakdown and says its labour figures are an estimate. It needs the project's working week and refuses naming it when none is declared; a row it cannot read is refused by its id.",
       "not_to_be_confused_with": [
         {

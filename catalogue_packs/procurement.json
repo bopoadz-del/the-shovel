@@ -230,7 +230,7 @@
       "id": "workflow:job_requisition",
       "fingerprint": "sha256:2b524579a2eb92da",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Produces a job requisition, the internal request that a stated piece of work be carried out, run through run_workflow. For when the user asks to raise a job requisition inside the organisation, not to invite outside bids. Needs the works scope, passed in the call as it is to be written in the document; what is not given comes back as not stated. Inputs (run_workflow params): Works scope (scope), Procedure title (procedure_title).",
       "not_to_be_confused_with": [
         {
