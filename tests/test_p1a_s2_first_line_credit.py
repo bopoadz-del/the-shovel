@@ -202,7 +202,8 @@ def test_p1a_first_line_credits_clause_and_document(pid, ask):
     assert _has_percent(first, "98"), first
     assert "§8.4" in first, first
     assert P1A_CLAUSE in first, first
-    assert P1A_DOC_ID in first, first
+    # The report-id fragment is no longer credited; the whole file name is.
+    assert P1A_DOC_ID not in first, first
     assert P1A_DOC in first, first
     assert WRONG not in first, first
     assert not _has_percent(first, "90"), first
@@ -229,7 +230,8 @@ def test_s2_first_line_credits_section_and_rsm(pid, ask):
     assert _has_percent(first, "95"), first
     assert "Specification Section 9.1" in first, first
     assert S2_CLAUSE in first, first
-    assert S2_DOC_ID in first, first
+    # The report-id fragment is no longer credited; the whole file name is.
+    assert S2_DOC_ID not in first, first
     assert S2_DOC in first, first
     assert WRONG not in first, first
     assert "not the specification" not in out.lower(), out
@@ -254,7 +256,8 @@ def test_sibling_embankment_first_line_credits_clause_and_document():
     assert _has_percent(first, "92"), first
     assert "§6.2" in first, first
     assert SIB_CLAUSE in first, first
-    assert SIB_DOC_ID in first, first
+    # The report-id fragment is no longer credited; the whole file name is.
+    assert SIB_DOC_ID not in first, first
     assert SIB_DOC in first, first
     assert WRONG not in first, first
     assert not _has_percent(first, "90"), first
@@ -296,7 +299,9 @@ def _assert_handed(out: str, number: str, clause: str, doc_id: str, doc: str) ->
     first = _first(out)
     assert _has_percent(first, number), first
     assert clause in first, first
-    assert doc_id in first, first
+    # (19 Dec: the shape-guessed report-id fragment is no longer credited — the
+    # document is credited by its clause / section and its whole file name.)
+    assert doc_id not in first, first
     assert doc in first, first
     assert WRONG not in first, first
     assert not _has_percent(first, "90"), first
@@ -338,35 +343,50 @@ def test_refusal_stands_when_no_handed_chunk_matches():
     assert out == REFUSAL
 
 
-# ── N11: the document-id recogniser credits any organisation's prefix ────────
-# (19 Dec: `_REPORT_ID_RE` held one hardwired prefix, "RSM". The source-credit
-# mechanism now reads whatever id the document itself carries — any uppercase
-# prefix + digits — from the line that opens the chunk or from the filename,
-# never free-scanned from the body. No id → "" (the caller then credits by
-# section and file name).)
-from app.agents.first_line_hard_rule import _document_id, _opening_report_id
+# ── N11: no shape-guessed document id; credit is the section + whole filename ─
+# (19 Dec: the document-id recogniser (`_REPORT_ID_RE` + `_opening_report_id` /
+# `_document_id`) was removed. It matched a shape over the body or the file name
+# and credited the match as the document's id, inventing fragments like "QA
+# 2025" from "QA-2025-014" — a wrong id is worse than none. There is no stored
+# register field on the record (the chunk's `drawing_number` is itself parsed
+# from the file name). So a figure is credited by its clause / specification
+# section and by the document's file name as stored, whole — never a fragment.)
+from app.agents.first_line_hard_rule import _Hit, _credit, _state_line
 
 
-@pytest.mark.parametrize("text,source,expected", [
-    # RSM is still read exactly as before...
-    ("RSM-15492\nAt least twenty (20) cm of material placed.", "RSM-15492.pdf", "RSM 15492"),
-    # ...and so is any other organisation's prefix, from the cover line...
-    ("DOC-00123\nFirst line of the report.", "report.pdf", "DOC 00123"),
-    # ...or, when the body carries no opening id, from the filename.
-    ("No identifier opens this chunk.", "QA-2025-014.pdf", "QA 2025"),
+@pytest.mark.parametrize("clause,spec_section,expected", [
+    ("9.1", False, " (§9.1)"),
+    ("9.1", True, " (Specification Section 9.1)"),
+    ("", False, ""),
 ])
-def test_document_id_credits_any_organisations_prefix(text, source, expected):
-    assert _document_id(text, source) == expected
-    if _opening_report_id(text):
-        assert _opening_report_id(text) == expected
+def test_credit_is_the_section_only_never_a_fragment_id(clause, spec_section, expected):
+    hit = _Hit(figure="40 mm", source="anything.pdf", is_class=False,
+               clause=clause, spec_section=spec_section)
+    assert _credit(hit) == expected
 
 
-@pytest.mark.parametrize("text,source", [
-    ("Just prose, no identifier here.", "specification.pdf"),
-    ("The mix is C 35 and manhole MH 3 was inspected.", "site-notes.pdf"),
+@pytest.mark.parametrize("source", [
+    # The owner's three example names: none yields a fragment id.
+    "QA-2025-014.pdf",
+    "IP-INF-054-0000-AIC-SCH-PC-000001.pdf",
+    "BS 8110 Part 1.pdf",
 ])
-def test_document_id_empty_when_no_id_so_caller_uses_section_and_file(text, source):
-    # No uppercase-prefix+digits id in the chunk or the filename — a concrete
-    # class ("C 35") and a manhole tag ("MH 3") are not document ids. The empty
-    # string tells the caller to credit by section and file name instead.
-    assert _document_id(text, source) == ""
+def test_no_fragment_id_invented_credit_is_section_and_whole_filename(source):
+    hit = _Hit(figure="40 mm", source=source, is_class=False, clause="9.1",
+               spec_section=True)
+    # The credit parenthetical carries the specification section only — never a
+    # shape-guessed id fragment (e.g. "QA 2025", "INF 054") from the file name.
+    assert _credit(hit) == " (Specification Section 9.1)"
+    # The document is credited by its whole file name in the stated line.
+    line = _state_line("cover", hit, "specification")
+    assert f"in {source}." in line
+
+
+def test_no_clause_credits_by_whole_filename_alone():
+    # No clause and no section → no parenthetical; the document is still credited
+    # by its whole file name, never by a piece of it.
+    hit = _Hit(figure="40 mm", source="IP-INF-054-0000-AIC-SCH-PC-000001.pdf",
+               is_class=False)
+    line = _state_line("cover", hit, "specification")
+    assert "()" not in line
+    assert "in IP-INF-054-0000-AIC-SCH-PC-000001.pdf." in line

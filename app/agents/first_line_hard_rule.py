@@ -153,17 +153,19 @@ _REFUSAL_RE = re.compile(
     r"|\b(?:i do not have|i don't have)\b"
     r")"
 )
-# A document register id: any organisation's uppercase prefix (two or more
-# letters) and a run of digits, e.g. "RSM 15492", "DOC-00123", "QA/2025 014".
-# (19 Dec: the single hardwired "RSM" prefix was generalised — the Shovel
-# credits any organisation's document by the id the document itself carries.
-# The uppercase prefix + the three-digit-minimum run keep a concrete class
-# ("C 35"), a manhole tag ("MH 3") or a lowercase prose word out; the id is
-# read only where it opens a line (see _opening_report_id) or from the
-# document's filename, never free-scanned from the body.)
-_REPORT_ID_RE = re.compile(r"\b([A-Z]{2,})\s*[-_/]?\s*(\d{3,})\b")
-_LAB_ASIDE_RE = re.compile(r"(?i)\blaboratory\s+reference\b|\bcited\s+in\b")
-_REV_ONLY_RE = re.compile(r"(?i)^rev(?:ision)?\.?\s*\d*$")
+# (19 Dec: the document-id recogniser was removed. It matched a shape — one
+# hardwired prefix "RSM", then briefly any "<UPPER><digits>" — over the chunk
+# body or the filename and credited the match as the document's id. A shape is
+# a guess, not the id the document carries: it turned "QA-2025-014" into "QA
+# 2025", "IP-INF-054-0000-…" into "INF 054", and an opening "BS 8110 Part 1" /
+# "SECTION 03300" / "ISO 9001" into a document id — and a wrong id in a source
+# credit is worse than none. The record surfaced to this path carries no stored
+# register/reference field (the chunk's `drawing_number` is itself parsed from
+# the filename, so it is the same guess upstream). So no id is read from a
+# shape: a figure is credited by its clause / specification section and by the
+# document's file name as stored, whole — see `_credit` and `_state_line`
+# ("… in {source}."). A real stored register field on the record would be the
+# place to credit by id, read whole; none exists today.)
 # Negation that governs the condition phrase, not a later "not" in the
 # same paragraph. "non-" is the prefix form ("non-structural").
 _NEGATION_RE = re.compile(
@@ -196,7 +198,6 @@ class _Hit:
     clause: str = ""
     calls_itself_spec: bool = False
     negated: bool = False
-    document_id: str = ""
     spec_section: bool = False
 
 
@@ -371,7 +372,6 @@ def _figure_hits(
                 clause=clause,
                 calls_itself_spec=calls_spec or body_names,
                 negated=negated,
-                document_id=_document_id(raw, source),
                 spec_section=_names_spec_section(raw, clause),
             ))
     return hits
@@ -422,7 +422,7 @@ def _handed_subject(topic: str, hits: list[_Hit], ask: str) -> _Hit | None:
         return None
     return max(
         matched,
-        key=lambda hit: (bool(hit.clause), bool(hit.document_id)),
+        key=lambda hit: bool(hit.clause),
     )
 
 
@@ -671,33 +671,6 @@ def _names_spec_section(text: str, clause: str) -> bool:
     ))
 
 
-def _opening_report_id(text: str) -> str:
-    """Document id that opens a line. A laboratory-reference aside is not one."""
-    for raw in (text or "").splitlines():
-        line = raw.strip()
-        if not line or _LAB_ASIDE_RE.search(line):
-            continue
-        match = _REPORT_ID_RE.search(line)
-        if not match or match.start() != 0:
-            continue
-        rest = line[match.end():].strip(" .:-_")
-        if rest and not _REV_ONLY_RE.match(rest):
-            continue
-        return f"{match.group(1).upper()} {match.group(2)}"
-    return ""
-
-
-def _document_id(text: str, source: str) -> str:
-    """Report id the chunk carries, else the same id in the filename."""
-    found = _opening_report_id(text)
-    if found:
-        return found
-    match = _REPORT_ID_RE.search(source or "")
-    if not match:
-        return ""
-    return f"{match.group(1).upper()} {match.group(2)}"
-
-
 def _labels_in(topic: str, text: str) -> str:
     """Material and location named in ``text``, or "" when negated or absent."""
     label, _negated = _condition_binding(topic, text)
@@ -925,7 +898,9 @@ def _first(text: str) -> str:
 
 
 def _credit(hit: _Hit) -> str:
-    """Clause and document id the chunk carries for this figure."""
+    """Clause / specification section the chunk carries for this figure. The
+    document itself is credited whole by its file name in the stated line (see
+    `_state_line`: "… in {source}."), never by a shape read from the body."""
     if hit.clause:
         label = (
             f"Specification Section {hit.clause}"
@@ -934,10 +909,9 @@ def _credit(hit: _Hit) -> str:
         )
     else:
         label = ""
-    bits = [bit for bit in (label, hit.document_id) if bit]
-    if not bits:
+    if not label:
         return ""
-    return " (" + ", ".join(bits) + ")"
+    return f" ({label})"
 
 
 def _clause_on_line(line: str, clause: str) -> bool:
@@ -949,24 +923,15 @@ def _clause_on_line(line: str, clause: str) -> bool:
     ))
 
 
-def _doc_id_on_line(line: str, document_id: str) -> bool:
-    parts = (document_id or "").split()
-    if len(parts) != 2:
-        return (document_id or "").lower() in (line or "").lower()
-    return bool(re.search(
-        rf"(?i)\b{re.escape(parts[0])}\s*[-_]?\s*{re.escape(parts[1])}\b",
-        line or "",
-    ))
-
-
 def _opening_credits(
     first: str, hit: _Hit, hits: list[_Hit], class_name: str,
 ) -> bool:
     """True when the opening line already credits this figure's own source.
 
-    The figure alone is not enough. A clause or document id the chunk
-    carries has to be on the line, and a different document's name
-    cannot be. A specification section is not labelled as something else.
+    The figure alone is not enough. A clause the chunk carries has to be on
+    the line, the document's own name has to be on it, and a different
+    document's name cannot be. A specification section is not labelled as
+    something else.
     """
     if not first or not _figure_in(first, hit.figure):
         return False
@@ -974,11 +939,7 @@ def _opening_credits(
         return False
     if hit.spec_section and "specification section" not in first.lower():
         return False
-    if hit.document_id and not _doc_id_on_line(first, hit.document_id):
-        return False
-    credits_source = _source_in(first, hit.source) or (
-        bool(hit.document_id) and _doc_id_on_line(first, hit.document_id)
-    )
+    credits_source = _source_in(first, hit.source)
     if not credits_source:
         return False
     for other in hits:
