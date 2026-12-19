@@ -566,10 +566,9 @@ class Chunk:
     fused_rank: Optional[int] = field(default=None, repr=False, compare=False)
     # Retrieval layer this chunk came from, set by ``retrieve_with_filter``:
     # "own" (the active project), "general_knowledge" (a disclosed curated GK
-    # project), or "master_corpus" (the labeled empty/thin fallback corpus).
-    # STEP 0 isolation signal — never sent to the LLM or the wire; the chat
-    # runtime reads it to disclose a Master-Corpus fallback in the answer +
-    # sources panel. compare=False so it never affects Chunk equality in tests.
+    # project), or "master_corpus" (the company's Master Corpus layer). The
+    # excerpt marker, the sources panel and the provenance records read it.
+    # compare=False so it never affects Chunk equality in tests.
     layer: str = field(default="own", compare=False)
     # BOQ item references found in ``text``, set by ``retrieve_with_filter``.
     # These are LABELS ("D529.2" is an item number, not 529.2): retrieve,

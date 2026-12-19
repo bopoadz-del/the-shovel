@@ -1069,66 +1069,27 @@ def _general_knowledge_project_ids() -> List[str]:
         default = ""
     raw = os.getenv("RAG_GENERAL_KNOWLEDGE_PROJECTS", default)
     ids = [p.strip() for p in raw.split(",") if p.strip()]
-    # STEP 0 structural isolation: the master-corpus / client fallback corpus
-    # is NEVER part of the always-on GK merge, even when a stale env still lists
-    # it (prod once listed client corpora in this var, silently merging a whole
-    # client corpus into every OTHER project's results). It may only surface as
-    # the disclosed empty/thin fallback below. This makes the client corpus
-    # structurally unreachable from another project's populated query
-    # regardless of score.
-    fb = _master_corpus_fallback_id()
-    if fb:
-        ids = [p for p in ids if p != fb]
-    return ids
+    # STEP 0 structural isolation: the company's Master Corpus is NEVER part
+    # of the general-knowledge merge, even when a stale env still lists it
+    # (prod once listed client corpora in this var, blending a whole client
+    # corpus unlabelled into every other project's results). It is retrieved
+    # as its own labelled layer instead (``layer="master_corpus"``, see
+    # ``retrieve_with_filter``), so it is always disclosed as what it is.
+    from app.core.projects import company_corpus_id
 
-
-def _master_corpus_fallback_id() -> Optional[str]:
-    """The corpus queried ONLY when the active project is empty/thin, and always
-    disclosed as a Master-Corpus fallback (STEP 0b).
-
-    This is the client/master corpus (``MASTER_CORPUS_SOURCE_PROJECT_ID``) —
-    deliberately kept SEPARATE from the general-knowledge layer so it can never
-    silently blend into another project's results. Returns None when unset (the
-    CI / self-host default), so the empty-project contract stays ``[]`` there.
-    """
-    pid = (os.getenv("MASTER_CORPUS_SOURCE_PROJECT_ID") or "").strip()
-    return pid or None
-
-
-def _skip_master_fallback_for_formula_ask(
-    query: str, project_id: str, fb_id: Optional[str],
-    operator_text: Optional[str] = None,
-) -> bool:
-    """True when a formula ask on a non-master project must not hit fallback.
-
-    Thin/empty fixtures were answering rebar-lap / unit-convert asks from
-    Master Corpus excerpts with zero construction_calc calls. Lookups still
-    fall back (STEP 0b). Operator-selected Master Corpus is unchanged.
-
-    ``operator_text`` is the original composer string when retrieve was
-    called with a follow-up-expanded ``query``.
-    """
-    pid = (project_id or "").strip()
-    if not pid:
-        return False
-    if fb_id and pid == fb_id:
-        return False
-    try:
-        from app.agents.runtime import should_suppress_master_corpus_fallback
-        for text in (operator_text, query):
-            if text and should_suppress_master_corpus_fallback(pid, text):
-                return True
-        return False
-    except Exception:  # noqa: BLE001 — skip is best-effort
-        logger.debug("formula-ask fallback skip unavailable", exc_info=True)
-        return False
+    corpus = company_corpus_id(None)
+    return [p for p in ids if p != corpus]
 
 
 def _project_has_any_chunks(store, project_id: str) -> bool:
-    """True iff the project (or any configured GK project) has indexed chunks."""
+    """True iff the project, any configured GK project or the company's
+    Master Corpus layer has indexed chunks."""
     if store.has_chunks(project_id):
         return True
-    for pid in _general_knowledge_project_ids():
+    from app.core.projects import company_corpus_id
+
+    corpus = company_corpus_id(project_id)
+    for pid in _general_knowledge_project_ids() + ([corpus] if corpus else []):
         if pid != project_id and store.has_chunks(pid):
             return True
     return False
@@ -1215,6 +1176,28 @@ def question_framed_in_project(query: str, project_id: str, scored, names: Dict[
         if any(code in low for code in codes):
             return True
     return False
+
+
+#: Position of each retrieval layer in what retrieval hands on: the project's
+#: own documents govern, the company's Master Corpus follows, general
+#: knowledge is last.
+LAYER_ORDER: Tuple[str, ...] = ("own", "master_corpus", "general_knowledge")
+
+
+def order_by_layer(chunks: Iterable[Any]) -> List[Any]:
+    """``chunks`` with the project's own first, then the company's Master
+    Corpus, then general knowledge; each layer keeps its incoming (rank)
+    order. A chunk with no layer is the searched project's own (the same
+    reading every consumer of ``Chunk.layer`` gives it); a layer outside
+    ``LAYER_ORDER`` goes after all three.
+
+    A layer rule: it reads only ``Chunk.layer``, never a chunk's text, a
+    document's name or a project id. Where both the project and the Master
+    Corpus state a figure, both stay in the list with their sources; this
+    only decides which is read first.
+    """
+    rank = {layer: i for i, layer in enumerate(LAYER_ORDER)}
+    return sorted(chunks, key=lambda c: rank.get(getattr(c, "layer", None) or "own", len(rank)))
 
 
 def _keep_project_layer_first(query: str, project_id: str, scored, gk_id_set) -> None:
@@ -6455,12 +6438,13 @@ def _late_scan_project_ids(
     extra_pids: Optional[Iterable[str]] = None,
     fused: Optional[Dict[str, Tuple]] = None,
 ) -> List[str]:
-    """UI project + cited-chunk owners + Master Corpus source.
+    """UI project + its Master Corpus + cited-chunk owners.
 
-    Master Corpus daily-amount ask: retrieve may surface chunks whose
-    ``project_id`` is the source corpus, while graft / late-scan were
-    keyed only on the UI id. ``chunks_for_docs`` then returned empty
-    and the cost-grounding gate refused.
+    Retrieval surfaces chunks whose ``project_id`` is the alias's source
+    corpus (the Master Corpus project selected directly) or the company's
+    Master Corpus layer (any other project), while graft / late-scan were
+    keyed only on the UI id. ``chunks_for_docs`` then returned empty and
+    the cost-grounding gate refused.
     """
     out: List[str] = []
     seen: Set[str] = set()
@@ -6472,14 +6456,12 @@ def _late_scan_project_ids(
             out.append(p)
 
     _add(project_id)
-    try:
-        # Alias remap only: when the operator is ON the master-corpus
-        # project, read its backing source. Do not add a foreign project's
-        # own id just because it is configured as a fallback corpus.
-        from app.core.projects import _master_corpus_source
-        _add(_master_corpus_source(project_id) or "")
-    except Exception:  # noqa: BLE001 — alias remap is optional
-        logger.debug("e1 master-corpus alias remap unavailable", exc_info=True)
+    # The alias's backing source when the operator is ON the Master Corpus
+    # project; otherwise the company's Master Corpus layer this project
+    # retrieves from. Never another project's own id.
+    from app.core.projects import _master_corpus_source, company_corpus_id
+
+    _add(_master_corpus_source(project_id) or company_corpus_id(project_id) or "")
     for pid in extra_pids or []:
         _add(pid)
     if fused:
@@ -9815,12 +9797,25 @@ def retrieve_with_filter(
                 gk_pid, exc,
             )
 
-    # Project-own rows of another project are never fetched. Shared
-    # general-knowledge stays in gk_ids. The former master-corpus fallback
-    # queried a foreign project_id; that is the leak this scope closes.
-    fb_id = _master_corpus_fallback_id()
-    use_fallback = False
-    raw_fb: List[Chunk] = []
+    # The company's Master Corpus: a standing layer searched on EVERY query,
+    # whatever the project's size (not a fallback for empty projects). Its
+    # rows are tagged layer="master_corpus" below and ordered after the
+    # project's own. Another project's own rows are never fetched: the only
+    # ids searched are this project, the general-knowledge set and the one
+    # corpus ``company_corpus_id`` resolves for this project's company.
+    from app.core.projects import company_corpus_id
+
+    mc_id = company_corpus_id(project_id)
+    mc_ids = [mc_id] if mc_id else []
+    raw_mc: List[Chunk] = []
+    for mc_pid in mc_ids:
+        try:
+            raw_mc.extend(store.search(mc_pid, query_vec, k=gk_over_fetch, query_text=query))
+        except Exception as exc:  # noqa: BLE001 — never let the layer break primary path
+            logger.warning(
+                "master-corpus retrieval for %s failed: %s; primary results stand",
+                mc_pid, exc,
+            )
 
     # Identifier-aware lexical rescue for exact reference lookups.
     identifiers = extract_query_identifiers(query)
@@ -9851,7 +9846,7 @@ def retrieve_with_filter(
     # larger than any pure semantic score, guaranteeing it outranks
     # semantically-similar boilerplate that lacks the exact reference.
     fused: Dict[str, Tuple[Chunk, float]] = {}
-    for c in list(raw_active) + raw_gk + raw_fb:
+    for c in list(raw_active) + raw_gk + raw_mc:
         fused[c.chunk_id] = (c, c.score or 0.0, 0.0)
 
     IDENTIFIER_BONUS_MAX = 2.0
@@ -9992,9 +9987,7 @@ def retrieve_with_filter(
 
         # (b) lexical fetch for chunks the semantic pass never saw.
         if not found_in_pool and not already_grounded:
-            rescue_pids = [project_id] + gk_ids
-            if use_fallback and fb_id:
-                rescue_pids.append(fb_id)
+            rescue_pids = [project_id] + gk_ids + mc_ids
             recovered = 0
             for pid in rescue_pids:
                 try:
@@ -10023,10 +10016,10 @@ def retrieve_with_filter(
                     recovered, rescue_terms,
                 )
 
-    # The general-knowledge pids the semantic leg searches, plus the empty-
-    # project master-corpus fallback: the recall passes below fetch from the
+    # The general-knowledge pids the semantic leg searches, plus the
+    # company's Master Corpus layer: the recall passes below fetch from the
     # SAME corpora the semantic leg did.
-    extra_rescue_pids = gk_ids + ([fb_id] if use_fallback and fb_id else [])
+    extra_rescue_pids = gk_ids + mc_ids
 
     # FW4 S1: "per the specification" + a cover ask. The specification's own
     # clause says the cover is "as specified on the Drawings" and states no
@@ -10384,14 +10377,14 @@ def retrieve_with_filter(
         query, kept, [c for _, c in scored], allow=_allow_final,
     )
 
-    # Tag each returned chunk with its retrieval layer so the chat runtime can
-    # disclose a Master-Corpus fallback (STEP 0b). "own" is the active project;
-    # a chunk from the fallback corpus is "master_corpus"; anything else that
-    # made it through is a disclosed general-knowledge chunk.
+    # Tag each returned chunk with its retrieval layer: "own" is the active
+    # project; a chunk of the company's Master Corpus is "master_corpus";
+    # anything else that made it through is general knowledge. The sources
+    # panel, the excerpt markers and the provenance records all read it.
     for c in kept:
         if c.project_id == project_id:
             c.layer = "own"
-        elif use_fallback and c.project_id == fb_id:
+        elif c.project_id in mc_ids:
             c.layer = "master_corpus"
         else:
             c.layer = "general_knowledge"
@@ -10413,7 +10406,12 @@ def retrieve_with_filter(
         project_id, follow.finish([c for _, c in scored], kept_before_rerank, kept),
     )
 
-    return kept, noise_dropped
+    # Last, after the rerank and every reserved row: the project's own
+    # documents lead, then the company's Master Corpus, then general
+    # knowledge, each layer in its rank order. Selection above stays on
+    # merit (a Master Corpus passage that scored into the top k reaches the
+    # model); only its position is below the project's own.
+    return order_by_layer(kept), noise_dropped
 
 
 def index_chunks(
