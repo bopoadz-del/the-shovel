@@ -604,3 +604,31 @@ def test_the_recall_passes_are_handed_the_company_corpus(monkeypatch, active):
     monkeypatch.setattr(ret, "recall_titled_documents", titled)
     ret.retrieve_with_filter("neutral query", active, k=5)
     assert seen["quantity"] == [GK, MC] and seen["titled"] == [GK, MC]
+
+
+# ── a bill read from the company corpus says so ───────────────────────────
+
+@pytest.mark.parametrize("layer", ["master_corpus", "own"])
+def test_a_bill_read_with_no_section_named_keeps_its_layer(layer):
+    """app.agents.base.bill_rows.read_hits: the sections index of a bill read
+    with no section named is a passage labelled with the layer it came from."""
+    from app.agents.base.bill_rows import read_hits
+
+    hits = read_hits({"document_id": "d1", "filename": "bill.xlsx", "layer": layer,
+                      "sections": [{"section": "1", "pages": "1-2", "items": 3, "total_lines": 1,
+                                    "last_line": "Total", "heading": ["General"], "depth": 0}]})
+    assert [(h["section"], h["layer"]) for h in hits] == [("sections", layer)]
+
+
+@pytest.mark.parametrize("layer", ["master_corpus", "own"])
+def test_more_than_one_bill_in_scope_names_the_layer_they_came_from(monkeypatch, layer):
+    """app.core.bill_aggregate.read_project_bill: with two bills in scope and
+    none named, the list it returns says which layer the bills are in."""
+    from app.core import bill_aggregate
+
+    docs = [{"id": "b1", "original_name": "one.xlsx"}, {"id": "b2", "original_name": "two.xlsx"}]
+    monkeypatch.setattr(bill_aggregate, "_bills_in_scope",
+                        lambda project_id, document_id: (docs, None, project_id, layer))
+    reply = bill_aggregate.read_project_bill(PROJ_A)
+    assert reply["error"] == "more than one bill; pass the document_id of the one to read"
+    assert reply["layer"] == layer and reply["bills_total"] == 2

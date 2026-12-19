@@ -951,18 +951,33 @@ def derived_bill_documents(project_id: str, document_id: str | None = None) -> l
 
 def _bills_in_scope(
     project_id: str, document_id: str | None,
-) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    """``(derived bills, None)`` for the named document (every bill when none
-    is named), else ``([], reply)``: no such document, or no bill sheet."""
-    doc = document_ref.find(project_id, document_id) if document_id else None
-    # A value that resolves to nothing is still tried as it is: a derived
-    # copy may name a source that has no row of its own.
-    docs = derived_bill_documents(project_id, doc.get("id") if doc else document_id)
-    if docs:
-        return docs, None
-    if document_id and doc is None:
-        return [], document_ref.no_such_document(project_id, document_id)
-    return [], {"status": "error", "reason": NO_DERIVED_SHEET}
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str, str]:
+    """``(derived bills, None, owning project id, layer)`` for the named
+    document, else ``([], reply, ...)``: no such document, or no bill sheet.
+
+    A named document is looked for in the project's own documents, then in
+    its company's Master Corpus (:func:`app.core.document_ref.locate`), and
+    its bills are those of the project that holds it. With no document named
+    the project's own bills alone are in scope: a Master Corpus bill is read
+    only when it is named."""
+    if not document_id:
+        docs = derived_bill_documents(project_id)
+        reply = None if docs else {"status": "error", "reason": NO_DERIVED_SHEET}
+        return docs, reply, project_id, document_ref.OWN
+    doc, owner, layer = document_ref.locate(project_id, document_id)
+    if doc is not None:
+        docs = derived_bill_documents(owner, doc.get("id"))
+        reply = None if docs else {"status": "error", "reason": NO_DERIVED_SHEET}
+        return docs, reply, owner, layer
+    # A value that resolves to nothing is still tried as it is, in each place
+    # in turn: a derived copy may name a source that has no row of its own.
+    searched = document_ref.places(project_id)
+    for owner, layer in searched:
+        docs = derived_bill_documents(owner, document_id)
+        if docs:
+            return docs, None, owner, layer
+    return ([], document_ref.no_such_document(project_id, document_id, searched),
+            project_id, document_ref.OWN)
 
 
 def _load_bill(doc: dict[str, Any]) -> tuple[dict[str, Any], list[SheetRow] | None, Any]:
@@ -995,7 +1010,7 @@ def read_project_bill(
     """:func:`read_bill` over one derived bill of the project. With no
     ``document_id`` and more than one derived bill, nothing is chosen for the
     model: the bills are listed by id, paged, and it names one."""
-    docs, missing = _bills_in_scope(project_id, document_id)
+    docs, missing, _owner, layer = _bills_in_scope(project_id, document_id)
     if missing:
         return missing
     if len(docs) > 1:
@@ -1005,10 +1020,12 @@ def read_project_bill(
                   for name, value in (("section", section), ("text", text)) if value is not None]
         return {"status": "error",
                 "error": "more than one bill; pass the document_id of the one to read",
-                "bills": shown, "bills_total": len(docs), "page": page, "pages": count,
+                "bills": shown, "bills_total": len(docs), "layer": layer,
+                "page": page, "pages": count,
                 "next": _next_page(page, count, None),
                 **({"not_used": unused} if unused else {})}
     head, rows, ranges = _load_bill(docs[0])
+    head = {**head, "layer": layer}
     if rows is None:
         return head
     items = join_page_continuations(rows)
@@ -1034,7 +1051,7 @@ def aggregate_project_bills(
     * its fingerprint is no bill's in the project (:data:`REREAD`), or it is
       not an id (:data:`NOT_AN_ID`)."""
     ids = [str(i or "").strip() for i in row_ids]
-    docs, out = _bills_in_scope(project_id, document_id)
+    docs, out, owner, layer = _bills_in_scope(project_id, document_id)
     if out:
         _LOG.info("%s", selection_log_line(out, row_ids=ids, measure=measure))
         return out
@@ -1042,6 +1059,7 @@ def aggregate_project_bills(
     loaded = []
     for doc in docs:
         head, rows, ranges = _load_bill(doc)
+        head = {**head, "layer": layer}
         fp = bill_fingerprint(join_page_continuations(rows)) if rows is not None else ""
         loaded.append((head, rows, ranges, fp))
     holders: dict[str, list[dict[str, Any]]] = {}
@@ -1071,7 +1089,7 @@ def aggregate_project_bills(
             refused.append({"id": rid, "reason": SAME_BILL, "documents": holders[m.group(1)]})
             continue
         if document_id and left_out is None:
-            left_out = _fingerprint_holders(project_id)
+            left_out = _fingerprint_holders(owner)
         others = (left_out or {}).get(m.group(1))
         if others:
             refused.append({"id": rid, "reason": OTHER_BILL, "documents": others})
