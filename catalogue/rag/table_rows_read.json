@@ -14,7 +14,7 @@
         "range": null,
         "required": true,
         "basis": "",
-        "described_as": "The workbook's document id."
+        "described_as": "The workbook's document id or exact file name: the project's own documents are looked in first, then the company's Master Corpus; the result's layer says which."
       },
       {
         "name": "sheet",

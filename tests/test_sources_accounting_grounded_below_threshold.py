@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import pytest
 
-import app.agents.runtime as rt
 from app.agents.runtime import _build_sources_from_audit
 
 # A real (non-master) project id is a hex slug.
@@ -78,15 +77,12 @@ def test_an_ungrounded_below_threshold_turn_records_no_source(answer):
 
 
 @pytest.mark.parametrize("mc_text", [_CLAUSE, _OTHER_CLAUSE])
-def test_master_corpus_is_dropped_when_suppression_fires(monkeypatch, mc_text):
-    """When should_suppress_master_corpus_fallback fires, a master-corpus-layer
-    chunk is dropped so the answer does not stand on another project's corpus;
-    the project's own chunk remains. (Guards the first `if` in the function --
-    removing it would leave the master-corpus chunk in the Sources panel.)"""
-    monkeypatch.setattr(rt, "should_suppress_master_corpus_fallback", lambda pid, ask: True)
+def test_master_corpus_source_is_kept_and_labelled(mc_text):
+    """R19: a Master Corpus chunk the answer quotes is a source, recorded as
+    the master_corpus class beside the project's own (no wording-based drop)."""
     audit = {
         "project_id": _PROJECT_ID,
-        "user_message_preview": "irrelevant -- suppression is forced on",
+        "user_message_preview": "compute the figure from the clause",
         "chunks": [
             {"doc_id": "d_mc", "layer": "master_corpus", "source_name": "other.pdf",
              "text": mc_text, "score": 0.9, "page": 1, "chunk_index": 0, "chunk_id": "m0"},
@@ -94,10 +90,9 @@ def test_master_corpus_is_dropped_when_suppression_fires(monkeypatch, mc_text):
              "text": _OTHER_CLAUSE, "score": 0.9, "page": 2, "chunk_index": 0, "chunk_id": "c0"},
         ],
     }
-    # The answer quotes both chunks, so only the suppression drop keeps the
-    # master-corpus one out of the panel.
+    # The answer quotes both chunks, so both are its sources, each labelled.
     answer = f"{mc_text} Separately, {_OTHER_CLAUSE}."
     sources = _build_sources_from_audit(audit, answer, [])
     classes = {s.get("source_class") for s in sources}
-    assert "master_corpus" not in classes, sources
+    assert "master_corpus" in classes, sources
     assert "project_corpus" in classes, sources

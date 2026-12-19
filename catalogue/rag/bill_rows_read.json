@@ -14,7 +14,7 @@
         "range": null,
         "required": false,
         "basis": "",
-        "described_as": "The bill document. Optional when the project has one bill."
+        "described_as": "The bill document. Optional when the project has one bill. A bill of the company's Master Corpus is read when named by id or exact file name (layer master_corpus)."
       },
       {
         "name": "text",

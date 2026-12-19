@@ -24,7 +24,7 @@ RETRIEVAL_TOOLS = frozenset({"search_project_documents", "search_general_knowled
 #: construction_calc) or that produce no figures.
 _NO_CREDIT_LINE = frozenset({"select_hat", "construction_calc", "remember_fact", "delegate_to_agent"})
 
-_LAYER_LABELS = {"own": "Project document", "master_corpus": "Master Corpus (fallback)",
+_LAYER_LABELS = {"own": "Project document", "master_corpus": "Master Corpus",
                  "general_knowledge": "Knowledge base"}
 _MAX_SOURCES = 5
 

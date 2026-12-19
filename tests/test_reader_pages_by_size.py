@@ -139,7 +139,7 @@ def _items(sections, rows, heading, description):
 def _bills(monkeypatch, count, items):
     docs = [{"id": f"bill-{n:04d}", "original_name": f"priced bill {n:04d}.xlsx"} for n in range(count)]
     monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda pid, did: (
-        [d for d in docs if did in (None, d["id"])], None))
+        [d for d in docs if did in (None, d["id"])], None, pid, "own"))
     monkeypatch.setattr(bill_aggregate, "_load_bill", lambda d: (
         {"document_id": d["id"], "filename": d["original_name"]}, items, None))
 
@@ -288,7 +288,7 @@ async def test_a_long_input_cannot_outgrow_a_table_reply(monkeypatch, tmp_path, 
                                   {"section": "x" * 30000}])
 async def test_a_long_input_cannot_outgrow_a_bill_reply(monkeypatch, args):
     items = _items(2, 3, "Bill", "d")
-    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda p, d: ([{"id": "b"}], None))
+    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda p, d: ([{"id": "b"}], None, p, "own"))
     monkeypatch.setattr(bill_aggregate, "_load_bill", lambda d: ({}, items, None))
     monkeypatch.setattr(bill_aggregate, "join_page_continuations", lambda rows: rows)
     reply = await _read(bill_tools.handle_bill_rows_read, "bill_rows_read", **args)
@@ -299,7 +299,7 @@ async def test_a_long_input_cannot_outgrow_a_bill_reply(monkeypatch, args):
 @pytest.mark.parametrize("args,count", [({"section": 1, "page": 7}, 2), ({"text": "x", "page": 5}, 2)])
 async def test_the_bill_list_says_each_unused_input(monkeypatch, args, count):
     docs = [{"id": "b1", "original_name": "a.xlsx"}, {"id": "b2", "original_name": "b.xlsx"}]
-    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda p, d: (docs, None))
+    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda p, d: (docs, None, p, "own"))
     out = (await _read(bill_tools.handle_bill_rows_read, "bill_rows_read", **args))["result"]
     assert len(out["not_used"]) == count
     assert out["not_used"][-1] == f"there is no page {args['page']}; page 1 is given"
@@ -423,7 +423,7 @@ async def test_a_long_file_name_is_counted_in_every_bill_page(monkeypatch, name,
     rows = [bill_aggregate.SheetRow((f"Heading {n} " + "h" * 150,), f"r{n}", f"item {n} " + "d" * 150, "m", "1", "2", "2",
                                     [n + 1], 0 if args == {"section": 1} else n)
             for n in range(count)]
-    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda pid, did: ([{"id": "d1"}], None))
+    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda pid, did: ([{"id": "d1"}], None, pid, "own"))
     monkeypatch.setattr(bill_aggregate, "_load_bill",
                         lambda doc: ({"document_id": "d1", "filename": name}, rows, None))
     pages = await _walk(handler=bill_tools.handle_bill_rows_read, name="bill_rows_read", **args)

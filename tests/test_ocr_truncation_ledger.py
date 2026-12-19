@@ -370,6 +370,7 @@ def test_fetch_document_tool_passes_the_partial_read_note(
         "text": "prefix text",
         "truncated": False,
         "source": "chunks",
+        "layer": "own",
         "partial_read": "partially read, pages 1-3 of 9",
     }
     async def _fake_off_loop(fn, *a, **k):

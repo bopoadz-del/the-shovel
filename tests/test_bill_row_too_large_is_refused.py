@@ -19,7 +19,7 @@ def _row(ref, description, amount="7", page=3):
 
 
 def _bill(monkeypatch, items):
-    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda p, d: ([{"id": "b"}], None))
+    monkeypatch.setattr(bill_aggregate, "_bills_in_scope", lambda p, d: ([{"id": "b"}], None, p, "own"))
     monkeypatch.setattr(bill_aggregate, "_load_bill",
                         lambda d: ({"document_id": "b", "filename": "b.xlsx"}, items, None))
     monkeypatch.setattr(bill_aggregate, "join_page_continuations", lambda rows: rows)

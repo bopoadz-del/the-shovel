@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Project document list",
-    "described_as": "List this project's document register: each document's document_id, filename, type, and size. Use this when the user asks WHAT documents/files the project has. To search INSIDE document content use search_project_documents.",
+    "described_as": "List this project's document register: each document's document_id, filename, type and size -- the project's own documents first (own_documents of them), then the documents of the company's Master Corpus, each labelled layer master_corpus, which the project can open by name too. Use this when the user asks WHAT documents/files the project has. To search INSIDE document content use search_project_documents.",
     "inputs": [
       {
         "name": "limit",

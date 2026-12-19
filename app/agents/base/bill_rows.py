@@ -72,7 +72,9 @@ READ_SCHEMA = {
             "type": "object",
             "properties": {
                 "document_id": {"type": "string",
-                                "description": "The bill document. Optional when the project has one bill."},
+                                "description": "The bill document. Optional when the project has one bill. "
+                                               "A bill of the company's Master Corpus is read when named "
+                                               "by id or exact file name (layer master_corpus)."},
                 "text": {"type": "string",
                          "description": "Words the bill itself prints (a description, a reference), "
                                         "to find the rows that contain them."},
@@ -130,11 +132,13 @@ def read_hits(result: dict) -> list[dict]:
     figure the answer quotes from a row is backed like a searched passage."""
     doc = result.get("document_id")
     name = result.get("filename")
+    # The layer the bill was opened from labels the passage as its source.
+    layer = result.get("layer")
     if result.get("rows") is not None:
         heading = " > ".join(result.get("heading") or [])
         pages = [int(m.group(1)) for r in result["rows"] for m in [_ROW_PAGE_RE.search(r)] if m]
         text = "\n".join([heading, str(result.get("columns") or ""), *result["rows"]])
-        return [{"document_id": doc, "filename": name, "section": heading,
+        return [{"document_id": doc, "filename": name, "layer": layer, "section": heading,
                  "page": pages[0] if pages else None, "text": text}]
     lines = []
     for sec in result.get("sections") or []:
@@ -142,7 +146,8 @@ def read_hits(result: dict) -> list[dict]:
         lines.append(f"{lead}section {sec['section']} | {sec['pages']} | {sec['items']} items"
                      f" | {sec['total_lines']} total lines | last line: {sec['last_line']}"
                      f" | {' > '.join(sec.get('heading') or [])}")
-    return [{"document_id": doc, "filename": name, "section": "sections", "text": "\n".join(lines)}]
+    return [{"document_id": doc, "filename": name, "layer": layer, "section": "sections",
+             "text": "\n".join(lines)}]
 
 
 @tool(READ, stores=False, owner="base", display_name="Bill rows read", kind="search", schema=READ_SCHEMA,
