@@ -49,6 +49,8 @@ def test_graft_named_community_tfc_span_composes_each_groups_own_rows(
 @pytest.mark.parametrize("answer", [
     "Only the first two milestones were listed in the excerpts.",
     "The milestones 1 to 5 only were reviewed.",
+    "",
+    "   ",
 ])
 def test_graft_named_community_tfc_span_replaces_an_answer_that_misses_the_span(answer):
     out = rt._graft_named_community_tfc_span(answer, _rag(), _ask("Hilltop District"))
@@ -116,3 +118,33 @@ def test_graft_named_community_tfc_span_survives_a_failed_volume_read(monkeypatc
     monkeypatch.setattr(retriever, "community_tfc_span_excerpts_from_loaded_cd_volume", boom)
     answer = "I could not find the milestone durations."
     assert rt._graft_named_community_tfc_span(answer, _rag(""), _ask("Riverside Quarter")) == answer
+
+
+@pytest.mark.parametrize("group, answer, start", [
+    # only the longest figure: the difference is missing
+    ("Hilltop District", "Milestone 3 is the longest, at 610 days.", "Among the Hilltop District"),
+    ("Riverside Quarter", "Milestone 1 is the longest, at 420 days.", "Among the Riverside Quarter"),
+    # only the difference: the longest figure is missing
+    ("Hilltop District", "The longest exceeds the shortest by 360 days.", "Among the Hilltop District"),
+    ("Riverside Quarter", "The longest exceeds the shortest by 55 days.", "Among the Riverside Quarter"),
+])
+def test_graft_named_community_tfc_span_replaces_an_answer_with_only_one_of_the_two_figures(
+        group, answer, start):
+    out = rt._graft_named_community_tfc_span(answer, _rag(), _ask(group))
+    assert out != answer and out.startswith(start)
+
+
+@pytest.mark.parametrize("target, exc", [
+    ("format_named_community_tfc_span_line", RuntimeError("format failed")),
+    ("compose_named_community_tfc_span", ValueError("bad rows")),
+])
+def test_graft_named_community_tfc_span_passes_the_answer_through_when_composing_fails(
+        monkeypatch, target, exc):
+    from app.core.rag import retriever
+
+    def boom(*a, **k):
+        raise exc
+
+    monkeypatch.setattr(retriever, target, boom)
+    answer = "Only the first two milestones were listed in the excerpts."
+    assert rt._graft_named_community_tfc_span(answer, _rag(), _ask("Hilltop District")) == answer
