@@ -429,23 +429,33 @@ async def test_procurement_category_is_not_keyword_guessed(c, boq_item, expected
     assert out["procurement_list"][0]["category"] == expected_cat
 
 
-@pytest.mark.parametrize("name,expected_lead,scored", [
-    ("Scored", 6, True),     # the supplier's own lead time; scored on given data
-    ("Bare", None, False),   # no lead (not defaulted to 4); unscored, not invented
+@pytest.mark.parametrize("scores,scored", [
+    ({"price_score": 80, "delivery_score": 80, "quality_score": 80, "financial_score": 80,
+      "esg_score": 80, "support_score": 80}, True),   # scored on the data given
+    ({}, False),                                       # unscored, not invented
 ])
 @pytest.mark.asyncio
-async def test_procurement_optimizer_scores_and_lead_time(c, name, expected_lead, scored):
+async def test_procurement_optimizer_scores_and_lead_time(c, scores, scored):
     out = await c.procurement_optimizer({
         "boq": [{"material_type": "concrete", "quantity": 1}],
-        "suppliers": [
-            {"name": "Scored", "price_score": 80, "delivery_score": 80, "quality_score": 80,
-             "financial_score": 80, "esg_score": 80, "support_score": 80, "lead_time": 6, "capabilities": []},
-            {"name": "Bare", "capabilities": []},
-        ],
+        "suppliers": [{"name": "Given", "lead_time": 6, "capabilities": [], **scores}],
     }, {})
-    s = {x["name"]: x for x in out["top_suppliers"]}[name]
-    assert s["lead_time_weeks"] == expected_lead
+    s = out["top_suppliers"][0]
+    assert s["lead_time_weeks"] == 6          # the supplier's own lead time
     assert (s["total_score"] is not None) is scored
+
+
+@pytest.mark.parametrize("names", [["Bare"], ["Bare", "Other"]])
+@pytest.mark.asyncio
+async def test_procurement_optimizer_names_each_offer_without_a_lead_time(c, names):
+    out = await c.procurement_optimizer({
+        "boq": [{"material_type": "concrete", "quantity": 1}],
+        "suppliers": [{"name": "Given", "lead_time": 6, "capabilities": []}]
+                     + [{"name": n, "capabilities": []} for n in names],
+    }, {})
+    assert out["status"] == "error"
+    assert out["error"] == ("each supplier offer needs its lead time in weeks (lead_time); "
+                            "not given for: " + ", ".join(names))
 
 
 # ── boq.variation markup not given on the priced-net path ──────────────────
