@@ -887,7 +887,7 @@ class ConstructionDocumentsMixin:
                 if critical
                 else ["Major deviations require rectification before next inspection"] if major
                 # every listed deviation is beyond the tolerance, whatever its grade
-                else [f"{len(minor)} measurement(s) are beyond the {tolerance_mm:g} mm tolerance, "
+                else [f"{len(minor)} measurement(s) are beyond the {written_in_full(tolerance_mm)} mm tolerance, "
                       "graded minor: record each and decide acceptance or rectification"] if deviations
                 else ["Every compared measurement is within the tolerance"]
             ),
