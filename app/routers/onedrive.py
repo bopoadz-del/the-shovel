@@ -319,6 +319,18 @@ def _source(token: str, root: Tuple[str, str]) -> cloud_import.CloudSource:
     )
 
 
+def _single_item_source(token: str, entry: cloud_import.CloudEntry) -> cloud_import.CloudSource:
+    """A source whose only listing is ``entry``: one chosen file goes through
+    the same walk (limits, store, dedupe, index) as a folder."""
+    src = _source(token, ("", ""))
+
+    async def list_children(_client: httpx.AsyncClient, _ref: Tuple[str, str]):
+        return [entry]
+    src.list_children = list_children
+    src.source_label = "onedrive_oauth_single"
+    return src
+
+
 class OneDriveImportRequest(BaseModel):
     file_id: str
     name: str
@@ -351,12 +363,7 @@ async def onedrive_import(project_id: str, req: OneDriveImportRequest,
         ref=(req.drive_id, req.file_id),
         source_id=f"{req.drive_id}!{req.file_id}" if req.drive_id else req.file_id,
         name=os.path.basename(req.name.replace("\\", "/")) or "unnamed")
-    src = _source(token, ("", ""))
-
-    async def only_this(_client, _ref):
-        return [single]
-    src.list_children = only_this
-    src.source_label = "onedrive_oauth_single"
+    src = _single_item_source(token, single)
     result = await cloud_import.walk_into_project(
         src, project_id=project_id, user_id=auth["user_id"],
         allowed_extensions=set(ALLOWED_DOC_EXTENSIONS), max_files=1, max_depth=0,

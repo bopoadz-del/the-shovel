@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from app.core import cloud_import, drive_auth
 from app.dependencies import require_user
 from app.main import app
-from app.routers import onedrive
+from app.routers import drive, onedrive
 
 H: dict = {}
 USER = "od-admin"
@@ -245,29 +245,45 @@ def test_two_folder_trees_give_two_projects_and_report_what_cannot_come(
         assert _doc_names(c, pa) == want_a
 
 
-@pytest.mark.parametrize("purpose,other,return_to,lands", [
-    ("onedrive_oauth", "drive_oauth", "/projects/p1", "/projects/p1"),
-    ("drive_oauth", "onedrive_oauth", "//elsewhere.test/x", "/"),
+_PROVIDERS = {"onedrive": ("onedrive_connect", "onedrive_callback", "onedrive_oauth"),
+              "drive": ("drive_connect", "drive_callback", "drive_oauth")}
+
+
+@pytest.mark.parametrize("own,other,return_to,lands", [
+    ("onedrive", "drive", "/projects/p1", "/projects/p1"),
+    ("drive", "onedrive", "//elsewhere.test/x", "/"),
 ])
 def test_signed_state_is_one_purpose_one_use_and_lands_inside_the_app(
-        monkeypatch, purpose, other, return_to, lands):
+        ms, monkeypatch, own, other, return_to, lands):
+    """Connect on one provider's route, then: the other provider's callback
+    refuses the state without using it up, the own callback accepts it once
+    and lands inside the app, and a replay or a tampered state is refused."""
     monkeypatch.setenv("FRONTEND_URL", "https://app.example.test/")
-    consumed: dict = {}
-    state = cloud_import.make_state(purpose, USER, return_to)
-    # Another provider's callback never accepts it, and does not burn it.
-    assert cloud_import.verify_state(state, other, consumed) == (None, "invalid_state")
-    payload, why = cloud_import.verify_state(state, purpose, consumed)
-    assert why == "" and payload["u"] == USER and payload["p"] == purpose
-    # Accepted once: a replay is refused.
-    assert cloud_import.verify_state(state, purpose, consumed) == (None, "invalid_state")
-    # A tampered signature is refused.
-    assert cloud_import.verify_state(state[:-1] + ("0" if state[-1] != "0" else "1"),
-                                     purpose, {})[1] == "invalid_state"
-    # The redirect back stays on the app's own origin, whatever return_to says.
-    r = cloud_import.back_to_app("onedrive", payload["r"], "error", "invalid_state")
-    assert r.status_code == 302
-    assert r.headers["location"] == (
-        f"https://app.example.test{lands}?onedrive=error&reason=invalid_state")
+    _configure(monkeypatch)
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "made-up-google-client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "made-up-google-secret")
+    drive._consumed_states.clear()
+    connect, callback, purpose = _PROVIDERS[own]
+    other_callback = _PROVIDERS[other][1]
+    with TestClient(app) as c:
+        url = c.get(app.url_path_for(connect), params={"return_to": return_to},
+                    headers=H).json()["auth_url"]
+        state = parse_qs(urlparse(url).query)["state"][0]
+        assert cloud_import.verify_state(state, purpose, {})[0]["p"] == purpose
+
+        def back(route, **params):
+            r = c.get(app.url_path_for(route), params={"state": state, **params},
+                      follow_redirects=False)
+            assert r.status_code == 302
+            return r.headers["location"]
+
+        root = "https://app.example.test"
+        assert back(other_callback, code="x") == f"{root}/?{other}=error&reason=invalid_state"
+        # Not used up by the other provider: the own callback accepts it once.
+        assert back(callback, error="access_denied") == f"{root}{lands}?{own}=error&reason=denied"
+        assert back(callback, error="access_denied") == f"{root}/?{own}=error&reason=invalid_state"
+        tampered = state[:-1] + ("0" if state[-1] != "0" else "1")
+        assert cloud_import.verify_state(tampered, purpose, {})[1] == "invalid_state"
 
 
 @pytest.mark.parametrize("query,escaped,item", [
@@ -311,6 +327,11 @@ def test_folder_job_narrows_the_allowlist_and_the_source_lists_and_downloads(
         async with src.open_client() as client:
             entries = await src.list_children(client, ("d1", "A"))
             files = [e for e in entries if not e.is_folder]
+            # One chosen file: a source whose only listing is that file.
+            one = onedrive._single_item_source(token, files[0])
+            assert one.source_label == "onedrive_oauth_single"
+            assert await one.list_children(client, ("d1", "A")) == [files[0]]
+            assert await one.download(client, files[0]) == await src.download(client, files[0])
             return entries, await src.download(client, files[0])
     entries, (raw, name) = asyncio.run(_list_and_fetch())
     assert [(e.name, e.is_folder, e.source_id) for e in entries] == [

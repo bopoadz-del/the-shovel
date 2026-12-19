@@ -370,6 +370,85 @@ async def drive_index_folder_status(
     return job
 
 
+_FOLDER_MT = "application/vnd.google-apps.folder"
+
+
+async def _drive_list_folder(client: httpx.AsyncClient, auth_h: Dict[str, str],
+                            fid: str) -> list[cloud_import.CloudEntry]:
+    q = f"'{fid}' in parents and trashed=false"
+    out: list[cloud_import.CloudEntry] = []
+    page_token: str | None = None
+    while True:
+        params: Dict[str, Any] = {
+            "q": q,
+            "pageSize": 200,
+            "orderBy": "folder,name",
+            "fields": "nextPageToken, files(id,name,mimeType,size,parents)",
+            "supportsAllDrives": "true",
+            "includeItemsFromAllDrives": "true",
+        }
+        if page_token:
+            params["pageToken"] = page_token
+        r = await client.get(f"{_DRIVE_API}/files", headers=auth_h, params=params)
+        r.raise_for_status()
+        payload = r.json()
+        for f in payload.get("files", []):
+            mime = f.get("mimeType", "")
+            out.append(cloud_import.CloudEntry(
+                ref=f["id"], source_id=f["id"],
+                name=f.get("name") or "unnamed",
+                is_folder=mime == _FOLDER_MT,
+                # Native Google types are exported to a supported ext.
+                converted=mime.startswith("application/vnd.google-apps."),
+            ))
+        page_token = payload.get("nextPageToken")
+        if not page_token:
+            break
+    return out
+
+
+async def _drive_download(client: httpx.AsyncClient, auth_h: Dict[str, str],
+                         entry: cloud_import.CloudEntry):
+    """Native Google Docs/Sheets/Slides need /export?mimeType=...; everything
+    else uses ?alt=media. Returns (bytes, stored name)."""
+    from app.core import drive_mime
+
+    file_id = entry.ref
+    meta = await client.get(
+        f"{_DRIVE_API}/files/{file_id}", headers=auth_h,
+        params={"fields": "mimeType,name,shortcutDetails", "supportsAllDrives": "true"},
+    )
+    meta.raise_for_status()
+    meta_json = meta.json()
+    mime = meta_json.get("mimeType", "")
+
+    # Follow Drive shortcuts so approved folders that contain shortcuts to
+    # documents still import the target file.
+    if mime == "application/vnd.google-apps.shortcut":
+        sd = meta_json.get("shortcutDetails") or {}
+        target_id = sd.get("targetId")
+        if not target_id:
+            raise ValueError("shortcut has no target")
+        file_id = target_id
+        mime = sd.get("targetMimeType") or ""
+
+    target = drive_mime.export_target(mime)
+    if target is not None:
+        export_mime, ext = target
+        r = await client.get(
+            f"{_DRIVE_API}/files/{file_id}/export", headers=auth_h,
+            params={"mimeType": export_mime, "supportsAllDrives": "true"},
+        )
+        r.raise_for_status()
+        return r.content, f"{os.path.splitext(entry.name)[0]}{ext}"
+    r = await client.get(
+        f"{_DRIVE_API}/files/{file_id}", headers=auth_h,
+        params={"alt": "media", "supportsAllDrives": "true"},
+    )
+    r.raise_for_status()
+    return r.content, entry.name
+
+
 async def _walk_drive_folder_into_project(
     *,
     project_id: str,
@@ -397,85 +476,12 @@ async def _walk_drive_folder_into_project(
     allowed = set(ALLOWED_DOC_EXTENSIONS)
     if include_extensions:
         allowed &= {ext.lower() for ext in include_extensions}
-    folder_mt = "application/vnd.google-apps.folder"
     auth_h = {"Authorization": f"Bearer {access_token}"}
-
-    async def _list_folder(client: httpx.AsyncClient, fid: str) -> list[cloud_import.CloudEntry]:
-        q = f"'{fid}' in parents and trashed=false"
-        out: list[cloud_import.CloudEntry] = []
-        page_token: str | None = None
-        while True:
-            params: Dict[str, Any] = {
-                "q": q,
-                "pageSize": 200,
-                "orderBy": "folder,name",
-                "fields": "nextPageToken, files(id,name,mimeType,size,parents)",
-                "supportsAllDrives": "true",
-                "includeItemsFromAllDrives": "true",
-            }
-            if page_token:
-                params["pageToken"] = page_token
-            r = await client.get(f"{_DRIVE_API}/files", headers=auth_h, params=params)
-            r.raise_for_status()
-            payload = r.json()
-            for f in payload.get("files", []):
-                mime = f.get("mimeType", "")
-                out.append(cloud_import.CloudEntry(
-                    ref=f["id"], source_id=f["id"],
-                    name=f.get("name") or "unnamed",
-                    is_folder=mime == folder_mt,
-                    # Native Google types are exported to a supported ext.
-                    converted=mime.startswith("application/vnd.google-apps."),
-                ))
-            page_token = payload.get("nextPageToken")
-            if not page_token:
-                break
-        return out
-
-    async def _download(client: httpx.AsyncClient, entry: cloud_import.CloudEntry):
-        """Native Google Docs/Sheets/Slides need /export?mimeType=...; everything
-        else uses ?alt=media. Returns (bytes, stored name)."""
-        from app.core import drive_mime
-
-        file_id = entry.ref
-        meta = await client.get(
-            f"{_DRIVE_API}/files/{file_id}", headers=auth_h,
-            params={"fields": "mimeType,name,shortcutDetails", "supportsAllDrives": "true"},
-        )
-        meta.raise_for_status()
-        meta_json = meta.json()
-        mime = meta_json.get("mimeType", "")
-
-        # Follow Drive shortcuts so approved folders that contain shortcuts to
-        # documents still import the target file.
-        if mime == "application/vnd.google-apps.shortcut":
-            sd = meta_json.get("shortcutDetails") or {}
-            target_id = sd.get("targetId")
-            if not target_id:
-                raise ValueError("shortcut has no target")
-            file_id = target_id
-            mime = sd.get("targetMimeType") or ""
-
-        target = drive_mime.export_target(mime)
-        if target is not None:
-            export_mime, ext = target
-            r = await client.get(
-                f"{_DRIVE_API}/files/{file_id}/export", headers=auth_h,
-                params={"mimeType": export_mime, "supportsAllDrives": "true"},
-            )
-            r.raise_for_status()
-            return r.content, f"{os.path.splitext(entry.name)[0]}{ext}"
-        r = await client.get(
-            f"{_DRIVE_API}/files/{file_id}", headers=auth_h,
-            params={"alt": "media", "supportsAllDrives": "true"},
-        )
-        r.raise_for_status()
-        return r.content, entry.name
 
     src = cloud_import.CloudSource(
         root=folder_id or "root",
-        list_children=_list_folder,
-        download=_download,
+        list_children=lambda client, fid: _drive_list_folder(client, auth_h, fid),
+        download=lambda client, entry: _drive_download(client, auth_h, entry),
         open_client=lambda: httpx.AsyncClient(timeout=60),
         id_key="drive_file_id",
         path_key="drive_path",
