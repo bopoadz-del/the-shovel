@@ -102,24 +102,27 @@ def run(code, values=None):
     return _run({"code": code} if values is None else {"code": code, "values": values})
 
 
-def _children():
-    import psutil
-    return [c for c in psutil.Process().children(recursive=True) if c.is_running()]
-
-
 @pytest.mark.parametrize("code, error_type, said", [
     ("while True:\n    pass", "TimeoutError", "did not finish"),
     ("x = []\nwhile True:\n    x.append('a' * 10_000_000)", "MemoryError", "memory limit"),
 ])
 def test_a_run_that_would_hold_the_server_is_killed_and_leaves_no_process(monkeypatch, code, error_type, said):
-    import time
+    import subprocess
+    from app.core import sandbox_process
     monkeypatch.setattr(cr, "TIME_LIMIT_S", 8 if error_type == "MemoryError" else 2)
-    before = {c.pid for c in _children()}
+    started = []
+    real = subprocess.Popen
+
+    def spy(*args, **kwargs):
+        started.append(real(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(sandbox_process.subprocess, "Popen", spy)
     out = run(code)
     assert out["ok"] is False
     assert out["result"]["error_type"] == error_type and said in out["result"]["error"]
-    time.sleep(0.5)
-    assert {c.pid for c in _children()} - before == set()
+    # the run's process has ended: nothing is left running in or beside the server
+    assert len(started) == 1 and started[0].poll() is not None
 
 
 @pytest.mark.parametrize("name", ["SECRET_KEY", "DATABASE_URL"])

@@ -517,10 +517,10 @@
     },
     {
       "id": "tool:table_rows_read",
-      "fingerprint": "sha256:3fe6e0321a2da41e",
+      "fingerprint": "sha256:b8958b954b9421b6",
       "stage": 100,
       "approved": true,
-      "purpose": "Reads a project workbook (.xlsx, .xls, .csv) row by row. Without sheet: its sheets, one line each (number, name, rows, columns, header rows). With sheet: that sheet's header rows once, then every row with its id and its cells by column letter, as stored, paged. With sheet and match: only the rows whose cells hold that text (case-insensitive; any column, or only match_column's), with the total number of matches and the cap on how many are shown; no match is a stated zero, not an error.",
+      "purpose": "Read workbook rows by page, or pass match to locate rows by content on a large sheet WITHOUT paging; row ids feed table_rows_aggregate for counts and totals.",
       "feeds": [
         {
           "id": "tool:table_rows_aggregate",
