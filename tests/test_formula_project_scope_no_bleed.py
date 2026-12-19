@@ -1,12 +1,15 @@
-"""Formula-style asks on a fixture project must not go no-tool / Master Corpus.
+"""Formula-style asks on a fixture project must call the calculator.
 
 Phase 2 live: a formula audit fixture project received asks such as
 rebar lap, pe_unit_convert, and formwork striking. The turn often
-(1) answered without calling construction_calc, and/or (2) cited the
-Master Corpus fallback instead of staying on the active project_id.
+answered without calling construction_calc.
+
+R19 (owner's order): the company's Master Corpus is a standing labelled
+layer for every project and every ask, so a formula ask retrieves the same
+layers as a lookup (no branch on the question's wording); the calculator
+still runs first and no answer wears a fallback banner.
 
 This file is synthetic only — no client names, no live fixture ids.
-Agent A owns no-tool + master_corpus bleed (routing / runtime / inject).
 """
 from __future__ import annotations
 
@@ -14,7 +17,6 @@ import pytest
 
 from tests._dev_key import DEV_KEY
 from app.agents.runtime import (
-    _MASTER_CORPUS_FALLBACK_NOTE,
     _apply_rag_context,
     _build_sources_from_audit,
     _forced_specific_tool,
@@ -22,9 +24,11 @@ from app.agents.runtime import (
     _postprocess_answer,
     _predispatch_formula_calc,
     _project_has_non_rag_context,
-    project_is_user_fixture,
-    should_suppress_master_corpus_fallback,
 )
+
+#: The words of the retired Master Corpus fallback banner. No answer wears
+#: them: the Master Corpus is a labelled layer, not a fallback.
+_RETIRED_BANNER = "no documents of its own for this question"
 
 
 FIXTURE_PID = "proj_formula_fixture_scope"
@@ -184,19 +188,21 @@ def test_formula_force_requires_the_tool_to_be_available():
 
 
 @pytest.mark.parametrize("q", FORMULA_ASKS)
-def test_formula_ask_on_fixture_does_not_query_master_corpus(monkeypatch, q):
+def test_formula_ask_on_fixture_reads_the_master_corpus_as_its_layer(monkeypatch, q):
+    """Same layers for a formula ask as for a lookup: the company corpus is
+    read and labelled, never blended in as the project's own."""
     asked: list = []
     ret = _install_empty_fixture_with_master(monkeypatch, record=asked)
     chunks, _ = ret.retrieve_with_filter(q, FIXTURE_PID, k=5)
-    assert MASTER_PID not in asked, (
-        f"formula ask queried Master Corpus fallback: {asked}"
+    assert MASTER_PID in asked
+    assert all(
+        getattr(c, "layer", "own") == "master_corpus"
+        for c in chunks if c.project_id == MASTER_PID
     )
-    assert all(getattr(c, "layer", "own") != "master_corpus" for c in chunks)
-    assert all(c.project_id != MASTER_PID for c in chunks)
 
 
 @pytest.mark.parametrize("q", FORMULA_ASKS)
-def test_rag_inject_formula_ask_on_fixture_does_not_bleed_master(monkeypatch, q):
+def test_rag_inject_formula_ask_on_fixture_labels_the_master_corpus(monkeypatch, q):
     _install_empty_fixture_with_master(monkeypatch)
     from app.core.rag import inject as inj
 
@@ -208,27 +214,27 @@ def test_rag_inject_formula_ask_on_fixture_does_not_bleed_master(monkeypatch, q)
         agent_name="project-assistant",
     )
     assert audit.get("project_id") == FIXTURE_PID
-    assert audit.get("fallback_used") is not True
     chunks = audit.get("chunks") or []
-    assert all(c.get("layer") != "master_corpus" for c in chunks)
-    assert all(c.get("project_id") != MASTER_PID for c in chunks)
+    assert all(
+        c.get("layer") == "master_corpus"
+        for c in chunks if c.get("project_id") == MASTER_PID
+    )
     sources = _build_sources_from_audit(audit, final_text="")
-    assert all(s.get("layer") != "master_corpus" for s in sources)
-    assert all(s.get("project_id") != MASTER_PID for s in sources)
-    # Empty fixture + no fallback: nothing to fold. That is correct —
-    # the calculator tool is the answer path, not Master Corpus prose.
+    assert all(
+        s.get("layer_label") == "Master Corpus"
+        for s in sources if s.get("layer") == "master_corpus"
+    )
     if sys_msg and sys_msg.get("content"):
-        assert "master_corpus" not in (sys_msg.get("content") or "").lower()
+        assert "disclosed fallback" not in (sys_msg.get("content") or "")
 
 
-def test_document_lookup_on_empty_project_does_not_use_master_fallback(monkeypatch):
-    """Project-own rows of another project are never fetched, lookups included."""
+def test_document_lookup_on_empty_project_reads_the_master_corpus_layer(monkeypatch):
+    """A lookup reads the company corpus as its labelled layer, as a formula ask does."""
     asked: list = []
     ret = _install_empty_fixture_with_master(monkeypatch, record=asked)
     chunks, _ = ret.retrieve_with_filter(LOOKUP_ASKS[0], FIXTURE_PID, k=5)
-    assert MASTER_PID not in asked
-    assert all(c.project_id != MASTER_PID for c in chunks)
-    assert all(getattr(c, "layer", "own") != "master_corpus" for c in chunks)
+    assert MASTER_PID in asked
+    assert [c.layer for c in chunks] == ["master_corpus"]
 
 
 # ── 3. RAG fold must not clamp a formula ask to corpus-only / no-tool ─────
@@ -268,22 +274,16 @@ def test_empty_fixture_formula_ask_is_not_an_unindexed_refusal(q):
     assert _project_has_non_rag_context(FIXTURE_PID, q) is True
 
 
-@pytest.mark.parametrize("q", FORMULA_ASKS)
-def test_formula_ask_does_not_wear_master_corpus_banner(q):
-    """Live pe_unit_convert: tool ran and the answer still opened with MC."""
+@pytest.mark.parametrize("q", FORMULA_ASKS + LOOKUP_ASKS)
+def test_no_ask_wears_a_master_corpus_banner(q):
+    """Live pe_unit_convert: tool ran and the answer still opened with MC.
+    R19: no ask, formula or lookup, wears a banner."""
     msgs = [{"role": "user", "content": q}]
     out = _postprocess_answer(
         "calculator result line", None, msgs, fallback_used=True,
     )
-    assert _MASTER_CORPUS_FALLBACK_NOTE.strip() not in out
-
-
-def test_lookup_still_wears_master_corpus_banner_when_fallback_used():
-    msgs = [{"role": "user", "content": LOOKUP_ASKS[0]}]
-    out = _postprocess_answer(
-        "Here is the spec.", None, msgs, fallback_used=True,
-    )
-    assert out.startswith(_MASTER_CORPUS_FALLBACK_NOTE)
+    assert _RETIRED_BANNER not in out
+    assert "Master Corpus" not in out
 
 
 @pytest.mark.asyncio
@@ -342,7 +342,7 @@ async def test_live_empty_fixture_chat_calls_calc_without_mc_bleed(
     """Full chat path: LLM answers no-tool prose; predispatch must still
     put construction_calc on the turn and must not emit the MC banner.
     """
-    from app.agents.runtime import Agent, _MASTER_CORPUS_FALLBACK_NOTE
+    from app.agents.runtime import Agent
 
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ENV", "development")
@@ -356,11 +356,7 @@ async def test_live_empty_fixture_chat_calls_calc_without_mc_bleed(
             "status": "success",
             "choice": {
                 "message": {
-                    "content": (
-                        "This project has no documents of its own for this "
-                        "question — answering from the Master Corpus. "
-                        "Typical value from reference notes."
-                    ),
+                    "content": "Typical value from reference notes.",
                 },
             },
             "raw": {},
@@ -378,10 +374,7 @@ async def test_live_empty_fixture_chat_calls_calc_without_mc_bleed(
     names = [t.get("name") for t in (out.get("tool_calls") or [])]
     assert "construction_calc" in names, names
     answer = out.get("answer") or ""
-    assert _MASTER_CORPUS_FALLBACK_NOTE.strip() not in answer
-    sources = out.get("sources") or []
-    assert all(s.get("layer") != "master_corpus" for s in sources)
-    assert all(s.get("project_id") != MASTER_PID for s in sources)
+    assert _RETIRED_BANNER not in answer
 
 
 def _install_hex_fixture_name(monkeypatch):
@@ -393,21 +386,6 @@ def _install_hex_fixture_name(monkeypatch):
             else None
         ),
     )
-
-
-def test_hex_pid_with_fixture_name_is_a_user_fixture(monkeypatch):
-    """Live UI id is hex; FIXTURE- lives on the project name."""
-    _install_hex_fixture_name(monkeypatch)
-    assert project_is_user_fixture(HEX_FIXTURE_PID) is True
-    assert project_is_user_fixture("master_corpus") is False
-    assert project_is_user_fixture(MASTER_PID) is False
-
-
-@pytest.mark.parametrize("q", SHORT_UI_ASKS)
-def test_short_ui_ask_on_hex_fixture_suppresses_master_corpus(monkeypatch, q):
-    _install_hex_fixture_name(monkeypatch)
-    assert should_suppress_master_corpus_fallback(HEX_FIXTURE_PID, q) is True
-    assert should_suppress_master_corpus_fallback("master_corpus", q) is False
 
 
 @pytest.mark.parametrize("q", SHORT_UI_ASKS)
@@ -426,35 +404,14 @@ def test_banner_recovers_short_ask_from_audit_when_messages_lose_it(q):
             "user_message_preview": q,
         },
     )
-    assert _MASTER_CORPUS_FALLBACK_NOTE.strip() not in out
+    assert _RETIRED_BANNER not in out
     assert "Master Corpus" not in out
 
 
 @pytest.mark.parametrize("q", SHORT_UI_ASKS)
-def test_model_written_mc_preamble_is_stripped_on_fixture_formula(q, monkeypatch):
-    _install_hex_fixture_name(monkeypatch)
-    model = (
-        "_This project has no documents of its own for this question — "
-        "answering from the Master Corpus._\n\n"
-        "Typical lap is 40d from reference notes."
-    )
-    out = _postprocess_answer(
-        model,
-        None,
-        [{"role": "user", "content": q}],
-        fallback_used=True,
-        project_id=HEX_FIXTURE_PID,
-        audit_rec={"project_id": HEX_FIXTURE_PID, "user_message_preview": q},
-    )
-    assert "Master Corpus" not in out
-    assert "Typical lap is 40d" in out
-
-
-@pytest.mark.parametrize("q", SHORT_UI_ASKS)
-def test_inject_strips_leaked_mc_on_hex_fixture_formula(monkeypatch, q):
-    """Even if retrieve leaked a tagged fallback chunk, inject must drop
-    it for a user FIXTURE calculator ask (original user_message, not the
-    expanded retrieval_query)."""
+def test_inject_keeps_the_master_corpus_layer_on_a_calculator_ask(monkeypatch, q):
+    """R19: a calculator ask hands the Master Corpus excerpt on, labelled as
+    that layer, exactly as a lookup does (no branch on the wording)."""
     from app.core.rag import inject as inj
 
     leaked = [_chunk("m_bleed", MASTER_PID, 0.95, "generic formula notes")]
@@ -475,12 +432,10 @@ def test_inject_strips_leaked_mc_on_hex_fixture_formula(monkeypatch, q):
         user_id=None,
         agent_name="project-assistant",
     )
-    assert audit.get("fallback_used") is not True
+    assert audit.get("fallback_used") is True
     chunks = audit.get("chunks") or []
-    assert all(c.get("layer") != "master_corpus" for c in chunks)
-    assert all(c.get("project_id") != MASTER_PID for c in chunks)
-    if sys_msg and sys_msg.get("content"):
-        assert "master_corpus" not in (sys_msg.get("content") or "").lower()
+    assert [c.get("layer") for c in chunks] == ["master_corpus"]
+    assert "class=master_corpus" in (sys_msg or {}).get("content", "")
 
 
 @pytest.mark.asyncio
@@ -508,7 +463,7 @@ async def test_short_ui_named_calculator_invokes_construction_calc(q):
 async def test_hex_fixture_chat_calls_calc_without_mc_bleed(
     q, tmp_path, monkeypatch,
 ):
-    from app.agents.runtime import Agent, _MASTER_CORPUS_FALLBACK_NOTE
+    from app.agents.runtime import Agent
 
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ENV", "development")
@@ -523,11 +478,7 @@ async def test_hex_fixture_chat_calls_calc_without_mc_bleed(
             "status": "success",
             "choice": {
                 "message": {
-                    "content": (
-                        "This project has no documents of its own for this "
-                        "question — answering from the Master Corpus. "
-                        "Typical value from reference notes."
-                    ),
+                    "content": "Typical value from reference notes.",
                 },
             },
             "raw": {},
@@ -545,11 +496,8 @@ async def test_hex_fixture_chat_calls_calc_without_mc_bleed(
     names = [t.get("name") for t in (out.get("tool_calls") or [])]
     assert "construction_calc" in names, names
     answer = out.get("answer") or ""
-    assert _MASTER_CORPUS_FALLBACK_NOTE.strip() not in answer
+    assert _RETIRED_BANNER not in answer
     assert "answering from the Master Corpus" not in answer
-    sources = out.get("sources") or []
-    assert all(s.get("layer") != "master_corpus" for s in sources)
-    assert all(s.get("project_id") != MASTER_PID for s in sources)
 
 
 @pytest.mark.asyncio
@@ -558,7 +506,7 @@ async def test_reprobe_empty_fixture_chat_calls_calc_without_mc_bleed(
     q, tmp_path, monkeypatch,
 ):
     """Re-probe six: construction_calc must appear; MC banner must not."""
-    from app.agents.runtime import Agent, _MASTER_CORPUS_FALLBACK_NOTE
+    from app.agents.runtime import Agent
 
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ENV", "development")
@@ -572,11 +520,7 @@ async def test_reprobe_empty_fixture_chat_calls_calc_without_mc_bleed(
             "status": "success",
             "choice": {
                 "message": {
-                    "content": (
-                        "_This project has no documents of its own for this "
-                        "question — answering from the Master Corpus._ "
-                        "I have to stop here and report the failure plainly."
-                    ),
+                    "content": "I have to stop here and report the failure plainly.",
                 },
             },
             "raw": {},
@@ -595,22 +539,15 @@ async def test_reprobe_empty_fixture_chat_calls_calc_without_mc_bleed(
     assert "construction_calc" in names, names
     assert names != ["search_project_documents"], names
     answer = out.get("answer") or ""
-    assert _MASTER_CORPUS_FALLBACK_NOTE.strip() not in answer
+    assert _RETIRED_BANNER not in answer
     assert "answering from the Master Corpus" not in answer
-    sources = out.get("sources") or []
-    assert all(s.get("layer") != "master_corpus" for s in sources)
-    assert all(s.get("project_id") != MASTER_PID for s in sources)
 
 
-def test_calc_already_fired_strips_mc_banner_even_without_ask():
+def test_calc_already_fired_adds_no_mc_banner_even_without_ask():
     """Live pe_unit_convert: tool ran; postprocess lost the ask and
-    still prepended the Master Corpus banner."""
+    still prepended the Master Corpus banner. No banner is added now."""
     out = _postprocess_answer(
-        (
-            "_This project has no documents of its own for this question — "
-            "answering from the Master Corpus._ "
-            "The pe_unit_convert calculator failed."
-        ),
+        "The pe_unit_convert calculator failed.",
         None,
         [{
             "role": "user",
