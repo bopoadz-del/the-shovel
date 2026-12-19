@@ -98,8 +98,9 @@ class OneDriveBlock(UniversalBlock):
                 }
             try:
                 import httpx
+                from app.routers.onedrive import search_url
                 endpoint = (
-                    f"{_GRAPH_API}/me/drive/search(q='{query}')"
+                    search_url(query)
                     if query else
                     f"{_GRAPH_API}/me/drive/root/children"
                 )

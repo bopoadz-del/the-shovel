@@ -38,21 +38,23 @@ def _safe_user(user_id: str) -> str:
     return cleaned
 
 
-def _token_path(user_id: str) -> Path:
+def _token_path(user_id: str, provider: str = "google_drive") -> Path:
+    """One encrypted-at-rest file per user and provider (the OneDrive
+    connector stores its sign-in here too, with ``provider="onedrive"``)."""
     return (
         Path(os.getenv("DATA_DIR", "./data"))
-        / f"google_drive_token_{_safe_user(user_id)}.json"
+        / f"{provider}_token_{_safe_user(user_id)}.json"
     )
 
 
-def save_token(user_id: str, token: Dict[str, Any]) -> None:
-    path = _token_path(user_id)
+def save_token(user_id: str, token: Dict[str, Any], provider: str = "google_drive") -> None:
+    path = _token_path(user_id, provider)
     path.parent.mkdir(parents=True, exist_ok=True)
     file_crypto.write_document(str(path), json.dumps(token).encode("utf-8"))
 
 
-def load_token(user_id: str) -> Optional[Dict[str, Any]]:
-    path = _token_path(user_id)
+def load_token(user_id: str, provider: str = "google_drive") -> Optional[Dict[str, Any]]:
+    path = _token_path(user_id, provider)
     if not path.exists():
         return None
     try:
@@ -76,8 +78,8 @@ def load_token(user_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def clear_token(user_id: str) -> bool:
-    path = _token_path(user_id)
+def clear_token(user_id: str, provider: str = "google_drive") -> bool:
+    path = _token_path(user_id, provider)
     if path.exists():
         path.unlink()
         return True

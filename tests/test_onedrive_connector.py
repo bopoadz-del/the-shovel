@@ -1,0 +1,217 @@
+"""OneDrive connector, the product loop end to end against a fake Microsoft.
+
+Sign in, list, import into a project, see the file among the project's
+documents, import again and be told it is already there, index a whole
+folder, disconnect. Microsoft is replaced at the HTTP client: every request
+the connector makes is answered by ``_FakeMicrosoft`` and recorded, and a
+request for any other host fails the test, so nothing leaves the machine.
+All credential values are made up.
+"""
+import time
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core import cloud_import, drive_auth
+from app.dependencies import require_user
+from app.main import app
+from app.routers import onedrive
+
+H: dict = {}
+USER = "od-admin"
+# Owner ruling R2: only an admin adds to a project's knowledge base.
+ADMIN = {"user_id": USER, "role": "admin"}
+_RealAsyncClient = httpx.AsyncClient
+
+
+class _FakeMicrosoft:
+    """Token endpoint + Graph, from an in-memory tree.
+
+    ``tree`` maps a folder id ("root" for the top) to its driveItems;
+    ``files`` maps an item id to its bytes."""
+
+    def __init__(self, tree, files):
+        self.tree, self.files = tree, files
+        self.seen: list[httpx.Request] = []
+        self.token_forms: list[dict] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        host, path = request.url.host, request.url.path
+        assert host in ("login.microsoftonline.com", "graph.microsoft.com"), host
+        if path.endswith("/oauth2/v2.0/token"):
+            form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+            self.token_forms.append(form)
+            n = len(self.token_forms)
+            return httpx.Response(200, json={"access_token": f"made-up-access-{n}",
+                                             "refresh_token": f"made-up-refresh-{n}",
+                                             "expires_in": 3600})
+        if path == "/v1.0/me":
+            return httpx.Response(200, json={"userPrincipalName": "someone@example.test"})
+        if path.endswith("/root/children"):
+            return httpx.Response(200, json={"value": self.tree.get("root", [])})
+        if "/search(" in path:
+            return httpx.Response(200, json={"value": []})
+        if path.endswith("/children"):
+            fid = path.rsplit("/items/", 1)[1].split("/")[0]
+            return httpx.Response(200, json={"value": self.tree.get(fid, [])})
+        if path.endswith("/content"):
+            fid = path.rsplit("/items/", 1)[1].split("/")[0]
+            if fid not in self.files:
+                return httpx.Response(404, json={"error": {"code": "itemNotFound"}})
+            return httpx.Response(200, content=self.files[fid])
+        return httpx.Response(404, json={})
+
+
+def _file(item_id, name):
+    return {"id": item_id, "name": name, "file": {"mimeType": "text/plain"},
+            "parentReference": {"driveId": "d1"}}
+
+
+def _folder(item_id, name):
+    return {"id": item_id, "name": name, "folder": {"childCount": 1},
+            "parentReference": {"driveId": "d1"}}
+
+
+@pytest.fixture
+def ms(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    for k in ("AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_TENANT_ID"):
+        monkeypatch.delenv(k, raising=False)
+    from app.core import projects as _proj
+    if hasattr(_proj, "_initialized"):
+        _proj._initialized = False
+    fake = _FakeMicrosoft({}, {})
+    monkeypatch.setattr(onedrive.httpx, "AsyncClient",
+                        lambda *a, **kw: _RealAsyncClient(transport=httpx.MockTransport(fake.handler)))
+    monkeypatch.setattr(cloud_import.doc_index, "maybe_eager_index", lambda *a, **kw: None)
+    onedrive._consumed_states.clear()
+    app.dependency_overrides[require_user] = lambda: dict(ADMIN)
+    from app.core import users
+    users.ensure_user_exists(USER)
+    yield fake
+    app.dependency_overrides.pop(require_user, None)
+
+
+def _configure(monkeypatch):
+    monkeypatch.setenv("AZURE_CLIENT_ID", "made-up-client")
+    monkeypatch.setenv("AZURE_CLIENT_SECRET", "made-up-secret")
+
+
+def _sign_in(c):
+    url = c.get("/v1/onedrive/connect", headers=H).json()["auth_url"]
+    state = parse_qs(urlparse(url).query)["state"][0]
+    r = c.get(f"/v1/onedrive/callback?code=made-up-code&state={state}", follow_redirects=False)
+    return url, r
+
+
+def _project(c, name):
+    from app.core import projects
+    return projects.create_project(name=name, user_id=USER)["id"]
+
+
+def _doc_names(c, pid):
+    body = c.get(f"/v1/projects/{pid}/documents", headers=H).json()
+    docs = body.get("documents", body) if isinstance(body, dict) else body
+    return sorted(d.get("name") or d.get("original_name") for d in docs)
+
+
+def test_sign_in_list_import_skip_refresh_disconnect(ms, monkeypatch):
+    ms.tree = {"root": [_file("i1", "curing-note.txt"), _folder("f1", "Specs")]}
+    ms.files = {"i1": b"Curing period stated in this note: 7 days."}
+    with TestClient(app) as c:
+        # Unconfigured: status says why, connect refuses with that reason.
+        st = c.get("/v1/onedrive/status", headers=H).json()
+        assert st["configured"] is False and "AZURE_CLIENT_ID" in st["reason"]
+        assert c.get("/v1/onedrive/connect", headers=H).status_code == 503
+
+        _configure(monkeypatch)
+        url, r = _sign_in(c)
+        assert url.startswith("https://login.microsoftonline.com/common/oauth2/v2.0/authorize")
+        assert r.status_code == 302 and "onedrive=connected" in r.headers["location"]
+        assert ms.token_forms[-1]["grant_type"] == "authorization_code"
+        st = c.get("/v1/onedrive/status", headers=H).json()
+        assert st["connected"] is True and st["email"] == "someone@example.test"
+
+        # A Google Drive state never completes the OneDrive callback.
+        g = cloud_import.make_state("drive_oauth", USER, "/")
+        r = c.get(f"/v1/onedrive/callback?code=x&state={g}", follow_redirects=False)
+        assert "reason=invalid_state" in r.headers["location"]
+
+        listed = c.get("/v1/onedrive/files", headers=H).json()["files"]
+        assert {(f["name"], f["kind"]) for f in listed} == {("curing-note.txt", "file"),
+                                                           ("Specs", "folder")}
+        # Search text is an escaped OData literal, not raw text in the address.
+        c.get("/v1/onedrive/files", headers=H, params={"q": "it's a/b"})
+        raw = ms.seen[-1].url.raw_path.decode()
+        assert "search(q='it%27%27s%20a%2Fb')" in raw
+        # A next link that is not Graph's is refused, nothing is fetched.
+        n = len(ms.seen)
+        assert c.get("/v1/onedrive/files", headers=H,
+                     params={"next": "https://elsewhere.test/x"}).status_code == 400
+        assert len(ms.seen) == n
+
+        pid = _project(c, "Imported from OneDrive")
+        app.dependency_overrides[require_user] = lambda: {"user_id": USER, "role": "user"}
+        assert c.post(f"/v1/projects/{pid}/onedrive/import", headers=H,
+                      json={"file_id": "i1", "name": "curing-note.txt"}).status_code == 403
+        app.dependency_overrides[require_user] = lambda: dict(ADMIN)
+        r = c.post(f"/v1/projects/{pid}/onedrive/import", headers=H,
+                   json={"file_id": "i1", "drive_id": "d1", "name": "curing-note.txt"})
+        assert r.status_code == 201 and r.json()["imported_count"] == 1
+        assert _doc_names(c, pid) == ["curing-note.txt"]
+        again = c.post(f"/v1/projects/{pid}/onedrive/import", headers=H,
+                       json={"file_id": "i1", "drive_id": "d1", "name": "curing-note.txt"}).json()
+        assert again["imported_count"] == 0 and again["skipped"][0]["reason"].startswith("unchanged")
+        assert _doc_names(c, pid) == ["curing-note.txt"]
+
+        # An expired sign-in is refreshed with the stored refresh token.
+        tok = drive_auth.load_token(USER, provider="onedrive")
+        tok["expiry"] = time.time() - 10
+        drive_auth.save_token(USER, tok, provider="onedrive")
+        c.get("/v1/onedrive/files", headers=H)
+        assert ms.token_forms[-1] == {**ms.token_forms[-1], "grant_type": "refresh_token",
+                                      "refresh_token": tok["refresh_token"]}
+        # Google Drive's sign-in is a different record and is untouched.
+        assert drive_auth.load_token(USER) is None
+
+        out = c.post("/v1/onedrive/disconnect", headers=H).json()
+        assert out["was_connected"] is True
+        assert c.get("/v1/onedrive/status", headers=H).json()["connected"] is False
+        assert c.get("/v1/onedrive/files", headers=H).status_code == 409
+
+
+def _index(c, pid, folder):
+    r = c.post(f"/v1/projects/{pid}/onedrive/index-folder", headers=H,
+               json={"folder_id": folder, "drive_id": "d1"})
+    assert r.status_code == 202
+    return c.get(r.json()["status_url"], headers=H).json()
+
+
+def test_two_folder_trees_give_two_projects_and_report_what_cannot_come(ms, monkeypatch):
+    _configure(monkeypatch)
+    ms.tree = {
+        "A": [_file("a1", "slab-pour.txt"), _folder("A2", "deeper")],
+        "A2": [_file("a2", "rebar-cover.txt"),
+               {"id": "nb", "name": "Site notebook", "package": {"type": "oneNote"},
+                "parentReference": {"driveId": "d1"}}],
+        "B": [_file("b1", "roof-membrane.txt"), _file("b2", "photo.exe")],
+    }
+    ms.files = {"a1": b"Pour sequence one.", "a2": b"Cover 40 mm.", "b1": b"Membrane laps 100 mm."}
+    with TestClient(app) as c:
+        _sign_in(c)
+        pa, pb = _project(c, "Tree A"), _project(c, "Tree B")
+        ja, jb = _index(c, pa, "A"), _index(c, pb, "B")
+        assert ja["status"] == "done" and jb["status"] == "done"
+        assert _doc_names(c, pa) == ["rebar-cover.txt", "slab-pour.txt"]
+        assert _doc_names(c, pb) == ["roof-membrane.txt"]
+        # Nothing is dropped in silence: the OneNote and the unsupported file say why.
+        reasons_a = {s["name"]: s["reason"] for s in ja["skipped"]}
+        assert "oneNote" in reasons_a["Site notebook"]
+        reasons_b = {s["name"]: s["reason"] for s in jb["skipped"]}
+        assert "not in allowlist" in reasons_b["photo.exe"]
+        # Indexing the same tree again brings nothing new.
+        assert _index(c, pa, "A")["imported_count"] == 0
+        assert _doc_names(c, pa) == ["rebar-cover.txt", "slab-pour.txt"]

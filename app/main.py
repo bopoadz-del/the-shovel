@@ -60,6 +60,7 @@ from app.routers import (
     doc_search,
     doc_types,
     drive,
+    onedrive as onedrive_router,
     execute,
     feedback as feedback_router,
     health,
@@ -986,6 +987,7 @@ app.include_router(mcp.router)
 # not propagate Starlette Mount routes (no-op if MCP SSE deps are absent).
 mcp.mount_message_endpoint(app)
 app.include_router(drive.router)
+app.include_router(onedrive_router.router)
 app.include_router(agents_router.router)
 app.include_router(hydration_router.router)
 # Debug routes — only in non-production environments. The allow-list lives
