@@ -481,10 +481,22 @@ def switched_off() -> frozenset:
     teaching is not used (``kernel_packs.approved_lines``), but it does not
     switch the item off. The one source both the teaching and the offer read: what this names is not
     offered to the model. An id with no pack line is not named here. Built
-    once per catalogue state (``_state_key``)."""
+    once per state of the packs and the registries."""
     from app.agents.driver import kernel_packs
 
-    key = ("switched_off", _state_key())
+    from app.agents.core import tool_registry
+    from app.agents.driver import routes
+    from app.lib import formula_registry
+
+    # Keyed on what this reads and nothing more: the packs, and the
+    # registries that say which lines are loaded here. The whole catalogue
+    # state (``_state_key``) also stats every catalogue and knowledge file,
+    # and this is asked on every step of a turn.
+    tool_registry.load()
+    key = ("switched_off", kernel_packs.identity(),
+           tuple((s.name, id(s)) for s in formula_registry.all_specs()),
+           tuple((n, id(t)) for n, t in sorted(tool_registry._TOOLS.items())),
+           tuple(routes.catalogue()))
     if key not in _CACHE:
         for old in [k for k in _CACHE if isinstance(k, tuple) and k[:1] == ("switched_off",)]:
             del _CACHE[old]
