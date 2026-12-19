@@ -2508,7 +2508,8 @@ class ConstructionBoqMixin:
             "Held standard-commercial payment terms (advance 10%, retention 10%, "
             "net-30, 2-month mobilisation) — changeable: pass payment_terms to override."
         )
-        project_start = p.get("project_start_date", datetime.now(timezone.utc).isoformat())
+        project_start = (data.get("project_start_date") or p.get("project_start_date")
+                         or datetime.now(timezone.utc).isoformat())
 
         if not contract_value or contract_value <= 0:
             return {"status": "error", "error": "contract_value required for cash flow forecast"}
@@ -2522,7 +2523,8 @@ class ConstructionBoqMixin:
 
         project_duration_months = (
             max(6, int(len(activities) / 20)) if activities
-            else int(p.get("duration_months") or fig.get("duration_months") or 18)
+            else int(data.get("duration_months") or p.get("duration_months")
+                     or fig.get("duration_months") or 18)
         )
         monthly_forecast = []
         cumulative_percent = 0.0

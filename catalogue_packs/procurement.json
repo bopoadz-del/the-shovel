@@ -228,10 +228,10 @@
     },
     {
       "id": "workflow:job_requisition",
-      "fingerprint": "sha256:afa6f2c6b874a827",
+      "fingerprint": "sha256:2b524579a2eb92da",
       "stage": 100,
       "approved": false,
-      "purpose": "Produces a job requisition, the internal request that a stated piece of work be carried out, run through run_workflow. For when the user asks to raise a job requisition inside the organisation, not to invite outside bids. Needs the works scope in the message. Inputs (run_workflow params): Procedure title (procedure_title).",
+      "purpose": "Produces a job requisition, the internal request that a stated piece of work be carried out, run through run_workflow. For when the user asks to raise a job requisition inside the organisation, not to invite outside bids. Needs the works scope, passed in the call as it is to be written in the document; what is not given comes back as not stated. Inputs (run_workflow params): Works scope (scope), Procedure title (procedure_title).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:rfp_draft",
@@ -271,10 +271,10 @@
     },
     {
       "id": "workflow:rfp_draft",
-      "fingerprint": "sha256:9a27646addf246f2",
+      "fingerprint": "sha256:431ecd31feb0e1cb",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a request for proposal or tender invitation to outside bidders for a package of work, run through run_workflow. For when the user asks to invite bids or proposals, before any bids are received. Needs the works scope in the message. Inputs (run_workflow params): Procedure title (procedure_title).",
+      "purpose": "Produces a request for proposal or tender invitation to outside bidders for a package of work, run through run_workflow. For when the user asks to invite bids or proposals, before any bids are received. Needs the works scope, passed in the call as it is to be written in the document. Inputs (run_workflow params): Works scope (scope), Procedure title (procedure_title).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:job_requisition",
@@ -288,7 +288,7 @@
     },
     {
       "id": "workflow:tender_bid_analysis",
-      "fingerprint": "sha256:a23dfab10e976751",
+      "fingerprint": "sha256:090046f3f8e4a0b2",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a weighted comparison of tender bids with a recommended bidder, run through run_workflow. For when the user asks to compare, evaluate or rank bids received from contractors. Needs at least two bids, each naming a contractor_name and, to be scored, a total_price. Inputs (run_workflow params): Bids (bids), Criteria weights (weights).",

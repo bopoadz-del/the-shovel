@@ -6,6 +6,7 @@ Plan-4 code generator, then writes the result into session.data.
 """
 
 import json
+from typing import Any
 from datetime import date
 
 from app.schemas.cpm import CPMInput
@@ -53,6 +54,48 @@ def _require_cpm_input(session: ProjectSession) -> CPMInput:
             "No activities in the session — load a schedule first."
         )
     return CPMInput.model_validate({"activities": activities})
+
+
+def _given_cpm_input(rows: Any) -> CPMInput:
+    """The caller's own activity rows as CPM input. Each row carries ``id``,
+    ``duration`` in working days (``duration_days`` is the same thing),
+    ``predecessors`` as ids, and ``resources`` as ``{trade: headcount}`` or a
+    list of ``{trade, count}``. A row that cannot be read is refused by its
+    id and field; nothing is filled in for it."""
+    if not isinstance(rows, list) or not rows:
+        raise PlanExecutionError("activities must be a list of rows: id, name, duration, predecessors, resources")
+    out = []
+    for n, row in enumerate(rows, 1):
+        if not isinstance(row, dict) or not str(row.get("id") or "").strip():
+            raise PlanExecutionError(f"activity {n} has no id")
+        rid = str(row["id"]).strip()
+        duration = row.get("duration", row.get("duration_days"))
+        if isinstance(duration, bool) or not isinstance(duration, (int, float)) or duration != int(duration) or duration < 0:
+            raise PlanExecutionError(
+                f"activity {rid}: duration must be a whole number of working days, not {duration!r}")
+        resources = row.get("resources") or []
+        if isinstance(resources, dict):
+            resources = [{"trade": k, "count": v} for k, v in resources.items()]
+        if not isinstance(resources, list) or not all(
+                isinstance(r, dict) and str(r.get("trade") or "").strip()
+                and isinstance(r.get("count"), (int, float)) and not isinstance(r.get("count"), bool)
+                for r in resources):
+            raise PlanExecutionError(
+                f"activity {rid}: resources must give each trade with its headcount, "
+                "as {trade: count} or a list of {trade, count}")
+        preds = row.get("predecessors") or []
+        if not isinstance(preds, list):
+            raise PlanExecutionError(f"activity {rid}: predecessors must be a list of activity ids")
+        out.append({
+            "id": rid, "name": str(row.get("name") or ""), "duration": int(duration),
+            "wbs_code": str(row.get("wbs_code") or row.get("wbs") or ""),
+            "predecessors": [p if isinstance(p, dict) else {"predecessor_id": str(p)} for p in preds],
+            "resources": [{"trade": str(r["trade"]).strip(), "count": float(r["count"])} for r in resources],
+        })
+    try:
+        return CPMInput.model_validate({"activities": out})
+    except Exception as exc:  # noqa: BLE001 -- the schema's own words name the row
+        raise PlanExecutionError(f"activities could not be read: {exc}") from exc
 
 
 class PlanExecutor:
@@ -116,9 +159,16 @@ class PlanExecutor:
         return value
 
     async def _step_resource_histogram(self, step, session):
+        given = step.args.get("activities")
         try:
-            cpm_input = _require_cpm_input(session)
+            cpm_input = _given_cpm_input(given) if given else _require_cpm_input(session)
+        except PlanExecutionError:
+            if given:
+                raise
+            cpm_input = None
         except Exception:
+            cpm_input = None
+        if cpm_input is None:
             # Session activities came from generate_wbs (histogram-from-brief
             # plan), whose shape predates the CPM schema. Bridge them the same
             # way cost_load does, then express crews as a single General
@@ -158,6 +208,7 @@ class PlanExecutor:
             raise PlanExecutionError(str(exc)) from exc
         value = hist.model_dump(mode="json")
         session.data[step.output_key or "manpower"] = value
+        session.data["manpower_from_given_activities"] = bool(given)
         return value
 
     async def _step_gantt(self, step, session):
