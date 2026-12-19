@@ -1,0 +1,244 @@
+"""Two of a project's own files read as facts, each as a tool the model calls:
+a Primavera programme (.xer) and a drawing (.dxf, .dwg, .pdf).
+
+Both tools name one document of the caller's project (by the id a search or
+the document list returned, or its exact stored name), open that document's
+own file and give back what the file holds: the programme's activities with
+their logic, dates and float; the drawing's lines and closed shapes with
+their lengths and areas by layer. Nothing is judged and nothing is filled
+in. A long list comes a page at a time, with the page count stated.
+
+The reading itself is the existing blocks' (``primavera_parser``,
+``drawing_qto``), unchanged. One thing those blocks add is left out here: a
+volume the drawing reader makes from an area and a height it assumes. A
+volume needs a height the drawing or the user gives, and a calculator makes
+it from that.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from app.agents.core.tool_registry import ToolCall, tool
+from app.lib.formula_registry import Param
+
+PROGRAMME = "programme_file_read"
+DRAWING = "drawing_measures_read"
+#: Rows of a list returned in one reply; the reply says how many pages there are.
+PAGE_ROWS = 40
+
+_DOCUMENT = {"type": "string",
+             "description": "The document: one the project holds or one the user attached to "
+                            "this message, by the id given for it (a search, the document list or "
+                            "the attached-documents note) or its file name."}
+_PAGE = {"type": "integer",
+         "description": "Which page of the list, from 1. The reply states how many pages there are."}
+
+PROGRAMME_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": PROGRAMME,
+        "description": "Reads a Primavera programme file (.xer) of this project: the project's "
+                       "dates, the count of activities, milestones and work-breakdown nodes, and "
+                       "each activity with its code, name, dates, durations, float and logic, a "
+                       "page at a time. It reads what the file holds and judges nothing.",
+        "parameters": {"type": "object",
+                       "properties": {"document_id": _DOCUMENT, "page": _PAGE},
+                       "required": ["document_id"]},
+    },
+}
+
+DRAWING_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": DRAWING,
+        "description": "Reads the geometry of a drawing file (.dxf, .dwg or .pdf) of this "
+                       "project: the unit the drawing declares, its layers, and each line and "
+                       "closed shape with its layer, length and area, a page at a time, with the "
+                       "totals. It gives lengths and areas only; a volume needs a thickness or "
+                       "height from the drawing's notes or the user, through a calculator.",
+        "parameters": {"type": "object",
+                       "properties": {"document_id": _DOCUMENT, "page": _PAGE},
+                       "required": ["document_id"]},
+    },
+}
+
+
+def _error(name: str, message: str) -> dict:
+    return {"name": name, "ok": False, "result": {"status": "error", "error": message}}
+
+
+def _page_number(value: Any) -> int | None:
+    """The page asked for: 1 when none is given, ``None`` when the value is
+    not a whole number from 1."""
+    if value in (None, ""):
+        return 1
+    try:
+        number = int(str(value).strip())
+    except ValueError:
+        return None
+    return number if number >= 1 else None
+
+
+def _paged(rows: list, page: int) -> tuple[list, int]:
+    pages = max(1, -(-len(rows) // PAGE_ROWS))
+    return rows[(page - 1) * PAGE_ROWS: page * PAGE_ROWS], pages
+
+
+def _find(project_id: str, wanted: str) -> dict | None:
+    """The document named ``wanted``: among the caller's project's own
+    documents first, then among the shared general documents every project
+    reads (the same projects a search merges in). Another user's project is
+    never looked in."""
+    from app.core import document_ref
+    from app.core.rag import retriever
+
+    found = document_ref.find(project_id, wanted)
+    if found is not None:
+        return found
+    for shared in sorted(retriever._general_knowledge_project_ids()):
+        if shared != project_id:
+            found = document_ref.find(shared, wanted)
+            if found is not None:
+                return found
+    return None
+
+
+async def _read(call: ToolCall, name: str, block: str, kinds: tuple[str, ...]) -> dict:
+    """The named document's file through ``block``: ``{"doc", "page", "out"}``
+    on a read, or the tool's error reply under ``"reply"``."""
+    from app.core import document_ref
+    from app.core.offload import off_loop
+
+    if not call.project_id:
+        return {"reply": _error(name, "no project in scope")}
+    wanted = str(call.args.get("document_id") or "").strip()
+    if not wanted:
+        return {"reply": _error(name, "provide document_id")}
+    page = _page_number(call.args.get("page"))
+    if page is None:
+        return {"reply": _error(name, "page is a whole number from 1")}
+    doc = await off_loop(_find, call.project_id, wanted)
+    if doc is None:
+        return {"reply": {"name": name, "ok": False, "result": await off_loop(
+            document_ref.no_such_document, call.project_id, wanted)}}
+    filename = str(doc.get("original_name") or "")
+    if not filename.lower().endswith(kinds):
+        return {"reply": _error(
+            name, f"{filename or wanted} is not a {' / '.join(kinds)} file; this tool reads only "
+                  "those. The document list shows each document's name.")}
+    path = str(doc.get("file_path") or "")
+    if not path:
+        return {"reply": _error(name, f"the file of {filename} is not held on this platform, "
+                                      "only its indexed text; it cannot be read as a file")}
+    try:
+        from app.dependencies import get_block_instance
+
+        out = await get_block_instance(block).process({"file_path": path}, {})
+    except Exception as exc:  # noqa: BLE001 -- reported to the model, never raised into the turn
+        return {"reply": _error(name, f"the file reader failed on {filename} "
+                                      f"({type(exc).__name__}); nothing is known about its content")}
+    if not isinstance(out, dict) or out.get("status") != "success":
+        reason = (out or {}).get("error") if isinstance(out, dict) else None
+        return {"reply": _error(name, f"{filename} could not be read: {reason or 'no reason given'}")}
+    return {"doc": {"document_id": doc.get("id"), "filename": filename}, "page": page, "out": out}
+
+
+@tool(PROGRAMME, stores=False, owner="base", display_name="Programme file read",
+      schema=PROGRAMME_SCHEMA, kind="search", params={
+          "document_id": Param(label="document id", kind="text", required=True),
+          "page": Param(label="page of the list", kind="text", required=False),
+      }, when_to_use="When the answer needs what a Primavera programme file holds: its "
+                     "activities, dates, durations, float or logic.",
+      when_not="To list the work of the coming weeks or to spread labour over time: those are "
+               "the look-ahead and the resource histogram.")
+async def handle_programme_file_read(call: ToolCall) -> dict:
+    """``{document_id, filename, project, counts, activities, page, pages}``
+    for one .xer document of the caller's project."""
+    got = await _read(call, PROGRAMME, "primavera_parser", (".xer",))
+    if "reply" in got:
+        return got["reply"]
+    out, page = got["out"], got["page"]
+    data = out.get("schedule_data") if isinstance(out.get("schedule_data"), dict) else {}
+    activities = [a for a in out.get("activities") or [] if isinstance(a, dict)]
+    rows, pages = _paged(activities, page)
+    if page > pages:
+        return _error(PROGRAMME, f"page {page} is past the last page ({pages})")
+    result = {
+        **got["doc"],
+        "project": data.get("project") or {},
+        "counts": {key: data.get(key) for key in (
+            "activity_count", "wbs_count", "milestone_count", "resource_definition_count")
+            if data.get(key) is not None},
+        "project_start": data.get("project_start"),
+        "project_finish": data.get("project_finish"),
+        "milestones": out.get("milestones") or [],
+        "activities": rows, "page": page, "pages": pages,
+    }
+    return {"name": PROGRAMME, "ok": True, "result": result}
+
+
+def _by_layer(lines: list, shapes: list) -> list:
+    """The drawing's own totals per layer: how many lines and their length,
+    how many closed shapes and their area. Sums of the entities read, in the
+    order the layers first appear."""
+    layers: dict[str, dict] = {}
+
+    def row(entity: dict) -> dict:
+        return layers.setdefault(str(entity.get("layer") or ""), {
+            "layer": str(entity.get("layer") or ""), "lines": 0, "length_m": 0.0,
+            "closed_shapes": 0, "area_m2": 0.0})
+
+    for line in lines:
+        if isinstance(line.get("length_m"), (int, float)):
+            entry = row(line)
+            entry["lines"] += 1
+            entry["length_m"] += line["length_m"]
+    for shape in shapes:
+        if isinstance(shape.get("area_m2"), (int, float)):
+            entry = row(shape)
+            entry["closed_shapes"] += 1
+            entry["area_m2"] += shape["area_m2"]
+    return [{**entry, "length_m": round(entry["length_m"], 3), "area_m2": round(entry["area_m2"], 3)}
+            for entry in layers.values()]
+
+
+#: What the drawing reader says about its own reading, passed on as it is.
+_READING_FACTS = ("source_format", "drawing_units", "to_metres_factor", "entity_count",
+                  "total_length_m", "total_area_m2", "entities_skipped", "hatches_skipped",
+                  "pages_inspected", "pages_geometry_skipped", "rooms_count", "net_room_area_m2",
+                  "measurements_count", "areas_count")
+
+
+@tool(DRAWING, stores=False, owner="base", display_name="Drawing measures read",
+      schema=DRAWING_SCHEMA, kind="search", params={
+          "document_id": Param(label="document id", kind="text", required=True),
+          "page": Param(label="page of the list", kind="text", required=False),
+      }, when_to_use="When the answer needs a length or an area measured from a drawing file "
+                     "itself, by layer.",
+      when_not="For what a drawing's notes, title block or schedule say in words: search or "
+               "fetch the document. For a volume: a calculator, with the thickness given.")
+async def handle_drawing_measures_read(call: ToolCall) -> dict:
+    """``{document_id, filename, reading, layers, lines, closed_shapes, rooms,
+    page, pages}`` for one drawing document of the caller's project."""
+    got = await _read(call, DRAWING, "drawing_qto", (".dxf", ".dwg", ".pdf"))
+    if "reply" in got:
+        return got["reply"]
+    out, page = got["out"], got["page"]
+    lines = [m for m in out.get("measurements") or [] if isinstance(m, dict)]
+    shapes = [a for a in out.get("areas") or [] if isinstance(a, dict)]
+    rooms = [r for r in out.get("rooms") or [] if isinstance(r, dict)]
+    line_rows, line_pages = _paged(lines, page)
+    shape_rows, shape_pages = _paged(shapes, page)
+    room_rows, room_pages = _paged(rooms, page)
+    pages = max(line_pages, shape_pages, room_pages)
+    if page > pages:
+        return _error(DRAWING, f"page {page} is past the last page ({pages})")
+    result = {
+        **got["doc"],
+        "reading": {key: out[key] for key in _READING_FACTS if out.get(key) is not None},
+        "layers": _by_layer(lines, shapes),
+        "lines": line_rows, "closed_shapes": shape_rows,
+        **({"rooms": room_rows} if rooms else {}),
+        "page": page, "pages": pages,
+    }
+    return {"name": DRAWING, "ok": True, "result": result}
