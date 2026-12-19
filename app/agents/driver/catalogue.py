@@ -473,6 +473,32 @@ def _packs_or_empty() -> Dict[str, Any]:
         return {}
 
 
+def switched_off() -> frozenset:
+    """Every catalogue id (``tool:x``, ``workflow:x``, ``formula:x`` ...) that
+    has a line in a shipped kernel pack and no line of it is switched on
+    (``kernel_packs.approved_lines``: approved, not stale, loaded here). The
+    one source both the teaching and the offer read: what this names is not
+    offered to the model. An id with no pack line is not named here. Built
+    once per catalogue state (``_state_key``)."""
+    from app.agents.driver import kernel_packs
+
+    key = ("switched_off", _state_key())
+    if key not in _CACHE:
+        for old in [k for k in _CACHE if isinstance(k, tuple) and k[:1] == ("switched_off",)]:
+            del _CACHE[old]
+        packs = _packs_or_empty()
+        basis = kernel_packs._entries() if packs else {}
+        lined, on = set(), set()
+        for pack in packs.values():
+            for part, line in kernel_packs._lines(pack):
+                lined.add(line["id"])
+            on.update(ref.split("/", 1)[1] for ref in kernel_packs.approved_lines(pack, basis))
+            away = {ref.split("/", 1)[1] for ref in kernel_packs.not_loaded(pack, basis)}
+            lined -= away
+        _CACHE[key] = frozenset(lined - on)
+    return _CACHE[key]
+
+
 def registry_entries() -> List[Dict[str, Any]]:
     """Every entry as the registries alone declare it, no file's hint and no
     pack line read in, in the fixed order: what a catalogue file's facts are

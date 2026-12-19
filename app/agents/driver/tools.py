@@ -54,16 +54,19 @@ def offered(agent: Any, project_id: Optional[str], hat: Optional[str], disciplin
         spec = tool_registry.get(name)
         if spec is not None and spec.schema:
             tools.append(spec.schema)
-    from app.agents.driver import routes
+    from app.agents.driver import catalogue, routes
 
-    workflows = routes.catalogue()
+    # What the packs switch off is not offered: one source for the teaching
+    # and the offer (``catalogue.switched_off``), never a list here.
+    off = catalogue.switched_off()
+    tools = [t for t in tools if f"tool:{(t.get('function') or {}).get('name')}" not in off]
+    workflows = [w for w in routes.catalogue() if f"workflow:{w}" not in off]
     workflow = routes.schema(workflows)
     if workflow:
         # A package tool named like a catalogue workflow runs that workflow
         # by a second door; with two doors the model's choice between them
         # varies. The workflow is offered once, through run_workflow.
-        tools = [t for t in tools if (t.get("function") or {}).get("name") not in set(workflows)]
-    from app.agents.driver import catalogue
+        tools = [t for t in tools if (t.get("function") or {}).get("name") not in set(routes.catalogue())]
 
     # The catalogue's lookup comes last: the worn hat's tools still lead.
     return ([select_hat_schema(disciplines)] + lead_first(tools, hat)
