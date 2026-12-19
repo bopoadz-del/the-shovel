@@ -46,6 +46,23 @@ def _activity_id(a: Dict[str, Any]) -> str:
     return str(a.get("id") if a.get("id") is not None else "").strip()
 
 
+def activity_links(a: Dict[str, Any]) -> Any:
+    """An activity's links in the form the CPM kernel reads.
+
+    A schedule built from rows (``schedule_rows.build_from_rows``) keeps each
+    link's type and lag in ``links`` (``{"id", "type", "lag_days"}``) and only
+    the bare ids in ``predecessors``; those typed links are the ones the
+    built schedule was dated on, so they are carried with their type and
+    lag. An activity with no ``links`` hands over its ``predecessors`` as
+    given."""
+    typed = a.get("links")
+    if isinstance(typed, list) and typed:
+        return [{"id": link.get("id"), "type": link.get("type"),
+                 "lag": link.get("lag", link.get("lag_days"))}
+                if isinstance(link, dict) else link for link in typed]
+    return a.get("predecessors")
+
+
 def _links_label(raw: Any) -> str:
     """The workbook's Preds cell: each link as the kernel reads it -- the
     predecessor id, its type when it is not FS, and its lag when it has one."""
@@ -92,7 +109,7 @@ def _cpm(activities: List[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str, int]], i
         return {}, 0, []
     network = [{"id": _activity_id(a), "name": str(a.get("name") or ""),
                 "duration": a.get("duration", 0),
-                "predecessors": a.get("predecessors")}
+                "predecessors": activity_links(a)}
                for a in activities]
     envelope = run_calculation("cpm_network", {"activities": network})
     result = envelope.get("result") if isinstance(envelope, dict) else None
@@ -160,7 +177,7 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     for i in order:
         a, c = acts[i], cpm[i]
         s.cell(r, 1, i); s.cell(r, 2, a.get("wbs", "")); s.cell(r, 3, a.get("name", ""))
-        s.cell(r, 4, a.get("duration", 0)); s.cell(r, 5, _links_label(a.get("predecessors")))
+        s.cell(r, 4, a.get("duration", 0)); s.cell(r, 5, _links_label(activity_links(a)))
         s.cell(r, 6, c["es"]); s.cell(r, 7, c["ef"]); s.cell(r, 8, c["ls"]); s.cell(r, 9, c["lf"])
         s.cell(r, 10, c["tf"]); s.cell(r, 11, "YES" if c["critical"] else "")
         cc = s.cell(r, 12, (a.get("cost", 0) if has_cost else None)); cc.font = _INPUT; cc.number_format = _MONEY

@@ -179,16 +179,20 @@ def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
 
 
 def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], Any]:
-    """``(head, sheets)`` of one visible workbook of the project, read from
-    its stored bytes; ``sheets`` is ``None`` and ``head`` states the reason
-    when it cannot be read."""
+    """``(head, sheets)`` of one visible workbook named in the project, read
+    from its stored bytes; ``sheets`` is ``None`` and ``head`` states the
+    reason when it cannot be read. The workbook is looked for in the
+    project's own documents, then in its company's Master Corpus
+    (:func:`app.core.document_ref.locate`); ``head`` names the layer it
+    was read from."""
     from app.core import bill_aggregate, doc_index, document_ref, projects
 
-    doc = document_ref.find(project_id, document_id)
+    doc, _owner, layer = document_ref.locate(project_id, document_id)
     if doc is None or doc.get("retrieval_visible") is False:
-        return document_ref.no_such_document(project_id, document_id), None
+        return document_ref.no_such_document(
+            project_id, document_id, document_ref.places(project_id)), None
     document_id = doc.get("id")
-    head = {"document_id": document_id, "filename": doc.get("original_name")}
+    head = {"document_id": document_id, "filename": doc.get("original_name"), "layer": layer}
     ext = os.path.splitext(str(doc.get("original_name") or ""))[1].lower()
     if ext not in doc_index._SPREADSHEET_EXTS:
         return {**head, "status": "error", "reason": NOT_A_TABLE}, None

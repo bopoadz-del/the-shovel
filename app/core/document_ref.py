@@ -6,6 +6,10 @@ import json
 from typing import Any
 
 NO_DOCUMENT = "no_such_document_in_project"
+#: The layer a document opened for a project is read from: the project's own
+#: documents, or its company's Master Corpus (the retriever's layer names).
+OWN = "own"
+MASTER_CORPUS = "master_corpus"
 NOT_FOUND = "no such document in this project"
 #: How many name matches a miss lists back, and how long the whole reply may
 #: be as the model is sent it, whatever the project holds.
@@ -37,25 +41,62 @@ def find(project_id: str, value: Any) -> dict[str, Any] | None:
     return resolve(projects.list_documents(project_id), value)
 
 
+def places(project_id: str) -> list[tuple[str, str]]:
+    """Where a document named in ``project_id`` is looked for, in order, as
+    ``(owning project id, layer)``: the project's own documents, then its
+    company's Master Corpus (:func:`app.core.projects.company_corpus_id`)
+    when there is one. No other project is ever searched."""
+    from app.core import projects
+
+    out = [(project_id, OWN)]
+    corpus = projects.company_corpus_id(project_id)
+    if corpus:
+        out.append((corpus, MASTER_CORPUS))
+    return out
+
+
+def locate(project_id: str, value: Any) -> tuple[dict[str, Any] | None, str, str]:
+    """``(document, owning project id, layer)``: :func:`resolve` over each of
+    :func:`places` in turn, the first that holds ``value`` giving it; a
+    document of the project's own is found before a Master Corpus one of the
+    same name. ``(None, project_id, OWN)`` when no place holds it."""
+    from app.core import projects
+
+    for owner, layer in places(project_id):
+        doc = resolve(projects.list_documents(owner), value)
+        if doc is not None:
+            return doc, owner, layer
+    return None, project_id, OWN
+
+
 def size(reply: dict[str, Any]) -> int:
     """The length of ``reply`` as the driver serialises a tool result."""
     return len(json.dumps(reply, default=str))
 
 
-def no_such_document(project_id: str, value: Any) -> dict[str, Any]:
-    """The reply to a value that names no document: the reason, the document
-    count, the newest names containing the value (case ignored) within
+def no_such_document(project_id: str, value: Any,
+                     searched: list[tuple[str, str]] | None = None) -> dict[str, Any]:
+    """The reply to a value that names no document: the reason, the layers
+    searched (``searched``, as :func:`places` gives them; the project's own
+    documents when not given), the document count over them, the newest
+    names containing the value (case ignored), each with its layer, within
     :data:`LISTED` and :data:`MISS_CHARS`, and how to page the list."""
     from app.core import projects
 
-    docs = [d for d in projects.list_documents(project_id) if _visible(d)]
+    searched = searched or [(project_id, OWN)]
     text = str(value or "").strip().casefold()
-    found = [d for d in docs[::-1]
-             if text and text in str(d.get("original_name") or "").casefold()]
+    total = 0
+    found: list[tuple[dict[str, Any], str]] = []
+    for owner, layer in searched:
+        docs = [d for d in projects.list_documents(owner) if _visible(d)]
+        total += len(docs)
+        found += [(d, layer) for d in docs[::-1]
+                  if text and text in str(d.get("original_name") or "").casefold()]
     reply = {"status": "error", "reason": NO_DOCUMENT, "error": NOT_FOUND,
-             "documents_total": len(docs), "name_matches": len(found),
-             "documents": [{"document_id": d.get("id"), "filename": d.get("original_name")}
-                           for d in found[:LISTED]],
+             "searched": [layer for _owner, layer in searched],
+             "documents_total": total, "name_matches": len(found),
+             "documents": [{"document_id": d.get("id"), "filename": d.get("original_name"),
+                            "layer": layer} for d, layer in found[:LISTED]],
              "all_documents": "list_project_documents, then its offset argument"}
     while reply["documents"] and size(reply) > MISS_CHARS:
         reply["documents"].pop()

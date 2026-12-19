@@ -526,8 +526,8 @@ def format_chunks_as_system_message(
             "SOURCE CLASS — each excerpt below is tagged class=... . "
             "project_corpus is THIS project's own record; knowledge_base is "
             "curated cross-project reference material; template is a blank "
-            "or standard form; master_corpus is a disclosed fallback corpus "
-            "that is NOT this project.\n"
+            "or standard form; master_corpus is the company's Master Corpus: "
+            "the company's documents, not this project's own.\n"
         )
     if non_project and "project_corpus" in classes:
         header += (
@@ -536,7 +536,10 @@ def format_chunks_as_system_message(
             "the answer. Never present knowledge_base, template or "
             "master_corpus wording as what THIS contract, drawing or bill "
             "says; generic or standard wording never overrides this "
-            "project's own document. If a project_corpus excerpt states that "
+            "project's own document. Where a project_corpus excerpt and a "
+            "master_corpus excerpt both give a figure for the same thing, "
+            "state both, each with its own source document; the project's "
+            "own figure governs. If a project_corpus excerpt states that "
             "a schedule, appendix, section or clause is Not Used, blank, or "
             "not applicable, that IS the answer — do not describe what such "
             "a section contains in a standard form.\n"
@@ -845,35 +848,9 @@ from app.core.rag.retriever import (
     extract_query_identifiers,
     filename_matches_named_contracts,
     identifier_present_in_text,
+    order_by_layer,
     retrieve_with_filter,
 )
-
-
-def _drop_master_corpus_for_formula_fixture(
-    chunks: List[Any],
-    user_message: str,
-    project_id: Optional[str],
-) -> List[Any]:
-    """Drop tagged Master Corpus rows for a user-FIXTURE calculator ask.
-
-    Retrieve skip uses ``retrieval_query`` (may be follow-up-expanded).
-    The original composer string is the authority — live short asks
-    (``rebar lap``, ``pe_unit_convert``, ``slab formwork striking``)
-    must not keep a leaked ``layer=master_corpus`` chunk.
-    """
-    if not chunks:
-        return chunks
-    try:
-        from app.agents.runtime import should_suppress_master_corpus_fallback
-        if not should_suppress_master_corpus_fallback(project_id, user_message):
-            return chunks
-        return [
-            c for c in chunks
-            if getattr(c, "layer", "own") != "master_corpus"
-        ]
-    except Exception:  # noqa: BLE001 — strip is best-effort
-        _LOG.debug("formula-fixture MC strip skipped", exc_info=True)
-        return chunks
 
 
 from app.core.rag import audit as _audit
@@ -1401,9 +1378,6 @@ def rag_inject(
         retrieval_query, project_id, k=retrieval_pool_k,
         operator_text=user_message,
     )
-    chunks = _drop_master_corpus_for_formula_fixture(
-        chunks, user_message, project_id,
-    )
     top_score = (max(c.score or 0 for c in chunks) if chunks else 0.0)
 
     # Identifier precision gate: if the user asks for a specific reference
@@ -1458,9 +1432,9 @@ def rag_inject(
             chunks = scoped
             top_score = max(c.score or 0 for c in chunks)
 
-    # STEP 0b — did the answer fall back to the Master Corpus because this
-    # project has no usable documents of its own? Any chunk tagged
-    # ``master_corpus`` by the retriever means yes; the runtime discloses it.
+    # Audit flag: is a Master Corpus excerpt in this turn's set? A record
+    # only -- the Master Corpus is a standing labelled layer, so nothing in
+    # the answer is worded from this flag.
     fallback_used = any(getattr(c, "layer", "own") == "master_corpus" for c in chunks)
 
     audit_rec: Dict[str, Any] = {
@@ -1526,12 +1500,15 @@ def rag_inject(
         tie_key=lambda c: tie_break_key(c, _tie_terms))
     kept, total_tokens = apply_token_cap(
         handed_pool, query=user_message or "", reasons=drop_reasons)
+    # The handed set and the cap above order by score; the model reads no
+    # Master Corpus excerpt ahead of the project's own (``order_by_layer``).
+    kept = order_by_layer(kept)
     sys_msg = format_chunks_as_system_message(
         kept, total_candidates=len(chunks), query=user_message or "",
     )
 
-    # Recompute against the injected set: the token cap may have dropped the
-    # master-corpus chunk, in which case the answer is NOT a fallback answer.
+    # Recompute against the injected set: the token cap may have dropped
+    # every Master Corpus chunk, and the audit records what was handed.
     kept_fallback_used = any(
         getattr(c, "layer", "own") == "master_corpus" for c in kept
     )

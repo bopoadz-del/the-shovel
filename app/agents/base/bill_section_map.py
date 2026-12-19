@@ -97,4 +97,10 @@ async def handle_bill_section_map(call: ToolCall) -> dict:
         if filename:
             hit["filename"] = filename
         found.append(hit)
-    return {"name": NAME, "ok": True, "result": {"document_id": doc_id, "results": found}}
+    result = {"document_id": doc_id, "results": found}
+    if not found:
+        # An empty list is a fact about this document's indexed text, said in
+        # words: silence here reads as a bill with no sections.
+        result["note"] = ("this document's indexed text prints no bill section heading; "
+                          "a bill built as a workbook lists its sections through the bill rows reader")
+    return {"name": NAME, "ok": True, "result": result}

@@ -253,7 +253,7 @@ def fetchable(monkeypatch):
             {"id": "b", "original_name": "wall schedule.docx", "file_path": "y"}]
     monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
     monkeypatch.setattr(retriever, "_general_knowledge_project_ids", lambda: [])
-    monkeypatch.setattr(retriever, "_master_corpus_fallback_id", lambda: None)
+    monkeypatch.setattr(projects, "company_corpus_id", lambda pid: None)
     monkeypatch.setattr(retriever, "available", lambda: False)
     monkeypatch.setattr(runtime, "_partial_read_note_for_doc", lambda doc: None)
     monkeypatch.setattr(doc_index, "extract_document_text", lambda path, name: "word " * 50)

@@ -169,13 +169,13 @@ NON_CORPUS_TOOLS: frozenset[str] = frozenset({
 # Source classes whose material may be cited as the project's own words.
 #
 # ``master_corpus`` is here and ``knowledge_base``/``template`` are not, and
-# the asymmetry is deliberate. The master corpus is the DISCLOSED empty/thin
-# fallback (STEP 0b): when it is in play it is the only corpus there is, the
-# runtime already labels the answer as a fallback, and refusing its
-# identifiers would strip the attribution off every answer on that path. A
-# curated reference note or a blank form is the opposite case -- the project
-# corpus is right there, and lending a standard form's identifiers to a claim
-# about this contract is exactly the template-quoted-as-the-contract defect.
+# the asymmetry is deliberate. The master corpus is the company's Master
+# Corpus layer: the company's own documents, labelled as that layer on every
+# excerpt and cited by their own file names, so refusing its identifiers
+# would strip the attribution off every answer that uses it. A curated
+# reference note or a blank form is the opposite case -- lending a standard
+# form's identifiers to a claim about this contract is exactly the
+# template-quoted-as-the-contract defect.
 CITABLE_CLASSES: frozenset[str] = frozenset(
     {"project_corpus", "master_corpus", "user"}
 )
@@ -545,7 +545,7 @@ def _tool_passage_records(messages: Iterable[dict[str, Any]] | None) -> list[Evi
                 text=body,
                 source_name=str(hit.get("filename") or hit.get("doc_name") or hit.get("original_name")
                                 or doc_id or ""),
-                source_class="general_knowledge" if layer == "general_knowledge" else "project_corpus",
+                source_class=layer if layer in ("general_knowledge", "master_corpus") else "project_corpus",
                 chunk_index=hit.get("chunk_index") if isinstance(hit.get("chunk_index"), int) else None,
                 doc_id=str(doc_id) if doc_id else None,
                 page=page if isinstance(page, int) else None,

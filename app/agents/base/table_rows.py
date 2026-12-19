@@ -13,7 +13,9 @@ from app.lib.formula_registry import Param
 
 READ = table_rows.READ_TOOL
 AGGREGATE = "table_rows_aggregate"
-_DOC = {"type": "string", "description": "The workbook's document id."}
+_DOC = {"type": "string", "description": (
+    "The workbook's document id or exact file name: the project's own documents are "
+    "looked in first, then the company's Master Corpus; the result's layer says which.")}
 
 READ_SCHEMA = {"type": "function", "function": {"name": READ, "description": (
     "Read a workbook (.xlsx, .xls, .csv) of the project row by row. Without sheet: its "
@@ -129,6 +131,7 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
                           for s in result.get("sheets") or []]
         result = {**result, "results": [{
             "document_id": result.get("document_id"), "filename": result.get("filename"),
+            "layer": result.get("layer"),
             "section": result.get("name") or "sheets", "text": "\n".join(lines)}]}
     return _result(READ, result)
 

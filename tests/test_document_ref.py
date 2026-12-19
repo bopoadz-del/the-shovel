@@ -71,7 +71,8 @@ def test_no_such_document_lists_at_most_twenty_name_matches_newest_first(monkeyp
     assert (out["status"], out["reason"]) == ("error", "no_such_document_in_project")
     assert out["error"] == "no such document in this project"
     assert (out["documents_total"], out["name_matches"]) == (held + 1, held)
-    assert out["documents"] == [{"document_id": f"k{i}", "filename": f"Silo {i}"}
+    assert out["searched"] == ["own"]
+    assert out["documents"] == [{"document_id": f"k{i}", "filename": f"Silo {i}", "layer": "own"}
                                 for i in range(held - 1, held - 1 - listed, -1)]
     assert "list_project_documents" in out["all_documents"] and "offset" in out["all_documents"]
 
@@ -168,7 +169,9 @@ def shelf(monkeypatch, tmp_path):
         _doc(f"d-{tag}", "lane works.bill.xlsx", path=str(tmp_path / "lane.xlsx"),
              metadata={"derivation": bill_derived.DERIVATION, "derived_from": f"s-{tag}"}),
     ]
-    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
+    # Only the project holds them: a general-knowledge library or a Master
+    # Corpus a document tool also looks in holds none of these.
+    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs if pid == f"p-{tag}" else [])
     monkeypatch.setattr(projects, "count_documents", lambda pid, **_kw: len(docs))
     monkeypatch.setattr(projects, "materialize_document_path", lambda d: d["path"])
     return f"p-{tag}", {d["original_name"]: d["id"] for d in docs}
