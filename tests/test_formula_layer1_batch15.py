@@ -32,14 +32,17 @@ product's output.
                         DISPOSITION_PROPOSED -> DISPOSITION_REVIEWED ->
                         APPROVED -> IMPLEMENTING -> VERIFYING -> CLOSED;
                         CLOSED has no next step.
-  * design status       valid = {FOR_COMMENT, ACCEPTANCE, BUY_OFF,
-                        PENDING_DEBRIEF, SUPERSEDED}; forbidden = {APPROVED,
-                        APPROVAL, SIGN_OFF}; anything else is invalid.
-  * review timeline     period = workshop - distribution in calendar days;
-                        under 7 days fails the minimum, 7 to 14 inclusive is
-                        compliant, over 14 is compliant with a "consider
-                        issuing closer" note, and an unparseable date is an
-                        error.
+  * design status       19 Dec (Job 4c): no shipped status set. The rule is
+                        the project's own design-review procedure text, given
+                        by the caller as procedure_text: a status it forbids
+                        is invalid; where it lists the statuses, one outside
+                        the list is invalid; spaces, hyphens and underscores
+                        read alike; no procedure text is asked for.
+  * review timeline     period = workshop - distribution in calendar days,
+                        checked against the minimum the caller's procedure
+                        text states (19 Dec, Job 4c: no shipped 7/14 days);
+                        a period in working days is not judged; an
+                        unparseable date is an error.
 
 All inputs are invented; no project, person or document is named.
 """
@@ -48,6 +51,7 @@ from __future__ import annotations
 import pytest
 
 from app.lib.construction_formulas import run_calculation
+from tests import design_review_procedures as _drp
 
 
 def _ok(name: str, params: dict) -> dict:
@@ -202,31 +206,50 @@ G4 = "validate_design_status"
 _G4_OUT = ("valid",)
 
 
-@pytest.mark.parametrize("given", [
-    "FOR_COMMENT",     # a valid status, exactly as declared
-    "pending debrief",  # a valid status written lowercase with a space
-    "BUY_OFF",         # another valid status
+# Each status is given to two unrelated procedures: one that allows it and
+# one that refuses it -- the verdict is the procedure's, not the word's.
+@pytest.mark.parametrize("given, allows, refuses", [
+    ("FOR_COMMENT", _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF, _drp.LISTS_IFC_IFR_IFI),
+    # lowercase with a space reads as PENDING DEBRIEF in the list
+    ("pending debrief", _drp.LISTS_PENDING_DEBRIEF, _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF),
+    ("BUY_OFF", _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF, _drp.LISTS_PENDING_DEBRIEF),
 ])
-def test_g4_t(given):
-    assert _ok(G4, {"design_status": given})["valid"] is True
+def test_g4_t(given, allows, refuses):
+    assert _ok(G4, {"design_status": given, "procedure_text": allows})["valid"] is True
+    assert _ok(G4, {"design_status": given, "procedure_text": refuses})["valid"] is False
 
 
-@pytest.mark.parametrize("given, forbidden", [
-    ("APPROVED", True),   # forbidden: APPROVED on a design document
-    ("sign-off", True),   # forbidden: sign-off normalises to SIGN_OFF
-    ("BOGUS", False),     # neither valid nor forbidden: just invalid
+@pytest.mark.parametrize("given, refuses, named, allows", [
+    # forbidden by name in one procedure, not forbidden by another
+    ("APPROVED", _drp.FORBIDS_APPROVED, "APPROVED", _drp.FORBIDS_REJECTED),
+    # sign-off reads as the procedure's SIGN-OFF
+    ("sign-off", _drp.FORBIDS_SIGN_OFF, "SIGN-OFF", _drp.FORBIDS_APPROVED),
+    # outside one procedure's list; another procedure forbids only REJECTED
+    ("BOGUS", _drp.LISTS_IFC_IFR_IFI, "IFC, IFR, IFI", _drp.FORBIDS_REJECTED),
 ])
-def test_g4_b_invalid_or_forbidden(given, forbidden):
-    r = _ok(G4, {"design_status": given})
+def test_g4_b_invalid_or_forbidden(given, refuses, named, allows):
+    r = _ok(G4, {"design_status": given, "procedure_text": refuses})
     assert r["valid"] is False
-    if forbidden:
-        assert "forbidden" in r["message"].lower()
-    else:
-        assert "not a valid" in r["message"].lower()
+    # the message names the procedure's own word(s), as the caller gave them
+    assert named in r["message"]
+    assert _ok(G4, {"design_status": given, "procedure_text": allows})["valid"] is True
 
 
 def test_g4_m():
-    _asks(G4, {}, "design review status", _G4_OUT)
+    _asks(G4, {"procedure_text": _drp.FORBIDS_APPROVED}, "design review status", _G4_OUT)
+
+
+@pytest.mark.parametrize("params", [
+    {"design_status": "APPROVED"},
+    {"design_status": "FOR_COMMENT", "procedure_text": "   "},
+])
+def test_g4_m_procedure_text(params):
+    # no procedure text: asked for, no verdict
+    _asks(G4, params, "procedure_text", _G4_OUT)
+
+
+def test_g4_b_procedure_states_no_status_rule():
+    _refuses(G4, {"design_status": "APPROVED", "procedure_text": _drp.STATES_NO_RULE}, _G4_OUT)
 
 
 # ---------------------------------------------------------------- G5 design review timeline
@@ -234,46 +257,72 @@ G5 = "check_review_timeline"
 _G5_OUT = ("compliant", "distribution_period_days")
 
 
-@pytest.mark.parametrize("dist, workshop, days", [
-    ("2026-01-01", "2026-01-10", 9),    # 9 days: inside the 7..14 window
-    ("2026-01-01", "2026-01-08", 7),    # 7 days: exactly the minimum
-    ("2026-01-01", "2026-01-15", 14),   # 14 days: exactly the maximum
+# The same dates meet one procedure's minimum and fail another's.
+@pytest.mark.parametrize("dist, workshop, days, meets, fails", [
+    ("2026-01-01", "2026-01-10", 9, _drp.PERIOD_7_CALENDAR, _drp.PERIOD_14_CALENDAR),
+    ("2026-01-01", "2026-01-08", 7, _drp.PERIOD_7_CALENDAR, _drp.PERIOD_14_CALENDAR),  # on 7
+    ("2026-01-01", "2026-01-04", 3, _drp.PERIOD_3_CALENDAR, _drp.PERIOD_7_CALENDAR),   # on 3
+    ("2026-01-01", "2026-01-15", 14, _drp.PERIOD_14_CALENDAR, None),                   # on 14
 ])
-def test_g5_t_compliant(dist, workshop, days):
-    r = _ok(G5, {"distribution_date": dist, "workshop_date": workshop})
+def test_g5_t_compliant(dist, workshop, days, meets, fails):
+    r = _ok(G5, {"distribution_date": dist, "workshop_date": workshop, "procedure_text": meets})
     assert r["distribution_period_days"] == days
     assert r["compliant"] is True
+    if fails is not None:
+        r = _ok(G5, {"distribution_date": dist, "workshop_date": workshop, "procedure_text": fails})
+        assert r["distribution_period_days"] == days
+        assert r["compliant"] is False
 
 
-@pytest.mark.parametrize("dist, workshop, days", [
-    ("2026-01-01", "2026-01-07", 6),     # 6 days: under the 7-day minimum
-    ("2026-01-01", "2025-12-25", -7),    # workshop before distribution
+@pytest.mark.parametrize("dist, workshop, days, fails, meets", [
+    ("2026-01-01", "2026-01-07", 6, _drp.PERIOD_7_CALENDAR, _drp.PERIOD_3_CALENDAR),
+    ("2026-01-01", "2026-01-14", 13, _drp.PERIOD_14_CALENDAR, _drp.PERIOD_7_CALENDAR),
 ])
-def test_g5_b_under_minimum(dist, workshop, days):
-    r = _ok(G5, {"distribution_date": dist, "workshop_date": workshop})
+def test_g5_b_under_minimum(dist, workshop, days, fails, meets):
+    r = _ok(G5, {"distribution_date": dist, "workshop_date": workshop, "procedure_text": fails})
     assert r["distribution_period_days"] == days
+    assert r["compliant"] is False
+    assert _ok(G5, {"distribution_date": dist, "workshop_date": workshop,
+                    "procedure_text": meets})["compliant"] is True
+
+
+@pytest.mark.parametrize("procedure", [_drp.PERIOD_3_CALENDAR, _drp.PERIOD_7_CALENDAR])
+def test_g5_b_workshop_before_distribution_fails(procedure):
+    r = _ok(G5, {"distribution_date": "2026-01-01", "workshop_date": "2025-12-25",
+                 "procedure_text": procedure})
+    assert r["distribution_period_days"] == -7
     assert r["compliant"] is False
 
 
 @pytest.mark.parametrize("workshop, days", [
-    ("2026-01-20", 19),   # 19 days: still compliant, the rule names its 14-day max
-    ("2026-01-22", 21),   # 21 days: same, farther past the maximum
+    ("2026-01-20", 19),
+    ("2026-01-22", 21),
 ])
-def test_g5_b_over_maximum_notes_not_fails(workshop, days):
-    r = _ok(G5, {"distribution_date": "2026-01-01", "workshop_date": workshop})
+def test_g5_b_working_day_period_is_not_judged(workshop, days):
+    # a period in working days: which days are working days is not stated,
+    # so no verdict; the same dates under a calendar-day period are judged
+    _refuses(G5, {"distribution_date": "2026-01-01", "workshop_date": workshop,
+                  "procedure_text": _drp.PERIOD_10_WORKING}, ("compliant",))
+    r = _ok(G5, {"distribution_date": "2026-01-01", "workshop_date": workshop,
+                 "procedure_text": _drp.PERIOD_14_CALENDAR})
     assert r["distribution_period_days"] == days
     assert r["compliant"] is True
-    assert "maximum" in r["message"].lower()
 
 
 def test_g5_b_unparseable_date_refused():
-    _refuses(G5, {"distribution_date": "1st April", "workshop_date": "2026-01-10"}, _G5_OUT)
+    _refuses(G5, {"distribution_date": "1st April", "workshop_date": "2026-01-10",
+                  "procedure_text": _drp.PERIOD_7_CALENDAR}, _G5_OUT)
 
 
-@pytest.mark.parametrize("missing", ["distribution date", "workshop date"])
+def test_g5_b_procedure_states_no_period():
+    _refuses(G5, {"distribution_date": "2026-01-01", "workshop_date": "2026-01-10",
+                  "procedure_text": _drp.STATES_NO_RULE}, ("compliant",))
+
+
+@pytest.mark.parametrize("missing", ["distribution date", "workshop date", "procedure_text"])
 def test_g5_m(missing):
-    if missing == "distribution date":
-        params = {"workshop_date": "2026-01-10"}
-    else:
-        params = {"distribution_date": "2026-01-01"}
+    params = {"distribution_date": "2026-01-01", "workshop_date": "2026-01-10",
+              "procedure_text": _drp.PERIOD_7_CALENDAR}
+    params.pop({"distribution date": "distribution_date", "workshop date": "workshop_date",
+                "procedure_text": "procedure_text"}[missing])
     _asks(G5, params, missing, _G5_OUT)

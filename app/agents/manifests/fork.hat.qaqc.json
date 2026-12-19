@@ -122,14 +122,14 @@
       },
       {
         "id": "validate_design_status",
-        "description": "Validate design review status and timeline compliance",
+        "description": "Check a design document status against the project's own design-review procedure text (given by the caller); checks only what that procedure states",
         "implemented_by": "app.agents.hats.qaqc.formulas.design_review_rules.validate_design_status",
         "domain": "qaqc",
         "tier": "strategic"
       },
       {
         "id": "check_review_timeline",
-        "description": "Check if a review is within its allowed timeline",
+        "description": "Check a review package distribution period against the period the project's own design-review procedure text (given by the caller) states",
         "implemented_by": "app.agents.hats.qaqc.formulas.design_review_rules.check_review_timeline",
         "domain": "qaqc",
         "tier": "operational"

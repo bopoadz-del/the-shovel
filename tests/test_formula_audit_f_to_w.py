@@ -20,6 +20,8 @@ import math
 from tests.example_project_rates import MOBILIZATION_RATES, SUPERVISION_RATIOS
 import pytest
 
+from tests import design_review_procedures as _drp
+
 from app.lib.construction_formulas import available_calculations, run_calculation
 from app.lib.construction_formulas_quantities import (
     FW_ROUTE_NAMES,
@@ -1625,11 +1627,18 @@ def test_audit_next_ncr_status(current, following):
     _err("next_ncr_status", ncr_status=current + "_X")
 
 
-@pytest.mark.parametrize("given, valid", [
-    ("SIGN-OFF", False),
-    ("pending debrief", True),
+# 19 Dec, Job 4c: the status rule is the project's own procedure text, given
+# by the caller; the same status word passes one procedure and fails another.
+@pytest.mark.parametrize("given, refuses, allows", [
+    ("SIGN-OFF", _drp.FORBIDS_SIGN_OFF, _drp.FORBIDS_APPROVED),
+    ("pending debrief", _drp.LISTS_COMMENT_ACCEPTANCE_BUYOFF, _drp.LISTS_PENDING_DEBRIEF),
 ])
-def test_audit_validate_design_status(given, valid):
-    r = _ok("validate_design_status", design_status=given)
-    assert r["valid"] is valid
-    assert given in r["message"]
+def test_audit_validate_design_status(given, refuses, allows):
+    for procedure, valid in ((refuses, False), (allows, True)):
+        r = _ok("validate_design_status", design_status=given, procedure_text=procedure)
+        assert r["valid"] is valid
+        assert r["design_status"] == given
+    # No procedure text: asked for, no verdict.
+    env = _err("validate_design_status", expect="needs_input", design_status=given)
+    assert env["missing"] == ["procedure_text"]
+    assert "result" not in env

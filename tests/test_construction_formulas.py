@@ -283,8 +283,14 @@ _SMOKE_INPUTS = {
         document_text="Engineer approval of the design drawing.",
         procedure_text="Design review: do not use the word 'approval' on a design drawing."),
     "next_ncr_status": dict(ncr_status="IMPLEMENTING"),
-    "validate_design_status": dict(design_status="BUY_OFF"),
-    "check_review_timeline": dict(distribution_date="2026-02-02", workshop_date="2026-02-12"),
+    "validate_design_status": dict(
+        design_status="BUY_OFF",
+        procedure_text=("Design review procedure: the review statuses are FOR COMMENT, "
+                        "ACCEPTANCE and BUY-OFF.")),
+    "check_review_timeline": dict(
+        distribution_date="2026-02-02", workshop_date="2026-02-12",
+        procedure_text=("Design review procedure: the package shall be distributed at least "
+                        "5 calendar days before the workshop.")),
 }
 
 
