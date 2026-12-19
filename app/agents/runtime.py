@@ -9440,10 +9440,6 @@ _PART_SUMMARY_MISS_RE = re.compile(
     r"(?i)part\s+summary|priced\s+boq|not\s+found|could\s+not\s+find|"
     r"cannot\s+find|no\s+(?:printed\s+)?total",
 )
-_MILESTONES_ONLY_RE = re.compile(
-    r"(?i)milestones?\s+1\s*[–-]\s*5\s+only|none of those are\s+"
-    r"northern|no northern",
-)
 
 
 def _graft_combined_part_summary_total(
@@ -9559,7 +9555,6 @@ def _graft_named_community_tfc_span(
             or body == _EMPTY_RESPONSE_FALLBACK
             or _GENERIC_ACK_RE.search(body)
             or _MISSING_PARTICULAR_RE.search(body)
-            or _MILESTONES_ONLY_RE.search(body)
             or re.search(
                 r"(?i)cannot (?:answer|confirm|find)|could not|"
                 r"not in the (?:retrieved )?excerpts",
