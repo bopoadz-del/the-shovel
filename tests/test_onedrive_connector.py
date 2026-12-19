@@ -267,3 +267,23 @@ def test_signed_state_is_one_purpose_one_use_and_lands_inside_the_app(
     assert r.status_code == 302
     assert r.headers["location"] == (
         f"https://app.example.test{lands}?onedrive=error&reason=invalid_state")
+
+
+@pytest.mark.parametrize("query,escaped,item", [
+    ("it's a/b", "search(q='it%27%27s%20a%2Fb')", _file("s1", "method-statement.txt")),
+    ("", "/root/children", _folder("s2", "Approved shop drawings")),
+])
+def test_block_list_uses_the_same_escaped_search_and_reads_graph_items(ms, query, escaped, item):
+    import asyncio
+    from app.blocks.onedrive import OneDriveBlock
+    ms.tree = {"root": [item]}
+    out = asyncio.run(OneDriveBlock().process(query, {"operation": "list",
+                                                      "access_token": "made-up-access"}))
+    assert escaped in ms.seen[-1].url.raw_path.decode()
+    assert ms.seen[-1].headers["Authorization"] == "Bearer made-up-access"
+    if query:
+        # The fake answers every search with an empty result.
+        assert out == {"status": "success", "operation": "list", "files": [], "total": 0}
+    else:
+        assert out["status"] == "success" and out["total"] == 1
+        assert (out["files"][0]["name"], out["files"][0]["type"]) == (item["name"], "folder")
