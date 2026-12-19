@@ -118,9 +118,16 @@ def _doc_names(c, pid):
     return sorted(d.get("name") or d.get("original_name") for d in docs)
 
 
-def test_sign_in_list_import_skip_refresh_disconnect(ms, monkeypatch):
-    ms.tree = {"root": [_file("i1", "curing-note.txt"), _folder("f1", "Specs")]}
-    ms.files = {"i1": b"Curing period stated in this note: 7 days."}
+@pytest.mark.parametrize("fname,body,tenant,query,escaped", [
+    ("curing-note.txt", b"Curing period stated in this note: 7 days.", "",
+     "it's a/b", "search(q='it%27%27s%20a%2Fb')"),
+    ("pile-log.md", b"# Pile P7\nToe level -18.4 m.", "made-up-tenant",
+     "o'neil & co", "search(q='o%27%27neil%20%26%20co')"),
+])
+def test_sign_in_list_import_skip_refresh_disconnect(ms, monkeypatch, fname, body, tenant,
+                                                     query, escaped):
+    ms.tree = {"root": [_file("i1", fname), _folder("f1", "Specs")]}
+    ms.files = {"i1": body}
     with TestClient(app) as c:
         # Unconfigured: status says why, connect refuses with that reason.
         st = c.get("/v1/onedrive/status", headers=H).json()
@@ -128,8 +135,11 @@ def test_sign_in_list_import_skip_refresh_disconnect(ms, monkeypatch):
         assert c.get("/v1/onedrive/connect", headers=H).status_code == 503
 
         _configure(monkeypatch)
+        if tenant:
+            monkeypatch.setenv("AZURE_TENANT_ID", tenant)
         url, r = _sign_in(c)
-        assert url.startswith("https://login.microsoftonline.com/common/oauth2/v2.0/authorize")
+        assert url.startswith(
+            f"https://login.microsoftonline.com/{tenant or 'common'}/oauth2/v2.0/authorize")
         assert r.status_code == 302 and "onedrive=connected" in r.headers["location"]
         assert ms.token_forms[-1]["grant_type"] == "authorization_code"
         st = c.get("/v1/onedrive/status", headers=H).json()
@@ -141,12 +151,10 @@ def test_sign_in_list_import_skip_refresh_disconnect(ms, monkeypatch):
         assert "reason=invalid_state" in r.headers["location"]
 
         listed = c.get("/v1/onedrive/files", headers=H).json()["files"]
-        assert {(f["name"], f["kind"]) for f in listed} == {("curing-note.txt", "file"),
-                                                           ("Specs", "folder")}
+        assert {(f["name"], f["kind"]) for f in listed} == {(fname, "file"), ("Specs", "folder")}
         # Search text is an escaped OData literal, not raw text in the address.
-        c.get("/v1/onedrive/files", headers=H, params={"q": "it's a/b"})
-        raw = ms.seen[-1].url.raw_path.decode()
-        assert "search(q='it%27%27s%20a%2Fb')" in raw
+        c.get("/v1/onedrive/files", headers=H, params={"q": query})
+        assert escaped in ms.seen[-1].url.raw_path.decode()
         # A next link that is not Graph's is refused, nothing is fetched.
         n = len(ms.seen)
         assert c.get("/v1/onedrive/files", headers=H,
@@ -156,16 +164,16 @@ def test_sign_in_list_import_skip_refresh_disconnect(ms, monkeypatch):
         pid = _project(c, "Imported from OneDrive")
         app.dependency_overrides[require_user] = lambda: {"user_id": USER, "role": "user"}
         assert c.post(f"/v1/projects/{pid}/onedrive/import", headers=H,
-                      json={"file_id": "i1", "name": "curing-note.txt"}).status_code == 403
+                      json={"file_id": "i1", "name": fname}).status_code == 403
         app.dependency_overrides[require_user] = lambda: dict(ADMIN)
         r = c.post(f"/v1/projects/{pid}/onedrive/import", headers=H,
-                   json={"file_id": "i1", "drive_id": "d1", "name": "curing-note.txt"})
+                   json={"file_id": "i1", "drive_id": "d1", "name": fname})
         assert r.status_code == 201 and r.json()["imported_count"] == 1
-        assert _doc_names(c, pid) == ["curing-note.txt"]
+        assert _doc_names(c, pid) == [fname]
         again = c.post(f"/v1/projects/{pid}/onedrive/import", headers=H,
-                       json={"file_id": "i1", "drive_id": "d1", "name": "curing-note.txt"}).json()
+                       json={"file_id": "i1", "drive_id": "d1", "name": fname}).json()
         assert again["imported_count"] == 0 and again["skipped"][0]["reason"].startswith("unchanged")
-        assert _doc_names(c, pid) == ["curing-note.txt"]
+        assert _doc_names(c, pid) == [fname]
 
         # An expired sign-in is refreshed with the stored refresh token.
         tok = drive_auth.load_token(USER, provider="onedrive")
@@ -190,23 +198,37 @@ def _index(c, pid, folder):
     return c.get(r.json()["status_url"], headers=H).json()
 
 
-def test_two_folder_trees_give_two_projects_and_report_what_cannot_come(ms, monkeypatch):
+_TREES = [
+    ({"A": [_file("a1", "slab-pour.txt"), _folder("A2", "deeper")],
+      "A2": [_file("a2", "rebar-cover.txt"),
+             {"id": "nb", "name": "Site notebook", "package": {"type": "oneNote"},
+              "parentReference": {"driveId": "d1"}}],
+      "B": [_file("b1", "roof-membrane.txt"), _file("b2", "photo.exe")]},
+     {"a1": b"Pour sequence one.", "a2": b"Cover 40 mm.", "b1": b"Membrane laps 100 mm."},
+     ["rebar-cover.txt", "slab-pour.txt"], ["roof-membrane.txt"]),
+    ({"A": [_folder("A2", "level-2"), _file("a1", "door-schedule.csv")],
+      "A2": [_file("a2", "fire-rating.txt"),
+             {"id": "nb", "name": "Site notebook", "package": {"type": "oneNote"},
+              "parentReference": {"driveId": "d1"}}],
+      "B": [_file("b1", "hvac-ducts.txt"), _file("b2", "photo.exe"), _file("b3", "valves.txt")]},
+     {"a1": b"D01,60 min", "a2": b"Rating 120 min.", "b1": b"Duct gauge 0.8 mm.",
+      "b3": b"Gate valves DN100."},
+     ["door-schedule.csv", "fire-rating.txt"], ["hvac-ducts.txt", "valves.txt"]),
+]
+
+
+@pytest.mark.parametrize("tree,files,want_a,want_b", _TREES)
+def test_two_folder_trees_give_two_projects_and_report_what_cannot_come(
+        ms, monkeypatch, tree, files, want_a, want_b):
     _configure(monkeypatch)
-    ms.tree = {
-        "A": [_file("a1", "slab-pour.txt"), _folder("A2", "deeper")],
-        "A2": [_file("a2", "rebar-cover.txt"),
-               {"id": "nb", "name": "Site notebook", "package": {"type": "oneNote"},
-                "parentReference": {"driveId": "d1"}}],
-        "B": [_file("b1", "roof-membrane.txt"), _file("b2", "photo.exe")],
-    }
-    ms.files = {"a1": b"Pour sequence one.", "a2": b"Cover 40 mm.", "b1": b"Membrane laps 100 mm."}
+    ms.tree, ms.files = tree, files
     with TestClient(app) as c:
         _sign_in(c)
         pa, pb = _project(c, "Tree A"), _project(c, "Tree B")
         ja, jb = _index(c, pa, "A"), _index(c, pb, "B")
         assert ja["status"] == "done" and jb["status"] == "done"
-        assert _doc_names(c, pa) == ["rebar-cover.txt", "slab-pour.txt"]
-        assert _doc_names(c, pb) == ["roof-membrane.txt"]
+        assert _doc_names(c, pa) == want_a
+        assert _doc_names(c, pb) == want_b
         # Nothing is dropped in silence: the OneNote and the unsupported file say why.
         reasons_a = {s["name"]: s["reason"] for s in ja["skipped"]}
         assert "oneNote" in reasons_a["Site notebook"]
@@ -214,4 +236,4 @@ def test_two_folder_trees_give_two_projects_and_report_what_cannot_come(ms, monk
         assert "not in allowlist" in reasons_b["photo.exe"]
         # Indexing the same tree again brings nothing new.
         assert _index(c, pa, "A")["imported_count"] == 0
-        assert _doc_names(c, pa) == ["rebar-cover.txt", "slab-pour.txt"]
+        assert _doc_names(c, pa) == want_a
