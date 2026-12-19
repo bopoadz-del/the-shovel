@@ -67,8 +67,6 @@ _REMOVED_SHIPPED_SENTENCES = (
     "Never use \"APPROVED\" for design documents.",
     "Minimum review distribution period before a workshop: 7 calendar days.",
     "A design review package must be distributed at least 7 calendar days before the workshop.",
-    "No work resumption after a STOP WORK order without PMC Project Director written sign-off.",
-    "No work resumption without PMC Project Director sign-off.",
 )
 
 
@@ -96,8 +94,8 @@ def test_removed_shipped_design_review_sentences_are_not_produced(view):
             assert sentence not in text, sentence
         return
     # The numbered CRITICAL RULES block keeps the owner's contract rules (the
-    # design-directive, RFM, stop-work, payment-form and NCR rules; the
-    # stop-work rule no longer names one job's role) and lost the two shipped
+    # design-directive, RFM, stop-work, payment-form and NCR rules, each as
+    # the owner wrote it) and lost the two shipped
     # design-review lines: five numbered rules, three rows each.
     numbered = [r for r in rows if r["source"].startswith("construction_expert.txt:rules:numbered")]
     assert len(numbered) == 15
