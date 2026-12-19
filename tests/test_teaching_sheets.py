@@ -117,12 +117,15 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 # profile without the kit holds fewer of them; both counts are pinned.
 # (19 Dec, Job 4b: money_and_contract lost formula:enforce_critical_rules, off
 # after its words changed; 45 -> 44 with the kit, 31 -> 30 without.)
+# (19 Dec, Job ON-2: tool:generate_wbs and tool:bill_section_map switched on;
+# time_and_supply 64 -> 65 with the kit, 56 -> 57 without; measurement
+# 35 -> 36 under both.)
 _SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 44,
-                         "sheet:time_and_supply": 64,
-                         "sheet:measurement": 35, "sheet:design": 87, "sheet:site_quality_and_safety": 69}
+                         "sheet:time_and_supply": 65,
+                         "sheet:measurement": 36, "sheet:design": 87, "sheet:site_quality_and_safety": 69}
 _SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 30,
-                            "sheet:time_and_supply": 56,
-                            "sheet:measurement": 35, "sheet:design": 86, "sheet:site_quality_and_safety": 63}
+                            "sheet:time_and_supply": 57,
+                            "sheet:measurement": 36, "sheet:design": 86, "sheet:site_quality_and_safety": 63}
 
 
 def _held(sheet, packs, basis, layout):
