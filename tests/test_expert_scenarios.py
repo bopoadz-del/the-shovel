@@ -66,6 +66,7 @@ _REMOVED_SHIPPED_SENTENCES = (
     "Minimum review distribution period before a workshop: 7 calendar days.",
     "A design review package must be distributed at least 7 calendar days before the workshop.",
     "No work resumption after a STOP WORK order without PMC Project Director written sign-off.",
+    "No work resumption without PMC Project Director sign-off.",
 )
 
 
@@ -86,12 +87,15 @@ def test_removed_shipped_design_review_sentences_are_not_produced():
     source = load_source_text()
     rows = generate_all()
     text = " ".join(r["response"] for r in rows)
-    assert "CRITICAL RULES" not in source
     for sentence in _REMOVED_SHIPPED_SENTENCES:
         assert sentence not in source, sentence
         assert sentence not in text, sentence
-    # No row is tagged as part of the removed numbered CRITICAL RULES block.
-    assert not [r for r in rows if r["source"].startswith("construction_expert.txt:rules:numbered")]
+    # The numbered CRITICAL RULES block keeps the owner's contract rules (the
+    # design-directive, RFM, stop-work, payment-form and NCR rules; the
+    # stop-work rule no longer names one job's role) and lost the two shipped
+    # design-review lines: five numbered rules, three rows each.
+    numbered = [r for r in rows if r["source"].startswith("construction_expert.txt:rules:numbered")]
+    assert len(numbered) == 15
 
 
 # ── Procedure coverage: every procedure-kind section appears in some tag ──
@@ -123,10 +127,11 @@ def test_prc_procedures_floor():
 
 
 def test_critical_rules_floor():
-    # 45 = 15 rule bullets x 3 angles: the 7-rule CRITICAL RULES block and the
-    # two shipped design-review bullets left the prompt 19 Dec (Job 4c).
+    # 60 = 20 rule bullets x 3 angles: the two shipped design-review lines of
+    # the CRITICAL RULES block and the two shipped design-review bullets left
+    # the prompt 19 Dec (Job 4c); the block's five contract rules stay.
     rows = list(gen_critical_rules())
-    assert len(rows) >= 45, f"critical_rules produced {len(rows)} rows, expected >=45"
+    assert len(rows) >= 60, f"critical_rules produced {len(rows)} rows, expected >=60"
 
 
 def test_document_numbering_floor():

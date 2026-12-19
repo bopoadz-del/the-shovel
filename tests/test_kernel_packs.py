@@ -100,7 +100,8 @@ APPROVED_LINES = {
     },
     "kernel:contracts": {
         # formula:enforce_critical_rules left the set 19 Dec (Job 4b): its words
-        # changed when it lost the shipped procedure; it is off (KEPT_OFF).
+        # changed, so its stamp lost approval; it waits for the advisor's seat
+        # run and is not held off by this file.
         "formulas": {"formula:delay_damages_daily", "formula:generate_doc_number",
             "formula:next_ncr_status", "formula:score_risk"},
         "knowledge": {"knowledge:fidic_2017_administration", "knowledge:fidic_contracts_red_white",
@@ -153,8 +154,8 @@ APPROVED_LINES = {
     },
     "kernel:qaqc": {
         # formula:check_review_timeline and formula:validate_design_status left
-        # the set 19 Dec (Job 4c): words changed when the shipped procedure
-        # went; off (KEPT_OFF).
+        # the set 19 Dec (Job 4c): words changed, so their stamps lost approval;
+        # they wait for the advisor's seat run and are not held off by this file.
         "formulas": {"formula:bim_clash_tolerance", "formula:compaction_control",
             "formula:concrete_curing_time", "formula:concrete_cylinders",
             "formula:concrete_maturity_strength", "formula:concrete_shrinkage",
@@ -1816,25 +1817,25 @@ KEPT_OFF = {
     "formula:leed_points_estimate": "dropped from sheet 1 by the owner",
     "package_cost_per_area": "dropped from sheet 1 by the owner",
     "monthly_values_to_delay_damages": "dropped from sheet 1 by the owner",
-    "formula:enforce_critical_rules": ("19 Dec, Job 4b: its words changed when it lost the shipped "
-                                       "procedure; off until the fleet manager proves it"),
-    "formula:check_review_timeline": ("19 Dec, Job 4c: words changed when the shipped procedure "
-                                      "went; off until the fleet manager proves it"),
-    "formula:validate_design_status": ("19 Dec, Job 4c: words changed when the shipped procedure "
-                                       "went; off until the fleet manager proves it"),
 }
 
 
 @pytest.mark.parametrize("part,kept_off", [
-    ("formulas", {"formula:leed_points_estimate", "formula:enforce_critical_rules",
-                  "formula:check_review_timeline", "formula:validate_design_status"}),
+    ("formulas", {"formula:leed_points_estimate"}),
     ("chains", {"package_cost_per_area", "monthly_values_to_delay_damages"}),
     ("knowledge", set()),
     ("skills", set()),
 ])
 def test_the_only_lines_off_are_the_held_and_the_owners_dropped(shipped, part, kept_off):
+    # Off: the lines the owner dropped, and lines whose words changed after they
+    # were approved (a re-stamp takes approval away) and that wait for the
+    # advisor's seat run. Only the owner's drops are held off by name here
+    # (owner, 19 Dec: only BIM is parked); a line waiting for its run is never
+    # pinned off, and every off line is one the approved set does not name.
     off = {line["id"] for pack in shipped.values() for line in pack[part] if not line["approved"]}
-    assert off == kept_off and kept_off <= set(KEPT_OFF)
+    approved_named = {i for parts in APPROVED_LINES.values() for i in parts.get(part, set())}
+    assert kept_off <= off and kept_off <= set(KEPT_OFF)
+    assert not off & approved_named
 
 
 @pytest.mark.parametrize("part", ["knowledge", "skills", "chains"])

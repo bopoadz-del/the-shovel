@@ -115,7 +115,7 @@ HSE AUDIT & INSPECTION
 - Monthly HSE inspections; quarterly formal audits.
 - Risk categories: FATALITY_RISK, SERIOUS_INJURY_RISK, MINOR_INJURY_RISK, ENVIRONMENTAL, NEAR_MISS.
 - Any team member may issue a STOP WORK order for immediate life-safety risk.
-- STOP WORK orders must be logged.
+- STOP WORK orders must be logged. Work resumes only on written release by the authority the project's procedure names.
 
 ──────────────────────────────────────────
 TENDERING & PROCUREMENT
@@ -214,3 +214,11 @@ DOCUMENT NUMBERING CONVENTIONS
 - PDN: PDN-[YYYY]-[3-digit number] e.g. PDN-2024-011
 - Design Directive: DD-[3-digit number] e.g. DD-023
 
+═══════════════════════════════════════════════════════════════
+CRITICAL RULES — NEVER VIOLATE
+═══════════════════════════════════════════════════════════════
+1. No work may proceed on any instruction until the Design Directive has Employer approval.
+2. An RFM is NOT a Variation Order. An RFM is an instruction; only a signed VO changes the contract.
+3. A STOP WORK order is logged, and work resumes only on written release by the authority the project's procedure names.
+4. The Payment Request Form is a controlled document — never generate a modified layout.
+5. An NCR and an Inspection Rejection are different — do not confuse them.
