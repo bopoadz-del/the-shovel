@@ -9,6 +9,8 @@ import inspect
 
 import pytest
 
+from tests import design_review_procedures as _drp
+
 from app.agents.hats.qaqc.results import ensure_primary, format_result
 from app.agents.hats.qaqc.validation import (
     STANDARD_SPECIMEN_MM,
@@ -66,6 +68,10 @@ def _synthetic(spec, skip=()):
         elif "YYYY-MM-DD" in (p.label or ""):
             # A text input whose declared label states the ISO date format.
             values[name] = f"2026-01-{1 + 10 * len(values) % 28:02d}"
+        elif "procedure text" in (p.label or ""):
+            # A text input whose declared label says it is a procedure the
+            # check reads (Job 4c): a procedure that states a rule.
+            values[name] = _drp.STATES_STATUSES_AND_PERIOD
         else:
             values[name] = p.default if p.default not in (None, "") else "x"
     return values

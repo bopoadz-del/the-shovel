@@ -50,3 +50,14 @@ PERIOD_10_WORKING = (
 
 # A procedure that states no design-review rule at all.
 STATES_NO_RULE = "Concrete pour procedure: the slab is cured for 7 days under wet hessian."
+
+
+# One procedure that states a status list, a forbidden status and a period,
+# for the registry-wide calculator tests that fill every text input: a
+# procedure text input is a document the check reads, so it is filled with a
+# procedure, not with a bare placeholder word that states no rule.
+STATES_STATUSES_AND_PERIOD = (
+    "Design review procedure: the review statuses are FOR COMMENT and ACCEPTANCE. "
+    "The word 'APPROVED' is not permitted on design documents. The package shall be "
+    "distributed at least 7 calendar days before the workshop."
+)
