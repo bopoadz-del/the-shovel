@@ -115,10 +115,12 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 # Switched-on lines past the every-turn stage, per sheet, as shipped. The
 # construction kit gates the container's workflow/tool teaching lines, so a
 # profile without the kit holds fewer of them; both counts are pinned.
-_SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 45,
+# (19 Dec, Job 4b: money_and_contract lost formula:enforce_critical_rules, off
+# after its words changed; 45 -> 44 with the kit, 31 -> 30 without.)
+_SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 44,
                          "sheet:time_and_supply": 64,
                          "sheet:measurement": 35, "sheet:design": 87, "sheet:site_quality_and_safety": 69}
-_SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 31,
+_SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 30,
                             "sheet:time_and_supply": 56,
                             "sheet:measurement": 35, "sheet:design": 86, "sheet:site_quality_and_safety": 63}
 

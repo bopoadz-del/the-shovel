@@ -8,9 +8,10 @@ constants), so the fine-tuned model can never learn a wrong rule.
 """
 from __future__ import annotations
 
+import pytest
+
 from app.core import construction_knowledge as ck
 from scripts.generate_knowledge_scenarios import (
-    gen_critical_rules,
     gen_doc_numbers,
     gen_design_statuses,
     gen_ncr_workflow,
@@ -20,7 +21,6 @@ from scripts.generate_knowledge_scenarios import (
     gen_evm,
     gen_tender,
     gen_procedure_lookup,
-    gen_enforce_rules,
     generate_all,
 )
 
@@ -38,10 +38,13 @@ def test_every_row_has_required_keys():
         assert r["source"].startswith("construction_knowledge.py:"), r
 
 
-def test_total_meets_target_of_200_plus():
-    """User-facing target: 200-300 pairs from the knowledge base alone."""
+def test_total_meets_target_of_150_plus():
+    """Target band of pairs from the knowledge base alone. (19 Dec, Job 4b: the
+    lower bound was 200; the 25 rows built from the shipped CRITICAL_RULES
+    catalogue and its detector left with that catalogue, and no rows were added
+    to refill the count.)"""
     rows = generate_all()
-    assert 200 <= len(rows) <= 400, f"got {len(rows)} rows, target band 200-400"
+    assert 150 <= len(rows) <= 400, f"got {len(rows)} rows, target band 150-400"
 
 
 # ── Determinism: same input → identical rows on every run ─────────────────
@@ -51,29 +54,6 @@ def test_generator_is_deterministic():
     a = generate_all()
     b = generate_all()
     assert a == b, "generator output is not deterministic — answers must be reproducible"
-
-
-# ── CRITICAL_RULES — 3 rows per entry ────────────────────────────────────
-
-
-def test_critical_rules_produces_three_per_entry():
-    rows = list(gen_critical_rules())
-    assert len(rows) == 3 * len(ck.CRITICAL_RULES)
-    # Each rule_id should appear exactly 3 times in source tags.
-    for rule_id in ck.CRITICAL_RULES:
-        matches = [r for r in rows if rule_id in r["source"]]
-        assert len(matches) == 3, f"rule {rule_id} produced {len(matches)} rows, not 3"
-
-
-def test_critical_rules_include_real_violation_text():
-    rows = list(gen_critical_rules())
-    for rule_id, entry in ck.CRITICAL_RULES.items():
-        violation_msg = entry["violation_message"]
-        # The violation_message must appear verbatim in at least one row's
-        # response — guarantees no LLM paraphrasing crept in.
-        assert any(violation_msg in r["response"] for r in rows), (
-            f"violation message for {rule_id} not present verbatim"
-        )
 
 
 # ── generate_doc_number — every documented doc type covered ──────────────
@@ -216,18 +196,14 @@ def test_tender_recommendation_matches_actual_winner():
     assert result["recommended"]["name"] in three_bidder["response"]
 
 
-# ── Live-detector questions hit enforce_critical_rules truthfully ────────
+# ── No shipped procedure rule becomes a training row ─────────────────────
+# (19 Dec, Job 4b: the shipped CRITICAL_RULES catalogue left the product, so its
+# rows and the detector rows that pinned it left the generator.)
 
 
-def test_enforce_rules_uses_live_detector():
-    rows = list(gen_enforce_rules())
-    # "design package was approved" must flag a violation.
-    design_row = next(r for r in rows if "design package was approved" in r["instruction"])
-    assert "rule" in design_row["response"].lower()
-    # "schedule was approved by the project manager" has no design keyword
-    # → no flag.
-    schedule_row = next(r for r in rows if "construction schedule" in r["instruction"])
-    assert "no critical-rule violations" in schedule_row["response"].lower()
+@pytest.mark.parametrize("word", ["CRITICAL_RULES", "enforce_critical_rules"])
+def test_no_row_is_built_from_a_shipped_procedure_rule(word):
+    assert not any(word in r["source"] for r in generate_all())
 
 
 # ── procedure_lookup respects what's actually in the knowledge base ──────

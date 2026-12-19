@@ -3,7 +3,7 @@ construction_knowledge.py
 ==========================
 Live knowledge module for the construction platform.
 Any block imports this to get procedure rules, validate inputs,
-enforce critical business rules, and generate correct document numbers.
+check a text against a project's own procedure, and generate document numbers.
 
 Place at: app/core/construction_knowledge.py
 
@@ -71,104 +71,41 @@ def get_system_prompt() -> str:
         return _SYSTEM_PROMPT_PATH.read_text(encoding="utf-8")
     return ""
 
-CRITICAL_RULES = {
-
-    "no_approved_on_design": {
-        "rule": "Never use 'APPROVED' on design documents.",
-        "correct": ["accepted", "for comment", "buy-off"],
-        "procedure": "design_review",
-        "violation_message": (
-            "The word 'APPROVED' is contractually prohibited on design documents. "
-            "Use 'accepted', 'for comment', or 'buy-off' instead."
-        ),
-    },
-
-    "no_work_before_dd_approval": {
-        "rule": "No work may proceed on any instruction until the Design Directive has Employer approval.",
-        "procedure": "design_directive",
-        "violation_message": (
-            "Work cannot proceed on this instruction. "
-            "A Design Directive (DD) must be approved by the Employer first (design directive procedure)."
-        ),
-    },
-
-    "rfm_not_vo": {
-        "rule": "An RFM is an instruction only - NOT a Variation Order. Only a signed VO changes the contract.",
-        "procedure": "change_management",
-        "violation_message": (
-            "An RFM (Request for Modification) is an instruction, not a contract amendment. "
-            "A signed Variation Order (VO) is required to change the contract (change management procedure)."
-        ),
-    },
-
-    "stop_work_resumption": {
-        "rule": "No work resumption after STOP WORK without PMC Project Director written sign-off.",
-        "procedure": "hse_audit",
-        "violation_message": (
-            "Work cannot resume after a STOP WORK order without the PMC Project Director's "
-            "written sign-off (HSE audit and inspection procedure)."
-        ),
-    },
-
-    "payment_form_controlled": {
-        "rule": "Payment Request Form is a controlled document. Cannot be modified without programme-management approval.",
-        "procedure": "interim_payment",
-        "violation_message": (
-            "The Payment Request Form is a controlled document and cannot be modified "
-            "without programme-management approval (interim payment procedure)."
-        ),
-    },
-
-    "ncr_not_ir": {
-        "rule": "An NCR (non-conformance) and an Inspection Rejection (IR) are different.",
-        "procedure": "non_conformance/inspection_request",
-        "violation_message": (
-            "An Inspection Rejection (inspection request procedure) is a routine hold that may or may not "
-            "escalate to an NCR. An NCR (non-conformance procedure) is a formal non-conformance record."
-        ),
-    },
-
-    "design_review_min_distribution": {
-        "rule": "Design review package must be distributed at least 7 calendar days before the workshop.",
-        "procedure": "design_review",
-        "violation_message": (
-            "The design review package must be distributed a minimum of 7 calendar days "
-            "before the workshop date (design review and acceptance procedure)."
-        ),
-    },
-}
-
-def enforce_critical_rules(text: str, document_names: Optional[List[str]] = None) -> List[Dict]:
+def enforce_critical_rules(text: str, procedure_text: str,
+                           document_names: Optional[List[str]] = None) -> List[Dict]:
     """
-    Scan text for critical rule violations.
-    Returns a list of violation dicts: {rule_id, message, procedure, procedure_id}.
+    Check ``text`` against what the project's own design-review procedure
+    states, and return one violation dict per status word the procedure
+    forbids on design documents that ``text`` uses.
 
+    The rule is read from ``procedure_text`` with ``design_review_rule_from_text``
+    (the one reader); nothing is shipped. A procedure that forbids no status
+    word yields no violation, because there is nothing to check against.
+
+    Each violation is ``{rule_id, status, message, procedure, procedure_id}``.
     ``procedure`` is the catalogue kind. ``procedure_id`` is the live
     procedure document's own code when ``document_names`` (the active
     project's documents, read at run time) contains one of that kind, else
     the kind id.
     """
+    rule = design_review_rule_from_text(procedure_text)
     violations = []
-    text_lower = text.lower()
-
-    # Check for forbidden "APPROVED" on design docs
-    if re.search(r"\bapprove[ds]?\b|\bapproval\b", text_lower):
-        design_context_keywords = [
-            "design", "drawing", "package", "review", "consultant",
-            "architect", "engineer", "document"
-        ]
-        if any(kw in text_lower for kw in design_context_keywords):
+    for status in rule["forbidden_statuses"]:
+        if re.search(rf"(?<![A-Za-z]){re.escape(status)}(?![A-Za-z])", text or "",
+                     re.IGNORECASE):
             violations.append({
-                "rule_id": "no_approved_on_design",
-                **CRITICAL_RULES["no_approved_on_design"]
+                "rule_id": "forbidden_design_status",
+                "status": status,
+                "message": (f"The project's design-review procedure does not permit "
+                            f"'{status}' on design documents, and the text uses it."),
+                "procedure": "design_review",
             })
-
     if violations:
         from app.core.procedure_catalogue import resolve_procedure
 
+        procedure_id = resolve_procedure("design_review", document_names)["procedure_id"]
         for v in violations:
-            kind = str(v.get("procedure") or "").split("/")[0]
-            v["procedure_id"] = resolve_procedure(kind, document_names)["procedure_id"]
+            v["procedure_id"] = procedure_id
     return violations
 
 
@@ -178,10 +115,8 @@ def enforce_critical_rules(text: str, document_names: Optional[List[str]] = None
 # shipped rule. These readers extract, from a procedure document's own text,
 # only what it states: the status word(s) it forbids on design documents, and
 # the minimum review-package distribution period it gives. They invent nothing;
-# a document that states neither yields neither. (The CRITICAL_RULES /
-# enforce_critical_rules / validate_design_status formulas above are the owner's
-# transcribed knowledge and are not touched — they are opt-in calculators, not
-# the every-project advisory.)
+# a document that states neither yields neither. The enforce_critical_rules
+# calculator above checks a text against the same reader's result.
 _FORBIDDEN_STATUS_RES = [
     re.compile(
         r"(?:word|term|status|label|stamp)\s*['\"\u2018\u2019\u201c\u201d]?"
@@ -429,8 +364,8 @@ class ConstructionKnowledge:
     def generate_doc_number(self, doc_type: str, sequence: int, year: Optional[int] = None) -> str:
         return generate_doc_number(doc_type, sequence, year)
 
-    def enforce_critical_rules(self, text: str) -> List[Dict]:
-        return enforce_critical_rules(text)
+    def enforce_critical_rules(self, text: str, procedure_text: str) -> List[Dict]:
+        return enforce_critical_rules(text, procedure_text)
 
     def get_procedure(self, procedure_id: str) -> Optional[Dict]:
         return get_procedure(procedure_id)
@@ -447,9 +382,6 @@ class ConstructionKnowledge:
     def get_roles(self, procedure_id: str) -> Optional[Dict]:
         proc = get_procedure(procedure_id)
         return proc.get("roles") if proc else None
-
-    def get_critical_rule(self, rule_id: str) -> Optional[Dict]:
-        return CRITICAL_RULES.get(rule_id)
 
     def list_procedures(self) -> List[str]:
         db = _load_db()

@@ -98,7 +98,9 @@ APPROVED_LINES = {
         "chains": {"measured_work_to_certificate", "measured_work_to_payment_due", "risk_cost_to_return"},
     },
     "kernel:contracts": {
-        "formulas": {"formula:delay_damages_daily", "formula:enforce_critical_rules", "formula:generate_doc_number",
+        # formula:enforce_critical_rules left the set 19 Dec (Job 4b): its words
+        # changed when it lost the shipped procedure; it is off (KEPT_OFF).
+        "formulas": {"formula:delay_damages_daily", "formula:generate_doc_number",
             "formula:next_ncr_status", "formula:score_risk"},
         "knowledge": {"knowledge:fidic_2017_administration", "knowledge:fidic_contracts_red_white",
             "knowledge:fidic_golden_principles", "knowledge:ksa_construction_authorities",
@@ -1775,11 +1777,13 @@ KEPT_OFF = {
     "formula:leed_points_estimate": "dropped from sheet 1 by the owner",
     "package_cost_per_area": "dropped from sheet 1 by the owner",
     "monthly_values_to_delay_damages": "dropped from sheet 1 by the owner",
+    "formula:enforce_critical_rules": ("19 Dec, Job 4b: its words changed when it lost the shipped "
+                                       "procedure; off until the fleet manager proves it"),
 }
 
 
 @pytest.mark.parametrize("part,kept_off", [
-    ("formulas", {"formula:leed_points_estimate"}),
+    ("formulas", {"formula:leed_points_estimate", "formula:enforce_critical_rules"}),
     ("chains", {"package_cost_per_area", "monthly_values_to_delay_damages"}),
     ("knowledge", set()),
     ("skills", set()),
@@ -2228,46 +2232,44 @@ def test_contracts_a_link_of_another_unit_is_refused(contracts, entries, chain_i
     assert any(expect in p for p in found), found
 
 
-@pytest.mark.parametrize("text,compliant", [
-    ("The engineer approves the drawing.", False),             # an approval word beside a design word
-    ("Approval of the design package is pending.", False),     # another form of each
-    ("The invoice was approved.", True),                       # an approval word, no design word: must not fire
-    ("The architect accepted the drawing for comment.", True), # the words to use instead
-    ("Work resumed without a written stop-work release.", True),  # another critical rule: not checked
+# 19 Dec, Job 4b: the line says the check reads the caller's procedure text and
+# checks only what it states. Two unrelated procedures, written here.
+_CR_PROC_A = ("Design review procedure. The status word 'APPROVED' is not permitted on "
+              "design documents.")
+_CR_PROC_B = "Design drawing review: do not use the word 'REJECTED' on a drawing status."
+
+
+@pytest.mark.parametrize("text,procedure,flagged", [
+    ("The engineer APPROVED the drawing.", _CR_PROC_A, ["APPROVED"]),
+    ("The engineer APPROVED the drawing.", _CR_PROC_B, []),
+    ("The drawing is rejected.", _CR_PROC_B, ["REJECTED"]),
+    ("The drawing is rejected.", _CR_PROC_A, []),
 ])
-def test_contracts_critical_rules_flag_only_what_the_words_name(contracts, text, compliant):
+def test_contracts_critical_rules_check_only_what_the_given_procedure_states(
+        contracts, text, procedure, flagged):
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(contracts, "formula:enforce_critical_rules")
-    for form in ("an approval word (approve, approves, approved, approval) in the same text as a design word",
-                 "the other critical rules are not checked"):
+    for form in ("the project's own design-review procedure text, which the caller gives",
+                 "checks only what the given procedure states",
+                 "with no procedure text it asks for it"):
         assert form in words, form
-    envelope = run_calculation("enforce_critical_rules", {"document_text": text})
+    envelope = run_calculation("enforce_critical_rules",
+                               {"document_text": text, "procedure_text": procedure})
     assert envelope["status"] == "success", envelope
-    assert envelope["result"]["compliant"] is compliant, (text, envelope["result"])
+    assert [v["status"] for v in envelope["result"]["violations"]] == flagged
 
 
-def _flagged(text):
+@pytest.mark.parametrize("params", [
+    {"document_text": "The engineer APPROVED the drawing."},
+    {"document_text": "The drawing is rejected.", "procedure_text": ""},
+])
+def test_contracts_critical_rules_with_no_procedure_asks_for_it(contracts, params):
     from app.lib.construction_formulas import run_calculation
 
-    envelope = run_calculation("enforce_critical_rules", {"document_text": text})
-    assert envelope["status"] == "success", envelope
-    return not envelope["result"]["compliant"]
-
-
-@pytest.mark.parametrize("subject", ["The {d} {a}.", "{a} for the {d}"])
-def test_contracts_critical_rules_every_named_word_pair_is_run(contracts, subject):
-    import re
-
-    words = _purpose(contracts, "formula:enforce_critical_rules")
-    approvals, designs = re.search(r"an approval word \(([\w, ]+?)\) in the same text as a design word \(([\w, ]+?)\)", words).groups()
-    approvals = approvals.split(", ")
-    designs = designs.split(", ")
-    assert len(approvals) == 4 and len(designs) == 8, (approvals, designs)
-    for a in approvals:
-        assert not _flagged(subject.format(d="invoice", a=a)), a
-        for d in designs:
-            assert _flagged(subject.format(d=d, a=a)), (a, d)
+    envelope = run_calculation("enforce_critical_rules", params)
+    assert envelope["status"] == "needs_input", envelope
+    assert "procedure_text" in envelope.get("missing", []), envelope
 
 
 @pytest.mark.parametrize("seq", [42, 7])

@@ -101,15 +101,65 @@ def test_document_number_through_dispatch(params, number):
     assert env["result"]["document_number"] == number
 
 
-@pytest.mark.parametrize("body, compliant", [
-    ("The design drawing package is approved by the consultant.", False),
-    ("Concrete pour to the level 3 slab is complete.", True),
+# Two unrelated procedures, written for this test (19 Dec, Job 4b: the check
+# reads the caller's procedure text; no procedure is shipped).
+_PROC_A = ("Design review procedure. The status word 'APPROVED' is not permitted on "
+           "design documents; the reviewer returns them as accepted.")
+_PROC_B = ("Drawing review: do not use the word 'REJECTED' on a design drawing status; "
+           "return it as revise and resubmit.")
+_DOC = "The drawing package is APPROVED; the earlier issue was not rejected outright."
+_DOC_PLAIN = "The drawing package is APPROVED for construction."
+
+
+@pytest.mark.parametrize("procedure, word", [
+    (_PROC_A, "APPROVED"),
+    (_PROC_B, "REJECTED"),
 ])
-def test_critical_rules_gate_through_dispatch(body, compliant):
-    env = _calc("enforce_critical_rules", {"document_text": body})
+def test_critical_rules_gate_through_dispatch_names_its_own_procedure(procedure, word):
+    env = _calc("enforce_critical_rules", {"document_text": _DOC, "procedure_text": procedure})
+    assert env["status"] == "success", env
+    result = env["result"]
+    assert result["compliant"] is False
+    assert [v["status"] for v in result["violations"]] == [word]
+    assert result["procedure_rule"]["forbidden_statuses"] == [word]
+
+
+@pytest.mark.parametrize("procedure, compliant", [
+    (_PROC_A, False),
+    (_PROC_B, True),
+])
+def test_two_procedures_give_two_verdicts_on_one_text(procedure, compliant):
+    env = _calc("enforce_critical_rules",
+                {"document_text": _DOC_PLAIN, "procedure_text": procedure})
     assert env["status"] == "success", env
     assert env["result"]["compliant"] is compliant
     assert env["result"]["violation_count"] == (0 if compliant else 1)
+
+
+@pytest.mark.parametrize("params", [
+    {"document_text": _DOC_PLAIN},
+    {"document_text": _DOC_PLAIN, "procedure_text": "   "},
+])
+def test_critical_rules_gate_without_a_procedure_asks_for_it(params):
+    env = _calc("enforce_critical_rules", params)
+    assert env["status"] == "needs_input", env
+    assert "procedure_text" in str(env.get("missing") or env.get("needs_input") or env)
+    assert "violations" not in (env.get("result") or {})
+
+
+@pytest.mark.parametrize("procedure, wants", [
+    ("   ", "needs_input"),
+    ("Site induction is held on the first morning for every new worker.", None),
+])
+def test_enforce_critical_rules_declaration_refuses_without_a_checkable_procedure(
+        procedure, wants):
+    from app.agents.hats.contracts.formulas.document_rules import enforce_critical_rules
+    out = enforce_critical_rules(_DOC_PLAIN, procedure)
+    assert isinstance(out.get("error"), str) and out["error"]
+    assert "violations" not in out
+    assert ("needs_input" in out) is (wants is not None)
+    if wants:
+        assert out["needs_input"] == ["procedure_text"]
 
 
 @pytest.mark.parametrize("given, following, done", [
@@ -166,12 +216,13 @@ def test_an_unreadable_date_is_an_error(dist, workshop):
 
 # -- the two hat aliases through the real dispatch -----------------------
 
-@pytest.mark.parametrize("body, compliant", [
-    ("Please approve the design package.", False),
-    ("Site cleared and levels taken.", True),
+@pytest.mark.parametrize("procedure, compliant", [
+    (_PROC_A, False),
+    (_PROC_B, True),
 ])
-def test_compliance_gate_checker_alias(body, compliant):
-    out = _dispatch("compliance_gate_checker", {"params": {"document_text": body}})
+def test_compliance_gate_checker_alias(procedure, compliant):
+    out = _dispatch("compliance_gate_checker",
+                    {"params": {"document_text": _DOC_PLAIN, "procedure_text": procedure}})
     assert out["ok"], out
     assert out["result"]["aliased_to"] == "construction_calc:enforce_critical_rules"
     assert out["result"]["result"]["compliant"] is compliant
@@ -201,7 +252,7 @@ def test_the_knowledge_functions_keep_their_own_contract(doc, seq, number, statu
     ok, message = ck.validate_design_status(status)
     assert ok is valid and isinstance(message, str)
     assert ck.next_ncr_status(ncr) == following
-    assert isinstance(ck.enforce_critical_rules("approved design drawing"), list)
+    assert isinstance(ck.enforce_critical_rules("approved design drawing", _PROC_A), list)
 
 
 # -- the declarations' own input handling ---------------------------------
@@ -231,7 +282,7 @@ def test_review_dates_with_surrounding_spaces_are_read(dist, workshop, days):
 def test_a_blank_rule_input_is_an_error_never_a_verdict(blank):
     from app.agents.hats.contracts.formulas import document_rules as dr
     from app.agents.hats.qaqc.formulas import design_review_rules as qr
-    for out in (dr.generate_doc_number(blank, 3), dr.enforce_critical_rules(blank),
+    for out in (dr.generate_doc_number(blank, 3), dr.enforce_critical_rules(blank, _PROC_A),
                 dr.next_ncr_status(blank), qr.validate_design_status(blank)):
         assert isinstance(out.get("error"), str) and out["error"], out
 

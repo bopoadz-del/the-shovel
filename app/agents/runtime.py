@@ -8208,9 +8208,9 @@ def _standards_advisory(
     shipped rule. When the answer makes a design-status claim but the project's
     procedure is not among the retrieved documents, say it cannot be found and
     apply nothing. (18 Dec: the shipped CRITICAL_RULES design-review rule that
-    fired on every project was removed from this path; the owner's transcribed
-    enforce_critical_rules / validate_design_status formulas are untouched —
-    they are opt-in calculators, not this every-project advisory.)"""
+    fired on every project was removed from this path; 19 Dec: the
+    enforce_critical_rules calculator lost it too and checks only the
+    procedure text its caller gives.)"""
     try:
         if not _standards_advisory_enabled() or not text or not text.strip():
             return text

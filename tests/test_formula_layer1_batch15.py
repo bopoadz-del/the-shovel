@@ -127,25 +127,37 @@ G2 = "enforce_critical_rules"
 _G2_OUT = ("compliant", "violation_count", "violations")
 
 
-@pytest.mark.parametrize("body, count", [
-    ("The architect approved the drawing package.", 1),  # approved + design keyword
-    ("The engineer approved the design.", 1),            # approved + engineer keyword
-    ("Blockwork to grid C is complete.", 0),             # no forbidden word
+# 19 Dec, Job 4b: the gate checks the text against the procedure text the
+# caller gives (no procedure is shipped). Two unrelated procedures, written here.
+_G2_PROC_A = ("Design review procedure. The status word 'APPROVED' is not permitted on "
+              "design documents.")
+_G2_PROC_B = "Design drawing review: do not use the word 'REJECTED' on a drawing status."
+
+
+@pytest.mark.parametrize("body, procedure, count", [
+    ("The architect APPROVED the drawing package.", _G2_PROC_A, 1),
+    ("The architect APPROVED the drawing package.", _G2_PROC_B, 0),
+    ("The drawing was rejected by the engineer.", _G2_PROC_B, 1),
+    ("Blockwork to grid C is complete.", _G2_PROC_A, 0),
 ])
-def test_g2_t(body, count):
-    r = _ok(G2, {"document_text": body})
+def test_g2_t(body, procedure, count):
+    r = _ok(G2, {"document_text": body, "procedure_text": procedure})
     assert r["violation_count"] == count
     assert r["compliant"] is (count == 0)
 
 
 @pytest.mark.parametrize("body", [
-    "The client approved the budget.",   # approved, but no design-context keyword
-    "Approval of the invoice is complete.",  # approval alone, no design context
+    "The client approved the budget.",
+    "Approval of the invoice is complete.",
 ])
-def test_g2_b_no_design_context(body):
-    r = _ok(G2, {"document_text": body})
+def test_g2_b_a_word_the_procedure_does_not_forbid_is_not_flagged(body):
+    r = _ok(G2, {"document_text": body, "procedure_text": _G2_PROC_B})
     assert r["violation_count"] == 0
     assert r["compliant"] is True
+
+
+def test_g2_m_procedure():
+    _asks(G2, {"document_text": "The drawing is APPROVED."}, "procedure text", _G2_OUT)
 
 
 def test_g2_m():
