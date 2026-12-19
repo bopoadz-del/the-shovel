@@ -228,11 +228,12 @@ def test_rag_inject_formula_ask_on_fixture_labels_the_master_corpus(monkeypatch,
         assert "disclosed fallback" not in (sys_msg.get("content") or "")
 
 
-def test_document_lookup_on_empty_project_reads_the_master_corpus_layer(monkeypatch):
+@pytest.mark.parametrize("q", LOOKUP_ASKS)
+def test_document_lookup_on_empty_project_reads_the_master_corpus_layer(monkeypatch, q):
     """A lookup reads the company corpus as its labelled layer, as a formula ask does."""
     asked: list = []
     ret = _install_empty_fixture_with_master(monkeypatch, record=asked)
-    chunks, _ = ret.retrieve_with_filter(LOOKUP_ASKS[0], FIXTURE_PID, k=5)
+    chunks, _ = ret.retrieve_with_filter(q, FIXTURE_PID, k=5)
     assert MASTER_PID in asked
     assert [c.layer for c in chunks] == ["master_corpus"]
 

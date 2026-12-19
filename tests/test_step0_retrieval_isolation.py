@@ -104,7 +104,8 @@ def test_unrelated_project_never_queried_even_when_it_would_outscore(monkeypatch
 
 # ── 0b — the company's Master Corpus is a standing labelled layer ────────
 
-def test_empty_project_reads_the_master_corpus_as_its_labelled_layer(monkeypatch):
+@pytest.mark.parametrize("q", ["neutral query", "what does it say about the boundary wall"])
+def test_empty_project_reads_the_master_corpus_as_its_labelled_layer(monkeypatch, q):
     """0b: an empty project is served the company corpus, labelled as that
     layer, and never another project's own rows."""
     asked: list = []
@@ -115,12 +116,13 @@ def test_empty_project_reads_the_master_corpus_as_its_labelled_layer(monkeypatch
         master=MASTER,
         record=asked,
     )
-    chunks, _ = ret.retrieve_with_filter("neutral query", ACTIVE, k=5)
+    chunks, _ = ret.retrieve_with_filter(q, ACTIVE, k=5)
     assert OTHER not in asked
     assert [(c.chunk_id, c.layer) for c in chunks] == [("m1", "master_corpus")]
 
 
-def test_thin_project_reads_own_first_then_the_master_corpus(monkeypatch):
+@pytest.mark.parametrize("q", ["neutral query", "what does it say about the boundary wall"])
+def test_thin_project_reads_own_first_then_the_master_corpus(monkeypatch, q):
     """A weak own match leads; the stronger company-corpus passage follows it."""
     ret = _install(
         monkeypatch,
@@ -128,13 +130,14 @@ def test_thin_project_reads_own_first_then_the_master_corpus(monkeypatch):
          MASTER: [_chunk("m1", MASTER, 0.90)], GK: []},
         master=MASTER,
     )
-    chunks, _ = ret.retrieve_with_filter("neutral query", ACTIVE, k=5)
+    chunks, _ = ret.retrieve_with_filter(q, ACTIVE, k=5)
     assert [(c.chunk_id, c.layer) for c in chunks] == [
         ("a_weak", "own"), ("m1", "master_corpus"),
     ]
 
 
-def test_strong_project_reads_the_master_corpus_below_its_own(monkeypatch):
+@pytest.mark.parametrize("q", ["neutral query", "what does it say about the boundary wall"])
+def test_strong_project_reads_the_master_corpus_below_its_own(monkeypatch, q):
     """A populated project still reads the company corpus (a standing layer,
     not a fallback). The Master chunk (0.99) outscores the own chunk (0.80)
     and is still placed after it, labelled: never silent, never ahead."""
@@ -144,7 +147,7 @@ def test_strong_project_reads_the_master_corpus_below_its_own(monkeypatch):
          MASTER: [_chunk("m_big", MASTER, 0.99)], GK: []},
         master=MASTER,
     )
-    chunks, _ = ret.retrieve_with_filter("neutral query", ACTIVE, k=5)
+    chunks, _ = ret.retrieve_with_filter(q, ACTIVE, k=5)
     assert [c.chunk_id for c in chunks] == ["a1", "m_big"]
     assert [c.layer for c in chunks] == ["own", "master_corpus"]
 
@@ -199,7 +202,8 @@ def test_no_master_env_preserves_empty_project_returns_nothing(monkeypatch):
 
 # ── labelling wiring: inject audit + runtime answer + sources panel ───────
 
-def test_rag_inject_labels_the_master_corpus_layer(monkeypatch):
+@pytest.mark.parametrize("q", ["neutral query", "what does it say about the boundary wall"])
+def test_rag_inject_labels_the_master_corpus_layer(monkeypatch, q):
     ret = _install(
         monkeypatch,
         {ACTIVE: [], MASTER: [_chunk("m1", MASTER, 0.90)], GK: []},
@@ -209,7 +213,7 @@ def test_rag_inject_labels_the_master_corpus_layer(monkeypatch):
     monkeypatch.setenv("RAG_CONFIDENCE_THRESHOLD", "0.4")
     from app.core.rag import inject as inj
     sys_msg, audit = inj.rag_inject(
-        user_message="neutral query", project_id=ACTIVE,
+        user_message=q, project_id=ACTIVE,
         conversation_id=None, user_id=None, agent_name="project-assistant",
     )
     assert audit.get("fallback_used") is True   # audit flag: the layer was handed
@@ -217,10 +221,11 @@ def test_rag_inject_labels_the_master_corpus_layer(monkeypatch):
     assert "class=master_corpus" in (sys_msg.get("content") or "")
 
 
-def test_postprocess_adds_no_fallback_banner():
+@pytest.mark.parametrize("text", ["Here is the answer.", "The period is 28 days."])
+def test_postprocess_adds_no_fallback_banner(text):
     from app.agents.runtime import _postprocess_answer
-    out = _postprocess_answer("Here is the answer.", None, [], fallback_used=True)
-    plain = _postprocess_answer("Here is the answer.", None, [], fallback_used=False)
+    out = _postprocess_answer(text, None, [], fallback_used=True)
+    plain = _postprocess_answer(text, None, [], fallback_used=False)
     assert out == plain
     assert "no documents of its own" not in out
 
