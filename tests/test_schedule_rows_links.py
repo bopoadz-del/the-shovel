@@ -11,6 +11,7 @@ import pytest
 
 from app.agents.core.tool_registry import ToolCall
 from app.agents.hats.planning.tools import handle_generate_wbs
+from app.lib.schedule_rows import LINK_TYPES, schedule_from_rows
 
 
 def _days(value):
@@ -77,7 +78,7 @@ def test_a_link_with_no_type_is_read_as_fs_and_named_back(conv, rows, said, tmp_
 
 
 @pytest.mark.parametrize("bad_link,reason", [
-    ({"id": "a", "type": "XX"}, "the link type 'XX' on predecessor a is not one of FS, SS, FF, SF"),
+    ({"id": "a", "type": "XX"}, f"the link type 'XX' on predecessor a is not one of {', '.join(LINK_TYPES)}"),
     ({"id": "a", "lag_days": 2.5}, "the lag on predecessor a is not a whole number of working days"),
     ({"type": "FS"}, "predecessor {'type': 'FS'} names no row id"),
 ])
@@ -99,10 +100,11 @@ def test_a_link_the_door_cannot_use_refuses_its_row_by_name_and_the_rest_is_buil
 def test_a_loop_of_links_refuses_the_rows_on_it_by_name_and_the_rest_is_built(
         rows, loop, kept, finish, tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    res = _call("ws-s6-1700000000606", {"mode": "new", "rows": rows})["result"]
+    # the door every caller reaches (the tool and the workflow)
+    res = schedule_from_rows({"mode": "new", "rows": rows}, "ws-s6-1700000000606")
     for rid in loop:
         assert res["refused"][rid] == [f"its links make a loop among {', '.join(loop)}"]
-    assert [a["id"] for a in res["activities_sample"]] == kept
+    assert [a["id"] for a in res["activities"]] == kept
     assert res["summary"]["total_duration_days"] == finish
 
 
