@@ -60,10 +60,19 @@ def test_a_date_is_worked_and_what_is_printed_comes_back(start, days, day, weekd
     assert cr.code_statement(out) == []      # a date states no figure
 
 
-def test_an_object_of_numbers_states_each_by_its_own_key():
-    out = _run({"code": "result = {'total': a + b, 'share': a / (a + b)}", "values": {"a": 30, "b": 90}})
-    assert out["result"]["result"] == {"total": 120, "share": 0.25}
-    assert [(s.what, s.figure) for s in cr.code_statement(out)] == [("total", 120.0), ("share", 0.25)]
+@pytest.mark.parametrize("a, b, total, share", [(30, 90, 120, 0.25), (1, 4, 5, 0.2)])
+def test_an_object_of_numbers_states_each_by_its_own_key(a, b, total, share):
+    out = _run({"code": "result = {'total': a + b, 'share': a / (a + b)}", "values": {"a": a, "b": b}})
+    assert out["result"]["result"] == {"total": total, "share": share}
+    assert [(s.what, s.figure) for s in cr.code_statement(out)] == [("total", float(total)), ("share", share)]
+
+
+@pytest.mark.parametrize("body", [
+    {"ok": False, "result": {"status": "error", "result": 7}},
+    {"status": "error", "result": 12.5},
+])
+def test_a_run_that_did_not_succeed_states_no_figure_even_with_a_result(body):
+    assert cr.code_statement(body) == []
 
 
 @pytest.mark.parametrize("code, error_type, said", [
@@ -104,9 +113,10 @@ def test_long_printed_output_is_cut_and_says_by_how_much(length):
     assert out["result"]["printed_cut_chars"] == length + 1 - cr.OUTPUT_CHARS   # the newline print adds
 
 
-def test_a_value_json_cannot_carry_comes_back_as_its_text():
-    out = _run({"code": "import decimal\nresult = [decimal.Decimal('1.10') + decimal.Decimal('2.20')]"})
-    assert out["result"]["result"] == ["3.30"]
+@pytest.mark.parametrize("a, b, text", [("1.10", "2.20", "3.30"), ("0.5", "0.25", "0.75")])
+def test_a_value_json_cannot_carry_comes_back_as_its_text(a, b, text):
+    out = _run({"code": f"import decimal\nresult = [decimal.Decimal('{a}') + decimal.Decimal('{b}')]"})
+    assert out["result"]["result"] == [text]
 
 
 def run(code, values=None):
@@ -249,7 +259,8 @@ def test_inside_its_own_folder_the_run_may_read_and_write(name, value):
     assert _plain_child(script) == {"got": value, "here": [name]}
 
 
-def test_the_run_starts_in_an_empty_folder_of_its_own_removed_after(monkeypatch):
+@pytest.mark.parametrize("code, value", [("result = 3 * 7", 21), ("result = 2 ** 5", 32)])
+def test_the_run_starts_in_an_empty_folder_of_its_own_removed_after(monkeypatch, code, value):
     import os
     import subprocess
     from app.core import sandbox_process
@@ -262,7 +273,7 @@ def test_the_run_starts_in_an_empty_folder_of_its_own_removed_after(monkeypatch)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(sandbox_process.subprocess, "Popen", spy)
-    assert run("result = 3 * 7")["result"]["result"] == 21
+    assert run(code)["result"]["result"] == value
     assert seen["cwd"] != sandbox_process._ROOT and seen["listed"] == []
     assert not os.path.exists(seen["cwd"])
 
@@ -304,3 +315,162 @@ def test_a_text_handed_to_sympy_cannot_run_as_plain_python_in_the_sandbox(code):
 def test_sympy_built_from_symbols_still_works(code, value):
     out = run(code)
     assert out["ok"] is True and out["result"]["result"] == value
+
+
+# -- each guard, by name ----------------------------------------------------------
+
+@pytest.mark.parametrize("code, name", [
+    ("import numpy\nresult = numpy.loadtxt", "loadtxt"),
+    ("import numpy\nresult = numpy.lib", "lib"),
+])
+def test_guarded_getattr_refuses_a_denied_name_in_the_servers_own_jail(code, name):
+    """In-process (no kernel lock), the name list alone refuses the route."""
+    from app.core.sandbox import run_sandboxed
+    out = run_sandboxed(code)
+    assert out.success is False and out.error == f"'{name}' is not available in the sandbox"
+
+
+@pytest.mark.parametrize("obj, name, toward", [
+    ("module:app", "lib", True),
+    ("module:numpy", "lib", False),
+    ("named:app", "lib", False),
+])
+def test_toward_a_listed_module_lets_a_name_pass_only_toward_a_listed_module(obj, name, toward):
+    import types
+    from app.core import sandbox
+    target = (types.ModuleType(obj.split(":")[1]) if obj.startswith("module:")
+              else types.SimpleNamespace(__name__=obj.split(":")[1]))
+    assert sandbox._toward_a_listed_module(target, name) is toward
+
+
+@pytest.mark.parametrize("op, a, b, out", [("+=", 2, 3, 5), ("-=", 9, 4, 5), ("*=", 3, 4, 12),
+                                           ("/=", 9, 2, 4.5), ("//=", 9, 2, 4), ("%=", 9, 4, 1),
+                                           ("**=", 2, 5, 32)])
+def test_inplace_does_each_in_place_operator(op, a, b, out):
+    from app.core.sandbox import _inplace
+    assert _inplace(op, a, b) == out
+
+
+@pytest.mark.parametrize("op", ["<<=", "@="])
+def test_inplace_refuses_any_other_operator(op):
+    from app.core.sandbox import _inplace
+    with pytest.raises(SyntaxError, match=op):
+        _inplace(op, 1, 1)
+
+
+@pytest.mark.parametrize("value, plain", [
+    ({"day": __import__("datetime").date(2027, 1, 4)}, {"day": "2027-01-04"}),
+    ({"n": __import__("decimal").Decimal("1.5"), "rows": (1, 2)}, {"n": "1.5", "rows": (1, 2)}),
+])
+def test_plain_makes_each_part_of_a_record_carriable(value, plain):
+    from app.core.sandbox_child import plain as make_plain
+    assert make_plain(value) == plain
+
+
+@pytest.mark.parametrize("os_name, capped", [("posix", True), ("nt", False)])
+def test_limit_self_caps_memory_and_time_on_posix_only(monkeypatch, os_name, capped):
+    import resource
+    from app.core import sandbox_child
+    set_to = []
+    monkeypatch.setattr(sandbox_child.os, "name", os_name)
+    monkeypatch.setattr(resource, "setrlimit", lambda which, value: set_to.append((which, value)))
+    sandbox_child._limit_self(256, 7)
+    assert bool(set_to) is capped
+    if capped:
+        assert (resource.RLIMIT_DATA, (256 * 1024 * 1024,) * 2) in set_to
+        assert (resource.RLIMIT_CPU, (7, 7)) in set_to
+
+
+@_LINUX
+@pytest.mark.parametrize("abi", [0, 3])
+def test_jail_self_refuses_a_kernel_that_cannot_keep_the_run_off_the_network(abi):
+    """Run in its own process: a lock that went through would hold the tests."""
+    import subprocess
+    import sys
+    import tempfile
+    from app.core import sandbox_process
+    with tempfile.TemporaryDirectory() as folder:
+        script = ("from app.core import sandbox_child as c\n"
+                  f"c._landlock_abi = lambda libc: {abi}\n"
+                  "try:\n"
+                  f"    c._jail_self({folder!r}, {sandbox_process._ROOT!r})\n"
+                  "    print('locked')\n"
+                  "except c.JailError as exc:\n"
+                  "    print('refused:', exc)\n")
+        out = subprocess.run([sys.executable, "-c", script], cwd=folder, capture_output=True,
+                             text=True, timeout=60, env={**__import__("os").environ,
+                                                         "PYTHONPATH": sandbox_process._ROOT})
+    assert out.stdout.startswith(f"refused: the kernel cannot keep the run off files and the network "
+                                 f"(Landlock ABI {abi}, 4 or later needed)"), out.stderr
+
+
+class _FakeKernel:
+    """kernel32 as far as the job object needs it: what was called, and what
+    each call answers."""
+    def __init__(self, job, set_ok=1, assign_ok=1):
+        self.job, self.set_ok, self.assign_ok, self.calls = job, set_ok, assign_ok, []
+        for name in ("CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject",
+                     "CloseHandle"):
+            setattr(self, name, self._fn(name))
+
+    def _fn(self, name):
+        answers = {"CreateJobObjectW": lambda: self.job, "SetInformationJobObject": lambda: self.set_ok,
+                   "AssignProcessToJobObject": lambda: self.assign_ok, "CloseHandle": lambda: 1}
+
+        class Fn:
+            restype = None
+            argtypes = None
+
+            def __call__(fn_self, *args):
+                self.calls.append((name, args))
+                return answers[name]()
+        return Fn()
+
+
+@pytest.mark.parametrize("job, set_ok, assign_ok, held", [
+    (77, 1, 1, 77),        # capped: the job is handed back
+    (0, 1, 1, None),       # no job object: not run
+    (77, 0, 1, None),      # the cap refused: the job is closed, not run
+    (77, 1, 0, None),      # the process not put in it: closed, not run
+])
+def test_cap_on_windows_holds_the_run_in_a_capped_job(monkeypatch, job, set_ok, assign_ok, held):
+    import ctypes
+    import types
+    from app.core import sandbox_process
+    kernel = _FakeKernel(job, set_ok, assign_ok)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: kernel, raising=False)
+    got = sandbox_process._cap_on_windows(types.SimpleNamespace(_handle=5), 256)
+    assert got == held
+    names = [n for n, _ in kernel.calls]
+    assert names[0] == "CreateJobObjectW"
+    assert ("SetInformationJobObject" in names) is bool(job)
+    assert ("CloseHandle" in names) is (bool(job) and held is None)
+
+
+@pytest.mark.parametrize("job, closed", [(91, True), (None, False)])
+def test_close_job_closes_only_a_job_it_was_given(monkeypatch, job, closed):
+    import ctypes
+    from app.core import sandbox_process
+    kernel = _FakeKernel(0)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: kernel, raising=False)
+    sandbox_process._close_job(job)
+    assert [a for n, a in kernel.calls if n == "CloseHandle"] == ([(91,)] if closed else [])
+
+
+@pytest.mark.parametrize("code", ["result = 1", "result = 2 + 2"])
+def test_run_refuses_where_the_windows_memory_cap_cannot_be_set(monkeypatch, code):
+    import subprocess
+    from app.core import sandbox_process
+    started = []
+    real = subprocess.Popen
+
+    def spy(*args, **kwargs):
+        started.append(real(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(sandbox_process.subprocess, "Popen", spy)
+    monkeypatch.setattr(sandbox_process, "_cap_on_windows", lambda process, memory_mb: None)
+    monkeypatch.setattr(sandbox_process.os, "name", "nt")
+    out = sandbox_process.run_in_process(code, {}, 10)
+    assert out["success"] is False and out["error_type"] == "SandboxUnavailable"
+    assert len(started) == 1 and started[0].poll() is not None
