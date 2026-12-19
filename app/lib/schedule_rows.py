@@ -27,14 +27,18 @@ def _positive(v: Any) -> bool:
 
 
 def _figure(row: Dict[str, Any], key: str, problems: List[str]) -> Optional[float]:
-    """The value of ``row[key]`` when it is a positive number with a basis."""
+    """The value of ``row[key]`` when it is a positive number with a basis.
+    A stated duration may also be zero: that row is a milestone."""
     fig = row.get(key)
     if fig is None:
         return None
     name = key.replace("_", " ")  # the words a person reads, not the field name
-    if not isinstance(fig, dict) or not isinstance(fig.get("value"), (int, float)) \
-            or isinstance(fig.get("value"), bool) or not math.isfinite(fig["value"]) or fig["value"] <= 0:
-        problems.append(f"{name} is not a positive number")
+    number = isinstance(fig, dict) and isinstance(fig.get("value"), (int, float)) \
+        and not isinstance(fig.get("value"), bool) and math.isfinite(fig["value"])
+    milestone = number and key == "duration_days" and fig["value"] == 0
+    if not number or (fig["value"] <= 0 and not milestone):
+        problems.append(f"{name} is not a positive number" + (
+            ", or zero for a milestone" if key == "duration_days" else ""))
         return None
     basis = fig.get("basis")
     if not isinstance(basis, dict) or not (basis.get("assumed") or basis.get("by_user")
@@ -60,7 +64,8 @@ def row_duration(row: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], L
     if qty is None and norm is None:
         if stated is None:
             return None, None, ["no duration route: send quantity, norm, crew and shift_hours, or duration_days"]
-        return max(1, round(stated)), None, []
+        # a stated zero is a milestone: it takes no time and no crew
+        return (0 if stated == 0 else max(1, round(stated))), None, []
     if stated is not None:
         return None, None, ["send one duration route: duration_days, or the quantity route, not both"]
     unit = (row.get("norm") or {}).get("unit")
