@@ -86,7 +86,7 @@
       },
       {
         "id": "enforce_critical_rules",
-        "description": "Validate a list of items against critical business rules",
+        "description": "Check a document text against the project's own design-review procedure text (given by the caller); checks only what that procedure states",
         "implemented_by": "app.agents.hats.contracts.formulas.document_rules.enforce_critical_rules",
         "domain": "contracts",
         "tier": "operational"

@@ -45,62 +45,6 @@ def _row(instruction: str, response: str, source: str) -> Dict[str, str]:
     }
 
 
-# ── CRITICAL_RULES (3 Q&A per entry) ──────────────────────────────────────
-
-def gen_critical_rules() -> Iterator[Dict[str, str]]:
-    for rule_id, entry in ck.CRITICAL_RULES.items():
-        rule_text = entry["rule"]
-        procedure = entry.get("procedure", "")
-        violation = entry["violation_message"]
-        section = f"CRITICAL_RULES.{rule_id}"
-
-        yield _row(
-            f"What is the contract rule about '{rule_id.replace('_', ' ')}' in our construction procedures?",
-            f"{rule_text} See procedure {procedure}.",
-            section,
-        )
-        yield _row(
-            f"If someone violates the '{rule_id.replace('_', ' ')}' rule, what message should the system surface?",
-            violation,
-            section,
-        )
-        yield _row(
-            f"Which controlled procedure governs the '{rule_id.replace('_', ' ')}' rule?",
-            f"Procedure {procedure} (see CRITICAL_RULES in construction_knowledge.py).",
-            section,
-        )
-
-
-# ── enforce_critical_rules — exercise the live detector ───────────────────
-
-def gen_enforce_rules() -> Iterator[Dict[str, str]]:
-    cases: List[Tuple[str, str]] = [
-        ("The design package was approved by the consultant yesterday.",
-         "live detector input — design context with 'approved'"),
-        ("The architectural drawing has been approved for issue.",
-         "live detector input — drawing context with 'approved'"),
-        ("The construction schedule was approved by the project manager.",
-         "live detector input — no design keyword, should NOT flag"),
-        ("Materials approval is pending from the procurement team.",
-         "live detector input — procurement context, no design keyword"),
-    ]
-    for text, label in cases:
-        violations = ck.enforce_critical_rules(text)
-        if violations:
-            v = violations[0]
-            response = (
-                f"The text triggers rule '{v['rule_id']}' (procedure {v.get('procedure')}). "
-                f"Violation message: {v['violation_message']}"
-            )
-        else:
-            response = "No critical-rule violations detected in this text."
-        yield _row(
-            f"Does the following statement trigger a critical-rule violation? Statement: \"{text}\"",
-            response,
-            "enforce_critical_rules",
-        )
-
-
 # ── generate_doc_number — every documented doc type × representative seqs ─
 
 _DOC_TYPES_NO_YEAR = ["RFI", "IR", "VO", "RFM", "JR", "DD", "PR", "WP"]
@@ -434,8 +378,6 @@ def gen_procedure_lookup() -> Iterator[Dict[str, str]]:
 # ── orchestrator ──────────────────────────────────────────────────────────
 
 _GENERATORS: List[Tuple[str, Callable[[], Iterator[Dict[str, str]]]]] = [
-    ("critical_rules", gen_critical_rules),
-    ("enforce_critical_rules", gen_enforce_rules),
     ("doc_numbers", gen_doc_numbers),
     ("design_statuses", gen_design_statuses),
     ("review_timeline", gen_review_timeline),

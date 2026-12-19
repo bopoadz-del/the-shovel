@@ -7,20 +7,15 @@ its named constants or table. Every expected value below is a hand
 calculation from that stated form, written as a literal; none is obtained by
 running the calculator. All inputs are invented.
 
-Two DIFFERENCES between the stated form and the code are recorded here and
-NOT fixed (the owner rules on them):
+One DIFFERENCE between the stated form and the code is recorded here and
+NOT fixed (the owner rules on it):
 
 * formwork_striking_time -- the registered description says the striking
   time comes "from element type, temperature and test strength". The code
   takes no element type and no temperature: the answer is the same at any
   temperature, and the BS 8110 note always says "wall formwork".
-* enforce_critical_rules -- the registered description says it "lists every
-  rule it breaks". The rule catalogue it reads holds seven critical rules;
-  the code scans the text for one of them (the word APPROVED on a design
-  document). A text that calls an instruction a variation order is passed
-  as compliant.
 
-The tests below pin the code as it is, so a change to either is seen.
+The tests below pin the code as it is, so a change to it is seen.
 """
 from __future__ import annotations
 
@@ -29,10 +24,7 @@ import pytest
 from app.agents.hats.commercial.formulas.construction_formulas_reference_tables import (
     leed_points_estimate,
 )
-from app.agents.hats.contracts.formulas.document_rules import (
-    enforce_critical_rules,
-    generate_doc_number,
-)
+from app.agents.hats.contracts.formulas.document_rules import generate_doc_number
 from app.agents.hats.planning.formulas.project_control import (
     floor_cycle_progress,
     manhours_scurve,
@@ -93,48 +85,6 @@ def test_doc_number_reads_the_template(kind, seq, year, want):
 @pytest.mark.parametrize("kind", ["", "   ", None])
 def test_doc_number_refuses_a_missing_type(kind):
     assert "error" in generate_doc_number(kind, 3)
-
-
-# --- enforce_critical_rules: APPROVED on a design document --------------------
-@pytest.mark.parametrize("body", [
-    "The drawing package is approved for construction.",
-    "Consultant approval received on the architect's layout.",
-])
-def test_critical_rules_flags_approved_on_a_design_document(body):
-    out = enforce_critical_rules(body)
-    assert out["compliant"] is False
-    assert out["violation_count"] == 1
-    assert out["violations"][0]["rule_id"] == "no_approved_on_design"
-
-
-@pytest.mark.parametrize("body", [
-    "The pump was approved by the client.",            # no design context word
-    "The drawing package is accepted for comment.",    # design context, no APPROVED
-])
-def test_critical_rules_passes_text_without_the_breach(body):
-    out = enforce_critical_rules(body)
-    assert out["compliant"] is True
-    assert out["violation_count"] == 0
-    assert out["violations"] == []
-
-
-# DIFFERENCE (recorded, not fixed): only one of the seven catalogued rules is
-# scanned. These texts break the RFM rule and the stop-work rule as written in
-# the catalogue, and are passed as compliant.
-@pytest.mark.parametrize("body", [
-    "Treat RFM-003 as a variation order and proceed.",
-    "Resume work today after the STOP WORK notice; no sign-off needed.",
-])
-def test_critical_rules_difference_other_rules_are_not_scanned(body):
-    from app.core.construction_knowledge import CRITICAL_RULES
-    assert len(CRITICAL_RULES) == 7
-    out = enforce_critical_rules(body)
-    assert out["compliant"] is True
-
-
-@pytest.mark.parametrize("body", ["", "   "])
-def test_critical_rules_refuses_empty_text(body):
-    assert "error" in enforce_critical_rules(body)
 
 
 # --- evaluate_tender: weighted sum of the given weights -----------------------

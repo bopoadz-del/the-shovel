@@ -279,7 +279,9 @@ _SMOKE_INPUTS = {
     "crew_days_from_rate_row": dict(work_item="blockwork walls", quantity=600, quantity_unit="m2"),
     # Procedure-rule checks (contracts / qaqc hats).
     "generate_doc_number": dict(doc_type="IR", sequence=12),
-    "enforce_critical_rules": dict(document_text="Engineer approval of the design drawing."),
+    "enforce_critical_rules": dict(
+        document_text="Engineer approval of the design drawing.",
+        procedure_text="Design review: do not use the word 'approval' on a design drawing."),
     "next_ncr_status": dict(ncr_status="IMPLEMENTING"),
     "validate_design_status": dict(design_status="BUY_OFF"),
     "check_review_timeline": dict(distribution_date="2026-02-02", workshop_date="2026-02-12"),

@@ -28,6 +28,13 @@ APPROVED_WITH_THE_SHEET = {
     "formula:validate_design_status": ("qaqc", {"formula:enforce_critical_rules"}),
 }
 
+#: Sheet lines whose words a later order changed, with the order: their pack text
+#: no longer equals the owner's 11 Dec text, and they are off until re-approved.
+CHANGED_SINCE_THE_SHEET = {
+    "formula:enforce_critical_rules": ("19 Dec, Job 4b: the check lost the shipped procedure "
+                                       "and reads the caller's procedure text"),
+}
+
 
 def _owner_items():
     text = FIXTURE.read_text(encoding="utf-8")
@@ -95,6 +102,10 @@ def test_the_owner_sheet_has_this_many_lines_of_each_kind_and_35_in_all(kind, co
 @pytest.mark.parametrize("owner", OWNER, ids=[o["id"] for o in OWNER])
 def test_the_pack_line_is_the_owners_text_character_for_character(owner):
     name, part, line = PACKS[owner["id"]]
+    if owner["id"] in CHANGED_SINCE_THE_SHEET:
+        assert line["purpose"] != owner["purpose"]
+        assert line["approved"] is False
+        return
     assert line["purpose"] == owner["purpose"]
     stored = [(n["id"], n["difference"]) for n in line.get("not_to_be_confused_with", [])]
     assert stored == owner["neighbours"]   # all of them, a neighbour of another kind included
@@ -125,7 +136,8 @@ def test_the_stage_50_set_of_each_pack_has_this_many_lines_and_the_three_make_32
 
 @pytest.mark.parametrize("owner", OWNER, ids=[o["id"] for o in OWNER])
 def test_every_sheet_line_is_approved(owner):
-    assert PACKS[owner["id"]][2].get("approved") is True
+    want = owner["id"] not in CHANGED_SINCE_THE_SHEET
+    assert PACKS[owner["id"]][2].get("approved") is want
 
 
 @pytest.mark.parametrize("dropped", ["package_cost_per_area", "monthly_values_to_delay_damages",

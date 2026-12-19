@@ -1366,6 +1366,8 @@ def test_audit_check_review_timeline(dist, workshop, days, compliant):
     ("Blockwork to grid C is complete.", 0),
 ])
 def test_audit_enforce_critical_rules(body, count):
-    r = _ok("enforce_critical_rules", {"document_text": body})
+    # 19 Dec, Job 4b: the rule is the procedure text the caller gives.
+    procedure = "Design review: do not use the word 'approved' on a design drawing status."
+    r = _ok("enforce_critical_rules", {"document_text": body, "procedure_text": procedure})
     assert r["violation_count"] == count
     assert r["compliant"] is (count == 0)

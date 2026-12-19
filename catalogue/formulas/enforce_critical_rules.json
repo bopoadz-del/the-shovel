@@ -3,12 +3,21 @@
   "id": "formula:enforce_critical_rules",
   "kind": "formula",
   "facts": {
-    "name": "Critical-rules gate",
-    "described_as": "Checks a piece of document text against the critical procedure rules and lists every rule it breaks.",
+    "name": "Design-review procedure check",
+    "described_as": "Checks a piece of document text against the project's own design-review procedure text, given by the caller, and lists each status word that procedure forbids on design documents and the text uses. It checks only what the given procedure states; with no procedure text it asks for it.",
     "inputs": [
       {
         "name": "document_text",
         "label": "document text",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "procedure_text",
+        "label": "the project's design-review procedure text",
         "type": "text",
         "unit": "",
         "range": null,
@@ -31,6 +40,11 @@
         "name": "violations",
         "unit": "",
         "main": false
+      },
+      {
+        "name": "procedure_rule",
+        "unit": "",
+        "main": false
       }
     ],
     "call": {
@@ -42,7 +56,7 @@
     },
     "cites": {
       "standard": null,
-      "credit": "Critical-rules gate"
+      "credit": "Design-review procedure check"
     },
     "source": {
       "registry": "formula",

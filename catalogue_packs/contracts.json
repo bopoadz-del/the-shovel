@@ -22,13 +22,13 @@
     },
     {
       "id": "formula:enforce_critical_rules",
-      "fingerprint": "sha256:994865cdcf646d81",
-      "approved": true,
-      "purpose": "Checks document text for one critical rule, an approval word (approve, approves, approved, approval) in the same text as a design word (design, drawing, package, review, consultant, architect, engineer, document), and gives the words to use instead (accepted, for comment, buy-off); the other critical rules are not checked and nothing is rewritten.",
+      "fingerprint": "sha256:9501aae56f0faa92",
+      "approved": false,
+      "purpose": "Checks document text against the project's own design-review procedure text, which the caller gives with it: it reads the status words that procedure forbids on design documents and lists each one the text uses, naming the procedure's word. It checks only what the given procedure states, carries no procedure of its own, and with no procedure text it asks for it; nothing is rewritten.",
       "not_to_be_confused_with": [
         {
           "id": "formula:validate_design_status",
-          "difference": "validate_design_status checks one status word written on a design document against the allowed and forbidden statuses; enforce_critical_rules scans free text for the word approved in a design context."
+          "difference": "validate_design_status checks one status word written on a design document against the allowed and forbidden statuses; enforce_critical_rules checks free text against the status words the project's own procedure text, given by the caller, forbids."
         }
       ],
       "stage": 50,
