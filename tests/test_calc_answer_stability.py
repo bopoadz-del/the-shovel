@@ -46,7 +46,8 @@ def test_a_formula_ask_naming_no_calculator_is_not_told_to_answer_from_an_error(
     bubble = messages[-1]["content"]
     assert "Answer from that result" not in bubble
     assert "no calculator result" in bubble and "single result" in bubble
-    assert "Master Corpus" in bubble  # the anti-bleed instruction stays
+    # R19: the company's Master Corpus is a labelled layer, not forbidden.
+    assert "Master Corpus" not in bubble
 
 
 def _calc_turn(ask: str, result: dict) -> list:

@@ -124,6 +124,33 @@ def _master_corpus_source(project_id: Optional[str]) -> Optional[str]:
     return None
 
 
+def company_corpus_id(project_id: Optional[str]) -> Optional[str]:
+    """The Master Corpus of the company ``project_id`` belongs to, as the
+    project id its rows are stored under -- or None.
+
+    Every project reads this corpus as its own labelled retrieval layer
+    (``layer="master_corpus"``), between the project's own documents and
+    general knowledge. There is no project -> organisation record yet, so
+    today every project belongs to the one configured company and the id is
+    ``MASTER_CORPUS_SOURCE_PROJECT_ID``, read at call time. This function is
+    the one place the per-company lookup goes once that record exists; every
+    reader of the company corpus id calls it.
+
+    None when the variable is unset or blank (CI / self-host: no company
+    corpus, nothing is queried), and None when ``project_id`` IS the Master
+    Corpus (its alias or its source id): that project's rows are its own
+    layer, not a second copy of themselves. None too for a configured
+    general-knowledge library searched as the project: a shared library
+    belongs to no company. ``project_id`` None asks for the configured
+    corpus itself, with no project to exclude.
+    """
+    corpus = (os.getenv("MASTER_CORPUS_SOURCE_PROJECT_ID") or "").strip() or None
+    pid = (project_id or "").strip()
+    if pid in (MASTER_CORPUS_PROJECT_ID, corpus) or pid in general_knowledge_project_ids():
+        return None
+    return corpus
+
+
 def ui_project_id(project_id: Optional[str]) -> Optional[str]:
     """The project id export URLs and owner gates must use.
 

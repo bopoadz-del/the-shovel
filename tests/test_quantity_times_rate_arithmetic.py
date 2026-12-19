@@ -97,7 +97,7 @@ def test_arithmetic_predispatch_is_answered_from_the_result():
     for result in results:
         instr = rt._formula_predispatch_instruction(None, result)
         assert "already been run" in instr
-        assert "Do not answer from Master Corpus excerpts" in instr
+        assert "Answer from that result" in instr
 
 
 # ── the vetted AST walk refuses non-numeric constants, never evaluates ─────
