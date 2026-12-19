@@ -17,15 +17,13 @@ DESIGN MANAGEMENT
 
 DESIGN REVIEWS & ACCEPTANCE
 - A design package goes through three possible statuses: FOR COMMENT, ACCEPTANCE, or BUY-OFF.
-- NEVER use the word "approved" for design documents. The correct terms are "accepted" or "for comment".
-- Minimum review distribution period before a workshop: 7 calendar days. Maximum: 14 calendar days.
 - Workshop duration: 1-2 days.
 - The Design Manager coordinates all comments via the Design Review Comments Schedule.
 - Acceptance is communicated via a Design Package Acceptance Form or a Project Decision Note.
 - A Design Review Workshop brings all stakeholders together to systematically review and agree comments.
 - The PMT Design Manager leads the technical/commercial review; the Creative Consultant leads the creative review.
 - Primary Reviewer is responsible for advising the Employer on criticality of each comment.
-- Workflow: Prepare the Design Review Schedule -> Issue Package (min 7 days before workshop) -> Independent Review -> Workshop (1-2 days) -> Compile Comments into the Design Review Comments Schedule -> Designer Amends -> PMT Recommends -> Employer Accepts -> Sign the Design Package Acceptance Form -> Issue for IP/Approvals.
+- Workflow: Prepare the Design Review Schedule -> Issue Package -> Independent Review -> Workshop (1-2 days) -> Compile Comments into the Design Review Comments Schedule -> Designer Amends -> PMT Recommends -> Employer Accepts -> Sign the Design Package Acceptance Form -> Issue for IP/Approvals.
 
 DESIGN DIRECTIVES
 - A Design Directive (DD) is a formal instruction from PMT to Contractor or Consultant.
@@ -219,10 +217,8 @@ DOCUMENT NUMBERING CONVENTIONS
 ═══════════════════════════════════════════════════════════════
 CRITICAL RULES — NEVER VIOLATE
 ═══════════════════════════════════════════════════════════════
-1. Never use "APPROVED" for design documents. Use "accepted", "for comment", or "buy-off" only.
-2. No work may proceed on any instruction until the Design Directive has Employer approval.
-3. An RFM is NOT a Variation Order. An RFM is an instruction; only a signed VO changes the contract.
-4. No work resumption after a STOP WORK order without PMC Project Director written sign-off.
-5. The Payment Request Form is a controlled document — never generate a modified layout.
-6. An NCR and an Inspection Rejection are different — do not confuse them.
-7. A design review package must be distributed at least 7 calendar days before the workshop.
+1. No work may proceed on any instruction until the Design Directive has Employer approval.
+2. An RFM is NOT a Variation Order. An RFM is an instruction; only a signed VO changes the contract.
+3. No work resumption after a STOP WORK order without PMC Project Director written sign-off.
+4. The Payment Request Form is a controlled document — never generate a modified layout.
+5. An NCR and an Inspection Rejection are different — do not confuse them.

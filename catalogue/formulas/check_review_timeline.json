@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Design review timeline check",
-    "described_as": "Whether the period between a design review package distribution and the review workshop meets the design review procedure.",
+    "described_as": "Whether the period between a design review package distribution and the review workshop meets the distribution period the project's own design-review procedure text, given by the caller, states. It checks only what the given procedure states; with no procedure text it asks for it.",
     "inputs": [
       {
         "name": "distribution_date",
@@ -18,6 +18,15 @@
       {
         "name": "workshop_date",
         "label": "workshop date (YYYY-MM-DD)",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "procedure_text",
+        "label": "the project's design-review procedure text",
         "type": "text",
         "unit": "",
         "range": null,

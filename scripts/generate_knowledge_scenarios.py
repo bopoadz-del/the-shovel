@@ -82,68 +82,6 @@ def gen_doc_numbers() -> Iterator[Dict[str, str]]:
         )
 
 
-# ── VALID_DESIGN_STATUSES + FORBIDDEN_DESIGN_STATUSES + validate_design_status ─
-
-def gen_design_statuses() -> Iterator[Dict[str, str]]:
-    for status in sorted(ck.VALID_DESIGN_STATUSES):
-        ok, msg = ck.validate_design_status(status)
-        yield _row(
-            f"Is '{status}' a valid design review status under PRC-951?",
-            f"Yes — '{status}' is a valid status. {msg}",
-            "validate_design_status(valid)",
-        )
-    for status in sorted(ck.FORBIDDEN_DESIGN_STATUSES):
-        ok, msg = ck.validate_design_status(status)
-        yield _row(
-            f"Is '{status}' acceptable on a design document under PRC-951?",
-            f"No — '{status}' is forbidden on design documents per PRC-951. {msg}",
-            "validate_design_status(forbidden)",
-        )
-    # Case-insensitivity and dash/underscore tolerance.
-    for variant in ("approved", "for-comment", "buy off"):
-        ok, msg = ck.validate_design_status(variant)
-        verdict = "valid" if ok else "not valid"
-        yield _row(
-            f"If a user types '{variant}' as a design status, is it accepted?",
-            f"It is normalised (case + space + dash) and the validator says it is {verdict}. {msg}",
-            "validate_design_status(normalisation)",
-        )
-    # Unknown status.
-    for unknown in ("WIP", "DRAFT_2", "REVIEWED"):
-        ok, msg = ck.validate_design_status(unknown)
-        yield _row(
-            f"Does '{unknown}' qualify as a valid design status?",
-            f"No — {msg}",
-            "validate_design_status(unknown)",
-        )
-
-
-# ── check_review_timeline — boundary values ──────────────────────────────
-
-def gen_review_timeline() -> Iterator[Dict[str, str]]:
-    cases = [
-        ("2026-01-01", "2026-01-02", "1-day window (well under minimum)"),
-        ("2026-01-01", "2026-01-06", "5-day window (under PRC-951 minimum)"),
-        ("2026-01-01", "2026-01-07", "exactly 6 days (still under, boundary)"),
-        ("2026-01-01", "2026-01-08", "7-day window (PRC-951 minimum compliant)"),
-        ("2026-01-01", "2026-01-09", "8-day window (just over the minimum)"),
-        ("2026-01-01", "2026-01-15", "14-day window (PRC-951 maximum recommended)"),
-        ("2026-01-01", "2026-01-16", "15-day window (one day over the maximum)"),
-        ("2026-01-01", "2026-01-21", "20-day window (over PRC-951 maximum)"),
-        ("2026-06-15", "2026-06-20", "5 days during a real project window"),
-        ("2026-09-01", "2026-09-08", "7 days in a real project window"),
-    ]
-    for dist, ws, label in cases:
-        ok, msg = ck.check_review_timeline(dist, ws)
-        verdict = "compliant" if ok else "non-compliant"
-        yield _row(
-            f"A design package was distributed on {dist} and the review workshop is scheduled for {ws}. "
-            f"Is the timeline compliant with PRC-951?",
-            f"It is {verdict}. {msg}",
-            "check_review_timeline",
-        )
-
-
 # ── NCR workflow + dispositions ──────────────────────────────────────────
 
 def gen_ncr_workflow() -> Iterator[Dict[str, str]]:
@@ -379,8 +317,6 @@ def gen_procedure_lookup() -> Iterator[Dict[str, str]]:
 
 _GENERATORS: List[Tuple[str, Callable[[], Iterator[Dict[str, str]]]]] = [
     ("doc_numbers", gen_doc_numbers),
-    ("design_statuses", gen_design_statuses),
-    ("review_timeline", gen_review_timeline),
     ("ncr_workflow", gen_ncr_workflow),
     ("score_risk", gen_score_risk),
     ("payment", gen_payment),
