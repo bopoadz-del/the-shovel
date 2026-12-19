@@ -59,7 +59,7 @@ def test_two_zones_two_rates_two_durations(rate, days):
     ({"value": 5, "basis": {}}, "no basis"),
     ({"value": 5, "basis": {"label": "  "}}, "no basis"),
     ({"value": 5, "basis": {"assumed": True}}, "no reason"),
-    ({"value": 0, "basis": {"label": "doc"}}, "positive"),
+    ({"value": -4, "basis": {"label": "doc"}}, "positive"),
     ({"value": True, "basis": {"label": "doc"}}, "positive"),
 ])
 def test_a_figure_without_a_usable_basis_is_refused_by_row(bad, reason):
@@ -67,6 +67,22 @@ def test_a_figure_without_a_usable_basis_is_refused_by_row(bad, reason):
     out = build_from_rows([{"id": "r9", "name": "x", "duration_days": bad}, good])
     assert reason in out["refused"]["r9"][0]
     assert [a["id"] for a in out["activities"]] == ["ok"]
+
+
+@pytest.mark.parametrize("finish_of,day", [("b", 25), ("a", 10)])
+def test_a_zero_duration_row_is_a_milestone_on_the_day_its_predecessor_ends(finish_of, day):
+    from app.lib.schedule_rows import run_network
+    rows = [{"id": "a", "name": "dig", "duration_days": fig(10)},
+            {"id": "b", "name": "pour", "duration_days": fig(15), "predecessors": [{"id": "a"}]},
+            {"id": "m", "name": "handover", "duration_days": fig(0), "predecessors": [{"id": finish_of}]}]
+    out = build_from_rows(rows)
+    assert out["refused"] == {}
+    run_network(out["activities"])
+    stone = next(a for a in out["activities"] if a["id"] == "m")
+    assert (stone["duration_days"], stone["early_start_day"], stone["early_finish_day"]) == (0, day, day)
+    # zero is a milestone only for a duration: a zero quantity is still refused
+    bad = build_from_rows([{**qrow("q", 100, 0.5, 2, 10), "quantity": fig(0)}])
+    assert "quantity is not a positive number" in bad["refused"]["q"][0]
 
 
 @pytest.mark.parametrize("figure", [fig(6, label="clause 4"), fig(6, assumed=True, reason="no data")])

@@ -488,25 +488,38 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
     p = context.get("params") or {}
     msg = context.get("message", "") or ""
     unit = "month" if re.search(r"\bmonth", msg, re.IGNORECASE) else "week"
+    histogram_args = {
+        "period_unit": p.get("period_unit") or unit,
+        # the project's own week sizes the periods; none is assumed
+        "work_weekdays": p.get("work_weekdays"),
+        "holidays": p.get("holidays"),
+        "project_start": p.get("start_date"),
+        "project_id": context.get("project_id") or p.get("project_id"),
+    }
+    if p.get("activities"):
+        # The caller's own activities (read from the project's programme) are
+        # the schedule: they are time-phased as given and nothing is generated.
+        return ExecutionPlan(understanding="produce a manpower histogram", steps=[
+            PlanStep(type="resource_histogram",
+                     args={**histogram_args, "activities": p["activities"]},
+                     description="time-phase the given activities' crews into periods"),
+        ])
+    brief = _model_brief(p) or msg
     steps = [
         PlanStep(type="build_wbs", args={
             **p,
             "conversation_id": context.get("conversation_id"),
-            "brief": msg,
+            "brief": brief,
             "target_count": p.get("target_count", 150),
             "project_type": p.get("project_type"),
             "start_date": p.get("start_date"),
-            "user_message": msg,
+            # The brief the caller wrote is what is built; the wording of the
+            # turn's question decides nothing here.
+            "user_message": brief,
             "duration_overrides": p.get("duration_overrides") or None,
         }, description="build a norms-based WBS from the brief"),
-        PlanStep(type="resource_histogram", args={
-            "period_unit": p.get("period_unit") or unit,
-            # the project's own week sizes the periods; none is assumed
-            "work_weekdays": p.get("work_weekdays"),
-            "holidays": p.get("holidays"),
-            "project_start": p.get("start_date"),
-            "project_id": context.get("project_id") or p.get("project_id"),
-        }, description="time-phase the WBS crews into periods"),
+        PlanStep(type="resource_histogram", args=histogram_args,
+                 description="time-phase the WBS crews into periods"),
     ]
     return ExecutionPlan(understanding="produce a manpower histogram", steps=steps)
 
@@ -519,11 +532,18 @@ def deliver_histogram(session: ProjectSession, deliverable: bool,
     periods = h.get("periods") or []
     if not periods:
         return "I could not build the manpower histogram for this request."
-    parts = [
-        "Manpower histogram — norms-derived from a generated WBS for this "
-        "brief (no resource-loaded P6 schedule was provided; these are "
-        "planning estimates, not site resource returns).",
-    ]
+    if session.data.get("manpower_from_given_activities"):
+        parts = [
+            "Manpower histogram — the activities, durations and headcounts "
+            "given in the request, time-phased by their logic; no figure of "
+            "it is a norm or an estimate of this platform.",
+        ]
+    else:
+        parts = [
+            "Manpower histogram — norms-derived from a generated WBS for this "
+            "brief (no resource-loaded P6 schedule was provided; these are "
+            "planning estimates, not site resource returns).",
+        ]
     for per in periods[:24]:
         parts.append(f"- {per.get('label')}: {int(per.get('total') or 0)} workers")
     if h.get("peak_total"):

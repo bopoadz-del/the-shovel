@@ -1,0 +1,116 @@
+"""A workflow uses what the caller gives it, and says so when it built nothing.
+
+Found from the model's seat on the product loop: the manpower histogram
+ignored activities passed to it and generated a WBS instead; the cash flow
+dropped a duration and a start date that arrived beside the contract value;
+a workflow that ran and built nothing was returned to the model as done; and
+two cards did not name an input their workflow takes.
+"""
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from app.agents.driver import routes
+from app.core.plan_executor import PlanExecutor
+from app.core.predefined_reasoning import build_histogram_plan, deliver_histogram
+from app.schemas.project_session import ProjectSession
+
+WEEK = [6, 0, 1, 2, 3]
+
+
+def _histogram(params, message="how many workers a week?"):
+    session = ProjectSession.new("t-given", user_id="t")
+    plan = build_histogram_plan({"params": params, "message": message, "project_id": None})
+    run = asyncio.run(PlanExecutor().run(plan, session))
+    return plan, run, session
+
+
+@pytest.mark.parametrize("rows,trade_totals", [
+    ([{"id": "A", "name": "Dig", "duration": 10, "resources": {"excavation": 12}},
+      {"id": "B", "name": "Blind", "duration_days": 5, "predecessors": ["A"],
+       "resources": [{"trade": "concrete", "count": 8}]}],
+     {"excavation", "concrete"}),
+    ([{"id": "1", "name": "Fix steel", "duration": 4, "resources": {"steel fixing": 14, "carpentry": 10}}],
+     {"steel fixing", "carpentry"}),
+])
+def test_given_activities_are_phased_as_given_and_no_wbs_is_generated(rows, trade_totals):
+    plan, run, session = _histogram({"activities": rows, "work_weekdays": WEEK, "start_date": "2025-07-01"})
+    assert [s.type for s in plan.steps] == ["resource_histogram"]
+    assert run.status == "success"
+    hist = session.data["manpower"]
+    assert set(hist["by_trade_totals"]) == trade_totals
+    assert "wbs" not in session.data
+    text = deliver_histogram(session, False)
+    assert "given in the request" in text and "norms-derived" not in text
+
+
+@pytest.mark.parametrize("row,named", [
+    ({"id": "A", "duration": "17 days", "resources": {"excavation": 12}}, "activity A: duration"),
+    ({"id": "B7", "duration": 5, "resources": ["excavation crew"]}, "activity B7: resources"),
+    ({"name": "no id", "duration": 5}, "activity 1 has no id"),
+])
+def test_a_given_row_that_cannot_be_read_is_refused_by_name_not_replaced(row, named):
+    _plan, run, session = _histogram({"activities": [row], "work_weekdays": WEEK})
+    assert run.status == "error"
+    assert named in " ".join(r.error or "" for r in run.step_results)
+    assert not session.data.get("manpower")
+
+
+@pytest.mark.parametrize("brief,message", [
+    ("Earthworks and a culvert, 300 m.", "what is coming up in the next three weeks?"),
+    ("A two-storey depot.", "look ahead please"),
+])
+def test_without_activities_the_brief_the_caller_wrote_is_what_is_built(brief, message):
+    plan = build_histogram_plan({"params": {"brief": brief}, "message": message})
+    assert [s.type for s in plan.steps] == ["build_wbs", "resource_histogram"]
+    assert plan.steps[0].args["brief"] == brief
+    assert plan.steps[0].args["user_message"] == brief
+
+
+@pytest.mark.parametrize("out,ok", [
+    ({"handled": True, "status": "success", "built": False, "answer": "could not", "unbuilt_reasons": ["x: y"]}, False),
+    ({"handled": True, "status": "partial", "built": False, "answer": "could not", "unbuilt_reasons": []}, False),
+    ({"handled": True, "status": "success", "built": True, "answer": "done", "exports": []}, True),
+    ({"handled": True, "answer": "done", "exports": []}, True),
+])
+def test_a_workflow_that_built_nothing_is_not_returned_as_done(monkeypatch, out, ok):
+    from app.core import predefined_reasoning, projects
+    from app.routers import chat
+
+    monkeypatch.setattr(routes, "catalogue", lambda: ["resource_histogram"])
+    monkeypatch.setattr(projects, "get_project_accessible", lambda pid, uid: {"id": pid, "name": "P"})
+    monkeypatch.setattr(chat, "_resolve_predefined_file_params", lambda action, pid, params, msg: (params, None))
+
+    async def fake(action, ctx, session):
+        return out
+
+    monkeypatch.setattr(predefined_reasoning, "run_workflow", fake)
+    got = asyncio.run(routes.run({"workflow": "resource_histogram"}, "x", "p1", "u1", None))
+    assert got["ok"] is ok
+    if not ok:
+        assert got["missing"] == "could not" and "activities" in got["inputs"]
+        assert ("why" in got) == bool(out["unbuilt_reasons"])
+
+
+@pytest.mark.parametrize("workflow,key", [("look_ahead", "activities"), ("resource_histogram", "activities"),
+                                          ("resource_histogram", "boq_items")])
+def test_the_card_names_the_input_the_workflow_takes(workflow, key):
+    assert key in routes.card_inputs(workflow)
+
+
+@pytest.mark.parametrize("given,months,start", [
+    ({"contract_value": 24_000_000, "duration_months": 12, "project_start_date": "2025-01-01"}, 12, "2025-01-01"),
+    ({"contract_value": 9_500_000, "duration_months": 7, "project_start_date": "2024-03-15"}, 7, "2024-03-15"),
+])
+@pytest.mark.parametrize("where", ["data", "params"])
+def test_cash_flow_uses_the_duration_and_start_it_is_given_wherever_they_arrive(given, months, start, where):
+    from app.containers.construction import ConstructionContainer
+
+    args = (given, {}) if where == "data" else ({}, given)
+    result = asyncio.run(ConstructionContainer().cash_flow_forecast(*args))
+    assert result["status"] == "success"
+    assert result["project_parameters"]["duration_months"] == months
+    assert result["project_parameters"]["start_date"] == start
+    assert len(result["s_curve_data"]) == months
