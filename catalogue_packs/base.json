@@ -320,7 +320,7 @@
     {
       "id": "package_cost_per_area",
       "fingerprint": "sha256:170814c86e70658c",
-      "approved": false,
+      "approved": true,
       "purpose": "Extend a measured quantity at its unit rate, then give that total per square metre of the area it serves.",
       "steps": [
         {
@@ -400,7 +400,7 @@
       "id": "tool:fetch_document",
       "fingerprint": "sha256:89740cfae737de49",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Reads one project document's text by document_id or by its filename, from its start up to a fixed length (truncated: cut there; partial_read: part of a scan). A stopped read is not yet read, never a claim of absence: a later part is reached by a search in its own words. Of several documents sharing a name, the project's own is read first and the others are reached by id.",
       "not_to_be_confused_with": [
         {
@@ -517,10 +517,10 @@
     },
     {
       "id": "tool:table_rows_read",
-      "fingerprint": "sha256:3fe6e0321a2da41e",
+      "fingerprint": "sha256:b8958b954b9421b6",
       "stage": 100,
-      "approved": false,
-      "purpose": "Reads a project workbook (.xlsx, .xls, .csv) row by row. Without sheet: its sheets, one line each (number, name, rows, columns, header rows). With sheet: that sheet's header rows once, then every row with its id and its cells by column letter, as stored, paged. With sheet and match: only the rows whose cells hold that text (case-insensitive; any column, or only match_column's), with the total number of matches and the cap on how many are shown; no match is a stated zero, not an error.",
+      "approved": true,
+      "purpose": "Read workbook rows by page, or pass match to locate rows by content on a large sheet WITHOUT paging; row ids feed table_rows_aggregate for counts and totals.",
       "feeds": [
         {
           "id": "tool:table_rows_aggregate",
@@ -568,7 +568,7 @@
       "id": "tool:programme_file_read",
       "fingerprint": "sha256:65a8a506c3e9a170",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Reads a Primavera programme file (.xer), one the project holds or one the user attached to the message, named by the document id given for it or its file name: the project's dates, the counts of activities, milestones and work-breakdown nodes, and each activity with its code, name, dates, durations, float and logic, a page at a time with the page count stated. It reads what the file holds and judges nothing; a file of another kind is refused by name.",
       "not_to_be_confused_with": [
         {

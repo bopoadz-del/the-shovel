@@ -120,12 +120,15 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 # (19 Dec, Job 4c: site_quality_and_safety lost formula:check_review_timeline and
 # formula:validate_design_status, off after their words changed when the shipped
 # design-review procedure went; 69 -> 67 with the kit, 63 -> 61 without.)
+# (20 Dec, switch-on after the seat run: the lines the owner had held off or that waited
+# on a door came on. time_and_supply 64 -> 67 with the kit, 56 -> 58 without;
+# measurement 35 -> 36 both ways; site_quality_and_safety 67 -> 68 with the kit.)
 _SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 44,
-                         "sheet:time_and_supply": 64,
-                         "sheet:measurement": 35, "sheet:design": 87, "sheet:site_quality_and_safety": 67}
+                         "sheet:time_and_supply": 67,
+                         "sheet:measurement": 36, "sheet:design": 87, "sheet:site_quality_and_safety": 68}
 _SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 30,
-                            "sheet:time_and_supply": 56,
-                            "sheet:measurement": 35, "sheet:design": 86, "sheet:site_quality_and_safety": 61}
+                            "sheet:time_and_supply": 58,
+                            "sheet:measurement": 36, "sheet:design": 86, "sheet:site_quality_and_safety": 61}
 
 
 def _held(sheet, packs, basis, layout):
