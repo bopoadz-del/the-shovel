@@ -482,3 +482,24 @@ def test_run_refuses_where_the_windows_memory_cap_cannot_be_set(monkeypatch, cod
     out = sandbox_process.run_in_process(code, {}, 10)
     assert out["success"] is False and out["error_type"] == "SandboxUnavailable"
     assert len(started) == 1 and started[0].poll() is not None
+
+
+@pytest.mark.parametrize("module, name", [
+    ("sympy.parsing.sympy_parser", "eval"),
+    ("sympy.utilities.lambdify", "exec"),
+    ("sympy.utilities.lambdify", "eval"),
+])
+def test_the_child_swaps_sympys_text_runners_for_a_refusal(monkeypatch, module, name):
+    # The swap itself, on stand-in modules so this process's sympy is untouched:
+    # what the child puts in place of each runner refuses any text, in words.
+    import sys
+    import types
+
+    from app.core import sandbox_child
+
+    stand_ins = {m: types.ModuleType(m) for m in ("sympy.parsing.sympy_parser", "sympy.utilities.lambdify")}
+    for m, mod in stand_ins.items():
+        monkeypatch.setitem(sys.modules, m, mod)
+    sandbox_child.no_text_as_code()
+    with pytest.raises(ValueError, match="runs no text as code"):
+        getattr(stand_ins[module], name)("__import__('os').getpid()")
