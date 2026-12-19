@@ -37,6 +37,7 @@ class _FakeMicrosoft:
         self.tree, self.files = tree, files
         self.seen: list[httpx.Request] = []
         self.token_forms: list[dict] = []
+        self.token_status = 200
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request)
@@ -45,6 +46,8 @@ class _FakeMicrosoft:
         if path.endswith("/oauth2/v2.0/token"):
             form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
             self.token_forms.append(form)
+            if self.token_status != 200:
+                return httpx.Response(self.token_status, json={"error": "invalid_grant"})
             n = len(self.token_forms)
             return httpx.Response(200, json={"access_token": f"made-up-access-{n}",
                                              "refresh_token": f"made-up-refresh-{n}",
@@ -284,6 +287,11 @@ def test_signed_state_is_one_purpose_one_use_and_lands_inside_the_app(
         assert back(callback, error="access_denied") == f"{root}/?{own}=error&reason=invalid_state"
         tampered = state[:-1] + ("0" if state[-1] != "0" else "1")
         assert cloud_import.verify_state(tampered, purpose, {})[1] == "invalid_state"
+        # No state at all is an answer, not a crash.
+        assert back(callback, state="", code="x") == f"{root}/?{own}=error&reason=invalid_state"
+        assert cloud_import.safe_return_to(return_to) == lands
+        assert cloud_import.back_to_app(own, lands, "connected").headers["location"] == (
+            f"{root}{lands}?{own}=connected")
 
 
 @pytest.mark.parametrize("query,escaped,item", [
@@ -356,3 +364,68 @@ def test_folder_job_narrows_the_allowlist_and_the_source_lists_and_downloads(
         allowed_extensions=set(include), background_tasks=bg))
     assert again["imported_count"] == 0
     assert asyncio.run(cloud_import.drain_index_tasks(bg)) == []
+
+
+@pytest.mark.parametrize("bad_name,bad_status,redirect", [
+    ("site-tool.exe", 415, "https://app.example.test/cb-one"),
+    ("gone-note.txt", 502, "https://app.example.test/cb-two"),
+])
+def test_refusals_are_answers_and_indexing_is_queued(ms, monkeypatch, bad_name, bad_status,
+                                                     redirect):
+    """Every refusal on the loop is a reasoned answer: a refused token
+    exchange, another user's project, a file that cannot come in, a job that
+    is not this project's. A good file's indexing is queued, not run inline."""
+    import asyncio
+    _configure(monkeypatch)
+    monkeypatch.setenv("AZURE_REDIRECT_URI", redirect)
+    ms.tree = {"root": [_file("g1", "good-note.txt"), _file("b1", bad_name)]}
+    ms.files = {"g1": b"Good note body."} if bad_status == 502 else {
+        "g1": b"Good note body.", "b1": b"MZ"}
+    from app.core import projects
+    with TestClient(app) as c:
+        ms.token_status = 400
+        url, r = _sign_in(c)
+        assert parse_qs(urlparse(url).query)["redirect_uri"] == [redirect]
+        assert ms.token_forms[-1]["redirect_uri"] == redirect
+        assert r.headers["location"].endswith("onedrive=error&reason=exchange_failed")
+        assert c.get(app.url_path_for("onedrive_status"), headers=H).json()["connected"] is False
+        ms.token_status = 200
+        assert "onedrive=connected" in _sign_in(c)[1].headers["location"]
+
+        from app.core import users
+        users.ensure_user_exists("someone-else")
+        theirs = projects.create_project(name="Not mine", user_id="someone-else")["id"]
+        mine = _project(c, "Mine")
+        assert c.post(app.url_path_for("onedrive_import", project_id=theirs), headers=H,
+                      json={"file_id": "g1", "drive_id": "d1",
+                            "name": "good-note.txt"}).status_code == 404
+        r = c.post(app.url_path_for("onedrive_import", project_id=mine), headers=H,
+                   json={"file_id": "b1", "drive_id": "d1", "name": bad_name})
+        assert r.status_code == bad_status
+        err = r.json()["error"]
+        assert err["code"] == "NOT_IMPORTED" and err["details"]["name"] == bad_name
+        assert _doc_names(c, mine) == []
+
+        onedrive._ONEDRIVE_FOLDER_JOBS["their-job"] = {"job_id": "their-job",
+                                                        "project_id": theirs}
+        for pid, job in ((mine, "their-job"), (mine, "no-such-job"), (theirs, "their-job")):
+            assert c.get(app.url_path_for("onedrive_index_folder_status", project_id=pid,
+                                          job_id=job), headers=H).status_code == 404
+        onedrive._ONEDRIVE_FOLDER_JOBS.pop("their-job")
+
+    indexed: list = []
+
+    async def index_spy(project_id, doc_id):
+        indexed.append(doc_id)
+        return {"error": "ZERO_CHUNK", "doc_id": doc_id}
+    monkeypatch.setattr(cloud_import.doc_index, "maybe_eager_index", index_spy)
+    token = asyncio.run(onedrive.get_access_token(USER))
+    bg = BackgroundTasks()
+    out = asyncio.run(cloud_import.walk_into_project(
+        onedrive._source(token, ("", "")), project_id=mine, user_id=USER,
+        allowed_extensions={".txt"}, background_tasks=bg))
+    doc_id = out["imported"][0]["doc_id"]
+    assert out["imported_count"] == 1 and len(bg.tasks) == 1 and indexed == []
+    assert asyncio.run(cloud_import.drain_index_tasks(bg)) == [
+        {"error": "ZERO_CHUNK", "doc_id": doc_id}]
+    assert indexed == [doc_id]

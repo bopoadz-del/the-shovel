@@ -378,6 +378,7 @@ async def _drive_list_folder(client: httpx.AsyncClient, auth_h: Dict[str, str],
     q = f"'{fid}' in parents and trashed=false"
     out: list[cloud_import.CloudEntry] = []
     page_token: str | None = None
+    seen_tokens: set[str] = set()  # a page token Drive repeats ends the walk, not loops it
     while True:
         params: Dict[str, Any] = {
             "q": q,
@@ -402,8 +403,9 @@ async def _drive_list_folder(client: httpx.AsyncClient, auth_h: Dict[str, str],
                 converted=mime.startswith("application/vnd.google-apps."),
             ))
         page_token = payload.get("nextPageToken")
-        if not page_token:
+        if not page_token or page_token in seen_tokens:
             break
+        seen_tokens.add(page_token)
     return out
 
 
