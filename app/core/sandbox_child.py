@@ -10,6 +10,7 @@ up, so nothing here can outlive the call or take memory from the server.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from typing import Any
 
@@ -23,10 +24,10 @@ REPLY_CHARS = 200_000
 def _limit_self(memory_mb: int, cpu_s: int) -> None:
     """Hard caps on this process where the system has them (POSIX). On
     Windows the parent holds the process in a job object with the same cap."""
-    try:
-        import resource
-    except ImportError:
+    if os.name == "nt":
         return
+    import resource
+
     size = int(memory_mb) * 1024 * 1024
     for name, value in (("RLIMIT_DATA", size), ("RLIMIT_AS", 4 * size), ("RLIMIT_CPU", int(cpu_s))):
         limit = getattr(resource, name, None)
