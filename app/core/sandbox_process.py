@@ -147,7 +147,7 @@ def _run(request: str, folder: str, time_limit_s: float, memory_mb: int) -> Dict
         except subprocess.TimeoutExpired:
             process.kill()
             process.communicate()
-            return _stopped(f"stopped after {time_limit_s:g} s: the code did not finish", "TimeoutError")
+            return _stopped(f"stopped after {time_limit_s} s: the code did not finish", "TimeoutError")
         try:
             reply = json.loads(out.decode("utf-8"))
         except ValueError:
