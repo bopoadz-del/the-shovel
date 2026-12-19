@@ -9811,12 +9811,19 @@ def retrieve_with_filter(
     # corpus ``company_corpus_id`` resolves for this project's company.
     from app.core.projects import company_corpus_id
 
+    #
+    # Its semantic leg fetches ``k`` passages, not the general-knowledge
+    # over-fetch: that one is sized for a small curated library, while a
+    # company corpus can be most of the chunk table, where a filtered vector
+    # search reads in proportion to the rows it must return. The corpus's
+    # exact identifier and lexical hits still enter through the rescue
+    # passes below, which search it with the project's own.
     mc_id = company_corpus_id(project_id)
     mc_ids = [mc_id] if mc_id else []
     raw_mc: List[Chunk] = []
     for mc_pid in mc_ids:
         try:
-            raw_mc.extend(store.search(mc_pid, query_vec, k=gk_over_fetch, query_text=query))
+            raw_mc.extend(store.search(mc_pid, query_vec, k=k, query_text=query))
         except Exception as exc:  # noqa: BLE001 — never let the layer break primary path
             logger.warning(
                 "master-corpus retrieval for %s failed: %s; primary results stand",
