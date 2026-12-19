@@ -2680,6 +2680,12 @@ class ConstructionBoqMixin:
         p = params or {}
         boq = data.get("boq") or p.get("boq", [])
         suppliers = as_rows(data.get("suppliers") or p.get("suppliers") or [], text_key="name")
+        no_lead = [str(s.get("name") or n) for n, s in enumerate(suppliers, 1)
+                   if s.get("lead_time") is None]
+        if no_lead:
+            return {"status": "error",
+                    "error": "each supplier offer needs its lead time in weeks (lead_time); "
+                             "not given for: " + ", ".join(no_lead)}
         constraints = p.get("constraints", {"max_suppliers": 5, "geographic_limit": None, "quality_threshold": 80, "payment_terms_preference": "net_30"})
     
         # Score ONLY what the caller supplied.
