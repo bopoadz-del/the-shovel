@@ -265,13 +265,12 @@ def _in_a_loop(built: Dict[str, Dict[str, Any]]) -> set:
     preds = {rid: [l["id"] for l in act["links"]] for rid, act in built.items()}
     left = dict(preds)
     done: set = set()
-    while True:  # peel off rows whose predecessors are all placed
-        ready = [rid for rid, ps in left.items() if all(p in done for p in ps)]
-        if not ready:
-            break
+    ready = [rid for rid, ps in left.items() if not ps]
+    while ready:  # peel off rows whose predecessors are all placed
         for rid in ready:
             done.add(rid)
             del left[rid]
+        ready = [rid for rid, ps in left.items() if all(p in done for p in ps)]
 
     def reaches_itself(start: str) -> bool:
         seen, stack = set(), list(left.get(start, []))
