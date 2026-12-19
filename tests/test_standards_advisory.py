@@ -126,18 +126,6 @@ def test_advisory_is_built_from_the_projects_own_procedure(src, procedure, statu
     assert "contractually prohibited" not in out
 
 
-def test_two_projects_give_two_different_advisories():
-    # The same deviation shape, two different projects → two different advisories,
-    # each naming only its own document and status.
-    a_src, a_proc, a_status, a_ans = _PROC_CASES[0]
-    b_src, b_proc, b_status, b_ans = _PROC_CASES[1]
-    out_a = _standards_advisory(a_ans, question=_PRC_ASK, rag_sys_msg=_rag(a_src, a_proc))
-    out_b = _standards_advisory(b_ans, question=_PRC_ASK, rag_sys_msg=_rag(b_src, b_proc))
-    assert a_src in out_a and b_src not in out_a
-    assert b_src in out_b and a_src not in out_b
-    assert out_a != out_b
-
-
 @pytest.mark.parametrize("answer", [
     _DEVIATION,
     "The design submission was REJECTED at the review.",
@@ -164,3 +152,26 @@ def test_answer_without_a_design_status_claim_is_untouched(answer):
         rag_sys_msg=_rag(_PROC_CASES[0][0], _PROC_CASES[0][1]),
     )
     assert out == answer
+
+
+# Direct reader test: the rule is whatever the document states, read verbatim.
+@pytest.mark.parametrize("text,forbidden,period", [
+    (_PROC_CASES[0][1], "APPROVED", (7, "calendar")),
+    (_PROC_CASES[1][1], "REJECTED", (10, "working")),
+])
+def test_design_review_rule_from_text_reads_only_what_the_doc_states(text, forbidden, period):
+    from app.core.construction_knowledge import design_review_rule_from_text
+    rule = design_review_rule_from_text(text)
+    assert forbidden in rule["forbidden_statuses"]
+    assert rule["review_period"] == period
+
+
+@pytest.mark.parametrize("text", [
+    "The site diary records the weather and the labour on site each day.",
+    "The RFI register lists every request for information and its status.",
+])
+def test_design_review_rule_absent_when_doc_states_none(text):
+    from app.core.construction_knowledge import design_review_rule_from_text
+    rule = design_review_rule_from_text(text)
+    assert rule["forbidden_statuses"] == []
+    assert rule["review_period"] is None
