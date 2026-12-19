@@ -101,9 +101,10 @@ def _configure(monkeypatch):
 
 
 def _sign_in(c):
-    url = c.get("/v1/onedrive/connect", headers=H).json()["auth_url"]
+    url = c.get(app.url_path_for("onedrive_connect"), headers=H).json()["auth_url"]
     state = parse_qs(urlparse(url).query)["state"][0]
-    r = c.get(f"/v1/onedrive/callback?code=made-up-code&state={state}", follow_redirects=False)
+    r = c.get(app.url_path_for("onedrive_callback"),
+              params={"code": "made-up-code", "state": state}, follow_redirects=False)
     return url, r
 
 
@@ -130,9 +131,9 @@ def test_sign_in_list_import_skip_refresh_disconnect(ms, monkeypatch, fname, bod
     ms.files = {"i1": body}
     with TestClient(app) as c:
         # Unconfigured: status says why, connect refuses with that reason.
-        st = c.get("/v1/onedrive/status", headers=H).json()
+        st = c.get(app.url_path_for("onedrive_status"), headers=H).json()
         assert st["configured"] is False and "AZURE_CLIENT_ID" in st["reason"]
-        assert c.get("/v1/onedrive/connect", headers=H).status_code == 503
+        assert c.get(app.url_path_for("onedrive_connect"), headers=H).status_code == 503
 
         _configure(monkeypatch)
         if tenant:
@@ -142,35 +143,36 @@ def test_sign_in_list_import_skip_refresh_disconnect(ms, monkeypatch, fname, bod
             f"https://login.microsoftonline.com/{tenant or 'common'}/oauth2/v2.0/authorize")
         assert r.status_code == 302 and "onedrive=connected" in r.headers["location"]
         assert ms.token_forms[-1]["grant_type"] == "authorization_code"
-        st = c.get("/v1/onedrive/status", headers=H).json()
+        st = c.get(app.url_path_for("onedrive_status"), headers=H).json()
         assert st["connected"] is True and st["email"] == "someone@example.test"
 
         # A Google Drive state never completes the OneDrive callback.
         g = cloud_import.make_state("drive_oauth", USER, "/")
-        r = c.get(f"/v1/onedrive/callback?code=x&state={g}", follow_redirects=False)
+        r = c.get(app.url_path_for("onedrive_callback"), params={"code": "x", "state": g},
+                  follow_redirects=False)
         assert "reason=invalid_state" in r.headers["location"]
 
-        listed = c.get("/v1/onedrive/files", headers=H).json()["files"]
+        listed = c.get(app.url_path_for("onedrive_files"), headers=H).json()["files"]
         assert {(f["name"], f["kind"]) for f in listed} == {(fname, "file"), ("Specs", "folder")}
         # Search text is an escaped OData literal, not raw text in the address.
-        c.get("/v1/onedrive/files", headers=H, params={"q": query})
+        c.get(app.url_path_for("onedrive_files"), headers=H, params={"q": query})
         assert escaped in ms.seen[-1].url.raw_path.decode()
         # A next link that is not Graph's is refused, nothing is fetched.
         n = len(ms.seen)
-        assert c.get("/v1/onedrive/files", headers=H,
+        assert c.get(app.url_path_for("onedrive_files"), headers=H,
                      params={"next": "https://elsewhere.test/x"}).status_code == 400
         assert len(ms.seen) == n
 
         pid = _project(c, "Imported from OneDrive")
         app.dependency_overrides[require_user] = lambda: {"user_id": USER, "role": "user"}
-        assert c.post(f"/v1/projects/{pid}/onedrive/import", headers=H,
+        assert c.post(app.url_path_for("onedrive_import", project_id=pid), headers=H,
                       json={"file_id": "i1", "name": fname}).status_code == 403
         app.dependency_overrides[require_user] = lambda: dict(ADMIN)
-        r = c.post(f"/v1/projects/{pid}/onedrive/import", headers=H,
+        r = c.post(app.url_path_for("onedrive_import", project_id=pid), headers=H,
                    json={"file_id": "i1", "drive_id": "d1", "name": fname})
         assert r.status_code == 201 and r.json()["imported_count"] == 1
         assert _doc_names(c, pid) == [fname]
-        again = c.post(f"/v1/projects/{pid}/onedrive/import", headers=H,
+        again = c.post(app.url_path_for("onedrive_import", project_id=pid), headers=H,
                        json={"file_id": "i1", "drive_id": "d1", "name": fname}).json()
         assert again["imported_count"] == 0 and again["skipped"][0]["reason"].startswith("unchanged")
         assert _doc_names(c, pid) == [fname]
@@ -179,23 +181,26 @@ def test_sign_in_list_import_skip_refresh_disconnect(ms, monkeypatch, fname, bod
         tok = drive_auth.load_token(USER, provider="onedrive")
         tok["expiry"] = time.time() - 10
         drive_auth.save_token(USER, tok, provider="onedrive")
-        c.get("/v1/onedrive/files", headers=H)
+        c.get(app.url_path_for("onedrive_files"), headers=H)
         assert ms.token_forms[-1] == {**ms.token_forms[-1], "grant_type": "refresh_token",
                                       "refresh_token": tok["refresh_token"]}
         # Google Drive's sign-in is a different record and is untouched.
         assert drive_auth.load_token(USER) is None
 
-        out = c.post("/v1/onedrive/disconnect", headers=H).json()
+        out = c.post(app.url_path_for("onedrive_disconnect"), headers=H).json()
         assert out["was_connected"] is True
-        assert c.get("/v1/onedrive/status", headers=H).json()["connected"] is False
-        assert c.get("/v1/onedrive/files", headers=H).status_code == 409
+        assert c.get(app.url_path_for("onedrive_status"), headers=H).json()["connected"] is False
+        assert c.get(app.url_path_for("onedrive_files"), headers=H).status_code == 409
 
 
 def _index(c, pid, folder):
-    r = c.post(f"/v1/projects/{pid}/onedrive/index-folder", headers=H,
+    r = c.post(app.url_path_for("onedrive_index_folder", project_id=pid), headers=H,
                json={"folder_id": folder, "drive_id": "d1"})
     assert r.status_code == 202
-    return c.get(r.json()["status_url"], headers=H).json()
+    job = r.json()
+    assert job["status_url"] == app.url_path_for("onedrive_index_folder_status",
+                                                 project_id=pid, job_id=job["job_id"])
+    return c.get(job["status_url"], headers=H).json()
 
 
 _TREES = [
@@ -237,3 +242,28 @@ def test_two_folder_trees_give_two_projects_and_report_what_cannot_come(
         # Indexing the same tree again brings nothing new.
         assert _index(c, pa, "A")["imported_count"] == 0
         assert _doc_names(c, pa) == want_a
+
+
+@pytest.mark.parametrize("purpose,other,return_to,lands", [
+    ("onedrive_oauth", "drive_oauth", "/projects/p1", "/projects/p1"),
+    ("drive_oauth", "onedrive_oauth", "//elsewhere.test/x", "/"),
+])
+def test_signed_state_is_one_purpose_one_use_and_lands_inside_the_app(
+        monkeypatch, purpose, other, return_to, lands):
+    monkeypatch.setenv("FRONTEND_URL", "https://app.example.test/")
+    consumed: dict = {}
+    state = cloud_import.make_state(purpose, USER, return_to)
+    # Another provider's callback never accepts it, and does not burn it.
+    assert cloud_import.verify_state(state, other, consumed) == (None, "invalid_state")
+    payload, why = cloud_import.verify_state(state, purpose, consumed)
+    assert why == "" and payload["u"] == USER and payload["p"] == purpose
+    # Accepted once: a replay is refused.
+    assert cloud_import.verify_state(state, purpose, consumed) == (None, "invalid_state")
+    # A tampered signature is refused.
+    assert cloud_import.verify_state(state[:-1] + ("0" if state[-1] != "0" else "1"),
+                                     purpose, {})[1] == "invalid_state"
+    # The redirect back stays on the app's own origin, whatever return_to says.
+    r = cloud_import.back_to_app("onedrive", payload["r"], "error", "invalid_state")
+    assert r.status_code == 302
+    assert r.headers["location"] == (
+        f"https://app.example.test{lands}?onedrive=error&reason=invalid_state")
