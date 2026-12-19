@@ -188,9 +188,12 @@ def test_no_sheet_line_points_at_an_unapproved_name_off_the_sheet(owner):
     assert found == allowed
 
 
-def test_the_unapproved_names_off_the_sheet_are_exactly_the_ones_changed_since():
+@pytest.mark.parametrize("view", ["names", "pack_and_pointers"])
+def test_the_unapproved_names_off_the_sheet_are_exactly_the_ones_changed_since(view):
     found = _unapproved_names_off_the_sheet()
-    assert set(found) == set(OFF_SHEET_CHANGED_SINCE_THE_SHEET)
+    if view == "names":
+        assert set(found) == set(OFF_SHEET_CHANGED_SINCE_THE_SHEET)
+        return
     for name, (pack, who, _) in OFF_SHEET_CHANGED_SINCE_THE_SHEET.items():
         assert found[name] == (pack, who), name
 
