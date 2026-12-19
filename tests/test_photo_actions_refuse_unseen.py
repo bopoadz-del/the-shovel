@@ -53,9 +53,10 @@ def test_quality_inspection_refuses_a_photo_nobody_looked_at(image, word):
     assert "pass_fail" not in out and "compliance_status" not in out
 
 
-def test_quality_inspection_passes_a_photo_the_detector_found_clean():
+@pytest.mark.parametrize("photo", ["wall_north.jpg", "slab_edge.png"])
+def test_quality_inspection_passes_a_photo_the_detector_found_clean(photo):
     out = _run(_container(_Image(ran=True)).qa_qc_inspection(
-        {"file_path": "wall_north.jpg"}, {}))
+        {"file_path": photo}, {}))
     assert out["status"] == "success"
     assert out["defects_found"] == 0 and out["pass_fail"] == "PASS"
 
@@ -74,15 +75,18 @@ def test_safety_audit_refuses_when_no_photo_was_looked_at(image, word):
     assert [n["photo"] for n in out["photos_not_analysed"]] == ["gate.jpg", "trench.jpg"]
 
 
-def test_safety_audit_counts_only_the_photos_the_detector_looked_at():
-    class _First(_Image):
+@pytest.mark.parametrize("photos, seen", [
+    (["gate.jpg", "trench.jpg"], ["gate.jpg"]),
+    (["crane.jpg", "scaffold.jpg", "store.jpg"], ["scaffold.jpg", "store.jpg"]),
+])
+def test_safety_audit_counts_only_the_photos_the_detector_looked_at(photos, seen):
+    class _Some(_Image):
         async def execute(self, input_data, params):
-            self.ran = input_data["file_path"] == "gate.jpg"
+            self.ran = input_data["file_path"] in seen
             return await super().execute(input_data, params)
 
-    out = _run(_container(_First(ran=False)).safety_compliance_audit(
-        {"photos": ["gate.jpg", "trench.jpg"]}, {}))
+    out = _run(_container(_Some(ran=False)).safety_compliance_audit({"photos": photos}, {}))
     assert out["status"] == "success"
-    assert out["photos_analyzed"] == 1
-    assert [c["photo"] for c in out["compliant_items"]] == ["gate.jpg"]
-    assert [n["photo"] for n in out["photos_not_analysed"]] == ["trench.jpg"]
+    assert out["photos_analyzed"] == len(seen)
+    assert [c["photo"] for c in out["compliant_items"]] == seen
+    assert [n["photo"] for n in out["photos_not_analysed"]] == [p for p in photos if p not in seen]
