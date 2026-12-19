@@ -7,6 +7,8 @@ and the output is reproducible byte-for-byte across runs.
 """
 from __future__ import annotations
 
+import pytest
+
 import re
 
 from scripts.generate_expert_scenarios import (
@@ -83,13 +85,16 @@ def test_critical_rules_quote_source_verbatim():
         assert any(r["response"] == target for r in rows), target
 
 
-def test_removed_shipped_design_review_sentences_are_not_produced():
+@pytest.mark.parametrize("view", ["removed_sentences", "numbered_rules_kept"])
+def test_removed_shipped_design_review_sentences_are_not_produced(view):
     source = load_source_text()
     rows = generate_all()
     text = " ".join(r["response"] for r in rows)
-    for sentence in _REMOVED_SHIPPED_SENTENCES:
-        assert sentence not in source, sentence
-        assert sentence not in text, sentence
+    if view == "removed_sentences":
+        for sentence in _REMOVED_SHIPPED_SENTENCES:
+            assert sentence not in source, sentence
+            assert sentence not in text, sentence
+        return
     # The numbered CRITICAL RULES block keeps the owner's contract rules (the
     # design-directive, RFM, stop-work, payment-form and NCR rules; the
     # stop-work rule no longer names one job's role) and lost the two shipped
