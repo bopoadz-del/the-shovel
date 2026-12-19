@@ -66,7 +66,8 @@ def test_graft_named_community_tfc_span_keeps_an_answer_that_already_has_it(answ
 
 @pytest.mark.parametrize("messages", [
     [{"role": "user", "content": "What is the contract sum?"}],
-    [{"role": "user", "content": "List the Riverside Quarter milestones."}],
+    # names the group, but asks no longest / shortest span
+    [{"role": "user", "content": "What are the start dates among the Riverside Quarter milestones?"}],
 ])
 def test_graft_named_community_tfc_span_leaves_another_ask_alone(messages):
     answer = "An answer about something else."
