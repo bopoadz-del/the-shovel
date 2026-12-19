@@ -597,6 +597,27 @@
           "difference": "That one finds passages across documents; this one measures one drawing file."
         }
       ]
+    },
+    {
+      "id": "tool:run_code",
+      "fingerprint": "sha256:9a6dae38ea5a6d8b",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Runs a short piece of Python you write, in a sandbox that opens no file and no connection: a sum or a product over rows already in hand, a table built from figures, date arithmetic, an exact or a symbolic working. Give the figures by name in values and put the answer in a variable named result; what the code prints comes back too, and an error comes back in the code's own words so it can be corrected in one more call. It supplies no figure of its own: every figure in it comes from the documents, the user or an earlier tool result. What it returns is your own working, not a checked calculator's, and the answer says so.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:construction_calc",
+          "difference": "That one runs a checked calculator on its named inputs; this one runs code written for the ask. Where a checked calculator gives the figure, the calculator is used."
+        },
+        {
+          "id": "tool:bill_rows_aggregate",
+          "difference": "That one counts and totals a bill's own stored rows; this one works only on the figures handed to it."
+        },
+        {
+          "id": "tool:fetch_document",
+          "difference": "That one returns a document's text; the sandbox reads no document."
+        }
+      ]
     }
   ]
 }

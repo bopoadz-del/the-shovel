@@ -58,6 +58,15 @@ ALLOWED_MODULES: frozenset[str] = frozenset(
         "math",
         "statistics",
         "datetime",
+        # Pure working modules a date, a table or an exact sum reaches for.
+        # None opens a file or a connection; ``time`` is what ``strftime``
+        # itself imports, and a sleep is bounded by the caller's time limit.
+        "time",
+        "calendar",
+        "decimal",
+        "fractions",
+        "itertools",
+        "collections",
         "json",
         "numpy",
         "scipy",
