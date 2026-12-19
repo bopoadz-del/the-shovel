@@ -139,8 +139,9 @@ generate_wbs:
 job_requisition:
   produces: A job requisition, the internal request that a stated piece of work be carried out
   use_when: The user asks to raise a job requisition inside the organisation, not to invite outside bids
-  needs: The works scope in the message
+  needs: The works scope, in your own words from what the user and the documents state
   inputs:
+    scope: "The works scope, as it is to be written in the document"
     procedure_title: Procedure title
 
 look_ahead:
@@ -221,8 +222,9 @@ rfi_generator:
 rfp_draft:
   produces: A request for proposal or tender invitation to outside bidders for a package of work
   use_when: The user asks to invite bids or proposals, before any bids are received
-  needs: The works scope in the message
+  needs: The works scope, in your own words from what the user and the documents state
   inputs:
+    scope: "The works scope, as it is to be written in the document"
     procedure_title: Procedure title
 
 risk_register_auto_populate:

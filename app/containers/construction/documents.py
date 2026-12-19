@@ -829,6 +829,7 @@ class ConstructionDocumentsMixin:
 
         # Honest gate — NEVER return a conformance/APPROVED verdict without a real
         # comparison. No inputs => error, not "0 deviations, APPROVED".
+        compared: Optional[List[Any]] = None  # how many figures were compared, when that is known
         if as_built_file and design_file:
             deviations = await self._compare_as_built_to_design(as_built_file, design_file, tolerance_mm)
             if deviations is None:
@@ -850,7 +851,8 @@ class ConstructionDocumentsMixin:
                     "action": "as_built_deviation_report",
                     "error": "as-built measurements supplied but no design_measurements to compare against.",
                 }
-            deviations = self._compare_measurement_sets(as_built_m, design_m, tolerance_mm)
+            compared = []
+            deviations = self._compare_measurement_sets(as_built_m, design_m, tolerance_mm, compared)
         else:
             return {
                 "status": "error",
@@ -876,9 +878,13 @@ class ConstructionDocumentsMixin:
                 "critical": len(critical),
                 "major": len(major),
                 "minor": len(minor),
-                "conformance_percent": round(
-                    (1 - len(deviations) / max(len(deviations) + 20, 1)) * 100, 1
-                ),
+                # The share of the compared figures that are within tolerance.
+                # It is given only when the number compared is known; no
+                # count is assumed for it.
+                **({"measurements_compared": len(compared),
+                    "conformance_percent": round(
+                        (len(compared) - len(deviations)) / len(compared) * 100, 1)}
+                   if compared else {}),
             },
             "deviations": deviations[:50],
             "critical_items": critical,
@@ -895,7 +901,8 @@ class ConstructionDocumentsMixin:
             ),
         }
     def _compare_measurement_sets(
-        self, as_built: Any, design: Any, tolerance_mm: float
+        self, as_built: Any, design: Any, tolerance_mm: float,
+        compared: Optional[List[Any]] = None,
     ) -> List[Dict]:
         """Each as-built figure against its design figure, in millimetres.
 
@@ -913,6 +920,8 @@ class ConstructionDocumentsMixin:
                 matching = wanted[i]   # unlabelled: paired by position
             else:
                 continue
+            if compared is not None:
+                compared.append(ab["raw"] or ab["type"] or i + 1)
             diff_mm = abs(ab["mm"] - matching["mm"])
             if diff_mm > tolerance_mm:
                 deviations.append({
@@ -2534,7 +2543,7 @@ class ConstructionDocumentsMixin:
         from app.core.procedure_actions import procedure_metadata
         meta = procedure_metadata("job_requisition", project_id=_project_id_of(input_data, params))
         # The scope is the works the caller describes; no scope is assumed.
-        scope = text.strip()
+        scope = str(p.get("scope") or data.get("scope") or "").strip() or text.strip()
         title_input = str(p.get("procedure_title") or data.get("procedure_title") or "").strip()
         headline = title_input or (scope.splitlines()[0].strip() if scope else "")
         return {
@@ -2597,7 +2606,7 @@ class ConstructionDocumentsMixin:
         # (15 Dec ruling: the former stormwater-manhole template and its
         # literal-token scan were removed whole, with the tests that pinned
         # them; see the PR body.)
-        scope = text.strip()
+        scope = str(p.get("scope") or data.get("scope") or "").strip() or text.strip()
         title_input = str(p.get("procedure_title") or data.get("procedure_title") or "").strip()
         headline = title_input or (scope.splitlines()[0].strip() if scope else "")
         invitation = (
