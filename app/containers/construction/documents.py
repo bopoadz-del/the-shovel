@@ -715,12 +715,18 @@ class ConstructionDocumentsMixin:
     
         violations = []
         compliant_items = []
+        not_analysed = []
     
         for photo_path in photos[:10]:
             analysis = await self._analyze_safety_photo(photo_path, audit_type)
         
             if analysis.get("hazards_detected", 0) > 0:
                 violations.extend(analysis.get("hazards", []))
+            elif not analysis.get("detection_ran"):
+                not_analysed.append({
+                    "photo": analysis.get("photo"),
+                    "reason": analysis.get("detection_error"),
+                })
             else:
                 compliant_items.append({
                     "photo": analysis.get("photo"),
@@ -728,6 +734,20 @@ class ConstructionDocumentsMixin:
                     "notes": "No obvious violations detected"
                 })
     
+        # A photograph the detector never looked at proves nothing. With none
+        # analysed and nothing found, "pass" would be a manufactured finding.
+        if not violations and not compliant_items:
+            return {
+                "status": "error",
+                "error": (
+                    "No photograph could be analysed, so safety compliance "
+                    "cannot be assessed: " + "; ".join(sorted(
+                        {str(n.get("reason")) for n in not_analysed if n.get("reason")}))),
+                "audit_type": audit_type,
+                "photos_supplied": len(photos),
+                "photos_not_analysed": not_analysed,
+            }
+
         severity_counts = {"critical": 0, "major": 0, "minor": 0}
         for v in violations:
             sev = v.get("severity", "minor")
@@ -737,7 +757,8 @@ class ConstructionDocumentsMixin:
             "status": "success",
             "action": "safety_audit",
             "audit_type": audit_type,
-            "photos_analyzed": len(photos),
+            "photos_analyzed": len(photos[:10]) - len(not_analysed),
+            "photos_not_analysed": not_analysed,
             "violations_found": len(violations),
             "severity_breakdown": severity_counts,
             "violations": violations[:20],
@@ -765,12 +786,19 @@ class ConstructionDocumentsMixin:
                 result_body = analysis.get("result", {})
                 desc = result_body.get("description", "")
                 safety_qaqc = result_body.get("safety_qaqc") or []
-            except Exception:
+                detection_ran = result_body.get("safety_qaqc_ran") is True
+                detection_error = "" if detection_ran else (
+                    "the photo detector did not run on this photograph")
+            except Exception as exc:
                 desc = ""
                 safety_qaqc = []
+                detection_ran = False
+                detection_error = f"photo analysis failed: {exc}"
         else:
             desc = ""
             safety_qaqc = []
+            detection_ran = False
+            detection_error = "no image analysis block is configured"
 
         hazards_found = self._parse_safety_hazards(desc)
         # Compose YOLO-derived hazards on top; dedup by hazard type to avoid
@@ -783,9 +811,12 @@ class ConstructionDocumentsMixin:
                 seen_types.add(yh["type"])
         return {
             "photo": Path(photo_path).name,
+            "detection_ran": detection_ran,
+            "detection_error": detection_error,
             "hazards_detected": len(hazards_found),
             "hazards": hazards_found,
-            "overall_assessment": "unsafe" if hazards_found else "compliant",
+            "overall_assessment": ("unsafe" if hazards_found
+                                   else "compliant" if detection_ran else "not analysed"),
             "requires_immediate_action": any(h.get("severity") == "critical" for h in hazards_found)
         }
     async def as_built_deviation_report(self, input_data: Any, params: Dict) -> Dict:
@@ -2684,12 +2715,19 @@ class ConstructionDocumentsMixin:
                 result_body = analysis.get("result", {})
                 desc = result_body.get("description", "")
                 safety_qaqc = result_body.get("safety_qaqc") or []
-            except Exception:
+                detection_ran = result_body.get("safety_qaqc_ran") is True
+                detection_error = "" if detection_ran else (
+                    "the photo detector did not run on this photograph")
+            except Exception as exc:
                 desc = ""
                 safety_qaqc = []
+                detection_ran = False
+                detection_error = f"photo analysis failed: {exc}"
         else:
             desc = ""
             safety_qaqc = []
+            detection_ran = False
+            detection_error = "no image analysis block is configured"
 
         defects = self._parse_defects(desc)
         # Compose YOLO-derived defects on top; dedup by description.
@@ -2699,6 +2737,16 @@ class ConstructionDocumentsMixin:
             if yd["description"] not in seen_descs:
                 defects.append(yd)
                 seen_descs.add(yd["description"])
+        # Nothing found on a photograph nobody looked at is not a pass.
+        if not defects and not detection_ran:
+            return {
+                "status": "error",
+                "error": (
+                    "The photograph could not be analysed, so the inspection "
+                    "cannot be assessed: " + detection_error),
+                "inspection_type": inspection_type,
+                "file": Path(file_path).name,
+            }
         compliance = self._check_compliance(defects, inspection_type)
 
         _result = {
