@@ -168,3 +168,47 @@ def test_labelled_measurements_pair_by_type_not_by_position(built, wanted, eleme
     out = ConstructionContainer()._compare_measurement_sets(built, wanted, 10, compared)
     assert len(compared) == 2
     assert [d["element"] for d in out] == [element]
+
+
+@pytest.mark.parametrize("built, design, tolerance, share", [
+    ([1450, 1512, 900, 2000], [1450, 1500, 900, 2000], 10, 75.0),
+    ([300, 300, 315], [300, 300, 300], 5, 66.7),
+])
+def test_as_built_conformance_is_the_share_compared_within_tolerance(built, design, tolerance, share):
+    """app.containers.construction.documents: as_built_deviation_report gives
+    the share of the compared figures within tolerance, over the number
+    compared; with nothing compared it gives neither figure."""
+    from app.containers.construction import ConstructionContainer
+
+    box = ConstructionContainer()
+    out = asyncio.new_event_loop().run_until_complete(box.as_built_deviation_report(
+        {"measurements": built, "design_measurements": design, "tolerance_mm": tolerance}, {}))
+    summary = out["deviation_summary"]
+    assert summary["measurements_compared"] == len(built)
+    assert summary["conformance_percent"] == share
+    # the second step is fed by the first: with the figures it compared taken
+    # away there is nothing to take a share of, and no share is made up
+    bare = asyncio.new_event_loop().run_until_complete(box.as_built_deviation_report(
+        {"tolerance_mm": tolerance, "text": f"{summary['measurements_compared']} points were surveyed"}, {}))
+    assert "conformance_percent" not in bare.get("deviation_summary", {})
+    assert "measurements_compared" not in bare.get("deviation_summary", {})
+
+
+@pytest.mark.parametrize("action", ["job_requisition", "rfp_draft"])
+@pytest.mark.parametrize("scope, where", [
+    ("Supply and install chilled water pipework to the plant room", "params"),
+    ("Blockwork partitions to levels two and three", "data"),
+])
+def test_a_given_scope_is_the_scope_of_the_draft(action, scope, where):
+    """app.containers.construction.documents: job_requisition and rfp_draft
+    read the scope the caller gives, from either channel, over the message."""
+    from app.containers.construction import ConstructionContainer
+
+    box = ConstructionContainer()
+    data = {"text": "draft it for the works described"}
+    params = {}
+    (params if where == "params" else data)["scope"] = scope
+    out = asyncio.new_event_loop().run_until_complete(getattr(box, action)(data, params))
+    assert out["status"] == "success"
+    assert scope in str(out)
+    assert "draft it for the works described" not in str(out.get("scope", ""))

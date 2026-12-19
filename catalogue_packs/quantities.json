@@ -1061,10 +1061,10 @@
     },
     {
       "id": "tool:bill_section_map",
-      "fingerprint": "sha256:913c19a05942bd0d",
+      "fingerprint": "sha256:99957ef0b60dfdda",
       "stage": 100,
       "approved": false,
-      "purpose": "The sections a bill of quantities prints, read from the document's own headings, in the order the document prints them: each section's number and its heading. Only headings printed as 'Bill No. <n>' (or 'Bill Number <n>', 'Bill # <n>') are read: an empty list means no heading of that form, not that the bill has no sections.",
+      "purpose": "Lists the sections a bill of quantities prints, read from the document's own headings in the order it prints them: each section's number and its heading. Only headings printed as 'Bill No. <n>' (or 'Bill Number <n>', 'Bill # <n>') are read: an empty list means no heading of that form, not that the bill has no sections.",
       "not_to_be_confused_with": [
         {
           "id": "tool:bill_rows_aggregate",
