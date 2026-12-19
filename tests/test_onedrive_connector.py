@@ -413,6 +413,17 @@ def test_refusals_are_answers_and_indexing_is_queued(ms, monkeypatch, bad_name, 
                                           job_id=job), headers=H).status_code == 404
         onedrive._ONEDRIVE_FOLDER_JOBS.pop("their-job")
 
+        # An expired sign-in whose refresh Microsoft refuses: a 409 that names
+        # Microsoft's reason, and the stored sign-in is left as it was.
+        tok = drive_auth.load_token(USER, provider="onedrive")
+        tok["expiry"] = time.time() - 10
+        drive_auth.save_token(USER, tok, provider="onedrive")
+        ms.token_status = 400
+        r = c.get(app.url_path_for("onedrive_files"), headers=H)
+        assert r.status_code == 409 and "HTTP 400: invalid_grant" in r.text
+        assert drive_auth.load_token(USER, provider="onedrive") == tok
+        ms.token_status = 200
+
     indexed: list = []
 
     async def index_spy(project_id, doc_id):
