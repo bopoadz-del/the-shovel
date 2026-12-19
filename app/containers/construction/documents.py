@@ -886,11 +886,14 @@ class ConstructionDocumentsMixin:
                 ["Halt work on affected areas — critical deviations require structural engineer review"]
                 if critical
                 else ["Major deviations require rectification before next inspection"] if major
-                else ["Minor deviations within acceptable tolerance — document and close"]
+                # every listed deviation is beyond the tolerance, whatever its grade
+                else [f"{len(minor)} measurement(s) are beyond the {tolerance_mm:g} mm tolerance, "
+                      "graded minor: record each and decide acceptance or rectification"] if deviations
+                else ["Every compared measurement is within the tolerance"]
             ),
             "sign_off_status": (
                 "REJECTED" if critical
-                else "CONDITIONAL" if major
+                else "CONDITIONAL" if deviations
                 else "APPROVED"
             ),
         }
