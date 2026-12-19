@@ -60,13 +60,15 @@ def offered(agent: Any, project_id: Optional[str], hat: Optional[str], disciplin
     # and the offer (``catalogue.switched_off``), never a list here.
     off = catalogue.switched_off()
     tools = [t for t in tools if f"tool:{(t.get('function') or {}).get('name')}" not in off]
-    workflows = [w for w in routes.catalogue() if f"workflow:{w}" not in off]
+    listed = routes.catalogue()
+    every_workflow = set(listed)
+    workflows = [w for w in listed if f"workflow:{w}" not in off]
     workflow = routes.schema(workflows)
     if workflow:
         # A package tool named like a catalogue workflow runs that workflow
         # by a second door; with two doors the model's choice between them
         # varies. The workflow is offered once, through run_workflow.
-        tools = [t for t in tools if (t.get("function") or {}).get("name") not in set(routes.catalogue())]
+        tools = [t for t in tools if (t.get("function") or {}).get("name") not in every_workflow]
 
     # The catalogue's lookup comes last: the worn hat's tools still lead.
     return ([select_hat_schema(disciplines)] + lead_first(tools, hat)
