@@ -202,7 +202,8 @@ def test_p1a_first_line_credits_clause_and_document(pid, ask):
     assert _has_percent(first, "98"), first
     assert "§8.4" in first, first
     assert P1A_CLAUSE in first, first
-    assert P1A_DOC_ID in first, first
+    # The report-id fragment is no longer credited; the whole file name is.
+    assert P1A_DOC_ID not in first, first
     assert P1A_DOC in first, first
     assert WRONG not in first, first
     assert not _has_percent(first, "90"), first
@@ -229,7 +230,8 @@ def test_s2_first_line_credits_section_and_rsm(pid, ask):
     assert _has_percent(first, "95"), first
     assert "Specification Section 9.1" in first, first
     assert S2_CLAUSE in first, first
-    assert S2_DOC_ID in first, first
+    # The report-id fragment is no longer credited; the whole file name is.
+    assert S2_DOC_ID not in first, first
     assert S2_DOC in first, first
     assert WRONG not in first, first
     assert "not the specification" not in out.lower(), out
@@ -254,7 +256,8 @@ def test_sibling_embankment_first_line_credits_clause_and_document():
     assert _has_percent(first, "92"), first
     assert "§6.2" in first, first
     assert SIB_CLAUSE in first, first
-    assert SIB_DOC_ID in first, first
+    # The report-id fragment is no longer credited; the whole file name is.
+    assert SIB_DOC_ID not in first, first
     assert SIB_DOC in first, first
     assert WRONG not in first, first
     assert not _has_percent(first, "90"), first
@@ -296,7 +299,9 @@ def _assert_handed(out: str, number: str, clause: str, doc_id: str, doc: str) ->
     first = _first(out)
     assert _has_percent(first, number), first
     assert clause in first, first
-    assert doc_id in first, first
+    # (19 Dec: the shape-guessed report-id fragment is no longer credited — the
+    # document is credited by its clause / section and its whole file name.)
+    assert doc_id not in first, first
     assert doc in first, first
     assert WRONG not in first, first
     assert not _has_percent(first, "90"), first
@@ -336,3 +341,82 @@ def test_refusal_stands_when_no_handed_chunk_matches():
         _msgs(P1A_CASES[2][1]),
     )
     assert out == REFUSAL
+
+
+# ── N11: no shape-guessed document id; credit is the section + whole filename ─
+# (19 Dec: the document-id recogniser (`_REPORT_ID_RE` + `_opening_report_id` /
+# `_document_id`) was removed. It matched a shape over the body or the file name
+# and credited the match as the document's id, inventing fragments like "QA
+# 2025" from "QA-2025-014" — a wrong id is worse than none. There is no stored
+# register field on the record (the chunk's `drawing_number` is itself parsed
+# from the file name). So a figure is credited by its clause / specification
+# section and by the document's file name as stored, whole — never a fragment.)
+import types
+
+from app.agents.first_line_hard_rule import (
+    _Hit, _credit, _state_line, _figure_hits, _handed_subject, _opening_credits,
+)
+
+
+@pytest.mark.parametrize("clause,spec_section,expected", [
+    ("9.1", False, " (§9.1)"),
+    ("9.1", True, " (Specification Section 9.1)"),
+    ("", False, ""),
+])
+def test_credit_is_the_section_only_never_a_fragment_id(clause, spec_section, expected):
+    hit = _Hit(figure="40 mm", source="anything.pdf", is_class=False,
+               clause=clause, spec_section=spec_section)
+    assert _credit(hit) == expected
+
+
+@pytest.mark.parametrize("source", [
+    # The owner's three example names: none yields a fragment id.
+    "QA-2025-014.pdf",
+    "IP-INF-054-0000-AIC-SCH-PC-000001.pdf",
+    "BS 8110 Part 1.pdf",
+])
+def test_no_fragment_id_invented_credit_is_section_and_whole_filename(source):
+    hit = _Hit(figure="40 mm", source=source, is_class=False, clause="9.1",
+               spec_section=True)
+    # The credit parenthetical carries the specification section only — never a
+    # shape-guessed id fragment (e.g. "QA 2025", "INF 054") from the file name.
+    assert _credit(hit) == " (Specification Section 9.1)"
+    # The document is credited by its whole file name in the stated line.
+    line = _state_line("cover", hit, "specification")
+    assert f"in {source}." in line
+
+
+def test_no_clause_credits_by_whole_filename_alone():
+    # No clause and no section → no parenthetical; the document is still credited
+    # by its whole file name, never by a piece of it.
+    hit = _Hit(figure="40 mm", source="IP-INF-054-0000-AIC-SCH-PC-000001.pdf",
+               is_class=False)
+    line = _state_line("cover", hit, "specification")
+    assert "()" not in line
+    assert "in IP-INF-054-0000-AIC-SCH-PC-000001.pdf." in line
+
+
+# ── Guards that must stay live (kill the drop-first-if mutants on the changed
+#    functions) ───────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("text", [
+    "The concrete cover is 40 mm.",
+    "Minimum concrete cover shall be 50 mm.",
+])
+def test_figure_hits_skips_a_record_with_no_source(text):
+    # A retrieved record with no source name yields no hit — a figure can only
+    # be credited to a named document.
+    rec = types.SimpleNamespace(source_name="", text=text)
+    assert _figure_hits("cover", "specification", [rec]) == []
+
+
+def test_handed_subject_is_none_when_no_hit_matches():
+    # No hit whose condition is the asked subject → nothing is handed.
+    assert _handed_subject("cover", [], "subgrade under the road") is None
+
+
+def test_opening_credits_false_when_the_figure_is_not_on_the_line():
+    # The opening line must carry the figure itself; a line that names only the
+    # document does not already credit the figure.
+    hit = _Hit(figure="40 mm", source="geotech-report.pdf", is_class=False)
+    first = "See geotech-report.pdf for the governing value."
+    assert _opening_credits(first, hit, [hit], "specification") is False
