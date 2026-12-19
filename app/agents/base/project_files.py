@@ -72,10 +72,10 @@ def _page_number(value: Any) -> int | None:
     not a whole number from 1."""
     if value in (None, ""):
         return 1
-    try:
-        number = int(str(value).strip())
-    except ValueError:
+    text = str(value).strip()
+    if not text.isdigit():
         return None
+    number = int(text)
     return number if number >= 1 else None
 
 
