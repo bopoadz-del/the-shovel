@@ -2,7 +2,6 @@
 second step fed by the first. Every test here began as a turn that came out
 wrong through the door the model uses."""
 import asyncio
-import json
 
 import pytest
 
@@ -377,91 +376,3 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
         assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
     for note in orders:
         assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
-
-
-# -- door (drawing sheet read): a .pdf sheet's texts, its scale checked, a vision read checked --
-
-def _pdf_sheet(path, rect, dims, scale_text):
-    """A one-page drawing: one rectangle, a dimension string on its top and on
-    its right edge, a room label and the scale note."""
-    import fitz
-
-    doc = fitz.open()
-    page = doc.new_page(width=842, height=595)
-    x0, y0, x1, y1 = rect
-    page.draw_rect(fitz.Rect(*rect), width=1)
-    page.insert_text(((x0 + x1) / 2 - 12, y0 - 8), dims[0], fontsize=9)
-    page.insert_text((x1 + 6, (y0 + y1) / 2 + 3), dims[1], fontsize=9)
-    page.insert_text(((x0 + x1) / 2 - 12, (y0 + y1) / 2), "ROOM", fontsize=10)
-    page.insert_text((600, 560), scale_text, fontsize=10)
-    doc.save(str(path))
-
-
-@pytest.mark.parametrize("rect, dims, scale_text, denominator", [
-    ((100, 100, 316, 244), ("12000", "8000"), "PLAN  SCALE 1:100", 100),
-    ((80, 120, 230, 420), ("4000", "9000"), "SECTION SCALE 1:50", 50),
-])
-def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read_is_checked_on_its_text(
-        monkeypatch, tmp_path, rect, dims, scale_text, denominator):
-    import uuid
-
-    from app.agents.base.project_files import SHEET, handle_drawing_sheet_read
-    from app.core import drawing_vision, projects as store, users
-
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.delenv(drawing_vision.SETTING, raising=False)
-    store.init_db()
-    users.init_db()
-    users.ensure_user_exists("u1", email="u1@test.local")
-    project_id = f"p-{uuid.uuid4().hex[:8]}"
-    store.create_project("A project", user_id="u1", project_id=project_id)
-    tool_registry.load()
-
-    def read(name, args):
-        doc = store.add_document(project_id=project_id, original_name=name, stored_as=name,
-                                 file_path=str(tmp_path / name))
-        return asyncio.new_event_loop().run_until_complete(handle_drawing_sheet_read(
-            tool_registry.ToolCall(agent=None, name=SHEET, project_id=project_id,
-                                   args={"document_id": doc["id"], **args})))
-
-    _pdf_sheet(tmp_path / "first.pdf", rect, dims, scale_text)
-    first = read("first.pdf", {"dimension_unit": "mm"})["result"]
-    assert first["has_text_layer"] is True
-    assert {t["text"] for t in first["texts"]} >= set(dims)
-    assert first["scale"]["status"] == "unconfirmed"
-    assert first["vision"]["read"] is False and drawing_vision.SETTING in first["vision"]["reason"]
-    x0, y0, x1, y1 = rect
-    assert {p["edge"]: p["measured_mm"] for p in first["scale"]["pairs"]} == pytest.approx(
-        {"top": (x1 - x0) * 25.4 / 72 * denominator, "right": (y1 - y0) * 25.4 / 72 * denominator},
-        abs=0.1)
-    # no unit given: the scale is not checked, and the reply says what is missing
-    unitless = read("first.pdf", {})["result"]["scale"]
-    assert unitless["status"] == "not checked" and "unit" in unitless["reason"]
-
-    # the second step is fed by the first: the edges as measured become the sheet's dimensions
-    measured = {p["edge"]: p["measured_mm"] for p in first["scale"]["pairs"]}
-    second_dims = (f"{measured['top']:.0f}", f"{measured['right']:.0f}")
-    _pdf_sheet(tmp_path / "second.pdf", rect, second_dims, scale_text)
-    monkeypatch.setenv(drawing_vision.SETTING, "a-vision-model")
-    seen = {}
-
-    def stand_in_model(model):
-        seen["model"] = model
-
-        def ask(messages):
-            seen["image"] = messages[0]["content"][1]["image_url"]["url"][:22]
-            return json.dumps({"items": [
-                {"text": second_dims[0], "type": "dimension"},
-                {"text": "3150", "type": "dimension"},
-                {"text": "ROOM", "type": "label"},
-                {"type": "note", "unreadable": True}]})
-        return ask
-
-    monkeypatch.setattr(drawing_vision, "provider_ask", stand_in_model)
-    second = read("second.pdf", {"dimension_unit": "mm"})["result"]
-    assert second["scale"]["status"] == "confirmed"
-    assert seen == {"model": "a-vision-model", "image": "data:image/png;base64,"}
-    statuses = [(i.get("text"), i["status"]) for i in second["vision"]["items"]]
-    assert statuses == [(second_dims[0], "confirmed"), ("3150", "unconfirmed"),
-                        ("ROOM", "words only"), (None, "unread")]
-    assert "numbers" not in second["vision"]["items"][3]

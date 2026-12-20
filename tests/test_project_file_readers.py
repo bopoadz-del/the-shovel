@@ -398,3 +398,109 @@ async def test_a_dwg_comes_back_with_the_drawing_blocks_own_reason(project, name
     assert out["result"]["error"] == f"{name}: {block['error']}"
     assert out["result"]["format"] == block["format"]
     assert "client_error_status" not in out["result"]
+
+
+# -- drawing sheet read: a .pdf sheet's texts, its scale checked on its own
+# dimensions, then a vision read of a zone checked on the text layer. The
+# drawing block is the real one, reached through the stand-in registry, so
+# the chain runs with or without the construction kit.
+
+def _pdf_sheet(path, rect, dims, scale_text):
+    """A one-page drawing: one rectangle, a dimension string on its top and on
+    its right edge, a room label and the scale note."""
+    import fitz
+
+    doc = fitz.open()
+    page = doc.new_page(width=842, height=595)
+    x0, y0, x1, y1 = rect
+    page.draw_rect(fitz.Rect(*rect), width=1)
+    page.insert_text(((x0 + x1) / 2 - 12, y0 - 8), dims[0], fontsize=9)
+    page.insert_text((x1 + 6, (y0 + y1) / 2 + 3), dims[1], fontsize=9)
+    page.insert_text(((x0 + x1) / 2 - 12, (y0 + y1) / 2), "ROOM", fontsize=10)
+    page.insert_text((600, 560), scale_text, fontsize=10)
+    doc.save(str(path))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rect, dims, scale_text, denominator", [
+    ((100, 100, 316, 244), ("12000", "8000"), "PLAN  SCALE 1:100", 100),
+    ((80, 120, 230, 420), ("4000", "9000"), "SECTION SCALE 1:50", 50),
+])
+async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read_is_checked_on_its_text(
+        monkeypatch, stand_in, tmp_path, rect, dims, scale_text, denominator):
+    import json
+
+    from app.agents.base.project_files import SHEET, handle_drawing_sheet_read
+    from app.blocks.drawing_qto import DrawingQTOBlock
+    from app.core import drawing_vision, llm_client
+
+    (pid, add), blocks = stand_in
+    blocks["drawing_qto"] = DrawingQTOBlock()
+    monkeypatch.delenv(drawing_vision.SETTING, raising=False)
+
+    async def read(name, args):
+        doc = add(name, lambda path: None)
+        return await _call(handle_drawing_sheet_read, SHEET, pid, {"document_id": doc["id"], **args})
+
+    _pdf_sheet(tmp_path / "first.pdf", rect, dims, scale_text)
+    first = (await read("first.pdf", {"dimension_unit": "mm"}))["result"]
+    assert first["has_text_layer"] is True and first["sheet_page"] == 1
+    assert {t["text"] for t in first["texts"]} >= set(dims)
+    assert [s["bbox_pt"] for s in first["closed_shapes"]] == [list(rect)]
+    assert first["scale"]["status"] == "unconfirmed" and first["scale"]["stated"] == [
+        f"1:{denominator}"]
+    assert first["vision"]["read"] is False and drawing_vision.SETTING in first["vision"]["reason"]
+    x0, y0, x1, y1 = rect
+    assert {p["edge"]: p["measured_mm"] for p in first["scale"]["pairs"]} == pytest.approx(
+        {"top": (x1 - x0) * 25.4 / 72 * denominator, "right": (y1 - y0) * 25.4 / 72 * denominator},
+        abs=0.1)
+    # no unit given: the scale is not checked, and the reply says what is missing
+    unitless = (await read("first.pdf", {}))["result"]["scale"]
+    assert unitless["status"] == "not checked" and "unit" in unitless["reason"]
+    # a zone that is not four numbers, or is upside down, is refused by its reason
+    bad = (await read("first.pdf", {"zone": [x1, y1, x0, y0]}))["result"]["error"]
+    assert "greater than" in bad
+    assert "four numbers" in (await read("first.pdf", {"zone": ["a", 1, 2, 3]}))["result"]["error"]
+
+    # the second step is fed by the first: the edges as measured become the sheet's dimensions
+    measured = {p["edge"]: p["measured_mm"] for p in first["scale"]["pairs"]}
+    second_dims = (f"{measured['top']:.0f}", f"{measured['right']:.0f}")
+    _pdf_sheet(tmp_path / "second.pdf", rect, second_dims, scale_text)
+    monkeypatch.setenv(drawing_vision.SETTING, "a-vision-model")
+    seen = {}
+
+    async def stand_in_client(messages, **kw):
+        seen.update(model=kw.get("model"), image=messages[0]["content"][1]["image_url"]["url"][:22])
+        return json.dumps({"items": [
+            {"text": second_dims[0], "type": "dimension"},
+            {"text": "3150", "type": "dimension"},
+            {"text": "ROOM", "type": "label"},
+            {"type": "note", "unreadable": True},
+            {"text": f"SCALE 1:{denominator}", "type": "note"}]})
+
+    monkeypatch.setattr(llm_client, "complete", stand_in_client)
+    zone = [x0 - 20, y0 - 20, x1 + 40, y1 + 20]
+    second = (await read("second.pdf", {"dimension_unit": "mm", "zone": zone}))["result"]
+    assert second["scale"]["status"] == "confirmed"
+    assert seen == {"model": "a-vision-model", "image": "data:image/png;base64,"}
+    assert second["vision"]["zone"] == zone
+    statuses = [(i.get("text"), i["status"]) for i in second["vision"]["items"]]
+    assert statuses[:4] == [(second_dims[0], "confirmed"), ("3150", "unconfirmed"),
+                        ("ROOM", "words only"), (None, "unread")]
+    assert "numbers" not in second["vision"]["items"][3]
+    # the scale note is on the page but outside the zone read: the zone's own texts are the
+    # check, so its figure is not confirmed by it
+    assert statuses[4] == (f"SCALE 1:{denominator}", "unconfirmed")
+
+    # the third step reuses the second sheet's dimensions, with a second scale printed on it,
+    # and the provider gives back no text: the scale is not picked, and no item list is made up
+    _pdf_sheet(tmp_path / "third.pdf", rect, second_dims, f"{scale_text}  DETAIL SCALE 1:5")
+
+    async def silent_client(messages, **kw):
+        return None
+
+    monkeypatch.setattr(llm_client, "complete", silent_client)
+    third = (await read("third.pdf", {"dimension_unit": "mm"}))["result"]
+    assert third["scale"]["status"] == "not checked" and "more than one" in third["scale"]["reason"]
+    assert third["scale"]["stated"] == sorted({f"1:{denominator}", "1:5"})
+    assert third["vision"]["read"] is False and "no list of items" in third["vision"]["reason"]
