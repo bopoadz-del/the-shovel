@@ -377,3 +377,24 @@ def test_find_looks_in_the_project_first_then_in_the_shared_documents(monkeypatc
                              stored_as="plan.xer", file_path=str(path))
     assert _find(pid, doc["id"])["id"] == doc["id"]
     assert _find(pid, "no-such-document") is None
+
+
+@_KIT
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["plan.dwg", "SITE PLAN.DWG"])
+async def test_a_dwg_comes_back_with_the_drawing_blocks_own_reason(project, name):
+    """Step one: the drawing block is given the .dwg file and answers.
+    Step two: the tool is asked for the same document; its reply carries that
+    answer word for word, named by the file, as a refusal rather than a read
+    that failed, and without the HTTP status meant for the block's own route."""
+    from app.dependencies import get_block_instance
+
+    project_id, add = project
+    doc = add(name, lambda p: p.write_bytes(b"AC1032" + bytes(64)))
+    block = await get_block_instance("drawing_qto").process({"file_path": doc["file_path"]}, {})
+    assert block["status"] == "error" and block["format"] == "dwg"
+    out = await _call(handle_drawing_measures_read, DRAWING, project_id, {"document_id": doc["id"]})
+    assert out["ok"] is False
+    assert out["result"]["error"] == f"{name}: {block['error']}"
+    assert out["result"]["format"] == block["format"]
+    assert "client_error_status" not in out["result"]
