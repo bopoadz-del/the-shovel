@@ -30,6 +30,72 @@ def workflow(monkeypatch):
     return run
 
 
+# -- teaching (base pack craft): the answer writes a result as the working sheet holds it --
+
+@pytest.mark.parametrize("budget, planned, done, spent", [
+    (48_000_000, 0.55, 0.46, 24_500_000),
+    (125_000_000, 0.4, 0.31, 43_000_000),
+])
+def test_a_result_written_as_the_sheet_holds_it_stays_in_the_answer_and_one_from_nowhere_does_not(
+        budget, planned, done, spent):
+    # The finding: a live turn worked planned value, earned value and the
+    # forecast at completion on the working sheet, in full; the answer wrote
+    # them shortened to millions and the check on the answer cut every one of
+    # them. The note teaches the model to write a result as the sheet holds it.
+    assert "22,080,000, never 22.08 M" in _base_craft("Figures in the answer")
+    # the notes of the same sitting on the subject sheets are found by name in the list of contents
+    from app.agents.driver import kernel_packs as kp
+
+    turn = kp.teaching_block()
+    contents = turn[turn.index("Teaching sheets by subject"):]
+    assert "quantities.craft.bulking_of_cut_and_swelling_of_fill" in contents
+    assert "planning.craft.a_milestone_and_the_completion_date_against_the_data_date" in contents
+    import json
+
+    from app.agents.driver import loop
+    from app.agents.driver import sheet as ws
+
+    ask = (f"Budget {budget:,}. We planned {planned} of it by now, have done {done} "
+           f"and spent {spent:,}. Where are we, and where do we end?")
+    s = _sheet([{"id": "g1", "value": budget, "unit": "currency", "source": "user"},
+                {"id": "g2", "value": planned, "unit": "-", "source": "user"},
+                {"id": "g3", "value": done, "unit": "-", "source": "user"},
+                {"id": "g4", "value": spent, "unit": "currency", "source": "user"}],
+               [{"id": "s1", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "g1", "b": "g2", "operator": "multiply"}},
+                {"id": "s2", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "g1", "b": "g3", "operator": "multiply"}},
+                # the second step is fed by the first: the forecast rests on the two values above
+                {"id": "s3", "entry": "formula:calculate_evm", "output": "EAC",
+                 "inputs": {"bac": "g1", "pv": "s1", "ev": "s2", "ac": "g4"}}])
+    for n, step in enumerate(("s1", "s2", "s3")):
+        s = ws.run_step(s, step, f"c{n}")
+    held = {row["id"]: row["result"]["value"] for row in s["steps"]}
+    assert all(row["status"] == "done" for row in s["steps"]), s["steps"]
+    planned_value, earned_value, forecast = held["s1"], held["s2"], held["s3"]
+    assert forecast > budget
+    msgs = [{"role": "user", "content": ask},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c9", "type": "function", "function": {"name": "run_step", "arguments": json.dumps({"step": "s3"})}}]},
+            {"role": "tool", "name": "run_step", "tool_call_id": "c9",
+             "content": json.dumps({"ok": True, "sheet": s}, default=str)}]
+
+    def millions(value):
+        return f"{value:,.2f}"
+
+    answer = (f"Earned value is {millions(earned_value)} against a planned {millions(planned_value)}. "
+              f"The forecast at completion is {millions(forecast)}.")
+    out, _trail, report = loop.exit_check(answer, msgs)
+    assert report["figures_removed"] == []
+    assert all(millions(v) in out for v in (earned_value, planned_value, forecast))
+
+    # a quantity that nothing on the sheet holds is still taken out, with its sentence
+    invented = f"{round(forecast / spent * 7.3, 1)} months"
+    out, _trail, report = loop.exit_check(answer + f" The overrun will take {invented} to recover.", msgs)
+    assert report["figures_removed"] == [invented] and invented not in out
+    assert all(millions(v) in out for v in (earned_value, planned_value, forecast))
+
+
 # -- door (schedule export): each export writes a workbook of its own -------------------
 
 @pytest.mark.parametrize("first, second", [
