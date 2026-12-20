@@ -2004,9 +2004,7 @@ class ConstructionContainer(
         keywords matched" (which is NOT the same as "no defects exist in
         the image").
         """
-        if not description:
-            return []
-        text = description.lower()
+        text = (description or "").lower()
         defects: List[Dict[str, Any]] = []
         seen = set()
         trades = sorted(self._DEFECT_KEYWORDS.items(),
