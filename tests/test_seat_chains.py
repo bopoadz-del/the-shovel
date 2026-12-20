@@ -407,3 +407,25 @@ def test_bar_chart_then_compression_fed_by_its_critical_bars(workflow, rows):
     # a cut the caller did not give whole is refused by its row, never rounded
     refused = str(workflow("compress_schedule", {"activities": acts, "reductions": {longest: 1.5}}))
     assert f"reduction for {longest}" in refused and "Cuts as given" not in refused
+    # the same bars dated on the project's own week; a week with no start, a start that
+    # is not a date, and a network that loops are each said, never filled in
+    week = {"activities": acts, "work_weekdays": [0, 1, 2, 3, 4]}
+    dated = workflow("bar_chart", {**week, "start_date": "2027-03-01"})["answer"]
+    assert f"(2027-03-01 to " in dated and "working days from the start" not in dated
+    assert "need the project start date" in workflow("bar_chart", week)["answer"]
+    assert "is not YYYY-MM-DD" in str(workflow("bar_chart", {**week, "start_date": "2027-13-01"}))
+    loop = [dict(a, predecessors=[acts[-1]["id"]]) if n == 0 else a for n, a in enumerate(acts)]
+    looped = str(workflow("bar_chart", {"activities": loop}))
+    assert "Bar chart:" not in looped and "ircular" in looped
+    # the doors the model calls are these plans, run by these steps, written by these renderers
+    from app.core import plan_executor, predefined_reasoning as pr
+    assert (pr.WORKFLOW_REGISTRY["bar_chart"], pr.DELIVER_REGISTRY["bar_chart"]) == (
+        pr.build_bar_chart_plan, pr.deliver_bar_chart)
+    assert (pr.WORKFLOW_REGISTRY["compress_schedule"], pr.DELIVER_REGISTRY["compress_schedule"]) == (
+        pr.build_compress_plan, pr.deliver_compress)
+    steps = [s.type for b in (pr.build_bar_chart_plan, pr.build_compress_plan)
+             for s in b({"params": {"activities": acts}}).steps]
+    assert steps == ["gantt", "compress"] and all(
+        callable(h) for h in (plan_executor.PlanExecutor._step_gantt, plan_executor.PlanExecutor._step_compress))
+    assert pr._network_args({"params": week})["work_weekdays"] == [0, 1, 2, 3, 4]
+    assert pr._dates_line(type("S", (), {"data": {"dates_missing": None}})()) == []
