@@ -199,7 +199,7 @@ def test_the_store_raises_on_failure_only_when_asked(monkeypatch, raise_errors):
 
 
 @pytest.mark.parametrize("hat", [None, "qaqc"])
-def test_the_tool_is_listed_in_the_catalogue_and_off_is_not_offered(hat):
+def test_the_tool_is_listed_in_the_catalogue_and_offered_as_its_switch_says(hat):
     from app.agents.driver import catalogue, tools
     from tests.test_driver_mode import _agent
 
@@ -207,11 +207,11 @@ def test_the_tool_is_listed_in_the_catalogue_and_off_is_not_offered(hat):
     assert NAME in tool_registry.tools_of("base")
     offered = tools.offered(_agent(), "synthetic-proj", hat, ["design", "qaqc"])
     names = [(t.get("function") or {}).get("name") for t in offered]
-    # tool:bill_section_map is off in its pack (approved false). One source for
-    # the switch and the offer (ON-2): the tool is registered and listed in the
-    # catalogue, but not offered until the switch pull request turns it on.
-    assert f"tool:{NAME}" in catalogue.switched_off()
-    assert NAME not in names
+    # One source for the switch and the offer (ON-2): the tool is registered
+    # and listed in the catalogue either way, and it is offered exactly when
+    # its pack line is switched on.
+    switched_on = f"tool:{NAME}" not in catalogue.switched_off()
+    assert (NAME in names) is switched_on
     entry = {e["id"]: e for e in catalogue.entries()}[f"tool:{NAME}"]
     assert entry["code"] == {"tool": NAME}
     assert entry["for"].startswith("The sections a bill of quantities prints")
