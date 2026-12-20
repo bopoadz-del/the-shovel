@@ -24,10 +24,6 @@ from typing import Any, Dict, List, Optional
 
 from app.lib.pm_excel import activity_links
 
-# Rule-of-thumb heads per assigned trade. A guess, surfaced in ``assumptions``
-# so a reader sees the basis rather than trusting a fabricated headcount.
-DEFAULT_CREW_PER_TRADE = 4
-
 
 def _duration(a: Dict[str, Any]) -> int:
     for k in ("duration", "duration_days"):
@@ -103,7 +99,7 @@ def _links_as_given(raw: Any) -> List[Any]:
 def bridge_activity(
     a: Dict[str, Any],
     *,
-    crew_per_trade: Optional[int] = DEFAULT_CREW_PER_TRADE,
+    crew_per_trade: Optional[int] = None,
     day_rate: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Map one ``generate_wbs`` activity to a cost-loaded-schedule activity.
@@ -142,7 +138,7 @@ def bridge_activity(
 def bridge_wbs_to_cost_loaded(
     activities: List[Dict[str, Any]],
     *,
-    crew_per_trade: Optional[int] = DEFAULT_CREW_PER_TRADE,
+    crew_per_trade: Optional[int] = None,
     day_rate: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     """Bridge a list of ``generate_wbs`` activities to cost-loaded shape."""
@@ -152,12 +148,15 @@ def bridge_wbs_to_cost_loaded(
     ]
 
 
-def bridge_assumptions(crew_per_trade: int = DEFAULT_CREW_PER_TRADE,
+def bridge_assumptions(crew_per_trade: Optional[int] = None,
                        day_rate: Optional[float] = None) -> List[str]:
     """Human-readable basis for the derived numbers, for the ``assumptions`` list."""
     out = [
-        f"Manpower derived as (trades assigned x {crew_per_trade} heads/trade) "
-        "where a real headcount was not supplied.",
+        (f"Manpower derived as (trades assigned x {crew_per_trade} heads/trade, "
+         "the caller's figure) where a real headcount was not supplied."
+         if crew_per_trade is not None else
+         "No crew per trade was given: an activity that states no headcount "
+         "of its own has none, and its man-days are not counted."),
         "Man-days (crew x duration) drive the progress S-curve and manpower "
         "histogram; these are schedule-derived, not estimated.",
     ]

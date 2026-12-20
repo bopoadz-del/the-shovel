@@ -581,3 +581,34 @@ def test_a_histogram_period_figure_is_the_busiest_day_the_peak_is_taken_from(wor
     extra = {"id": "X1", "name": "Alongside", "duration": 1, "predecessors": [], "resources": {"Labour": peak}}
     second = str(workflow("resource_histogram", {**base, "activities": rows + [extra]}))
     assert f"- W1: {2 * peak}" in second and f"Peak manpower {2 * peak} on one day, in W1" in second, second
+
+
+# -- export routes: a crew not given is not filled in as 4 heads per trade --
+
+@pytest.mark.parametrize("acts, crew", [
+    ([("A", "Strip and excavate", 5, ["earthworks", "plant"], None), ("B", "Blinding", 2, ["concrete"], 6)], 3),
+    ([("P1", "Pile caps", 4, ["formwork", "rebar", "concrete"], None)], 2),
+])
+def test_an_exported_schedule_with_no_crew_leaves_heads_blank_then_counts_the_crew_given(acts, crew):
+    # The finding: the export request models and the workbook helper the chat
+    # downloads go through defaulted to 4 heads per trade, so a downloaded
+    # workbook carried a headcount nobody declared.
+    from app.lib.schedule_bridge import bridge_assumptions
+    from app.routers.exports import CostScheduleExportRequest, _workbook_from_wbs_activities
+    rows = [{"id": i, "name": n, "duration_days": d, "resources": r,
+             **({"crew_size": c} if c else {})} for i, n, d, r, c in acts]
+    wb = _workbook_from_wbs_activities(rows, "Seat")  # the conversation export's call: no crew
+    sheet = wb["Manpower Histogram"]
+    heads = {sheet.cell(r, 1).value: sheet.cell(r, 4).value for r in range(4, 4 + len(rows))}
+    blank = [i for i, *_rest in acts if heads.get(i) is None]
+    assert blank == [i for i, _n, _d, _r, c in acts if not c], heads
+    assert all(heads[i] == c for i, _n, _d, _r, c in acts if c), heads
+    assert "its man-days are not counted" in bridge_assumptions()[0], bridge_assumptions()
+    # the second step is fed by the first: the crew is given for the rows left blank, and only then counted
+    req = CostScheduleExportRequest(activities=[r for r in rows if r["id"] in blank], crew_per_trade=crew)
+    assert CostScheduleExportRequest(activities=rows).crew_per_trade is None
+    wb2 = _workbook_from_wbs_activities(req.activities, "Seat", crew_per_trade=req.crew_per_trade)
+    sheet2 = wb2["Manpower Histogram"]
+    counted = {sheet2.cell(r, 1).value: sheet2.cell(r, 4).value for r in range(4, 4 + len(blank))}
+    assert counted == {i: len(r) * crew for i, _n, _d, r, _c in acts if i in blank}, counted
+    assert f"x {crew} heads/trade, the caller's figure" in bridge_assumptions(crew)[0]
