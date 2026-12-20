@@ -20,11 +20,14 @@ from __future__ import annotations
 from typing import Any
 
 from app.agents.core.tool_registry import ToolCall, tool
+from app.core import drawing_sheet
 from app.core.cad_formats import dwg_not_supported, is_dwg
+from app.core.drawing_sheet import MM_PER_UNIT
 from app.lib.formula_registry import Param
 
 PROGRAMME = "programme_file_read"
 DRAWING = "drawing_measures_read"
+SHEET = "drawing_sheet_read"
 #: Rows of a list returned in one reply; the reply says how many pages there are.
 PAGE_ROWS = 40
 
@@ -154,7 +157,8 @@ async def _read(call: ToolCall, name: str, block: str, kinds: tuple[str, ...]) -
     if not isinstance(out, dict) or out.get("status") != "success":
         reason = (out or {}).get("error") if isinstance(out, dict) else None
         return {"reply": _error(name, f"{filename} could not be read: {reason or 'no reason given'}")}
-    return {"doc": {"document_id": doc.get("id"), "filename": filename}, "page": page, "out": out}
+    return {"doc": {"document_id": doc.get("id"), "filename": filename}, "page": page, "out": out,
+            "path": path}
 
 
 @tool(PROGRAMME, stores=False, owner="base", display_name="Programme file read",
@@ -256,3 +260,109 @@ async def handle_drawing_measures_read(call: ToolCall) -> dict:
         "page": page, "pages": pages,
     }
     return {"name": DRAWING, "ok": True, "result": result}
+
+
+SHEET_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": SHEET,
+        "description": "Reads one page of a .pdf drawing of this project as facts: every text "
+                       "on the page with where it sits (page points, 1/72 inch), the closed "
+                       "shapes with their position and size in points, whether the page has a "
+                       "text layer at all (a scanned sheet has none), and the scale the sheet "
+                       "prints checked against its own dimension strings: confirmed when every "
+                       "dimension agrees with the edge it sits on within the stated tolerance, "
+                       "else unconfirmed, with the figures. The unit of the dimension strings "
+                       "is an input; without it the scale is not checked and the reply says "
+                       "so. When the deploy sets a vision model, a zone of the page (or the "
+                       "whole page) is also read as an image, and every number that read "
+                       "returns is marked confirmed (the page's text layer holds it), "
+                       "unconfirmed, or unread. No area or figure is worked out here.",
+        "parameters": {"type": "object", "properties": {
+            "document_id": _DOCUMENT,
+            "sheet_page": {"type": "integer", "description": "Which page of the PDF, from 1."},
+            "dimension_unit": {"type": "string", "enum": sorted(MM_PER_UNIT),
+                               "description": "The unit the sheet's dimension strings are "
+                                              "written in, as the sheet's notes state it."},
+            "zone": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                     "description": "[x0, y0, x1, y1] in page points: the part of the page to "
+                                    "read as an image. The whole page when not given."},
+            "vision": {"type": "boolean", "description": "false: the text layer and the shapes "
+                                                         "only, no image read."},
+            "page": _PAGE},
+            "required": ["document_id"]},
+    },
+}
+
+
+def _zone(value: Any) -> list[float] | None | str:
+    """The zone asked for: ``None`` when none is given, the four numbers, or
+    the reason it cannot be used."""
+    if value in (None, "", []):
+        return None
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        return "zone is four numbers [x0, y0, x1, y1] in page points"
+    try:
+        x0, y0, x1, y1 = (float(v) for v in value)
+    except (TypeError, ValueError):
+        return "zone is four numbers [x0, y0, x1, y1] in page points"
+    if x1 <= x0 or y1 <= y0:
+        return "zone's x1 and y1 are greater than its x0 and y0"
+    return [x0, y0, x1, y1]
+
+
+@tool(SHEET, stores=False, owner="base", display_name="Drawing sheet read",
+      schema=SHEET_SCHEMA, kind="search", driver=False, driver_instead=DRAWING, params={
+          "document_id": Param(label="document id", kind="text", required=True),
+          "sheet_page": Param(label="page of the PDF", kind="text", required=False),
+          "dimension_unit": Param(label="unit of the dimension strings", kind="text",
+                                  required=False),
+      }, when_to_use="When the answer needs what one page of a .pdf drawing shows: its texts, "
+                     "dimensions and labels with where they sit, whether its stated scale agrees "
+                     "with its dimensions, or what a scanned sheet shows when read as an image.",
+      when_not="For lengths and areas by layer from a .dxf: the drawing measures read. For a "
+               "volume or an area in square metres: a calculator, with the figures given.")
+async def handle_drawing_sheet_read(call: ToolCall) -> dict:
+    """``{document_id, filename, sheet_page, page_size_pt, has_text_layer,
+    texts, closed_shapes, scale, vision, page, pages}`` for one page of a .pdf
+    drawing of the caller's project."""
+    from app.core import drawing_vision
+    from app.core.offload import off_loop
+
+    zone = _zone(call.args.get("zone"))
+    if isinstance(zone, str):
+        return _error(SHEET, zone)
+    sheet_page = _page_number(call.args.get("sheet_page"))
+    if sheet_page is None:
+        return _error(SHEET, "sheet_page is a whole number from 1")
+    got = await _read(call, SHEET, "drawing_qto", (".pdf",))
+    if "reply" in got:
+        return got["reply"]
+    out, page = got["out"], got["page"]
+    if sheet_page > int(out.get("pages_inspected") or 0):
+        return _error(SHEET, f"sheet_page {sheet_page} is past the last page read "
+                             f"({out.get('pages_inspected')})")
+    layer = await off_loop(drawing_sheet.text_layer, got["path"], sheet_page)
+    texts = layer["texts"]
+    shapes = [a for a in out.get("areas") or [] if isinstance(a, dict) and a.get("page") == sheet_page]
+    if call.args.get("vision", True) is False:
+        vision = {"read": False, "reason": "not asked for"}
+    else:
+        model = drawing_vision.vision_model()
+        png = await off_loop(drawing_vision.render_zone_png, got["path"], sheet_page, zone) \
+            if model else b""
+        vision = await off_loop(drawing_vision.read_zone, png, drawing_sheet.in_zone(texts, zone),
+                                drawing_vision.provider_ask(model) if model else None)
+    text_rows, text_pages = _paged(texts, page)
+    shape_rows, shape_pages = _paged(shapes, page)
+    pages = max(text_pages, shape_pages)
+    if page > pages:
+        return _error(SHEET, f"page {page} is past the last page ({pages})")
+    result = {
+        **got["doc"], "sheet_page": sheet_page, "page_size_pt": layer["page_size_pt"],
+        "has_text_layer": bool(texts), "texts": text_rows, "closed_shapes": shape_rows,
+        "scale": drawing_sheet.scale_check(shapes, texts, call.args.get("dimension_unit")),
+        "vision": {**vision, **({"zone": zone} if zone else {})},
+        "page": page, "pages": pages,
+    }
+    return {"name": SHEET, "ok": True, "result": result}

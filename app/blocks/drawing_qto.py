@@ -650,6 +650,10 @@ class DrawingQTOBlock(UniversalBlock):
                                 areas.append({
                                     "type": "rect",
                                     "page": pi + 1,
+                                    # Where the shape sits on the page, in
+                                    # points, so a text can be tied to its edge.
+                                    "bbox_pt": [round(min(r.x0, r.x1), 2), round(min(r.y0, r.y1), 2),
+                                                round(max(r.x0, r.x1), 2), round(max(r.y0, r.y1), 2)],
                                     "width_pt": round(w, 3),
                                     "height_pt": round(h, 3),
                                     "area_pt2": round(area, 3),
