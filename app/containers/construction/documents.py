@@ -2732,7 +2732,7 @@ class ConstructionDocumentsMixin:
             detection_ran = False
             detection_error = "no image analysis block is configured"
 
-        defects = self._parse_defects(desc)
+        defects = self._parse_defects(desc, inspection_type)
         # Compose YOLO-derived defects on top; dedup by description.
         yolo_defects = self._classes_to_defects(safety_qaqc)
         seen_descs = {d["description"] for d in defects}
@@ -2750,7 +2750,6 @@ class ConstructionDocumentsMixin:
                 "inspection_type": inspection_type,
                 "file": Path(file_path).name,
             }
-        compliance = self._check_compliance(defects, inspection_type)
 
         _result = {
             "status": "success",
@@ -2758,11 +2757,6 @@ class ConstructionDocumentsMixin:
             "file": Path(file_path).name,
             "defects_found": len(defects),
             "defects": defects,
-            "severity_score": self._calculate_severity(defects),
-            "compliance_status": compliance["status"],
-            "compliance_issues": compliance["issues"],
-            "recommendations": self._generate_recommendations(defects, inspection_type),
-            "pass_fail": "PASS" if not defects else "CONDITIONAL" if all(d["severity"] == "minor" for d in defects) else "FAIL"
         }
         # W6 — live learning capture (default OFF via FORK_LEARNING_CAPTURE).
         # Best-effort; never affects the inspection result.

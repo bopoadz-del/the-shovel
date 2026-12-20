@@ -576,11 +576,10 @@ class ConstructionContainer(
             mapping = self._YOLO_QAQC_DEFECT.get(entry.get("class"))
             if not mapping:
                 continue
-            severity, label = mapping
+            _band, label = mapping
             out.append({
                 "keyword": entry.get("class"),
                 "description": label,
-                "severity": severity,
                 "source": "yolo",
                 "confidence": float(entry.get("confidence", 0.0)),
             })
@@ -1992,77 +1991,32 @@ class ConstructionContainer(
     # delegated to qa_qc_inspection) was deleted (W1) — it was never in the
     # dispatch handlers, so nothing reached it; qa_qc_inspection is the real,
     # reachable action and already handles the `type`/`trade` default.
-    def _parse_defects(self, description: str) -> List[Dict[str, Any]]:
+    def _parse_defects(self, description: str,
+                       inspection_type: str = "") -> List[Dict[str, Any]]:
         """Keyword-extract defect candidates from an inspection description.
 
-        Returns a list of {keyword, description, severity}. This is a
-        keyword pass over the LLM-produced inspection text — not a vision
-        model. Trades the call-site AttributeError for an honest, bounded
-        capability. Empty list means "no defect keywords matched" (which
-        is NOT the same as "no defects exist in the image").
+        Returns a list of {keyword, description}: what the inspection text
+        names, with no severity band, verdict or advice attached; the model
+        judges those. Each word the text holds is one defect, read first
+        against the trade inspected, so a word two trades share is not
+        counted twice. This is a keyword pass over the LLM-produced
+        inspection text, not a vision model. Empty list means "no defect
+        keywords matched" (which is NOT the same as "no defects exist in
+        the image").
         """
         if not description:
             return []
         text = description.lower()
         defects: List[Dict[str, Any]] = []
         seen = set()
-        for trade_keywords in self._DEFECT_KEYWORDS.values():
-            for kw, label, severity in trade_keywords:
-                if kw in text and label not in seen:
-                    seen.add(label)
-                    defects.append({
-                        "keyword": kw,
-                        "description": label,
-                        "severity": severity,
-                    })
+        trades = sorted(self._DEFECT_KEYWORDS.items(),
+                        key=lambda kv: kv[0] != inspection_type)
+        for _trade, trade_keywords in trades:
+            for kw, label, _band in trade_keywords:
+                if kw in text and kw not in seen:
+                    seen.add(kw)
+                    defects.append({"keyword": kw, "description": label})
         return defects
-    def _calculate_severity(self, defects: List[Dict[str, Any]]) -> float:
-        """Aggregate defect severities into a 0-100 score (lower is better)."""
-        weights = {"critical": 25.0, "major": 10.0, "minor": 3.0}
-        score = sum(weights.get(d.get("severity", "minor"), 3.0) for d in defects)
-        return round(min(score, 100.0), 1)
-    def _check_compliance(
-        self, defects: List[Dict[str, Any]], inspection_type: str
-    ) -> Dict[str, Any]:
-        """Roll up defects into a compliance verdict.
-
-        Severities map to status: any 'critical' → 'non_compliant';
-        any 'major' → 'conditional'; otherwise → 'compliant'.
-        """
-        severities = {d.get("severity") for d in defects}
-        if "critical" in severities:
-            status = "non_compliant"
-        elif "major" in severities:
-            status = "conditional"
-        else:
-            status = "compliant"
-        return {
-            "status": status,
-            "inspection_type": inspection_type,
-            "issues": [d["description"] for d in defects],
-            "_note": (
-                "Compliance status is a roll-up of keyword-matched defect "
-                "severities — not a verdict against a specific code clause."
-            ),
-        }
-    def _generate_recommendations(
-        self, defects: List[Dict[str, Any]], inspection_type: str
-    ) -> List[Dict[str, Any]]:
-        """Per-defect recommendation lines."""
-        actions = {
-            "critical": "STOP work in this area. Engineer review required before any further activity.",
-            "major": "Schedule repair before next concrete pour / progress step. Document with photos.",
-            "minor": "Add to punch list; address before practical completion.",
-        }
-        recs = []
-        for d in defects:
-            severity = d.get("severity", "minor")
-            recs.append({
-                "defect": d.get("description", ""),
-                "severity": severity,
-                "action": actions.get(severity, actions["minor"]),
-            })
-        return recs
     async def track_progress(self, input_data: Any, params: Dict) -> Dict:
         """Compare as-built photos against BIM/design drawings"""
         data = input_data if isinstance(input_data, dict) else {}

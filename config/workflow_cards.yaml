@@ -210,6 +210,14 @@ progress_tracker:
     actual_cost: Actual cost to date
     reporting_period: The reporting period as the records name it
 
+qa_qc_inspection:
+  produces: The defects an inspection photograph shows, each named as the photo reader or the detector found it, with their count; no severity, verdict or advice
+  use_when: The user gives an inspection photograph and asks what defects it shows
+  needs: The photograph, attached to the message or in the project; the trade inspected, if known
+  inputs:
+    file_path: Photo file
+    type: "Trade inspected: concrete, masonry, steel, finishes or general"
+
 resource_histogram:
   produces: A manpower histogram of workers per period, from the activities given or else estimated from a norms-based WBS of a brief
   use_when: The user asks how many workers or crews are needed over time and has no resource-loaded programme

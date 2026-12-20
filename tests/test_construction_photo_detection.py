@@ -78,7 +78,7 @@ async def test_qaqc_inspection_detects_defects_and_uses_file_path(container_with
     )
 
     assert result["status"] == "success"
-    assert result["pass_fail"] == "FAIL"
+    assert "pass_fail" not in result and "severity_score" not in result
     assert result["defects_found"] >= 2
     labels = {d["description"] for d in result["defects"]}
     assert "Crack visible" in labels

@@ -750,6 +750,13 @@
       "stage": 100,
       "approved": true,
       "purpose": "Produces a work inspection request form for a stated activity and location, run through run_workflow. For when the user asks to raise an inspection request for completed work to be inspected. Needs the activity, location and scope in the message. Inputs (run_workflow params): Activity (activity), Location (location), WIR number (wir_number)."
+    },
+    {
+      "id": "workflow:qa_qc_inspection",
+      "fingerprint": "sha256:88cc9794c17fd8d0",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Lists the defects an inspection photograph shows and their count, run through run_workflow. For when the user gives a photograph of work and asks what defects it shows. Needs the photograph (file_path) and, if known, the trade inspected (type: concrete, masonry, steel, finishes or general). It returns what was found only: how serious a defect is, whether the work is accepted, and the remedy are read from the specification's acceptance criteria and the inspection and test plan for that work, never from the photo alone. When the photograph could not be analysed it says so; nothing found on a photo nobody looked at is not a pass."
     }
   ],
   "craft": [

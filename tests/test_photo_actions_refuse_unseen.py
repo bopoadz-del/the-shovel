@@ -53,7 +53,7 @@ def test_quality_inspection_passes_a_photo_the_detector_found_clean(photo):
     out = _run(_container(_Image(ran=True)).qa_qc_inspection(
         {"file_path": photo}, {}))
     assert out["status"] == "success"
-    assert out["defects_found"] == 0 and out["pass_fail"] == "PASS"
+    assert out["defects_found"] == 0 and "pass_fail" not in out
 
 
 @pytest.mark.parametrize("image, word", [

@@ -541,3 +541,47 @@ def test_progress_is_planned_against_actual_with_no_fixed_reading_and_its_values
     assert (ev, pv) == (round(value * actual / 100, 2), round(value * planned / 100, 2))
     evm = workflow("evm_calculate", {"pv": pv, "ev": ev, "ac": spent})["answer"]
     assert f"'SPI': {round(ev / pv, 3)}" in evm and f"'CPI': {round(ev / spent, 3)}" in evm
+
+
+# -- door (inspection register): the defects a photograph shows, with no band, verdict or advice --
+
+@pytest.mark.parametrize("trade, reads, detected, words", [
+    ("concrete", "Soffit shows a crack by the column and a cold joint at the bay edge.",
+     [{"class": "concrete_honeycomb", "confidence": 0.81}], ["crack", "cold joint"]),
+    ("masonry", "Wall panel: a crack along the bed joint and efflorescence low down.",
+     [], ["crack", "efflorescence"]),
+])
+def test_inspection_lists_what_the_photo_shows_once_with_no_fixed_reading_and_feeds_the_request(
+        workflow, monkeypatch, trade, reads, detected, words):
+    import ast
+    import re
+
+    from app.agents.driver import catalogue
+    from app.containers.construction import ConstructionContainer
+
+    class PhotoReader:  # the image block's result, as the reader and detector return it
+        async def execute(self, _input, _params=None):
+            return {"status": "success", "result": {
+                "description": reads, "safety_qaqc": detected, "safety_qaqc_ran": True}}
+
+    real_dep = ConstructionContainer.get_dep
+    monkeypatch.setattr(ConstructionContainer, "get_dep",
+                        lambda self, name: PhotoReader() if name == "image" else real_dep(self, name))
+    assert "workflow:qa_qc_inspection" in {e["id"] for e in catalogue.entries()}
+    assert routes.cards()["qa_qc_inspection"]["inputs"]["file_path"]
+    out = workflow("qa_qc_inspection", {"file_path": f"{trade}_bay.jpg", "type": trade})
+    assert out["ok"] is True
+    answer = out["answer"]
+    found = [ast.literal_eval(d) for d in re.findall(r"\{'keyword': [^{}]*\}", answer)]
+    # each word the reading holds is one defect, a word two trades share counted once,
+    # and what the detector found is added
+    assert sorted(d["keyword"] for d in found) == sorted(words + [r["class"] for r in detected])
+    assert f"**defects_found:** {len(found)}" in answer
+    for judged in ("severity", "pass_fail", "compliance", "recommendations", "PASS", "FAIL"):
+        assert judged not in answer, judged
+    # the second step is fed by the first: the defects found go into the request
+    # to inspect the work again once put right
+    scope = "; ".join(d["description"] for d in found)
+    form = workflow("wir_form", {"activity": f"Re-inspection after rectification: {scope}",
+                                 "location": f"{trade} bay"})
+    assert form["ok"] is True and scope in form["answer"]
