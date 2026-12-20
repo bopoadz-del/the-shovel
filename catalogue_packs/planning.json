@@ -1144,10 +1144,10 @@
     },
     {
       "id": "tool:look_ahead",
-      "fingerprint": "sha256:bbbe08eadbd5fe7e",
+      "fingerprint": "sha256:93cba34b4b5257b3",
       "stage": 100,
-      "approved": true,
-      "purpose": "Lists, from an uploaded Primavera programme (.xer) or listed activities, the activities whose dates overlap a look-ahead window (weeks or days from an as-of or data date), each with remaining duration, total float, critical flag, WBS and name. With no .xer resolved and no activities listed it returns an error asking for one; it never makes up rows.",
+      "approved": false,
+      "purpose": "Lists, from activities listed in the call (rows read first from whichever document holds the programme, for a .xer by programme_file_read) or from a Primavera programme file (.xer) passed as a file, not as a document id, the activities whose dates overlap a look-ahead window (weeks or days from an as-of or data date), each with remaining duration, total float, critical flag, WBS and name. With no .xer resolved and no activities listed it returns an error asking for one; it never makes up rows.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:look_ahead",
@@ -1190,10 +1190,10 @@
     },
     {
       "id": "workflow:look_ahead",
-      "fingerprint": "sha256:bee70e2406f564b1",
+      "fingerprint": "sha256:07a81a6bb29a939e",
       "stage": 100,
-      "approved": true,
-      "purpose": "Produces a three-to-four-week look-ahead of the activities due in the window, with float and critical flags, run through run_workflow. For when the user asks what work is coming up in the next weeks from the programme. Needs an uploaded Primavera programme (.xer), or the activities themselves passed as rows read from the programme (each with its name, start and finish dates), and the data date. Inputs (run_workflow params): Programme file (schedule_file), Activities (activities), Window (weeks) (weeks), Data date (data_date).",
+      "approved": false,
+      "purpose": "Produces a three-to-four-week look-ahead of the activities due in the window, with float and critical flags, run through run_workflow. For when the user asks what work is coming up in the next weeks from the programme. Needs the activities passed as rows read from the programme, whichever document holds it (for a .xer, programme_file_read reads it by its document id), or a Primavera programme file (.xer) passed as a file; a document id given as the programme file is not opened (each with its name, start and finish dates), and the data date. Inputs (run_workflow params): Programme file (schedule_file), Activities (activities), Window (weeks) (weeks), Data date (data_date).",
       "not_to_be_confused_with": [
         {
           "id": "tool:look_ahead",

@@ -398,10 +398,10 @@
     },
     {
       "id": "tool:fetch_document",
-      "fingerprint": "sha256:89740cfae737de49",
+      "fingerprint": "sha256:ce6f05e1828669e8",
       "stage": 100,
-      "approved": true,
-      "purpose": "Reads one project document's text by document_id or by its filename, from its start up to a fixed length (truncated: cut there; partial_read: part of a scan). A stopped read is not yet read, never a claim of absence: a later part is reached by a search in its own words. Of several documents sharing a name, the project's own is read first and the others are reached by id.",
+      "approved": false,
+      "purpose": "Reads one document's text by document_id or by its filename: a document the open project holds, a file attached to the message (by the id its note gives), or one in the company's Master Corpus or the shared general documents; it needs a chat with a project open and refuses without one. It reads from the start up to a fixed length (truncated: cut there; partial_read: part of a scan). A stopped read is not yet read, never a claim of absence: a later part is reached by a search in its own words. Of several documents sharing a name, the project's own is read first and the others are reached by id.",
       "not_to_be_confused_with": [
         {
           "id": "tool:search_project_documents",
@@ -517,10 +517,10 @@
     },
     {
       "id": "tool:table_rows_read",
-      "fingerprint": "sha256:b8958b954b9421b6",
+      "fingerprint": "sha256:dc6948e78df85264",
       "stage": 100,
-      "approved": true,
-      "purpose": "Read workbook rows by page, or pass match to locate rows by content on a large sheet WITHOUT paging; row ids feed table_rows_aggregate for counts and totals.",
+      "approved": false,
+      "purpose": "Reads a workbook that the open project holds or the company's Master Corpus holds (a workbook attached to the message by the id its note gives); a workbook in the shared general documents is not reached by it, and it needs a chat with a project open. Read the rows by page, or pass match to locate rows by content on a large sheet WITHOUT paging; row ids feed table_rows_aggregate for counts and totals.",
       "feeds": [
         {
           "id": "tool:table_rows_aggregate",
