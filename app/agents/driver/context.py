@@ -193,9 +193,10 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
         if teaching:
             parts.append(teaching)
     parts += [
-        # Every registered formula, tool, workflow, skill and knowledge file,
-        # one line each in a fixed order (app.agents.driver.catalogue).
-        catalogue.index_block(),
+        # The one table of contents: every listed formula, tool, workflow,
+        # skill, knowledge file, chain and note, once each, by subject
+        # (app.agents.driver.catalogue.master_table_block). Built once per state.
+        _stored("table", catalogue.master_table_block),
         # The same download section every loaded agent carries: what the user
         # can take from a finished answer. Static, so it stays in the lead.
         answer_export_capability_note().strip(),
