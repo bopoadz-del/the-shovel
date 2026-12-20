@@ -239,3 +239,37 @@ def test_a_gangs_daily_outputs_become_man_hours_a_unit_and_the_stages_add_up(cre
     assert done["s2"]["result"]["value"] == pytest.approx(stages[0])
     assert done["s4"]["result"]["value"] == pytest.approx(sum(stages))
     assert done["s4"]["result"]["value"] > max(stages), "one stage alone is less than the item"
+
+
+# -- teaching (craft notes, every subject pack): what a matter touches elsewhere, orders of work --
+
+@pytest.mark.parametrize("pack_name", ["commercial", "contracts", "design", "planning", "procurement",
+                                       "qaqc", "safety"])
+def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
+    # The finding: the links between subjects and the orders of work sat in code
+    # the model never reads. They are notes now, each on its subject's sheet,
+    # and a note is only as good as the doors it points to.
+    import re
+
+    from app.agents.driver import catalogue, kernel_packs as kp
+
+    packs = kp.load()
+    notes = [e for e in packs[f"kernel:{pack_name}"].get("craft") or [] if e.get("approved") is True]
+    touches = [e for e in notes if "touches in other subjects." in e["text"][:120]]
+    orders = [e for e in notes if e["text"].startswith("Order of work:")]
+    assert touches and orders
+    turn = kp.teaching_block()
+    contents = turn[turn.index("Teaching sheets by subject"):]
+    known = {e["id"] for e in catalogue.entries()} | set(packs)
+    off = catalogue.switched_off()
+    for note in notes:
+        # found by name: the id says its subject in words and is in the list of contents every turn carries
+        assert not re.search(r"\.craft\.\d+$", note["id"]) and note["id"] in contents, note["id"]
+        named = sorted(set(re.findall(r"\b(?:tool|workflow|formula|kernel):[a-z_0-9]+", note["text"])))
+        # the second step is fed by the first: each door the note names is looked for, and must be there and on
+        for door in named:
+            assert door in known and door not in off, (note["id"], door)
+    for note in touches:
+        assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
+    for note in orders:
+        assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
