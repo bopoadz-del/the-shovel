@@ -102,14 +102,16 @@ def test_a_result_written_as_the_sheet_holds_it_stays_in_the_answer_and_one_from
 def test_a_rate_to_finish_runs_from_the_data_date_to_the_contracts_date_and_stays_in_the_answer(
         data_date, completion, total, done):
     # The finding: live turns asked for the weekly output "to finish by the
-    # completion date" took one activity's finish from a tracker, never looked
-    # for the contract's date or the milestone, and one of them ran out of
-    # rounds. The same sitting read a certificate valued in a unit the bill does
-    # not pay in, and a capacity answer with no figure before the loss.
-    assert "not the finish of one activity" in _base_craft("A date the question names")
-    assert "go out together in one round" in _base_craft("Rounds are few")
-    assert "never offer a rate in a unit the bill does not hold" in _base_craft("A bill pays in its own unit")
-    assert "the full figure before the change" in _base_craft("The whole, then the change")
+    # completion date" took one activity's finish from a tracker and never looked
+    # for the contract's date; the same sitting read a certificate valued in a
+    # unit the bill does not pay in. The fix is three worked examples in the base
+    # pack, which ride every turn, not a line of teaching per question.
+    rate_example = _base_chain("rate_to_finish_by_the_contracts_date")
+    assert "not the finish of one activity" in rate_example["purpose"]
+    bill_example = _base_chain("work_billed_whole_is_valued_in_the_bills_unit")
+    assert "never priced at a rate the bill does not hold" in bill_example["purpose"]
+    # and a capacity answer that gave no figure before the loss
+    assert "the full figure before the change" in _base_chain("the_whole_then_the_change_and_the_margin")["purpose"]
     import json
     from datetime import date
 
@@ -138,6 +140,17 @@ def test_a_rate_to_finish_runs_from_the_data_date_to_the_contracts_date_and_stay
     days = (date.fromisoformat(completion) - date.fromisoformat(data_date)).days
     assert held["s1"] == days and held["s2"] == total - done
     assert held["s4"] == pytest.approx((total - done) / (days / 7))
+    # the worked example, run on the same dates and the same length left, gives
+    # the day's rate the sheet's week is seven of
+    import copy
+
+    from app.agents.driver import kernel_packs as kp
+
+    run = copy.deepcopy(rate_example)
+    run["steps"][0]["inputs"].update({"start_date": data_date, "end_date": completion})
+    run["steps"][1]["inputs"]["a"] = held["s2"]
+    per_day = kp.run_chain(run)[1]["result"]
+    assert per_day * 7 == pytest.approx(held["s4"])
 
     msgs = [{"role": "user", "content": ask},
             {"role": "assistant", "content": "", "tool_calls": [
@@ -277,6 +290,23 @@ def test_a_slab_measured_from_its_drawing_becomes_a_volume_on_the_working_sheet(
 
 
 # -- teaching (base pack craft): the working sheet and a block's band ---------------------
+
+def _base_chain(chain_id):
+    """The base pack's worked example of this id. The example is the fix;
+    deleting it turns the test that reads it red."""
+    import json
+    import os
+
+    from app.agents.driver import kernel_packs as kp
+
+    with open(os.path.join(kp.packs_dir(), "base.json"), encoding="utf-8") as f:
+        pack = json.load(f)
+    found = [c for c in pack.get("chains") or [] if c["id"] == chain_id]
+    assert len(found) == 1, chain_id
+    assert found[0]["approved"] is True
+    assert kp.schema_problems(pack) == []
+    return found[0]
+
 
 def _base_craft(kind_word):
     """The base pack's craft note whose text opens with ``kind_word``. The note
