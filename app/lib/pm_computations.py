@@ -470,6 +470,20 @@ def _peak_person_day(
     return round(day_persons[peak_day], 2), label
 
 
+def _period_peak_persons(
+    day_persons: Dict[int, float],
+    bounds: List[Tuple[int, int]],
+) -> List[float]:
+    """Each period's busiest day: the most persons on site on any one day
+    inside it. The same measure as :func:`_peak_person_day`, so the largest
+    of these is ``peak_total``."""
+    peaks = [0.0] * len(bounds)
+    for day, persons in day_persons.items():
+        index = _period_of(day, bounds)
+        peaks[index] = max(peaks[index], persons)
+    return [round(v, 2) for v in peaks]
+
+
 def _crew_day_persons(
     es_ef: Dict[str, Tuple[int, int]],
     res_by_id: Dict[str, List[Any]],
@@ -539,6 +553,8 @@ def resource_histogram(
     es_ef = {r.id: (r.early_start_day, r.early_finish_day) for r in results}
     last_day = max((ef for (_es, ef) in es_ef.values()), default=0)
     bounds = period_bounds(period_unit, last_day, calendar, project_start)
+    day_persons = _crew_day_persons(es_ef, res_by_id)
+    period_peaks = _period_peak_persons(day_persons, bounds)
 
     periods: List[HistogramPeriod] = []
     by_trade_totals: Dict[str, float] = {}
@@ -554,6 +570,7 @@ def resource_histogram(
         periods.append(HistogramPeriod(
             index=p, label=f"{period_unit[0].upper()}{p + 1}",
             total=round(sum(by_trade.values()), 2), by_trade=by_trade,
+            peak_persons=period_peaks[p],
         ))
 
     for a in activities:
@@ -568,7 +585,6 @@ def resource_histogram(
             )
             total_manhours += res.count * span * _HOURS_PER_DAY
 
-    day_persons = _crew_day_persons(es_ef, res_by_id)
     peak_total, peak_period = _peak_person_day(
         day_persons, bounds, [p.label for p in periods],
     )
@@ -915,12 +931,14 @@ def histogram_from_taskrsrc(
         for day in range(first, stop):
             day_persons[day] = day_persons.get(day, 0.0) + persons_per_day
 
+    period_peaks = _period_peak_persons(day_persons, bounds)
     for p in range(n_periods):
         by_trade = period_loading[p]
         periods.append(HistogramPeriod(
             index=p, label=f"{period_unit[0].upper()}{p + 1}",
             total=round(sum(by_trade.values()), 2),
             by_trade={k: round(v, 2) for k, v in by_trade.items()},
+            peak_persons=period_peaks[p],
         ))
 
     peak_total, peak_period = _peak_person_day(

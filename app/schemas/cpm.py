@@ -146,6 +146,9 @@ class HistogramPeriod(BaseModel):
     label: str
     total: float
     by_trade: Dict[str, float]
+    # The busiest day's headcount inside this period: the measure
+    # ``ResourceHistogram.peak_total`` takes over the whole span.
+    peak_persons: float
 
 
 class ResourceHistogram(BaseModel):

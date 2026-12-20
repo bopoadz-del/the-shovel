@@ -570,12 +570,16 @@ def deliver_histogram(session: ProjectSession, deliverable: bool,
             "brief (no resource-loaded P6 schedule was provided; these are "
             "planning estimates, not site resource returns).",
         ]
+    parts.append("Persons on site on the busiest day of each period:")
     for per in periods[:24]:
-        parts.append(f"- {per.get('label')}: {int(per.get('total') or 0)} workers")
+        persons = per.get("peak_persons")
+        parts.append(f"- {per.get('label')}: "
+                     + (f"{persons:g}" if persons is not None else "not counted"))
     if h.get("peak_total"):
         parts.append(
-            f"Peak manpower {int(h['peak_total'])} in {h.get('peak_period')}; "
-            f"about {int(h.get('total_manhours') or 0):,} man-hours overall."
+            f"Peak manpower {h['peak_total']:g} on one day, in "
+            f"{h.get('peak_period')}; about "
+            f"{int(h.get('total_manhours') or 0):,} man-hours overall."
         )
     if deliverable:
         parts.append(

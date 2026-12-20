@@ -531,7 +531,7 @@ def test_a_histogram_from_bill_rows_names_rows_with_no_crew_then_counts_the_crew
     # the second step is fed by the first: the crew it asked for is given, and only then counted
     second = str(workflow("resource_histogram", {"boq_items": items, "work_weekdays": week, "crew_per_trade": crew}))
     assert "no crew was given" not in second, second
-    assert f"Peak manpower {crew} in W1" in second, second
+    assert f"Peak manpower {crew} on one day, in W1" in second, second
 
 
 # -- door (resource_histogram): the period comes from the caller, never from the wording --
@@ -550,9 +550,34 @@ def test_a_histogram_counts_in_the_period_given_not_in_a_word_of_the_message(wor
             for i, n, d, pr, r in acts]
     base = {"activities": rows, "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-02-01"}
     first = str(workflow("resource_histogram", base, message))
-    assert re.search(r"\bW1: \d+ workers", first) and not re.search(r"\bM1:", first), first
+    assert re.search(r"\bW1: \d+", first) and not re.search(r"\bM1:", first), first
     hours = re.search(r"about ([\d,]+) man-hours", first).group(1)
     # the second step is fed by the first: the same rows, counted in the month the caller now asks for
     second = str(workflow("resource_histogram", {**base, "period_unit": "month"}, message))
-    assert re.search(r"\bM1: \d+ workers", second) and not re.search(r"\bW1:", second), second
+    assert re.search(r"\bM1: \d+", second) and not re.search(r"\bW1:", second), second
     assert f"about {hours} man-hours" in second, second
+
+
+# -- door (resource_histogram): each period's figure and the peak are the same measure --
+
+@pytest.mark.parametrize("acts", [
+    [("A1", "Formwork", 2, [], {"Carpenter": 4}), ("A2", "Rebar", 2, ["A1"], {"Steel fixer": 3})],
+    [("B1", "Excavation", 3, [], {"Labour": 5}), ("B2", "Blinding", 1, ["B1"], {"Labour": 2}),
+     ("B3", "Shuttering", 1, ["B2"], {"Carpenter": 2})],
+])
+def test_a_histogram_period_figure_is_the_busiest_day_the_peak_is_taken_from(workflow, acts):
+    # The finding: "W1: 6 workers" sat above "Peak manpower 3 in W1"; each
+    # period added the crews of every activity touching it, the peak counted
+    # one day, and both were printed as workers.
+    import re
+    rows = [{"id": i, "name": n, "duration": d, "predecessors": pr, "resources": r}
+            for i, n, d, pr, r in acts]
+    base = {"activities": rows, "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-02-01"}
+    first = str(workflow("resource_histogram", base))
+    w1 = int(re.search(r"- W1: (\d+)", first).group(1))
+    peak = int(re.search(r"Peak manpower (\d+) on one day, in W1", first).group(1))
+    assert w1 == peak == max(sum(r.values()) for *_x, r in acts), first
+    # the second step is fed by the first: a crew of the first peak's size working alongside doubles that day
+    extra = {"id": "X1", "name": "Alongside", "duration": 1, "predecessors": [], "resources": {"Labour": peak}}
+    second = str(workflow("resource_histogram", {**base, "activities": rows + [extra]}))
+    assert f"- W1: {2 * peak}" in second and f"Peak manpower {2 * peak} on one day, in W1" in second, second
