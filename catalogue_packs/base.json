@@ -459,6 +459,56 @@
         }
       ],
       "verified_by": "run"
+    },
+    {
+      "id": "the_whole_then_the_change_and_the_margin",
+      "fingerprint": "sha256:04be16760b47bd2a",
+      "approved": true,
+      "purpose": "The whole, then the change. When a question asks what is left after a loss, a reduction or one of a group of equal units out of service, three figures are worked on the sheet and all three are given in the answer: the full figure before the change, the figure after it, and the margin against what is asked. The thing is named by the make-up and the size its source gives: how many, of what, how large. The example has eight equal units, then seven, against a demand.",
+      "steps": [
+        {
+          "formula": "formula:arithmetic_step",
+          "inputs": {
+            "operator": "multiply",
+            "a": 8,
+            "b": 12.5
+          }
+        },
+        {
+          "formula": "formula:arithmetic_step",
+          "inputs": {
+            "operator": "multiply",
+            "a": 7,
+            "b": 12.5
+          }
+        },
+        {
+          "formula": "formula:arithmetic_step",
+          "inputs": {
+            "operator": "subtract",
+            "a": 87.5,
+            "b": 80
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "result",
+          "value": 100.0
+        },
+        {
+          "step": 1,
+          "output": "result",
+          "value": 87.5
+        },
+        {
+          "step": 2,
+          "output": "result",
+          "value": 7.5
+        }
+      ],
+      "verified_by": "run"
     }
   ],
   "craft": [

@@ -105,12 +105,14 @@ def test_a_rate_to_finish_runs_from_the_data_date_to_the_contracts_date_and_stay
     # The finding: live turns asked for the weekly output "to finish by the
     # completion date" took one activity's finish from a tracker and never looked
     # for the contract's date; the same sitting read a certificate valued in a
-    # unit the bill does not pay in. The fix is two worked examples in the base
+    # unit the bill does not pay in. The fix is three worked examples in the base
     # pack, which ride every turn, not a line of teaching per question.
     rate_example = _base_chain("rate_to_finish_by_the_contracts_date")
     assert "not the finish of one activity" in rate_example["purpose"]
     bill_example = _base_chain("work_billed_whole_is_valued_in_the_bills_unit")
     assert "never priced at a rate the bill does not hold" in bill_example["purpose"]
+    # and a capacity answer that gave no figure before the loss
+    assert "the full figure before the change" in _base_chain("the_whole_then_the_change_and_the_margin")["purpose"]
     import json
     from datetime import date
 

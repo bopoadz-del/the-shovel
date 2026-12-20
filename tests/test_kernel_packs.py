@@ -87,7 +87,7 @@ APPROVED_LINES = {
             "knowledge:market_prices_uae", "knowledge:where_to_find_it"},
         "skills": set(),
         "chains": {"pit_dig_place_backfill", "rate_to_finish_by_the_contracts_date",
-            "work_billed_whole_is_valued_in_the_bills_unit"},
+            "the_whole_then_the_change_and_the_margin", "work_billed_whole_is_valued_in_the_bills_unit"},
     },
     "kernel:commercial": {
         "formulas": {"formula:break_even_point", "formula:calculate_evm", "formula:calculate_interim_payment",
