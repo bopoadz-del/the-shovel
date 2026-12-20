@@ -299,5 +299,33 @@
         }
       ]
     }
+  ],
+  "craft": [
+    {
+      "id": "procurement.craft.what_a_delivery_touches_in_other_subjects",
+      "kind": "note",
+      "text": "What a delivery touches in other subjects. A late delivery is not only a procurement matter. It moves the activities that wait for the item, so the programme is checked for the dates and the float of those activities (kernel:planning: formula:cpm_network, formula:critical_path_float) and, where the delay costs money, the cost side is told (kernel:commercial). It is also a risk to record (kernel:contracts: workflow:risk_register_auto_populate). Goods that arrive are inspected before they are built in (kernel:qaqc: workflow:wir_form), and an order is placed only once the submittal for the item is approved (kernel:qaqc: workflow:submittal_log_generator). Say which of these the job in hand touches, and work only the ones the user's question needs, each from the project's own documents.",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "procurement.craft.order_of_work_from_a_submittal_to_installation",
+      "kind": "note",
+      "text": "Order of work: from a submittal to installation. Read what the specification requires of the item. Log the submittal and follow its approval (kernel:qaqc: workflow:submittal_log_generator). Order only on approval, and tie the order to the date the programme needs the item by (tool:procurement_list_generator; kernel:planning for the date). Inspect the goods on arrival against the approved submittal before they are built in (kernel:qaqc: workflow:wir_form). A step whose document the project does not hold is said to be missing, not filled in.",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    }
   ]
 }
