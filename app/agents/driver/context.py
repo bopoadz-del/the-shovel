@@ -1,5 +1,5 @@
 """What the model is given in driver mode: standing rules, the teaching, the
-catalogue index, the project's profile and -- once a hat is worn -- that
+table of contents, the project's profile and -- once a hat is worn -- that
 hat's one point-of-view line. The model is not given a list of hats in the
 system message, and a hat's guidance text is not sent.
 
@@ -80,7 +80,7 @@ def project_profile(project_id: Optional[str], user_id: Optional[str]) -> str:
 def notes_index(project_id: Optional[str]) -> str:
     """The index of the model's own notes in this project, one line each
     (name | size | date written | whether the owner kept it), as the
-    catalogue index is given: names only, never a note's content. The model
+    table of contents is given: names only, never a note's content. The model
     decides whether to read one; nothing here picks a note for the question.
     Discarded notes are not listed. Empty when there is no project or no note."""
     if not project_id:
@@ -175,7 +175,7 @@ def sheet_teaching(hat: Optional[str]) -> str:
 
 def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optional[str]) -> Dict[str, Any]:
     # 6b static-prefix-first (ORDERS_31OCT_1525Z): the STATIC lead -- intro,
-    # standing rules, the teaching and the catalogue index -- is
+    # standing rules, the teaching and the table of contents -- is
     # identical across projects and turns, so it goes first and forms the longest
     # possible shared prefix for the provider's prefix cache. The per-project
     # profile (the only per-project-varying part) goes LAST, so it never shortens

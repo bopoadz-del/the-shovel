@@ -747,7 +747,7 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     limit = _result_limit() if limit is None else limit
     asked = asked_ids(ids)
     if not asked:
-        return {"ok": False, "error": "Name the entry ids to look up, as a list (ids from the catalogue index)."}
+        return {"ok": False, "error": "Name the entry ids to look up, as a list (ids from the table of contents)."}
     try:
         first_part = max(0, int(from_part) - 1) if from_part not in (None, "") else 0
     except (TypeError, ValueError):
@@ -787,7 +787,7 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     if following:
         result["next"] = following
     if not found:
-        result["error"] = "None of these ids is in the catalogue index."
+        result["error"] = "None of these ids is in the table of contents."
     # The found ids still to ask for come first; then the unknown ones.
     result["unknown"] = unknown
     _cap_names(result, ("not_returned", "unknown"), limit)
@@ -798,12 +798,13 @@ LOOKUP_SCHEMA: Dict[str, Any] = {
     "type": "function",
     "function": {
         "name": LOOKUP,
-        "description": "Read the full catalogue entries for ids from the catalogue index: inputs with "
+        "description": "Read the full catalogue entries for ids from the table of contents: inputs with "
                        "units and ranges, outputs, when to use and when not, examples, what each feeds "
                        f"and how to call it. At most {MAX_LOOKUP} ids per call; found ids past that come "
                        "back under not_returned (counted under not_returned_more when too many to "
                        "list): ask for them in another call. A kernel id (kernel:<id>) returns "
-                       "that kernel's teaching whole, a sheet id (sheet:<id>) that sheet's; long "
+                       "that kernel's teaching whole, a sheet id (sheet:<id>) that sheet's, a chain or "
+                       "note id its text as the teaching carries it; long "
                        "teaching comes in whole parts, with parts_returned of parts_total, and next "
                        "names the ids and from_part to ask for the rest.",
         "parameters": {
@@ -816,12 +817,6 @@ LOOKUP_SCHEMA: Dict[str, Any] = {
         },
     },
 }
-
-
-def index_block() -> str:
-    """The index as the model reads it in the system message."""
-    return ("Catalogue index (id | kind | name | what it is for). Read an entry in full with "
-            f"{LOOKUP} before you rely on its inputs.\n" + "\n".join(index_lines()))
 
 
 # -- the master table ---------------------------------------------------------

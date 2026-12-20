@@ -361,12 +361,11 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
     touches = [e for e in notes if "touches in other subjects." in e["text"][:120]]
     orders = [e for e in notes if e["text"].startswith("Order of work:")]
     assert touches and orders
-    turn = kp.teaching_block()
-    contents = turn[turn.index("Teaching sheets by subject"):]
+    contents = catalogue.master_table()
     known = {e["id"] for e in catalogue.entries()} | set(packs)
     off = catalogue.switched_off()
     for note in notes:
-        # found by name: the id says its subject in words and is in the list of contents every turn carries
+        # found by name: the id says its subject in words and is in the table of contents every turn carries
         assert not re.search(r"\.craft\.\d+$", note["id"]) and note["id"] in contents, note["id"]
         named = sorted(set(re.findall(r"\b(?:tool|workflow|formula|kernel):[a-z_0-9]+", note["text"])))
         # the second step is fed by the first: each door the note names is looked for, and must be there and on
@@ -376,3 +375,40 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
         assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
     for note in orders:
         assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
+
+
+# -- the table of contents: each item found once, then opened by its id --
+
+@pytest.mark.parametrize("group", ["formulas", "notes"])
+def test_an_item_on_a_sheet_is_listed_once_in_the_table_and_its_id_opens_it(group):
+    # The finding: a sheet's formula was listed twice (in the index and by id in
+    # the sheet contents) and a note once, by id alone, and the note's id did not
+    # open it. Now one table lists each item once with what it is for, and the
+    # id read from that row is what the lookup takes.
+    from app.agents.driver import catalogue, context
+
+    turn = context.system_message(None, None, None)["content"]
+    assert "Catalogue index (" not in turn and "Teaching sheets by subject" not in turn
+    table = turn[turn.index("Table of contents"):].splitlines()
+    on_sheet = in_group = False
+    row = None
+    for line in table:
+        if not line.startswith(" "):
+            on_sheet = line.startswith("Sheet ") or (on_sheet and line not in ("Every job", "kernels"))
+        elif line.startswith("  ") and not line.startswith("    "):
+            in_group = line.strip() == f"{group}:"
+        elif on_sheet and in_group:
+            row = line.strip()
+            break
+    assert row, group
+    sep = " | " if group == "formulas" else ": "
+    item_id = row.split(sep, 1)[0]
+    assert sum(1 for line in table if line.startswith(f"    {item_id}{sep}")) == 1
+    # the second step is fed by the first: the id read from the row opens the item
+    got = catalogue.lookup([item_id])
+    assert got["ok"] and got["unknown"] == [], item_id
+    entry = got["entries"][0]
+    if group == "formulas":
+        assert row.endswith(" | " + entry["for"])
+    else:
+        assert row.split(sep, 1)[1] in " ".join(entry["text"].split())

@@ -230,7 +230,7 @@ def unsupported_calculation(calculation: Any) -> Optional[str]:
         return None
     return (f"UNSUPPORTED: no registered formula named {name!r}. No execution path permits an "
             "improvised formula: say that no registered formula covers this and ask what is missing, "
-            "or check the catalogue index for a formula that does.")
+            "or check the table of contents for a formula that does.")
 
 
 #: The working-sheet tools a catalogue-path turn adds (DESIGN V2).
