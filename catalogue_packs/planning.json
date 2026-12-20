@@ -1128,7 +1128,7 @@
       "verified_by": "run"
     },
     {
-      "id": "planning.craft.007",
+      "id": "planning.craft.production_rates_from_several_sources",
       "kind": "note",
       "text": "Production rates from several sources. A production rate is compared only as man-hours for one unit of work: the size of the crew times the hours of its working day, divided by its output in a day. The crew and the hours of the day are stated by the source or the user and never assumed; a rate already given in man-hours for one unit is used as it is. A daily output with no crew stays a daily output and is said to lack its crew. Before two rates are compared, check they stand on the same basis: the same unit (an area is never turned into a volume without a stated thickness), the whole gang or the skilled men only, and the same hours in the day. Work the sources keep apart stays apart: manual and mechanical, fabricating and fixing, each coat or stage. Where a finished item is made of stages, its man-hours are the sum of its stages, and one stage is never given as the whole. A blank rate is no rate, never zero. Rates that differ are never averaged and none is dropped: each is listed with its source and the user chooses, the project's own rate first. A figure from a what-if scenario is not a standard rate until the user picks it, and guidance on method gives no rate. Hours spent are compared with hours allowed only over the same quantity of work.",
       "source": "practice for comparing production rates from several sources, supplied by the platform owner",

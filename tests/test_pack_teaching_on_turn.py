@@ -39,12 +39,15 @@ def entries():
 def _fresh(pack, entries, approved=()):
     """A copy whose every line carries the fingerprint of its words and code
     facts now (nothing stale), approved exactly when ``part/id`` is in
-    ``approved``."""
+    ``approved``. A craft entry carries no fingerprint and is switched the
+    same way, as ``craft/id``."""
     out = copy.deepcopy(pack)
     kp.stamp(out, entries)
     assert kp.stale(out, entries) == []
     for part, line in kp._lines(out):
         line["approved"] = f"{part}/{line['id']}" in approved
+    for entry in out.get("craft") or []:
+        entry["approved"] = f"craft/{entry['id']}" in approved
     return out
 
 
