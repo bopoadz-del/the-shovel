@@ -48,6 +48,54 @@ def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(
     assert "APPROVED" in again and "Every compared measurement is within the tolerance" in again
 
 
+# -- switch (drawing reader): a drawing's measured area feeds the working sheet -----------
+
+@pytest.mark.parametrize("width, depth, thickness", [(12, 8, 0.25), (30.5, 4, 0.15)])
+def test_a_slab_measured_from_its_drawing_becomes_a_volume_on_the_working_sheet(
+        monkeypatch, tmp_path, width, depth, thickness):
+    # The finding: the drawing reader's line promised a file kind the reader
+    # refuses, so the line stayed off. It now says what the reader reads, the
+    # seat turn came right, and the line is switched on.
+    import uuid
+
+    import ezdxf
+
+    from app.agents.base.project_files import DRAWING, handle_drawing_measures_read
+    from app.agents.driver import catalogue, sheet as ws
+    from app.core import projects as store, users
+
+    assert f"tool:{DRAWING}" not in catalogue.switched_off()
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    store.init_db()
+    users.init_db()
+    users.ensure_user_exists("u1", email="u1@test.local")
+    project_id = f"p-{uuid.uuid4().hex[:8]}"
+    store.create_project("A project", user_id="u1", project_id=project_id)
+    path = tmp_path / "slab.dxf"
+    drawing = ezdxf.new()
+    drawing.units = 6  # drawn in metres
+    drawing.modelspace().add_lwpolyline([(0, 0), (width, 0), (width, depth), (0, depth)], close=True,
+                                        dxfattribs={"layer": "SLAB"})
+    drawing.saveas(str(path))
+    doc = store.add_document(project_id=project_id, original_name="slab.dxf", stored_as="slab.dxf",
+                             file_path=str(path))
+    tool_registry.load()
+    out = asyncio.new_event_loop().run_until_complete(handle_drawing_measures_read(
+        tool_registry.ToolCall(agent=None, name=DRAWING, args={"document_id": doc["id"]},
+                               project_id=project_id)))
+    assert out["ok"] is True, out
+    area = out["result"]["reading"]["total_area_m2"]
+    assert area == pytest.approx(width * depth)
+    # the second step is fed by the first: the area the reader gave, times a thickness the user states
+    s = _sheet([{"id": "g1", "value": area, "unit": "m2", "source": "the drawing reader"},
+                {"id": "g2", "value": thickness, "unit": "m", "source": "the user"}],
+               [{"id": "s1", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "g1", "b": "g2", "operator": "multiply"}}])
+    done = ws.run_step(s, "s1", "c1")["steps"][0]
+    assert done["status"] == "done"
+    assert done["result"]["value"] == pytest.approx(width * depth * thickness)
+
+
 # -- teaching (base pack craft): the working sheet and a block's band ---------------------
 
 def _base_craft(kind_word):
