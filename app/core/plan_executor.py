@@ -98,6 +98,39 @@ def _given_cpm_input(rows: Any) -> CPMInput:
         raise PlanExecutionError(f"activities could not be read: {exc}") from exc
 
 
+def _iso(d):
+    return d.isoformat() if d is not None else None
+
+
+def _network_for(step, session) -> CPMInput:
+    """The network a schedule step runs on: the caller's own activity rows
+    when the step carries them, else the session's. Dates come only from a
+    declared working week and a start date; without them the pass is in
+    working days and session.data["dates_missing"] says what dates need."""
+    from app.core.project_calendar import (
+        WorkingWeekError, calendar_for_call, needs_working_week,
+    )
+    given = step.args.get("activities")
+    cpm_input = _given_cpm_input(given) if given else _require_cpm_input(session)
+    try:
+        calendar = calendar_for_call(step.args, session.data)
+    except WorkingWeekError as exc:
+        raise PlanExecutionError(str(exc)) from exc
+    start = step.args.get("project_start") or step.args.get("start_date")
+    session.data["dates_missing"] = None
+    if calendar is None:
+        session.data["dates_missing"] = needs_working_week("calendar dates")
+        return cpm_input
+    if not start:
+        session.data["dates_missing"] = "calendar dates need the project start date."
+        return cpm_input
+    try:
+        return cpm_input.model_copy(update={
+            "calendar": calendar, "project_start": date.fromisoformat(str(start))})
+    except ValueError as exc:
+        raise PlanExecutionError(f"start date {start!r} is not YYYY-MM-DD") from exc
+
+
 class PlanExecutor:
     """Dispatches ExecutionPlan steps. Stateless — safe to reuse."""
 
@@ -212,23 +245,43 @@ class PlanExecutor:
         return value
 
     async def _step_gantt(self, step, session):
-        out = run_cpm(_require_cpm_input(session))
-        bars = gantt_data(out.results)
-        value = [b.model_dump(mode="json") for b in bars]
+        cpm_input = _network_for(step, session)
+        try:
+            out = run_cpm(cpm_input)
+        except ValueError as exc:
+            raise PlanExecutionError(str(exc)) from exc
+        dated = {r.id: r for r in out.results}
+        value = [{**b.model_dump(mode="json"),
+                  "start": _iso(dated[b.id].early_start),
+                  "finish": _iso(dated[b.id].early_finish)}
+                 for b in gantt_data(out.results)]
         session.data[step.output_key or "gantt"] = value
+        session.data["gantt_project_duration"] = out.project_duration
         return value
 
     async def _step_compress(self, step, session):
+        """Take off each activity the working days the caller names and run
+        the network again. The cuts are the caller's; none is proposed here."""
         reductions = step.args.get("reductions")
-        if not isinstance(reductions, dict):
+        if not isinstance(reductions, dict) or not reductions:
             raise PlanExecutionError(
-                "compress step needs an args.reductions dict"
-            )
-        reductions = {k: int(v) for k, v in reductions.items()}
-        revised, days_saved = compress_schedule(
-            _require_cpm_input(session), reductions
-        )
+                "compression needs reductions: the working days to take off each "
+                "activity, as {activity id: days}")
+        cuts = {}
+        for rid, days in reductions.items():
+            if isinstance(days, bool) or not isinstance(days, (int, float)) \
+                    or days != int(days) or days < 0:
+                raise PlanExecutionError(
+                    f"reduction for {rid}: give a whole number of working days, not {days!r}")
+            cuts[str(rid)] = int(days)
+        cpm_input = _network_for(step, session)
+        try:
+            revised, days_saved = compress_schedule(cpm_input, cuts)
+        except ValueError as exc:
+            raise PlanExecutionError(str(exc)) from exc
         value = {
+            "reductions": cuts,
+            "baseline_duration": revised.project_duration + days_saved,
             "revised": revised.model_dump(mode="json"),
             "days_saved": days_saved,
         }
