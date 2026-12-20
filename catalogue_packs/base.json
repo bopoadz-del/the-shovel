@@ -358,6 +358,47 @@
       "verified_by": "run"
     }
   ],
+  "craft": [
+    {
+      "id": "base.craft.working_sheet_plan_steps_and_outputs",
+      "kind": "note",
+      "text": "Working sheet, plan steps and outputs. A plan step's id is the one sheet_update wrote into the plan (s1, s2, ...), and run_step runs only an id the plan on the sheet already holds: write the step into the plan with sheet_update before run_step is called for it, and run each id the plan shows, never one it does not. The step numbers of a worked chain (step 0, step 1, ...) are the chain's order, not plan step ids. When the calculator list shows several names after 'Gives' for a formula, the plan step names the one it keeps in its output, written exactly as listed; a step keeps one output, so a second figure of the same calculation is a second step with its own output. When run_step answers that a step names no output, or names one the formula does not give, rewrite that step with sheet_update, setting its output to one of the names the answer lists, then run it again.",
+      "source": "app/agents/driver/sheet.py (resolve_inputs, run_step, _no_output_error) and app/agents/driver/tools.py (sheet_schemas)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "base.craft.a_blocks_band_verdict_or_advice",
+      "kind": "note",
+      "text": "A block's band, verdict or advice. When a calculator or tool returns a band, a traffic light, a pass or fail word, 'requires action', a recommended option or a fixed list of measures, that is the block's own fixed cut or stock text, not a figure or judgement checked against this project. Say that the band or advice is the block's. Then give your own judgement and your own advice from the facts the block returned and what the project's documents say; where the project has its own matrix, criteria or limits, read them and judge by them first. Never present the block's band as the project's own rating, and never add a band the block did not return.",
+      "source": "the results the calculators and tools return (a band and a requires-action flag among them, as formula:score_risk returns them from app/agents/hats/contracts/formulas/construction_knowledge.py)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "base.craft.reading_a_bill_of_quantities",
+      "kind": "note",
+      "text": "Reading a bill of quantities. A bill is set out in bills or sections, each under a printed heading (a number and a title); each section holds items, and an item row carries a reference, a description, a unit, a quantity, a rate and an amount (the quantity times the rate). Read an item's description with the heading and the lines above it: a description often goes on from them. Some lines are not items: a page total carried to collection, a total carried or brought forward, a collection page listing each page's carried total, and a summary listing each bill's total. Each holds a figure the bill already summed: read it, never sum it again with the items, and never pass its id to bill_rows_aggregate as an item, even when the reader's kind column says item; read the description to tell. A rate-only item has a rate and no quantity or amount: give its rate and no amount. A provisional sum, or a provisional quantity to be remeasured, is an allowance the bill names, not measured work: say so when you give it, and keep it apart when the question asks for measured work. Which reader: a row or a few rows by the words the bill prints, bill_rows_read with text; a whole section, bill_rows_read with the section number from its index (the index's sections are pieces of the derived copy, and one printed bill can span several, so use the headings and pages to find every piece); a count or a total of rows, bill_rows_aggregate with the ids you read; a page's, a bill's or the whole bill's total, the collection, carried or summary line the bill prints, read with bill_rows_read text. Never add up a total yourself, and never give a sum of rows as the bill's printed total: when both are wanted, give each and say which is which. A unit or a figure that reads garbled in the derived copy is reported as read and said to be so; when the page is attached as an image, read it there. bill_section_map reads only headings printed as Bill No. <n> in the document's indexed text; a bill built as a workbook lists its sections through bill_rows_read.",
+      "source": "the bill readers' results (app/agents/base/bill_rows.py and bill_section_map.py): a section's rows with their kind, and the collection lines a bill prints",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    }
+  ],
   "rag": [
     {
       "id": "tool:construction_advisor",
@@ -398,10 +439,10 @@
     },
     {
       "id": "tool:fetch_document",
-      "fingerprint": "sha256:89740cfae737de49",
+      "fingerprint": "sha256:ce6f05e1828669e8",
       "stage": 100,
       "approved": true,
-      "purpose": "Reads one project document's text by document_id or by its filename, from its start up to a fixed length (truncated: cut there; partial_read: part of a scan). A stopped read is not yet read, never a claim of absence: a later part is reached by a search in its own words. Of several documents sharing a name, the project's own is read first and the others are reached by id.",
+      "purpose": "Reads one document's text by document_id or by its filename: a document the open project holds, a file attached to the message (by the id its note gives), or one in the company's Master Corpus or the shared general documents; it needs a chat with a project open and refuses without one. It reads from the start up to a fixed length (truncated: cut there; partial_read: part of a scan). A stopped read is not yet read, never a claim of absence: a later part is reached by a search in its own words. Of several documents sharing a name, the project's own is read first and the others are reached by id.",
       "not_to_be_confused_with": [
         {
           "id": "tool:search_project_documents",
@@ -517,10 +558,10 @@
     },
     {
       "id": "tool:table_rows_read",
-      "fingerprint": "sha256:b8958b954b9421b6",
+      "fingerprint": "sha256:dc6948e78df85264",
       "stage": 100,
       "approved": true,
-      "purpose": "Read workbook rows by page, or pass match to locate rows by content on a large sheet WITHOUT paging; row ids feed table_rows_aggregate for counts and totals.",
+      "purpose": "Reads a workbook that the open project holds or the company's Master Corpus holds (a workbook attached to the message by the id its note gives); a workbook in the shared general documents is not reached by it, and it needs a chat with a project open. Read the rows by page, or pass match to locate rows by content on a large sheet WITHOUT paging; row ids feed table_rows_aggregate for counts and totals.",
       "feeds": [
         {
           "id": "tool:table_rows_aggregate",
