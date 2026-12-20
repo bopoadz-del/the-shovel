@@ -94,6 +94,10 @@ def test_report_line_is_fed_by_the_measured_quantity_and_the_stock_by_its_reconc
         "opening_stock": q_prev + 10, "receipts": q_now * 3, "closing_stock": 10, "accounted_for": q_now * 2})
     assert stock["wastage"] == pytest.approx(q_prev + q_now * 3 - q_now * 2)
     assert stock["excess_wastage_percent"] is None and "allowed wastage" in stock["not_worked"]
+    allowed = _calc("material_stock_reconciliation", {
+        "opening_stock": q_prev + 10, "receipts": q_now * 3, "closing_stock": 10, "accounted_for": q_now * 2,
+        "allowed_wastage_percent": 2})
+    assert allowed["excess_wastage_percent"] == pytest.approx(stock["wastage_percent"] - 2)
     waste = _calc("material_wastage_percent", {
         "theoretical_production": stock["consumption"], "agreed_production": q_now * 2})
     assert waste["wastage_percent"] == pytest.approx(stock["wastage_percent"])
@@ -126,7 +130,14 @@ def test_this_periods_percent_says_when_it_is_worked_on_the_present_forecast(for
     base = {"budget_manhours_per_unit": budget["manhours_per_unit"], "quantity_to_date": 150,
             "quantity_to_date_previous": 60, "hours_this_period": 120, "hours_to_date_previous": 90,
             "forecast_quantity": forecast_now}
-    given = _calc("labour_productivity_report_line", {**base, "forecast_quantity_previous": forecast_prev})
+    given = _calc("labour_productivity_report_line", {
+        **base, "forecast_quantity_previous": forecast_prev, "forecast_target_manhours_per_unit": 1.5,
+        "project_total_manhours_at_forecast": 40 * forecast_now, "quantity_to_date_unit": " m2 "})
+    assert given["forecast_manhours"] == pytest.approx(1.5 * forecast_now) and given["quantity_unit"] == "m2"
+    assert given["allowance_to_date_percent_of_project"] == pytest.approx(
+        given["budget_allowance_to_date"] / (40 * forecast_now) * 100)
+    assert given["allowance_this_period_percent_of_project"] == pytest.approx(
+        given["budget_allowance_this_period"] / (40 * forecast_now) * 100)
     assert given["percent_complete_this_period"] == pytest.approx(150 / forecast_now * 100 - 60 / forecast_prev * 100)
     assert "percent_complete_this_period_basis" not in given
     # the previous forecast left out: the same line works the previous percent on today's forecast and says so
@@ -134,6 +145,9 @@ def test_this_periods_percent_says_when_it_is_worked_on_the_present_forecast(for
     moved = given["percent_complete_this_period"] - bare["percent_complete_this_period"]
     assert moved == pytest.approx(60 / forecast_now * 100 - 60 / forecast_prev * 100)
     assert f"present forecast quantity ({forecast_now:g})" in bare["percent_complete_this_period_basis"]
+    # nothing measured yet: the to-date rate and factor are not worked, never zero
+    none_yet = _calc("labour_productivity_report_line", {**base, "quantity_to_date": 0, "quantity_to_date_previous": 0})
+    assert none_yet["productivity_factor_to_date"] is None and "no quantity to date" in none_yet["not_worked"]
 
 
 @pytest.mark.parametrize("bad_row, what", [
@@ -161,6 +175,12 @@ def test_stages_on_different_crew_bases_are_not_added(basis_a, basis_b):
         "first coat": row, "second coat": {**row, "crew_basis": basis_b}}, "stages_of_one_item": True})
     assert apart["finished_item_manhours_per_unit"] is None
     assert apart["crew_bases_agree"] is False and "not on the same basis" in apart["not_worked"]
+    other_unit = _calc("rate_sources_side_by_side", {"sources": {
+        "first coat": row, "second coat": {**row, "unit": "m3"}}, "stages_of_one_item": True})
+    assert other_unit["finished_item_manhours_per_unit"] is None and "units are not the same" in other_unit["not_worked"]
+    lacking = _calc("rate_sources_side_by_side", {"sources": {
+        "first coat": row, "second coat": {"unit": "m2", "crew_basis": basis_a}}, "stages_of_one_item": True})
+    assert lacking["finished_item_manhours_per_unit"] is None and "a stage has no figure" in lacking["not_worked"]
 
 # -- teaching (base pack craft): the working sheet and a block's band ---------------------
 
