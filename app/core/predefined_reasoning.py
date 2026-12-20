@@ -519,6 +519,8 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
         "holidays": p.get("holidays"),
         "project_start": p.get("start_date"),
         "project_id": context.get("project_id") or p.get("project_id"),
+        # the caller's crew per trade, or none: never a guessed headcount
+        "crew_per_trade": p.get("crew_per_trade"),
     }
     if p.get("activities"):
         # The caller's own activities (read from the project's programme) are

@@ -213,8 +213,16 @@ class PlanExecutor:
             if not acts:
                 raise PlanExecutionError(
                     "No activities in the session — run build_wbs first.")
+            # The caller's crew or none: a crew not given is never filled in.
             bridged = bridge_wbs_to_cost_loaded(
-                acts, crew_per_trade=step.args.get("crew_per_trade", 4))
+                acts, crew_per_trade=step.args.get("crew_per_trade"))
+            no_crew = [f"{b['id']} {b['name']}".strip()
+                       for b in bridged if b.get("id") and b.get("manpower") is None]
+            if no_crew:
+                raise PlanExecutionError(
+                    f"Workers per period are missing: no crew was given for "
+                    f"{len(no_crew)} activities ({', '.join(no_crew)}). They need "
+                    f"the crew per trade (crew_per_trade) or a crew size on each row.")
             cpm_input = CPMInput.model_validate({"activities": [
                 {
                     "id": b["id"], "name": b["name"], "duration": b["duration"],

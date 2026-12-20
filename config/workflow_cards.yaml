@@ -232,6 +232,7 @@ resource_histogram:
     activities: "Activities, a list of rows: id, name, duration (whole working days), predecessors (list of ids), resources ({trade: headcount})"
     boq_items: "BOQ items, the measured scope to plan when no activities are given"
     work_weekdays: "The project's working weekdays (Monday=0)"
+    crew_per_trade: "Crew per trade (heads), for activities planned from the BOQ; with none, the workers per period are stated missing"
     project_type: Project type
     start_date: Start date
 

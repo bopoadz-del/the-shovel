@@ -511,3 +511,24 @@ def test_a_schedule_gives_its_s_curve_by_working_day_then_by_the_week_given(work
     assert "S-curve (man-days per week, cumulative)" in second, second
     assert len(weekly) == -(-len(daily) // len(week)), second
     assert weekly[-1][2] == daily[-1][2], second
+
+
+# -- door (resource_histogram): planned from bill rows, a crew not given is stated missing --
+
+@pytest.mark.parametrize("rows, crew", [
+    ([("E10", "General excavation", "m3", 800, "100 m3/day", 8), ("U10", "Blockwork walls", "m2", 2200, "200 m2/day", 11)], 3),
+    ([("A1", "Site clearance", "m2", 3000, "1000 m2/day", 3)], 6),
+])
+def test_a_histogram_from_bill_rows_names_rows_with_no_crew_then_counts_the_crew_given(workflow, rows, crew):
+    # The finding: with no crew given, the histogram from bill rows filled in
+    # 4 heads per trade and printed "W1: 4 workers" nobody had supplied.
+    items = [{"item_key": k, "description": d, "unit": u, "quantity": q, "productivity_rate": r}
+             for k, d, u, q, r, _days in rows]
+    week = [0, 1, 2, 3, 4]
+    first = str(workflow("resource_histogram", {"boq_items": items, "work_weekdays": week}))
+    assert "workers" not in first.split("no crew was given")[0] and f"no crew was given for {len(rows)} activities" in first, first
+    assert all(f"{k} {d}" in first for k, d, *_ in rows), first
+    # the second step is fed by the first: the crew it asked for is given, and only then counted
+    second = str(workflow("resource_histogram", {"boq_items": items, "work_weekdays": week, "crew_per_trade": crew}))
+    assert "no crew was given" not in second, second
+    assert f"Peak manpower {crew} in W1" in second, second
