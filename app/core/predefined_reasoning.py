@@ -366,11 +366,23 @@ def deliver_schedule(session: ProjectSession, deliverable: bool,
     s = session.data.get("schedule_summary") or {}
     if not s:
         return "I could not build the schedule for this request."
-    parts = [
-        f"Schedule built: {s.get('activities')} activities over "
-        f"{s.get('duration_days')} working days "
-        f"({s.get('critical_count')} on the critical path).",
-    ]
+    unscheduled = [str(n) for n in s.get("unscheduled_activities") or [] if n]
+    if unscheduled:
+        # A row with no duration is not scheduled: it is named, never counted as 0 days.
+        parts = [f"Schedule built: {s.get('activities')} activities. {len(unscheduled)} have no duration, "
+                 "so they carry no working days and no place on the critical path: "
+                 f"{', '.join(unscheduled)}. Each needs its duration (duration_overrides) "
+                 "or an output rate on its bill row (productivity_rate)."]
+        scheduled = int(s.get("activities") or 0) - len(unscheduled)
+        if scheduled > 0:
+            parts.append(f"The other {scheduled} run over {s.get('duration_days')} working days "
+                         f"({s.get('critical_count')} on the critical path).")
+    else:
+        parts = [
+            f"Schedule built: {s.get('activities')} activities over "
+            f"{s.get('duration_days')} working days "
+            f"({s.get('critical_count')} on the critical path).",
+        ]
     overrides = s.get("duration_overrides_applied") or []
     if overrides:
         bits = ", ".join(

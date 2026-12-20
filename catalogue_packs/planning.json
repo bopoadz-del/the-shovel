@@ -1183,9 +1183,9 @@
   "rag": [
     {
       "id": "tool:generate_wbs",
-      "fingerprint": "sha256:9a911f11e8bd4173",
+      "fingerprint": "sha256:2e98772d303b72bc",
       "stage": 100,
-      "approved": true,
+      "approved": false,
       "purpose": "Generates a CPM-ready work breakdown structure from a project brief through the construction container: deterministic and template-based by project type, the activity count scaled toward target_count (default 200), each activity carrying CPM early and late dates, total float and a critical flag. Durations are rule-of-thumb working-day defaults; duration overrides the user states are applied before CPM. Given scope rows instead, it schedules those rows, added to the staged rows or started new. Calendar dates come only on the project's declared working week (work_weekdays and holidays, on the call or the project profile); with a start date and no week the activities stay in working days and the answer asks for the week. It returns the counts, summary and a sample of 15 activities, and refuses a Contract Data lookup (time for completion, milestones), which is answered from the contract.",
       "not_to_be_confused_with": [
         {
@@ -1229,10 +1229,10 @@
     },
     {
       "id": "workflow:generate_wbs",
-      "fingerprint": "sha256:d94fd7c2b6677ce0",
+      "fingerprint": "sha256:3f48d3557ad9526e",
       "stage": 100,
-      "approved": true,
-      "purpose": "Produces a work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable, run through run_workflow. For when the user asks for a WBS, baseline programme or schedule for a project described in a brief. Needs a project brief; BOQ items refine it. Inputs (run_workflow params): Project type (project_type), Start date (start_date), BOQ items (boq_items), Currency (currency).",
+      "approved": false,
+      "purpose": "Produces a work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable, run through run_workflow. For when the user asks for a WBS, baseline programme or schedule for a project described in a brief. Needs a project brief; BOQ items refine it. Inputs (run_workflow params): Project type (project_type), Start date (start_date), BOQ items (boq_items, each row with its productivity_rate where the bill or the user gives one), Currency (currency), durations the user gives (duration_overrides), labour day rate (day_rate), crew per trade (crew_per_trade), worked weekdays (work_weekdays) and holidays (holidays). A row with no duration and no output rate is not scheduled: the answer names it and says it needs its duration or rate, never counting it as 0 working days.",
       "not_to_be_confused_with": [
         {
           "id": "tool:generate_wbs",

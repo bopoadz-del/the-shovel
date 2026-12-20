@@ -432,3 +432,32 @@ def test_bar_chart_then_compression_fed_by_its_critical_bars(workflow, rows):
         callable(h) for h in (plan_executor.PlanExecutor._step_gantt, plan_executor.PlanExecutor._step_compress))
     assert pr._network_args({"params": week})["work_weekdays"] == [0, 1, 2, 3, 4]
     assert pr._dates_line(type("S", (), {"data": {"dates_missing": None}})()) == []
+
+
+# -- door (generate_wbs): a bill row with no duration is named, never 0 working days --
+
+@pytest.mark.parametrize("rated, rows, days", [
+    (("D10", "Topsoil strip", "m2", 2000, "500 m2/day", 4),
+     [("E10", "General excavation", "m3", 800), ("F20", "Reinforced concrete in foundations", "m3", 240),
+      ("U10", "Blockwork walls", "m2", 2200)], [6, 9, 12]),
+    (("A1", "Site clearance", "m2", 3000, "1000 m2/day", 3), [("B2", "Paving slabs", "m2", 450)], [7]),
+])
+def test_bill_rows_with_no_duration_are_named_then_scheduled_on_the_durations_given(workflow, rated, rows, days):
+    # The finding: four measured bill rows with no output rate came back as
+    # "Schedule built: 4 activities over 0 working days (0 on the critical
+    # path)". The door had left them unscheduled and said so; the answer
+    # dropped that and printed the empty network's 0 as the programme.
+    key, desc, unit, qty, rate, rated_days = rated
+    items = [{"item_key": key, "description": desc, "unit": unit, "quantity": qty, "productivity_rate": rate}]
+    items += [{"item_key": k, "description": d, "unit": u, "quantity": q} for k, d, u, q in rows]
+    first = str(workflow("generate_wbs", {"boq_items": items}))
+    assert "0 working days" not in first and f"{len(rows)} have no duration" in first, first
+    # the row with its own rate is scheduled on it, and only that row
+    assert f"The other 1 run over {rated_days} working days (1 on the critical path)" in first, first
+    named = [n for n in (f"{k} {d}" for k, d, _u, _q in rows) if n in first]
+    assert len(named) == len(rows) and f"{key} {desc}" not in first.split("have no duration")[1], first
+    # the second step is fed by the first: the rows it named get their durations, and only then run
+    overrides = [{"match": n, "days": d} for n, d in zip(named, days)]
+    second = str(workflow("generate_wbs", {"boq_items": items, "duration_overrides": overrides}))
+    assert "have no duration" not in second, second
+    assert f"over {rated_days + sum(days)} working days ({len(items)} on the critical path)" in second, second

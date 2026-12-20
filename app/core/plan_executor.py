@@ -388,6 +388,8 @@ class PlanExecutor:
             "total_man_days": total_mandays,
             "target_milestones": milestones,
             "duration_overrides_applied": wbs.get("duration_overrides_applied") or [],
+            # the door's own rows with no duration: not scheduled, never counted as 0 days
+            "unscheduled_activities": wbs.get("unscheduled_activities") or [],
         }
         session.data["schedule_workbook_path"] = path
         session.data["schedule_summary"] = summary

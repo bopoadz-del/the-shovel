@@ -154,8 +154,13 @@ generate_wbs:
   inputs:
     project_type: Project type
     start_date: Start date
-    boq_items: BOQ items
+    boq_items: "BOQ items, a list of rows: item_key, description, unit, quantity, and productivity_rate (output per day) where the bill or the user gives one"
     currency: Currency
+    duration_overrides: "Durations the user gives, a list of rows: match (activity name) and days"
+    day_rate: Labour day rate (cost per man-day); with none, no cost is put on the schedule
+    crew_per_trade: Crew per trade (heads)
+    work_weekdays: Worked weekdays (Monday=0); calendar dates need them
+    holidays: Holidays (YYYY-MM-DD)
 
 job_requisition:
   produces: A job requisition, the internal request that a stated piece of work be carried out
