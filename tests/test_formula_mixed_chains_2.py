@@ -190,7 +190,8 @@ def test_m05_week_histogram_and_man_days(spec, crews, weeks, man_days):
     hist = resource_histogram(compute_cpm(CPMInput(activities=acts)).results, acts, period_unit="week",
                               calendar=WorkCalendar(work_weekdays=[0, 1, 2, 3, 4]))  # a declared 5-day week
     assert [p.total for p in hist.periods] == weeks
-    assert hist.total_manhours / 8 == pytest.approx(man_days, rel=_REL)  # engine uses 8 h per day
+    assert hist.total_man_days == pytest.approx(man_days, rel=_REL)  # no working day assumed
+    assert hist.total_manhours is None
 
 
 @pytest.mark.parametrize("spec, crews, daily_peak", [

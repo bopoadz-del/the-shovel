@@ -244,6 +244,7 @@ class PlanExecutor:
                 period_unit=step.args.get("period_unit") or "week",
                 calendar=calendar,
                 project_start=date.fromisoformat(str(start_in)) if start_in else None,
+                hours_per_day=step.args.get("hours_per_day"),
             )
         except ValueError as exc:
             raise PlanExecutionError(str(exc)) from exc

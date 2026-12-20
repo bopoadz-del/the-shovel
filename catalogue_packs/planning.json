@@ -1222,7 +1222,7 @@
     },
     {
       "id": "tool:resource_histogram",
-      "fingerprint": "sha256:ce668bad5fd7d224",
+      "fingerprint": "sha256:8a0c78113bf4ad86",
       "stage": 100,
       "approved": false,
       "purpose": "Time-phases a Primavera P6 programme's (.xer) own resource assignments into periods as a manpower histogram, after a CPM run for the early dates. A programme with no resource loading gives an activity-count histogram, never a made-up labour split. A week period is the project's declared working days per week and a month period is a calendar month from the start date, so it needs the project's working week (work_weekdays and holidays, on the call or the project profile) and refuses naming it when none is declared. With no .xer resolved it returns an error.",
@@ -1268,10 +1268,10 @@
     },
     {
       "id": "workflow:resource_histogram",
-      "fingerprint": "sha256:427dd0dcaf8edddd",
+      "fingerprint": "sha256:1238ffbc72a914a0",
       "stage": 100,
       "approved": false,
-      "purpose": "Produces a manpower histogram, the workers needed in each period, run through run_workflow. From activities given in the call (each with its duration, its predecessors and its workers by trade) it time-phases exactly those figures by their logic and adds nothing; from bill items or a brief it first builds the work breakdown, counts workers on the crew per trade (crew_per_trade) the caller gives and says its labour figures are an estimate; with no crew given it names the activities that have none and asks for it, never filling one in. It needs the project's working week and refuses naming it when none is declared; a row it cannot read is refused by its id.",
+      "purpose": "Produces a manpower histogram, the workers needed in each period, run through run_workflow. From activities given in the call (each with its duration, its predecessors and its workers by trade) it time-phases exactly those figures by their logic and adds nothing; from bill items or a brief it first builds the work breakdown, counts workers on the crew per trade (crew_per_trade) the caller gives and says its labour figures are an estimate; with no crew given it names the activities that have none and asks for it, never filling one in. It gives the total in man-days (crew x working days); man-hours only from the project's working hours per day (hours_per_day) the caller gives, and with none it says man-hours need them. It needs the project's working week and refuses naming it when none is declared; a row it cannot read is refused by its id.",
       "not_to_be_confused_with": [
         {
           "id": "tool:resource_histogram",

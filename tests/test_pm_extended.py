@@ -170,15 +170,16 @@ def test_histogram_with_no_placeable_work_has_no_peak(with_export):
     hist = resource_histogram([], [], period_unit="week", task_resources=rows)
     assert hist.peak_total == 0.0
     assert hist.peak_period == ""
-    assert hist.total_manhours == 0.0
+    assert (hist.total_manhours if with_export else hist.total_man_days) == 0.0
 
 
 def test_resource_histogram_total_manhours():
-    # crew 4 x 10 days x 8 h = 320
+    # crew 4 x 10 days = 40 man-days; x a declared 8 h day = 320
     acts = [_act("A", 10, resources=[ResourceAssignment(trade="civil", count=4)])]
     out = compute_cpm(CPMInput(activities=acts))
-    hist = resource_histogram(out.results, acts, period_unit="week", calendar=MON_FRI)
-    assert hist.total_manhours == 320
+    hist = resource_histogram(out.results, acts, period_unit="week", calendar=MON_FRI,
+                              hours_per_day=8)
+    assert (hist.total_man_days, hist.total_manhours) == (40, 320)
 
 
 def test_gantt_data_one_bar_per_activity():

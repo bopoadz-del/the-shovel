@@ -617,11 +617,34 @@ def test_a_histogram_counts_in_the_period_given_not_in_a_word_of_the_message(wor
     base = {"activities": rows, "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-02-01"}
     first = str(workflow("resource_histogram", base, message))
     assert re.search(r"\bW1: \d+", first) and not re.search(r"\bM1:", first), first
-    hours = re.search(r"about ([\d,]+) man-hours", first).group(1)
+    days = re.search(r"([\d,]+) man-days overall", first).group(1)
     # the second step is fed by the first: the same rows, counted in the month the caller now asks for
     second = str(workflow("resource_histogram", {**base, "period_unit": "month"}, message))
     assert re.search(r"\bM1: \d+", second) and not re.search(r"\bW1:", second), second
-    assert f"about {hours} man-hours" in second, second
+    assert f"{days} man-days overall" in second, second
+
+
+# -- door (resource_histogram): man-hours rest on the project's own working day, never an assumed one --
+
+@pytest.mark.parametrize("acts, day_hours", [
+    ([("A1", "Formwork", 6, [], {"Carpenter": 4}), ("A2", "Rebar", 5, ["A1"], {"Steel fixer": 3})], 10),
+    ([("B1", "Excavation", 7, [], {"Labour": 5}), ("B2", "Blinding", 2, ["B1"], {"Labour": 2})], 9.5),
+])
+def test_a_histogram_gives_man_days_then_man_hours_only_on_the_working_day_given(workflow, acts, day_hours):
+    # The finding: "about N man-hours overall" was crew x days x a built-in
+    # 8-hour day nobody had declared.
+    import re
+    rows = [{"id": i, "name": n, "duration": d, "predecessors": pr, "resources": r}
+            for i, n, d, pr, r in acts]
+    base = {"activities": rows, "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-02-01"}
+    first = str(workflow("resource_histogram", base))
+    man_days = float(re.search(r"([\d,.]+) man-days overall", first).group(1).replace(",", ""))
+    assert man_days == sum(d * sum(r.values()) for _i, _n, d, _p, r in acts), first
+    assert "man-hours overall" not in first and "need the project's working hours per day" in first, first
+    # the second step is fed by the first: its man-days, on the working day now given, are the man-hours
+    second = str(workflow("resource_histogram", {**base, "hours_per_day": day_hours}))
+    assert f"{man_days * day_hours:,g} man-hours overall" in second, second
+    assert "need the project's working hours per day" not in second, second
 
 
 # -- door (resource_histogram): each period's figure and the peak are the same measure --

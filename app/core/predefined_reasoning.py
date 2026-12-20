@@ -521,6 +521,8 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
         "project_id": context.get("project_id") or p.get("project_id"),
         # the caller's crew per trade, or none: never a guessed headcount
         "crew_per_trade": p.get("crew_per_trade"),
+        # the project's own working day; man-hours are never sized on a guessed one
+        "hours_per_day": p.get("hours_per_day"),
     }
     if p.get("activities"):
         # The caller's own activities (read from the project's programme) are
@@ -578,9 +580,14 @@ def deliver_histogram(session: ProjectSession, deliverable: bool,
     if h.get("peak_total"):
         parts.append(
             f"Peak manpower {h['peak_total']:g} on one day, in "
-            f"{h.get('peak_period')}; about "
-            f"{int(h.get('total_manhours') or 0):,} man-hours overall."
-        )
+            f"{h.get('peak_period')}.")
+    if h.get("total_man_days") is not None:
+        parts.append(f"{h['total_man_days']:,g} man-days overall (crew x working days).")
+    if h.get("total_manhours") is not None:
+        parts.append(f"{h['total_manhours']:,g} man-hours overall.")
+    else:
+        parts.append("Man-hours need the project's working hours per day "
+                     "(hours_per_day), which was not given.")
     if deliverable:
         parts.append(
             "The cost-loaded workbook (CPM, S-curve, manpower histogram, "

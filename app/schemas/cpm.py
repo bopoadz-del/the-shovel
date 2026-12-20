@@ -157,7 +157,10 @@ class ResourceHistogram(BaseModel):
     peak_total: float
     peak_period: str
     by_trade_totals: Dict[str, float]
-    total_manhours: float
+    # None when the man-hours need a working day's hours nobody declared
+    total_manhours: Optional[float] = None
+    # crew x working days, summed; needs no hours per day
+    total_man_days: Optional[float] = None
 
 
 class GanttBar(BaseModel):

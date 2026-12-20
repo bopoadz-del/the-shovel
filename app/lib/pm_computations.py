@@ -519,6 +519,7 @@ def resource_histogram(
     task_resources: Optional[List[Dict[str, Any]]] = None,
     calendar: Optional[WorkCalendar] = None,
     project_start: Optional[date] = None,
+    hours_per_day: Optional[float] = None,
 ) -> ResourceHistogram:
     """Time-phased manpower. An activity contributes its crew to every period
     its early-date span overlaps (concurrent headcount, not man-days).
@@ -542,6 +543,10 @@ def resource_histogram(
     Periods are the project's own: a week is its declared ``calendar``'s
     working days, a month the working days in one calendar month from
     ``project_start`` (:func:`period_bounds`). No week is assumed.
+
+    On the activity path the totals are man-days (crew x working days);
+    man-hours are given only from the caller's ``hours_per_day``, and with
+    none ``total_manhours`` is None: no working day's length is assumed.
     """
     if task_resources:
         return histogram_from_taskrsrc(
@@ -558,7 +563,7 @@ def resource_histogram(
 
     periods: List[HistogramPeriod] = []
     by_trade_totals: Dict[str, float] = {}
-    total_manhours = 0.0
+    total_man_days = 0.0
 
     for p, (p_start, p_end) in enumerate(bounds):
         by_trade: Dict[str, float] = {}
@@ -583,7 +588,7 @@ def resource_histogram(
             by_trade_totals[res.trade] = (
                 by_trade_totals.get(res.trade, 0.0) + res.count
             )
-            total_manhours += res.count * span * _HOURS_PER_DAY
+            total_man_days += res.count * span
 
     peak_total, peak_period = _peak_person_day(
         day_persons, bounds, [p.label for p in periods],
@@ -594,7 +599,9 @@ def resource_histogram(
         peak_total=peak_total,
         peak_period=peak_period,
         by_trade_totals=by_trade_totals,
-        total_manhours=round(total_manhours, 2),
+        total_man_days=round(total_man_days, 2),
+        total_manhours=(round(total_man_days * float(hours_per_day), 2)
+                        if hours_per_day else None),
     )
 
 

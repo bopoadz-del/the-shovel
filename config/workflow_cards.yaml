@@ -233,6 +233,7 @@ resource_histogram:
     boq_items: "BOQ items, the measured scope to plan when no activities are given"
     work_weekdays: "The project's working weekdays (Monday=0)"
     crew_per_trade: "Crew per trade (heads), for activities planned from the BOQ; with none, the workers per period are stated missing"
+    hours_per_day: "The project's working hours in one day; man-hours are given only with it, man-days always"
     period_unit: "The period the workers are counted in: week or month (week when none is given)"
     project_type: Project type
     start_date: Start date
