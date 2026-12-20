@@ -585,11 +585,11 @@ def test_a_histogram_period_figure_is_the_busiest_day_the_peak_is_taken_from(wor
 
 # -- export routes: a crew not given is not filled in as 4 heads per trade --
 
-@pytest.mark.parametrize("acts, crew", [
-    ([("A", "Strip and excavate", 5, ["earthworks", "plant"], None), ("B", "Blinding", 2, ["concrete"], 6)], 3),
-    ([("P1", "Pile caps", 4, ["formwork", "rebar", "concrete"], None)], 2),
+@pytest.mark.parametrize("acts, crew, rate", [
+    ([("A", "Strip and excavate", 5, ["earthworks", "plant"], None), ("B", "Blinding", 2, ["concrete"], 6)], 3, 250),
+    ([("P1", "Pile caps", 4, ["formwork", "rebar", "concrete"], None)], 2, 410),
 ])
-def test_an_exported_schedule_with_no_crew_leaves_heads_blank_then_counts_the_crew_given(acts, crew):
+def test_an_exported_schedule_with_no_crew_leaves_heads_blank_then_counts_the_crew_given(acts, crew, rate):
     # The finding: the export request models and the workbook helper the chat
     # downloads go through defaulted to 4 heads per trade, so a downloaded
     # workbook carried a headcount nobody declared.
@@ -604,11 +604,15 @@ def test_an_exported_schedule_with_no_crew_leaves_heads_blank_then_counts_the_cr
     assert blank == [i for i, _n, _d, _r, c in acts if not c], heads
     assert all(heads[i] == c for i, _n, _d, _r, c in acts if c), heads
     assert "its man-days are not counted" in bridge_assumptions()[0], bridge_assumptions()
+    assert bridge_assumptions()[-1].startswith("No day-rate supplied"), bridge_assumptions()
     # the second step is fed by the first: the crew is given for the rows left blank, and only then counted
-    req = CostScheduleExportRequest(activities=[r for r in rows if r["id"] in blank], crew_per_trade=crew)
+    req = CostScheduleExportRequest(activities=[r for r in rows if r["id"] in blank], crew_per_trade=crew,
+                                    day_rate=rate)
     assert CostScheduleExportRequest(activities=rows).crew_per_trade is None
     wb2 = _workbook_from_wbs_activities(req.activities, "Seat", crew_per_trade=req.crew_per_trade)
     sheet2 = wb2["Manpower Histogram"]
     counted = {sheet2.cell(r, 1).value: sheet2.cell(r, 4).value for r in range(4, 4 + len(blank))}
     assert counted == {i: len(r) * crew for i, _n, _d, r, _c in acts if i in blank}, counted
-    assert f"x {crew} heads/trade, the caller's figure" in bridge_assumptions(crew)[0]
+    basis = bridge_assumptions(req.crew_per_trade, req.day_rate)
+    assert f"x {crew} heads/trade, the caller's figure" in basis[0], basis
+    assert f"man-days x {rate:,.0f}/day" in basis[-1], basis
