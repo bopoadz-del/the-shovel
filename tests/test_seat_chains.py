@@ -43,11 +43,10 @@ def test_a_result_written_as_the_sheet_holds_it_stays_in_the_answer_and_one_from
     # them shortened to millions and the check on the answer cut every one of
     # them. The note teaches the model to write a result as the sheet holds it.
     assert "22,080,000, never 22.08 M" in _base_craft("Figures in the answer")
-    # the notes of the same sitting on the subject sheets are found by name in the list of contents
-    from app.agents.driver import kernel_packs as kp
+    # the notes of the same sitting on the subject sheets are found by name in the table of contents
+    from app.agents.driver import catalogue
 
-    turn = kp.teaching_block()
-    contents = turn[turn.index("Teaching sheets by subject"):]
+    contents = catalogue.master_table()
     assert "quantities.craft.bulking_of_cut_and_swelling_of_fill" in contents
     assert "planning.craft.a_milestone_and_the_completion_date_against_the_data_date" in contents
     import json
