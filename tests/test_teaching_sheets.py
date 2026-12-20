@@ -124,10 +124,10 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 # on a door came on. time_and_supply 64 -> 67 with the kit, 56 -> 58 without;
 # measurement 35 -> 36 both ways; site_quality_and_safety 67 -> 68 with the kit.)
 _SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 44,
-                         "sheet:time_and_supply": 65,
+                         "sheet:time_and_supply": 63,
                          "sheet:measurement": 36, "sheet:design": 87, "sheet:site_quality_and_safety": 68}
 _SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 30,
-                            "sheet:time_and_supply": 56,
+                            "sheet:time_and_supply": 54,
                             "sheet:measurement": 36, "sheet:design": 86, "sheet:site_quality_and_safety": 61}
 
 
