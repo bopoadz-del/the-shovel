@@ -256,68 +256,35 @@ class ConstructionContainer(
             ],
             ocr_quality=result.get("ocr_quality"),
         )
-    def _extract_obligations(self, text: str) -> List[Dict]:
+    @staticmethod
+    def _page_sentences(pages: List[str]) -> List[tuple]:
+        """Each sentence of a document with the page it stands on (from 1).
+        A line break inside a sentence is a wrap in the layout, not its end."""
+        return [(number, sentence)
+                for number, text in enumerate(pages, start=1)
+                for sentence in re.split(r'(?<=[.!?])\s+', " ".join(text.split()))
+                if sentence]
+    @staticmethod
+    def _sentences_matching(sentences: List[tuple], pattern: str) -> List[Dict]:
+        """The whole sentence, quoted, for every sentence the pattern finds,
+        with its page."""
+        rx = re.compile(pattern, re.IGNORECASE)
+        return [{"text": sentence, "page": number}
+                for number, sentence in sentences if rx.search(sentence)]
+    def _extract_obligations(self, sentences: List[tuple]) -> List[Dict]:
+        """The sentences that put a duty on a named party, quoted whole with
+        their page. Which duty matters, and how much, is read by the model."""
         obligations = []
         obligation_patterns = [
-            (r'(?:contractor|builder)[\s\w]{0,50}(?:shall|must|will|agrees to)[\s\w]{0,100}(?:\.)', "contractor_obligation"),
-            (r'(?:employer|owner|client)[\s\w]{0,50}(?:shall|must|will|agrees to)[\s\w]{0,100}(?:\.)', "employer_obligation"),
-            (r'(?:both parties|each party)[\s\w]{0,50}(?:shall|must|will)[\s\w]{0,100}(?:\.)', "mutual_obligation"),
-            (r'(?:architect|engineer|supervisor)[\s\w]{0,50}(?:shall|must|will)[\s\w]{0,100}(?:\.)', "consultant_obligation"),
+            (r'\b(?:contractor|builder).{0,50}(?:shall|must|will|agrees to)', "contractor_obligation"),
+            (r'\b(?:employer|owner|client).{0,50}(?:shall|must|will|agrees to)', "employer_obligation"),
+            (r'\b(?:both parties|each party).{0,50}(?:shall|must|will)', "mutual_obligation"),
+            (r'\b(?:architect|engineer|supervisor).{0,50}(?:shall|must|will)', "consultant_obligation"),
         ]
         for pattern, obl_type in obligation_patterns:
-            for match in re.finditer(pattern, text, re.IGNORECASE):
-                obligations.append({
-                    "type": obl_type,
-                    "text": match.group(0),
-                    "category": self._categorize_obligation(match.group(0)),
-                    "priority": self._assess_obligation_priority(match.group(0))
-                })
+            for quote in self._sentences_matching(sentences, pattern):
+                obligations.append({"type": obl_type, **quote})
         return obligations[:20]
-    def _categorize_obligation(self, text: str) -> str:
-        if any(w in text.lower() for w in ["safety", "health", "protect"]):
-            return "safety"
-        if any(w in text.lower() for w in ["insurance", "indemnif", "liability"]):
-            return "risk"
-        if any(w in text.lower() for w in ["payment", "invoice", "cost"]):
-            return "financial"
-        if any(w in text.lower() for w in ["quality", "defect", "warranty", "guarantee"]):
-            return "quality"
-        if any(w in text.lower() for w in ["time", "schedule", "milestone", "delay", "completion"]):
-            return "schedule"
-        return "general"
-    def _assess_obligation_priority(self, text: str) -> str:
-        if any(w in text.lower() for w in ["shall", "must", "required", "mandatory"]):
-            return "high"
-        if any(w in text.lower() for w in ["will", "agrees to", "responsible for"]):
-            return "medium"
-        return "low"
-    def _assess_contract_risks(self, clauses: Dict, contract_type: str) -> Dict:
-        score = 100
-        critical = []
-        warnings = []
-        recommendations = []
-    
-        if not clauses.get("payment_terms", {}).get("found"):
-            score -= 20
-            critical.append("Payment terms not clearly defined")
-            recommendations.append("Add explicit payment schedule with milestones")
-        if not clauses.get("liquidated_damages", {}).get("found"):
-            score -= 15
-            warnings.append("No liquidated damages clause")
-            recommendations.append("Consider adding LDs for late completion protection")
-        if not clauses.get("termination", {}).get("found"):
-            score -= 10
-            warnings.append("Termination clause missing or unclear")
-        if not clauses.get("force_majeure", {}).get("found"):
-            score -= 10
-            warnings.append("No force majeure clause")
-            recommendations.append("Add force majeure for unforeseen delays (weather, pandemic, etc.)")
-        if not clauses.get("dispute_resolution", {}).get("found"):
-            score -= 10
-            warnings.append("No dispute resolution mechanism")
-    
-        risk_level = "low" if score > 80 else "medium" if score > 60 else "high"
-        return {"score": max(0, score), "level": risk_level, "critical": critical, "warnings": warnings, "recommendations": recommendations}
     def _extract_financial_terms(self, text: str) -> Dict:
         terms = {}
         value_match = re.search(r'(?:contract (?:value|sum|price|amount)|total)[\s:]*[$\u20ac£]?[\s]*(\d[\d,\.]*)', text, re.IGNORECASE)
@@ -333,17 +300,6 @@ class ConstructionContainer(
         if currency_match:
             terms["currency"] = currency_match.group(1)
         return terms
-    def _generate_contract_summary(self, clauses: Dict, financial: Dict) -> str:
-        summary_parts = []
-        if clauses.get("payment_terms", {}).get("found"):
-            summary_parts.append("Payment terms defined")
-        else:
-            summary_parts.append("⚠️ Payment terms unclear")
-        if clauses.get("liquidated_damages", {}).get("found"):
-            summary_parts.append("LDs apply")
-        if financial.get("contract_value"):
-            summary_parts.append(f"Value: {financial['contract_value']}")
-        return " | ".join(summary_parts)
     def _resolve_block(self, name: str):
         """Resolve a block by name — dependency injection first, then the
         platform singleton (pre-wired with its own deps), then a bare

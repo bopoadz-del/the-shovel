@@ -452,7 +452,7 @@ class ConstructionDocumentsMixin:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
         file_path = data.get("file_path") or p.get("file_path")
-        contract_type = p.get("contract_type", "general")
+        contract_type = data.get("contract_type") or p.get("contract_type") or "general"
     
         if not file_path:
             return {"status": "error", "error": "No contract file provided"}
@@ -460,55 +460,47 @@ class ConstructionDocumentsMixin:
         try:
             import fitz
             doc = fitz.open(file_path)
-            full_text = ""
-            for page in doc:
-                full_text += page.get_text()
+            pages = [page.get_text() for page in doc]
             doc.close()
         except Exception as e:
             return {"status": "error", "error": f"Could not read contract: {str(e)}"}
+        full_text = "\n".join(pages)
+        sentences = self._page_sentences(pages)
     
+        # What each kind of clause is about and a word that goes with it, in
+        # one sentence. The sentence is quoted whole with its page; what it
+        # means for the parties is read by the model, never scored here.
         clause_patterns = {
-            "payment_terms": r'(?:payment|pay|invoice)[\s\w]{0,50}(?:term|schedule|milestone|certificate)',
-            "liquidated_damages": r'(?:liquidated damages|ld|delay damages)[\s\w]{0,100}(?:rate|amount|per day)',
-            "retention": r'(?:retention|retainage)[\s\w]{0,50}(?:percent|percentage|amount|release)',
-            "insurance": r'(?:insurance|indemnif)[\s\w]{0,100}(?:required|shall|must|coverage)',
-            "termination": r'(?:terminat|cancel|end)[\s\w]{0,100}(?:notice|for cause|convenience)',
-            "force_majeure": r'(?:force majeure|unforeseen|beyond control|delay event)[\s\w]{0,100}(?:excus|reliev|not liable)',
-            "dispute_resolution": r'(?:dispute|arbitration|mediation|adjudication)[\s\w]{0,100}(?:shall|must|proceed)',
+            "payment_terms": r'\b(?:payment|pay|invoice).{0,50}(?:term|schedule|milestone|certificate)',
+            "liquidated_damages": r'\b(?:liquidated damages|ld|delay damages).{0,100}(?:rate|amount|per day)',
+            "retention": r'\b(?:retention|retainage).{0,50}(?:percent|percentage|amount|release)',
+            "insurance": r'\b(?:insurance|indemnif).{0,100}(?:required|shall|must|coverage)',
+            "termination": r'\b(?:terminat|cancel|end).{0,100}(?:notice|for cause|convenience)',
+            "force_majeure": r'\b(?:force majeure|unforeseen|beyond control|delay event).{0,100}(?:excus|reliev|not liable)',
+            "dispute_resolution": r'\b(?:dispute|arbitration|mediation|adjudication).{0,100}(?:shall|must|proceed)',
         }
     
         extracted_clauses = {}
         for clause_name, pattern in clause_patterns.items():
-            matches = list(re.finditer(pattern, full_text, re.IGNORECASE))
+            quotes = self._sentences_matching(sentences, pattern)
             extracted_clauses[clause_name] = {
-                "found": len(matches) > 0,
-                "count": len(matches),
-                "examples": [m.group(0)[:200] for m in matches[:3]]
+                "found": len(quotes) > 0,
+                "count": len(quotes),
+                "quotes": quotes[:3],
             }
-    
-        obligations = self._extract_obligations(full_text)
-        contract_risks = self._assess_contract_risks(extracted_clauses, contract_type)
-        financial_terms = self._extract_financial_terms(full_text)
     
         return {
             "status": "success",
             "action": "contract_analysis",
             "file_name": Path(file_path).name,
             "contract_type": contract_type,
+            "pages": len(pages),
             "document_length": len(full_text),
             "clauses_found": len([c for c in extracted_clauses.values() if c.get("found")]),
             "total_clauses": len(clause_patterns),
             "extracted_clauses": extracted_clauses,
-            "key_obligations": obligations,
-            "financial_terms": financial_terms,
-            "risk_assessment": {
-                "overall_score": contract_risks["score"],
-                "risk_level": contract_risks["level"],
-                "critical_issues": contract_risks["critical"],
-                "warnings": contract_risks["warnings"],
-                "recommendations": contract_risks["recommendations"]
-            },
-            "summary": self._generate_contract_summary(extracted_clauses, financial_terms)
+            "key_obligations": self._extract_obligations(sentences),
+            "financial_terms": self._extract_financial_terms(full_text),
         }
     @staticmethod
     def _split_csi_divisions(full_text: str, division_filter=None) -> tuple:

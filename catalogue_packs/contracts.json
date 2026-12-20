@@ -470,6 +470,13 @@
           "difference": "That one assesses a proposed change's cost and time impact before any order is drafted; this one drafts, issues or logs the variation order."
         }
       ]
+    },
+    {
+      "id": "workflow:process_contract",
+      "fingerprint": "sha256:1585c207686fab08",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Quotes what a contract PDF says, run through run_workflow: for each kind of clause (payment terms, delay damages, retention, insurance, termination, force majeure, dispute resolution) the whole sentences that hold it, and the sentences that put a duty on the contractor, the employer, the engineer or both parties, each with the page it stands on, plus the contract value, advance and retention figures written in it. For when the user asks what the contract says on a term or who must do what. Needs the contract PDF (file_path) and, if known, the form of contract (contract_type). It quotes and does not judge: what a clause means, whether a term is missing or one-sided, and what to do about it are read by you from the quoted text and cited by page. A kind marked not found means no sentence held its search words, not that the contract is silent on it: search the document before saying a clause is absent."
     }
   ],
   "craft": [

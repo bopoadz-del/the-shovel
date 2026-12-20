@@ -588,3 +588,58 @@ def test_inspection_lists_what_the_photo_shows_once_with_no_fixed_reading_and_fe
     form = workflow("wir_form", {"activity": f"Re-inspection after rectification: {scope}",
                                  "location": f"{trade} bay"})
     assert form["ok"] is True and scope in form["answer"]
+
+
+# -- door (contract clauses): each clause quoted whole with its page, no score, warning or advice --
+
+@pytest.mark.parametrize("rate, retention, days", [(2_000, 5, 12), (750.5, 10, 40)])
+def test_a_contract_is_quoted_whole_with_its_page_and_a_quoted_rate_feeds_the_damages(
+        workflow, tmp_path, rate, retention, days):
+    import ast
+    import re
+
+    import fitz
+
+    from app.agents.driver import catalogue
+    from app.agents.driver import sheet as ws
+
+    pages = [["Article 4 Payment.", "The Contractor shall submit an invoice each month.",
+              f"Retention of {retention}% shall be held until the release on",
+              "taking over.", "The Engineer shall hold the amount retained."],
+             ["Article 9 Delay.", f"If the Works are late, delay damages apply at the rate of {rate:,} per day.",
+              "The Employer shall give access to the site."]]
+    pdf = fitz.open()
+    for lines in pages:
+        page = pdf.new_page()
+        for n, line in enumerate(lines):
+            page.insert_text((50, 72 + 14 * n), line, fontsize=9)
+    path = str(tmp_path / "contract.pdf")
+    pdf.save(path)
+    pdf.close()
+
+    assert "workflow:process_contract" in {e["id"] for e in catalogue.entries()}
+    assert routes.cards()["process_contract"]["inputs"]["file_path"]
+    out = workflow("process_contract", {"file_path": path, "contract_type": "lump sum"})
+    assert out["ok"] is True
+    answer = out["answer"]
+    quotes = [ast.literal_eval(q) for q in re.findall(r"\{'(?:type': '[a-z_]+', ')?text': [^{}]*\}", answer)]
+    # a sentence the layout wraps over two lines, and one holding a % sign, is quoted whole
+    assert {"text": f"Retention of {retention}% shall be held until the release on taking over.",
+            "page": 1} in quotes
+    assert {"type": "employer_obligation", "text": "The Employer shall give access to the site.",
+            "page": 2} in quotes
+    assert "**contract_type:** lump sum" in answer
+    for judged in ("risk_level", "overall_score", "warnings", "recommendations", "priority", "summary"):
+        assert judged not in answer, judged
+    # the second step is fed by the first: the rate the quote holds prices the delay
+    damages = [q for q in quotes if "delay damages" in q["text"]]
+    assert [q["page"] for q in damages] == [2]
+    assert "'liquidated_damages': {'found': True, 'count': 1," in answer
+    quoted_rate = float(re.search(r"rate of ([\d,.]+) per day", damages[0]["text"]).group(1).replace(",", ""))
+    s = _sheet([{"id": "g1", "value": quoted_rate, "unit": "currency/day", "source": "document"},
+                {"id": "g2", "value": days, "unit": "day", "source": "user"}],
+               [{"id": "s1", "entry": "formula:delay_damages_daily", "output": "total_amount",
+                 "inputs": {"amount_per_day": "g1", "days": "g2"}}])
+    s = ws.run_step(s, "s1", "c1")
+    assert s["steps"][0]["status"] == "done", s["steps"]
+    assert s["steps"][0]["result"]["value"] == round(rate * days, 2)
