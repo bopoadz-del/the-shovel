@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Drawing measures read",
-    "described_as": "Reads the geometry of a drawing file (.dxf, .dwg or .pdf) of this project: the unit the drawing declares, its layers, and each line and closed shape with its layer, length and area, a page at a time, with the totals. It gives lengths and areas only; a volume needs a thickness or height from the drawing's notes or the user, through a calculator.",
+    "described_as": "Reads the geometry of a drawing file of this project, a .dxf or a .pdf. From a .dxf: the unit the drawing declares, its layers, and each line and closed shape with its layer, length in metres and area in square metres, with the totals by layer. From a .pdf: the vector shapes on each page, sized in page points (1/72 inch), not metres; the drawing's scale is not applied, so a .pdf size is not a site measure. A page at a time. A .dwg is not read: the reply says so and to export a .dxf or a .pdf. It gives lengths and areas only; a volume needs a thickness or height from the drawing's notes or the user, through a calculator.",
     "inputs": [
       {
         "name": "document_id",

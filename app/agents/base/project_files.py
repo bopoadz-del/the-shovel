@@ -1,5 +1,6 @@
 """Two of a project's own files read as facts, each as a tool the model calls:
-a Primavera programme (.xer) and a drawing (.dxf, .dwg, .pdf).
+a Primavera programme (.xer) and a drawing (.dxf, .pdf). A .dwg is not read:
+the reply is the drawing block's own reason and what to export instead.
 
 Both tools name one document of the caller's project (by the id a search or
 the document list returned, or its exact stored name), open that document's
@@ -19,6 +20,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.agents.core.tool_registry import ToolCall, tool
+from app.core.cad_formats import dwg_not_supported, is_dwg
 from app.lib.formula_registry import Param
 
 PROGRAMME = "programme_file_read"
@@ -51,11 +53,16 @@ DRAWING_SCHEMA = {
     "type": "function",
     "function": {
         "name": DRAWING,
-        "description": "Reads the geometry of a drawing file (.dxf, .dwg or .pdf) of this "
-                       "project: the unit the drawing declares, its layers, and each line and "
-                       "closed shape with its layer, length and area, a page at a time, with the "
-                       "totals. It gives lengths and areas only; a volume needs a thickness or "
-                       "height from the drawing's notes or the user, through a calculator.",
+        "description": "Reads the geometry of a drawing file of this project, a .dxf or a "
+                       ".pdf. From a .dxf: the unit the drawing declares, its layers, and each "
+                       "line and closed shape with its layer, length in metres and area in "
+                       "square metres, with the totals by layer. From a .pdf: the vector shapes "
+                       "on each page, sized in page points (1/72 inch), not metres; the "
+                       "drawing's scale is not applied, so a .pdf size is not a site measure. "
+                       "A page at a time. A .dwg is not read: the reply says so and to export "
+                       "a .dxf or a .pdf. It gives lengths and areas only; a volume needs a "
+                       "thickness or height from the drawing's notes or the user, through a "
+                       "calculator.",
         "parameters": {"type": "object",
                        "properties": {"document_id": _DOCUMENT, "page": _PAGE},
                        "required": ["document_id"]},
@@ -122,6 +129,13 @@ async def _read(call: ToolCall, name: str, block: str, kinds: tuple[str, ...]) -
         return {"reply": {"name": name, "ok": False, "result": await off_loop(
             document_ref.no_such_document, call.project_id, wanted)}}
     filename = str(doc.get("original_name") or "")
+    if is_dwg(filename):
+        # The drawing block's own refusal, word for word: what the platform
+        # does not read and what the user can export instead.
+        refusal = {key: value for key, value in dwg_not_supported().items()
+                   if key != "client_error_status"}
+        return {"reply": {"name": name, "ok": False,
+                          "result": {**refusal, "error": f"{filename}: {refusal['error']}"}}}
     if not filename.lower().endswith(kinds):
         return {"reply": _error(
             name, f"{filename or wanted} is not a {' / '.join(kinds)} file; this tool reads only "
@@ -213,14 +227,14 @@ _READING_FACTS = ("source_format", "drawing_units", "to_metres_factor", "entity_
       schema=DRAWING_SCHEMA, kind="search", params={
           "document_id": Param(label="document id", kind="text", required=True),
           "page": Param(label="page of the list", kind="text", required=False),
-      }, when_to_use="When the answer needs a length or an area measured from a drawing file "
-                     "itself, by layer.",
+      }, when_to_use="When the answer needs a length or an area measured from a .dxf drawing "
+                     "file itself, by layer, or the shapes a .pdf drawing holds in page points.",
       when_not="For what a drawing's notes, title block or schedule say in words: search or "
                "fetch the document. For a volume: a calculator, with the thickness given.")
 async def handle_drawing_measures_read(call: ToolCall) -> dict:
     """``{document_id, filename, reading, layers, lines, closed_shapes, rooms,
     page, pages}`` for one drawing document of the caller's project."""
-    got = await _read(call, DRAWING, "drawing_qto", (".dxf", ".dwg", ".pdf"))
+    got = await _read(call, DRAWING, "drawing_qto", (".dxf", ".pdf"))
     if "reply" in got:
         return got["reply"]
     out, page = got["out"], got["page"]

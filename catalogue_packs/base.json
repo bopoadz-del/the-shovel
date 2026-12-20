@@ -583,10 +583,10 @@
     },
     {
       "id": "tool:drawing_measures_read",
-      "fingerprint": "sha256:d7eef5c5ea5eba3f",
+      "fingerprint": "sha256:a85ccfb81a39f912",
       "stage": 100,
       "approved": false,
-      "purpose": "Reads the geometry of a drawing file (.dxf, .dwg, .pdf), one the project holds or one the user attached to the message, named by the document id given for it or its file name: the unit the drawing declares, and each line and closed shape with its layer, length and area in metres, a page at a time, with the totals by layer. It gives lengths and areas only: a volume needs a thickness or height from the drawing's notes or the user, through a calculator, and none is assumed here.",
+      "purpose": "Reads the geometry of a drawing file, a .dxf or a .pdf, one the project holds or one the user attached to the message, named by the document id given for it or its file name. From a .dxf: the unit the drawing declares, and each line and closed shape with its layer, length in metres and area in square metres, with the totals by layer. From a .pdf: the vector shapes on each page, sized in page points (1/72 inch), not metres, because the drawing's scale is not applied. A page at a time. A .dwg is not read: the reply gives the plain reason and says to export a .dxf or a .pdf from the CAD software. It gives lengths and areas only: a volume needs a thickness or height from the drawing's notes or the user, through a calculator, and none is assumed here.",
       "not_to_be_confused_with": [
         {
           "id": "tool:fetch_document",
