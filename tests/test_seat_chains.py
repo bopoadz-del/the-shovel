@@ -101,9 +101,14 @@ def test_a_result_written_as_the_sheet_holds_it_stays_in_the_answer_and_one_from
                 f"{planned_value / scale:,.2f} {word}. The forecast at completion is "
                 f"{forecast / scale:,.2f} {word}.")
 
+    from app.agents.citation_provenance import figure_provenance
+
     for scale, word in ((1e6, "M"), (1e6, "million"), (1e3, "thousand")):
         out, _trail, report = loop.exit_check(shortened(scale, word), msgs)
         assert report["figures_removed"] == [] and out.strip() == shortened(scale, word)
+        # each shortened figure is credited to the step whose result it is
+        _out, record = figure_provenance(shortened(scale, word), None, msgs, enforce=True)
+        assert [e.get("step") for e in record] == ["s2", "s1", "s3"], record
     # a result shortened at the wrong scale (thousands written for millions) is another quantity
     out, _trail, report = loop.exit_check(shortened(1e6, "thousand"), msgs)
     assert len(report["figures_removed"]) == 3 and "thousand" not in out
