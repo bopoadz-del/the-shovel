@@ -7,6 +7,7 @@ the same capability under the roadmap name.
 """
 
 import os
+import shutil
 import tempfile
 from typing import Any, Dict, List, Optional
 
@@ -44,10 +45,17 @@ class ScheduleExcelWriterBlock(UniversalBlock):
         histogram = data.get("histogram") or params.get("histogram")
 
         base_dir = self.config.get("output_dir") or tempfile.gettempdir()
-        os.makedirs(base_dir, exist_ok=True)
-        # Each call writes into a folder of its own: two exports at the same
-        # moment must never write, or read back, the same file.
-        output_dir = tempfile.mkdtemp(prefix="schedule_", dir=base_dir)
+        own_dir: Optional[str] = None
+
+        def own_folder() -> str:
+            # Each export writes into a folder of its own: two exports at the
+            # same moment must never write, or read back, the same file. It is
+            # made only when a workbook is about to be written, so an export
+            # that is refused leaves nothing behind.
+            nonlocal own_dir
+            os.makedirs(base_dir, exist_ok=True)
+            own_dir = tempfile.mkdtemp(prefix="schedule_", dir=base_dir)
+            return own_dir
 
         try:
             if cpm_output:
@@ -55,7 +63,6 @@ class ScheduleExcelWriterBlock(UniversalBlock):
                 from app.schemas.cpm import CPMOutput
 
                 output = CPMOutput(**cpm_output) if isinstance(cpm_output, dict) else cpm_output
-                path = os.path.join(output_dir, "schedule.xlsx")
                 hist = None
                 if histogram:
                     from app.schemas.cpm import ResourceHistogram
@@ -74,6 +81,7 @@ class ScheduleExcelWriterBlock(UniversalBlock):
                         meta.get("working_week"), meta, data, params)
                 except WorkingWeekError as exc:
                     return {"status": "error", "error": str(exc)}
+                path = os.path.join(own_folder(), "schedule.xlsx")
                 written = write_schedule_excel(output, path, histogram=hist,
                                                calendar=cpm_calendar)
                 return {
@@ -111,7 +119,7 @@ class ScheduleExcelWriterBlock(UniversalBlock):
                     schedule_meta["working_week"] = calendar.model_dump(mode="json")
 
                 wb = generate_cost_loaded_schedule(schedule_meta, activities)
-                path = os.path.join(output_dir, "l2_schedule.xlsx")
+                path = os.path.join(own_folder(), "l2_schedule.xlsx")
                 wb.save(path)
                 return {
                     "status": "success",
@@ -122,4 +130,7 @@ class ScheduleExcelWriterBlock(UniversalBlock):
 
             return {"status": "error", "error": "Provide cpm_output or activities"}
         except Exception as exc:  # noqa: BLE001
+            if own_dir:
+                # the write failed part way: its folder goes with it
+                shutil.rmtree(own_dir, ignore_errors=True)
             return {"status": "error", "error": f"Excel write failed: {exc}"}
