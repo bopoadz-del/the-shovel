@@ -104,6 +104,7 @@ def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(
 
 # -- switch (drawing reader): a drawing's measured area feeds the working sheet -----------
 
+@requires_construction_kit
 @pytest.mark.parametrize("width, depth, thickness", [(12, 8, 0.25), (30.5, 4, 0.15)])
 def test_a_slab_measured_from_its_drawing_becomes_a_volume_on_the_working_sheet(
         monkeypatch, tmp_path, width, depth, thickness):
