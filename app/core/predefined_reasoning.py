@@ -558,16 +558,92 @@ def deliver_histogram(session: ProjectSession, deliverable: bool,
     return "\n".join(parts)
 
 
+def _network_args(context: Dict[str, Any]) -> Dict[str, Any]:
+    """The arguments a network step takes from the call: the caller's own
+    activity rows (read from whichever document holds the programme) and,
+    for dates, the project's own working week and start date."""
+    p = context.get("params") or {}
+    return {
+        "activities": p.get("activities"),
+        "work_weekdays": p.get("work_weekdays"),
+        "holidays": p.get("holidays"),
+        "start_date": p.get("start_date"),
+        "project_id": context.get("project_id") or p.get("project_id"),
+    }
+
+
+def build_bar_chart_plan(context: Dict[str, Any]) -> ExecutionPlan:
+    """A bar chart of the given activities: one bar per activity at its
+    early start and finish from the forward pass."""
+    return ExecutionPlan(understanding="produce a bar chart", steps=[
+        PlanStep(type="gantt", args=_network_args(context),
+                 description="one bar per activity from the network's forward pass"),
+    ])
+
+
+def build_compress_plan(context: Dict[str, Any]) -> ExecutionPlan:
+    """The network again with the working days the caller takes off each
+    activity; the cuts are the caller's own."""
+    p = context.get("params") or {}
+    return ExecutionPlan(understanding="compress a schedule", steps=[
+        PlanStep(type="compress",
+                 args={**_network_args(context), "reductions": p.get("reductions")},
+                 description="apply the given cuts and run the network again"),
+    ])
+
+
+def _dates_line(session: ProjectSession) -> List[str]:
+    missing = session.data.get("dates_missing")
+    return [f"Days are working days from the start; {missing}"] if missing else []
+
+
+def deliver_bar_chart(session: ProjectSession, deliverable: bool,
+                      message: str = "") -> str:
+    """The bars as rows: id, name, start and finish day, critical or not."""
+    bars = session.data.get("gantt") or []
+    if not bars:
+        return "I could not build the bar chart for this request."
+    parts = [f"Bar chart: {len(bars)} activities over "
+             f"{session.data.get('gantt_project_duration')} working days."]
+    for b in bars:
+        dates = f" ({b['start']} to {b['finish']})" if b.get("start") else ""
+        parts.append(f"- {b['id']} {b.get('name') or ''}: day {b['start_day']} to day "
+                     f"{b['end_day']}{dates}{', critical' if b.get('is_critical') else ''}")
+    return "\n".join(parts + _dates_line(session))
+
+
+def deliver_compress(session: ProjectSession, deliverable: bool,
+                     message: str = "") -> str:
+    """The cuts as given, the duration before and after, and each activity's
+    float after the cuts."""
+    c = session.data.get("compressed") or {}
+    if not c:
+        return "I could not compress the schedule for this request."
+    revised = c.get("revised") or {}
+    cuts = ", ".join(f"{k} by {v} days" for k, v in (c.get("reductions") or {}).items())
+    parts = [f"Cuts as given: {cuts}. Duration {c.get('baseline_duration')} working days before, "
+             f"{revised.get('project_duration')} after ({c.get('days_saved')} saved).",
+             f"Critical path after the cuts: {', '.join(revised.get('critical_path') or [])}."]
+    for r in revised.get("results") or []:
+        finish = f", finishes {r['early_finish']}" if r.get("early_finish") else ""
+        parts.append(f"- {r['id']}: {r['duration']} days, total float {r['total_float']}{finish}")
+    return "\n".join(parts + _dates_line(session))
+
+
 # action (from smart_orchestrator) -> plan builder
 WORKFLOW_REGISTRY = {
     "generate_wbs": build_schedule_plan,
     "resource_histogram": build_histogram_plan,
+    "bar_chart": build_bar_chart_plan,
+    "compress_schedule": build_compress_plan,
 }
 
 # action -> DELIVER renderer for registry plans (default: the schedule text)
 DELIVER_REGISTRY = {
     "generate_wbs": deliver_schedule,
     "resource_histogram": deliver_histogram,
+    "bar_chart": deliver_bar_chart,
+    "compress_schedule": deliver_compress,
 }
 
 # action -> the session key its DELIVER renders from. When the plan ran and
@@ -576,6 +652,8 @@ DELIVER_REGISTRY = {
 RESULT_KEY_REGISTRY = {
     "generate_wbs": "schedule_summary",
     "resource_histogram": "manpower",
+    "bar_chart": "gantt",
+    "compress_schedule": "compressed",
 }
 
 
