@@ -37,7 +37,8 @@ class TestHistogramStepBridging:
              "trades": ["civil"], "predecessors": ["1.1"]},
         ]
         plan = ExecutionPlan(understanding="hist", steps=[
-            PlanStep(type="resource_histogram", args={"period_unit": "week", "work_weekdays": [6, 0, 1, 2, 3]},
+            PlanStep(type="resource_histogram", args={"period_unit": "week", "work_weekdays": [6, 0, 1, 2, 3],
+                                                       "crew_per_trade": 4},
                      description="time-phase"),
         ])
         run = await PlanExecutor().run(plan, session)
