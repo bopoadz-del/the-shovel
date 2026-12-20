@@ -351,7 +351,7 @@
     },
     {
       "id": "formula:rate_sources_side_by_side",
-      "fingerprint": "sha256:5aee32c82e584611",
+      "fingerprint": "sha256:cedf3cbdd7a2a2ab",
       "approved": false,
       "purpose": "Several sources' rates for one item side by side: each source's man-hours for one unit worked with its own crew and its own hours of the day, whether the units agree, whether the crews are on the same basis (whole gang or skilled men only, as the caller states for each), and the lowest, the highest and the highest over the lowest. Rows the caller says are stages of one finished item (coats, lifts) are added into the finished item's man-hours for one unit. It picks no figure, averages nothing and gives no status word: the user chooses.",
       "not_to_be_confused_with": [

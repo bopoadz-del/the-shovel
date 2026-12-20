@@ -95,7 +95,7 @@ def manhours_per_unit_from_source(
         "by_source": "-", "units_agree": "-", "crew_bases_agree": "-",
         "lowest_manhours_per_unit": "man-hour", "highest_manhours_per_unit": "man-hour",
         "highest_over_lowest": "-", "finished_item_manhours_per_unit": "man-hour",
-        "not_worked": "-",
+        "each_source": "-", "not_worked": "-",
     },
 )
 def rate_sources_side_by_side(sources: Dict[str, Any], stages_of_one_item: bool = False) -> dict:
@@ -121,6 +121,10 @@ def rate_sources_side_by_side(sources: Dict[str, Any], stages_of_one_item: bool 
         "lowest_manhours_per_unit": None, "highest_manhours_per_unit": None,
         "highest_over_lowest": None, "finished_item_manhours_per_unit": None,
     }
+    out["each_source"] = "; ".join(
+        f"{k}: {v['manhours_per_unit']:g} man-hours for one {v['unit'] or 'unit'} ({v['worked_from']}), "
+        f"crew basis {v['crew_basis'] or 'not given'}" if v["manhours_per_unit"] is not None
+        else f"{k}: {v['not_worked']}" for k, v in by_source.items())
     reasons = []
     if len(figures) < 2 and not (stages_of_one_item and figures):
         reasons.append(f"{len(figures)} source(s) give a figure; at least 2 are needed to set them side by side")

@@ -97,3 +97,6 @@ def test_sources_side_by_side_each_use_their_own_day_and_stages_add_into_the_ite
     stages = _calc("rate_sources_side_by_side", {"sources": {"base coat": one, "finish coat": other},
                                                  "stages_of_one_item": True})
     assert stages["finished_item_manhours_per_unit"] == pytest.approx(stated * 3)
+    # a source without its hours of the day is named with what it lacks, where the model reads it
+    short = _calc("rate_sources_side_by_side", {"sources": {"first": one, "fourth": {**third, "hours_per_day": None}}})
+    assert "fourth: not worked" in short["each_source"] and "hours of the working day" in short["each_source"]
