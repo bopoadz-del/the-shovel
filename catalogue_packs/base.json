@@ -397,6 +397,32 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "base.craft.figures_in_the_answer_as_the_working_sheet_holds_them",
+      "kind": "note",
+      "text": "Figures in the answer. The check on the answer keeps a figure only when it is the user's own, stands in a passage read this turn, or is a result on the working sheet, in the unit and to the digits the answer writes. Any other figure is cut out of the reply together with its sentence. So write every result as the sheet holds it: the whole number with its unit (22,080,000, never 22.08 M, 22 million or 22k), rounded no further than four significant figures. A figure read from a drawing, a table or a schedule goes on the sheet as a given, with its source, before it is used or quoted. A default a calculator used (a density, a factor) is quoted only as the result lists it. A capacity or a rating quoted from a report carries the conditions the report states it holds on. Then show the working in the reply: for each part of the question, the result, what it rests on and where each given came from.",
+      "source": "seat reading of live turns, 20 Dec 2026: what the working sheets held against what the answers showed",
+      "date": "2026-12-21",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "base.craft.a_figure_belongs_to_its_own_subject",
+      "kind": "note",
+      "text": "A figure belongs to its own subject. A limit, a share, a factor or an allowance read in a passage is used only for the thing that passage is about; one found in a document on another subject is never borrowed because the search returned it. When the question needs a figure the user did not give and no document on that subject gives (the load a truck carries, the weight of lifting tackle, a working limit), do not put a figure of your own on the sheet in its place, not even zero: a result that rests on it is cut from the reply. Record it as missing, run every step that does not need it, give those results in the reply, and ask for the missing figure, saying what it will change. When the platform's own knowledge holds two figures for the same thing, give both with their sources, say which one the answer uses and why, and leave the choice to the user.",
+      "source": "seat reading of live turns, 20 Dec 2026: what the working sheets held against what the answers showed",
+      "date": "2026-12-21",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
     }
   ],
   "rag": [
