@@ -115,6 +115,63 @@
       ],
       "stage": 50,
       "verified_by": "read"
+    },
+    {
+      "id": "formula:labour_productivity_report_line",
+      "fingerprint": "sha256:bffa08cf46c8a238",
+      "approved": false,
+      "purpose": "One work package's line of a labour productivity report: budget man-hours for one unit (budget hours over budget quantity, or as given); quantity this period (to date less previous); hours to date; actual man-hours for one unit this period and to date; budget allowance this period and to date (quantity times the budget man-hours for one unit); variance as the allowance less the actual hours, so hours saved are positive; forecast man-hours (only with a forecast target rate); man-hours at forecast quantity at budget rate; percent complete to date and this period; the productivity factor this period and to date (actual hours over the allowance: below 1 means fewer hours than allowed, above 1 more); and, with the project total given, each allowance as a percent of it. Figures only: no band, no tolerance and no word such as good or low. A quantity this period of 0 or less leaves the period figures unworked with the reason.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:manhours_scurve",
+          "difference": "manhours_scurve compares man-hours spent with man-hours planned over periods; labour_productivity_report_line measures hours against the allowance the measured quantity earns at the budget rate."
+        }
+      ],
+      "stage": 50,
+      "when_not": "Hours and quantity must be on the same quantity basis (the reconciled measured quantity); never compare hours on different quantities.",
+      "example": {
+        "given": "budget 1500 man-hours for 500 m3; 80 m3 and 250 hours to the previous report, 180 m3 to date and 330 hours this period; forecast 520 m3 at a target 3.1",
+        "result": "budget 3 per m3; allowance this period 300, variance -30; factor this period 1.1, to date 1.074 (calculator run)"
+      },
+      "verified_by": "run"
+    },
+    {
+      "id": "formula:material_wastage_percent",
+      "fingerprint": "sha256:53f4fd81719ed369",
+      "approved": false,
+      "purpose": "Wastage percent of one reconciled item: the theoretical production (from the material used) less the agreed production, over the agreed production, times 100. The allowance it is judged against is the project's own and is not in the result.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:material_stock_reconciliation",
+          "difference": "material_stock_reconciliation works a material's stock from opening, receipts and closing; material_wastage_percent takes a theoretical and an agreed production already known."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the stock movements are what is known (opening, receipts, closing): that is material_stock_reconciliation.",
+      "example": {
+        "given": "theoretical production 412 m3, agreed production 400 m3",
+        "result": "wastage 3 percent (calculator run)"
+      },
+      "verified_by": "run"
+    },
+    {
+      "id": "formula:material_stock_reconciliation",
+      "fingerprint": "sha256:8cadc431b3143f77",
+      "approved": false,
+      "purpose": "Stock reconciliation of one material at a production unit (a batching or asphalt plant, a bar yard, a precast yard, a stock of made units): opening stock plus receipts (or units produced) is the sub-total; less the closing stock is the consumption; less what is accounted for (the theoretical consumption of what was produced, or the issues) is the wastage, and its percent of what is accounted for. With the project's allowed wastage percent given, the excess over it; none is ever assumed.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:material_consumption",
+          "difference": "material_consumption gives the material a quantity of work needs; material_stock_reconciliation gives what was actually consumed and wasted from the stock count."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When only a theoretical and an agreed production are known: that is material_wastage_percent.",
+      "example": {
+        "given": "opening 45 t, received 260 t, closing count 38 t, theoretical use of what was produced 255 t, allowed 2.5 percent",
+        "result": "consumption 267 t, wastage 12 t = 4.706 percent, excess 2.206 percent (calculator run)"
+      },
+      "verified_by": "run"
     }
   ],
   "knowledge": [
@@ -391,6 +448,106 @@
           "step": 1,
           "output": "cumulative_certified",
           "value": 141700.0
+        }
+      ],
+      "verified_by": "run"
+    },
+    {
+      "id": "measured_quantity_to_productivity_line",
+      "fingerprint": "sha256:8bfcae58417813a8",
+      "approved": false,
+      "purpose": "A labour productivity line from a measured quantity: measure the quantity done to date, then set the hours booked against the allowance that quantity earns at the budget man-hours for one unit.",
+      "when_not": "When the quantity to date is already measured and stated: run labour_productivity_report_line alone.",
+      "steps": [
+        {
+          "formula": "formula:excavation_volume",
+          "inputs": {
+            "length_m": 40,
+            "width_m": 3,
+            "depth_m": 1.5
+          }
+        },
+        {
+          "formula": "formula:labour_productivity_report_line",
+          "inputs": {
+            "budget_manhours_per_unit": 0.6,
+            "quantity_to_date": {
+              "from": {
+                "step": 0,
+                "output": "bank_volume_m3"
+              }
+            },
+            "quantity_to_date_previous": 100,
+            "hours_this_period": 50,
+            "hours_to_date_previous": 70,
+            "forecast_quantity": 360,
+            "quantity_to_date_unit": "m3"
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "bank_volume_m3",
+          "value": 180.0
+        },
+        {
+          "step": 1,
+          "output": "budget_allowance_this_period",
+          "value": 48.0
+        },
+        {
+          "step": 1,
+          "output": "variance_this_period",
+          "value": -2.0
+        },
+        {
+          "step": 1,
+          "output": "productivity_factor_to_date",
+          "value": 1.1111
+        }
+      ],
+      "verified_by": "run"
+    },
+    {
+      "id": "stock_reconciliation_to_wastage",
+      "fingerprint": "sha256:c32280f297f6791b",
+      "approved": false,
+      "purpose": "A material's wastage from its stock: reconcile opening, receipts and closing into the consumption, then set that consumption against what the agreed production accounts for.",
+      "when_not": "When the theoretical and agreed productions are already known: run material_wastage_percent alone.",
+      "steps": [
+        {
+          "formula": "formula:material_stock_reconciliation",
+          "inputs": {
+            "opening_stock": 45,
+            "receipts": 260,
+            "closing_stock": 38,
+            "accounted_for": 255
+          }
+        },
+        {
+          "formula": "formula:material_wastage_percent",
+          "inputs": {
+            "theoretical_production": {
+              "from": {
+                "step": 0,
+                "output": "consumption"
+              }
+            },
+            "agreed_production": 255
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "consumption",
+          "value": 267.0
+        },
+        {
+          "step": 1,
+          "output": "wastage_percent",
+          "value": 4.7059
         }
       ],
       "verified_by": "run"

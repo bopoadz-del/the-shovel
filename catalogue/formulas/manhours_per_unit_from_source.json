@@ -1,0 +1,100 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "formula:manhours_per_unit_from_source",
+  "kind": "formula",
+  "facts": {
+    "name": "Man-hours for one unit from a source's rate",
+    "described_as": "Man-hours for one unit of work from one source: a stated man-hours figure is taken as it is; otherwise crew size times the hours of the working day over the output in a day. The crew and the hours of the day are inputs; with either missing nothing is worked and the result says which is missing.",
+    "inputs": [
+      {
+        "name": "stated_manhours_per_unit",
+        "label": "man-hours for one unit, as the source states it",
+        "type": "number",
+        "unit": "man-hour",
+        "range": [
+          0,
+          1000000.0
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "output_per_day",
+        "label": "output in a working day (units a day)",
+        "type": "number",
+        "unit": "count/d",
+        "range": [
+          0,
+          1000000000.0
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "crew_size",
+        "label": "crew size (persons) the output is for",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000.0
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "hours_per_day",
+        "label": "hours of the source's working day",
+        "type": "number",
+        "unit": "h/d",
+        "range": [
+          0,
+          24
+        ],
+        "required": false,
+        "basis": ""
+      }
+    ],
+    "outputs": [
+      {
+        "name": "manhours_per_unit",
+        "unit": "man-hour",
+        "main": true
+      },
+      {
+        "name": "worked_from",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "not_worked",
+        "unit": "",
+        "main": false
+      }
+    ],
+    "call": {
+      "tool": "construction_calc",
+      "arguments": {
+        "calculation": "manhours_per_unit_from_source"
+      },
+      "inputs_as": "params"
+    },
+    "cites": {
+      "standard": null,
+      "credit": "Man-hours for one unit from a source's rate"
+    },
+    "source": {
+      "registry": "formula",
+      "owner": "planning",
+      "file": "app/agents/hats/planning/formulas/rate_sources.py"
+    },
+    "required_groups": [],
+    "feeds": [],
+    "fed_by": []
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}

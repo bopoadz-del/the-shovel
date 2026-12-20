@@ -25,7 +25,10 @@
         "formula:calculate_payment",
         "formula:cost_plus_additions",
         "formula:interim_payment_to_date",
+        "formula:labour_productivity_report_line",
         "formula:leed_points_estimate",
+        "formula:material_stock_reconciliation",
+        "formula:material_wastage_percent",
         "formula:roi_calculator"
       ],
       "tools": [

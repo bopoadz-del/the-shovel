@@ -1,0 +1,95 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "formula:rate_sources_side_by_side",
+  "kind": "formula",
+  "facts": {
+    "name": "Sources' rates for one item side by side",
+    "described_as": "Several sources' rates for one item side by side: each source's man-hours for one unit worked with its own crew and its own hours of the day, whether the units agree, whether the crew bases agree, and the lowest, the highest and how far apart they are as a ratio. When the rows are stages of one finished item they are added into that item's man-hours for one unit. Picks no figure and averages nothing.",
+    "inputs": [
+      {
+        "name": "sources",
+        "label": "each source by its name: stated_manhours_per_unit, or output_per_day, crew_size and hours_per_day; unit; crew_basis (who the crew counts, for example the whole gang or the skilled men only)",
+        "type": "table",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "stages_of_one_item",
+        "label": "the rows are stages of one finished item (yes / no)",
+        "type": "flag",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
+      }
+    ],
+    "outputs": [
+      {
+        "name": "by_source",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "units_agree",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "crew_bases_agree",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "lowest_manhours_per_unit",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "highest_manhours_per_unit",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "highest_over_lowest",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "finished_item_manhours_per_unit",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "not_worked",
+        "unit": "",
+        "main": false
+      }
+    ],
+    "call": {
+      "tool": "construction_calc",
+      "arguments": {
+        "calculation": "rate_sources_side_by_side"
+      },
+      "inputs_as": "params"
+    },
+    "cites": {
+      "standard": null,
+      "credit": "Sources' rates for one item side by side"
+    },
+    "source": {
+      "registry": "formula",
+      "owner": "planning",
+      "file": "app/agents/hats/planning/formulas/rate_sources.py"
+    },
+    "required_groups": [],
+    "feeds": [],
+    "fed_by": []
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}

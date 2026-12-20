@@ -1,0 +1,283 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "formula:labour_productivity_report_line",
+  "kind": "formula",
+  "facts": {
+    "name": "Labour productivity report line",
+    "described_as": "One work package's line of a labour productivity report: budget man-hours for one unit, quantity and hours this period and to date, actual man-hours for one unit, budget allowance, variance (allowance less actual, hours saved positive), forecast man-hours, percent complete and the productivity factor (actual hours over the budget allowance; below 1 means fewer hours than allowed).",
+    "inputs": [
+      {
+        "name": "quantity_to_date",
+        "label": "quantity done to date",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "quantity_to_date_unit",
+        "label": "unit every quantity of the line is measured in",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "quantity_to_date_previous",
+        "label": "quantity to date at the previous report (0 at the first)",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "hours_this_period",
+        "label": "man-hours booked this period",
+        "type": "number",
+        "unit": "man-hour",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "hours_to_date_previous",
+        "label": "man-hours to date at the previous report",
+        "type": "number",
+        "unit": "man-hour",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "forecast_quantity",
+        "label": "forecast quantity",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": true,
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
+        "name": "budget_hours",
+        "label": "budget man-hours",
+        "type": "number",
+        "unit": "man-hour",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "budget_quantity",
+        "label": "budget quantity",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": false,
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
+        "name": "budget_manhours_per_unit",
+        "label": "budget man-hours for one unit",
+        "type": "number",
+        "unit": "man-hour",
+        "range": [
+          0,
+          1000000.0
+        ],
+        "required": false,
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
+        "name": "forecast_target_manhours_per_unit",
+        "label": "forecast target man-hours for one unit",
+        "type": "number",
+        "unit": "man-hour",
+        "range": [
+          0,
+          1000000.0
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "forecast_quantity_previous",
+        "label": "forecast quantity at the previous report",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": false,
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
+        "name": "project_total_manhours_at_forecast",
+        "label": "project's total man-hours at forecast quantity at budget rate",
+        "type": "number",
+        "unit": "man-hour",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": false,
+        "basis": "",
+        "lower_bound_excluded": true
+      }
+    ],
+    "outputs": [
+      {
+        "name": "budget_manhours_per_unit",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "quantity_this_period",
+        "unit": "count",
+        "main": false
+      },
+      {
+        "name": "hours_to_date",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "actual_manhours_per_unit_this_period",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "actual_manhours_per_unit_to_date",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "budget_allowance_this_period",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "budget_allowance_to_date",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "variance_this_period",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "variance_to_date",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "forecast_manhours",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "manhours_at_forecast_quantity_budget_rate",
+        "unit": "man-hour",
+        "main": false
+      },
+      {
+        "name": "percent_complete_to_date",
+        "unit": "%",
+        "main": false
+      },
+      {
+        "name": "percent_complete_this_period",
+        "unit": "%",
+        "main": false
+      },
+      {
+        "name": "productivity_factor_this_period",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "productivity_factor_to_date",
+        "unit": "",
+        "main": true
+      },
+      {
+        "name": "allowance_this_period_percent_of_project",
+        "unit": "%",
+        "main": false
+      },
+      {
+        "name": "allowance_to_date_percent_of_project",
+        "unit": "%",
+        "main": false
+      },
+      {
+        "name": "quantity_unit",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "not_worked",
+        "unit": "",
+        "main": false
+      }
+    ],
+    "call": {
+      "tool": "construction_calc",
+      "arguments": {
+        "calculation": "labour_productivity_report_line"
+      },
+      "inputs_as": "params"
+    },
+    "cites": {
+      "standard": null,
+      "credit": "Labour productivity report line"
+    },
+    "source": {
+      "registry": "formula",
+      "owner": "commercial",
+      "file": "app/agents/hats/commercial/formulas/labour_material_reconciliation.py"
+    },
+    "required_groups": [
+      [
+        "budget_manhours_per_unit",
+        "budget_hours"
+      ]
+    ],
+    "feeds": [],
+    "fed_by": []
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": []
+  }
+}

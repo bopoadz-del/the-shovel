@@ -26,6 +26,7 @@
         "formula:critical_path_float",
         "formula:electrical_installation_sequence",
         "formula:floor_cycle_progress",
+        "formula:manhours_per_unit_from_source",
         "formula:manhours_scurve",
         "formula:monte_carlo_cost_percentiles",
         "formula:monte_carlo_percentiles",
@@ -34,6 +35,7 @@
         "formula:productivity_manpower_duration",
         "formula:progress_kpi",
         "formula:progress_quantity",
+        "formula:rate_sources_side_by_side",
         "formula:supervision_ratio"
       ],
       "tools": [

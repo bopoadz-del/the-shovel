@@ -30,6 +30,7 @@ def _given(value: Any) -> Optional[float]:
     ),
     inputs={
         "quantity_to_date": Param("count", 0, 1e12, label="quantity done to date"),
+        "quantity_to_date_unit": Param("-", label="unit every quantity of the line is measured in"),
         "quantity_to_date_previous": Param("count", 0, 1e12, label="quantity to date at the previous report (0 at the first)"),
         "hours_this_period": Param("man-hour", 0, 1e12, label="man-hours booked this period"),
         "hours_to_date_previous": Param("man-hour", 0, 1e12, label="man-hours to date at the previous report"),
@@ -52,7 +53,7 @@ def _given(value: Any) -> Optional[float]:
         "percent_complete_to_date": "%", "percent_complete_this_period": "%",
         "productivity_factor_this_period": "-", "productivity_factor_to_date": "-",
         "allowance_this_period_percent_of_project": "%", "allowance_to_date_percent_of_project": "%",
-        "not_worked": "-",
+        "quantity_unit": "-", "not_worked": "-",
     },
     main_output="productivity_factor_to_date",
 )
@@ -68,6 +69,7 @@ def labour_productivity_report_line(
     forecast_target_manhours_per_unit: float | None = None,
     forecast_quantity_previous: float | None = None,
     project_total_manhours_at_forecast: float | None = None,
+    quantity_to_date_unit: str = "",
 ) -> dict:
     """The reporting chain: allowance = quantity x budget MH/unit; variance =
     allowance - actual; factor = actual / allowance; percent complete =
@@ -121,6 +123,8 @@ def labour_productivity_report_line(
         if out["budget_allowance_this_period"] is not None:
             out["allowance_this_period_percent_of_project"] = out["budget_allowance_this_period"] / total * 100
         out["allowance_to_date_percent_of_project"] = allow_now / total * 100
+    if (quantity_to_date_unit or "").strip():
+        out["quantity_unit"] = quantity_to_date_unit.strip()
     if reasons:
         out["not_worked"] = "; ".join(reasons)
     return out

@@ -329,6 +329,44 @@
         "result": "3 supervisors; 1 HSE officer; 1 document controller; 5 supervision staff in all (calculator run)"
       },
       "verified_by": "run"
+    },
+    {
+      "id": "formula:manhours_per_unit_from_source",
+      "fingerprint": "sha256:42cc5a0acb0b1e00",
+      "approved": false,
+      "purpose": "Man-hours for one unit of work from one source's rate: a stated man-hours figure is taken as it is; otherwise the source's crew size times the hours of ITS working day over its output in a day. The crew and the hours of the day are the source's own inputs and are never assumed; with one missing nothing is worked and the result names what is missing.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:productivity_rate",
+          "difference": "productivity_rate gives output per man-hour from a quantity and the hours spent; manhours_per_unit_from_source turns one source's stated rate or daily crew output into man-hours for one unit."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When several sources are to be compared for one item: that is rate_sources_side_by_side, which works each source the same way.",
+      "example": {
+        "given": "a source's output 24 m2 a day by a crew of 3 on a 9-hour day",
+        "result": "man-hours for one unit 1.125 (calculator run)"
+      },
+      "verified_by": "run"
+    },
+    {
+      "id": "formula:rate_sources_side_by_side",
+      "fingerprint": "sha256:5aee32c82e584611",
+      "approved": false,
+      "purpose": "Several sources' rates for one item side by side: each source's man-hours for one unit worked with its own crew and its own hours of the day, whether the units agree, whether the crews are on the same basis (whole gang or skilled men only, as the caller states for each), and the lowest, the highest and the highest over the lowest. Rows the caller says are stages of one finished item (coats, lifts) are added into the finished item's man-hours for one unit. It picks no figure, averages nothing and gives no status word: the user chooses.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:manhours_per_unit_from_source",
+          "difference": "manhours_per_unit_from_source works one source; rate_sources_side_by_side works several for one item and shows how far apart they are."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the units differ (m3 against m2) or the crews are not on the same basis: the spread is not worked and the result says why; never convert one unit into another without the stated thickness.",
+      "example": {
+        "given": "first source 500 m3 a day, crew 2, 8-hour day; second 600 m3 a day, crew 6, 10-hour day; both whole gang",
+        "result": "first 0.032, second 0.1 man-hours for one m3; highest over lowest 3.125 (calculator run)"
+      },
+      "verified_by": "run"
     }
   ],
   "knowledge": [
@@ -1125,6 +1163,97 @@
       "validated_on": null,
       "stage": 50,
       "approved": true,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.two_sources_one_unit_different_rates",
+      "kind": "example",
+      "text": "Worked case for formula:rate_sources_side_by_side: two sources for one item in m3, the first 500 a day by a crew of 2 on an 8-hour day, the second 600 a day by a crew of 6 on a 10-hour day, both whole gang. Each is worked on its own day: 0.032 and 0.1 man-hours for one m3, highest over lowest 3.125. No figure is picked and none is averaged: the user chooses.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.stated_manhours_taken_as_given",
+      "kind": "example",
+      "text": "Worked case for formula:manhours_per_unit_from_source: a source states 2.4 man-hours for one m2. It is taken as it is (2.4), never converted again with an hours-of-the-day figure.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.crew_missing_rate_not_worked",
+      "kind": "example",
+      "text": "Worked case for formula:manhours_per_unit_from_source: a source gives 3 m3 a day on a 9-hour day and no crew. Nothing is worked: not worked: no man-hours for one unit stated, and the crew size not given (or not above 0). The crew is never taken from another row.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.method_document_gives_no_rate",
+      "kind": "example",
+      "text": "Worked case for formula:manhours_per_unit_from_source: a method or guidance document gives how to measure and report but no output, crew or man-hours. Nothing is worked (not worked: no man-hours for one unit stated, and the output in a working day, the crew size, the hours of the working day not given (or not above 0)); such a document is never a rate source.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.scenario_rate_kept_beside_not_chosen",
+      "kind": "example",
+      "text": "Worked case for formula:rate_sources_side_by_side: a what-if scenario gives 900000 man-hours for 250000 m2, that is 3.6 man-hours for one m2; the project's source states 3.2. Side by side, highest over lowest 1.125. The scenario figure stays a scenario: it is shown, never chosen by the calculator.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.units_differ_spread_not_worked",
+      "kind": "example",
+      "text": "Worked case for formula:rate_sources_side_by_side: one source gives 650 m3 a day, another 650 m2 a day, same crew and day. units_agree is False and the spread is not worked (the units are not the same (or not all given): first m3, second m2). m2 and m3 are never converted without a stated thickness.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.finished_item_is_sum_of_its_stages",
+      "kind": "example",
+      "text": "Worked case for formula:rate_sources_side_by_side with stages_of_one_item yes: plaster given as a base coat (24 m2 a day, crew 3, 9-hour day: 1.125) and a finish coat (36 m2 a day, same crew and day: 0.75). The stages stay as rows, and the finished m2 of plaster takes both: 1.875 man-hours for one m2. Stages are never compared as rival rates.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
       "verified_by": "run"
     }
   ],
