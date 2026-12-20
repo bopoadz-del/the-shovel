@@ -396,6 +396,34 @@
       "verified_by": "run"
     }
   ],
+  "craft": [
+    {
+      "id": "commercial.craft.labour_productivity_report",
+      "kind": "note",
+      "text": "Labour productivity report. Usual site practice, to follow unless the project's own procedures set another. The report is made weekly and covers every direct construction task or work package that had work done in the period. It is completed two to three days after the period ends. The cost control engineer owns it and gathers the figures with the project team. It goes to the site engineer, the section engineer, the site manager, the project control manager, the project manager, the cost control engineer and the planning engineer, and to the area manager or the managing office when they ask for it. For a building project it is in a labour-only format: one line for each direct task, summarised by the same breakdown as the cost report, with a top sheet that shows the whole project as a graph.",
+      "source": "site cost-control practice for reporting and reconciliation, supplied by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "commercial.craft.production_and_material_reconciliation",
+      "kind": "note",
+      "text": "Production and material reconciliation. Usual site practice, to follow unless the project's own procedures set another. After each payment certificate, four to five days after it is submitted, the production measured for the certificate is compared with the production the site recorded and with the material consumed, cumulative to the certificate date. Once the agreed production is fixed, the last actual production on the production plan is adjusted by the difference: agreed less site-reported. Factory production units (a batching plant, an asphalt plant, a rebar yard, a carpentry shop, a precast yard) are reconciled monthly, four to five days after the month ends, for the month and cumulative. Stock is checked physically on the last day of each month: stockpiles are measured by a land surveyor; reinforcement is counted, with complete bundles kept apart, and offcuts are not counted as stock. The material issued on a factory reconciliation must equal the material consumption on the production and material reconciliation; that consumption is the basis for costing, and the stock must agree with the accounts. The material engineer investigates wastage above the budget allowance and reports it to the project manager and the project control manager; a substantial difference between the certificates and the site records is investigated by the project control manager.",
+      "source": "site cost-control practice for reporting and reconciliation, supplied by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    }
+  ],
   "point_of_view": {
     "name": "commercial",
     "line": "Cost build-ups, interim payment/IPC, cash flow, BOQ pricing, rate analysis. Owns all cost and commercial workflow."
