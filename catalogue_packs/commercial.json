@@ -118,7 +118,7 @@
     },
     {
       "id": "formula:labour_productivity_report_line",
-      "fingerprint": "sha256:bffa08cf46c8a238",
+      "fingerprint": "sha256:a793a667fb456258",
       "approved": false,
       "purpose": "One work package's line of a labour productivity report: budget man-hours for one unit (budget hours over budget quantity, or as given); quantity this period (to date less previous); hours to date; actual man-hours for one unit this period and to date; budget allowance this period and to date (quantity times the budget man-hours for one unit); variance as the allowance less the actual hours, so hours saved are positive; forecast man-hours (only with a forecast target rate); man-hours at forecast quantity at budget rate; percent complete to date and this period; the productivity factor this period and to date (actual hours over the allowance: below 1 means fewer hours than allowed, above 1 more); and, with the project total given, each allowance as a percent of it. Figures only: no band, no tolerance and no word such as good or low. A quantity this period of 0 or less leaves the period figures unworked with the reason.",
       "not_to_be_confused_with": [
@@ -454,7 +454,7 @@
     },
     {
       "id": "measured_quantity_to_productivity_line",
-      "fingerprint": "sha256:8bfcae58417813a8",
+      "fingerprint": "sha256:e50e89bfce5c0017",
       "approved": false,
       "purpose": "A labour productivity line from a measured quantity: measure the quantity done to date, then set the hours booked against the allowance that quantity earns at the budget man-hours for one unit.",
       "when_not": "When the quantity to date is already measured and stated: run labour_productivity_report_line alone.",

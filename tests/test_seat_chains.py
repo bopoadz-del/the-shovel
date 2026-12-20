@@ -119,6 +119,49 @@ def test_sources_side_by_side_each_use_their_own_day_and_stages_add_into_the_ite
     assert "fourth: not worked" in short["each_source"] and "hours of the working day" in short["each_source"]
 
 
+
+@pytest.mark.parametrize("forecast_now, forecast_prev", [(400, 320), (250, 500)])
+def test_this_periods_percent_says_when_it_is_worked_on_the_present_forecast(forecast_now, forecast_prev):
+    budget = _calc("manhours_per_unit_from_source", {"output_per_day": 25, "crew_size": 4, "hours_per_day": 9})
+    base = {"budget_manhours_per_unit": budget["manhours_per_unit"], "quantity_to_date": 150,
+            "quantity_to_date_previous": 60, "hours_this_period": 120, "hours_to_date_previous": 90,
+            "forecast_quantity": forecast_now}
+    given = _calc("labour_productivity_report_line", {**base, "forecast_quantity_previous": forecast_prev})
+    assert given["percent_complete_this_period"] == pytest.approx(150 / forecast_now * 100 - 60 / forecast_prev * 100)
+    assert "percent_complete_this_period_basis" not in given
+    # the previous forecast left out: the same line works the previous percent on today's forecast and says so
+    bare = _calc("labour_productivity_report_line", base)
+    moved = given["percent_complete_this_period"] - bare["percent_complete_this_period"]
+    assert moved == pytest.approx(60 / forecast_now * 100 - 60 / forecast_prev * 100)
+    assert f"present forecast quantity ({forecast_now:g})" in bare["percent_complete_this_period_basis"]
+
+
+@pytest.mark.parametrize("bad_row, what", [
+    ({"output_per_day": "16 m2", "crew_size": 2, "hours_per_day": 8}, "the output in a working day is given as '16 m2'"),
+    ({"stated_manhours_per_unit": "1.5 mh/m2"}, "the man-hours for one unit is given as '1.5 mh/m2'"),
+])
+def test_a_source_figure_typed_as_text_comes_back_as_that_sources_reason(bad_row, what):
+    good = _calc("manhours_per_unit_from_source", {"output_per_day": 20, "crew_size": 3, "hours_per_day": 8})
+    plain = {"stated_manhours_per_unit": good["manhours_per_unit"], "unit": "m2", "crew_basis": "whole gang"}
+    side = _calc("rate_sources_side_by_side", {"sources": {
+        "first": plain, "second": {**bad_row, "unit": "m2", "crew_basis": "whole gang"}}})
+    assert f"second: not worked: {what}, which is not a number" in side["each_source"]
+    assert side["by_source"]["first"]["manhours_per_unit"] == pytest.approx(good["manhours_per_unit"])
+    assert side["highest_over_lowest"] is None and "1 source(s) give a figure" in side["not_worked"]
+
+
+@pytest.mark.parametrize("basis_a, basis_b", [("whole gang", "skilled men only"), ("skilled men only", None)])
+def test_stages_on_different_crew_bases_are_not_added(basis_a, basis_b):
+    coat = _calc("manhours_per_unit_from_source", {"output_per_day": 30, "crew_size": 3, "hours_per_day": 10})
+    row = {"stated_manhours_per_unit": coat["manhours_per_unit"], "unit": "m2", "crew_basis": basis_a}
+    same = _calc("rate_sources_side_by_side", {"sources": {"first coat": row, "second coat": row},
+                                               "stages_of_one_item": True})
+    assert same["finished_item_manhours_per_unit"] == pytest.approx(2 * coat["manhours_per_unit"])
+    apart = _calc("rate_sources_side_by_side", {"sources": {
+        "first coat": row, "second coat": {**row, "crew_basis": basis_b}}, "stages_of_one_item": True})
+    assert apart["finished_item_manhours_per_unit"] is None
+    assert apart["crew_bases_agree"] is False and "not on the same basis" in apart["not_worked"]
+
 # -- teaching (base pack craft): the working sheet and a block's band ---------------------
 
 def _base_craft(kind_word):

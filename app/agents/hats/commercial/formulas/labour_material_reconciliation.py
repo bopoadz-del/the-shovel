@@ -53,7 +53,7 @@ def _given(value: Any) -> Optional[float]:
         "percent_complete_to_date": "%", "percent_complete_this_period": "%",
         "productivity_factor_this_period": "-", "productivity_factor_to_date": "-",
         "allowance_this_period_percent_of_project": "%", "allowance_to_date_percent_of_project": "%",
-        "quantity_unit": "-", "not_worked": "-",
+        "quantity_unit": "-", "percent_complete_this_period_basis": "-", "not_worked": "-",
     },
     main_output="productivity_factor_to_date",
 )
@@ -111,7 +111,14 @@ def labour_productivity_report_line(
     else:
         reasons.append(f"the quantity this period is {q_period:g} (to date less previous), so this period's "
                        "man-hours for one unit, allowance, variance and factor are not worked")
-    prev_f_qty = _given(forecast_quantity_previous) or f_qty
+    prev_f_qty = _given(forecast_quantity_previous)
+    if prev_f_qty is None:
+        prev_f_qty = f_qty
+        if q_prev > 0:
+            out["percent_complete_this_period_basis"] = (
+                "no forecast quantity at the previous report was given, so the previous percent complete "
+                f"is worked on the present forecast quantity ({f_qty:g}); if the forecast has moved since, "
+                "this period's percent is out by that move")
     out["percent_complete_this_period"] = out["percent_complete_to_date"] - q_prev / prev_f_qty * 100
     target = _given(forecast_target_manhours_per_unit)
     if target is not None:

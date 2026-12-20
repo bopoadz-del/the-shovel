@@ -245,6 +245,11 @@
         "main": false
       },
       {
+        "name": "percent_complete_this_period_basis",
+        "unit": "",
+        "main": false
+      },
+      {
         "name": "not_worked",
         "unit": "",
         "main": false

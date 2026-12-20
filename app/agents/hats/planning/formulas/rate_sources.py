@@ -11,17 +11,29 @@ word: the user chooses.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+import math
+from typing import Any, Dict, Optional, Tuple
 
 from app.lib.formula_registry import Param, formula
 
 
+def _figure(value: Any) -> Tuple[Optional[float], Optional[str]]:
+    """``(number, None)`` for a figure, ``(None, None)`` when none was given,
+    and ``(None, text)`` when what was given is not a number (a quantity
+    typed with its unit, for example)."""
+    if value in (None, ""):
+        return None, None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None, str(value)
+    return (number, None) if math.isfinite(number) else (None, str(value))
+
+
 def _positive(value: Any) -> Optional[float]:
     """The figure as a float when one was given and it is above 0, else None."""
-    if value in (None, ""):
-        return None
-    number = float(value)
-    return number if number > 0 else None
+    number = _figure(value)[0]
+    return number if number is not None and number > 0 else None
 
 
 def _one_source(stated: Any, output_per_day: Any, crew_size: Any, hours_per_day: Any) -> Dict[str, Any]:
@@ -30,11 +42,18 @@ def _one_source(stated: Any, output_per_day: Any, crew_size: Any, hours_per_day:
     stated_f = _positive(stated)
     if stated_f is not None:
         return {"manhours_per_unit": stated_f, "worked_from": "man-hours for one unit as stated"}
-    missing = [label for label, value in (
+    given = (
+        ("the man-hours for one unit", stated),
         ("the output in a working day", output_per_day),
         ("the crew size", crew_size),
         ("the hours of the working day", hours_per_day),
-    ) if _positive(value) is None]
+    )
+    not_numbers = [f"{label} is given as '{text}'" for label, value in given
+                   if (text := _figure(value)[1]) is not None]
+    if not_numbers:
+        return {"manhours_per_unit": None,
+                "not_worked": "not worked: " + ", ".join(not_numbers) + ", which is not a number"}
+    missing = [label for label, value in given[1:] if _positive(value) is None]
     if missing:
         return {"manhours_per_unit": None,
                 "not_worked": "not worked: no man-hours for one unit stated, and "
@@ -108,8 +127,8 @@ def rate_sources_side_by_side(sources: Dict[str, Any], stages_of_one_item: bool 
         row = row if isinstance(row, dict) else {}
         worked = _one_source(row.get("stated_manhours_per_unit"), row.get("output_per_day"),
                              row.get("crew_size"), row.get("hours_per_day"))
-        worked["unit"] = (row.get("unit") or "").strip() or None
-        worked["crew_basis"] = (row.get("crew_basis") or "").strip() or None
+        worked["unit"] = str(row.get("unit") or "").strip() or None
+        worked["crew_basis"] = str(row.get("crew_basis") or "").strip() or None
         by_source[str(name)] = worked
     figures = {k: v for k, v in by_source.items() if v["manhours_per_unit"] is not None}
     units = {v["unit"] for v in figures.values()}
@@ -131,20 +150,20 @@ def rate_sources_side_by_side(sources: Dict[str, Any], stages_of_one_item: bool 
     if figures and not out["units_agree"]:
         reasons.append("the units are not the same (or not all given): " + ", ".join(
             f"{k} {v['unit'] or 'no unit'}" for k, v in figures.items()))
+    if figures and not out["crew_bases_agree"]:
+        reasons.append("the crews are not on the same basis (or a basis is not given), so they are neither "
+                       "compared nor added: " + ", ".join(
+                           f"{k} {v['crew_basis'] or 'basis not given'}" for k, v in figures.items()))
     if stages_of_one_item:
-        if figures and out["units_agree"] and len(figures) == len(by_source):
-            out["finished_item_manhours_per_unit"] = sum(v["manhours_per_unit"] for v in figures.values())
-        elif len(figures) != len(by_source):
+        if len(figures) != len(by_source):
             reasons.append("a stage has no figure, so the finished item is not added up")
-    else:
-        if figures and not out["crew_bases_agree"]:
-            reasons.append("the crews are not on the same basis (or a basis is not given): " + ", ".join(
-                f"{k} {v['crew_basis'] or 'basis not given'}" for k, v in figures.items()))
-        if not reasons:
-            low, high = min(v["manhours_per_unit"] for v in figures.values()), max(
-                v["manhours_per_unit"] for v in figures.values())
-            out["lowest_manhours_per_unit"], out["highest_manhours_per_unit"] = low, high
-            out["highest_over_lowest"] = high / low
+        elif not reasons:
+            out["finished_item_manhours_per_unit"] = sum(v["manhours_per_unit"] for v in figures.values())
+    elif not reasons:
+        low, high = min(v["manhours_per_unit"] for v in figures.values()), max(
+            v["manhours_per_unit"] for v in figures.values())
+        out["lowest_manhours_per_unit"], out["highest_manhours_per_unit"] = low, high
+        out["highest_over_lowest"] = high / low
     if reasons:
         out["not_worked"] = "; ".join(reasons)
     return out
