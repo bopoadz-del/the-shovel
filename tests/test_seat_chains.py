@@ -49,7 +49,11 @@ def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(
 
 
 def _calc(name, params):
-    from app.lib import construction_formulas as cf
+    from app.agents.hats.commercial.formulas import labour_material_reconciliation
+    from app.agents.hats.planning.formulas import rate_sources
+    from app.lib import construction_formulas as cf, formula_registry
+    # the calculator the registry runs is the one written in its subject's formulas file
+    assert formula_registry.get(name).fn.__module__ in (rate_sources.__name__, labour_material_reconciliation.__name__)
     env = cf.run_calculation(name, params)
     assert env.get("status") == "success", env
     return env["result"]
