@@ -1,7 +1,7 @@
 """6b latency lever (i): static-prefix-first ordering (ORDERS_31OCT_1525Z).
 
 The driver system message leads with the STATIC block (intro, standing rules,
-the teaching, the catalogue index) -- identical across projects and
+the teaching, the table of contents) -- identical across projects and
 turns -- and ends with the per-project profile. Two different projects therefore
 share that whole static lead as a common prefix, which is what the provider's
 prefix cache keys on. A regression that moves the per-project profile back to
@@ -32,7 +32,7 @@ def test_static_lead_is_the_shared_prefix_profile_is_last(proj_a, proj_b):
     # is the prefix the cache reuses. If the profile were first, the strings
     # would diverge before this block and the asserts would fail.
     assert "Standing rules" in common, common[-80:]
-    assert "Catalogue index" in common, common[-80:]
+    assert "Table of contents" in common, common[-80:]
     # The per-project profile is past the shared lead (project-specific).
     assert proj_a in a and proj_a not in common
 
