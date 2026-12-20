@@ -454,6 +454,9 @@ async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read
     assert {p["edge"]: p["measured_mm"] for p in first["scale"]["pairs"]} == pytest.approx(
         {"top": (x1 - x0) * 25.4 / 72 * denominator, "right": (y1 - y0) * 25.4 / 72 * denominator},
         abs=0.1)
+    # the scale is not confirmed, so no area in square metres is worked, and the reply says why
+    assert first["areas_m2"]["worked"] is False and "unconfirmed" in first["areas_m2"]["reason"]
+    assert "shapes" not in first["areas_m2"]
     # no unit given: the scale is not checked, and the reply says what is missing
     unitless = (await read("first.pdf", {}))["result"]["scale"]
     assert unitless["status"] == "not checked" and "unit" in unitless["reason"]
@@ -482,6 +485,13 @@ async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read
     zone = [x0 - 20, y0 - 20, x1 + 40, y1 + 20]
     second = (await read("second.pdf", {"dimension_unit": "mm", "zone": zone}))["result"]
     assert second["scale"]["status"] == "confirmed"
+    # the scale confirmed: the shape's area in square metres is its two measured edges multiplied
+    area = second["areas_m2"]
+    assert area["worked"] is True and area["metres_per_pt"] == pytest.approx(
+        25.4 / 72 * denominator / 1000)
+    assert [s["bbox_pt"] for s in area["shapes"]] == [list(rect)]
+    assert area["shapes"][0]["area_m2"] == pytest.approx(
+        measured["top"] * measured["right"] / 1e6, rel=1e-3)
     assert seen == {"model": "a-vision-model", "image": "data:image/png;base64,"}
     assert second["vision"]["zone"] == zone
     statuses = [(i.get("text"), i["status"]) for i in second["vision"]["items"]]
@@ -502,6 +512,7 @@ async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read
     monkeypatch.setattr(llm_client, "complete", silent_client)
     third = (await read("third.pdf", {"dimension_unit": "mm"}))["result"]
     assert third["scale"]["status"] == "not checked" and "more than one" in third["scale"]["reason"]
+    assert third["areas_m2"]["worked"] is False and "more than one" in third["areas_m2"]["reason"]
     assert third["scale"]["stated"] == sorted({f"1:{denominator}", "1:5"})
     assert third["vision"]["read"] is False and "no list of items" in third["vision"]["reason"]
 

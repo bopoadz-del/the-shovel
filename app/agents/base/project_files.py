@@ -321,12 +321,13 @@ def _zone(value: Any) -> list[float] | None | str:
                                   required=False),
       }, when_to_use="When the answer needs what one page of a .pdf drawing shows: its texts, "
                      "dimensions and labels with where they sit, whether its stated scale agrees "
-                     "with its dimensions, or what a scanned sheet shows when read as an image.",
+                     "with its dimensions, its closed shapes' areas in square metres once that "
+                     "scale is confirmed, or what a scanned sheet shows when read as an image.",
       when_not="For lengths and areas by layer from a .dxf: the drawing measures read. For a "
-               "volume or an area in square metres: a calculator, with the figures given.")
+               "volume: a calculator, with the area and the thickness given.")
 async def handle_drawing_sheet_read(call: ToolCall) -> dict:
     """``{document_id, filename, sheet_page, page_size_pt, has_text_layer,
-    texts, closed_shapes, scale, vision, page, pages}`` for one page of a .pdf
+    texts, closed_shapes, scale, areas_m2, vision, page, pages}`` for one page of a .pdf
     drawing of the caller's project."""
     from app.core import drawing_vision
     from app.core.offload import off_loop
@@ -355,6 +356,7 @@ async def handle_drawing_sheet_read(call: ToolCall) -> dict:
             if model else b""
         vision = await off_loop(drawing_vision.read_zone, png, drawing_sheet.in_zone(texts, zone),
                                 drawing_vision.provider_ask(model) if model else None)
+    scale = drawing_sheet.scale_check(shapes, texts, call.args.get("dimension_unit"))
     text_rows, text_pages = _paged(texts, page)
     shape_rows, shape_pages = _paged(shapes, page)
     pages = max(text_pages, shape_pages)
@@ -363,7 +365,7 @@ async def handle_drawing_sheet_read(call: ToolCall) -> dict:
     result = {
         **got["doc"], "sheet_page": sheet_page, "page_size_pt": layer["page_size_pt"],
         "has_text_layer": bool(texts), "texts": text_rows, "closed_shapes": shape_rows,
-        "scale": drawing_sheet.scale_check(shapes, texts, call.args.get("dimension_unit")),
+        "scale": scale, "areas_m2": drawing_sheet.areas_m2(shapes, scale),
         "vision": {**vision, **({"zone": zone} if zone else {})},
         "page": page, "pages": pages,
     }

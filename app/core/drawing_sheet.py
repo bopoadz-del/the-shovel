@@ -109,7 +109,29 @@ def scale_check(shapes: Iterable[Mapping[str, Any]], texts: Sequence[Mapping[str
                       "stated_mm": round(stated_mm, 1), "measured_mm": round(measured_mm, 1),
                       "diff_pct": None if diff is None else round(diff, 2)})
     agree = all(p["diff_pct"] is not None and p["diff_pct"] <= SCALE_AGREE_PCT for p in pairs)
-    return {**base, "status": "confirmed" if agree else "unconfirmed", "pairs": pairs}
+    if not agree:
+        return {**base, "status": "unconfirmed", "pairs": pairs}
+    return {**base, "status": "confirmed", "pairs": pairs,
+            "metres_per_pt": MM_PER_PT * denominator / 1000.0}
+
+
+def areas_m2(shapes: Iterable[Mapping[str, Any]], scale: Mapping[str, Any]) -> dict[str, Any]:
+    """Each closed shape's area in square metres, worked from the drawing
+    reader's own area in square points (``area_pt2``, the ``drawing_qto``
+    geometry kernel) times the square of the metres in one point at the
+    sheet's stated scale, as ``drawing_qto`` scales an area by its
+    ``pdf_scale_factor``. Given only when :func:`scale_check` confirmed the
+    scale; otherwise no area is worked and the reply says why."""
+    if scale.get("status") != "confirmed":
+        why = scale.get("reason") or "a dimension string does not agree with its edge"
+        return {"worked": False,
+                "reason": f"the scale is {scale.get('status')} ({why}), so no area in "
+                          "square metres is worked"}
+    factor = float(scale["metres_per_pt"])
+    return {"worked": True, "metres_per_pt": factor,
+            "shapes": [{"bbox_pt": shape.get("bbox_pt"), "area_pt2": shape["area_pt2"],
+                        "area_m2": round(float(shape["area_pt2"]) * factor * factor, 4)}
+                       for shape in shapes if isinstance(shape.get("area_pt2"), (int, float))]}
 
 
 _NUMBER_IN_TEXT = re.compile(r"\d+(?:[.,]\d+)?")
