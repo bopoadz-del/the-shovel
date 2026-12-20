@@ -95,6 +95,19 @@ def test_a_result_written_as_the_sheet_holds_it_stays_in_the_answer_and_one_from
     assert report["figures_removed"] == [invented] and invented not in out
     assert all(millions(v) in out for v in (earned_value, planned_value, forecast))
 
+    # the same results shortened with a scale word are the same quantities at that scale
+    def shortened(scale, word):
+        return (f"Earned value is {earned_value / scale:,.2f} {word} against a planned "
+                f"{planned_value / scale:,.2f} {word}. The forecast at completion is "
+                f"{forecast / scale:,.2f} {word}.")
+
+    for scale, word in ((1e6, "M"), (1e6, "million"), (1e3, "thousand")):
+        out, _trail, report = loop.exit_check(shortened(scale, word), msgs)
+        assert report["figures_removed"] == [] and out.strip() == shortened(scale, word)
+    # a result shortened at the wrong scale (thousands written for millions) is another quantity
+    out, _trail, report = loop.exit_check(shortened(1e6, "thousand"), msgs)
+    assert len(report["figures_removed"]) == 3 and "thousand" not in out
+
 
 # -- door (schedule export): each export writes a workbook of its own -------------------
 
