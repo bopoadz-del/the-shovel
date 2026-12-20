@@ -526,6 +526,12 @@ async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read
         "top": float(second_dims[0]), "right": float(second_dims[1])}
     no_shape = drawing_sheet.scale_check([], layer["texts"], "mm")
     assert no_shape["status"] == "not checked" and no_shape["reason"] == "no shape with its position"
+    # the same texts without the scale line: no scale printed; no texts at all: an image page
+    unscaled = [t for t in layer["texts"] if t["text"] != scale_text]
+    assert drawing_sheet.scale_check([{"bbox_pt": list(rect)}], unscaled, "mm")["reason"] == (
+        "the sheet prints no scale")
+    imaged = drawing_sheet.scale_check([{"bbox_pt": list(rect)}], [], "mm")
+    assert imaged["status"] == "not checked" and "no text layer" in imaged["reason"]
     note = [{"text": f"SCALE 1:{denominator}", "type": "note"}]
     assert drawing_sheet.confirm_numbers(note, inside)[0]["status"] == "unconfirmed"
     assert drawing_sheet.confirm_numbers(note, layer["texts"])[0]["numbers"] == [

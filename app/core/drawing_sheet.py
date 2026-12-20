@@ -77,13 +77,15 @@ def scale_check(shapes: Iterable[Mapping[str, Any]], texts: Sequence[Mapping[str
     whose midpoint is nearest to it; the edge measured at the stated scale and
     the number in ``dimension_unit`` are compared. ``confirmed`` only when
     every pair is within :data:`SCALE_AGREE_PCT`; ``unconfirmed`` when any pair
-    is not; ``not checked`` with the reason when there is no single stated
-    scale, no unit, no shape or no dimension string."""
+    is not; ``not checked`` with the reason when there is no text layer, no
+    single stated scale, no unit, no shape or no dimension string."""
     scales = stated_scales(texts)
     stated = sorted({s["scale"] for s in scales})
     base = {"stated": stated, "agree_within_pct": SCALE_AGREE_PCT}
     if len(stated) != 1:
-        why = "the sheet prints no scale" if not stated else "the sheet prints more than one scale"
+        why = ("the page has no text layer, so no printed scale can be read from it"
+               if not texts else "the sheet prints no scale" if not stated
+               else "the sheet prints more than one scale")
         return {**base, "status": "not checked", "reason": why}
     unit = str(dimension_unit or "").strip().lower()
     if unit not in MM_PER_UNIT:
