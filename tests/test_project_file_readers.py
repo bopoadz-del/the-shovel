@@ -504,3 +504,54 @@ async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read
     assert third["scale"]["status"] == "not checked" and "more than one" in third["scale"]["reason"]
     assert third["scale"]["stated"] == sorted({f"1:{denominator}", "1:5"})
     assert third["vision"]["read"] is False and "no list of items" in third["vision"]["reason"]
+
+    # the fourth step takes the module's own steps one at a time on the second sheet, each
+    # fed by the one before: its text layer, the zone's texts, the scale on its shape, the
+    # numbers checked, and the vision read through the provider client
+    import asyncio
+    import struct
+
+    from app.core import drawing_sheet
+
+    second_path = str(tmp_path / "second.pdf")
+    layer = drawing_sheet.text_layer(second_path, 1)
+    assert layer["page_size_pt"] == [842, 595]
+    assert {t["text"] for t in layer["texts"]} == {*second_dims, "ROOM", scale_text}
+    inside = drawing_sheet.in_zone(layer["texts"], zone)
+    assert {t["text"] for t in inside} == {*second_dims, "ROOM"}
+    assert len(drawing_sheet.in_zone(layer["texts"], None)) == len(layer["texts"])
+    on_shape = drawing_sheet.scale_check([{"bbox_pt": list(rect)}], layer["texts"], "mm")
+    assert on_shape["status"] == "confirmed" and on_shape["stated"] == [f"1:{denominator}"]
+    assert {p["edge"]: p["stated_mm"] for p in on_shape["pairs"]} == {
+        "top": float(second_dims[0]), "right": float(second_dims[1])}
+    no_shape = drawing_sheet.scale_check([], layer["texts"], "mm")
+    assert no_shape["status"] == "not checked" and no_shape["reason"] == "no shape with its position"
+    note = [{"text": f"SCALE 1:{denominator}", "type": "note"}]
+    assert drawing_sheet.confirm_numbers(note, inside)[0]["status"] == "unconfirmed"
+    assert drawing_sheet.confirm_numbers(note, layer["texts"])[0]["numbers"] == [
+        {"number": "1", "status": "confirmed"}, {"number": str(denominator), "status": "confirmed"}]
+
+    assert drawing_vision.vision_model() == "a-vision-model"
+    png = drawing_vision.render_zone_png(second_path, 1, zone)
+    width, height = struct.unpack(">II", png[16:24])
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert (width, height) == pytest.approx(
+        ((zone[2] - zone[0]) / 72 * drawing_vision.ZONE_DPI,
+         (zone[3] - zone[1]) / 72 * drawing_vision.ZONE_DPI), abs=2)
+    asked = {}
+
+    async def fenced_client(messages, **kw):
+        asked.update(model=kw.get("model"), image=messages[0]["content"][1]["image_url"]["url"][:22])
+        return "```json\n" + json.dumps({"items": [{"text": second_dims[1], "type": "dimension"}]}) + "\n```"
+
+    monkeypatch.setattr(llm_client, "complete", fenced_client)
+    ask = drawing_vision.provider_ask(drawing_vision.vision_model())
+    direct = await asyncio.to_thread(drawing_vision.read_zone, png, inside, ask)
+    assert asked == {"model": "a-vision-model", "image": "data:image/png;base64,"}
+    assert direct == {"read": True, "items": [
+        {"text": second_dims[1], "type": "dimension", "status": "confirmed",
+         "numbers": [{"number": second_dims[1], "status": "confirmed"}]}]}
+    monkeypatch.delenv(drawing_vision.SETTING)
+    assert drawing_vision.vision_model() == ""
+    unset = drawing_vision.read_zone(png, inside, None)
+    assert unset["read"] is False and drawing_vision.SETTING in unset["reason"]
