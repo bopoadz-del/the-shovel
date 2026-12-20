@@ -1023,7 +1023,8 @@ class ConstructionScheduleMixin:
         actual_cost = p.get("actual_cost")
         if actual_cost is None:
             actual_cost = data.get("actual_cost")
-        reporting_period = p.get("reporting_period", datetime.now(timezone.utc).strftime("%B %Y"))
+        # The period is the caller's; today's month is never put in its place.
+        reporting_period = p.get("reporting_period") or data.get("reporting_period")
         photos = p.get("photos") or data.get("photos", [])
 
         variance = round(actual_pct - planned_pct, 2)
@@ -1045,21 +1046,19 @@ class ConstructionScheduleMixin:
             except (TypeError, ValueError):
                 cost_variance = None
 
-        status = "on_track" if abs(variance) <= 2 else ("ahead" if variance > 0 else "delayed")
-        delay_days = round(abs(variance) / 0.5) if variance < -2 else 0
-
+        # Facts only: planned, actual and their difference. Whether a
+        # difference is on track, a delay or worth a notice is the model's
+        # reading of the project, not a band fixed here; days of delay need
+        # the programme, not a rate of progress per day assumed here.
         activity_summary = []
-        for act in activities[:20]:
+        for act in activities:
             act_actual = float(act.get("actual_percent", 0))
             act_planned = float(act.get("planned_percent", 0))
             activity_summary.append({
-                "activity": act.get("name", act.get("description", "Unknown")),
+                "activity": act.get("name", act.get("description")),
                 "planned": act_planned,
                 "actual": act_actual,
                 "variance": round(act_actual - act_planned, 1),
-                "status": "on_track" if abs(act_actual - act_planned) <= 3 else (
-                    "ahead" if act_actual > act_planned else "delayed"
-                ),
             })
 
         ev_block = None
@@ -1094,20 +1093,10 @@ class ConstructionScheduleMixin:
                 "schedule_performance_index": spi_proxy,
                 "schedule_performance_index_kind": "progress_proxy_actual_over_planned_pct",
                 **({"schedule_performance_index_error": spi_error} if spi_error else {}),
-                "status": status,
-                "estimated_delay_days": delay_days,
             },
             "earned_value": ev_block,
             "activities": activity_summary,
             "photos_reviewed": len(photos),
-            "key_risks": [
-                f"Project is {abs(variance):.1f}% behind schedule — recovery plan required"
-            ] if variance < -5 else [],
-            "recommendations": (
-                ["Issue delay notice and prepare recovery programme"] if variance < -10
-                else ["Monitor weekly and flag if variance exceeds -5%"] if variance < -2
-                else ["Maintain current momentum"]
-            ),
         }
 
     async def evm_calculate(self, input_data: Any, params: Dict) -> Dict:

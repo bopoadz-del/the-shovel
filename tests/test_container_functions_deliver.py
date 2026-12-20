@@ -686,7 +686,7 @@ class TestProgressTrackerDeliver:
         overall = result["overall_progress"]
         assert overall["variance_percent"] == -10.0
         assert overall["schedule_performance_index"] == pytest.approx(0.8)
-        assert overall["estimated_delay_days"] == 20
+        assert "estimated_delay_days" not in overall
         assert result["earned_value"]["schedule_variance"] == -100_000.0
 
 

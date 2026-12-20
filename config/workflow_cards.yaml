@@ -198,6 +198,18 @@ procurement_optimizer:
     required_date: Required date
     constraints: Constraints
 
+progress_tracker:
+  produces: Planned against actual progress in percent, overall and per activity, with the difference; with a contract value, the value earned and planned at those percentages and their difference
+  use_when: The user gives planned and actual percent complete, overall or per activity, and asks where the work stands against the programme
+  needs: Planned and actual percent complete read from the programme and the progress records; the contract value for the money figures; the actual cost for the cost difference
+  inputs:
+    planned_percent: Planned percent complete to date
+    actual_percent: Actual percent complete to date
+    activities: "Activities, a list of rows: name, planned_percent, actual_percent"
+    contract_value: Contract value
+    actual_cost: Actual cost to date
+    reporting_period: The reporting period as the records name it
+
 resource_histogram:
   produces: A manpower histogram of workers per period, from the activities given or else estimated from a norms-based WBS of a brief
   use_when: The user asks how many workers or crews are needed over time and has no resource-loaded programme

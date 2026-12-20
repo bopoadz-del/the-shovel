@@ -502,3 +502,42 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
         assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
     for note in orders:
         assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
+
+
+# -- door (progress tracker): planned against actual comes back as figures, no fixed reading --
+
+@pytest.mark.parametrize("planned, actual, value, spent, rows", [
+    (42.0, 34.0, 1_200_000, 470_000, [("Piling", 100, 96), ("Pile caps", 60, 41)]),
+    (30.0, 29.0, 860_000, 240_000, [("Blockwork", 35, 36), ("Screed", 20, 18.5)]),
+])
+def test_progress_is_planned_against_actual_with_no_fixed_reading_and_its_values_feed_earned_value(
+        workflow, planned, actual, value, spent, rows):
+    import re
+
+    from app.agents.driver import catalogue
+
+    # The door: the workflow is in the catalogue with its card naming the rows it takes.
+    assert "workflow:progress_tracker" in {e["id"] for e in catalogue.entries()}
+    assert routes.cards()["progress_tracker"]["inputs"]["activities"]
+    out = workflow("progress_tracker", {
+        "planned_percent": planned, "actual_percent": actual, "contract_value": value,
+        "actual_cost": spent,
+        "activities": [{"name": n, "planned_percent": p, "actual_percent": a} for n, p, a in rows]})
+    assert out["ok"] is True
+    answer = out["answer"]
+    assert f"'variance_percent': {round(actual - planned, 2)}" in answer
+    for name, p, a in rows:
+        assert (f"'activity': '{name}', 'planned': {float(p)}, 'actual': {float(a)}, "
+                f"'variance': {round(a - p, 1)}") in answer
+    # no fixed band, no days from an assumed rate of progress, no advice, no month filled in
+    for judged in ("'status': 'on_track'", "'status': 'delayed'", "'status': 'ahead'",
+                   "estimated_delay_days", "key_risks", "recommendations"):
+        assert judged not in answer, judged
+    assert "**reporting_period:** None" in answer
+    # the second step is fed by the first: the earned and planned values it wrote
+    # give the schedule index the percentages give, and the cost index on the actual cost
+    ev = float(re.search(r"'earned_value': ([0-9.]+)", answer).group(1))
+    pv = float(re.search(r"'planned_value': ([0-9.]+)", answer).group(1))
+    assert (ev, pv) == (round(value * actual / 100, 2), round(value * planned / 100, 2))
+    evm = workflow("evm_calculate", {"pv": pv, "ev": ev, "ac": spent})["answer"]
+    assert f"'SPI': {round(ev / pv, 3)}" in evm and f"'CPI': {round(ev / spent, 3)}" in evm

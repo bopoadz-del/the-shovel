@@ -149,8 +149,8 @@ async def test_progress_tracker_on_track(container):
     assert overall["actual_percent"] == 51.0
     assert overall["variance_percent"] == 1.0
     assert overall["schedule_performance_index"] == pytest.approx(1.02, rel=1e-3)
-    assert overall["status"] == "on_track"
-    assert overall["estimated_delay_days"] == 0
+    # figures only: no fixed band, no delay days from an assumed rate
+    assert "status" not in overall and "estimated_delay_days" not in overall
 
     ev = result["earned_value"]
     assert ev is not None
@@ -164,7 +164,7 @@ async def test_progress_tracker_on_track(container):
         "progress_proxy_actual_over_planned_pct"
     )
 
-    assert result["recommendations"] == ["Maintain current momentum"]
+    assert "recommendations" not in result and "key_risks" not in result
 
 
 @requires_construction_kit
@@ -183,17 +183,13 @@ async def test_progress_tracker_delayed(container):
     )
     overall = result["overall_progress"]
     assert overall["variance_percent"] == -8.0
-    assert overall["status"] == "delayed"
     assert overall["schedule_performance_index"] == pytest.approx(0.84, rel=1e-3)
-    assert overall["estimated_delay_days"] == 16  # round(8 / 0.5)
 
     activities = result["activities"]
     assert len(activities) == 2
-    assert activities[0]["status"] == "delayed"
+    assert "status" not in activities[0]
     assert activities[0]["variance"] == -10.0
-
-    assert result["key_risks"]  # variance < -5
-    assert any("recovery plan" in r for r in result["key_risks"])
+    assert activities[1]["variance"] == -10.0
 
 
 @requires_construction_kit
@@ -203,7 +199,6 @@ async def test_progress_tracker_ahead(container):
         input_data={},
         params={"planned_percent": 40.0, "actual_percent": 48.0},
     )
-    assert result["overall_progress"]["status"] == "ahead"
     assert result["overall_progress"]["variance_percent"] == 8.0
     assert result["earned_value"] is None  # no contract value
 

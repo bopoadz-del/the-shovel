@@ -1267,6 +1267,13 @@
       ]
     },
     {
+      "id": "workflow:progress_tracker",
+      "fingerprint": "sha256:c89b2a279479381e",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Sets planned against actual percent complete, overall and for each activity given, with the difference between them, run through run_workflow. For when the user gives planned and actual progress and asks where the work stands against the programme. Needs the planned and actual percentages read from the programme and the progress records, whichever document holds them; with the contract value it also gives the value earned and the value planned at those percentages and their difference, and with the actual cost the cost difference. It returns figures only: whether a difference is on track, a delay or a matter for a notice is read from the programme, its float and the contract, and the days of delay come from the programme, never from the percentages. For earned value from planned value, earned value and actual cost use workflow:evm_calculate."
+    },
+    {
       "id": "workflow:resource_histogram",
       "fingerprint": "sha256:53db899f0a7f8bf0",
       "stage": 100,
