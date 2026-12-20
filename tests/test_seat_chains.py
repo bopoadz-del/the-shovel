@@ -7,9 +7,7 @@ import pytest
 
 from app.agents.core import tool_registry
 from app.agents.driver import routes
-from tests.conftest import construction_kit_markers
-
-pytestmark = construction_kit_markers
+from tests.conftest import requires_construction_kit
 
 
 @pytest.fixture
@@ -85,6 +83,7 @@ def test_a_schedule_exported_before_another_still_reads_back_as_its_own(
     assert sorted(os.listdir(tmp_path)) == sorted(os.path.basename(os.path.dirname(p)) for p in (one, two))
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("over_mm, tolerance_mm", [(12, 10), (7, 5)])
 def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(workflow, over_mm, tolerance_mm):
     design = [1450, 1500]
@@ -182,6 +181,7 @@ def _sheet(givens, plan):
     return s
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("dims, factor", [((12, 1.5, 2), 1.25), ((6, 4, 1.5), 1.3)])
 def test_a_step_named_by_the_sheets_own_answer_runs_and_feeds_the_next(dims, factor):
     # The seat turn: run_step on an id the plan did not hold, and a plan step on a
@@ -219,6 +219,7 @@ def test_a_step_named_by_the_sheets_own_answer_runs_and_feeds_the_next(dims, fac
     assert done["s2"]["status"] == "done" and done["s2"]["result"]["value"] == pytest.approx(bank)
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("probability, impact, project_limit", [(3, 4, 15), (2, 2, 3)])
 def test_the_blocks_band_is_its_own_and_the_projects_limit_judges_the_score(probability, impact, project_limit):
     # The seat turn: score_risk handed back its fixed band and 'requires action'.
@@ -245,6 +246,7 @@ def test_the_blocks_band_is_its_own_and_the_projects_limit_judges_the_score(prob
     assert (band == "RED") != (score - project_limit > 0), "the block's band and the project's limit part ways here"
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("items, carried", [
     ((("4,000", "12", "48,000.00"), ("2,500", "30", "75,000.00")), "190,000.00"),
     ((("120", "55", "6,600.00"), ("80", "40", "3,200.00"), ("15", "300", "4,500.00")), "31,250.00"),
@@ -282,6 +284,7 @@ def test_a_carried_line_the_reader_marks_item_is_read_and_left_out_of_the_items_
 
 # -- teaching (commercial pack craft): the productivity report and the reconciliation ----
 
+@requires_construction_kit
 @pytest.mark.parametrize("agreed, site_reported, last_actual", [(1180, 1250, 310), (642.5, 600, 75)])
 def test_the_agreed_production_corrects_the_plans_last_actual(agreed, site_reported, last_actual):
     # The finding: the platform taught nothing on who reports labour productivity,
@@ -313,6 +316,7 @@ def test_the_agreed_production_corrects_the_plans_last_actual(agreed, site_repor
 
 # -- teaching (planning pack craft): production rates from several sources ---------------
 
+@requires_construction_kit
 @pytest.mark.parametrize("crew, day_hours, stage_outputs", [(2, 8, (40, 16)), (5, 10, (125, 62.5))])
 def test_a_gangs_daily_outputs_become_man_hours_a_unit_and_the_stages_add_up(crew, day_hours, stage_outputs):
     # The finding: one stage's rate was given as the whole item's, on an assumed
@@ -346,6 +350,7 @@ def test_a_gangs_daily_outputs_become_man_hours_a_unit_and_the_stages_add_up(cre
 
 # -- teaching (craft notes, every subject pack): what a matter touches elsewhere, orders of work --
 
+@requires_construction_kit
 @pytest.mark.parametrize("pack_name", ["commercial", "contracts", "design", "planning", "procurement",
                                        "qaqc", "safety"])
 def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
@@ -376,3 +381,29 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
         assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
     for note in orders:
         assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
+
+
+@pytest.mark.parametrize("rows", [
+    [("A", 5, []), ("B", 3, ["A"]), ("C", 4, ["A"]), ("D", 2, ["B", "C"])],
+    [("P", 2, []), ("Q", 6, ["P"]), ("R", 1, ["P"]), ("S", 3, ["Q", "R"])],
+])
+def test_bar_chart_then_compression_fed_by_its_critical_bars(workflow, rows):
+    import re
+    acts = [{"id": i, "name": f"activity {i}", "duration": d, "predecessors": p} for i, d, p in rows]
+    bar = workflow("bar_chart", {"activities": acts})["answer"]
+    # no working week given: working days only, and the answer says dates need the week
+    assert "no working week is assumed" in bar and " 20" not in bar
+    total = int(re.search(r"over (\d+) working days", bar).group(1))
+    critical = re.findall(r"^- (\w+) activity \w+: day \d+ to day \d+, critical$", bar, re.M)
+    assert critical and len(critical) < len(rows)
+    # the second step is fed by the first: one day off the longest critical bar
+    longest = max(critical, key=lambda i: next(d for j, d, _ in rows if j == i))
+    out = workflow("compress_schedule", {
+        "activities": acts, "reductions": {longest: 1},
+        "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-03-01"})["answer"]
+    assert f"Cuts as given: {longest} by 1 days." in out
+    assert f"Duration {total} working days before, {total - 1} after (1 saved)" in out
+    assert "finishes 2027-03-" in out and "no working week" not in out
+    # a cut the caller did not give whole is refused by its row, never rounded
+    refused = str(workflow("compress_schedule", {"activities": acts, "reductions": {longest: 1.5}}))
+    assert f"reduction for {longest}" in refused and "Cuts as given" not in refused
