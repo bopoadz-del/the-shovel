@@ -71,6 +71,17 @@ def test_report_line_is_fed_by_the_measured_quantity_and_the_stock_by_its_reconc
     assert line["budget_allowance_this_period"] == pytest.approx(allowance)
     assert line["variance_this_period"] == pytest.approx(allowance - h_period)
     assert line["productivity_factor_to_date"] == pytest.approx((h_prev + h_period) / (q_now * budget))
+    # the same budget given as hours over a quantity works the same allowance; with the quantity missing it asks
+    whole = _calc("labour_productivity_report_line", {
+        "budget_hours": budget * 400, "budget_quantity": 400, "quantity_to_date": q_now,
+        "quantity_to_date_previous": q_prev, "hours_this_period": h_period, "hours_to_date_previous": h_prev,
+        "forecast_quantity": 400})
+    assert whole["budget_allowance_to_date"] == pytest.approx(line["budget_allowance_to_date"])
+    from app.lib import construction_formulas as cf
+    asked = cf.run_calculation("labour_productivity_report_line", {
+        "budget_hours": budget * 400, "quantity_to_date": q_now, "quantity_to_date_previous": q_prev,
+        "hours_this_period": h_period, "hours_to_date_previous": h_prev, "forecast_quantity": 400})
+    assert asked["status"] == "needs_input" and asked["missing"] == ["budget_manhours_per_unit"]
     # nothing moved this period: the per-period figures are not worked, never zero
     still = _calc("labour_productivity_report_line", {
         "budget_manhours_per_unit": budget, "quantity_to_date": q_now, "quantity_to_date_previous": q_now,
@@ -95,6 +106,8 @@ def test_sources_side_by_side_each_use_their_own_day_and_stages_add_into_the_ite
     other = {"stated_manhours_per_unit": stated * 2, "unit": "m2", "crew_basis": "whole gang"}
     side = _calc("rate_sources_side_by_side", {"sources": {"first": one, "second": other}})
     assert side["highest_over_lowest"] == pytest.approx(2.0)
+    from app.lib import construction_formulas as cf
+    assert cf.run_calculation("rate_sources_side_by_side", {"sources": {}})["missing"] == ["sources"]
     third = {"output_per_day": 16, "crew_size": 2, "hours_per_day": hours_b, "unit": "m2", "crew_basis": "skilled only"}
     mixed = _calc("rate_sources_side_by_side", {"sources": {"first": one, "third": third}})
     assert mixed["crew_bases_agree"] is False and mixed["highest_over_lowest"] is None
