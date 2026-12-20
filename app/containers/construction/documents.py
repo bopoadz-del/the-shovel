@@ -2693,7 +2693,9 @@ class ConstructionDocumentsMixin:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
         file_path = data.get("file_path") or p.get("file_path")
-        inspection_type = p.get("type", "general")
+        # The trade is a declared card input: the door delivers it in the
+        # converged envelope (``input_data``), a direct caller may pass params.
+        inspection_type = data.get("type") or p.get("type") or "general"
     
         if not file_path:
             return {"status": "error", "error": "No inspection image provided"}

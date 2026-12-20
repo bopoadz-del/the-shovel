@@ -2017,6 +2017,7 @@ class ConstructionContainer(
                     seen.add(kw)
                     defects.append({"keyword": kw, "description": label})
         return defects
+
     async def track_progress(self, input_data: Any, params: Dict) -> Dict:
         """Compare as-built photos against BIM/design drawings"""
         data = input_data if isinstance(input_data, dict) else {}

@@ -20,8 +20,9 @@ from app.containers.construction import ConstructionContainer
 class _FakeImageBlock:
     """Returns a canned description containing known hazard/defect keywords."""
 
-    def __init__(self, description: str) -> None:
+    def __init__(self, description: str, detected=None) -> None:
         self.description = description
+        self.detected = detected  # the detector's rows, when it ran
         self.last_input: Dict[str, Any] = {}
 
     async def execute(self, input_data: Any, params: Dict = None) -> Dict:
@@ -34,6 +35,8 @@ class _FakeImageBlock:
                 "metadata": {},
                 "detections": [],
                 "summary_by_class": {},
+                **({"safety_qaqc": self.detected, "safety_qaqc_ran": True}
+                   if self.detected is not None else {}),
             },
         }
 
@@ -85,3 +88,14 @@ async def test_qaqc_inspection_detects_defects_and_uses_file_path(container_with
     assert "Honeycombing / segregation" in labels
     assert fake_image.last_input.get("file_path") == "/tmp/concrete.jpg"
     assert "image_path" not in fake_image.last_input
+    # each word read once (a crack the masonry list also names is not counted
+    # again), and only the detector's defect classes join it, with no band
+    assert [d["keyword"] for d in container._parse_defects(fake_image.description, "concrete")] == [
+        "crack", "honeycomb"]
+    fake_image.detected = [{"class": "concrete_honeycomb", "confidence": 0.81},
+                           {"class": "hardhat", "confidence": 0.9}]
+    again = await container.qa_qc_inspection({"file_path": "/tmp/concrete.jpg", "type": "concrete"}, {})
+    assert [d["keyword"] for d in again["defects"]] == ["crack", "honeycomb", "concrete_honeycomb"]
+    assert again["defects"][-1] == container._classes_to_defects(fake_image.detected)[0] == {
+        "keyword": "concrete_honeycomb", "description": "concrete_honeycomb",
+        "source": "yolo", "confidence": 0.81}
