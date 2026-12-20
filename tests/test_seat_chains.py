@@ -30,6 +30,41 @@ def workflow(monkeypatch):
     return run
 
 
+# -- door (schedule export): each export writes a workbook of its own -------------------
+
+@pytest.mark.parametrize("first, second", [
+    (("Piling", "Pile caps"), ("Roofing",)),
+    (("Survey",), ("Kerbs", "Paving", "Marking")),
+])
+def test_a_schedule_exported_before_another_still_reads_back_as_its_own(first, second):
+    # The finding: the main branch's own run read back a broken workbook. Every
+    # export wrote one fixed file in the shared temporary folder, so an export
+    # made while another was being read replaced it under the reader.
+    import openpyxl
+
+    from app.blocks.schedule_excel_writer import ScheduleExcelWriterBlock
+
+    def export(names):
+        rows = [{"id": str(i), "wbs": f"1.{i}", "name": name, "duration": 3,
+                 "predecessors": [str(i - 1)] if i > 1 else [], "manpower": 4}
+                for i, name in enumerate(names, 1)]
+        out = asyncio.new_event_loop().run_until_complete(
+            ScheduleExcelWriterBlock().process({"activities": rows, "meta": {"project": "P"}}))
+        assert out["status"] == "success", out
+        return out["file_path"]
+
+    def texts(path):
+        sheet = openpyxl.load_workbook(path)["L2 Schedule"]
+        return {cell.value for row in sheet.iter_rows() for cell in row if isinstance(cell.value, str)}
+
+    one = export(first)
+    two = export(second)  # written after the first, before the first is read back
+    assert one != two
+    # the second step is fed by the first: its path, read only now, still holds its own rows
+    assert set(first) <= texts(one) and not set(second) & texts(one)
+    assert set(second) <= texts(two) and not set(first) & texts(two)
+
+
 @pytest.mark.parametrize("over_mm, tolerance_mm", [(12, 10), (7, 5)])
 def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(workflow, over_mm, tolerance_mm):
     design = [1450, 1500]

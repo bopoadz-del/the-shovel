@@ -43,8 +43,11 @@ class ScheduleExcelWriterBlock(UniversalBlock):
         meta = data.get("meta") or params.get("meta") or {}
         histogram = data.get("histogram") or params.get("histogram")
 
-        output_dir = self.config.get("output_dir") or tempfile.gettempdir()
-        os.makedirs(output_dir, exist_ok=True)
+        base_dir = self.config.get("output_dir") or tempfile.gettempdir()
+        os.makedirs(base_dir, exist_ok=True)
+        # Each call writes into a folder of its own: two exports at the same
+        # moment must never write, or read back, the same file.
+        output_dir = tempfile.mkdtemp(prefix="schedule_", dir=base_dir)
 
         try:
             if cpm_output:
