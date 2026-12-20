@@ -511,9 +511,9 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
     no-fabrication contract stays intact for the schedule-file path)."""
     p = context.get("params") or {}
     msg = context.get("message", "") or ""
-    unit = "month" if re.search(r"\bmonth", msg, re.IGNORECASE) else "week"
     histogram_args = {
-        "period_unit": p.get("period_unit") or unit,
+        # the period the caller asked for; the wording of the turn decides nothing
+        "period_unit": p.get("period_unit"),
         # the project's own week sizes the periods; none is assumed
         "work_weekdays": p.get("work_weekdays"),
         "holidays": p.get("holidays"),

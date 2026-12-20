@@ -22,9 +22,9 @@ def workflow(monkeypatch):
     monkeypatch.setattr(llm_client, "complete", no_model)
     tool_registry.load()
 
-    def run(name, params):
+    def run(name, params, message=""):
         return asyncio.new_event_loop().run_until_complete(routes.run(
-            {"workflow": name, "deliverable": False, "params": params}, "", None, None, None))
+            {"workflow": name, "deliverable": False, "params": params}, message, None, None, None))
     return run
 
 
@@ -532,3 +532,27 @@ def test_a_histogram_from_bill_rows_names_rows_with_no_crew_then_counts_the_crew
     second = str(workflow("resource_histogram", {"boq_items": items, "work_weekdays": week, "crew_per_trade": crew}))
     assert "no crew was given" not in second, second
     assert f"Peak manpower {crew} in W1" in second, second
+
+
+# -- door (resource_histogram): the period comes from the caller, never from the wording --
+
+@pytest.mark.parametrize("message, acts", [
+    ("How many workers per week? We are not counting by the month.",
+     [("A1", "Formwork", 12, [], {"Carpenter": 4}), ("A2", "Rebar", 10, ["A1"], {"Steel fixer": 3})]),
+    ("Workers needed, a monthly view is not wanted here",
+     [("B1", "Excavation", 25, [], {"Labour": 5})]),
+])
+def test_a_histogram_counts_in_the_period_given_not_in_a_word_of_the_message(workflow, message, acts):
+    # The finding: a message holding the word "month" turned the histogram to
+    # months although no period was asked for ("M1: 6 workers").
+    import re
+    rows = [{"id": i, "name": n, "duration": d, "predecessors": pr, "resources": r}
+            for i, n, d, pr, r in acts]
+    base = {"activities": rows, "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-02-01"}
+    first = str(workflow("resource_histogram", base, message))
+    assert re.search(r"\bW1: \d+ workers", first) and not re.search(r"\bM1:", first), first
+    hours = re.search(r"about ([\d,]+) man-hours", first).group(1)
+    # the second step is fed by the first: the same rows, counted in the month the caller now asks for
+    second = str(workflow("resource_histogram", {**base, "period_unit": "month"}, message))
+    assert re.search(r"\bM1: \d+ workers", second) and not re.search(r"\bW1:", second), second
+    assert f"about {hours} man-hours" in second, second

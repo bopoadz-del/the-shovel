@@ -241,7 +241,7 @@ class PlanExecutor:
             calendar = calendar_for_call(step.args, session.data)
             hist = resource_histogram(
                 out.results, cpm_input.activities,
-                period_unit=step.args.get("period_unit", "week"),
+                period_unit=step.args.get("period_unit") or "week",
                 calendar=calendar,
                 project_start=date.fromisoformat(str(start_in)) if start_in else None,
             )
