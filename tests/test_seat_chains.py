@@ -483,3 +483,31 @@ def test_a_schedule_with_no_crew_names_its_rows_then_counts_man_days_on_the_crew
     second = str(workflow("generate_wbs", {"boq_items": items, "crew_per_trade": crew}))
     assert "no crew was given" not in second, second
     assert f"Total effort is about {crew * sum(r[-1] for r in rows):,} man-days." in second, second
+
+
+# -- door (generate_wbs): the S-curve the workbook draws is in the answer, as figures --
+
+@pytest.mark.parametrize("rows, crew, week", [
+    ([("D10", "Topsoil strip", "m2", 2000, "500 m2/day", 4), ("E10", "General excavation", "m3", 800, "100 m3/day", 8)], 3,
+     [0, 1, 2, 3, 4]),
+    ([("A1", "Site clearance", "m2", 3000, "1000 m2/day", 3), ("B2", "Paving slabs", "m2", 450, "50 m2/day", 9)], 2,
+     [6, 0, 1, 2, 3, 4]),
+])
+def test_a_schedule_gives_its_s_curve_by_working_day_then_by_the_week_given(workflow, rows, crew, week):
+    # The finding: the cost-loaded workbook held the S-curve (man-days per
+    # period, cumulative) and the answer dropped it.
+    import re
+    items = [{"item_key": k, "description": d, "unit": u, "quantity": q, "productivity_rate": r}
+             for k, d, u, q, r, _days in rows]
+    first = str(workflow("generate_wbs", {"boq_items": items, "crew_per_trade": crew}))
+    total = crew * sum(r[-1] for r in rows)
+    daily = re.findall(r"Working day (\d+) \(days [\d-]+\): ([\d,]+), cumulative ([\d,]+)", first)
+    assert "S-curve (man-days per working day, cumulative)" in first and daily, first
+    assert len(daily) == sum(r[-1] for r in rows) and int(daily[-1][2].replace(",", "")) == total, first
+    assert sum(int(m.replace(",", "")) for _p, m, _c in daily) == total, first
+    # the second step is fed by the first: the working week it needs for weekly rows is given
+    second = str(workflow("generate_wbs", {"boq_items": items, "crew_per_trade": crew, "work_weekdays": week}))
+    weekly = re.findall(r"Week (\d+) \(days [\d-]+\): ([\d,]+), cumulative ([\d,]+)", second)
+    assert "S-curve (man-days per week, cumulative)" in second, second
+    assert len(weekly) == -(-len(daily) // len(week)), second
+    assert weekly[-1][2] == daily[-1][2], second

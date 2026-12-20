@@ -346,7 +346,7 @@ class PlanExecutor:
         does the exposing — so a plan without render_artifact answers inline."""
         import os as _os, tempfile
         from app.lib.schedule_bridge import bridge_wbs_to_cost_loaded
-        from app.lib.pm_excel import generate_cost_loaded_schedule
+        from app.lib.pm_excel import generate_cost_loaded_schedule, time_phased_man_days
         wbs = session.data.get("wbs") or {}
         acts = wbs.get("activities") or session.data.get("activities") or []
         if not acts:
@@ -394,6 +394,8 @@ class PlanExecutor:
             # the door's own rows with no duration: not scheduled, never counted as 0 days
             "unscheduled_activities": wbs.get("unscheduled_activities") or [],
             "activities_without_crew": no_crew,
+            # the S-curve the workbook draws, as figures; none over a part of the work
+            "s_curve": None if no_crew else time_phased_man_days(bridged, calendar),
         }
         session.data["schedule_workbook_path"] = path
         session.data["schedule_summary"] = summary

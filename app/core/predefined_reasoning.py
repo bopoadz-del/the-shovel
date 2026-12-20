@@ -400,6 +400,12 @@ def deliver_schedule(session: ProjectSession, deliverable: bool,
             "ahead of its install.")
     if s.get("total_man_days"):
         parts.append(f"Total effort is about {s['total_man_days']:,} man-days.")
+    curve = s.get("s_curve") if isinstance(s.get("s_curve"), dict) else {}
+    if curve.get("rows"):
+        name = str(curve.get("period_name") or "Period")
+        parts.append("S-curve (man-days per " + name.lower() + ", cumulative): " + "; ".join(
+            f"{name} {r['period']} (days {r['working_days']}): {r['man_days']:,}, "
+            f"cumulative {r['cumulative_man_days']:,}" for r in curve["rows"]) + ".")
     no_crew = [str(n) for n in s.get("activities_without_crew") or [] if n]
     if no_crew:
         parts.append(f"Man-days are missing: no crew was given for {len(no_crew)} activities "
