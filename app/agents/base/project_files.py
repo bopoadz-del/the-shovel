@@ -311,6 +311,8 @@ def _zone(value: Any) -> list[float] | None | str:
     return [x0, y0, x1, y1]
 
 
+# Not offered to the model yet (driver=False): the fleet manager offers it,
+# and adds its teaching line, in a data-only change after a seat turn.
 @tool(SHEET, stores=False, owner="base", display_name="Drawing sheet read",
       schema=SHEET_SCHEMA, kind="search", driver=False, driver_instead=DRAWING, params={
           "document_id": Param(label="document id", kind="text", required=True),
