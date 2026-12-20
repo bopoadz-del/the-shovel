@@ -64,9 +64,10 @@ def items_of_reply(text: Any) -> list[dict[str, Any]] | None:
         if body[:4].lower() == "json":
             body = body[4:]
     try:
-        data = json.loads(body)
-    except ValueError:
-        return None
+        data: Any = json.loads(body)
+    except ValueError as exc:
+        # not JSON: no item list; the caller keeps the reply text as why
+        data = {"not_json": type(exc).__name__}
     items = data.get("items") if isinstance(data, dict) else None
     if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
         return None
