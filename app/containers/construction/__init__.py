@@ -287,7 +287,7 @@ class ConstructionContainer(
         return obligations[:20]
     def _extract_financial_terms(self, text: str) -> Dict:
         terms = {}
-        value_match = re.search(r'(?:contract (?:value|sum|price|amount)|total)[\s:]*[$\u20ac£]?[\s]*(\d[\d,\.]*)', text, re.IGNORECASE)
+        value_match = re.search(r'(?:contract (?:value|sum|price|amount)|total)[\s:]*[$\u20ac£]?[\s]*(\d[\d,]*(?:\.\d+)?)', text, re.IGNORECASE)
         if value_match:
             terms["contract_value"] = value_match.group(1)
         advance_match = re.search(r'(?:advance|mobilization)[\s\w]{0,30}(\d+)%', text, re.IGNORECASE)

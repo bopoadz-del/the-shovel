@@ -50,10 +50,44 @@ def test_extract_financial_terms_reads_currency_from_the_one_table(text, code):
     ("contract value 1,000,000 total", "1,000,000"),
     ("total: 2500", "2500"),
 ])
-def test_extract_financial_terms_reads_the_contract_value(text, value):
+def test_extract_financial_terms_reads_the_contract_value(text, value, tmp_path):
     # The first `if value_match:` branch sets contract_value; drop it and it is gone.
-    terms = ConstructionContainer()._extract_financial_terms(text)
+    container = ConstructionContainer()
+    terms = container._extract_financial_terms(text)
     assert terms.get("contract_value") == value
+
+    # The same reader through process_contract on a PDF: every clause and duty is
+    # the whole sentence with its page (a sentence the layout wraps is one), the
+    # form of contract arrives in input_data, and no score or advice comes back.
+    import asyncio
+
+    import fitz
+
+    pages = [f"{text}.\nRetention of 5% shall be held until the release on\ntaking over.",
+             "The Engineer shall hold the amount retained.\nDelay damages apply at the rate of 300 per day."]
+    pdf = fitz.open()
+    for page_text in pages:
+        pdf.new_page().insert_text((50, 72), page_text, fontsize=9)
+    path = tmp_path / "contract.pdf"
+    pdf.save(str(path))
+    pdf.close()
+    sentences = container._page_sentences(pages)
+    retention = "Retention of 5% shall be held until the release on taking over."
+    assert (1, retention) in sentences
+    duty = {"text": "The Engineer shall hold the amount retained.", "page": 2}
+    assert container._sentences_matching(sentences, r"\bengineer\b") == [duty]
+    assert container._extract_obligations(sentences) == [{"type": "consultant_obligation", **duty}]
+
+    run = asyncio.new_event_loop().run_until_complete
+    assert run(container.process_contract({}, {}))["status"] == "error"
+    out = run(container.process_contract({"file_path": str(path), "contract_type": "lump sum"}, {}))
+    assert (out["status"], out["contract_type"], out["pages"]) == ("success", "lump sum", 2)
+    assert out["financial_terms"]["contract_value"] == value
+    assert out["extracted_clauses"]["retention"]["quotes"] == [{"text": retention, "page": 1}]
+    assert out["extracted_clauses"]["liquidated_damages"]["quotes"] == [
+        {"text": "Delay damages apply at the rate of 300 per day.", "page": 2}]
+    assert out["key_obligations"] == [{"type": "consultant_obligation", **duty}]
+    assert not {"risk_assessment", "summary"} & set(out)
 
 
 # ── app/containers/construction/__init__.py :: _consolidate_results ──────────
