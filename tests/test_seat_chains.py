@@ -577,6 +577,9 @@ def test_inspection_lists_what_the_photo_shows_once_with_no_fixed_reading_and_fe
     # and what the detector found is added
     assert sorted(d["keyword"] for d in found) == sorted(words + [r["class"] for r in detected])
     assert f"**defects_found:** {len(found)}" in answer
+    # the door renders what the reading and the detector give, nothing more
+    reader = ConstructionContainer()
+    assert found == reader._parse_defects(reads, trade) + reader._classes_to_defects(detected)
     for judged in ("severity", "pass_fail", "compliance", "recommendations", "PASS", "FAIL"):
         assert judged not in answer, judged
     # the second step is fed by the first: the defects found go into the request
