@@ -456,9 +456,30 @@ def test_bill_rows_with_no_duration_are_named_then_scheduled_on_the_durations_gi
     # the row with its own rate is scheduled on it, and only that row
     assert f"The other 1 run over {rated_days} working days (1 on the critical path)" in first, first
     named = [n for n in (f"{k} {d}" for k, d, _u, _q in rows) if n in first]
-    assert len(named) == len(rows) and f"{key} {desc}" not in first.split("have no duration")[1], first
+    assert len(named) == len(rows) and f"{key} {desc}" not in first.split("have no duration")[1].split(" run over ")[0], first
     # the second step is fed by the first: the rows it named get their durations, and only then run
     overrides = [{"match": n, "days": d} for n, d in zip(named, days)]
     second = str(workflow("generate_wbs", {"boq_items": items, "duration_overrides": overrides}))
     assert "have no duration" not in second, second
     assert f"over {rated_days + sum(days)} working days ({len(items)} on the critical path)" in second, second
+
+
+# -- door (generate_wbs): a crew not given is stated missing, never a crew of 4 --
+
+@pytest.mark.parametrize("rows, crew", [
+    ([("D10", "Topsoil strip", "m2", 2000, "500 m2/day", 4), ("E10", "General excavation", "m3", 800, "100 m3/day", 8)], 3),
+    ([("A1", "Site clearance", "m2", 3000, "1000 m2/day", 3)], 5),
+])
+def test_a_schedule_with_no_crew_names_its_rows_then_counts_man_days_on_the_crew_given(workflow, rows, crew):
+    # The finding: with no crew given, the plan filled in 4 heads per trade and
+    # printed man-days the caller never supplied a figure for.
+    items = [{"item_key": k, "description": d, "unit": u, "quantity": q, "productivity_rate": r}
+             for k, d, u, q, r, _days in rows]
+    first = str(workflow("generate_wbs", {"boq_items": items}))
+    assert "man-days." not in first and f"no crew was given for {len(rows)} activities" in first, first
+    named = [f"{k} {d}" for k, d, *_ in rows if f"{k} {d}" in first.split("no crew was given")[1]]
+    assert len(named) == len(rows), first
+    # the second step is fed by the first: the crew the answer asked for is given, and only then counted
+    second = str(workflow("generate_wbs", {"boq_items": items, "crew_per_trade": crew}))
+    assert "no crew was given" not in second, second
+    assert f"Total effort is about {crew * sum(r[-1] for r in rows):,} man-days." in second, second

@@ -54,7 +54,7 @@ def _wbs(a: Dict[str, Any]) -> str:
     return str(a.get("wbs_phase") or a.get("phase") or "")
 
 
-def _manpower(a: Dict[str, Any], crew_per_trade: int) -> int:
+def _manpower(a: Dict[str, Any], crew_per_trade: Optional[int]) -> Optional[int]:
     """Heads on the activity.
 
     Order matters, and the middle branch is why this is not just a fallback
@@ -67,6 +67,9 @@ def _manpower(a: Dict[str, Any], crew_per_trade: int) -> int:
     by ``crew_per_trade`` counts a crew of 4 as 16 men and inflates every
     man-day, the S-curve and the histogram together. ``crew_size`` states the
     headcount unambiguously, so it is consulted before the guess.
+
+    ``crew_per_trade=None`` means the caller declared no crew: an activity that
+    states no headcount of its own then has none (``None``), never a guess.
     """
     v = a.get("manpower")
     if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
@@ -77,6 +80,8 @@ def _manpower(a: Dict[str, Any], crew_per_trade: int) -> int:
     crew = a.get("crew_size")
     if isinstance(crew, (int, float)) and crew > 0:
         return int(crew)
+    if crew_per_trade is None:
+        return None
     res = a.get("resources")
     n = len(res) if isinstance(res, (list, tuple)) else 0
     return max(1, n * crew_per_trade)
@@ -98,7 +103,7 @@ def _links_as_given(raw: Any) -> List[Any]:
 def bridge_activity(
     a: Dict[str, Any],
     *,
-    crew_per_trade: int = DEFAULT_CREW_PER_TRADE,
+    crew_per_trade: Optional[int] = DEFAULT_CREW_PER_TRADE,
     day_rate: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Map one ``generate_wbs`` activity to a cost-loaded-schedule activity.
@@ -129,7 +134,7 @@ def bridge_activity(
     existing = a.get("cost")
     if isinstance(existing, (int, float)) and existing:
         out["cost"] = float(existing)
-    elif day_rate:
+    elif day_rate and mp is not None:
         out["cost"] = round(mp * dur * float(day_rate), 2)
     return out
 
@@ -137,7 +142,7 @@ def bridge_activity(
 def bridge_wbs_to_cost_loaded(
     activities: List[Dict[str, Any]],
     *,
-    crew_per_trade: int = DEFAULT_CREW_PER_TRADE,
+    crew_per_trade: Optional[int] = DEFAULT_CREW_PER_TRADE,
     day_rate: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     """Bridge a list of ``generate_wbs`` activities to cost-loaded shape."""

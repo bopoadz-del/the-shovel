@@ -269,7 +269,8 @@ def build_schedule_plan(context: Dict[str, Any]) -> ExecutionPlan:
         "project_name": context.get("project_name") or "Project",
         "currency": p.get("currency") or "",
         "day_rate": p.get("day_rate"),
-        "crew_per_trade": p.get("crew_per_trade", 4),
+        # the caller's crew, or none: a crew not given is stated missing, never filled in
+        "crew_per_trade": p.get("crew_per_trade"),
         "start_date": p.get("start_date"),
         # the project's own working week, or the project whose profile declares it
         "work_weekdays": p.get("work_weekdays"),
@@ -399,6 +400,11 @@ def deliver_schedule(session: ProjectSession, deliverable: bool,
             "ahead of its install.")
     if s.get("total_man_days"):
         parts.append(f"Total effort is about {s['total_man_days']:,} man-days.")
+    no_crew = [str(n) for n in s.get("activities_without_crew") or [] if n]
+    if no_crew:
+        parts.append(f"Man-days are missing: no crew was given for {len(no_crew)} activities "
+                     f"({', '.join(no_crew)}). They need the crew per trade (crew_per_trade) "
+                     "or a crew size on each row.")
     ms = s.get("target_milestones") or []
     if ms:
         named = ", ".join(f"{m.get('name')} ({m.get('target_date')})" for m in ms[:5] if m.get('name'))

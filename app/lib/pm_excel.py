@@ -290,7 +290,7 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     for k in range(n_periods):
         w_start, w_end = k * period, k * period + period
         demand = sum(
-            int(acts[i].get("manpower", 0)) for i in order
+            int(acts[i].get("manpower", 0) or 0) for i in order
             if cpm[i]["es"] < w_end and cpm[i]["ef"] > w_start
         )
         mp.cell(pr, 1, k + 1)

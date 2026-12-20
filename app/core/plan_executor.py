@@ -353,7 +353,7 @@ class PlanExecutor:
             raise PlanExecutionError("no WBS activities staged — run build_wbs first")
         day_rate = step.args.get("day_rate")
         bridged = bridge_wbs_to_cost_loaded(
-            acts, crew_per_trade=step.args.get("crew_per_trade", 4), day_rate=day_rate)
+            acts, crew_per_trade=step.args.get("crew_per_trade"), day_rate=day_rate)
         meta = {"project": step.args.get("project_name") or "Project",
                 "currency": step.args.get("currency") or ""}
         sd = step.args.get("start_date") or wbs.get("start_date")
@@ -378,8 +378,11 @@ class PlanExecutor:
         wb = generate_cost_loaded_schedule(meta, bridged)
         fd, path = tempfile.mkstemp(prefix="sched_plan_", suffix=".xlsx"); _os.close(fd)
         wb.save(path)
-        total_mandays = sum(int(a.get("manpower", 0) or 0) * int(a.get("duration", 0) or 0)
-                            for a in bridged)
+        # an activity with no headcount (no crew given, none on its row) has no
+        # man-days: it is named, and the total is not given over a part of the work
+        no_crew = [a.get("name") or a.get("id") for a in bridged if a.get("manpower") is None]
+        total_mandays = None if no_crew else sum(
+            int(a["manpower"]) * int(a.get("duration", 0) or 0) for a in bridged)
         summary = {
             "duration_days": (wbs.get("summary") or {}).get("total_duration_days"),
             "critical_count": (wbs.get("summary") or {}).get("critical_count"),
@@ -390,6 +393,7 @@ class PlanExecutor:
             "duration_overrides_applied": wbs.get("duration_overrides_applied") or [],
             # the door's own rows with no duration: not scheduled, never counted as 0 days
             "unscheduled_activities": wbs.get("unscheduled_activities") or [],
+            "activities_without_crew": no_crew,
         }
         session.data["schedule_workbook_path"] = path
         session.data["schedule_summary"] = summary
