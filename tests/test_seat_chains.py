@@ -276,6 +276,9 @@ def test_bar_chart_then_compression_fed_by_its_critical_bars(workflow, rows):
     assert f"(2027-03-01 to " in dated and "working days from the start" not in dated
     assert "need the project start date" in workflow("bar_chart", week)["answer"]
     assert "is not YYYY-MM-DD" in str(workflow("bar_chart", {**week, "start_date": "2027-13-01"}))
+    assert "not weekday numbers" in str(workflow("bar_chart", {**week, "work_weekdays": "weekdays"}))
+    uncut = str(workflow("compress_schedule", {"activities": acts}))
+    assert "compression needs reductions" in uncut and "Cuts as given" not in uncut
     loop = [dict(a, predecessors=[acts[-1]["id"]]) if n == 0 else a for n, a in enumerate(acts)]
     looped = str(workflow("bar_chart", {"activities": loop}))
     assert "Bar chart:" not in looped and "ircular" in looped
