@@ -579,6 +579,32 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "commercial.craft.what_a_cost_variance_or_a_payment_touches_in_other_subjects",
+      "kind": "note",
+      "text": "What a cost variance or a payment touches in other subjects. A cost variance beyond what the project accepts is a risk to record and may be a contract matter: check whether its cause is a change the contract pays for (kernel:contracts: workflow:variation_order_manager, workflow:claims_builder). What the project accepts as a variance is the project's own limit, read from its documents or asked of the user, never assumed. A payment approved changes the cash flow, and the forecast is run again with it (tool:cash_flow_forecast). A resource overrun shown by the programme (kernel:planning: tool:resource_histogram) is a budget matter, priced from the project's own rates.",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "commercial.craft.order_of_work_the_effect_of_a_change",
+      "kind": "note",
+      "text": "Order of work: the effect of a change. Read the change itself: the instruction, the drawing revision or the query answer. Work its effect on time from the programme's logic, then its effect on cost from the bill's own rates where the work is of the same kind (workflow:change_order_impact). Check what the contract gives for it: the clause for variations, the notices due and their time limits, quoted (kernel:contracts: workflow:variation_order_manager). Record it as a risk until it is agreed.",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
     }
   ],
   "point_of_view": {

@@ -1259,5 +1259,33 @@
         }
       ]
     }
+  ],
+  "craft": [
+    {
+      "id": "design.craft.what_a_clash_or_an_approval_touches_in_other_subjects",
+      "kind": "note",
+      "text": "What a clash or an approval touches in other subjects. A clash found between drawings or between trades is raised as a query to the designer (kernel:contracts: tool:rfi_generator), and the programme is checked for the activities that wait on the answer (kernel:planning). The answer to a query can change the drawings and the submittals made from them (kernel:qaqc: workflow:submittal_log_generator). A design approved releases the construction activity that waited for it, and a submittal approved releases the order for the item (kernel:procurement).",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "design.craft.order_of_work_a_sustainability_assessment",
+      "kind": "note",
+      "text": "Order of work: a sustainability assessment. Work the carbon of the materials from their quantities (workflow:carbon_footprint_calculator, formula:carbon_footprint_concrete). Price the difference a lower-carbon choice makes from the project's own rates. List the alternatives with what each saves and what each costs. Check them against the rules the project is under, read from its documents. Report it (kernel:base: workflow:esg_sustainability_report).",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    }
   ]
 }

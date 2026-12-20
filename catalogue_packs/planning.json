@@ -1088,7 +1088,7 @@
   },
   "craft": [
     {
-      "id": "planning.craft.001",
+      "id": "planning.craft.worked_case_crew_days_from_rate_row_1",
       "kind": "example",
       "text": "Worked case for formula:crew_days_from_rate_row: given {\"work_item\": \"blockwork walls\", \"quantity\": 600, \"quantity_unit\": \"m2\"} the calculator gives {\"duration_crew_days\": 50.0, \"rate_per_crew_day\": 12.0}.",
       "source": "tests/hand_values/crew_days_from_rate_row.json",
@@ -1101,7 +1101,7 @@
       "verified_by": "run"
     },
     {
-      "id": "planning.craft.002",
+      "id": "planning.craft.worked_case_crew_days_from_rate_row_2",
       "kind": "example",
       "text": "Worked case for formula:crew_days_from_rate_row: given {\"work_item\": \"internal wall plaster\", \"quantity\": 350, \"quantity_unit\": \"m2\"} the calculator gives {\"duration_crew_days\": 17.5, \"rate_per_crew_day\": 20.0}.",
       "source": "tests/hand_values/crew_days_from_rate_row.json",
@@ -1114,7 +1114,7 @@
       "verified_by": "run"
     },
     {
-      "id": "planning.craft.003",
+      "id": "planning.craft.worked_case_monte_carlo_cost_percentiles_1",
       "kind": "example",
       "text": "Worked case for formula:monte_carlo_cost_percentiles: given {\"low\": [1200, 800], \"most_likely\": [1200, 800], \"high\": [1200, 800], \"iterations\": 200, \"seed\": 3} the calculator gives {\"p50\": 2000.0, \"p80\": 2000.0, \"p90\": 2000.0, \"most_likely_total\": 2000.0, \"probability_within_most_likely_percent\": 100.0}.",
       "source": "tests/hand_values/monte_carlo_cost_percentiles.json",
@@ -1127,7 +1127,7 @@
       "verified_by": "run"
     },
     {
-      "id": "planning.craft.004",
+      "id": "planning.craft.worked_case_monte_carlo_cost_percentiles_2",
       "kind": "example",
       "text": "Worked case for formula:monte_carlo_cost_percentiles: given {\"low\": [50000], \"most_likely\": [50000], \"high\": [50000], \"iterations\": 100, \"seed\": 4} the calculator gives {\"p50\": 50000.0, \"p90\": 50000.0, \"mean\": 50000.0, \"min_trial\": 50000.0, \"max_trial\": 50000.0}.",
       "source": "tests/hand_values/monte_carlo_cost_percentiles.json",
@@ -1140,7 +1140,7 @@
       "verified_by": "run"
     },
     {
-      "id": "planning.craft.005",
+      "id": "planning.craft.worked_case_monte_carlo_percentiles_1",
       "kind": "example",
       "text": "Worked case for formula:monte_carlo_percentiles: given {\"low\": [3, 4.5], \"most_likely\": [3, 4.5], \"high\": [3, 4.5], \"iterations\": 200, \"seed\": 5} the calculator gives {\"p50\": 7.5, \"p80\": 7.5, \"p90\": 7.5, \"most_likely_total\": 7.5, \"probability_within_most_likely_percent\": 100.0}.",
       "source": "tests/hand_values/monte_carlo_percentiles.json",
@@ -1153,7 +1153,7 @@
       "verified_by": "run"
     },
     {
-      "id": "planning.craft.006",
+      "id": "planning.craft.worked_case_monte_carlo_percentiles_2",
       "kind": "example",
       "text": "Worked case for formula:monte_carlo_percentiles: given {\"low\": [10, 20], \"most_likely\": [10, 20], \"high\": [10, 20], \"iterations\": 100, \"seed\": 9} the calculator gives {\"p50\": 30.0, \"p90\": 30.0, \"mean\": 30.0, \"min_trial\": 30.0, \"max_trial\": 30.0}.",
       "source": "tests/hand_values/monte_carlo_percentiles.json",
@@ -1170,6 +1170,45 @@
       "kind": "note",
       "text": "Production rates from several sources. A production rate is compared only as man-hours for one unit of work: the size of the crew times the hours of its working day, divided by its output in a day. The crew and the hours of the day are stated by the source or the user and never assumed; a rate already given in man-hours for one unit is used as it is. A daily output with no crew stays a daily output and is said to lack its crew. Before two rates are compared, check they stand on the same basis: the same unit (an area is never turned into a volume without a stated thickness), the whole gang or the skilled men only, and the same hours in the day. Work the sources keep apart stays apart: manual and mechanical, fabricating and fixing, each coat or stage. Where a finished item is made of stages, its man-hours are the sum of its stages, and one stage is never given as the whole. A blank rate is no rate, never zero. Rates that differ are never averaged and none is dropped: each is listed with its source and the user chooses, the project's own rate first. A figure from a what-if scenario is not a standard rate until the user picks it, and guidance on method gives no rate. Hours spent are compared with hours allowed only over the same quantity of work.",
       "source": "practice for comparing production rates from several sources, supplied by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "planning.craft.what_a_delay_or_a_milestone_touches_in_other_subjects",
+      "kind": "note",
+      "text": "What a delay or a milestone touches in other subjects. A delay is first split by cause, because the cause decides what the contract gives: more time, more money, both or neither (kernel:contracts: workflow:forensic_delay_analysis, workflow:claims_builder, and the contract's own clauses for notices and time limits). Its cost goes to the cost side (kernel:commercial: workflow:change_order_impact; kernel:contracts: formula:delay_damages_daily where damages apply), and it is recorded as a risk. A risk that happens is treated the same way: the programme and the cost are both checked. A milestone reached is a payment matter where the contract ties payment to it: the payment certificate and the cash flow follow (kernel:commercial: tool:payment_certificate, tool:cash_flow_forecast). A peak in the programme is a resource matter: the histogram shows whether the labour and plant are there (tool:resource_histogram), and an overrun in resources goes to the budget. A design or a submittal approved releases the activity that waited for it.",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "planning.craft.order_of_work_setting_up_a_new_project",
+      "kind": "note",
+      "text": "Order of work: setting up a new project from its documents. See what the project holds first (kernel:base: tool:list_project_documents): the contract, the bill of quantities, the specification, the programme. Build the work breakdown from the bill's sections (tool:generate_wbs) and load cost on it from the bill's own amounts. List the risks the documents themselves name and score them (kernel:contracts: workflow:risk_register_auto_populate, formula:score_risk). List the long-lead and major items to buy (kernel:procurement: tool:procurement_list_generator). List the contract's obligations, each with its clause and time limit quoted from the contract. Give each part with its source; a part whose document is missing is said to be missing, not filled in.",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "planning.craft.order_of_work_a_monthly_progress_report",
+      "kind": "note",
+      "text": "Order of work: a monthly progress report. Progress first: planned against actual for the month and to date from the programme and the site records (formula:progress_quantity, formula:progress_kpi), the float left on the critical activities (formula:critical_path_float) and what could recover lost time. Then money: earned value (kernel:commercial: tool:evm_calculate), the cost variance, the payment certificate for the period (tool:payment_certificate) and the cash flow (tool:cash_flow_forecast). Then quality: inspections made, passed and failed, and whether defects are rising. Then safety: incidents and the rate for the hours worked (kernel:safety: formula:case_rate_per_hours_worked). Each figure comes from the project's records for that month; a section with no record says so.",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
       "date": "2026-12-20",
       "validated": false,
       "validated_by": null,

@@ -442,5 +442,33 @@
       "approved": false,
       "purpose": "Produces a safety compliance audit of site photos, listing the hazards found, run through run_workflow. For when the user asks to check site photos for safety hazards or compliance. Needs site photos, as a list or a single photo file. Inputs (run_workflow params): Site photos (photos), Photo file (file_path), Audit type (audit_type)."
     }
+  ],
+  "craft": [
+    {
+      "id": "safety.craft.what_a_serious_incident_touches_in_other_subjects",
+      "kind": "note",
+      "text": "What a serious incident touches in other subjects. A serious incident stops the affected work until it is made safe; who may stop and restart work is the project's own procedure, read from its documents. The programme is checked for the activities stopped (kernel:planning), the incident is recorded as a risk with what was done about it (kernel:contracts: workflow:risk_register_auto_populate), and the quality of the affected work is reviewed before it carries on (kernel:qaqc). An incident rate is worked from the hours the project records (formula:case_rate_per_hours_worked).",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "safety.craft.order_of_work_after_a_serious_incident",
+      "kind": "note",
+      "text": "Order of work: after a serious incident. Record what happened, to whom, where and when, from the reports. Find the root cause, not only the immediate one. Stop the affected work and hold it until the cause is dealt with, under the project's own procedure for stopping and restarting work. Set out what will prevent it happening again and who does each part. Record it as a risk (kernel:contracts: workflow:risk_register_auto_populate). Write the lesson so the next crew has it.",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    }
   ]
 }

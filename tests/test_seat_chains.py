@@ -182,6 +182,54 @@ def test_stages_on_different_crew_bases_are_not_added(basis_a, basis_b):
         "first coat": row, "second coat": {"unit": "m2", "crew_basis": basis_a}}, "stages_of_one_item": True})
     assert lacking["finished_item_manhours_per_unit"] is None and "a stage has no figure" in lacking["not_worked"]
 
+# -- switch (drawing reader): a drawing's measured area feeds the working sheet -----------
+
+@pytest.mark.parametrize("width, depth, thickness", [(12, 8, 0.25), (30.5, 4, 0.15)])
+def test_a_slab_measured_from_its_drawing_becomes_a_volume_on_the_working_sheet(
+        monkeypatch, tmp_path, width, depth, thickness):
+    # The finding: the drawing reader's line promised a file kind the reader
+    # refuses, so the line stayed off. It now says what the reader reads, the
+    # seat turn came right, and the line is switched on.
+    import uuid
+
+    import ezdxf
+
+    from app.agents.base.project_files import DRAWING, handle_drawing_measures_read
+    from app.agents.driver import catalogue, sheet as ws
+    from app.core import projects as store, users
+
+    assert f"tool:{DRAWING}" not in catalogue.switched_off()
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    store.init_db()
+    users.init_db()
+    users.ensure_user_exists("u1", email="u1@test.local")
+    project_id = f"p-{uuid.uuid4().hex[:8]}"
+    store.create_project("A project", user_id="u1", project_id=project_id)
+    path = tmp_path / "slab.dxf"
+    drawing = ezdxf.new()
+    drawing.units = 6  # drawn in metres
+    drawing.modelspace().add_lwpolyline([(0, 0), (width, 0), (width, depth), (0, depth)], close=True,
+                                        dxfattribs={"layer": "SLAB"})
+    drawing.saveas(str(path))
+    doc = store.add_document(project_id=project_id, original_name="slab.dxf", stored_as="slab.dxf",
+                             file_path=str(path))
+    tool_registry.load()
+    out = asyncio.new_event_loop().run_until_complete(handle_drawing_measures_read(
+        tool_registry.ToolCall(agent=None, name=DRAWING, args={"document_id": doc["id"]},
+                               project_id=project_id)))
+    assert out["ok"] is True, out
+    area = out["result"]["reading"]["total_area_m2"]
+    assert area == pytest.approx(width * depth)
+    # the second step is fed by the first: the area the reader gave, times a thickness the user states
+    s = _sheet([{"id": "g1", "value": area, "unit": "m2", "source": "the drawing reader"},
+                {"id": "g2", "value": thickness, "unit": "m", "source": "the user"}],
+               [{"id": "s1", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "g1", "b": "g2", "operator": "multiply"}}])
+    done = ws.run_step(s, "s1", "c1")["steps"][0]
+    assert done["status"] == "done"
+    assert done["result"]["value"] == pytest.approx(width * depth * thickness)
+
+
 # -- teaching (base pack craft): the working sheet and a block's band ---------------------
 
 def _base_craft(kind_word):
@@ -373,3 +421,37 @@ def test_a_gangs_daily_outputs_become_man_hours_a_unit_and_the_stages_add_up(cre
     assert done["s2"]["result"]["value"] == pytest.approx(stages[0])
     assert done["s4"]["result"]["value"] == pytest.approx(sum(stages))
     assert done["s4"]["result"]["value"] > max(stages), "one stage alone is less than the item"
+
+
+# -- teaching (craft notes, every subject pack): what a matter touches elsewhere, orders of work --
+
+@pytest.mark.parametrize("pack_name", ["commercial", "contracts", "design", "planning", "procurement",
+                                       "qaqc", "safety"])
+def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
+    # The finding: the links between subjects and the orders of work sat in code
+    # the model never reads. They are notes now, each on its subject's sheet,
+    # and a note is only as good as the doors it points to.
+    import re
+
+    from app.agents.driver import catalogue, kernel_packs as kp
+
+    packs = kp.load()
+    notes = [e for e in packs[f"kernel:{pack_name}"].get("craft") or [] if e.get("approved") is True]
+    touches = [e for e in notes if "touches in other subjects." in e["text"][:120]]
+    orders = [e for e in notes if e["text"].startswith("Order of work:")]
+    assert touches and orders
+    turn = kp.teaching_block()
+    contents = turn[turn.index("Teaching sheets by subject"):]
+    known = {e["id"] for e in catalogue.entries()} | set(packs)
+    off = catalogue.switched_off()
+    for note in notes:
+        # found by name: the id says its subject in words and is in the list of contents every turn carries
+        assert not re.search(r"\.craft\.\d+$", note["id"]) and note["id"] in contents, note["id"]
+        named = sorted(set(re.findall(r"\b(?:tool|workflow|formula|kernel):[a-z_0-9]+", note["text"])))
+        # the second step is fed by the first: each door the note names is looked for, and must be there and on
+        for door in named:
+            assert door in known and door not in off, (note["id"], door)
+    for note in touches:
+        assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
+    for note in orders:
+        assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]

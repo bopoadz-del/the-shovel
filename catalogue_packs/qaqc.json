@@ -751,5 +751,46 @@
       "approved": true,
       "purpose": "Produces a work inspection request form for a stated activity and location, run through run_workflow. For when the user asks to raise an inspection request for completed work to be inspected. Needs the activity, location and scope in the message. Inputs (run_workflow params): Activity (activity), Location (location), WIR number (wir_number)."
     }
+  ],
+  "craft": [
+    {
+      "id": "qaqc.craft.what_an_inspection_or_a_test_result_touches_in_other_subjects",
+      "kind": "note",
+      "text": "What an inspection or a test result touches in other subjects. A failed inspection holds the work that depends on it. The hold and the record of the non-conformance come first (kernel:contracts: formula:next_ncr_status gives the next state of a non-conformance record), then the programme is checked for the activities held and their float (kernel:planning), and the cost of the rework and of any time lost goes to the cost side (kernel:commercial). A passed inspection releases its hold point, and the activity behind it can start. Defects that repeat on the same work or from the same supplier are a risk to record, not only items to close (kernel:contracts: workflow:risk_register_auto_populate). After a serious safety incident the quality of the affected work is reviewed before it goes on (kernel:safety). Commissioning tests that pass open the way to handover; a test that fails moves the handover date, so the programme is checked. What starts a warranty or a defects period is read from the contract, never assumed.",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "qaqc.craft.order_of_work_closing_out_a_defect",
+      "kind": "note",
+      "text": "Order of work: closing out a defect. Record the defect: where it is, what the specification requires and what was found. Judge how serious it is from the specification's own acceptance limits (kernel:base: formula:tolerance_check where a measured value is set against a limit). Hold the work that would cover it up. Work the cost of the repair from the project's own rates. Record the non-conformance and follow its states to closure (kernel:contracts: formula:next_ncr_status). Track the repair, inspect again, and close it only on a passed inspection (workflow:wir_form).",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "qaqc.craft.order_of_work_from_commissioning_to_handover",
+      "kind": "note",
+      "text": "Order of work: from commissioning to handover. Gather the test results (workflow:commissioning_checklist) and track every deficiency to closure. Only then the completion certificate, under the contract's own conditions for it, quoted. Then the operation and maintenance manual (workflow:om_manual_generator), the training of the people who will run the asset, and the warranty register, each warranty's start and end read from the contract and the suppliers' documents (workflow:warranty_maintenance_schedule).",
+      "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    }
   ]
 }

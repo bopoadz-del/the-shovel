@@ -22,7 +22,11 @@ def _load(path):
 KERNELS = ["commercial", "planning", "quantities"]
 #: Craft entries the owner switched on: sheet 2's two with nothing in the way
 #: (owner, 12 Dec). Every other craft entry stays off.
-APPROVED_CRAFT = {f"planning.craft.00{n}" for n in range(1, 7)}
+# A worked case is named by its subject, the calculator it shows, so the list
+# of contents a turn carries says what it holds.
+APPROVED_CRAFT = {f"planning.craft.worked_case_{formula}_{n}"
+                  for formula in ("crew_days_from_rate_row", "monte_carlo_cost_percentiles",
+                                  "monte_carlo_percentiles") for n in (1, 2)}
 CRAFT = [(name, entry) for name in KERNELS
          for entry in _load(f"catalogue_packs/{name}.json").get("craft", [])
          if entry["kind"] == "example"]
