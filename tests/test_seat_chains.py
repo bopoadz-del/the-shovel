@@ -94,6 +94,66 @@ def test_a_result_written_as_the_sheet_holds_it_stays_in_the_answer_and_one_from
     assert all(millions(v) in out for v in (earned_value, planned_value, forecast))
 
 
+@pytest.mark.parametrize("data_date, completion, total, done", [
+    ("2025-03-02", "2025-11-30", 6400.0, 2150.0),
+    ("2026-01-10", "2026-06-27", 1890.5, 402.5),
+])
+def test_a_rate_to_finish_runs_from_the_data_date_to_the_contracts_date_and_stays_in_the_answer(
+        data_date, completion, total, done):
+    # The finding: live turns asked for the weekly output "to finish by the
+    # completion date" took one activity's finish from a tracker, never looked
+    # for the contract's date or the milestone, and one of them ran out of
+    # rounds. The same sitting read a certificate valued in a unit the bill does
+    # not pay in, and a capacity answer with no figure before the loss.
+    assert "not the finish of one activity" in _base_craft("A date the question names")
+    assert "go out together in one round" in _base_craft("Rounds are few")
+    assert "never offer a rate in a unit the bill does not hold" in _base_craft("A bill pays in its own unit")
+    assert "the full figure before the change" in _base_craft("The whole, then the change")
+    import json
+    from datetime import date
+
+    from app.agents.driver import loop
+    from app.agents.driver import sheet as ws
+
+    ask = (f"We have laid {done:,} m of {total:,} m at {data_date}. "
+           f"What must we lay each week to finish by {completion}?")
+    s = _sheet([{"id": "g1", "value": data_date, "unit": "date", "source": "user"},
+                {"id": "g2", "value": completion, "unit": "date", "source": "user"},
+                {"id": "g3", "value": total, "unit": "m", "source": "user"},
+                {"id": "g4", "value": done, "unit": "m", "source": "user"}],
+               [{"id": "s1", "entry": "formula:calendar_date_step",
+                 "inputs": {"start_date": "g1", "end_date": "g2"}},
+                {"id": "s2", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "g3", "a_unit": "m", "b": "g4", "b_unit": "m", "operator": "subtract"}},
+                # each step is fed by the one before: days become weeks, and the weeks divide what is left
+                {"id": "s3", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "s1", "b": 7, "operator": "divide"}},
+                {"id": "s4", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "s2", "a_unit": "m", "b": "s3", "operator": "divide"}}])
+    for n, step in enumerate(("s1", "s2", "s3", "s4")):
+        s = ws.run_step(s, step, f"c{n}")
+    assert all(row["status"] == "done" for row in s["steps"]), s["steps"]
+    held = {row["id"]: row["result"]["value"] for row in s["steps"]}
+    days = (date.fromisoformat(completion) - date.fromisoformat(data_date)).days
+    assert held["s1"] == days and held["s2"] == total - done
+    assert held["s4"] == pytest.approx((total - done) / (days / 7))
+
+    msgs = [{"role": "user", "content": ask},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c9", "type": "function", "function": {"name": "run_step", "arguments": json.dumps({"step": "s4"})}}]},
+            {"role": "tool", "name": "run_step", "tool_call_id": "c9",
+             "content": json.dumps({"ok": True, "sheet": s}, default=str)}]
+    left = f"{held['s2']:,.1f} m"
+    answer = f"There is {left} still to lay over the {days} days to {completion}."
+    out, _trail, report = loop.exit_check(answer, msgs)
+    assert report["figures_removed"] == [] and left in out
+
+    # a length that neither the user nor the sheet holds is taken out, with its sentence
+    invented = f"{round(held['s2'] * 1.37 + 11, 1):,} m"
+    out, _trail, report = loop.exit_check(answer + f" The tracker shows {invented} more.", msgs)
+    assert report["figures_removed"] == [invented] and invented not in out and left in out
+
+
 # -- door (schedule export): each export writes a workbook of its own -------------------
 
 @pytest.mark.parametrize("first, second", [
