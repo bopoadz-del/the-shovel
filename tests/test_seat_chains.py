@@ -135,3 +135,38 @@ def test_the_blocks_band_is_its_own_and_the_projects_limit_judges_the_score(prob
     from app.lib import formula_registry
     band = formula_registry.get("score_risk").fn(probability=probability, impact=impact)["band"]
     assert (band == "RED") != (score - project_limit > 0), "the block's band and the project's limit part ways here"
+
+
+@pytest.mark.parametrize("items, carried", [
+    ((("4,000", "12", "48,000.00"), ("2,500", "30", "75,000.00")), "190,000.00"),
+    ((("120", "55", "6,600.00"), ("80", "40", "3,200.00"), ("15", "300", "4,500.00")), "31,250.00"),
+])
+def test_a_carried_line_the_reader_marks_item_is_read_and_left_out_of_the_items_sum(items, carried):
+    # The seat turn: a section's page total, carried to collection, came back
+    # with kind item (its figure covers lines of the page that sit in another
+    # piece, so the arithmetic cannot call it a collection), and naming every id
+    # of the section summed it into the items. The note: read the description,
+    # never pass such a line to the aggregate, and never give a sum of rows as
+    # the bill's printed total.
+    from app.core import bill_aggregate as agg
+
+    note = _base_craft("Reading a bill of quantities")
+    for word in ("carried to collection", "kind column says item", "bill_rows_aggregate", "rate-only",
+                 "provisional sum", "Never add up a total yourself", "printed total"):
+        assert word in note, word
+    path = ("BILL 1 - GENERAL ITEMS",)
+    rows = [agg.SheetRow(path, f"A{n}", f"measured item {n}", "m2", q, r, a, [1])
+            for n, (q, r, a) in enumerate(items, start=1)]
+    rows.append(agg.SheetRow(path, "", "Carried to Collection", "", "", "", carried, [1]))
+    read = agg.read_section(rows, 1)
+    lines = [line.split(" | ") for line in read["rows"]]
+    assert lines[-1][3] == "Carried to Collection" and lines[-1][-1] == agg.ROW_ITEM, "the seat turn's reader kind"
+    everything = agg.aggregate_ids(rows, [line[0] for line in lines], measure=agg.MEASURE_AMOUNT)
+    # second step, fed by the first: the ids the read printed, carried line left out by its description
+    named = [line[0] for line in lines if "carried" not in line[3].lower()]
+    kept = agg.aggregate_ids(rows, named, measure=agg.MEASURE_AMOUNT)
+    item_total = sum(float(a.replace(",", "")) for _, _, a in items)
+    assert kept["count"] == len(items) and kept["sum"] == pytest.approx(item_total)
+    assert everything["sum"] - kept["sum"] == pytest.approx(float(carried.replace(",", ""))), "the double count"
+    left = kept["not_named"][0]
+    assert left["items_not_named"] == 1 and left["not_named_ids"] == [lines[-1][0]]

@@ -384,6 +384,19 @@
       "stage": 50,
       "approved": false,
       "verified_by": "read"
+    },
+    {
+      "id": "base.craft.003",
+      "kind": "note",
+      "text": "Reading a bill of quantities. A bill is set out in bills or sections, each under a printed heading (a number and a title); each section holds items, and an item row carries a reference, a description, a unit, a quantity, a rate and an amount (the quantity times the rate). Read an item's description with the heading and the lines above it: a description often goes on from them. Some lines are not items: a page total carried to collection, a total carried or brought forward, a collection page listing each page's carried total, and a summary listing each bill's total. Each holds a figure the bill already summed: read it, never sum it again with the items, and never pass its id to bill_rows_aggregate as an item, even when the reader's kind column says item; read the description to tell. A rate-only item has a rate and no quantity or amount: give its rate and no amount. A provisional sum, or a provisional quantity to be remeasured, is an allowance the bill names, not measured work: say so when you give it, and keep it apart when the question asks for measured work. Which reader: a row or a few rows by the words the bill prints, bill_rows_read with text; a whole section, bill_rows_read with the section number from its index (the index's sections are pieces of the derived copy, and one printed bill can span several, so use the headings and pages to find every piece); a count or a total of rows, bill_rows_aggregate with the ids you read; a page's, a bill's or the whole bill's total, the collection, carried or summary line the bill prints, read with bill_rows_read text. Never add up a total yourself, and never give a sum of rows as the bill's printed total: when both are wanted, give each and say which is which. A unit or a figure that reads garbled in the derived copy is reported as read and said to be so; when the page is attached as an image, read it there. bill_section_map reads only headings printed as Bill No. <n> in the document's indexed text; a bill built as a workbook lists its sections through bill_rows_read.",
+      "source": "the bill readers' results (app/agents/base/bill_rows.py and bill_section_map.py): a section's rows with their kind, and the collection lines a bill prints",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "read"
     }
   ],
   "rag": [
