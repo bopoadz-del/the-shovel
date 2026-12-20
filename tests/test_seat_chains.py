@@ -7,9 +7,10 @@ import pytest
 
 from app.agents.core import tool_registry
 from app.agents.driver import routes
-from tests.conftest import construction_kit_markers
+from tests.conftest import requires_construction_kit
 
-pytestmark = construction_kit_markers
+# A seat test runs under both profiles unless it needs the construction kit;
+# those carry the mark themselves, so the virgin mutation gate can run the rest.
 
 
 @pytest.fixture
@@ -169,6 +170,7 @@ def test_a_schedule_exported_before_another_still_reads_back_as_its_own(
     assert sorted(os.listdir(tmp_path)) == sorted(os.path.basename(os.path.dirname(p)) for p in (one, two))
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("over_mm, tolerance_mm", [(12, 10), (7, 5)])
 def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(workflow, over_mm, tolerance_mm):
     design = [1450, 1500]
@@ -189,6 +191,7 @@ def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(
 
 # -- switch (drawing reader): a drawing's measured area feeds the working sheet -----------
 
+@requires_construction_kit
 @pytest.mark.parametrize("width, depth, thickness", [(12, 8, 0.25), (30.5, 4, 0.15)])
 def test_a_slab_measured_from_its_drawing_becomes_a_volume_on_the_working_sheet(
         monkeypatch, tmp_path, width, depth, thickness):
@@ -430,6 +433,7 @@ def test_a_gangs_daily_outputs_become_man_hours_a_unit_and_the_stages_add_up(cre
 
 # -- teaching (craft notes, every subject pack): what a matter touches elsewhere, orders of work --
 
+@requires_construction_kit
 @pytest.mark.parametrize("pack_name", ["commercial", "contracts", "design", "planning", "procurement",
                                        "qaqc", "safety"])
 def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
