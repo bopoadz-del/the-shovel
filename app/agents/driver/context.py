@@ -80,7 +80,7 @@ def project_profile(project_id: Optional[str], user_id: Optional[str]) -> str:
 def notes_index(project_id: Optional[str]) -> str:
     """The index of the model's own notes in this project, one line each
     (name | size | date written | whether the owner kept it), as the
-    table of contents is given: names only, never a note's content. The model
+    catalogue index is given: names only, never a note's content. The model
     decides whether to read one; nothing here picks a note for the question.
     Discarded notes are not listed. Empty when there is no project or no note."""
     if not project_id:

@@ -843,8 +843,6 @@ def _taught_items() -> Tuple[List[Tuple[str, Dict[str, Any]]], Dict[str, Dict[st
     from app.agents.driver import kernel_packs
 
     packs = _packs_or_empty()
-    if not packs:
-        return [], {}
     basis = kernel_packs._entries()
     held = kernel_packs._held(packs, basis)
     out: Dict[str, Dict[str, List[Any]]] = {}
@@ -904,16 +902,12 @@ def master_table() -> str:
         body = group_lines(placed.get(kid) or [], kid)
         if not body:
             return []
-        head = listed.get(kid)
-        title = f"{kid} | {_one_line(head['name'], 80)} | {head['for'] or '-'}" if head else kid
-        seen.add(kid)
-        return [title] + body
+        return [kid] + body
 
     lines = ["Every job"]
     for kid in job_kernels:
         lines += kernel_section(kid)
-    loose = [i for i in listed if i not in seen and listed[i]["kind"] != "kernel"]
-    seen.update(loose)
+    loose = [i for i in listed if i not in seen]
     if loose:
         lines += ["not in a kernel"] + group_lines(loose, None)
     for sheet, kids in on_sheets:
@@ -922,9 +916,6 @@ def master_table() -> str:
             section += kernel_section(kid)
         if section:
             lines += [f"Sheet {sheet['id']}: {sheet['title']}"] + section
-    rest = sorted(i for i in listed if i not in seen)
-    if rest:
-        lines += ["kernels"] + [index_line(listed[i]) for i in rest]
     return "\n".join(lines)
 
 
