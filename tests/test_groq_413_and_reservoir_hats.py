@@ -842,7 +842,9 @@ async def test_om_outline_and_safety_briefing_from_operator_text():
 
     safety = await ConstructionContainer().safety_briefing({"text": M16}, {})
     assert safety["status"] == "success"
-    blob = (safety.get("briefing") or "").lower()
+    # The works stated reach the briefing as given (its scope); no advice prose.
+    blob = (safety.get("scope") or "").lower()
+    assert "briefing" not in safety
     assert "signage" in blob
     assert "speed" in blob
     assert "pedestrian" in blob
