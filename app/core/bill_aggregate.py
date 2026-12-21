@@ -950,20 +950,26 @@ def derived_bill_documents(project_id: str, document_id: str | None = None) -> l
 
 
 def _no_derived_reply(doc: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The reply when a bill has no derived row copy yet: the reason code, and
-    plain words that the rows are not built and which tool still reads the
-    document whole. With ``doc`` the words name that document, and the reply
-    carries its id and name so the next call can read it with that tool."""
+    """The reply when there is no derived bill row copy to read. It states only
+    what the code knows -- that this project, or this named document, has no
+    derived bill row copy, and the document's stored type -- and names the tool
+    that still reads the document whole (``fetch_document``). It does not call a
+    document a bill, or promise a copy: a document the derivation would not take
+    (not a bill by its own content) never gets one, so saying "not built yet"
+    of it would be false."""
     reply: dict[str, Any] = {"status": "error", "reason": NO_DERIVED_SHEET}
     if doc is None:
-        reply["message"] = ("No bill in this project has its rows built yet. "
-                            "Read a bill document whole with fetch_document.")
+        reply["message"] = ("No document in this project has a derived bill row copy. "
+                            "Read a document whole with fetch_document.")
         return reply
     name = doc.get("original_name") or ""
+    doc_type = str(doc.get("doc_type") or "")
     reply["document_id"] = doc.get("id")
     reply["filename"] = name
-    reply["message"] = (f"The rows of {name} are not built yet. "
-                        f"Read the document whole with fetch_document.")
+    reply["doc_type"] = doc_type
+    reply["message"] = (f"This document ({name}) has no derived bill row copy"
+                        + (f"; it is stored as a {doc_type}" if doc_type else "")
+                        + ". Read it whole with fetch_document.")
     return reply
 
 
