@@ -1247,6 +1247,27 @@
   ],
   "rag": [
     {
+      "id": "workflow:bim_analysis",
+      "fingerprint": "sha256:6ba0118bfa4e02ae",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Reads an IFC model, run through run_workflow (file_path): its schema, project, storeys and spaces, the count of elements in each category with their names and ids, and the slab floor area the model itself carries. For when the user gives an IFC model and asks what it contains or how many elements of a kind it has. It gives no advice and does not judge whether the model is complete: that is for you and the user to judge from the counts."
+    },
+    {
+      "id": "workflow:bim_clash_detection",
+      "fingerprint": "sha256:8c989e566e542c99",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Finds where elements of different categories overlap in one or more IFC models, run through run_workflow (file_path, discipline_models, clash_tolerance_mm): each clash with its two elements, their categories and the overlap, the count of elements checked, the method and the tolerance used. For when the user asks where a model's elements clash. It sets no agenda and gives no advice; elements of the same category are not tested against each other. State the tolerance when the user gives one; the one used is shown."
+    },
+    {
+      "id": "workflow:bim_extract",
+      "fingerprint": "sha256:a3106979a30df706",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Lists the elements an IFC model holds, run through run_workflow (file_path): each with its id, IFC type, category, name and the quantities the model carries, grouped by category with counts. For when the user asks for a model's elements or quantities to measure from. A quantity the model does not carry is not filled in."
+    },
+    {
       "id": "workflow:carbon_footprint_calculator",
       "fingerprint": "sha256:61e420caee4f6094",
       "stage": 100,

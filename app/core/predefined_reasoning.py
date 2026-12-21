@@ -72,6 +72,9 @@ SCOPED_DISPATCH_ALLOWLIST = frozenset({
     "qa_qc_inspection",
     "safety_briefing",
     "sympy_reason",
+    "bim_analysis",
+    "bim_clash_detection",
+    "bim_extract",
 })
 
 

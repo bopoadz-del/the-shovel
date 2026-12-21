@@ -1001,11 +1001,6 @@ class ConstructionDocumentsMixin:
             "extracted_quantities": extracted_quantities,
             "estimated_floor_area_m2": round(floor_area, 2),
             "clash_report": result.get("clash_report", {}),
-            "recommendations": [
-                "Run clash detection to identify coordination issues",
-                "Export quantities to BOQ for cost estimation",
-                "Verify element count against design intent — model completeness check recommended",
-            ],
         }
     def _extract_measurements_advanced(self, text: str, text_dict: Dict) -> List[Dict]:
         measurements = []
@@ -1155,12 +1150,16 @@ class ConstructionDocumentsMixin:
 
         # The block runs an intra-model clash report per file; aggregate across
         # the supplied discipline models. Cross-model clashing is not fabricated.
-        block_params = dict(p)
+        # The door hands its params over as input_data; a setting given there
+        # (the tolerance) governs the run just as one given in params does.
+        block_params = {k: v for k, v in data.items() if k not in ("ifc_file", "file_path", "discipline_models")}
+        block_params.update(p)
         block_params["run_clash_detection"] = True
         clashes: List[Dict] = []
         total_elements = 0
         models_processed: List[str] = []
         detection_method = "name_duplicate_proxy"
+        tolerance_mm = None
         for model_file in discipline_models:
             result = await block.process({"file_path": model_file}, block_params)
             if not isinstance(result, dict) or result.get("status") != "success":
@@ -1173,6 +1172,7 @@ class ConstructionDocumentsMixin:
             total_elements += result.get("element_count", 0)
             clash_report = result.get("clash_report", {})
             detection_method = clash_report.get("detection_method", detection_method)
+            tolerance_mm = clash_report.get("tolerance_mm", tolerance_mm)
             for c in clash_report.get("clashes", []):
                 clashes.append(self._normalize_block_clash(c, model_file))
 
@@ -1192,10 +1192,10 @@ class ConstructionDocumentsMixin:
                 "warnings": len([c for c in clashes if c["severity"] == "warning"]),
                 "clash_ratio_percent": round(clash_ratio * 100, 2),
                 "detection_method": detection_method,
+                "tolerance_mm": tolerance_mm,
             },
             "clashes": clashes[:100] if not p.get("full_report") else clashes,
             "by_discipline": by_discipline,
-            "coordination_meeting_agenda": self._generate_coordination_agenda(clashes),
         }
     async def om_manual_generator(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}

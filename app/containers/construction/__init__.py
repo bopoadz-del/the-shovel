@@ -1001,8 +1001,6 @@ class ConstructionContainer(
             for disc in clash.get("involved_disciplines", ["unknown"]):
                 result.setdefault(disc, []).append(clash)
         return result
-    def _generate_coordination_agenda(self, clashes: List[Dict]) -> List[str]:
-        return [f"Review {c['description']} ({c['clash_id']})" for c in clashes[:10]]
     @staticmethod
     def _wmo_conditions(code) -> str:
         """Map a WMO weather-interpretation code to a human label. 'unknown' when

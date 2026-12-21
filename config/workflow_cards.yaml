@@ -313,6 +313,29 @@ submittal_log_generator:
     contract_start_date: Contract start date
     review_days: Engineer review period in days (held default 14 if omitted)
 
+bim_analysis:
+  produces: What an IFC model holds - its schema, project, storeys, spaces, the count of elements in each category with their names and ids, and the slab floor area the model carries; no advice of its own
+  use_when: The user gives an IFC model and asks what it contains, how many elements of a kind it has, or its floor area
+  needs: The IFC model, attached to the message or in the project
+  inputs:
+    file_path: IFC model file
+
+bim_clash_detection:
+  produces: The pairs of elements whose boxes overlap in one or more IFC models, each with its two elements, categories and overlap, the count checked and the method used; no agenda or advice of its own
+  use_when: The user gives IFC models and asks where elements of different categories clash
+  needs: The IFC models, attached to the message or in the project; the clash tolerance in mm if the user states one
+  inputs:
+    file_path: IFC model file
+    discipline_models: Further IFC model files to check
+    clash_tolerance_mm: Clash tolerance in mm
+
+bim_extract:
+  produces: The elements an IFC model holds, each with its id, IFC type, category, name and the quantities the model carries, grouped by category with counts
+  use_when: The user gives an IFC model and asks for its elements or quantities to measure from
+  needs: The IFC model, attached to the message or in the project
+  inputs:
+    file_path: IFC model file
+
 sympy_reason:
   produces: The value of an arithmetic expression, or each bill row compared with the benchmark rate or the drawing quantity the caller gives - the variance percent, the z-score, the quantity difference and the cost impact, with the formula used - and the rows it could not compare; no band, verdict or advice of its own
   use_when: The user asks to work out an expression, or how far bill rates sit from benchmark rates or bill quantities from drawing quantities

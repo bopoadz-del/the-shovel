@@ -870,3 +870,84 @@ def test_figures_are_compared_with_no_fixed_band_and_a_quantity_difference_feeds
 
     empty = workflow("sympy_reason", {"boq_data": rows})
     assert "historical_benchmarks or drawing_data" in str(empty)
+
+
+# -- design (BIM, switched off): an IFC model read through the door; the clash run takes the caller's tolerance --
+
+def _ifc_wall_and_column(folder, column_x_m, column_side_mm):
+    """A storey holding one 5 m wall along x (0.2 m thick, from y=0) and one
+    square column centred on the wall's base line at column_x_m."""
+    import numpy as np
+    import ifcopenshell.api as api
+
+    f = api.run("project.create_file", version="IFC4")
+    project = api.run("root.create_entity", f, ifc_class="IfcProject", name="P")
+    api.run("unit.assign_unit", f)
+    model = api.run("context.add_context", f, context_type="Model")
+    body = api.run("context.add_context", f, context_type="Model", context_identifier="Body",
+                   target_view="MODEL_VIEW", parent=model)
+    storey = api.run("root.create_entity", f, ifc_class="IfcBuildingStorey", name="L0")
+    api.run("aggregate.assign_object", f, relating_object=project, products=[storey])
+    for ifc_class, name, x in (("IfcWall", "W1", 0.0), ("IfcColumn", "C1", column_x_m)):
+        element = api.run("root.create_entity", f, ifc_class=ifc_class, name=name)
+        api.run("spatial.assign_container", f, relating_structure=storey, products=[element])
+        if ifc_class == "IfcWall":
+            rep = api.run("geometry.add_wall_representation", f, context=body, length=5, height=3, thickness=0.2)
+        else:
+            profile = f.create_entity("IfcRectangleProfileDef", ProfileType="AREA",
+                                      XDim=column_side_mm, YDim=column_side_mm)
+            rep = api.run("geometry.add_profile_representation", f, context=body, profile=profile, depth=3)
+        api.run("geometry.assign_representation", f, product=element, representation=rep)
+        placement = np.eye(4)
+        placement[0][3] = x
+        api.run("geometry.edit_object_placement", f, product=element, matrix=placement)
+    path = folder / "model.ifc"
+    f.write(str(path))
+    return str(path)
+
+
+@pytest.mark.parametrize("column_x_m, column_side_mm, tolerance_mm", [
+    (2.0, 400, 25),
+    (3.5, 300, 60),
+])
+def test_an_ifc_model_is_read_and_its_elements_clash_at_the_tolerance_given_with_no_agenda(
+        workflow, tmp_path, column_x_m, column_side_mm, tolerance_mm):
+    import ast
+    import re
+
+    from app.agents.driver import catalogue
+
+    def field(answer, name):
+        return ast.literal_eval(re.search(rf"- \*\*{name}:\*\* (.+)", answer).group(1))
+
+    ids = {e["id"] for e in catalogue.entries()}
+    for door in ("bim_analysis", "bim_clash_detection", "bim_extract"):
+        assert f"workflow:{door}" in ids
+    assert routes.cards()["bim_clash_detection"]["inputs"]["clash_tolerance_mm"]
+
+    path = _ifc_wall_and_column(tmp_path, column_x_m, column_side_mm)
+    first = workflow("bim_extract", {"file_path": path})
+    assert first["ok"] is True
+    elements = {e["name"]: e for e in field(first["answer"], "building_elements")}
+    assert {elements["W1"]["ifc_type"], elements["C1"]["ifc_type"]} == {"IfcWall", "IfcColumn"}
+
+    read = workflow("bim_analysis", {"file_path": path})
+    counts = field(read["answer"], "element_counts")
+    assert counts[elements["W1"]["category"]] == 1 and counts[elements["C1"]["category"]] == 1
+    assert "recommendation" not in read["answer"]
+
+    # the clash names the two elements the first step listed, at the tolerance given
+    second = workflow("bim_clash_detection", {"file_path": path, "clash_tolerance_mm": tolerance_mm})
+    summary = field(second["answer"], "clash_summary")
+    assert summary["tolerance_mm"] == tolerance_mm
+    clashes = field(second["answer"], "clashes")
+    assert len(clashes) == 1
+    assert {clashes[0]["element_a"], clashes[0]["element_b"]} == {elements["W1"]["id"], elements["C1"]["id"]}
+    # the column runs half its side into the wall's 0.2 m thickness from its centre line
+    assert clashes[0]["overlap_mm"] == min(column_side_mm / 2, 200.0)
+    assert "agenda" not in second["answer"]
+
+    # a tolerance above the overlap the second step measured finds no clash
+    third = workflow("bim_clash_detection", {"file_path": path,
+                                             "clash_tolerance_mm": clashes[0]["overlap_mm"] + 1})
+    assert field(third["answer"], "clashes") == []
