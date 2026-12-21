@@ -88,10 +88,16 @@ def manhours_per_unit_from_source(
     crew_size: float | None = None,
     hours_per_day: float | None = None,
 ) -> dict:
-    """MH/unit = stated figure, else crew x hours of the day / output a day."""
+    """MH/unit = stated figure, else crew x hours of the day / output a day.
+    When it cannot be worked, the result says why and names the inputs the
+    crew working still needs, so the caller can ask for them."""
     worked = _one_source(stated_manhours_per_unit, output_per_day, crew_size, hours_per_day)
     if worked["manhours_per_unit"] is None:
-        raise ValueError(worked["not_worked"])
+        crew_working = {"output_per_day": output_per_day, "crew_size": crew_size,
+                        "hours_per_day": hours_per_day}
+        return {"error": worked["not_worked"],
+                "needs_input": [name for name, value in crew_working.items()
+                                if _positive(value) is None]}
     return worked
 
 
