@@ -1178,19 +1178,6 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
-    },
-    {
-      "id": "planning.craft.a_milestone_and_the_completion_date_against_the_data_date",
-      "kind": "note",
-      "text": "A milestone and the completion date against the data date. A time for completion written as days from access becomes a date only with the access date, so before saying a milestone cannot be dated look in the contract's own schedule of dates and in the programme for its start and completion. Set every such date against the data date of the progress record: a date already passed is said plainly, with how long ago, and the damages the contract attaches to it are named (priced only when asked). When a question says the completion date and names no activity, it is the contract's completion of the works; an activity's own planned finish in a tracker is a different date, and when the two differ the answer gives the rate needed for the contract's date and says what the activity's planned finish would make it. A rate to finish is what is left over the weeks from the data date to that date, never from today's date.",
-      "source": "seat reading of live turns, 20 Dec 2026: what the working sheets held against what the answers showed",
-      "date": "2026-12-21",
-      "validated": false,
-      "validated_by": null,
-      "validated_on": null,
-      "stage": 50,
-      "approved": true,
-      "verified_by": "read"
     }
   ],
   "rag": [
