@@ -1561,13 +1561,58 @@ _PROV_FIGURE_RE = re.compile(
 def _figure_mentions(text: str) -> list[tuple[re.Match, float]]:
     out: list[tuple[re.Match, float]] = []
     for m in _PROV_FIGURE_RE.finditer(text or ""):
-        if not (m.group("pre") or m.group("post")):
+        if not (m.group("pre") or m.group("post") or _scale_written(text, m)):
             continue  # a bare number (clause 4.2, page 12, a year) is not a figure
         try:
             out.append((m, float(m.group("num").replace(",", ""))))
         except ValueError:
             continue
     return out
+
+
+def _scale_written(text: str, m: re.Match) -> tuple[float, str, int] | None:
+    """The multiplier written straight after a figure's number ("22.08 M",
+    "4.5 million", "120k"): its factor, the word as written and where it
+    ends in ``text``; None when the number carries none. Read through the
+    one magnitude table the cost check already reads."""
+    from app.agents.runtime import _CG_MAGNITUDE, _CG_SUFFIX_RE
+
+    scale = _CG_SUFFIX_RE.match(text or "", m.end("num"))
+    if scale is None:
+        return None
+    return _CG_MAGNITUDE[scale.group(1).lower()], scale.group(1), scale.end()
+
+
+def _sizes_written(text: str, m: re.Match, value: float) -> tuple[float, ...]:
+    """The sizes a figure mention can be: the number as written and, when a
+    multiplier follows it, the number at that scale."""
+    scale = _scale_written(text, m)
+    return (value,) if scale is None else (value, value * scale[0])
+
+
+def _held_as_written(text: str, m: re.Match, written: float, decimals: int,
+                     held: Iterable[tuple[float, str | None]]) -> bool:
+    """True when ``held`` holds the figure mention ``m`` (its number
+    ``written`` with its sign, to ``decimals`` places), read as written.
+
+    A multiplier after the number ("22.08 M", "22,080 thousand") makes it
+    the same quantity at that scale, to the digits written: it is held by a
+    result that is that number times the multiplier, in a unit of the kind
+    written after the multiplier (or the currency before the number). A
+    short form that is also a unit ("m" is a metre) is that unit against a
+    result of the unit's kind, and the multiplier against any other: the
+    result on the sheet decides which it is."""
+    if held_by_a_tool(written, _mention_unit(text, m), decimals, held):
+        return True
+    scale = _scale_written(text, m)
+    if scale is None:
+        return False
+    factor, word, end = scale
+    as_unit = _unit_kind(word)
+    unit = (m.group("pre") or "").strip() or _unit_written_after(text[end:end + 48])
+    at_scale = [(n, u) for n, u in held
+                if not (as_unit and u and (_unit_kind(u) or ("",))[0] == as_unit[0])]
+    return held_by_a_tool(written * factor, unit, decimals - round(math.log10(factor)), at_scale)
 
 
 def _nums(text: str) -> list[float]:
@@ -1960,21 +2005,23 @@ def figure_provenance(
             # figure the user never typed can therefore never read user_input.
             written = -value if _written_negative(text, m) else value
             decimals = _written_decimals(m.group("num"))
+            sizes = _sizes_written(text, m, value)
             for nums, meta in (*calc_entries, *stated_entries):
                 if _RESULT_SIGN in meta:
                     # A step's result is one quantity: the answer's figure is
                     # it only at the precision written, in a unit of its kind,
                     # with the sign code wrote.
                     result = [(-n if meta[_RESULT_SIGN] else n, str(meta.get("unit") or "")) for n in nums]
-                    if not held_by_a_tool(written, _mention_unit(text, m), decimals, result):
+                    if not _held_as_written(text, m, written, decimals, result):
                         continue
-                elif not _match(value, _rescaled(nums)):
+                elif not any(_match(size, _rescaled(nums)) for size in sizes):
                     continue
                 entry = {"figure": fig, **{k: v for k, v in meta.items() if k != _RESULT_SIGN}}
                 break
             if entry is None:
                 for rec in attrib_pool:
-                    if _match(value, _nums(rec.text)):
+                    held = [size for size in sizes if _match(size, _nums(rec.text))]
+                    if held:
                         if enforce:
                             # B11: sentence-level grounding. The chunk's own
                             # sentence for the figure is recorded with its
@@ -1987,10 +2034,10 @@ def figure_provenance(
                             # strictly better, the answer gains one line
                             # surfacing that figure as the clause's figure
                             # instead of silently headlining the wrong one.
-                            sentence = _sentence_containing(rec.text, value)
+                            sentence = _sentence_containing(rec.text, held[0])
                             score = _subject_score(sentence, subject_tokens)
                             details = _competing_figure_sentences(
-                                rec.text, value, _figure_unit(m), subject_tokens)
+                                rec.text, held[0], _figure_unit(m), subject_tokens)
                             competing = [shown for shown, _sent, _sc in details]
                             entry = _entry_for_record(rec, fig, sentence=sentence)
                             entry["subject_score"] = score
@@ -2006,9 +2053,9 @@ def figure_provenance(
                         else:
                             entry = _entry_for_record(rec, fig)
                         break
-            if entry is None and _match(value, _rescaled(user_vals)):
+            if entry is None and any(_match(size, _rescaled(user_vals)) for size in sizes):
                 entry = {"figure": fig, "source": pt.SOURCE_USER}
-            if entry is None and _match(value, _rescaled(told_vals)):
+            if entry is None and any(_match(size, _rescaled(told_vals)) for size in sizes):
                 entry = {"figure": fig, "source": pt.SOURCE_USER_NOTE, "doc_name": pt.USER_NOTE_LABEL,
                          "sentence": _told_words(value, told_notes)}
             if entry is None and working and _match(value, working):
@@ -2016,7 +2063,7 @@ def figure_provenance(
             # A figure a tool result of this turn holds -- the number at the
             # precision the answer writes it to, in a unit of the same kind --
             # is that tool's figure, whichever tool returned it.
-            if entry is None and held_by_a_tool(written, _mention_unit(text, m), decimals, tools_hold):
+            if entry is None and _held_as_written(text, m, written, decimals, tools_hold):
 
                 entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "tool_result": True}
             if entry is None:
