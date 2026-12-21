@@ -37,7 +37,8 @@ class TestHistogramStepBridging:
              "trades": ["civil"], "predecessors": ["1.1"]},
         ]
         plan = ExecutionPlan(understanding="hist", steps=[
-            PlanStep(type="resource_histogram", args={"period_unit": "week", "work_weekdays": [6, 0, 1, 2, 3]},
+            PlanStep(type="resource_histogram", args={"period_unit": "week", "work_weekdays": [6, 0, 1, 2, 3],
+                                                       "crew_per_trade": 4},
                      description="time-phase"),
         ])
         run = await PlanExecutor().run(plan, session)
@@ -66,12 +67,13 @@ class TestHistogramStepBridging:
         session = ProjectSession.new("t-del", user_id="t")
         session.data["manpower"] = {
             "period_unit": "month",
-            "periods": [{"index": 0, "label": "M1", "total": 42.0, "by_trade": {}}],
+            "periods": [{"index": 0, "label": "M1", "total": 42.0, "by_trade": {},
+                         "peak_persons": 42.0}],
             "peak_total": 42.0, "peak_period": "M1",
             "by_trade_totals": {}, "total_manhours": 6720.0,
         }
         text = deliver_histogram(session, deliverable=True)
-        assert "norms-derived" in text and "M1: 42 workers" in text
+        assert "norms-derived" in text and "M1: 42" in text
         assert "Peak manpower 42" in text
 
     def test_deliver_histogram_empty_is_honest(self):

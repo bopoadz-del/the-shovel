@@ -222,7 +222,7 @@ class CostScheduleExportRequest(_ProjectWorkingWeek):
     currency: str = ""
     activities: List[Dict[str, Any]] = Field(..., description="cost-loaded OR generate_wbs activities")
     day_rate: Optional[float] = Field(None, description="opt-in indicative labor rate/day; no cost column without it")
-    crew_per_trade: int = Field(4, description="heads per assigned trade when deriving manpower")
+    crew_per_trade: Optional[int] = Field(None, description="heads per assigned trade, the caller's own; with none, an activity that states no headcount has none and its man-days are not counted")
     start_date: Optional[str] = Field(None, description="ISO date to calendar-date the milestones")
 
 
@@ -240,7 +240,7 @@ class ScheduleFromBriefRequest(_ProjectWorkingWeek):
     project_type: Optional[str] = None
     start_date: Optional[str] = None
     day_rate: Optional[float] = Field(None, description="opt-in indicative labor rate/day")
-    crew_per_trade: int = 4
+    crew_per_trade: Optional[int] = Field(None, description="heads per assigned trade, the caller's own; with none, an activity that states no headcount has none and its man-days are not counted")
     duration_overrides: Optional[Any] = Field(
         None,
         description="Activity-name substring → working days (e.g. {\"slab\": 6}).",
@@ -294,7 +294,7 @@ class ScheduleFromBOQRequest(_ProjectWorkingWeek):
     currency: str = ""
     start_date: Optional[str] = None
     day_rate: Optional[float] = Field(None, description="opt-in indicative labor rate/day")
-    crew_per_trade: int = 4
+    crew_per_trade: Optional[int] = Field(None, description="heads per assigned trade, the caller's own; with none, an activity that states no headcount has none and its man-days are not counted")
 
 
 class ScheduleFromDocumentRequest(_ProjectWorkingWeek):
@@ -310,7 +310,7 @@ class ScheduleFromDocumentRequest(_ProjectWorkingWeek):
     project_type: Optional[str] = None
     start_date: Optional[str] = None
     day_rate: Optional[float] = Field(None, description="opt-in indicative labor rate/day")
-    crew_per_trade: int = 4
+    crew_per_trade: Optional[int] = Field(None, description="heads per assigned trade, the caller's own; with none, an activity that states no headcount has none and its man-days are not counted")
     duration_overrides: Optional[Any] = Field(
         None,
         description="Activity-name substring → working days (e.g. {\"slab\": 6}).",
@@ -1048,7 +1048,7 @@ def _workbook_from_wbs_activities(
     currency: str = "",
     start_date: Optional[str] = None,
     day_rate: Optional[float] = None,
-    crew_per_trade: int = 4,
+    crew_per_trade: Optional[int] = None,
     target_milestones: Optional[List[Dict[str, Any]]] = None,
     wbs_tree: Optional[Dict[str, Any]] = None,
     working_week: Optional[Dict[str, Any]] = None,

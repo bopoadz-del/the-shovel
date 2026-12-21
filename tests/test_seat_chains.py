@@ -26,9 +26,9 @@ def workflow(monkeypatch):
     monkeypatch.setattr(llm_client, "complete", no_model)
     tool_registry.load()
 
-    def run(name, params):
+    def run(name, params, message=""):
         return asyncio.new_event_loop().run_until_complete(routes.run(
-            {"workflow": name, "deliverable": False, "params": params}, "", None, None, None))
+            {"workflow": name, "deliverable": False, "params": params}, message, None, None, None))
     return run
 
 
@@ -178,6 +178,89 @@ def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(
     assert "APPROVED" in again and "Every compared measurement is within the tolerance" in again
 
 
+# -- door (reading a long document): read on from where it stopped, search inside one doc --
+
+
+@pytest.mark.parametrize("marker, page", [("qzlatermarker", 7), ("zxdeepphrase", 12)])
+def test_a_long_document_is_read_on_from_where_it_stopped_and_searched_inside(
+        monkeypatch, marker, page):
+    # The finding (seat, 21 Dec): a long document could only be read from its
+    # start, cut at the cap, with no word of how to go on, and a search could
+    # not be kept to one document. Long-document chains ran out the turn.
+    import app.agents.runtime as runtime
+    from app.agents.base.tools import handle_fetch_document, handle_search_project_documents
+    from app.core import doc_index, document_ref
+    from app.core import projects as _projects
+    from app.core.rag import retriever as retr
+
+    def run(coro):
+        return asyncio.new_event_loop().run_until_complete(coro)
+
+    # A document whose text runs past one read, the marker in its later part.
+    # The read window is wide, but the tool-result cap is small, so the reply
+    # is trimmed to the cap -- the case the live defect skipped text over.
+    import json as _json
+    monkeypatch.setattr(runtime, "_effective_fetch_document_max_chars", lambda: 100_000)
+    monkeypatch.setattr(runtime, "_effective_tool_result_max_chars", lambda: 600)
+    text = ("x" * 400) + marker + ("y" * 400)
+    doc = {"id": "d-long", "original_name": "report.txt", "file_path": "/x", "doc_type": "spec"}
+    monkeypatch.setattr(_projects, "list_documents", lambda pid, **_k: [doc] if pid == "p" else [])
+    monkeypatch.setattr(document_ref, "resolve", lambda docs, key: doc if docs else None)
+    monkeypatch.setattr(runtime, "_fetch_corpora", lambda pid: [])
+    monkeypatch.setattr(retr, "available", lambda: False)
+    monkeypatch.setattr(doc_index, "extract_document_text", lambda path, name: text)
+
+    class _Fetch:
+        name = "fetch_document"
+        project_id = "p"
+
+        def __init__(self, start):
+            self.args = {"document_id": "d-long", "start": start}
+
+    # Step 1: a read from the start stops with truncated and a next. read_to
+    # names the characters actually delivered (not a wider window), and the
+    # whole reply fits the cap, so nothing is cut behind read_to.
+    first = run(handle_fetch_document(_Fetch(0)))["result"]
+    assert first["truncated"] is True and first["of"] == len(text)
+    assert first["read_from"] == 0 and first["read_to"] == len(first["content"])
+    assert first["content"] == text[:first["read_to"]]
+    assert first["next"] and f"start={first['read_to']}" in first["next"]
+    assert len(_json.dumps(first, default=str)) <= 600
+
+    # Step 2, fed by step 1's own read_to: the read begins exactly where the
+    # shown text ended -- the two reads join with no gap, so no text is skipped.
+    second = run(handle_fetch_document(_Fetch(first["read_to"])))["result"]
+    assert second["read_from"] == first["read_to"]
+    assert second["content"] == text[first["read_to"]:second["read_to"]]
+    assert text[:second["read_to"]] == first["content"] + second["content"]
+
+    # ...and a search kept to that one document returns a passage whose page
+    # lies in the later part, not another file's hit.
+    monkeypatch.setattr("app.core.rag.retrieval_worker.enabled", lambda: False)
+    monkeypatch.setattr(retr, "_doc_name_for_id", lambda d: "report.txt")
+
+    class _Chunk:
+        def __init__(self, cid, did, score, txt, pg):
+            self.chunk_id, self.doc_id, self.score = cid, did, score
+            self.text, self.page, self.layer = txt, pg, "own"
+
+    pool = [
+        _Chunk("c-late", "d-long", 0.90, f"alpha beta {marker} gamma delta", page),
+        _Chunk("c-other", "d-other", 0.95, f"{marker} in another file", 1),
+    ]
+    monkeypatch.setattr(retr, "retrieve_with_filter", lambda q, pid, k=5, **_k: (list(pool), 0))
+
+    class _Search:
+        name = "search_project_documents"
+        project_id = "p"
+        args = {"query": marker, "top_k": 5, "document_id": "d-long"}
+
+    rows = run(handle_search_project_documents(_Search()))["result"]["results"]
+    assert rows and {r["document_id"] for r in rows} == {"d-long"}
+    assert marker in rows[0]["snippet"]
+    assert rows[0]["page"] == page
+
+
 # -- switch (drawing reader): a drawing's measured area feeds the working sheet -----------
 
 @requires_construction_kit
@@ -258,6 +341,7 @@ def _sheet(givens, plan):
     return s
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("dims, factor", [((12, 1.5, 2), 1.25), ((6, 4, 1.5), 1.3)])
 def test_a_step_named_by_the_sheets_own_answer_runs_and_feeds_the_next(dims, factor):
     # The seat turn: run_step on an id the plan did not hold, and a plan step on a
@@ -295,6 +379,7 @@ def test_a_step_named_by_the_sheets_own_answer_runs_and_feeds_the_next(dims, fac
     assert done["s2"]["status"] == "done" and done["s2"]["result"]["value"] == pytest.approx(bank)
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("probability, impact, project_limit", [(3, 4, 15), (2, 2, 3)])
 def test_the_blocks_band_is_its_own_and_the_projects_limit_judges_the_score(probability, impact, project_limit):
     # The seat turn: score_risk handed back its fixed band and 'requires action'.
@@ -321,6 +406,7 @@ def test_the_blocks_band_is_its_own_and_the_projects_limit_judges_the_score(prob
     assert (band == "RED") != (score - project_limit > 0), "the block's band and the project's limit part ways here"
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("items, carried", [
     ((("4,000", "12", "48,000.00"), ("2,500", "30", "75,000.00")), "190,000.00"),
     ((("120", "55", "6,600.00"), ("80", "40", "3,200.00"), ("15", "300", "4,500.00")), "31,250.00"),
@@ -358,6 +444,7 @@ def test_a_carried_line_the_reader_marks_item_is_read_and_left_out_of_the_items_
 
 # -- teaching (commercial pack craft): the productivity report and the reconciliation ----
 
+@requires_construction_kit
 @pytest.mark.parametrize("agreed, site_reported, last_actual", [(1180, 1250, 310), (642.5, 600, 75)])
 def test_the_agreed_production_corrects_the_plans_last_actual(agreed, site_reported, last_actual):
     # The finding: the platform taught nothing on who reports labour productivity,
@@ -389,6 +476,7 @@ def test_the_agreed_production_corrects_the_plans_last_actual(agreed, site_repor
 
 # -- teaching (planning pack craft): production rates from several sources ---------------
 
+@requires_construction_kit
 @pytest.mark.parametrize("crew, day_hours, stage_outputs", [(2, 8, (40, 16)), (5, 10, (125, 62.5))])
 def test_a_gangs_daily_outputs_become_man_hours_a_unit_and_the_stages_add_up(crew, day_hours, stage_outputs):
     # The finding: one stage's rate was given as the whole item's, on an assumed
@@ -629,84 +717,308 @@ async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read
     assert unset["read"] is False and drawing_vision.SETTING in unset["reason"]
 
 
-# -- door (reading a long document): read on from where it stopped, search inside one doc --
+@pytest.mark.parametrize("rows", [
+    [("A", 5, []), ("B", 3, ["A"]), ("C", 4, ["A"]), ("D", 2, ["B", "C"])],
+    [("P", 2, []), ("Q", 6, ["P"]), ("R", 1, ["P"]), ("S", 3, ["Q", "R"])],
+])
+def test_bar_chart_then_compression_fed_by_its_critical_bars(workflow, rows):
+    import re
+    acts = [{"id": i, "name": f"activity {i}", "duration": d, "predecessors": p} for i, d, p in rows]
+    bar = workflow("bar_chart", {"activities": acts})["answer"]
+    # no working week given: working days only, and the answer says dates need the week
+    assert "no working week is assumed" in bar and " 20" not in bar
+    total = int(re.search(r"over (\d+) working days", bar).group(1))
+    critical = re.findall(r"^- (\w+) activity \w+: day \d+ to day \d+, critical$", bar, re.M)
+    assert critical and len(critical) < len(rows)
+    # the second step is fed by the first: one day off the longest critical bar
+    longest = max(critical, key=lambda i: next(d for j, d, _ in rows if j == i))
+    out = workflow("compress_schedule", {
+        "activities": acts, "reductions": {longest: 1},
+        "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-03-01"})["answer"]
+    assert f"Cuts as given: {longest} by 1 days." in out
+    assert f"Duration {total} working days before, {total - 1} after (1 saved)" in out
+    assert "finishes 2027-03-" in out and "no working week" not in out
+    # a cut the caller did not give whole is refused by its row, never rounded
+    refused = str(workflow("compress_schedule", {"activities": acts, "reductions": {longest: 1.5}}))
+    assert f"reduction for {longest}" in refused and "Cuts as given" not in refused
+    # the same bars dated on the project's own week; a week with no start, a start that
+    # is not a date, and a network that loops are each said, never filled in
+    week = {"activities": acts, "work_weekdays": [0, 1, 2, 3, 4]}
+    dated = workflow("bar_chart", {**week, "start_date": "2027-03-01"})["answer"]
+    assert f"(2027-03-01 to " in dated and "working days from the start" not in dated
+    assert "need the project start date" in workflow("bar_chart", week)["answer"]
+    assert "is not YYYY-MM-DD" in str(workflow("bar_chart", {**week, "start_date": "2027-13-01"}))
+    assert "not weekday numbers" in str(workflow("bar_chart", {**week, "work_weekdays": "weekdays"}))
+    uncut = str(workflow("compress_schedule", {"activities": acts}))
+    assert "compression needs reductions" in uncut and "Cuts as given" not in uncut
+    loop = [dict(a, predecessors=[acts[-1]["id"]]) if n == 0 else a for n, a in enumerate(acts)]
+    looped = str(workflow("bar_chart", {"activities": loop}))
+    assert "Bar chart:" not in looped and "ircular" in looped
+    # the doors the model calls are these plans, run by these steps, written by these renderers
+    from app.core import plan_executor, predefined_reasoning as pr
+    assert (pr.WORKFLOW_REGISTRY["bar_chart"], pr.DELIVER_REGISTRY["bar_chart"]) == (
+        pr.build_bar_chart_plan, pr.deliver_bar_chart)
+    assert (pr.WORKFLOW_REGISTRY["compress_schedule"], pr.DELIVER_REGISTRY["compress_schedule"]) == (
+        pr.build_compress_plan, pr.deliver_compress)
+    steps = [s.type for b in (pr.build_bar_chart_plan, pr.build_compress_plan)
+             for s in b({"params": {"activities": acts}}).steps]
+    assert steps == ["gantt", "compress"] and all(
+        callable(h) for h in (plan_executor.PlanExecutor._step_gantt, plan_executor.PlanExecutor._step_compress))
+    assert pr._network_args({"params": week})["work_weekdays"] == [0, 1, 2, 3, 4]
+    assert pr._dates_line(type("S", (), {"data": {"dates_missing": None}})()) == []
 
 
-@pytest.mark.parametrize("marker, page", [("qzlatermarker", 7), ("zxdeepphrase", 12)])
-def test_a_long_document_is_read_on_from_where_it_stopped_and_searched_inside(
-        monkeypatch, marker, page):
-    # The finding (seat, 21 Dec): a long document could only be read from its
-    # start, cut at the cap, with no word of how to go on, and a search could
-    # not be kept to one document. Long-document chains ran out the turn.
-    import app.agents.runtime as runtime
-    from app.agents.base.tools import handle_fetch_document, handle_search_project_documents
-    from app.core import doc_index, document_ref
-    from app.core import projects as _projects
-    from app.core.rag import retriever as retr
+@pytest.mark.parametrize("week, start, rows", [
+    ([6, 0, 1, 2, 3], "2027-03-07", [("P1", 6, []), ("P2", 8, ["P1"]), ("P3", 4, ["P2"]), ("P4", 10, ["P1"])]),
+    ([0, 1, 2, 3, 4], "2027-05-03", [("K", 3, []), ("L", 7, ["K"]), ("M", 2, ["K"])]),
+])
+def test_a_dated_bar_ends_on_its_last_worked_day_and_the_cut_moves_it_back(workflow, week, start, rows):
+    # The finding: the bar chart and compression printed the early-finish date as
+    # projected, the working day AFTER the last one worked, one day late on every bar.
+    import re
+    from datetime import date, timedelta
 
-    def run(coro):
-        return asyncio.new_event_loop().run_until_complete(coro)
+    def nth_worked(n):  # the n-th worked date (1 = the start's), counted on the week given
+        d, seen = date.fromisoformat(start), 0
+        while True:
+            if d.weekday() in week:
+                seen += 1
+                if seen == n:
+                    return d
+            d += timedelta(days=1)
 
-    # A document whose text runs past one read, the marker in its later part.
-    # The read window is wide, but the tool-result cap is small, so the reply
-    # is trimmed to the cap -- the case the live defect skipped text over.
-    import json as _json
-    monkeypatch.setattr(runtime, "_effective_fetch_document_max_chars", lambda: 100_000)
-    monkeypatch.setattr(runtime, "_effective_tool_result_max_chars", lambda: 600)
-    text = ("x" * 400) + marker + ("y" * 400)
-    doc = {"id": "d-long", "original_name": "report.txt", "file_path": "/x", "doc_type": "spec"}
-    monkeypatch.setattr(_projects, "list_documents", lambda pid, **_k: [doc] if pid == "p" else [])
-    monkeypatch.setattr(document_ref, "resolve", lambda docs, key: doc if docs else None)
-    monkeypatch.setattr(runtime, "_fetch_corpora", lambda pid: [])
-    monkeypatch.setattr(retr, "available", lambda: False)
-    monkeypatch.setattr(doc_index, "extract_document_text", lambda path, name: text)
+    from app.lib import pm_computations
+    from app.schemas.cpm import Activity, CPMInput, Dependency, WorkCalendar
 
-    class _Fetch:
-        name = "fetch_document"
-        project_id = "p"
+    # the kernel first: both CPM passes date each activity's last worked day on the week given
+    net = CPMInput(activities=[Activity(id=i, name=f"activity {i}", duration=d,
+                                        predecessors=[Dependency(predecessor_id=x) for x in p])
+                               for i, d, p in rows],
+                   project_start=date.fromisoformat(start), calendar=WorkCalendar(work_weekdays=week))
+    for cpm in (pm_computations.compute_cpm, pm_computations.run_cpm):
+        for r in cpm(net).results:
+            assert r.last_worked_day == nth_worked(r.early_finish_day), (cpm.__name__, r)
 
-        def __init__(self, start):
-            self.args = {"document_id": "d-long", "start": start}
+    acts = [{"id": i, "name": f"activity {i}", "duration": d, "predecessors": p} for i, d, p in rows]
+    args = {"activities": acts, "work_weekdays": week, "start_date": start}
+    bar = workflow("bar_chart", args)["answer"]
+    bars = {m[0]: (int(m[1]), int(m[2]), m[3]) for m in
+            re.findall(r"^- (\w+) activity \w+: day (\d+) to day (\d+) \(\S+ to (\S+)\)", bar, re.M)}
+    assert set(bars) == {i for i, _, _ in rows}
+    for _sd, end_day, finish in bars.values():
+        # a bar ending after day N of work ends on the N-th worked date, a day of the week given
+        assert finish == nth_worked(end_day).isoformat(), bar
+        assert date.fromisoformat(finish).weekday() in week
+    # the second step is fed by the first: a day off the bar that ends last moves its finish
+    # back to the worked day before the one the chart printed
+    last = max(bars, key=lambda i: bars[i][1])
+    out = workflow("compress_schedule", {**args, "reductions": {last: 1}})["answer"]
+    after = re.search(rf"^- {last}: \d+ days, total float \d+, finishes (\S+)$", out, re.M).group(1)
+    assert after == nth_worked(bars[last][1] - 1).isoformat(), out
 
-    # Step 1: a read from the start stops with truncated and a next. read_to
-    # names the characters actually delivered (not a wider window), and the
-    # whole reply fits the cap, so nothing is cut behind read_to.
-    first = run(handle_fetch_document(_Fetch(0)))["result"]
-    assert first["truncated"] is True and first["of"] == len(text)
-    assert first["read_from"] == 0 and first["read_to"] == len(first["content"])
-    assert first["content"] == text[:first["read_to"]]
-    assert first["next"] and f"start={first['read_to']}" in first["next"]
-    assert len(_json.dumps(first, default=str)) <= 600
 
-    # Step 2, fed by step 1's own read_to: the read begins exactly where the
-    # shown text ended -- the two reads join with no gap, so no text is skipped.
-    second = run(handle_fetch_document(_Fetch(first["read_to"])))["result"]
-    assert second["read_from"] == first["read_to"]
-    assert second["content"] == text[first["read_to"]:second["read_to"]]
-    assert text[:second["read_to"]] == first["content"] + second["content"]
+# -- door (generate_wbs): a bill row with no duration is named, never 0 working days --
 
-    # ...and a search kept to that one document returns a passage whose page
-    # lies in the later part, not another file's hit.
-    monkeypatch.setattr("app.core.rag.retrieval_worker.enabled", lambda: False)
-    monkeypatch.setattr(retr, "_doc_name_for_id", lambda d: "report.txt")
+@pytest.mark.parametrize("rated, rows, days", [
+    (("D10", "Topsoil strip", "m2", 2000, "500 m2/day", 4),
+     [("E10", "General excavation", "m3", 800), ("F20", "Reinforced concrete in foundations", "m3", 240),
+      ("U10", "Blockwork walls", "m2", 2200)], [6, 9, 12]),
+    (("A1", "Site clearance", "m2", 3000, "1000 m2/day", 3), [("B2", "Paving slabs", "m2", 450)], [7]),
+])
+def test_bill_rows_with_no_duration_are_named_then_scheduled_on_the_durations_given(workflow, rated, rows, days):
+    # The finding: four measured bill rows with no output rate came back as
+    # "Schedule built: 4 activities over 0 working days (0 on the critical
+    # path)". The door had left them unscheduled and said so; the answer
+    # dropped that and printed the empty network's 0 as the programme.
+    key, desc, unit, qty, rate, rated_days = rated
+    items = [{"item_key": key, "description": desc, "unit": unit, "quantity": qty, "productivity_rate": rate}]
+    items += [{"item_key": k, "description": d, "unit": u, "quantity": q} for k, d, u, q in rows]
+    first = str(workflow("generate_wbs", {"boq_items": items}))
+    assert "0 working days" not in first and f"{len(rows)} have no duration" in first, first
+    # the row with its own rate is scheduled on it, and only that row
+    assert f"The other 1 run over {rated_days} working days (1 on the critical path)" in first, first
+    named = [n for n in (f"{k} {d}" for k, d, _u, _q in rows) if n in first]
+    assert len(named) == len(rows) and f"{key} {desc}" not in first.split("have no duration")[1].split(" run over ")[0], first
+    # the second step is fed by the first: the rows it named get their durations, and only then run
+    overrides = [{"match": n, "days": d} for n, d in zip(named, days)]
+    second = str(workflow("generate_wbs", {"boq_items": items, "duration_overrides": overrides}))
+    assert "have no duration" not in second, second
+    assert f"over {rated_days + sum(days)} working days ({len(items)} on the critical path)" in second, second
 
-    class _Chunk:
-        def __init__(self, cid, did, score, txt, pg):
-            self.chunk_id, self.doc_id, self.score = cid, did, score
-            self.text, self.page, self.layer = txt, pg, "own"
 
-    pool = [
-        _Chunk("c-late", "d-long", 0.90, f"alpha beta {marker} gamma delta", page),
-        _Chunk("c-other", "d-other", 0.95, f"{marker} in another file", 1),
-    ]
-    monkeypatch.setattr(retr, "retrieve_with_filter", lambda q, pid, k=5, **_k: (list(pool), 0))
+# -- door (generate_wbs): a crew not given is stated missing, never a crew of 4 --
 
-    class _Search:
-        name = "search_project_documents"
-        project_id = "p"
-        args = {"query": marker, "top_k": 5, "document_id": "d-long"}
+@pytest.mark.parametrize("rows, crew", [
+    ([("D10", "Topsoil strip", "m2", 2000, "500 m2/day", 4), ("E10", "General excavation", "m3", 800, "100 m3/day", 8)], 3),
+    ([("A1", "Site clearance", "m2", 3000, "1000 m2/day", 3)], 5),
+])
+def test_a_schedule_with_no_crew_names_its_rows_then_counts_man_days_on_the_crew_given(workflow, rows, crew):
+    # The finding: with no crew given, the plan filled in 4 heads per trade and
+    # printed man-days the caller never supplied a figure for.
+    items = [{"item_key": k, "description": d, "unit": u, "quantity": q, "productivity_rate": r}
+             for k, d, u, q, r, _days in rows]
+    first = str(workflow("generate_wbs", {"boq_items": items}))
+    assert "man-days." not in first and f"no crew was given for {len(rows)} activities" in first, first
+    named = [f"{k} {d}" for k, d, *_ in rows if f"{k} {d}" in first.split("no crew was given")[1]]
+    assert len(named) == len(rows), first
+    # the second step is fed by the first: the crew the answer asked for is given, and only then counted
+    second = str(workflow("generate_wbs", {"boq_items": items, "crew_per_trade": crew}))
+    assert "no crew was given" not in second, second
+    assert f"Total effort is about {crew * sum(r[-1] for r in rows):,} man-days." in second, second
 
-    rows = run(handle_search_project_documents(_Search()))["result"]["results"]
-    assert rows and {r["document_id"] for r in rows} == {"d-long"}
-    assert marker in rows[0]["snippet"]
-    assert rows[0]["page"] == page
+
+# -- door (generate_wbs): the S-curve the workbook draws is in the answer, as figures --
+
+@pytest.mark.parametrize("rows, crew, week", [
+    ([("D10", "Topsoil strip", "m2", 2000, "500 m2/day", 4), ("E10", "General excavation", "m3", 800, "100 m3/day", 8)], 3,
+     [0, 1, 2, 3, 4]),
+    ([("A1", "Site clearance", "m2", 3000, "1000 m2/day", 3), ("B2", "Paving slabs", "m2", 450, "50 m2/day", 9)], 2,
+     [6, 0, 1, 2, 3, 4]),
+])
+def test_a_schedule_gives_its_s_curve_by_working_day_then_by_the_week_given(workflow, rows, crew, week):
+    # The finding: the cost-loaded workbook held the S-curve (man-days per
+    # period, cumulative) and the answer dropped it.
+    import re
+    items = [{"item_key": k, "description": d, "unit": u, "quantity": q, "productivity_rate": r}
+             for k, d, u, q, r, _days in rows]
+    first = str(workflow("generate_wbs", {"boq_items": items, "crew_per_trade": crew}))
+    total = crew * sum(r[-1] for r in rows)
+    daily = re.findall(r"Working day (\d+) \(days [\d-]+\): ([\d,]+), cumulative ([\d,]+)", first)
+    assert "S-curve (man-days per working day, cumulative)" in first and daily, first
+    assert len(daily) == sum(r[-1] for r in rows) and int(daily[-1][2].replace(",", "")) == total, first
+    assert sum(int(m.replace(",", "")) for _p, m, _c in daily) == total, first
+    # the second step is fed by the first: the working week it needs for weekly rows is given
+    second = str(workflow("generate_wbs", {"boq_items": items, "crew_per_trade": crew, "work_weekdays": week}))
+    weekly = re.findall(r"Week (\d+) \(days [\d-]+\): ([\d,]+), cumulative ([\d,]+)", second)
+    assert "S-curve (man-days per week, cumulative)" in second, second
+    assert len(weekly) == -(-len(daily) // len(week)), second
+    assert weekly[-1][2] == daily[-1][2], second
+
+
+# -- door (resource_histogram): planned from bill rows, a crew not given is stated missing --
+
+@pytest.mark.parametrize("rows, crew", [
+    ([("E10", "General excavation", "m3", 800, "100 m3/day", 8), ("U10", "Blockwork walls", "m2", 2200, "200 m2/day", 11)], 3),
+    ([("A1", "Site clearance", "m2", 3000, "1000 m2/day", 3)], 6),
+])
+def test_a_histogram_from_bill_rows_names_rows_with_no_crew_then_counts_the_crew_given(workflow, rows, crew):
+    # The finding: with no crew given, the histogram from bill rows filled in
+    # 4 heads per trade and printed "W1: 4 workers" nobody had supplied.
+    items = [{"item_key": k, "description": d, "unit": u, "quantity": q, "productivity_rate": r}
+             for k, d, u, q, r, _days in rows]
+    week = [0, 1, 2, 3, 4]
+    first = str(workflow("resource_histogram", {"boq_items": items, "work_weekdays": week}))
+    assert "workers" not in first.split("no crew was given")[0] and f"no crew was given for {len(rows)} activities" in first, first
+    assert all(f"{k} {d}" in first for k, d, *_ in rows), first
+    # the second step is fed by the first: the crew it asked for is given, and only then counted
+    second = str(workflow("resource_histogram", {"boq_items": items, "work_weekdays": week, "crew_per_trade": crew}))
+    assert "no crew was given" not in second, second
+    assert f"Peak manpower {crew} on one day, in W1" in second, second
+
+
+# -- door (resource_histogram): the period comes from the caller, never from the wording --
+
+@pytest.mark.parametrize("message, acts", [
+    ("How many workers per week? We are not counting by the month.",
+     [("A1", "Formwork", 12, [], {"Carpenter": 4}), ("A2", "Rebar", 10, ["A1"], {"Steel fixer": 3})]),
+    ("Workers needed, a monthly view is not wanted here",
+     [("B1", "Excavation", 25, [], {"Labour": 5})]),
+])
+def test_a_histogram_counts_in_the_period_given_not_in_a_word_of_the_message(workflow, message, acts):
+    # The finding: a message holding the word "month" turned the histogram to
+    # months although no period was asked for ("M1: 6 workers").
+    import re
+    rows = [{"id": i, "name": n, "duration": d, "predecessors": pr, "resources": r}
+            for i, n, d, pr, r in acts]
+    base = {"activities": rows, "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-02-01"}
+    first = str(workflow("resource_histogram", base, message))
+    assert re.search(r"\bW1: \d+", first) and not re.search(r"\bM1:", first), first
+    days = re.search(r"([\d,]+) man-days overall", first).group(1)
+    # the second step is fed by the first: the same rows, counted in the month the caller now asks for
+    second = str(workflow("resource_histogram", {**base, "period_unit": "month"}, message))
+    assert re.search(r"\bM1: \d+", second) and not re.search(r"\bW1:", second), second
+    assert f"{days} man-days overall" in second, second
+
+
+# -- door (resource_histogram): man-hours rest on the project's own working day, never an assumed one --
+
+@pytest.mark.parametrize("acts, day_hours", [
+    ([("A1", "Formwork", 6, [], {"Carpenter": 4}), ("A2", "Rebar", 5, ["A1"], {"Steel fixer": 3})], 10),
+    ([("B1", "Excavation", 7, [], {"Labour": 5}), ("B2", "Blinding", 2, ["B1"], {"Labour": 2})], 9.5),
+])
+def test_a_histogram_gives_man_days_then_man_hours_only_on_the_working_day_given(workflow, acts, day_hours):
+    # The finding: "about N man-hours overall" was crew x days x a built-in
+    # 8-hour day nobody had declared.
+    import re
+    from app.lib.formula_registry import written_in_full
+    rows = [{"id": i, "name": n, "duration": d, "predecessors": pr, "resources": r}
+            for i, n, d, pr, r in acts]
+    base = {"activities": rows, "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-02-01"}
+    first = str(workflow("resource_histogram", base))
+    man_days = float(re.search(r"([\d,.]+) man-days overall", first).group(1).replace(",", ""))
+    assert man_days == sum(d * sum(r.values()) for _i, _n, d, _p, r in acts), first
+    assert "man-hours overall" not in first and "need the project's working hours per day" in first, first
+    # the second step is fed by the first: its man-days, on the working day now given, are the man-hours
+    second = str(workflow("resource_histogram", {**base, "hours_per_day": day_hours}))
+    assert f"{written_in_full(man_days * day_hours)} man-hours overall" in second, second
+    assert "need the project's working hours per day" not in second, second
+
+
+# -- door (resource_histogram): each period's figure and the peak are the same measure --
+
+@pytest.mark.parametrize("acts", [
+    [("A1", "Formwork", 2, [], {"Carpenter": 4}), ("A2", "Rebar", 2, ["A1"], {"Steel fixer": 3})],
+    [("B1", "Excavation", 3, [], {"Labour": 5}), ("B2", "Blinding", 1, ["B1"], {"Labour": 2}),
+     ("B3", "Shuttering", 1, ["B2"], {"Carpenter": 2})],
+])
+def test_a_histogram_period_figure_is_the_busiest_day_the_peak_is_taken_from(workflow, acts):
+    # The finding: "W1: 6 workers" sat above "Peak manpower 3 in W1"; each
+    # period added the crews of every activity touching it, the peak counted
+    # one day, and both were printed as workers.
+    import re
+    rows = [{"id": i, "name": n, "duration": d, "predecessors": pr, "resources": r}
+            for i, n, d, pr, r in acts]
+    base = {"activities": rows, "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-02-01"}
+    first = str(workflow("resource_histogram", base))
+    w1 = int(re.search(r"- W1: (\d+)", first).group(1))
+    peak = int(re.search(r"Peak manpower (\d+) on one day, in W1", first).group(1))
+    assert w1 == peak == max(sum(r.values()) for *_x, r in acts), first
+    # the second step is fed by the first: a crew of the first peak's size working alongside doubles that day
+    extra = {"id": "X1", "name": "Alongside", "duration": 1, "predecessors": [], "resources": {"Labour": peak}}
+    second = str(workflow("resource_histogram", {**base, "activities": rows + [extra]}))
+    assert f"- W1: {2 * peak}" in second and f"Peak manpower {2 * peak} on one day, in W1" in second, second
+
+
+# -- export routes: a crew not given is not filled in as 4 heads per trade --
+
+@pytest.mark.parametrize("acts, crew, rate", [
+    ([("A", "Strip and excavate", 5, ["earthworks", "plant"], None), ("B", "Blinding", 2, ["concrete"], 6)], 3, 250),
+    ([("P1", "Pile caps", 4, ["formwork", "rebar", "concrete"], None)], 2, 410),
+])
+def test_an_exported_schedule_with_no_crew_leaves_heads_blank_then_counts_the_crew_given(acts, crew, rate):
+    # The finding: the export request models and the workbook helper the chat
+    # downloads go through defaulted to 4 heads per trade, so a downloaded
+    # workbook carried a headcount nobody declared.
+    from app.lib.schedule_bridge import bridge_assumptions
+    from app.routers.exports import CostScheduleExportRequest, _workbook_from_wbs_activities
+    rows = [{"id": i, "name": n, "duration_days": d, "resources": r,
+             **({"crew_size": c} if c else {})} for i, n, d, r, c in acts]
+    wb = _workbook_from_wbs_activities(rows, "Seat")  # the conversation export's call: no crew
+    sheet = wb["Manpower Histogram"]
+    heads = {sheet.cell(r, 1).value: sheet.cell(r, 4).value for r in range(4, 4 + len(rows))}
+    blank = [i for i, *_rest in acts if heads.get(i) is None]
+    assert blank == [i for i, _n, _d, _r, c in acts if not c], heads
+    assert all(heads[i] == c for i, _n, _d, _r, c in acts if c), heads
+    assert "its man-days are not counted" in bridge_assumptions()[0], bridge_assumptions()
+    assert bridge_assumptions()[-1].startswith("No day-rate supplied"), bridge_assumptions()
+    # the second step is fed by the first: the crew is given for the rows left blank, and only then counted
+    req = CostScheduleExportRequest(activities=[r for r in rows if r["id"] in blank], crew_per_trade=crew,
+                                    day_rate=rate)
+    assert CostScheduleExportRequest(activities=rows).crew_per_trade is None
+    wb2 = _workbook_from_wbs_activities(req.activities, "Seat", crew_per_trade=req.crew_per_trade)
+    sheet2 = wb2["Manpower Histogram"]
+    counted = {sheet2.cell(r, 1).value: sheet2.cell(r, 4).value for r in range(4, 4 + len(blank))}
+    assert counted == {i: len(r) * crew for i, _n, _d, r, _c in acts if i in blank}, counted
+    basis = bridge_assumptions(req.crew_per_trade, req.day_rate)
+    assert f"x {crew} heads/trade, the caller's figure" in basis[0], basis
+    assert f"man-days x {rate:,.0f}/day" in basis[-1], basis

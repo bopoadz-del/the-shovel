@@ -98,6 +98,39 @@ def _given_cpm_input(rows: Any) -> CPMInput:
         raise PlanExecutionError(f"activities could not be read: {exc}") from exc
 
 
+def _iso(d):
+    return d.isoformat() if d is not None else None
+
+
+def _network_for(step, session) -> CPMInput:
+    """The network a schedule step runs on: the caller's own activity rows
+    when the step carries them, else the session's. Dates come only from a
+    declared working week and a start date; without them the pass is in
+    working days and session.data["dates_missing"] says what dates need."""
+    from app.core.project_calendar import (
+        WorkingWeekError, calendar_for_call, needs_working_week,
+    )
+    given = step.args.get("activities")
+    cpm_input = _given_cpm_input(given) if given else _require_cpm_input(session)
+    try:
+        calendar = calendar_for_call(step.args, session.data)
+    except WorkingWeekError as exc:
+        raise PlanExecutionError(str(exc)) from exc
+    start = step.args.get("project_start") or step.args.get("start_date")
+    session.data["dates_missing"] = None
+    if calendar is None:
+        session.data["dates_missing"] = needs_working_week("calendar dates")
+        return cpm_input
+    if not start:
+        session.data["dates_missing"] = "calendar dates need the project start date."
+        return cpm_input
+    try:
+        return cpm_input.model_copy(update={
+            "calendar": calendar, "project_start": date.fromisoformat(str(start))})
+    except ValueError as exc:
+        raise PlanExecutionError(f"start date {start!r} is not YYYY-MM-DD") from exc
+
+
 class PlanExecutor:
     """Dispatches ExecutionPlan steps. Stateless — safe to reuse."""
 
@@ -180,8 +213,16 @@ class PlanExecutor:
             if not acts:
                 raise PlanExecutionError(
                     "No activities in the session — run build_wbs first.")
+            # The caller's crew or none: a crew not given is never filled in.
             bridged = bridge_wbs_to_cost_loaded(
-                acts, crew_per_trade=step.args.get("crew_per_trade", 4))
+                acts, crew_per_trade=step.args.get("crew_per_trade"))
+            no_crew = [f"{b['id']} {b['name']}".strip()
+                       for b in bridged if b.get("id") and b.get("manpower") is None]
+            if no_crew:
+                raise PlanExecutionError(
+                    f"Workers per period are missing: no crew was given for "
+                    f"{len(no_crew)} activities ({', '.join(no_crew)}). They need "
+                    f"the crew per trade (crew_per_trade) or a crew size on each row.")
             cpm_input = CPMInput.model_validate({"activities": [
                 {
                     "id": b["id"], "name": b["name"], "duration": b["duration"],
@@ -200,9 +241,10 @@ class PlanExecutor:
             calendar = calendar_for_call(step.args, session.data)
             hist = resource_histogram(
                 out.results, cpm_input.activities,
-                period_unit=step.args.get("period_unit", "week"),
+                period_unit=step.args.get("period_unit") or "week",
                 calendar=calendar,
                 project_start=date.fromisoformat(str(start_in)) if start_in else None,
+                hours_per_day=step.args.get("hours_per_day"),
             )
         except ValueError as exc:
             raise PlanExecutionError(str(exc)) from exc
@@ -212,23 +254,43 @@ class PlanExecutor:
         return value
 
     async def _step_gantt(self, step, session):
-        out = run_cpm(_require_cpm_input(session))
-        bars = gantt_data(out.results)
-        value = [b.model_dump(mode="json") for b in bars]
+        cpm_input = _network_for(step, session)
+        try:
+            out = run_cpm(cpm_input)
+        except ValueError as exc:
+            raise PlanExecutionError(str(exc)) from exc
+        dated = {r.id: r for r in out.results}
+        value = [{**b.model_dump(mode="json"),
+                  "start": _iso(dated[b.id].early_start),
+                  "finish": _iso(dated[b.id].last_worked_day)}
+                 for b in gantt_data(out.results)]
         session.data[step.output_key or "gantt"] = value
+        session.data["gantt_project_duration"] = out.project_duration
         return value
 
     async def _step_compress(self, step, session):
+        """Take off each activity the working days the caller names and run
+        the network again. The cuts are the caller's; none is proposed here."""
         reductions = step.args.get("reductions")
-        if not isinstance(reductions, dict):
+        if not isinstance(reductions, dict) or not reductions:
             raise PlanExecutionError(
-                "compress step needs an args.reductions dict"
-            )
-        reductions = {k: int(v) for k, v in reductions.items()}
-        revised, days_saved = compress_schedule(
-            _require_cpm_input(session), reductions
-        )
+                "compression needs reductions: the working days to take off each "
+                "activity, as {activity id: days}")
+        cuts = {}
+        for rid, days in reductions.items():
+            if isinstance(days, bool) or not isinstance(days, (int, float)) \
+                    or days != int(days) or days < 0:
+                raise PlanExecutionError(
+                    f"reduction for {rid}: give a whole number of working days, not {days!r}")
+            cuts[str(rid)] = int(days)
+        cpm_input = _network_for(step, session)
+        try:
+            revised, days_saved = compress_schedule(cpm_input, cuts)
+        except ValueError as exc:
+            raise PlanExecutionError(str(exc)) from exc
         value = {
+            "reductions": cuts,
+            "baseline_duration": revised.project_duration + days_saved,
             "revised": revised.model_dump(mode="json"),
             "days_saved": days_saved,
         }
@@ -293,14 +355,14 @@ class PlanExecutor:
         does the exposing — so a plan without render_artifact answers inline."""
         import os as _os, tempfile
         from app.lib.schedule_bridge import bridge_wbs_to_cost_loaded
-        from app.lib.pm_excel import generate_cost_loaded_schedule
+        from app.lib.pm_excel import generate_cost_loaded_schedule, time_phased_man_days
         wbs = session.data.get("wbs") or {}
         acts = wbs.get("activities") or session.data.get("activities") or []
         if not acts:
             raise PlanExecutionError("no WBS activities staged — run build_wbs first")
         day_rate = step.args.get("day_rate")
         bridged = bridge_wbs_to_cost_loaded(
-            acts, crew_per_trade=step.args.get("crew_per_trade", 4), day_rate=day_rate)
+            acts, crew_per_trade=step.args.get("crew_per_trade"), day_rate=day_rate)
         meta = {"project": step.args.get("project_name") or "Project",
                 "currency": step.args.get("currency") or ""}
         sd = step.args.get("start_date") or wbs.get("start_date")
@@ -325,8 +387,11 @@ class PlanExecutor:
         wb = generate_cost_loaded_schedule(meta, bridged)
         fd, path = tempfile.mkstemp(prefix="sched_plan_", suffix=".xlsx"); _os.close(fd)
         wb.save(path)
-        total_mandays = sum(int(a.get("manpower", 0) or 0) * int(a.get("duration", 0) or 0)
-                            for a in bridged)
+        # an activity with no headcount (no crew given, none on its row) has no
+        # man-days: it is named, and the total is not given over a part of the work
+        no_crew = [a.get("name") or a.get("id") for a in bridged if a.get("manpower") is None]
+        total_mandays = None if no_crew else sum(
+            int(a["manpower"]) * int(a.get("duration", 0) or 0) for a in bridged)
         summary = {
             "duration_days": (wbs.get("summary") or {}).get("total_duration_days"),
             "critical_count": (wbs.get("summary") or {}).get("critical_count"),
@@ -335,6 +400,11 @@ class PlanExecutor:
             "total_man_days": total_mandays,
             "target_milestones": milestones,
             "duration_overrides_applied": wbs.get("duration_overrides_applied") or [],
+            # the door's own rows with no duration: not scheduled, never counted as 0 days
+            "unscheduled_activities": wbs.get("unscheduled_activities") or [],
+            "activities_without_crew": no_crew,
+            # the S-curve the workbook draws, as figures; none over a part of the work
+            "s_curve": None if no_crew else time_phased_man_days(bridged, calendar),
         }
         session.data["schedule_workbook_path"] = path
         session.data["schedule_summary"] = summary

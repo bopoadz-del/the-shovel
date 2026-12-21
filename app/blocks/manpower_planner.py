@@ -131,6 +131,7 @@ class ManpowerPlannerBlock(UniversalBlock):
                 task_resources=task_resources or None,
                 calendar=calendar,
                 project_start=date.fromisoformat(str(start_in)) if start_in else None,
+                hours_per_day=data.get("hours_per_day") or params.get("hours_per_day"),
             )
             out = {
                 "status": "success",
@@ -140,6 +141,7 @@ class ManpowerPlannerBlock(UniversalBlock):
                 "peak_period": histogram.peak_period,
                 "by_trade_totals": histogram.by_trade_totals,
                 "total_manhours": histogram.total_manhours,
+                "total_man_days": histogram.total_man_days,
             }
             if unresourced:
                 out["warning"] = (

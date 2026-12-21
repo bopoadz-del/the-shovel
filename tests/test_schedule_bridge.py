@@ -71,7 +71,8 @@ def test_workbook_from_bridged_wbs_has_scurve_and_milestones_no_fake_cost():
 
 
 def test_workbook_with_rate_labels_cost_indicative():
-    acts = bridge_wbs_to_cost_loaded(WBS, day_rate=100)
+    # the crew is declared: with none, no headcount and so no labour cost is made up
+    acts = bridge_wbs_to_cost_loaded(WBS, crew_per_trade=4, day_rate=100)
     wb = generate_cost_loaded_schedule(
         {"project": "DC", "cost_basis": "Indicative Labor"}, acts)
     summ_txt = "\n".join(str(c.value) for row in wb["Summary"].iter_rows()

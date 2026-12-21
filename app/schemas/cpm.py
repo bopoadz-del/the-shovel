@@ -113,6 +113,11 @@ class CPMResult(BaseModel):
     early_finish: Optional[date] = None
     late_start: Optional[date] = None
     late_finish: Optional[date] = None
+    #: The last day the activity is worked. ``early_finish`` is the working
+    #: day AFTER that (the early-finish offset projected, EF+1), so a finish
+    #: shown to a reader is this one. For an activity ending at offset 0 there
+    #: is no worked day before it and it is ``early_finish``.
+    last_worked_day: Optional[date] = None
 
 
 class CPMInput(BaseModel):
@@ -146,6 +151,9 @@ class HistogramPeriod(BaseModel):
     label: str
     total: float
     by_trade: Dict[str, float]
+    # The busiest day's headcount inside this period: the measure
+    # ``ResourceHistogram.peak_total`` takes over the whole span.
+    peak_persons: float
 
 
 class ResourceHistogram(BaseModel):
@@ -154,7 +162,10 @@ class ResourceHistogram(BaseModel):
     peak_total: float
     peak_period: str
     by_trade_totals: Dict[str, float]
-    total_manhours: float
+    # None when the man-hours need a working day's hours nobody declared
+    total_manhours: Optional[float] = None
+    # crew x working days, summed; needs no hours per day
+    total_man_days: Optional[float] = None
 
 
 class GanttBar(BaseModel):
