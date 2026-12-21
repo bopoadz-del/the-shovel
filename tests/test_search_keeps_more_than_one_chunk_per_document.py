@@ -136,3 +136,45 @@ async def test_the_row_shape_is_unchanged(fake_corpus):
     for r in results:
         assert set(r) >= {"document_id", "filename", "snippet", "score", "origin"}
         assert isinstance(r["score"], float)
+
+
+# ── a document-scoped search: one row per passage of the one document ────────
+
+class _PChunk:
+    def __init__(self, doc_id, text, score, page=None):
+        self.doc_id = doc_id
+        self.text = text
+        self.score = score
+        self.layer = "own"
+        self.page = page
+
+
+_SCOPED = [
+    _PChunk("spec2", "backfill compaction near optimum moisture", 0.91, page=12),
+    _PChunk("spec2", CLAUSE, 0.72, page=14),
+    _PChunk("spec2", "gradation fines content between 4 and 12 percent", 0.60, page=15),
+    _PChunk("spec3", "embankment compaction testing to the MOT standard", 0.88, page=3),
+    _PChunk("spec3", "method of measurement for earthworks", 0.50, page=4),
+]
+
+
+@pytest.mark.parametrize("document_id, n_rows, top_page", [
+    ("spec2", 3, 12),
+    ("spec3", 2, 3),
+])
+async def test_a_document_scoped_search_ranks_that_documents_passages(
+        monkeypatch, document_id, n_rows, top_page):
+    # With a document_id the per-document collapse is skipped: every passage of
+    # that one document is its own row, best score first, each with its page.
+    import app.core.rag.retriever as retr
+    monkeypatch.setattr(retr, "retrieve_with_filter",
+                        lambda query, project_id, k=5, **_kw: (list(_SCOPED), 0))
+    monkeypatch.setattr(retr, "_doc_name_for_id", lambda d: f"Specification ({d}).pdf")
+    monkeypatch.setattr(doc_index, "_load_index", lambda _pid: {"documents": []})
+    results = await doc_index.search_project_documents(
+        "p1", "backfill compaction", top_k=3, document_id=document_id)
+    assert results and all(r["document_id"] == document_id for r in results)
+    assert len(results) == n_rows                        # one row per passage, not collapsed
+    scores = [r["score"] for r in results]
+    assert scores == sorted(scores, reverse=True)        # best passage first
+    assert results[0]["page"] == top_page                # each passage carries its page
