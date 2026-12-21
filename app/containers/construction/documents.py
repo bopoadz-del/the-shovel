@@ -502,56 +502,53 @@ class ConstructionDocumentsMixin:
             "key_obligations": self._extract_obligations(sentences),
             "financial_terms": self._extract_financial_terms(full_text),
         }
-    @staticmethod
-    def _split_csi_divisions(full_text: str, division_filter=None) -> tuple:
-        """CSI MasterFormat division-splitting (container-only — the block has no equivalent).
+    # A section heading: "SECTION 03 30 00 - TITLE" or a line opening with a
+    # spaced six-digit number "03 30 00 TITLE".
+    _SPEC_HEADING = re.compile(
+        r'^\s*(?:SECTION\s+(\d{2}) ?(\d{2}) ?(\d{2})|(\d{2}) (\d{2}) (\d{2}))(?![\d.,])'
+        r'\s*[-\u2013:]?\s*(.*)$', re.IGNORECASE)
 
-        Groups raw spec text into Divisions 01–49 by leading 2-digit codes.
-        Returns (detected_divisions, division_spec_items).
+    @classmethod
+    def _spec_sections(cls, pages: List[str]) -> tuple:
+        """Split a specification at its numbered section headings.
+
+        Returns (sections, sentences): each heading as {number, title, page},
+        and each sentence as (page, section number or None, sentence). A
+        line break inside a sentence is a wrap in the layout, not its end.
         """
-        divisions = {i: [] for i in range(1, 50)}
-        current_division = None
-        for line in full_text.split('\n'):
-            # \s{2,} is intentional and unified across PDF and extracted-text
-            # inputs: the old file-path-only path used \s{3,}, but \s{2,} is the
-            # more permissive of the two and matches everything \s{3,} would.
-            m = re.match(r'^(\d{2})\s{2,}', line)
-            if m:
-                div_num = int(m.group(1))
-                if 1 <= div_num <= 49:
-                    current_division = div_num
-                    divisions[current_division].append(line.strip())
-            elif current_division and line.strip():
-                divisions[current_division].append(line.strip())
+        sections: List[Dict] = []
+        sentences: List[tuple] = []
+        current = None
+        for page_no, text in enumerate(pages, start=1):
+            running: List[str] = []
+            for line in text.split("\n") + [None]:
+                heading = cls._SPEC_HEADING.match(line) if line is not None else None
+                if line is not None and not heading:
+                    running.append(line)
+                    continue
+                for sentence in re.split(r'(?<=[.!?])\s+', " ".join(" ".join(running).split())):
+                    if sentence:
+                        sentences.append((page_no, current, sentence))
+                running = []
+                if heading:
+                    current = " ".join(g for g in heading.groups()[:6] if g)
+                    sections.append({"number": current, "title": heading.group(7).strip(),
+                                     "page": page_no})
+        return sections, sentences
 
-        detected = [i for i, c in divisions.items() if c]
-        division_items = []
-        for div_num, content in divisions.items():
-            if not content:
-                continue
-            if division_filter and str(div_num) != str(division_filter):
-                continue
-            division_items.append({
-                "category": f"Division {div_num:02d}",
-                "key": "content",
-                "value": f"{len(content)} paragraphs",
-                "section": "general",
-                "confidence": 0.9,
-            })
-        return detected, division_items
     async def process_specification_full(self, input_data: Any, params: Dict) -> Dict:
-        """Analyse a project specification.
+        """Quote what a project specification says.
 
-        Delegates genuine grade / material / compliance extraction to the
-        spec_analyzer block — no demo mode, no fabricated divisions. The CSI
-        MasterFormat division-splitting layer (which the block has no equivalent
-        for) stays here in the container.
+        The spec_analyzer block reads grades, materials, standards and the
+        requirement words; this layer splits the text at its section headings
+        and quotes, for each item, the whole sentences that hold it with their
+        page and section. It quotes and does not judge.
         """
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
         file_path = data.get("file_path") or p.get("file_path")
         extracted_text = data.get("extracted_text") or p.get("extracted_text") or ""
-        division_filter = p.get("division")
+        division_filter = data.get("division") or p.get("division")
 
         if not file_path and not extracted_text:
             return {
@@ -568,8 +565,33 @@ class ConstructionDocumentsMixin:
                 "error": "spec_analyzer block unavailable — cannot extract grades/materials/compliance",
             }
 
-        # Delegate grade/material/compliance extraction to the block.
-        block_input = {"file_path": file_path} if file_path else {"text": extracted_text}
+        pages = [extracted_text]
+        if file_path:
+            try:
+                import fitz
+                from app.core.file_crypto import open_plaintext
+                with open_plaintext(file_path) as plain_path:
+                    doc = fitz.open(plain_path)
+                    pages = [page.get_text() for page in doc]
+                    doc.close()
+            except Exception as e:
+                return {"status": "error", "action": "specification_analysis",
+                        "error": f"Could not read specification file: {str(e)}"}
+
+        sections, sentences = self._spec_sections(pages)
+        wanted = re.sub(r"\D", "", str(division_filter or ""))
+        if wanted:
+            sentences = [s for s in sentences
+                         if s[1] and s[1].replace(" ", "").startswith(wanted)]
+            if not sentences:
+                return {"status": "error", "action": "specification_analysis",
+                        "error": f"No section numbered {division_filter} holds any text",
+                        "sections": sections}
+
+        # The block reads the sentences kept (one section when a filter is
+        # given); a file with no text layer goes to the block whole, for its OCR.
+        kept = "\n".join(sentence for _, _, sentence in sentences)
+        block_input = {"text": kept} if kept.strip() or not file_path else {"file_path": file_path}
         result = await block.process(block_input, p)
         if not isinstance(result, dict) or result.get("status") != "success":
             err = result.get("error") if isinstance(result, dict) else "spec_analyzer block failed"
@@ -579,111 +601,49 @@ class ConstructionDocumentsMixin:
                 "error": err or "spec_analyzer block failed",
             }
 
-        grade_requirements = result.get("grade_requirements", []) or []
-        material_specs = result.get("material_specs", []) or []
-        compliance_flags = result.get("compliance_flags", []) or []
+        def quotes(pattern: str) -> List[Dict]:
+            rx = re.compile(pattern, re.IGNORECASE)
+            return [{"text": sentence, "page": page, "section": section}
+                    for page, section, sentence in sentences if rx.search(sentence)]
 
-        # CSI division-splitting — container-only layer, the block has no equivalent.
-        # The block already extracted PDF text; re-read it here only for splitting.
-        full_text = extracted_text
-        if file_path:
-            try:
-                import fitz
-                doc = fitz.open(file_path)
-                # Join with newline so the last line of page N and the first
-                # line of page N+1 stay distinct; previously a bare "".join
-                # silently merged them and broke `_split_csi_divisions`'s
-                # line-anchored regex on multi-page spec PDFs.
-                full_text = "\n".join(page.get_text() for page in doc)
-                doc.close()
-            except Exception as e:
-                return {"status": "error", "action": "specification_analysis",
-                        "error": f"Could not read spec file for division-splitting: {str(e)}"}
+        def quoted(items: List[Dict], key: str) -> List[Dict]:
+            out = []
+            for item in items:
+                entry = {k: v for k, v in item.items() if k not in ("context", "full_match")}
+                entry["quotes"] = quotes(r"(?<!\w)" + re.escape(str(item.get(key, ""))) + r"(?!\w)")
+                out.append(entry)
+            return out
 
-        detected_divisions, division_items = self._split_csi_divisions(full_text, division_filter)
+        requirement_sentences: Dict[str, List[Dict]] = {}
+        for flag in result.get("compliance_flags", []) or []:
+            kind = flag.get("flag_type")
+            if kind and kind not in requirement_sentences:
+                requirement_sentences[kind] = quotes(r"\b" + re.escape(flag.get("keyword", "")))
 
-        # Map the block's output into the spec_items shape callers expect:
-        # one item per CSI division, plus one item per extracted grade / material.
-        spec_items = list(division_items)
-        for g in grade_requirements:
-            spec_items.append({
-                "category": "Grade Requirement",
-                "key": g.get("type", "grade"),
-                "value": g.get("value", ""),
-                "section": g.get("context", ""),
-                "confidence": 0.9,
-            })
-        for m in material_specs:
-            spec_items.append({
-                "category": "Material Spec",
-                "key": m.get("material_type", "material"),
-                "value": m.get("specification", ""),
-                "section": "materials",
-                "confidence": 0.85,
-            })
-
-        # Derive testing / QA-QC response keys from the block's compliance flags
-        # (the block's compliance_flags supersede the old binary sentinel helpers).
-        testing_flags = {"test_certificate"}
-        qaqc_flags = {"shop_drawing", "mockup_required", "submittal", "material_approval", "approval_required"}
-        testing_requirements = [
-            f.get("context", f.get("keyword", "")) for f in compliance_flags
-            if f.get("flag_type") in testing_flags
-        ]
-        qa_qc_requirements = [
-            f.get("context", f.get("keyword", "")) for f in compliance_flags
-            if f.get("flag_type") in qaqc_flags
-        ]
-
-        # Top-up pass over full_text — the block's compliance keyword/pattern sets
-        # are narrower than the old _extract_testing_requirements / _extract_qaqc
-        # helpers, which fired on bare words. Restore that coverage and UNION it
-        # with the block's richer flags (deduplicated, order-preserving).
-        testing_requirements = self._topup_keyword_matches(
-            full_text, ["test", "sample", "lab"], existing=testing_requirements,
-        )
-        qa_qc_requirements = self._topup_keyword_matches(
-            full_text, ["inspection", "witness", "hold point", "hold-point"],
-            existing=qa_qc_requirements,
-        )
-
-        # materials_referenced: UNION the block-derived material types with a
-        # substring pass over the old _extract_materials 10-keyword set, since the
-        # block's material_specs drop brick/block/glass/aluminum/timber. Deduplicated.
         material_keywords = [
             "concrete", "steel", "rebar", "brick", "block", "glass",
             "aluminum", "timber", "insulation", "membrane",
         ]
-        materials_seen = set()
-        materials_referenced = []
-        for m in material_specs:
-            mt = m.get("material_type", "")
-            if mt and mt.lower() not in materials_seen:
-                materials_seen.add(mt.lower())
-                materials_referenced.append(mt)
-        lowered_text = full_text.lower()
-        for kw in material_keywords:
-            if kw in lowered_text and kw not in materials_seen:
-                materials_seen.add(kw)
-                materials_referenced.append(kw)
-        materials_referenced.sort()
+        body = " ".join(sentence for _, _, sentence in sentences).lower()
+        materials_referenced = sorted(
+            {str(m.get("material_type", "")) for m in result.get("material_specs", []) or []
+             if m.get("material_type")}
+            | {kw for kw in material_keywords if kw in body})
 
         return {
             "status": "success",
             "action": "specification_analysis",
             "file_name": Path(file_path).name if file_path else "extracted_text",
-            "divisions_found": detected_divisions,
-            "division_filter_applied": division_filter,
-            "total_sections_analyzed": len(spec_items),
-            "spec_items": spec_items,
-            "grade_requirements": grade_requirements,
-            "material_specs": material_specs,
-            "compliance_flags": compliance_flags,
+            "pages": len(pages),
+            "sections": sections,
+            "division_filter": division_filter,
+            "grade_requirements": quoted(result.get("grade_requirements", []) or [], "value"),
+            "material_specs": quoted(result.get("material_specs", []) or [], "specification"),
+            "standards_referenced": quoted(result.get("standards_referenced", []) or [], "value"),
+            "requirement_sentences": requirement_sentences,
             "materials_referenced": materials_referenced,
-            "methods_specified": [],
-            "testing_requirements": testing_requirements,
-            "qa_qc_requirements": qa_qc_requirements,
-            "standards_referenced": result.get("standards_referenced", []),
+            "testing_requirements": quotes(r"\b(?:test|tests|testing|sample|samples|lab|laboratory)\b"),
+            "qa_qc_requirements": quotes(r"\b(?:inspection|witness|hold[ -]point)"),
         }
     async def safety_compliance_audit(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}

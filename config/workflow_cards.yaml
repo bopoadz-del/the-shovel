@@ -206,6 +206,15 @@ process_contract:
     file_path: Contract PDF file
     contract_type: The form of contract, as the user or the document names it
 
+process_specification_full:
+  produces: The numbered sections of a specification with their titles and pages, and for each grade, material, referenced standard and requirement word (conform, not less than, not exceed, submittal, test certificate, testing, inspection, hold point) the whole sentences that hold it, each with its page and section; no score, confidence or advice
+  use_when: The user asks what a specification requires of a material, a grade, a standard, a test or an inspection, overall or in one section
+  needs: The specification as a PDF attached to the message or in the project, or its text
+  inputs:
+    file_path: Specification PDF file
+    extracted_text: The specification text, when there is no file
+    division: A section or division number to keep to, as the document writes it (03, or 03 30 00)
+
 progress_tracker:
   produces: Planned against actual progress in percent, overall and per activity, with the difference; with a contract value, the value earned and planned at those percentages and their difference
   use_when: The user gives planned and actual percent complete, overall or per activity, and asks where the work stands against the programme

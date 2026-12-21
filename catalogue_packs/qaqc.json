@@ -757,6 +757,13 @@
       "stage": 100,
       "approved": false,
       "purpose": "Lists the defects an inspection photograph shows and their count, run through run_workflow. For when the user gives a photograph of work and asks what defects it shows. Needs the photograph (file_path) and, if known, the trade inspected (type: concrete, masonry, steel, finishes or general). It returns what was found only: how serious a defect is, whether the work is accepted, and the remedy are read from the specification's acceptance criteria and the inspection and test plan for that work, never from the photo alone. When the photograph could not be analysed it says so; nothing found on a photo nobody looked at is not a pass."
+    },
+    {
+      "id": "workflow:process_specification_full",
+      "fingerprint": "sha256:8466f4889094e4ff",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Quotes what a specification says, run through run_workflow: its numbered sections with title and page, and for each grade, material and referenced standard it names, and each requirement word (shall conform to, not less than, not exceed, submittal, shop drawing, test certificate, testing and sampling, inspection, witness and hold point), the whole sentences that hold it, each with its page and section. A grade or standard the owner's tables know carries what they hold for it. For when the user asks what the specification requires of a material, a grade, a standard, a test or an inspection. Needs the specification PDF (file_path) or its text (extracted_text); division keeps it to one section or division as the document numbers it. It quotes and does not judge: whether a requirement is met, strict or missing is read by you from the quoted text and cited by page and section. An item with no quote was read by the block but stands in no sentence (a heading, for one): do not cite it. A requirement not listed means no sentence held its words, not that the specification is silent: search the document before saying so."
     }
   ],
   "craft": [

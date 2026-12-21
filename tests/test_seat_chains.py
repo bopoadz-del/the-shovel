@@ -643,3 +643,76 @@ def test_a_contract_is_quoted_whole_with_its_page_and_a_quoted_rate_feeds_the_da
     s = ws.run_step(s, "s1", "c1")
     assert s["steps"][0]["status"] == "done", s["steps"]
     assert s["steps"][0]["result"]["value"] == round(rate * days, 2)
+
+
+# -- door (specification): each requirement quoted whole with its page and section, no confidence or advice --
+
+@pytest.mark.parametrize("fck, cover, division", [(40, 75, "03 30 00"), (32, 50, "0330")])
+def test_a_specification_is_quoted_by_section_and_a_quoted_strength_feeds_the_modulus(
+        workflow, tmp_path, fck, cover, division):
+    import ast
+    import re
+
+    import fitz
+
+    from app.agents.driver import catalogue
+    from app.agents.driver import sheet as ws
+    from app.lib import construction_formulas as cf
+
+    pages = [["SECTION 03 30 00 - CAST IN PLACE CONCRETE",
+              f"Concrete shall be grade C{fck} with a compressive strength not less than {fck} MPa",
+              "at 28 days. Cement shall conform to ASTM C150 Type I."],
+             ["SECTION 03 20 00 - CONCRETE REINFORCING",
+              "Reinforcing steel shall be deformed bars to ASTM A615 Grade 60.",
+              f"Cover shall not exceed {cover} mm. A hold point applies before the pour."]]
+
+    def pdf_of(sheets, name):
+        pdf = fitz.open()
+        for lines in sheets:
+            page = pdf.new_page()
+            for n, line in enumerate(lines):
+                page.insert_text((50, 72 + 14 * n), line, fontsize=9)
+        path = str(tmp_path / name)
+        pdf.save(path)
+        pdf.close()
+        return path
+
+    path = pdf_of(pages, "spec.pdf")
+    assert "workflow:process_specification_full" in {e["id"] for e in catalogue.entries()}
+    assert routes.cards()["process_specification_full"]["inputs"]["division"]
+
+    whole = workflow("process_specification_full", {"file_path": path})
+    assert whole["ok"] is True
+    assert "{'number': '03 20 00', 'title': 'CONCRETE REINFORCING', 'page': 2}" in whole["answer"]
+    assert ("{'text': 'A hold point applies before the pour.', 'page': 2, 'section': '03 20 00'}"
+            in whole["answer"])
+    for judged in ("confidence", "methods_specified", "spec_items"):
+        assert judged not in whole["answer"], judged
+
+    # the division the model passes arrives, and keeps the reading to that section
+    out = workflow("process_specification_full", {"file_path": path, "division": division})
+    answer = out["answer"]
+    assert "A615" not in answer and "hold point" not in answer
+    quotes = [ast.literal_eval(q) for q in re.findall(r"\{'text': [^{}]*\}", answer)]
+    strength = {"text": f"Concrete shall be grade C{fck} with a compressive strength not less than "
+                        f"{fck} MPa at 28 days.", "page": 1, "section": "03 30 00"}
+    assert strength in quotes
+    assert {"text": "Cement shall conform to ASTM C150 Type I.", "page": 1, "section": "03 30 00"} in quotes
+
+    # a section the document does not number is said so, with the sections it does hold
+    missing = workflow("process_specification_full", {"file_path": path, "division": "09 90 00"})
+    assert "No section numbered 09 90 00" in str(missing)
+
+    # a page with no text layer goes to the block whole (for its OCR) and is read, not refused
+    blank = workflow("process_specification_full", {"file_path": pdf_of([[]], "scan.pdf")})
+    assert blank["ok"] is True and "'pages': 1" in blank["answer"].replace("**pages:** 1", "'pages': 1")
+
+    # the second step is fed by the first: the strength the quote holds gives the modulus
+    quoted_fck = float(re.search(r"not less than ([\d.]+) MPa", strength["text"]).group(1))
+    s = _sheet([{"id": "g1", "value": quoted_fck, "unit": "N/mm2", "source": "document"}],
+               [{"id": "s1", "entry": "formula:modulus_of_elasticity_concrete", "output": "value_mpa",
+                 "inputs": {"fck_n_mm2": "g1"}}])
+    s = ws.run_step(s, "s1", "c1")
+    assert s["steps"][0]["status"] == "done", s["steps"]
+    direct = cf.run_calculation("modulus_of_elasticity_concrete", {"fck_n_mm2": fck})
+    assert s["steps"][0]["result"]["value"] == direct["result"]["value_mpa"], direct
