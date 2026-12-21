@@ -158,7 +158,11 @@ def test_as_shipped_a_sheet_holds_its_switched_on_lines_and_no_turn_carries_them
         own_row = next(r for r in block.splitlines() if r.startswith(f"- {line_id}: "))
         assert own_row not in every.splitlines()
     assert (block != "") == bool(held)
-    assert (f"- {sheet_id} (" in every) == bool(held)
+    # The table of contents names each held line once, under this sheet.
+    table = catalogue.master_table()
+    rows = _table_ids(table)
+    section = _table_ids("\n".join(_table_section(table, sheet)))
+    assert all(rows.count(line_id) == 1 and line_id in section for line_id in held)
 
 
 # -- as if stage 50 were on --------------------------------------------------------
@@ -183,10 +187,10 @@ def test_a_sheet_line_waits_on_its_sheet_and_comes_whole_with_its_point_of_view(
         for discipline in (k.split(":", 1)[1] for k in sheet["kernels"]):
             worn = context.system_message(None, None, discipline)["content"]
             assert text in worn, (line["id"], discipline)
-    # Every turn names each sheet that holds switched-on items.
+    # Every turn's table of contents heads each sheet that holds switched-on items.
     for sheet in stage50["sheets"]:
         if kernel_packs.sheet_teaching(sheet):
-            assert f"- {sheet['id']} ({sheet['title']})" in plain
+            assert f"\nSheet {sheet['id']}: {sheet['title']}\n" in plain
 
 
 def test_a_line_of_a_kernel_on_no_sheet_stays_on_every_turn(stage50):
@@ -245,64 +249,98 @@ def test_a_kernel_lookup_still_returns_every_line_of_the_kernel(stage50, limit):
         assert got == want, kid
 
 
-def _contents(text, sheet):
-    """The list-of-contents lines a turn's teaching carries under ``sheet``."""
-    lines = text.splitlines()
-    start = next(n for n, line in enumerate(lines) if line.startswith(f"- {sheet['id']} "))
+def _table_section(table, sheet):
+    """The rows the table of contents carries under ``sheet``'s heading."""
+    lines = table.splitlines()
+    start = lines.index(next(line for line in lines if line.startswith(f"Sheet {sheet['id']}: ")))
     out = []
     for line in lines[start + 1:]:
-        if not line.startswith("  "):
+        if line.startswith("Sheet ") or line == "kernels":
             break
         out.append(line)
     return out
 
 
-@pytest.mark.parametrize("sheet_id", [s["id"] for s in sheets.load()["sheets"]])
-def test_every_turn_lists_the_contents_of_each_sheet_and_only_what_the_sheet_holds(sheet_id):
-    """The list of contents under a sheet names every switched-on item the
-    sheet holds, kind by kind under its kernel, and nothing every turn
-    already carries whole."""
-    layout, packs, entries = sheets.load(), kernel_packs.load(), kernel_packs._entries()
-    sheet = sheets.by_id(sheet_id, layout)
-    whole = "\n".join(kernel_packs.sheet_teaching(sheet, packs, entries, layout))
-    listed = _contents(kernel_packs.teaching_block(packs, entries), sheet) if whole else []
-    ids = [part.split(" (")[0] for line in listed for part in line.split(": ", 1)[1].split(", ")]
-    assert len(ids) == len(set(ids)) and all(line.split()[0] in sheet["kernels"] for line in listed)
+def _table_ids(text):
+    """The id of every item row (an index row, a chain or a note) in ``text``."""
+    return [row.strip().split(" | ")[0].split(": ")[0] for row in text.splitlines() if row.startswith("    ")]
+
+
+def _sheet_items(sheet, packs, entries):
+    """Every switched-on item the sheet's kernels hold: the catalogue ids
+    their approved lines name, their approved chains and craft notes."""
     held = kernel_packs._held(packs, entries)
+    listed = {e["id"] for e in catalogue.entries()}
     wanted = []
     for kid in sheet["kernels"]:
         let = set(kernel_packs.approved_lines(packs[kid], entries)) - {f"chains/{c}" for c in held.get(kid) or ()}
         wanted += [line["id"] for part, line in kernel_packs._lines(packs[kid])
-                   if f"{part}/{line['id']}" in let and not sheets.every_turn(kid, line, layout)]
-        wanted += [e["id"] for e in packs[kid].get("craft") or []
-                   if e.get("approved") is True and not sheets.every_turn(kid, e, layout)]
-    assert sorted(ids) == sorted(wanted)
+                   if f"{part}/{line['id']}" in let and (part == "chains" or line["id"] in listed)]
+        wanted += [e["id"] for e in packs[kid].get("craft") or [] if e.get("approved") is True]
+    return wanted
 
 
-def test_a_sheet_item_switched_off_leaves_the_list_of_contents_and_one_switched_on_enters(stage50):
-    """Two inputs, one rule: the list follows the switch, with no list kept in code."""
+@pytest.mark.parametrize("sheet_id", [s["id"] for s in sheets.load()["sheets"]])
+def test_the_table_lists_each_item_of_a_sheet_once_and_under_the_sheet_only_its_own(sheet_id):
+    """Every switched-on item a sheet's kernels hold is in the one table of
+    contents exactly once; under the sheet's heading there is nothing the
+    sheet's kernels do not hold. An item two packs name sits under the
+    first of them in the table's order, so it may stand above this sheet."""
+    layout, packs, entries = sheets.load(), kernel_packs.load(), kernel_packs._entries()
+    sheet = sheets.by_id(sheet_id, layout)
+    table = catalogue.master_table()
+    rows = _table_ids(table)
+    wanted = _sheet_items(sheet, packs, entries)
+    assert [i for i in wanted if rows.count(i) != 1] == []
+    section = _table_ids("\n".join(_table_section(table, sheet))) if f"Sheet {sheet_id}: " in table else []
+    assert set(section) <= set(wanted) and len(section) == len(set(section))
+    assert bool(section) == bool(wanted)
+
+
+def test_a_sheet_item_switched_off_leaves_the_table_and_one_switched_on_enters(stage50, monkeypatch):
+    """Two inputs, one rule: the table follows the switch, with no list kept in code."""
     layout, packs, entries = stage50, kernel_packs.load(), kernel_packs._entries()
     switched_on = [(k, ln) for k, ln in _later_lines(layout)
                    if f"knowledge/{ln['id']}" in kernel_packs.approved_lines(packs[k], entries)
                    or f"formulas/{ln['id']}" in kernel_packs.approved_lines(packs[k], entries)]
     assert len(switched_on) >= 2, "fewer than two switched-on sheet lines to try"
     for kid, line in (switched_on[0], switched_on[-1]):
-        _off_leaves_the_list(kid, line, layout, packs, entries)
+        _off_leaves_the_table(kid, line, layout, packs, monkeypatch)
 
 
-def _off_leaves_the_list(kid, line, layout, packs, entries):
-    sheet = sheets.sheet_of(kid, layout)
-    before = "\n".join(_contents(kernel_packs.teaching_block(packs, entries), sheet))
+def _off_leaves_the_table(kid, line, layout, packs, monkeypatch):
     import copy
+
+    sheet = sheets.sheet_of(kid, layout)
+    before = _table_ids("\n".join(_table_section(catalogue.master_table(), sheet)))
     off = copy.deepcopy(packs)
     for part in kernel_packs.LINE_PARTS:
         for other in off[kid].get(part) or []:
             if other["id"] == line["id"]:
                 other["approved"] = False
-    listed = [s for s in sheets.load()["sheets"] if s["id"] == sheet["id"]]
-    text = kernel_packs.teaching_block(off, entries)
-    after = "\n".join(_contents(text, sheet)) if f"- {sheet['id']} " in text else ""
-    assert (line["id"] in before, line["id"] in after, len(listed)) == (True, False, 1)
+    # A line off is gone from the pack's teaching; the index entry it named,
+    # if no other pack names it, stays in the table under "not in a kernel".
+    named_elsewhere = any(o["id"] == line["id"] for k, p in off.items() for part, o in kernel_packs._lines(p)
+                          if o.get("approved") is True and k != kid)
+    monkeypatch.setattr(catalogue, "_packs_or_empty", lambda: off)
+    table = catalogue.master_table()
+    after = _table_ids("\n".join(_table_section(table, sheet))) if f"Sheet {sheet['id']}: " in table else []
+    loose = _table_ids("\n".join(_table_section_named(table, "not in a kernel")))
+    monkeypatch.undo()
+    assert (line["id"] in before, line["id"] in after) == (True, False)
+    assert named_elsewhere or line["id"] in loose
+
+
+def _table_section_named(table, heading):
+    lines = table.splitlines()
+    if heading not in lines:
+        return []
+    out = []
+    for line in lines[lines.index(heading) + 1:]:
+        if not line.startswith(" "):
+            break
+        out.append(line)
+    return out
 
 
 def test_an_unknown_sheet_id_is_unknown():

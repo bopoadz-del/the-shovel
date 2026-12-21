@@ -1,7 +1,7 @@
 """Every turn, hat or no hat, carries every kernel pack's approved, non-stale
 lines (id, purpose, each neighbour and the difference) and approved chains,
 grouped under the pack's kernel id, in the static lead: after the standing
-rules and before the catalogue index and the user's point of view. Every pack here is a copy of a shipped
+rules and before the table of contents and the user's point of view. Every pack here is a copy of a shipped
 pack with the approved flag set by the test, so each rule is checked both
 ways on two different lines."""
 from __future__ import annotations
@@ -205,8 +205,8 @@ def test_every_turn_carries_the_same_teaching_hat_or_no_hat(monkeypatch, shipped
         assert teaching in content
         assert all(_marker(k) in content for k in every)
         # The teaching is in the static lead: after the rules, before the
-        # index and before the worn hat's point-of-view line.
-        assert content.index("Standing rules") < content.index(teaching) < content.index("Catalogue index")
+        # table of contents and before the worn hat's point-of-view line.
+        assert content.index("Standing rules") < content.index(teaching) < content.index("Table of contents")
         if hat:
             assert content.index(teaching) < content.index(context.POINT_OF_VIEW_HEAD)
 

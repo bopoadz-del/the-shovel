@@ -250,7 +250,7 @@ def turn_input(hat: Optional[str], agent: Any, disciplines: List[str],
     project_id, user_id = project or (None, None)
     msgs = context.messages(question, None, project_id, user_id, hat)
     systems = [m["content"] for m in msgs if m.get("role") == "system"]
-    blocks = [("standing rules", context.standing_rules()), ("catalogue index", catalogue.index_block())]
+    blocks = [("standing rules", context.standing_rules()), ("table of contents", catalogue.master_table_block())]
     blocks += [("teaching, catalogue files", context.file_teaching()),
                ("teaching, kernel packs", context.pack_teaching())]
     for d in disciplines:

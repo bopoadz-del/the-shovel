@@ -65,7 +65,7 @@ def _a_file(shipped, kind, index=0):
 
 # -- an approved purpose is the index line's text --------------------------------------
 # enrich, capabilities, catalogue.registry_entries / entries / _built,
-# index_lines and index_block: what the model picks from.
+# index_lines and the table of contents: what the model picks from.
 
 def _approve(root, entry_id, purpose, approved=True):
     kind = entry_id.partition(":")[0]
@@ -129,8 +129,14 @@ def test_enrich_leaves_the_for_line_when_the_hint_may_not_be_shown(shipped, capa
         assert [e["for"] for e in cf.enrich(plain, files)] == [held[i]["for"] for i in ids], change
 
 
+def _row(index_line):
+    """An index line ("id | kind | name | for") as the table's row ("id | name | for")."""
+    parts = index_line.split(" | ")
+    return " | ".join([parts[0]] + parts[2:])
+
+
 @pytest.mark.parametrize("index,purpose", [(0, "Approved purpose one."), (1, "Approved purpose two.")])
-def test_index_lines_and_index_block_show_the_approved_purpose(shipped, copy_dir, monkeypatch, index, purpose):
+def test_index_lines_and_the_table_show_the_approved_purpose(shipped, copy_dir, monkeypatch, index, purpose):
     from app.agents.driver import catalogue
     monkeypatch.setattr(cf, "files_dir", lambda: copy_dir)
     formula_id = _ids_of(shipped, "formula", 4)[index]
@@ -145,16 +151,18 @@ def test_index_lines_and_index_block_show_the_approved_purpose(shipped, copy_dir
     stale["facts"]["described_as"] = "what the code said once"
     _write(copy_dir, cf.path_of("knowledge", stale_id), stale)
     lines = catalogue.index_lines()
-    block = catalogue.index_block().splitlines()
+    # The table of contents every turn carries shows the same purpose
+    # (its rows drop the kind column the index line has).
+    block = [r.strip() for r in catalogue.master_table().splitlines()]
     for entry_id, text in ((formula_id, purpose + " A formula."), (knowledge_id, purpose + " A knowledge entry.")):
         line = _line_of(lines, entry_id)
-        assert line.endswith(" | " + text) and line in block
+        assert line.endswith(" | " + text) and _row(line) in block
         assert line != _line_of(before, entry_id)
         # The full entry the model reads with catalogue_lookup says the same.
         assert catalogue.lookup([entry_id])["entries"][0]["for"] == text
     for entry_id in (unapproved_id, stale_id):
         assert _line_of(lines, entry_id) == _line_of(before, entry_id)
-        assert _line_of(before, entry_id) in block
+        assert _row(_line_of(before, entry_id)) in block
     assert len(lines) == len(before)
 
 

@@ -83,6 +83,7 @@ async def handle_delegate_to_agent(call: ToolCall) -> dict:
 @tool("search_project_documents", stores=False, owner="base", display_name='Project document search', kind="search", params={
     "query": Param(label="what to look for", kind="text", required=True),
     "top_k": Param("nr", 1, 100, label="number of passages", kind="integer", required=False),
+    "document_id": Param(label="document id", kind="text", required=False),
 })
 async def handle_search_project_documents(call: ToolCall) -> dict:
     """The ``search_project_documents`` tool."""
@@ -120,9 +121,16 @@ async def handle_search_project_documents(call: ToolCall) -> dict:
     except (TypeError, ValueError):
         top_k = 5
     turn = getattr(call, "search_turn", None)
+    # Optional: keep the search to one document's passages. A blank value is
+    # the same as not passing it (search the whole project).
+    document_id = (args.get("document_id") or "").strip() or None
+    # Without a document_id the call is made exactly as before -- the argument
+    # is added only when one is given, so nothing changes for a project search.
+    scope = {} if document_id is None else {"document_id": document_id}
     results = await search_project_documents(
         project_id, query, top_k, trace_path="tool", turn=turn,
         conversation_id=getattr(call, "conversation_id", None),
+        **scope,
     )
     from app.agents.runtime import _effective_tool_result_max_chars
 
@@ -268,6 +276,7 @@ async def handle_list_project_documents(call: ToolCall) -> dict:
 @tool("fetch_document", stores=False, owner="base", display_name='Document reader', kind="search", params={
     "document_id": Param(label="document id", kind="text", required=False),
     "filename": Param(label="file name", kind="text", required=False),
+    "start": Param("nr", 0, 1_000_000_000, label="start position", kind="integer", required=False),
 })
 async def handle_fetch_document(call: ToolCall) -> dict:
     """The ``fetch_document`` tool."""
@@ -302,32 +311,76 @@ async def handle_fetch_document(call: ToolCall) -> dict:
                 "hint": "Pass the id from the attachment note or a search result, or the file's name.",
             },
         }
-    content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename))
+    # Where to begin the read. Providers may ship it as a string; a bad value
+    # reads from the start.
+    try:
+        start = max(0, int(args.get("start") or 0))
+    except (TypeError, ValueError, OverflowError):
+        start = 0
+    content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename, start))
     if err == document_ref.NOT_FOUND:
         searched = [(project_id, document_ref.OWN), *(await _off_loop(_fetch_corpora, project_id))]
         return {"name": name, "ok": False, "result": (
             await _off_loop(document_ref.no_such_document, project_id, doc_id or filename, searched))}
     if err:
         return {"name": name, "ok": False, "result": {"status": "error", "error": err}}
-    return {
-        "name": "fetch_document",
-        "ok": True,
-        "result": {
+    import json
+
+    from app.agents.runtime import _effective_tool_result_max_chars
+
+    read_from = content.get("read_from", 0)
+    text = content.get("text") or ""
+    of = content.get("of", read_from + len(text))
+
+    def _result(body: str) -> dict:
+        # ``read_to`` is where THIS reply ends, and ``next`` carries on from
+        # there. The flags lead the object so they survive a downstream cut.
+        read_to = read_from + len(body)
+        more = read_to < of
+        return {
             "document_id": doc.get("id"),
             "filename": doc.get("original_name"),
             "doc_type": doc.get("doc_type"),
             # Which corpus the document was opened from: the project's own,
             # the company's Master Corpus or a general-knowledge library.
             "layer": content["layer"],
-            # The read's flags come before the text: past the tool-result cap
-            # the message keeps only the head of this object, and how much of
-            # the document was read must survive the cut.
-            "truncated": content["truncated"],
+            "truncated": more,
+            # Where this read began and ended and the document's full length,
+            # with the exact next call when more remains (empty when the end
+            # was reached), the way the bill reader hands its next page.
+            "read_from": read_from,
+            "read_to": read_to,
+            "of": of,
+            "next": ("" if not more else
+                     f"call fetch_document again with document_id={doc.get('id')} "
+                     f"and start={read_to} for the next part"),
             "source": content["source"],
             "partial_read": content.get("partial_read"),
-            "content": content["text"],
-        },
-    }
+            "content": body,
+        }
+
+    # The whole tool reply is cut at the tool-result cap AFTER this returns, so
+    # a reply longer than the cap would hand the model fewer characters than
+    # read_to names, and following next would skip the gap. Trim the content so
+    # the whole reply fits the cap: then read_to/next name the last character
+    # actually delivered, whatever the caps are.
+    cap = _effective_tool_result_max_chars()
+
+    def _fits(body: str) -> bool:
+        return len(json.dumps(_result(body), default=str)) <= cap
+
+    if _fits(text):
+        body = text
+    else:
+        lo, hi = 0, len(text)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if _fits(text[:mid]):
+                lo = mid
+            else:
+                hi = mid - 1
+        body = text[:lo]
+    return {"name": "fetch_document", "ok": True, "result": _result(body)}
 
 
 def _row_label(row: dict) -> str:

@@ -102,7 +102,11 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
             "type": "function",
             "function": {
                 "name": "search_project_documents",
-                "description": "Search inside this project's documents (including imported Drive files).",
+                "description": (
+                    "Search inside this project's documents (including imported Drive files). "
+                    "Without document_id: the best passage of each matching document. With "
+                    "document_id: only that document's passages, several of them, each with its page."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -113,6 +117,7 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                         # Python side at _run_tool_call coerces with `top_k or 5`, so a
                         # string here works at runtime.
                         "top_k": {"type": ["integer", "string"], "description": "Max number of results (default 5)."},
+                        "document_id": {"type": "string", "description": "Optional: search inside this one document only (the id from a search result or the document list)."},
                     },
                     "required": ["query"],
                 },
@@ -170,12 +175,16 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                     "both hold the name. Use this when the user refers to a "
                     "specific or attached file. For open-ended questions across "
                     "the corpus use search_project_documents instead."
+                    " A long document comes in parts: the reply says where this part "
+                    "ends (read_to of the document's length) and its next field gives the "
+                    "call for the following part (start)."
                 ),
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "document_id": {"type": "string", "description": "The document id (preferred when known, e.g. from an attachment note or a prior search result)."},
                         "filename": {"type": "string", "description": "The document's original filename (used when the id is not known)."},
+                        "start": {"type": ["integer", "string"], "description": "Optional: the character position to read from, taken from an earlier reply's read_to (default 0, the start)."},
                     },
                     "required": [],
                 },

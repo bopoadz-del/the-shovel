@@ -18,6 +18,16 @@ as_built_deviation_report:
     design_measurements: Design measurements (matching the as-built ones by type or by order)
     tolerance_mm: Tolerance (mm)
 
+bar_chart:
+  produces: A bar chart of the activities given, one bar per activity at its early start and finish, critical ones marked
+  use_when: The user asks for a bar chart or Gantt view of a programme's activities; the critical path and floats alone are the cpm_network calculator
+  needs: The activities with their durations and predecessors, read from the project's programme document; the project's working week and a start date when dates are wanted
+  inputs:
+    activities: "Activities, a list of rows: id, name, duration (whole working days), predecessors (list of ids)"
+    work_weekdays: "The project's working weekdays (Monday=0)"
+    holidays: "The project's holidays (YYYY-MM-DD)"
+    start_date: Start date
+
 carbon_footprint_calculator:
   produces: An embodied-carbon report for the project's material quantities
   use_when: The user asks for the embodied carbon of the works or its materials, not a wider ESG report
@@ -83,6 +93,17 @@ commissioning_checklist:
     equipment_list: Equipment list
     spec_file: Specification file
     substantial_completion_date: Substantial completion date
+
+compress_schedule:
+  produces: The programme run again with the working days the user takes off named activities, the duration before and after and each activity's float after
+  use_when: The user asks what happens to the finish if given activities are shortened by given days
+  needs: The activities with their durations and predecessors, read from the project's programme document, and the working days to take off each named activity, from the user
+  inputs:
+    activities: "Activities, a list of rows: id, name, duration (whole working days), predecessors (list of ids)"
+    reductions: "Working days to take off each activity, as {activity id: days}"
+    work_weekdays: "The project's working weekdays (Monday=0)"
+    holidays: "The project's holidays (YYYY-MM-DD)"
+    start_date: Start date
 
 daily_site_report:
   produces: A daily site report of the day's work, manpower, observations and photos
