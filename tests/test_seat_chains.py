@@ -472,10 +472,13 @@ def test_a_long_document_is_read_on_from_where_it_stopped_and_searched_inside(
     def run(coro):
         return asyncio.new_event_loop().run_until_complete(coro)
 
-    # A document whose text runs past one read window, the marker only in its
-    # later part. A small cap keeps the chain fast and its offsets exact.
-    monkeypatch.setattr(runtime, "_effective_fetch_document_max_chars", lambda: 100)
-    text = ("x" * 150) + marker + ("y" * 150)
+    # A document whose text runs past one read, the marker in its later part.
+    # The read window is wide, but the tool-result cap is small, so the reply
+    # is trimmed to the cap -- the case the live defect skipped text over.
+    import json as _json
+    monkeypatch.setattr(runtime, "_effective_fetch_document_max_chars", lambda: 100_000)
+    monkeypatch.setattr(runtime, "_effective_tool_result_max_chars", lambda: 600)
+    text = ("x" * 400) + marker + ("y" * 400)
     doc = {"id": "d-long", "original_name": "report.txt", "file_path": "/x", "doc_type": "spec"}
     monkeypatch.setattr(_projects, "list_documents", lambda pid, **_k: [doc] if pid == "p" else [])
     monkeypatch.setattr(document_ref, "resolve", lambda docs, key: doc if docs else None)
@@ -490,18 +493,22 @@ def test_a_long_document_is_read_on_from_where_it_stopped_and_searched_inside(
         def __init__(self, start):
             self.args = {"document_id": "d-long", "start": start}
 
-    # Step 1: a read from the start stops with truncated and a next.
+    # Step 1: a read from the start stops with truncated and a next. read_to
+    # names the characters actually delivered (not a wider window), and the
+    # whole reply fits the cap, so nothing is cut behind read_to.
     first = run(handle_fetch_document(_Fetch(0)))["result"]
-    assert first["truncated"] is True
-    assert (first["read_from"], first["read_to"], first["of"]) == (0, 100, len(text))
-    assert first["next"] and "start=100" in first["next"]
-    assert marker not in first["content"]
+    assert first["truncated"] is True and first["of"] == len(text)
+    assert first["read_from"] == 0 and first["read_to"] == len(first["content"])
+    assert first["content"] == text[:first["read_to"]]
+    assert first["next"] and f"start={first['read_to']}" in first["next"]
+    assert len(_json.dumps(first, default=str)) <= 600
 
-    # Step 2, fed by step 1's own read_to: the read from there holds text the
-    # first read did not.
+    # Step 2, fed by step 1's own read_to: the read begins exactly where the
+    # shown text ended -- the two reads join with no gap, so no text is skipped.
     second = run(handle_fetch_document(_Fetch(first["read_to"])))["result"]
     assert second["read_from"] == first["read_to"]
-    assert marker in second["content"]
+    assert second["content"] == text[first["read_to"]:second["read_to"]]
+    assert text[:second["read_to"]] == first["content"] + second["content"]
 
     # ...and a search kept to that one document returns a passage whose page
     # lies in the later part, not another file's hit.

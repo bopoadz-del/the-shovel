@@ -309,6 +309,10 @@ async def test_fetch_longer_than_one_tool_message_comes_in_windows_read_with_cha
     from app.core import doc_index
     monkeypatch.setattr(doc_index, "extract_document_text", lambda path, name: "word " * words)
     monkeypatch.setattr(fetchable, "_effective_fetch_document_max_chars", lambda: 100_000)
+    # This case isolates the generic _tool_result_content windowing (the net for
+    # a provider cap smaller than the handler's own), so neutralise the handler's
+    # own trim-to-cap, which otherwise paginates the result itself.
+    monkeypatch.setattr(fetchable, "_effective_tool_result_max_chars", lambda: 1_000_000)
     out = await handle_fetch_document(_call("fetch_document", {"document_id": "a"}))
     assert out["result"]["truncated"] is False
     whole = json.dumps(out["result"], default=str)

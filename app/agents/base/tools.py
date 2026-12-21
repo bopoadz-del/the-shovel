@@ -322,38 +322,63 @@ async def handle_fetch_document(call: ToolCall) -> dict:
             await _off_loop(document_ref.no_such_document, project_id, doc_id or filename, searched))}
     if err:
         return {"name": name, "ok": False, "result": {"status": "error", "error": err}}
-    truncated = content["truncated"]
+    import json
+
+    from app.agents.runtime import _effective_tool_result_max_chars
+
     read_from = content.get("read_from", 0)
-    read_to = content.get("read_to", read_from + len(content.get("text") or ""))
-    of = content.get("of", read_to)
-    return {
-        "name": "fetch_document",
-        "ok": True,
-        "result": {
+    text = content.get("text") or ""
+    of = content.get("of", read_from + len(text))
+
+    def _result(body: str) -> dict:
+        # ``read_to`` is where THIS reply ends, and ``next`` carries on from
+        # there. The flags lead the object so they survive a downstream cut.
+        read_to = read_from + len(body)
+        more = read_to < of
+        return {
             "document_id": doc.get("id"),
             "filename": doc.get("original_name"),
             "doc_type": doc.get("doc_type"),
             # Which corpus the document was opened from: the project's own,
             # the company's Master Corpus or a general-knowledge library.
             "layer": content["layer"],
-            # The read's flags come before the text: past the tool-result cap
-            # the message keeps only the head of this object, and how much of
-            # the document was read must survive the cut.
-            "truncated": truncated,
+            "truncated": more,
             # Where this read began and ended and the document's full length,
             # with the exact next call when more remains (empty when the end
             # was reached), the way the bill reader hands its next page.
             "read_from": read_from,
             "read_to": read_to,
             "of": of,
-            "next": ("" if not truncated else
+            "next": ("" if not more else
                      f"call fetch_document again with document_id={doc.get('id')} "
                      f"and start={read_to} for the next part"),
             "source": content["source"],
             "partial_read": content.get("partial_read"),
-            "content": content["text"],
-        },
-    }
+            "content": body,
+        }
+
+    # The whole tool reply is cut at the tool-result cap AFTER this returns, so
+    # a reply longer than the cap would hand the model fewer characters than
+    # read_to names, and following next would skip the gap. Trim the content so
+    # the whole reply fits the cap: then read_to/next name the last character
+    # actually delivered, whatever the caps are.
+    cap = _effective_tool_result_max_chars()
+
+    def _fits(body: str) -> bool:
+        return len(json.dumps(_result(body), default=str)) <= cap
+
+    if _fits(text):
+        body = text
+    else:
+        lo, hi = 0, len(text)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if _fits(text[:mid]):
+                lo = mid
+            else:
+                hi = mid - 1
+        body = text[:lo]
+    return {"name": "fetch_document", "ok": True, "result": _result(body)}
 
 
 def _row_label(row: dict) -> str:
