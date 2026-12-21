@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Project document search",
-    "described_as": "Search inside this project's documents (including imported Drive files).",
+    "described_as": "Search inside this project's documents (including imported Drive files). Without document_id: the best passage of each matching document. With document_id: only that document's passages, several of them, each with its page.",
     "inputs": [
       {
         "name": "query",
@@ -28,6 +28,16 @@
         "required": false,
         "basis": "",
         "described_as": "Max number of results (default 5)."
+      },
+      {
+        "name": "document_id",
+        "label": "document id",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Optional: search inside this one document only (the id from a search result or the document list)."
       }
     ],
     "outputs": [
@@ -54,7 +64,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Finds the passages of this project's documents that best match a query, in rank order, up to top_k (default 5): one result per document, made of its best-matching pages, so a larger top_k brings no more of one document. To reach another part of it, search again in the words that part prints (the label by the figure, the clause number). A ranked sample, never every row: no complete count or total.",
+    "purpose": "Finds the passages of this project's documents that best match a query, in rank order, up to top_k (default 5). Without document_id: one result per document, its best-matching pages. With document_id: only that document's passages, up to top_k, each with its page: the way to a later part of one long document. A ranked sample, never every row: no complete count or total.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_general_knowledge",
@@ -62,7 +72,7 @@
       },
       {
         "id": "tool:fetch_document",
-        "difference": "That one reads one named document from its start, up to a fixed length; this one finds passages anywhere in all of them."
+        "difference": "That one reads one named document in order, part by part; this one finds passages, across all documents or inside one."
       },
       {
         "id": "tool:bill_rows_aggregate",

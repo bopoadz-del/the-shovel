@@ -439,10 +439,10 @@
     },
     {
       "id": "tool:fetch_document",
-      "fingerprint": "sha256:ce6f05e1828669e8",
+      "fingerprint": "sha256:179f4bc4ad4e3494",
       "stage": 100,
       "approved": true,
-      "purpose": "Reads one document's text by document_id or by its filename: a document the open project holds, a file attached to the message (by the id its note gives), or one in the company's Master Corpus or the shared general documents; it needs a chat with a project open and refuses without one. It reads from the start up to a fixed length (truncated: cut there; partial_read: part of a scan). A stopped read is not yet read, never a claim of absence: a later part is reached by a search in its own words. Of several documents sharing a name, the project's own is read first and the others are reached by id.",
+      "purpose": "Reads one document's text by id or exact stored name, a fixed length at a time (partial_read: part of a scan). A long one comes in parts: read_to of its length (of) ends this part; next gives the call for the next part (start); or search inside it by document_id. Of several sharing a name the project's own is read first; the others are reached by id; a value naming none lists names holding it.",
       "not_to_be_confused_with": [
         {
           "id": "tool:search_project_documents",
@@ -469,7 +469,7 @@
     },
     {
       "id": "tool:list_project_documents",
-      "fingerprint": "sha256:742640f70597bd12",
+      "fingerprint": "sha256:26eecedad22f023e",
       "stage": 100,
       "approved": true,
       "purpose": "Lists the documents this project holds, newest first: the total, then a page of up to limit entries (default 100, at most 200; next_offset asks for the next), each with document id, file name, type and size. It reads no document's text; two entries with the same file name are told apart by id.",
@@ -503,7 +503,7 @@
     },
     {
       "id": "tool:search_general_knowledge",
-      "fingerprint": "sha256:bcc3ed5851ad4fef",
+      "fingerprint": "sha256:86d1a6f39080f98d",
       "stage": 100,
       "approved": true,
       "purpose": "Searches the platform's general-knowledge library (standards, codes, guidance and training material), not this project's documents: one call searches every configured library and returns the best top_k passages by score (default 5, at most 20), each cited as general knowledge. With no library configured it returns an error that says so, not an empty search.",
@@ -520,10 +520,10 @@
     },
     {
       "id": "tool:search_project_documents",
-      "fingerprint": "sha256:d222939976029a74",
+      "fingerprint": "sha256:a1f9247e9f504883",
       "stage": 100,
       "approved": true,
-      "purpose": "Searches inside this project's documents (imported Drive files included) and returns the passages that best match the query in rank order, up to top_k (default 5): one result per document, made of its best-matching pages, so a larger top_k brings no more of one document. A ranked sample, never every row: no complete count or total. A figure the passages do not show is not yet found, never a claim of absence.",
+      "purpose": "Finds the passages of this project's documents that best match a query, in rank order, up to top_k (default 5). Without document_id: one result per document, its best-matching pages. With document_id: only that document's passages, up to top_k, each with its page: the way to a later part of one long document. A ranked sample, never every row: no complete count or total.",
       "not_to_be_confused_with": [
         {
           "id": "tool:search_general_knowledge",
@@ -531,7 +531,7 @@
         },
         {
           "id": "tool:fetch_document",
-          "difference": "That one reads one named document from its start, up to a fixed length; this one finds passages anywhere in all of them."
+          "difference": "That one reads one named document in order, part by part; this one finds passages, across all documents or inside one."
         },
         {
           "id": "tool:bill_rows_aggregate",
@@ -607,7 +607,7 @@
     },
     {
       "id": "tool:programme_file_read",
-      "fingerprint": "sha256:65a8a506c3e9a170",
+      "fingerprint": "sha256:69590bb487079dbc",
       "stage": 100,
       "approved": true,
       "purpose": "Reads a Primavera programme file (.xer), one the project holds or one the user attached to the message, named by the document id given for it or its file name: the project's dates, the counts of activities, milestones and work-breakdown nodes, and each activity with its code, name, dates, durations, float and logic, a page at a time with the page count stated. It reads what the file holds and judges nothing; a file of another kind is refused by name.",
@@ -624,7 +624,7 @@
     },
     {
       "id": "tool:drawing_measures_read",
-      "fingerprint": "sha256:a85ccfb81a39f912",
+      "fingerprint": "sha256:8bb5cf74ace14103",
       "stage": 100,
       "approved": true,
       "purpose": "Reads the geometry of a drawing file, a .dxf or a .pdf, one the project holds or one the user attached to the message, named by the document id given for it or its file name. From a .dxf: the unit the drawing declares, and each line and closed shape with its layer, length in metres and area in square metres, with the totals by layer. From a .pdf: the vector shapes on each page, sized in page points (1/72 inch), not metres, because the drawing's scale is not applied. A page at a time. A .dwg is not read: the reply gives the plain reason and says to export a .dxf or a .pdf from the CAD software. It gives lengths and areas only: a volume needs a thickness or height from the drawing's notes or the user, through a calculator, and none is assumed here.",

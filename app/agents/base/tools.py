@@ -83,6 +83,7 @@ async def handle_delegate_to_agent(call: ToolCall) -> dict:
 @tool("search_project_documents", stores=False, owner="base", display_name='Project document search', kind="search", params={
     "query": Param(label="what to look for", kind="text", required=True),
     "top_k": Param("nr", 1, 100, label="number of passages", kind="integer", required=False),
+    "document_id": Param(label="document id", kind="text", required=False),
 })
 async def handle_search_project_documents(call: ToolCall) -> dict:
     """The ``search_project_documents`` tool."""
@@ -275,6 +276,7 @@ async def handle_list_project_documents(call: ToolCall) -> dict:
 @tool("fetch_document", stores=False, owner="base", display_name='Document reader', kind="search", params={
     "document_id": Param(label="document id", kind="text", required=False),
     "filename": Param(label="file name", kind="text", required=False),
+    "start": Param("nr", 0, 1_000_000_000, label="start position", kind="integer", required=False),
 })
 async def handle_fetch_document(call: ToolCall) -> dict:
     """The ``fetch_document`` tool."""
