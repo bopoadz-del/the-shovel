@@ -150,6 +150,33 @@ def _period_rows(calendar) -> Tuple[int, str]:
     return calendar.days_per_week, "Week"
 
 
+def time_phased_man_days(activities: List[Dict[str, Any]], calendar=None) -> Dict[str, Any]:
+    """Man-days per period and their running total: the S-curve's figures.
+
+    One function for the workbook's S-curve sheet and the schedule's answer.
+    A period is one of the project's declared weeks, else one working day
+    (``_period_rows``). An activity adds its headcount for each of its ES->EF
+    days inside the period; a row with no headcount adds nothing here, and the
+    caller says which rows those are.
+    """
+    cpm, proj, order = _cpm(activities)
+    acts = {_activity_id(a): a for a in activities}
+    period, period_name = _period_rows(calendar)
+    rows: List[Dict[str, Any]] = []
+    cum = 0
+    for k in range(max(1, (proj + period - 1) // period)):
+        w_start, w_end = k * period, k * period + period
+        md = 0
+        for i in order:
+            # max(0, overlap): a period the activity does not span adds 0
+            overlap = min(cpm[i]["ef"], w_end) - max(cpm[i]["es"], w_start)
+            md += int(acts[i].get("manpower", 0) or 0) * max(0, overlap)
+        cum += md
+        rows.append({"period": k + 1, "working_days": f"{w_start + 1}-{min(w_end, proj)}",
+                     "man_days": md, "cumulative_man_days": cum})
+    return {"period_name": period_name, "rows": rows}
+
+
 def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[str, Any]]):
     from app.core.project_calendar import declared_work_calendar, needs_working_week
 
@@ -196,23 +223,15 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     cl["A1"] = "PROGRESS BASELINE / S-CURVE (cumulative man-days)"; cl["A1"].font = _TITLE
     if calendar is None:
         cl["A2"] = needs_working_week("Weekly periods")
-    n_periods = max(1, (proj + period - 1) // period)
+    phased = time_phased_man_days(activities, calendar)["rows"]
+    n_periods = len(phased)
     _header(cl, 3, [period_name, "Working days", "Man-days", "Cumulative Man-days", "% Complete"])
     sfirst = 4
     sr = sfirst
-    for k in range(n_periods):
-        w_start, w_end = k * period, k * period + period
-        # man-days this week = sum over active activities of manpower x the
-        # count of that activity's ES->EF days falling inside the week.
-        md = 0
-        for i in order:
-            overlap = min(cpm[i]["ef"], w_end) - max(cpm[i]["es"], w_start)
-            # max(0, overlap): a week the activity does not span adds 0, without
-            # a branch (equivalent, and keeps the mutation surface flat).
-            md += int(acts[i].get("manpower", 0) or 0) * max(0, overlap)
-        cl.cell(sr, 1, k + 1)
-        cl.cell(sr, 2, f"{w_start + 1}-{min(w_end, proj)}")
-        cl.cell(sr, 3, md).font = _INPUT
+    for row in phased:
+        cl.cell(sr, 1, row["period"])
+        cl.cell(sr, 2, row["working_days"])
+        cl.cell(sr, 3, row["man_days"]).font = _INPUT
         cum = f"=C{sr}" if sr == sfirst else f"=D{sr - 1}+C{sr}"   # live cumulative
         cl.cell(sr, 4, cum).number_format = "#,##0"
         last_cum = f"$D${sfirst + n_periods - 1}"
@@ -290,7 +309,7 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     for k in range(n_periods):
         w_start, w_end = k * period, k * period + period
         demand = sum(
-            int(acts[i].get("manpower", 0)) for i in order
+            int(acts[i].get("manpower", 0) or 0) for i in order
             if cpm[i]["es"] < w_end and cpm[i]["ef"] > w_start
         )
         mp.cell(pr, 1, k + 1)
