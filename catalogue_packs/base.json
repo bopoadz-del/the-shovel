@@ -541,7 +541,7 @@
     },
     {
       "id": "tool:table_rows_aggregate",
-      "fingerprint": "sha256:f2d75478d8fd0fbc",
+      "fingerprint": "sha256:0c8c2c3ea4fd98ec",
       "stage": 100,
       "approved": true,
       "purpose": "Counts the workbook rows named by id (ids from table_rows_read) and totals one column over them, or the product of two columns row by row (a quantity times its percent complete). A row whose cell is not a number is listed as not summed. Its count, sum and rows are reported as given, with no figure added by hand.",
@@ -558,7 +558,7 @@
     },
     {
       "id": "tool:table_rows_read",
-      "fingerprint": "sha256:dc6948e78df85264",
+      "fingerprint": "sha256:859f8585d36d6d2b",
       "stage": 100,
       "approved": true,
       "purpose": "Reads a workbook that the open project holds or the company's Master Corpus holds (a workbook attached to the message by the id its note gives); a workbook in the shared general documents is not reached by it, and it needs a chat with a project open. Read the rows by page, or pass match to locate rows by content on a large sheet WITHOUT paging; row ids feed table_rows_aggregate for counts and totals.",
@@ -607,7 +607,7 @@
     },
     {
       "id": "tool:programme_file_read",
-      "fingerprint": "sha256:69590bb487079dbc",
+      "fingerprint": "sha256:864bfb14cc958bbb",
       "stage": 100,
       "approved": true,
       "purpose": "Reads a Primavera programme file (.xer), one the project holds or one the user attached to the message, named by the document id given for it or its file name: the project's dates, the counts of activities, milestones and work-breakdown nodes, and each activity with its code, name, dates, durations, float and logic, a page at a time with the page count stated. It reads what the file holds and judges nothing; a file of another kind is refused by name.",

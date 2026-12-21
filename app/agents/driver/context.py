@@ -1,5 +1,5 @@
 """What the model is given in driver mode: standing rules, the teaching, the
-catalogue index, the project's profile and -- once a hat is worn -- that
+table of contents, the project's profile and -- once a hat is worn -- that
 hat's one point-of-view line. The model is not given a list of hats in the
 system message, and a hat's guidance text is not sent.
 
@@ -175,7 +175,7 @@ def sheet_teaching(hat: Optional[str]) -> str:
 
 def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optional[str]) -> Dict[str, Any]:
     # 6b static-prefix-first (ORDERS_31OCT_1525Z): the STATIC lead -- intro,
-    # standing rules, the teaching and the catalogue index -- is
+    # standing rules, the teaching and the table of contents -- is
     # identical across projects and turns, so it goes first and forms the longest
     # possible shared prefix for the provider's prefix cache. The per-project
     # profile (the only per-project-varying part) goes LAST, so it never shortens
@@ -193,9 +193,10 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
         if teaching:
             parts.append(teaching)
     parts += [
-        # Every registered formula, tool, workflow, skill and knowledge file,
-        # one line each in a fixed order (app.agents.driver.catalogue).
-        catalogue.index_block(),
+        # The one table of contents: every listed formula, tool, workflow,
+        # skill, knowledge file, chain and note, once each, by subject
+        # (app.agents.driver.catalogue.master_table_block). Built once per state.
+        _stored("table", catalogue.master_table_block),
         # The same download section every loaded agent carries: what the user
         # can take from a finished answer. Static, so it stays in the lead.
         answer_export_capability_note().strip(),
