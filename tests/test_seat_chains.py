@@ -31,26 +31,14 @@ def workflow(monkeypatch):
     return run
 
 
-# -- teaching (base pack craft): the answer writes a result as the working sheet holds it --
+# -- door (answer check): a result written as the sheet holds it, or at a stated scale, stays --
 
 @pytest.mark.parametrize("budget, planned, done, spent", [
     (48_000_000, 0.55, 0.46, 24_500_000),
     (125_000_000, 0.4, 0.31, 43_000_000),
 ])
-def test_a_result_written_as_the_sheet_holds_it_stays_in_the_answer_and_one_from_nowhere_does_not(
+def test_a_sheet_result_written_in_full_or_with_a_scale_word_stays_and_one_from_nowhere_does_not(
         budget, planned, done, spent):
-    # The finding: a live turn worked planned value, earned value and the
-    # forecast at completion on the working sheet, in full; the answer wrote
-    # them shortened to millions and the check on the answer cut every one of
-    # them. The note teaches the model to write a result as the sheet holds it.
-    assert "22,080,000, never 22.08 M" in _base_craft("Figures in the answer")
-    # the notes of the same sitting on the subject sheets are found by name in the list of contents
-    from app.agents.driver import kernel_packs as kp
-
-    turn = kp.teaching_block()
-    contents = turn[turn.index("Teaching sheets by subject"):]
-    assert "quantities.craft.bulking_of_cut_and_swelling_of_fill" in contents
-    assert "planning.craft.a_milestone_and_the_completion_date_against_the_data_date" in contents
     import json
 
     from app.agents.driver import loop

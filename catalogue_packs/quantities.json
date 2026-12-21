@@ -1076,20 +1076,5 @@
         }
       ]
     }
-  ],
-  "craft": [
-    {
-      "id": "quantities.craft.bulking_of_cut_and_swelling_of_fill",
-      "kind": "note",
-      "text": "Bulking of cut and swelling of fill. Soil dug out and hauled away grows: its loose volume is the in-place volume times the bulking factor of the excavation calculators. Fill brought in works the other way: the compacted volume to place, times the swelling factor of its layer in the earthworks material table (knowledge:earthworks.material_properties_table), is the loose volume to haul, and the same table gives the loose quantity a tipper carries for that layer. Use the one that fits the material the question is about, name it with its source, and never add either factor to the quantity that is measured or paid. Loads are the loose volume over the load a truck carries, rounded up.",
-      "source": "seat reading of live turns, 20 Dec 2026: what the working sheets held against what the answers showed",
-      "date": "2026-12-21",
-      "validated": false,
-      "validated_by": null,
-      "validated_on": null,
-      "stage": 50,
-      "approved": true,
-      "verified_by": "read"
-    }
   ]
 }
