@@ -108,6 +108,13 @@ def test_library_surface_is_broad():
 import dataclasses  # noqa: E402
 
 _SMOKE_INPUTS = {
+    "labour_productivity_report_line": dict(budget_manhours_per_unit=2, quantity_to_date=60, quantity_to_date_previous=40,
+                                            hours_this_period=50, hours_to_date_previous=90, forecast_quantity=400),
+    "manhours_per_unit_from_source": dict(output_per_day=20, crew_size=5, hours_per_day=8),
+    "material_stock_reconciliation": dict(opening_stock=50, receipts=180, closing_stock=10, accounted_for=120),
+    "material_wastage_percent": dict(theoretical_production=220, agreed_production=200),
+    "rate_sources_side_by_side": dict(sources={"first": {"stated_manhours_per_unit": 2, "unit": "m2"},
+                                               "second": {"stated_manhours_per_unit": 4, "unit": "m2"}}),
     "arithmetic_step": dict(operator="divide", a=900, b=450, a_unit="m3", b_unit="m3"),
     "calendar_date_step": dict(start_date="2041-03-10", end_date="2041-04-09"),
     "beam_deflection_cantilever_point_load": dict(p_kn=10, span_m=5, ec_mpa=30000, i_mm4=1e9),
