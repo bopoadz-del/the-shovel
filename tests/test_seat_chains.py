@@ -32,6 +32,40 @@ def workflow(monkeypatch):
     return run
 
 
+# -- door (reading a wide workbook): a deep row seen in the rows-in-view, then read & totalled --
+
+
+@pytest.mark.parametrize("marker, value, at", [("zqsummaryrow", 4242.0, 13), ("qxsubtotal", 991.0, 7)])
+def test_a_deep_workbook_row_is_seen_in_view_then_read_whole_and_totalled(marker, value, at):
+    # The finding (seat, 21 Dec): a summary row half way down a wide sheet was
+    # found only by paging to it or by already knowing a word it prints. The
+    # rows-in-view lists every row compactly, so a deep row is seen at once.
+    from app.core import table_rows
+
+    rows = [["label", "amount", "note", "ref", "unit"]]  # a text header row
+    for n in range(1, 18):
+        rows.append([f"item{n}", str(n), "line", f"R{n}", "ea"])
+    rows[at] = [marker, str(value), "carried to summary", "R-sum", "ea"]
+    sheets = [("Measures", rows)]
+
+    # Step 1: rows in view — every row once, compact, in one page; the deep
+    # summary row is listed by its own label with its id.
+    view = table_rows.read_table(sheets, sheet=1, view=True)
+    assert view["status"] == "ok" and view["pages"] == 1
+    assert view["rows_total"] == len(rows) - 1  # every data row, listed once
+    hits = [ln for ln in view["rows_in_view"] if marker in ln]
+    assert len(hits) == 1
+    rid = hits[0].split(" | ")[0]
+
+    # Step 2, fed by that id: the row is read whole, and aggregate_table takes
+    # its figure from the same id.
+    whole = table_rows.read_table(sheets, sheet=1, ids=[rid])
+    assert whole["status"] == "ok" and not whole["refused"]
+    assert any(marker in ln and "carried to summary" in ln for ln in whole["rows"])
+    agg = table_rows.aggregate_table(sheets, ids=[rid], column="B")
+    assert agg["status"] == "ok" and agg["sum"] == value
+
+
 # -- door (answer check): a result written as the sheet holds it, or at a stated scale, stays --
 
 @pytest.mark.parametrize("budget, planned, done, spent", [
@@ -627,37 +661,3 @@ async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read
     assert drawing_vision.vision_model() == ""
     unset = drawing_vision.read_zone(png, inside, None)
     assert unset["read"] is False and drawing_vision.SETTING in unset["reason"]
-
-
-# -- door (reading a wide workbook): a deep row seen in the rows-in-view, then read & totalled --
-
-
-@pytest.mark.parametrize("marker, value, at", [("zqsummaryrow", 4242.0, 13), ("qxsubtotal", 991.0, 7)])
-def test_a_deep_workbook_row_is_seen_in_view_then_read_whole_and_totalled(marker, value, at):
-    # The finding (seat, 21 Dec): a summary row half way down a wide sheet was
-    # found only by paging to it or by already knowing a word it prints. The
-    # rows-in-view lists every row compactly, so a deep row is seen at once.
-    from app.core import table_rows
-
-    rows = [["label", "amount", "note", "ref", "unit"]]  # a text header row
-    for n in range(1, 18):
-        rows.append([f"item{n}", str(n), "line", f"R{n}", "ea"])
-    rows[at] = [marker, str(value), "carried to summary", "R-sum", "ea"]
-    sheets = [("Measures", rows)]
-
-    # Step 1: rows in view — every row once, compact, in one page; the deep
-    # summary row is listed by its own label with its id.
-    view = table_rows.read_table(sheets, sheet=1, view=True)
-    assert view["status"] == "ok" and view["pages"] == 1
-    assert view["rows_total"] == len(rows) - 1  # every data row, listed once
-    hits = [ln for ln in view["rows_in_view"] if marker in ln]
-    assert len(hits) == 1
-    rid = hits[0].split(" | ")[0]
-
-    # Step 2, fed by that id: the row is read whole, and aggregate_table takes
-    # its figure from the same id.
-    whole = table_rows.read_table(sheets, sheet=1, ids=[rid])
-    assert whole["status"] == "ok" and not whole["refused"]
-    assert any(marker in ln and "carried to summary" in ln for ln in whole["rows"])
-    agg = table_rows.aggregate_table(sheets, ids=[rid], column="B")
-    assert agg["status"] == "ok" and agg["sum"] == value
