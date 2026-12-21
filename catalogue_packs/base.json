@@ -356,6 +356,159 @@
         }
       ],
       "verified_by": "run"
+    },
+    {
+      "id": "rate_to_finish_by_the_contracts_date",
+      "fingerprint": "sha256:1b606948ac3012d4",
+      "approved": true,
+      "purpose": "The rate needed to finish by a date of the contract. The end date is the contract's own date, its completion date or the milestone the question names, found by a search of the project's contract papers and programme before the working and put on the sheet with its source; it is not the finish of one activity in a tracker. The time left runs from the data date of the progress record to that date, and the work left is the total less what the record holds as done at its data date. When the contract's date is already behind the data date, say that it has passed and by how long, and give no rate to it. The example gives the rate for a day; a week's rate is seven of them.",
+      "steps": [
+        {
+          "formula": "formula:calendar_date_step",
+          "inputs": {
+            "start_date": "2025-03-02",
+            "end_date": "2025-06-08"
+          }
+        },
+        {
+          "formula": "formula:arithmetic_step",
+          "inputs": {
+            "operator": "divide",
+            "a": 1470,
+            "a_unit": "m",
+            "b": {
+              "from": {
+                "step": 0,
+                "output": "elapsed_days"
+              }
+            },
+            "b_unit": "d"
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "elapsed_days",
+          "value": 98
+        },
+        {
+          "step": 1,
+          "output": "result",
+          "value": 15.0
+        }
+      ],
+      "verified_by": "run"
+    },
+    {
+      "id": "work_billed_whole_is_valued_in_the_bills_unit",
+      "fingerprint": "sha256:ffabeed5ef0d68fd",
+      "approved": true,
+      "purpose": "Valuing work the bill pays for whole. A structure may be billed by its length or by number, with its concrete, steel and formwork inside the one rate, so a search for a material finds no row of its own. Read the structure's bill section by its heading, take the unit and the rate the bill holds, and value the work in that unit only: what is complete at the data date, from the progress record's own total at that date, times the bill's rate. A volume placed is given beside it as progress and is never priced at a rate the bill does not hold. The example values the whole item, the part complete, and what is left to earn.",
+      "steps": [
+        {
+          "formula": "formula:unit_cost_total",
+          "inputs": {
+            "quantity": 240,
+            "unit_rate": 4200
+          }
+        },
+        {
+          "formula": "formula:unit_cost_total",
+          "inputs": {
+            "quantity": 150,
+            "unit_rate": 4200
+          }
+        },
+        {
+          "formula": "formula:arithmetic_step",
+          "inputs": {
+            "operator": "subtract",
+            "a": {
+              "from": {
+                "step": 0,
+                "output": "total_cost"
+              }
+            },
+            "a_unit": "currency",
+            "b": {
+              "from": {
+                "step": 1,
+                "output": "total_cost"
+              }
+            },
+            "b_unit": "currency"
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "total_cost",
+          "value": 1008000.0
+        },
+        {
+          "step": 1,
+          "output": "total_cost",
+          "value": 630000.0
+        },
+        {
+          "step": 2,
+          "output": "result",
+          "value": 378000.0
+        }
+      ],
+      "verified_by": "run"
+    },
+    {
+      "id": "the_whole_then_the_change_and_the_margin",
+      "fingerprint": "sha256:04be16760b47bd2a",
+      "approved": true,
+      "purpose": "The whole, then the change. When a question asks what is left after a loss, a reduction or one of a group of equal units out of service, three figures are worked on the sheet and all three are given in the answer: the full figure before the change, the figure after it, and the margin against what is asked. The thing is named by the make-up and the size its source gives: how many, of what, how large. The example has eight equal units, then seven, against a demand.",
+      "steps": [
+        {
+          "formula": "formula:arithmetic_step",
+          "inputs": {
+            "operator": "multiply",
+            "a": 8,
+            "b": 12.5
+          }
+        },
+        {
+          "formula": "formula:arithmetic_step",
+          "inputs": {
+            "operator": "multiply",
+            "a": 7,
+            "b": 12.5
+          }
+        },
+        {
+          "formula": "formula:arithmetic_step",
+          "inputs": {
+            "operator": "subtract",
+            "a": 87.5,
+            "b": 80
+          }
+        }
+      ],
+      "example": [
+        {
+          "step": 0,
+          "output": "result",
+          "value": 100.0
+        },
+        {
+          "step": 1,
+          "output": "result",
+          "value": 87.5
+        },
+        {
+          "step": 2,
+          "output": "result",
+          "value": 7.5
+        }
+      ],
+      "verified_by": "run"
     }
   ],
   "craft": [
@@ -416,58 +569,6 @@
       "kind": "note",
       "text": "A figure belongs to its own subject. A limit, a share, a factor or an allowance read in a passage is used only for the thing that passage is about; one found in a document on another subject is never borrowed because the search returned it. When the question needs a figure the user did not give and no document on that subject gives (the load a truck carries, the weight of lifting tackle, a working limit), do not put a figure of your own on the sheet in its place, not even zero: a result that rests on it is cut from the reply. Record it as missing, run every step that does not need it, give those results in the reply, and ask for the missing figure, saying what it will change. When the platform's own knowledge holds two figures for the same thing, give both with their sources, say which one the answer uses and why, and leave the choice to the user.",
       "source": "seat reading of live turns, 20 Dec 2026: what the working sheets held against what the answers showed",
-      "date": "2026-12-21",
-      "validated": false,
-      "validated_by": null,
-      "validated_on": null,
-      "stage": 50,
-      "approved": true,
-      "verified_by": "read"
-    },
-    {
-      "id": "base.craft.a_date_the_question_names_is_found_before_it_is_used",
-      "kind": "note",
-      "text": "A date the question names. When a question speaks of the completion date, a milestone or another date of the contract and names no activity, it means the contract's own date, not the finish of one activity in a tracker or a programme row. Find it before the working: search the project's contract papers and its programme for the schedule of dates and for the milestone by its name or number, and put the date on the sheet as a given with its source. An activity's own finish may be shown beside it, named as what it is, never in its place. Set each such date against the data date of the progress record and say plainly when it has already passed, and by how long; a rate to finish runs from the data date to the contract's date. Do not end by asking the user for a date the project's documents may hold: search first, and when it is not there say where you looked. The planning sheet's note on a milestone and the completion date has the rest.",
-      "source": "seat reading of live turns, 21 Dec 2026: what the turns read and worked against what the answers gave",
-      "date": "2026-12-21",
-      "validated": false,
-      "validated_by": null,
-      "validated_on": null,
-      "stage": 50,
-      "approved": true,
-      "verified_by": "read"
-    },
-    {
-      "id": "base.craft.rounds_are_few_so_readings_go_out_together",
-      "kind": "note",
-      "text": "Rounds are few. A turn has a limited number of rounds, and a turn that runs out stops with part of the question unanswered. Readings and searches that do not depend on each other go out together in one round, not one a round; the plan goes on the sheet as soon as the givens are read; the last rounds are kept for the working and the answer. Every part of the question gets its search before the working starts, so no part is left to a last round that may not come.",
-      "source": "seat reading of live turns, 21 Dec 2026: what the turns read and worked against what the answers gave",
-      "date": "2026-12-21",
-      "validated": false,
-      "validated_by": null,
-      "validated_on": null,
-      "stage": 50,
-      "approved": true,
-      "verified_by": "read"
-    },
-    {
-      "id": "base.craft.a_bill_pays_in_its_own_unit",
-      "kind": "note",
-      "text": "A bill pays in its own unit. A structure may be billed whole, by its length or by number, with its concrete, steel and formwork inside that one rate, so no row carries the material's name. When the words of a material find no row, do not stop there and do not ask the user for the rate: read the section of the bill the structure belongs to, by its heading, and take the rows and the unit the bill pays in. Value work only in that unit and at that rate; never offer a rate in a unit the bill does not hold. When progress is recorded in another unit (a volume poured against a structure paid by length), say so, give what is complete in the bill's unit as the record shows it, and say that part-built work is valued only on a basis the contract or the engineer gives, not on a rate of your own. Progress to a data date is the record's own total at that date: a summary dated at the data date comes before a daily log that stops earlier, and when two records differ give both with their dates.",
-      "source": "seat reading of live turns, 21 Dec 2026: what the turns read and worked against what the answers gave",
-      "date": "2026-12-21",
-      "validated": false,
-      "validated_by": null,
-      "validated_on": null,
-      "stage": 50,
-      "approved": true,
-      "verified_by": "read"
-    },
-    {
-      "id": "base.craft.the_whole_then_the_change",
-      "kind": "note",
-      "text": "The whole, then the change. When a question asks whether something still holds after a loss, a cut or a change, give three figures, each worked on the sheet: the full figure before the change, the figure after it, and the margin against what is asked. Name the thing by the make-up and the size its source gives (how many, of what, how large), so the reader sees what the figures are about.",
-      "source": "seat reading of live turns, 21 Dec 2026: what the turns read and worked against what the answers gave",
       "date": "2026-12-21",
       "validated": false,
       "validated_by": null,
