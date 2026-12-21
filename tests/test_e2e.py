@@ -288,12 +288,20 @@ class TestConstructionBlocks:
         c = ConstructionContainer()
         readers = documents.ConstructionDocumentsMixin
         assert isinstance(c, readers)
+        calls = []
+
+        class CountedExtractor(BIMExtractorBlock):
+            async def process(self, *args, **kwargs):
+                calls.append(args)
+                return await super().process(*args, **kwargs)
+
         # the virgin profile does not load the extractor; wire the real block as the assembler would
-        c.wire("bim_extractor", BIMExtractorBlock())
+        c.wire("bim_extractor", CountedExtractor())
         path = _ifc_wall_and_column(tmp_path, column_x_m, column_side_mm)
 
         for action in (readers.bim_analysis, readers.bim_clash_detection):
             assert (await action(c, {}, {}))["status"] == "error"
+        assert calls == []  # with no file named, each reader refuses before it reaches the extractor
 
         read = await readers.bim_analysis(c, {"file_path": path}, {})
         assert read["status"] == "success", read
