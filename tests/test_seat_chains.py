@@ -104,6 +104,48 @@ def test_a_sheet_result_written_in_full_or_with_a_scale_word_stays_and_one_from_
     assert len(report["figures_removed"]) == 3 and "thousand" not in out
 
 
+# -- door (answer check): a rate written in words is the rate the sheet holds -----------
+
+@pytest.mark.parametrize("quantity, unit, start, end", [
+    (18_900, "m3", "2027-03-03", "2027-09-30"),
+    (4_250, "m2", "2028-01-10", "2028-02-24"),
+])
+def test_a_rate_the_sheet_holds_stays_written_with_per_or_a_and_not_against_another_period(
+        quantity, unit, start, end):
+    import json
+
+    from app.agents.driver import loop
+    from app.agents.driver import sheet as ws
+
+    s = _sheet([{"id": "g1", "value": quantity, "unit": unit, "source": "user"},
+                {"id": "g2", "value": start, "unit": "date", "source": "user"},
+                {"id": "g3", "value": end, "unit": "date", "source": "user"}],
+               [{"id": "s1", "entry": "formula:calendar_date_step", "output": "elapsed_days",
+                 "inputs": {"start_date": "g2", "end_date": "g3"}},
+                # the second step is fed by the first: the quantity over the days counted
+                {"id": "s2", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "g1", "b": "s1", "operator": "divide"}}])
+    for n, step in enumerate(("s1", "s2")):
+        s = ws.run_step(s, step, f"c{n}")
+    assert all(row["status"] == "done" for row in s["steps"]), s["steps"]
+    rate = s["steps"][1]["result"]["value"]
+    msgs = [{"role": "user", "content": f"From {start} to {end} we place {quantity:,} {unit}. How much is that a day?"},
+            {"role": "tool", "name": "run_step", "content": json.dumps({"ok": True, "sheet": s}, default=str)}]
+
+    # the rate the sheet holds, its unit written with a slash or in words
+    for written in (f"{unit}/day", f"{unit} per day", f"{unit} a day"):
+        answer = f"That is {rate:,.2f} {written}."
+        out, _trail, report = loop.exit_check(answer, msgs)
+        assert report["figures_removed"] == [] and out.strip() == answer, (written, report)
+    # the same figure against another period is another quantity: it is cut
+    for written in (f"{unit} per week", f"{unit} a week", f"{unit}/week"):
+        out, _trail, report = loop.exit_check(f"That is {rate:,.2f} {written}.", msgs)
+        assert len(report["figures_removed"]) == 1 and f"{rate:,.2f}" not in out, (written, report)
+    # a rate the sheet does not hold is cut, written in words as with a slash
+    out, _trail, report = loop.exit_check(f"That is {rate + 3:,.2f} {unit} per day.", msgs)
+    assert len(report["figures_removed"]) == 1 and f"{rate + 3:,.2f}" not in out
+
+
 # -- door (schedule export): each export writes a workbook of its own -------------------
 
 @pytest.mark.parametrize("first, second", [
