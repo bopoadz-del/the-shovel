@@ -351,18 +351,18 @@ def test_partial_read_note_for_doc_reads_the_ledger(doc, expected_note):
 @pytest.mark.parametrize("call,expected_field,expected_value", [
     (SimpleNamespace(
         args={"document_id": "doc-1"}, name="fetch_document",
-        project_id="demo_proj",
+        project_id="demo_proj", document_ids=[],
     ), "partial_read", "partially read, pages 1-3 of 9"),
     (SimpleNamespace(
         args={"document_id": "doc-1"}, name="fetch_document",
-        project_id=None,
-    ), "error", "no project in scope"),
+        project_id=None, document_ids=["doc-1"],
+    ), "partial_read", "partially read, pages 1-3 of 9"),
 ])
 def test_fetch_document_tool_passes_the_partial_read_note(
     monkeypatch, call, expected_field, expected_value,
 ):
-    """The tool surface carries the ledger note; a missing project is the
-    named error (kills the tool-path mutants)."""
+    """The tool surface carries the ledger note, with a project open and
+    with none (a file attached to the turn) (kills the tool-path mutants)."""
     import app.agents.runtime as rt
 
     doc = {"id": "doc-1", "original_name": "scan.pdf", "doc_type": "pdf"}
@@ -379,12 +379,8 @@ def test_fetch_document_tool_passes_the_partial_read_note(
     monkeypatch.setattr(rt, "_off_loop", _fake_off_loop)
     monkeypatch.setattr(
         rt, "_fetch_document_content",
-        lambda pid, doc_id, filename, start=0: (content, doc, None),
+        lambda pid, doc_id, filename, start=0, attached=(): (content, doc, None),
     )
     out = asyncio.run(handle_fetch_document(call))
-    if call.project_id:
-        assert out["ok"] is True
-        assert out["result"][expected_field] == expected_value
-    else:
-        assert out["ok"] is False
-        assert out["result"][expected_field] == expected_value
+    assert out["ok"] is True
+    assert out["result"][expected_field] == expected_value

@@ -223,19 +223,22 @@ def locate_rows(sheets: list[tuple[str, list[list[str]]]], sheet: int,
             "next": more, "message": message}
 
 
-def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], Any]:
+def _project_sheets(project_id: str | None, document_id: str,
+                    attached: Any = ()) -> tuple[dict[str, Any], Any]:
     """``(head, sheets)`` of one visible workbook named in the project, read
     from its stored bytes; ``sheets`` is ``None`` and ``head`` states the
     reason when it cannot be read. The workbook is looked for in the
     project's own documents, then in its company's Master Corpus
-    (:func:`app.core.document_ref.locate`); ``head`` names the layer it
-    was read from."""
+    (:func:`app.core.document_ref.locate`); with no project open, in the
+    files attached to the turn (``attached``: their ids) and the shared
+    libraries. ``head`` names the layer it was read from."""
     from app.core import bill_aggregate, doc_index, document_ref, projects
 
-    doc, _owner, layer = document_ref.locate(project_id, document_id)
+    doc, _owner, layer = document_ref.locate(project_id, document_id, attached)
     if doc is None or doc.get("retrieval_visible") is False:
         return document_ref.no_such_document(
-            project_id, document_id, document_ref.places(project_id)), None
+            project_id, document_id, document_ref.places(project_id) if project_id else None,
+            attached), None
     document_id = doc.get("id")
     head = {"document_id": document_id, "filename": doc.get("original_name"), "layer": layer}
     ext = os.path.splitext(str(doc.get("original_name") or ""))[1].lower()
@@ -253,18 +256,20 @@ def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], 
         return {**head, "status": "error", "reason": UNREADABLE}, None
 
 
-def read_project_table(project_id: str, document_id: str, sheet: int | None = None,
-                       page: int = 1, view: bool = False, ids: Any = None) -> dict[str, Any]:
+def read_project_table(project_id: str | None, document_id: str, sheet: int | None = None,
+                       page: int = 1, view: bool = False, ids: Any = None,
+                       attached: Any = ()) -> dict[str, Any]:
     """:func:`read_table` over one visible document of the project, read
     from its stored bytes; each reason it cannot be read is stated."""
-    head, sheets = _project_sheets(project_id, document_id)
+    head, sheets = _project_sheets(project_id, document_id, attached)
     return head if sheets is None else {**head, **read_table(sheets, sheet, page, head, view, ids)}
 
 
-def locate_project_table(project_id: str, document_id: str, sheet: int,
-                         match: Any, column: Any = None, page: int = 1) -> dict[str, Any]:
+def locate_project_table(project_id: str | None, document_id: str, sheet: int,
+                         match: Any, column: Any = None, page: int = 1,
+                         attached: Any = ()) -> dict[str, Any]:
     """:func:`locate_rows` over one visible workbook of the project."""
-    head, sheets = _project_sheets(project_id, document_id)
+    head, sheets = _project_sheets(project_id, document_id, attached)
     return head if sheets is None else {**head, **locate_rows(sheets, sheet, match, column, page, head)}
 
 
@@ -337,8 +342,8 @@ def aggregate_table(sheets: list[tuple[str, list[list[str]]]], ids: list[str], c
                        for s in touched]}
 
 
-def aggregate_project_table(project_id: str, document_id: str, ids: list[str], column: Any,
-                            times_column: Any = None) -> dict[str, Any]:
+def aggregate_project_table(project_id: str | None, document_id: str, ids: list[str], column: Any,
+                            times_column: Any = None, attached: Any = ()) -> dict[str, Any]:
     """:func:`aggregate_table` over one visible workbook of the project."""
-    head, sheets = _project_sheets(project_id, document_id)
+    head, sheets = _project_sheets(project_id, document_id, attached)
     return head if sheets is None else {**head, **aggregate_table(sheets, ids, column, times_column)}

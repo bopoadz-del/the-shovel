@@ -39,7 +39,8 @@ def project(monkeypatch, tmp_path):
     docs = [{"id": "d-track", "original_name": "t.xlsx", "path": _xlsx(tmp_path / "t.xlsx", TRACKER)},
             {"id": "d-log", "original_name": "l.xlsx", "path": _xlsx(tmp_path / "l.xlsx", LOG)},
             {"id": "d-pdf", "original_name": "s.pdf", "path": str(tmp_path / "t.xlsx")}]
-    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs)
+    # the project's own documents; no other place (a shared library) holds them
+    monkeypatch.setattr(projects, "list_documents", lambda pid, **_kw: docs if pid == "p1" else [])
     monkeypatch.setattr(projects, "materialize_document_path", lambda d: d["path"])
     return "p1"
 
@@ -84,10 +85,15 @@ async def test_read_handler_index_passage_lists_sheets(project, doc, lines):
 @pytest.mark.parametrize("args,project_id,error", [
     ({"document_id": "d-track", "sheet": "two"}, "p1", "sheet must be a number, not 'two'"),
     ({"document_id": "d-track", "sheet": "1.5"}, "p1", "sheet must be a number, not '1.5'"),
-    ({"document_id": "d-track"}, None, "no project in scope"),
+    ({"document_id": "d-track"}, None, "no such document in this project"),
 ])
 async def test_read_handler_refusals(project, args, project_id, error):
     out = await handle_table_rows_read(_call("table_rows_read", args, project_id))
+    if project_id is None:
+        # no project open: a project's workbook not attached to the turn is not reached
+        assert out["ok"] is False and out["result"]["error"] == error
+        assert out["result"]["searched"][0] == "attached"
+        return
     assert out == {"name": "table_rows_read", "ok": False,
                    "result": {"status": "error", "error": error}}
 
@@ -121,14 +127,14 @@ async def test_aggregate_handler_sums_ids_as_list_or_string(project, doc, sheet,
     ({"document_id": "d-track", "row_ids": ["abc"], "column": "B"}, "p1", table_rows.NO_ROW_NAMED),
     ({"document_id": "d-track", "row_ids": [], "column": "b"}, "p1", table_rows.NOT_A_COLUMN),
     ({"document_id": "d-pdf", "row_ids": ["abc"], "column": "B"}, "p1", table_rows.NOT_A_TABLE),
-    ({"document_id": "d-track", "row_ids": ["abc"], "column": "B"}, None, None),
+    ({"document_id": "d-track", "row_ids": ["abc"], "column": "B"}, None, table_rows.NO_DOCUMENT),
 ])
 async def test_aggregate_handler_refusals(project, args, project_id, reason):
     out = await handle_table_rows_aggregate(_call("table_rows_aggregate", args, project_id))
     assert out["ok"] is False and out["name"] == "table_rows_aggregate"
     assert out["result"].get("reason") == reason
     if project_id is None:
-        assert out["result"]["error"] == "no project in scope"
+        assert out["result"]["error"] == "no such document in this project"
 
 
 def _ok(count, total, rows, sheets, times=None, label=""):

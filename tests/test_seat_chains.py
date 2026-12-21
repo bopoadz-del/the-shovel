@@ -1688,3 +1688,58 @@ def test_an_exported_schedule_with_no_crew_leaves_heads_blank_then_counts_the_cr
     basis = bridge_assumptions(req.crew_per_trade, req.day_rate)
     assert f"x {crew} heads/trade, the caller's figure" in basis[0], basis
     assert f"man-days x {rate:,.0f}/day" in basis[-1], basis
+
+
+# -- door (a file with no project open): the readers open a file attached to the
+# turn and a shared library's workbook; another file of the user's is not reached --
+
+@pytest.mark.parametrize("rows, words", [([("a", 12), ("b", 30)], "The cover is 40 mm."),
+                                         ([("c", 7), ("d", 5), ("e", 9)], "The pour is 18 m3.")])
+def test_with_no_project_open_an_attached_file_and_a_shared_workbook_are_read_and_totalled(
+        tmp_path, monkeypatch, rows, words):
+    import uuid
+
+    from app.agents.base.table_rows import AGGREGATE, READ, handle_table_rows_aggregate, handle_table_rows_read
+    from app.agents.base.tools import handle_fetch_document
+    from app.core import projects as store, users
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MASTER_CORPUS_SOURCE_PROJECT_ID", f"c-{uuid.uuid4().hex[:8]}")
+    store.init_db()
+    users.init_db()
+    users.ensure_user_exists("u1", email="u1@test.local")
+    shared = store.company_corpus_id(None)
+    own = f"p-{uuid.uuid4().hex[:8]}"
+    for pid in (shared, own):
+        store.create_project("A project", user_id="u1", project_id=pid)
+
+    def put(pid, name, text):
+        path = tmp_path / f"{uuid.uuid4().hex[:6]}_{name}"
+        path.write_text(text, encoding="utf-8")
+        return store.add_document(project_id=pid, original_name=name, stored_as=path.name,
+                                  file_path=str(path))
+
+    book = put(shared, "book.csv", "item,qty\n" + "".join(f"{k},{v}\n" for k, v in rows))
+    note = put(own, "note.txt", words)
+    other = put(own, "other.txt", "not attached")
+    tool_registry.load()
+
+    def call(handler, name, args, attached=()):
+        return asyncio.new_event_loop().run_until_complete(handler(tool_registry.ToolCall(
+            agent=None, name=name, args=args, project_id=None, document_ids=list(attached))))
+
+    # the attached file opens by its name; a file of the same project not attached does not
+    read = call(handle_fetch_document, "fetch_document", {"filename": "note.txt"}, [note["id"]])
+    assert read["ok"] and read["result"]["content"] == words and read["result"]["layer"] == "attached"
+    miss = call(handle_fetch_document, "fetch_document", {"document_id": other["id"]}, [note["id"]])
+    assert not miss["ok"] and miss["result"]["searched"][0] == "attached"
+    # the shared workbook's rows are read with their ids ...
+    sheet = call(handle_table_rows_read, READ, {"document_id": "book.csv", "sheet": 1})
+    assert sheet["ok"] and sheet["result"]["layer"] == "master_corpus", sheet
+    ids = [line.split(" | ")[0] for line in sheet["result"]["rows"]]
+    assert len(ids) == len(rows)
+    # ... and the second step is fed by the first: the ids it printed are totalled
+    total = call(handle_table_rows_aggregate, AGGREGATE,
+                 {"document_id": book["id"], "row_ids": ids, "column": "B"})
+    assert total["ok"] and total["result"]["count"] == len(rows)
+    assert total["result"]["sum"] == pytest.approx(sum(v for _k, v in rows))

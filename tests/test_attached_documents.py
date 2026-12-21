@@ -180,12 +180,14 @@ def _project_assistant():
     return agent
 
 
-def test_fetch_document_tool_advertised_only_with_project():
+def test_fetch_document_tool_advertised_with_and_without_a_project():
+    # With no project open it reads a file attached to the turn or a shared
+    # library's document (app.core.document_ref.without_project).
     agent = _project_assistant()
     with_project = {t["function"]["name"] for t in agent.tool_definitions("p1")}
     without = {t["function"]["name"] for t in agent.tool_definitions(None)}
     assert "fetch_document" in with_project
-    assert "fetch_document" not in without
+    assert "fetch_document" in without
 
 
 def test_fetch_document_tool_call_roundtrip(fetch_env):

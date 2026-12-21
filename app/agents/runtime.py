@@ -5053,7 +5053,7 @@ def _fetch_corpora(project_id: str) -> list[tuple[str, str]]:
 
 
 def _fetch_document_content(
-    project_id: str, doc_id: str, filename: str, start: int = 0
+    project_id: str | None, doc_id: str, filename: str, start: int = 0, attached: Any = ()
 ) -> tuple:
     """Resolve one project document and return its text content.
 
@@ -5068,13 +5068,23 @@ def _fetch_document_content(
     begun past the end is an error naming the length, so the model can
     correct its own next call. ``read_from``/``read_to``/``of`` let a stopped
     read be carried on from ``read_to``.
+
+    With no project open (``project_id`` empty), the document is looked for
+    in the files attached to the turn (``attached``: their ids) and the
+    shared libraries, :func:`app.core.document_ref.without_project`.
     """
     try:
         from app.core import document_ref
         from app.core import projects as _projects
-        docs = _projects.list_documents(project_id) or []
+        located = document_ref.locate(None, doc_id or filename, attached) if not project_id else None
+        docs = _projects.list_documents(project_id) or [] if project_id else []
     except Exception as exc:  # noqa: BLE001 — surface as tool error, not crash
         return None, None, f"document lookup unavailable: {exc}"
+    if located is not None:
+        doc, doc_project_id, doc_layer = located
+        if doc is None:
+            return None, None, document_ref.NOT_FOUND
+        return _document_text_window(doc, doc_project_id, doc_layer, start)
 
     # Every document the RETRIEVER can cite must be fetchable, not just the
     # active project's own. Retrieval merges general-knowledge projects and
@@ -5106,7 +5116,13 @@ def _fetch_document_content(
             break
     if doc is None:
         return None, None, document_ref.NOT_FOUND
+    return _document_text_window(doc, doc_project_id, doc_layer, start)
 
+
+def _document_text_window(doc: dict, doc_project_id: str, doc_layer: str, start: int) -> tuple:
+    """``(content, doc, error)`` of :func:`_fetch_document_content` for one
+    resolved document, owned by ``doc_project_id`` and read from the layer
+    ``doc_layer``."""
     partial_note = _partial_read_note_for_doc(doc)
 
     # Preferred source: the indexed RAG chunks (already extracted/cleaned).

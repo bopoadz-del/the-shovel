@@ -156,40 +156,43 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
             },
         })
 
-    # ── synthetic tool: fetch_document (project-scoped) ──────────────────
+    # ── synthetic tool: fetch_document ───────────────────────────────────
     # Complements search_project_documents: fetches ONE specific document's
     # content by document_id or filename. This is what makes "work on the
     # attached file" actionable — the attachment note gives the agent a
     # concrete document_id, and this tool reads that document directly
     # instead of hoping a semantic query happens to surface it.
-    if project_id:
-        tools.append({
-            "type": "function",
-            "function": {
-                "name": "fetch_document",
-                "description": (
-                    "Fetch the content of ONE specific project document by "
-                    "document_id or filename. A document of the company's Master "
-                    "Corpus opens the same way and is labelled with its layer "
-                    "(master_corpus); the project's own document is read first when "
-                    "both hold the name. Use this when the user refers to a "
-                    "specific or attached file. For open-ended questions across "
-                    "the corpus use search_project_documents instead."
-                    " A long document comes in parts: the reply says where this part "
-                    "ends (read_to of the document's length) and its next field gives the "
-                    "call for the following part (start)."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "document_id": {"type": "string", "description": "The document id (preferred when known, e.g. from an attachment note or a prior search result)."},
-                        "filename": {"type": "string", "description": "The document's original filename (used when the id is not known)."},
-                        "start": {"type": ["integer", "string"], "description": "Optional: the character position to read from, taken from an earlier reply's read_to (default 0, the start)."},
-                    },
-                    "required": [],
+    # Offered with or without a project: with none open it reads a file
+    # attached to the turn or a shared library's document.
+    tools.append({
+        "type": "function",
+        "function": {
+            "name": "fetch_document",
+            "description": (
+                "Fetch the content of ONE specific project document by "
+                "document_id or filename. A document of the company's Master "
+                "Corpus opens the same way and is labelled with its layer "
+                "(master_corpus); the project's own document is read first when "
+                "both hold the name. Use this when the user refers to a "
+                "specific or attached file. For open-ended questions across "
+                "the corpus use search_project_documents instead. With no project "
+                "open, a file attached to the message or a shared general document "
+                "opens the same way, labelled attached or general_knowledge."
+                " A long document comes in parts: the reply says where this part "
+                "ends (read_to of the document's length) and its next field gives the "
+                "call for the following part (start)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "document_id": {"type": "string", "description": "The document id (preferred when known, e.g. from an attachment note or a prior search result)."},
+                    "filename": {"type": "string", "description": "The document's original filename (used when the id is not known)."},
+                    "start": {"type": ["integer", "string"], "description": "Optional: the character position to read from, taken from an earlier reply's read_to (default 0, the start)."},
                 },
+                "required": [],
             },
-        })
+        },
+    })
 
     # ── synthetic tools: bill_rows_read + bill_rows_aggregate (project-scoped)
     # The model reads a bill's sections and rows (each row with an id) and
@@ -770,6 +773,7 @@ async def _run_tool_call(
     user_message: str | None = None,
     history: list | None = None,
     search_turn: Any = None,
+    document_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     from app.agents.runtime import (  # noqa: F401 -- read at call time
         BLOCK_REGISTRY, _FILE_CONSUMING_BLOCKS, _HAT_CALC_ALIASES, _HAT_CONTAINER_ALIASES,
@@ -826,7 +830,7 @@ async def _run_tool_call(
             agent=self, name=name, args=args, tool_call=tool_call, api_key=api_key,
             project_id=project_id, conversation_id=conversation_id, depth=_depth,
             call_stack=_call_stack, user_message=user_message, history=history,
-            search_turn=search_turn,
+            search_turn=search_turn, document_ids=list(document_ids or ()),
         ))
 
     # ── declared hat-manifest actions -> real implementations ───────────

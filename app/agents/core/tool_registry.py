@@ -62,6 +62,9 @@ class ToolCall:
     #: The turn's ``app.core.rag.handed_set.SearchTurn`` (search cap and the
     #: chunks already handed), when the chat loop runs one.
     search_turn: Any = None
+    #: The ids of the documents attached to this turn, each already checked
+    #: by the chat route as one the caller may read.
+    document_ids: List[str] = field(default_factory=list)
 
 
 Handler = Callable[[ToolCall], Awaitable[Dict[str, Any]]]

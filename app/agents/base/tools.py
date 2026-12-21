@@ -288,17 +288,9 @@ async def handle_fetch_document(call: ToolCall) -> dict:
     from app.core import document_ref
     args = call.args
     name = call.name
+    # With no project open, a file attached to the turn or a shared library's
+    # document is read (app.core.document_ref.without_project).
     project_id = call.project_id
-    if not project_id:
-        return {
-            "name": name,
-            "ok": False,
-            "result": {
-                "status": "error",
-                "error": "no project in scope",
-                "hint": "This tool requires a project-scoped chat.",
-            },
-        }
     doc_id = (args.get("document_id") or "").strip()
     filename = (args.get("filename") or "").strip()
     if not doc_id and not filename:
@@ -317,11 +309,17 @@ async def handle_fetch_document(call: ToolCall) -> dict:
         start = max(0, int(args.get("start") or 0))
     except (TypeError, ValueError, OverflowError):
         start = 0
-    content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename, start))
+    # The turn's attached files are looked in only with no project open; with
+    # one open the read keeps the project's own places, unchanged.
+    attached = () if project_id else call.document_ids
+    content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename, start,
+                                         attached))
     if err == document_ref.NOT_FOUND:
-        searched = [(project_id, document_ref.OWN), *(await _off_loop(_fetch_corpora, project_id))]
+        searched = ([(project_id, document_ref.OWN), *(await _off_loop(_fetch_corpora, project_id))]
+                    if project_id else None)
         return {"name": name, "ok": False, "result": (
-            await _off_loop(document_ref.no_such_document, project_id, doc_id or filename, searched))}
+            await _off_loop(document_ref.no_such_document, project_id, doc_id or filename, searched,
+                            attached))}
     if err:
         return {"name": name, "ok": False, "result": {"status": "error", "error": err}}
     import json

@@ -852,7 +852,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             else:
                 used.append(name)
                 result_of_call = await agent._run_tool_call(call, api_key, project_id, conversation_id,
-                                                            user_message=user_message, history=history)
+                                                            user_message=user_message, history=history,
+                                                            document_ids=attached_ids)
                 if result_of_call.get("ok", True):
                     ran.append((name, args))  # a failed run is credited with nothing
                 if name == "construction_calc":
