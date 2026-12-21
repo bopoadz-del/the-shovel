@@ -8,6 +8,7 @@ import pytest
 from app.agents.core import tool_registry
 from app.agents.driver import routes
 from tests.conftest import requires_construction_kit
+from tests.test_bill_derived import _bill_a as _bill4a, _bill_b as _bill4b
 from tests.test_project_file_readers import _call, project, stand_in  # noqa: F401  (fixtures)
 
 # A seat test runs under both profiles unless it needs the construction kit;
@@ -136,6 +137,66 @@ def test_a_sheet_result_written_in_full_or_with_a_scale_word_stays_and_one_from_
     # a result shortened at the wrong scale (thousands written for millions) is another quantity
     out, _trail, report = loop.exit_check(shortened(1e6, "thousand"), msgs)
     assert len(report["figures_removed"]) == 3 and "thousand" not in out
+
+
+# -- door (bill reader): a stored bill with no row copy is named, then read after derivation ---
+# The finding: one real bill is stored as a PDF with no derived row copy, so the
+# bill reader can only answer "no_derived_bill_sheet" -- a code word that names
+# neither the document nor a way to read it. Now the reply states only what the
+# code knows (this document has no derived bill row copy, with its stored type)
+# and names the tool that still reads it whole (fetch_document). The existing
+# plan-then-derive pair (bill_derived.plan_bill_sheet / derive_bill_sheet, the
+# same pair the ops entry scripts.bill_plan_once.main_from_env drives) then
+# builds the copy, so the same call returns the rows and aggregate_ids totals.
+@pytest.mark.parametrize("make_bill", [_bill4a, _bill4b], ids=["bill-a", "bill-b"])
+async def test_a_stored_bill_with_no_row_copy_is_named_then_read_after_derivation(
+        monkeypatch, tmp_path, make_bill):
+    from app.agents.base import bill_rows as tool
+    from app.agents.core.tool_registry import ToolCall
+    from app.agents.runtime import Agent
+    from app.core import bill_aggregate as agg
+    from app.core import bill_derived as bd
+    from tests.test_bill_derived import _BILL, _Docs, _by_page, _source
+
+    words, want, _measure = make_bill()
+    pages = max(w.page for w in words)
+    source = {**_source(), "doc_type": "schedule"}  # a stored PDF with no row copy
+    docs = _Docs(source, pages=pages)
+    docs.install(monkeypatch, tmp_path)
+
+    def _call(name, args):
+        agent = Agent(name="t", description="t", system_prompt="t", allowed_blocks=[])
+        return ToolCall(agent=agent, name=name, args=args, project_id="p1")
+
+    # Step 1: the reader names the document, its stored type, and the tool that
+    # still reads it -- and never claims the rows "will be built".
+    read1 = await tool.handle_bill_rows_read(_call(tool.READ, {"document_id": "src1"}))
+    r1 = read1["result"]
+    assert read1["ok"] is False and r1["reason"] == agg.NO_DERIVED_SHEET
+    assert r1["document_id"] == "src1" and "scan.pdf" in r1["message"]
+    assert r1["doc_type"] == "schedule" and "schedule" in r1["message"]
+    assert "fetch_document" in r1["message"] and "not built yet" not in r1["message"]
+
+    # The derivation, through the existing pair (the ops entry drives the same
+    # plan_bill_sheet -> derive_bill_sheet with the plan's own hash), fed the
+    # readers the test supplies; the live ops run takes the real readers.
+    named = r1["document_id"]
+    plan = bd.plan_bill_sheet("p1", named, classify=_BILL, page_source=_by_page(words))
+    out = bd.derive_bill_sheet("p1", named, plan_hash=plan["plan_hash"],
+                               classify=_BILL, page_source=_by_page(words))
+    assert out["derived"] is True and out["rows"] > 0
+
+    # Step 2, fed by step 1's own document id: the same read now returns rows.
+    read2 = await tool.handle_bill_rows_read(_call(tool.READ, {"document_id": named, "section": 1}))
+    r2 = read2["result"]
+    assert read2["ok"] is True and r2["status"] == "success" and r2["rows"]
+    ids = [line.split(" | ", 1)[0] for line in r2["rows"] if line.endswith("| item")]
+
+    # aggregate_ids totals the rows the read named, over the derived copy.
+    derived = agg.derived_bill_documents("p1", named)[0]
+    rows = agg.read_sheet_rows(derived["file_path"])
+    agg_out = agg.aggregate_ids(rows, ids)
+    assert agg_out["count"] == len(ids) > 0 and agg_out["sum"] > 0
 
 
 # -- door (schedule export): each export writes a workbook of its own -------------------
