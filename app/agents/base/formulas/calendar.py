@@ -136,7 +136,15 @@ def calendar_date_step(
         if bad:
             bad["needs_input"] = ["end_date"]
             return bad
-        return {"elapsed_days": (end - start).days, "rule": _RULE, "standard": "Gregorian calendar"}
+        days = (end - start).days
+        # The same span in weeks, with its own unit, so a weekly rate worked
+        # from it carries "week" instead of keeping the days' "d": a length
+        # divided by the weeks is per week, not per day. Returned beside
+        # elapsed_days (not declared as a competing default output, so a step
+        # that names no output still keeps elapsed_days as before); a step
+        # that names elapsed_weeks keeps it with its "week" unit.
+        return {"elapsed_days": days, "elapsed_weeks": days / _WEEK_DAYS,
+                "elapsed_weeks_unit": "week", "rule": _RULE, "standard": "Gregorian calendar"}
     whole, bad = _whole(amount)
     if bad:
         return bad

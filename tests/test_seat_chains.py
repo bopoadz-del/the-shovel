@@ -376,3 +376,38 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
         assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
     for note in orders:
         assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
+
+
+# -- door (a weekly rate): the period carries weeks, so the rate is per week, not per day --
+
+
+@pytest.mark.parametrize("start, end, length", [
+    ("2041-01-01", "2041-11-16", 3627.0),
+    ("2040-02-01", "2040-08-10", 1820.0),
+])
+def test_a_weekly_rate_worked_from_a_date_span_is_per_week_not_per_day(start, end, length):
+    # The seat turn: 319 d / 7 kept the unit "d", so a length over it read
+    # "per day" for a weekly figure. The date step now gives the span in weeks
+    # with its own unit, so the rate carries "week".
+    from app.agents.driver import sheet as ws
+
+    givens = [{"id": "g1", "value": start, "unit": "-"},
+              {"id": "g2", "value": end, "unit": "-"},
+              {"id": "g3", "value": length, "unit": "Lm"}]
+    plan = [
+        {"id": "s1", "entry": "formula:calendar_date_step",
+         "inputs": {"start_date": "g1", "end_date": "g2"}, "output": "elapsed_weeks"},
+        {"id": "s2", "entry": "formula:arithmetic_step",
+         "inputs": {"a": "g3", "b": "s1", "operator": "divide"}},
+    ]
+    s = _sheet(givens, plan)
+    s = ws.run_step(ws.run_step(s, "s1", "c1"), "s2", "c2")
+    done = {x["id"]: x for x in s["steps"]}
+    assert done["s1"]["status"] == "done" and done["s2"]["status"] == "done"
+    rate = done["s2"]["result"]
+    # the rate is per week, never per day (the live bug read "Lm a day")
+    assert rate["unit"].endswith("/week") and "/d" not in rate["unit"], rate["unit"]
+    # the length was divided by the weeks, not by the days
+    weeks = done["s1"]["result"]
+    assert weeks["unit"] == "week"
+    assert rate["value"] == pytest.approx(length / weeks["value"])

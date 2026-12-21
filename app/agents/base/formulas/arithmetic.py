@@ -219,8 +219,19 @@ def arithmetic_step(operator: str, a: float, b: float, a_unit: str = "-", b_unit
     if op == "divide" and y == 0:
         return {"error": "division by zero"}
     if op in ("multiply", "divide"):
-        px, cu_a, read_a = _as_plain(x, au)
-        py, cu_b, read_b = _as_plain(y, bu)
+        au_frac = _table_unit(au) is not None and _table_unit(au).dimension == "fraction"
+        bu_frac = _table_unit(bu) is not None and _table_unit(bu).dimension == "fraction"
+        # A dimensionless value times a percent is that same quantity stated in
+        # the percent's unit (0.25 "-" * 100 % = 25 %, i.e. 0.25 read as a
+        # percentage), not the percent collapsed to its fraction — which left
+        # the value unchanged and wasted the step. Only when the other side
+        # carries no unit of its own; "a percent OF an amount" stays as it was.
+        if op == "multiply" and au_frac != bu_frac and "-" in (au, bu):
+            px, cu_a, read_a = (x, au, "") if au_frac else _as_plain(x, au)
+            py, cu_b, read_b = (y, bu, "") if bu_frac else _as_plain(y, bu)
+        else:
+            px, cu_a, read_a = _as_plain(x, au)
+            py, cu_b, read_b = _as_plain(y, bu)
         readings = [r for r in (read_a, read_b) if r]
     if op == "add":
         value, sign, unit = x + y_sum, "+", au
