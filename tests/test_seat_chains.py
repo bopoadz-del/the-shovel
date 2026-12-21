@@ -477,12 +477,11 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
     touches = [e for e in notes if "touches in other subjects." in e["text"][:120]]
     orders = [e for e in notes if e["text"].startswith("Order of work:")]
     assert touches and orders
-    turn = kp.teaching_block()
-    contents = turn[turn.index("Teaching sheets by subject"):]
+    contents = catalogue.master_table()
     known = {e["id"] for e in catalogue.entries()} | set(packs)
     off = catalogue.switched_off()
     for note in notes:
-        # found by name: the id says its subject in words and is in the list of contents every turn carries
+        # found by name: the id says its subject in words and is in the table of contents every turn carries
         assert not re.search(r"\.craft\.\d+$", note["id"]) and note["id"] in contents, note["id"]
         named = sorted(set(re.findall(r"\b(?:tool|workflow|formula|kernel):[a-z_0-9]+", note["text"])))
         # the second step is fed by the first: each door the note names is looked for, and must be there and on
@@ -492,6 +491,121 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
         assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
     for note in orders:
         assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
+
+
+# -- the table of contents: each item found once, then opened by its id --
+
+@pytest.mark.parametrize("group", ["formulas", "notes"])
+def test_an_item_on_a_sheet_is_listed_once_in_the_table_and_its_id_opens_it(group):
+    # The finding: a sheet's formula was listed twice (in the index and by id in
+    # the sheet contents) and a note once, by id alone, and the note's id did not
+    # open it. Now one table lists each item once with what it is for, and the
+    # id read from that row is what the lookup takes.
+    from app.agents.driver import catalogue, context
+
+    turn = context.system_message(None, None, None)["content"]
+    assert "Catalogue index (" not in turn and "Teaching sheets by subject" not in turn
+    table = turn[turn.index("Table of contents"):].splitlines()
+    on_sheet = in_group = False
+    row = None
+    for line in table:
+        if not line.startswith(" "):
+            on_sheet = line.startswith("Sheet ") or (on_sheet and line not in ("Every job", "kernels"))
+        elif line.startswith("  ") and not line.startswith("    "):
+            in_group = line.strip() == f"{group}:"
+        elif on_sheet and in_group:
+            row = line.strip()
+            break
+    assert row, group
+    sep = " | " if group == "formulas" else ": "
+    item_id = row.split(sep, 1)[0]
+    assert sum(1 for line in table if line.startswith(f"    {item_id}{sep}")) == 1
+    # the second step is fed by the first: the id read from the row opens the item
+    got = catalogue.lookup([item_id])
+    assert got["ok"] and got["unknown"] == [], item_id
+    entry = got["entries"][0]
+    if group == "formulas":
+        assert row.endswith(" | " + entry["for"])
+    else:
+        assert row.split(sep, 1)[1] in " ".join(entry["text"].split())
+
+
+# -- the table of contents: every item once whatever the packs hold; the row's id opens it --
+
+def _packs_as_shipped(kernel_packs, real):
+    return real
+
+
+def _packs_unreadable(kernel_packs, real):
+    def load(*_a, **_k):
+        raise kernel_packs.KernelPackError("packs cannot be read in this test")
+    return load
+
+
+def _a_note_without_a_sentence_end(kernel_packs, real):
+    import copy
+
+    packs = copy.deepcopy(real())
+    note = next(e for p in packs.values() for e in p.get("craft") or [] if e.get("approved") is True)
+    note["text"] = "".join(ch for ch in note["text"] if ch not in ".!?")
+    return lambda *_a, **_k: copy.deepcopy(packs)
+
+
+@pytest.mark.parametrize("state", [_packs_as_shipped, _packs_unreadable, _a_note_without_a_sentence_end])
+def test_the_table_lists_every_item_once_whatever_the_packs_hold_and_the_row_opens_it(monkeypatch, state):
+    # The finding: the table's edge states were never sat. Every index entry,
+    # chain and note is listed once; with no pack read, the entries are still
+    # listed and no sheet or kernel heading stands over nothing; a note's row is
+    # its opening sentence, or the whole note when it has no sentence end. The
+    # id read from a row is then what the lookup opens, as the turn carries it.
+    import re
+
+    from app.agents.driver import catalogue, kernel_packs
+
+    monkeypatch.setattr(kernel_packs, "load", state(kernel_packs, kernel_packs.load))
+    table = catalogue.master_table().splitlines()
+    listed = {e["id"]: e for e in catalogue.entries()}
+    rows = [line.strip() for line in table if line.startswith("    ")]
+    for item_id in listed:
+        if listed[item_id]["kind"] != "kernel":
+            assert sum(1 for r in rows if r.startswith(f"{item_id} | ")) == 1, item_id
+    taught = catalogue.taught_item_entries()
+    for item in taught:
+        assert sum(1 for r in rows if r.startswith(f"{item['id']}: ")) == 1, item["id"]
+    # a heading stands over rows: a group heading over its rows, a kernel over its groups
+    for n, line in enumerate(table[:-1]):
+        if line.startswith("  ") and not line.startswith("    "):
+            assert table[n + 1].startswith("    "), line
+        if line.startswith("Sheet "):
+            assert not table[n + 1].startswith(" ") and table[n + 2].startswith("  "), line
+    if state is _packs_unreadable:
+        assert taught == [] and not any(line.startswith("Sheet ") for line in table)
+        assert table[:2] == ["Every job", "not in a kernel"]
+        row = rows[0]
+        item_id, sep = row.split(" | ", 1)[0], " | "
+    else:
+        chains = [t for t in taught if t["kind"] == "chain"]
+        assert chains and any(r.startswith(f"{chains[0]['id']}: ") for r in rows)
+        notes = [e for p in kernel_packs.load().values() for e in p.get("craft") or []
+                 if e.get("approved") is True]
+        if state is _packs_as_shipped:
+            notes = [e for e in notes if re.search(r"[.!?] \S", " ".join(e["text"].split()))]
+        note = notes[0]
+        item_id, sep = note["id"], ": "
+        row = next(r for r in rows if r.startswith(f"{item_id}: "))
+        flat = " ".join(note["text"].split())
+        cut = re.search(r"[.!?](?= )", flat)
+        # a note with a sentence end shows its opening sentence only; one with none, whole
+        assert row.split(sep, 1)[1] == (flat[:cut.end()] if cut else flat)
+        assert (state is _packs_as_shipped) == bool(cut)
+    # the second step is fed by the first: the id read from the row opens the item
+    got = catalogue.lookup([item_id])
+    assert got["ok"] and got["unknown"] == [], item_id
+    entry = got["entries"][0]
+    if sep == ": ":
+        assert entry["text"] == kernel_packs.craft_text(note)
+    else:
+        assert row.endswith(" | " + entry["for"])
 
 
 # -- drawing sheet read: a .pdf sheet's texts, its scale checked on its own

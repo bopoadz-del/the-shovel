@@ -864,41 +864,6 @@ def _held(packs: Dict[str, Dict[str, Any]],
     return out
 
 
-def sheet_contents(sheet: Dict[str, Any],
-                   packs: Dict[str, Dict[str, Any]],
-                   entries: Dict[str, Dict[str, Any]],
-                   layout: Dict[str, Any],
-                   held: Dict[str, Set[str]]) -> List[str]:
-    """The list of contents of a sheet: for each of its kernels, the ids of
-    the switched-on items the sheet holds, kind by kind in the pack's own
-    order, one line per kind (a skill with its name beside its id). What a turn reads to see what a sheet holds
-    before it opens it; the ids are the ones ``catalogue_lookup`` takes.
-    Empty when the sheet holds nothing switched on."""
-    from app.agents.driver import sheets
-
-    out: List[str] = []
-    for kid in sheet["kernels"]:
-        pack = packs.get(kid)
-        if pack is None:
-            continue
-        let = set(approved_lines(pack, entries)) - {f"chains/{c}" for c in held.get(kid) or ()}
-        kinds: Dict[str, List[str]] = {}
-        for part, line in _lines(pack):
-            if f"{part}/{line['id']}" in let and not sheets.every_turn(kid, line, layout):
-                kinds.setdefault(part, []).append(line["id"])
-        craft = [e["id"] for e in pack.get("craft") or []
-                 if e.get("approved") is True and not sheets.every_turn(kid, e, layout)]
-        if craft:
-            kinds["craft"] = craft
-        for part, ids in kinds.items():
-            # an id that is only a number in a series says nothing: such an item is listed with its name
-            named = [f"{i} ({(entries.get(i) or {}).get('facts', {}).get('name')})"
-                     if (entries.get(i) or {}).get("kind") == "skill" and (entries[i].get("facts") or {}).get("name")
-                     else i for i in ids]
-            out.append(f"  {kid} {part}: {', '.join(named)}")
-    return out
-
-
 def sheet_teaching(sheet: Dict[str, Any],
                    packs: Optional[Dict[str, Dict[str, Any]]] = None,
                    entries: Optional[Dict[str, Dict[str, Any]]] = None,
@@ -943,8 +908,8 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
     craft entries (``kernel_teaching``) that reach every turn by the sheet
     layout (``sheets.every_turn``), grouped under the pack's kernel id, the
     base pack first and the rest in id order; a pack that lets nothing
-    through adds nothing. Then one line per sheet that holds switched-on
-    items: its id, title, kernels and item count. "" when nothing is let
+    through adds nothing. What each sheet holds is listed once, in the
+    master table (``catalogue.master_table``). "" when nothing is let
     through. Raises ``KernelPackError`` when the packs cannot be loaded."""
     from app.agents.driver import sheets
 
@@ -958,14 +923,6 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
         body = kernel_teaching(packs[kid], entries, "every_turn", layout, held.get(kid))
         if body:
             groups.append(f"{kid}\n" + "\n".join(body))
-    named = []
-    for sheet in layout.get("sheets") or []:
-        count = sum(len(kernel_teaching(packs[k], entries, "sheet", layout, held.get(k)))
-                    for k in sheet["kernels"] if k in packs)
-        if count:
-            named.append(f"- {sheet['id']} ({sheet['title']}): {', '.join(sheet['kernels'])}; "
-                         f"{count} item{'s' if count != 1 else ''}")
-            named.extend(sheet_contents(sheet, packs, entries, layout, held))
     text = ""
     if groups:
         text = ("Approved kernel teaching, every kernel: what each formula, knowledge file and "
@@ -977,12 +934,6 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
                 "the kernel's craft (worked cases, tricks, rules of thumb, notes), whose figures are "
                 "example figures, not this project's.\n\n"
                 + "\n\n".join(groups))
-    if named:
-        text += ("\n\n" if text else "") + (
-            "Teaching sheets by subject: more switched-on teaching of the same kinds, kept on a sheet "
-            "per subject. Under each sheet is its list of contents, kind by kind: find the item the "
-            "job needs there first. The sheet of the point of view picked for this conversation comes whole "
-            "below; read any sheet whole with catalogue_lookup and its id.\n" + "\n".join(named))
     return text
 
 
