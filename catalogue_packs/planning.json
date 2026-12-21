@@ -1220,7 +1220,7 @@
     {
       "id": "planning.craft.two_sources_one_unit_different_rates",
       "kind": "example",
-      "text": "Worked case for formula:rate_sources_side_by_side: two sources for one item in m3, the first 500 a day by a crew of 2 on an 8-hour day, the second 600 a day by a crew of 6 on a 10-hour day, both whole gang. Each is worked on its own day: 0.032 and 0.1 man-hours for one m3, highest over lowest 3.125. No figure is picked and none is averaged: the user chooses.",
+      "text": "Worked case for formula:rate_sources_side_by_side: given {\"sources\": {\"first\": {\"unit\": \"m3\", \"crew_basis\": \"whole gang\", \"output_per_day\": 500, \"crew_size\": 2, \"hours_per_day\": 8}, \"second\": {\"unit\": \"m3\", \"crew_basis\": \"whole gang\", \"output_per_day\": 600, \"crew_size\": 6, \"hours_per_day\": 10}}} the calculator gives {\"lowest_manhours_per_unit\": 0.032, \"highest_manhours_per_unit\": 0.1, \"highest_over_lowest\": 3.125}.",
       "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
       "date": "2026-12-20",
       "validated": false,
@@ -1233,7 +1233,7 @@
     {
       "id": "planning.craft.stated_manhours_taken_as_given",
       "kind": "example",
-      "text": "Worked case for formula:manhours_per_unit_from_source: a source states 2.4 man-hours for one m2. It is taken as it is (2.4), never converted again with an hours-of-the-day figure.",
+      "text": "Worked case for formula:manhours_per_unit_from_source: given {\"stated_manhours_per_unit\": 2.4, \"hours_per_day\": 9} the calculator gives {\"manhours_per_unit\": 2.4, \"worked_from\": \"man-hours for one unit as stated\"}.",
       "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
       "date": "2026-12-20",
       "validated": false,
@@ -1246,7 +1246,7 @@
     {
       "id": "planning.craft.crew_missing_rate_not_worked",
       "kind": "example",
-      "text": "Worked case for formula:manhours_per_unit_from_source: a source gives 3 m3 a day on a 9-hour day and no crew. Nothing is worked: not worked: no man-hours for one unit stated, and the crew size not given (or not above 0). The crew is never taken from another row.",
+      "text": "Worked case for formula:manhours_per_unit_from_source: given {\"output_per_day\": 3, \"hours_per_day\": 9} the calculator gives {\"status\": \"error\", \"error\": \"manhours_per_unit_from_source failed: not worked: no man-hours for one unit stated, and the crew size not given (or not above 0)\"}.",
       "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
       "date": "2026-12-20",
       "validated": false,
@@ -1259,7 +1259,7 @@
     {
       "id": "planning.craft.method_document_gives_no_rate",
       "kind": "example",
-      "text": "Worked case for formula:manhours_per_unit_from_source: a method or guidance document gives how to measure and report but no output, crew or man-hours. Nothing is worked (not worked: no man-hours for one unit stated, and the output in a working day, the crew size, the hours of the working day not given (or not above 0)); such a document is never a rate source.",
+      "text": "Worked case for formula:manhours_per_unit_from_source: given {} the calculator gives {\"status\": \"error\", \"error\": \"manhours_per_unit_from_source failed: not worked: no man-hours for one unit stated, and the output in a working day, the crew size, the hours of the working day not given (or not above 0)\"}.",
       "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
       "date": "2026-12-20",
       "validated": false,
@@ -1272,7 +1272,7 @@
     {
       "id": "planning.craft.scenario_rate_kept_beside_not_chosen",
       "kind": "example",
-      "text": "Worked case for formula:rate_sources_side_by_side: a what-if scenario gives 900000 man-hours for 250000 m2, that is 3.6 man-hours for one m2; the project's source states 3.2. Side by side, highest over lowest 1.125. The scenario figure stays a scenario: it is shown, never chosen by the calculator.",
+      "text": "Worked case for formula:rate_sources_side_by_side: given {\"sources\": {\"scenario\": {\"unit\": \"m2\", \"crew_basis\": \"whole gang\", \"stated_manhours_per_unit\": 3.6}, \"project source\": {\"unit\": \"m2\", \"crew_basis\": \"whole gang\", \"stated_manhours_per_unit\": 3.2}}} the calculator gives {\"lowest_manhours_per_unit\": 3.2, \"highest_manhours_per_unit\": 3.6, \"highest_over_lowest\": 1.125}.",
       "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
       "date": "2026-12-20",
       "validated": false,
@@ -1285,7 +1285,7 @@
     {
       "id": "planning.craft.units_differ_spread_not_worked",
       "kind": "example",
-      "text": "Worked case for formula:rate_sources_side_by_side: one source gives 650 m3 a day, another 650 m2 a day, same crew and day. units_agree is False and the spread is not worked (the units are not the same (or not all given): first m3, second m2). m2 and m3 are never converted without a stated thickness.",
+      "text": "Worked case for formula:rate_sources_side_by_side: given {\"sources\": {\"first\": {\"unit\": \"m3\", \"crew_basis\": \"whole gang\", \"output_per_day\": 650, \"crew_size\": 4, \"hours_per_day\": 8}, \"second\": {\"unit\": \"m2\", \"crew_basis\": \"whole gang\", \"output_per_day\": 650, \"crew_size\": 4, \"hours_per_day\": 8}}} the calculator gives {\"units_agree\": false, \"highest_over_lowest\": null}.",
       "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
       "date": "2026-12-20",
       "validated": false,
@@ -1298,7 +1298,7 @@
     {
       "id": "planning.craft.finished_item_is_sum_of_its_stages",
       "kind": "example",
-      "text": "Worked case for formula:rate_sources_side_by_side with stages_of_one_item yes: plaster given as a base coat (24 m2 a day, crew 3, 9-hour day: 1.125) and a finish coat (36 m2 a day, same crew and day: 0.75). The stages stay as rows, and the finished m2 of plaster takes both: 1.875 man-hours for one m2. Stages are never compared as rival rates.",
+      "text": "Worked case for formula:rate_sources_side_by_side: given {\"sources\": {\"base coat\": {\"unit\": \"m2\", \"crew_basis\": \"whole gang\", \"output_per_day\": 24, \"crew_size\": 3, \"hours_per_day\": 9}, \"finish coat\": {\"unit\": \"m2\", \"crew_basis\": \"whole gang\", \"output_per_day\": 36, \"crew_size\": 3, \"hours_per_day\": 9}}, \"stages_of_one_item\": true} the calculator gives {\"finished_item_manhours_per_unit\": 1.875}.",
       "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
       "date": "2026-12-20",
       "validated": false,
