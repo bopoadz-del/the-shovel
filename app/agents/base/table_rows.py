@@ -114,9 +114,13 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
                                 match, call.args.get("match_column"),
                                 whole(call.args.get("page")) or 1)
     else:
+        view = bool(call.args.get("view"))
+        ids = call.args.get("ids")
+        if isinstance(ids, str):
+            ids = [t.strip() for t in ids.split(",") if t.strip()] if "," in ids else [ids.strip()]
         result = await off_loop(table_rows.read_project_table, call.project_id,
                                 str(call.args.get("document_id") or "").strip(), sheet,
-                                whole(call.args.get("page")) or 1)
+                                whole(call.args.get("page")) or 1, view, ids)
     unused = unused_page(call.args.get("page"), result.get("page"))
     if match is None and call.args.get("match_column") not in (None, ""):
         unused.append("match_column is read only together with match")
@@ -125,7 +129,8 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
     if result.get("status") == "ok":
         # The read as a passage in the shape every search tool returns, so a
         # figure quoted from a row is backed like a searched one.
-        lines = [*(result.get("header_rows") or []), *(result.get("rows") or [])]
+        lines = [*(result.get("header_rows") or []), *(result.get("rows") or []),
+                 *(result.get("rows_in_view") or [])]
         lines = lines or [f"sheet {s['sheet']} | {s['name']} | {s['rows']} rows | "
                           f"{s['columns']} columns | header rows: {s['header_rows'] or 'none found'}"
                           for s in result.get("sheets") or []]

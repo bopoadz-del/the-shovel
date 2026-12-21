@@ -75,6 +75,11 @@ def _line(label: str, cells: list[str]) -> str:
     return " | ".join([label, *filled])
 
 
+#: How many of a row's filled cells the rows-in-view shows: enough to tell one
+#: row from the next, few enough that every row fits on one line.
+_VIEW_CELLS = 3
+
+
 def sheet_index(sheets: list[tuple[str, list[list[str]]]]) -> list[dict[str, Any]]:
     """One entry per sheet: number, the sheet's own name, rows, columns and
     header rows (``None`` when no boundary was found)."""
@@ -89,11 +94,17 @@ def sheet_index(sheets: list[tuple[str, list[list[str]]]]) -> list[dict[str, Any
 
 
 def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = None,
-               page: int = 1, head: Any = None) -> dict[str, Any]:
+               page: int = 1, head: Any = None, view: bool = False,
+               ids: Any = None) -> dict[str, Any]:
     """Without ``sheet``: a page of the sheet index. With it: that sheet's
     header rows, then a page of its rows as ``id | A: cell | ...`` (blank
     cells left out), with what to call for the next page. A header block too
-    big to repeat on every page is paged once, ahead of the rows."""
+    big to repeat on every page is paged once, ahead of the rows.
+
+    ``view`` (with a sheet): every data row once, compact (``id | first
+    cells``), paged, so a row deep in the sheet is seen without paging to it.
+    ``ids`` (with a sheet): the full lines of those rows only — a chosen row
+    read whole. The ids are the ones this read prints."""
     if sheet is None:
         shown, page, count = row_ids.page_of(sheet_index(sheets), page, head=head)
         more = row_ids.next_page(READ_TOOL, page, count, "sheet", None)
@@ -107,6 +118,40 @@ def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = No
     name, rows = sheets[sheet - 1]
     kept = numbered_rows(rows)
     heads = header_count(kept) or 0
+    if ids not in (None, "", []):
+        # A chosen row read whole by the id this read prints. An id that is no
+        # data row of this sheet copy is listed refused, never taken for another.
+        by_num = dict(kept[heads:])
+        want = ids if isinstance(ids, list) else [ids]
+        picked, refused = [], []
+        for rid in want:
+            m = row_ids.ROW_ID_RE.fullmatch(str(rid))
+            bad = ("not_an_id" if not m else "not_this_copy" if m.group(1) != fp
+                   else "wrong_sheet" if int(m.group(2)) != sheet
+                   else "unknown" if int(m.group(3)) not in by_num else "")
+            if bad:
+                refused.append({"id": rid, "reason": bad})
+            else:
+                picked.append(_line(str(rid), by_num[int(m.group(3))]))
+        lines, page, count = row_ids.page_of(picked, page, head=head)
+        return {"status": "ok", "sheet": sheet, "name": name, "rows": lines,
+                "rows_total": len(picked), "refused": refused, "page": page, "pages": count,
+                "next": row_ids.next_page(READ_TOOL, page, count, "sheet", sheet) if count > 1 else ""}
+    if view:
+        # Every data row once, compact (``id | first few filled cells``), the
+        # same way for every row, paged; a row deep in the sheet is seen without
+        # paging to it.
+        viewed = [" | ".join([f"{fp}-{sheet}.{n}", *[f"{column_letter(c)}: {cell}"
+                             for c, cell in enumerate(cells) if cell][:_VIEW_CELLS]])
+                  for n, cells in kept[heads:]]
+        lines, page, count = row_ids.page_of(viewed, page, head=head)
+        more = (f"call {READ_TOOL} again with sheet={sheet}, view=true and page={page + 1} "
+                "for more rows") if page < count else ""
+        chosen = (f"to read chosen rows whole, call {READ_TOOL} with sheet={sheet} and "
+                  "ids=[their ids]; to count or total them, pass those ids to table_rows_aggregate")
+        return {"status": "ok", "sheet": sheet, "name": name, "rows_in_view": lines,
+                "rows_total": len(viewed), "page": page, "pages": count,
+                "next": "; ".join(t for t in (chosen, more) if t)}
     data = [_line(f"{fp}-{sheet}.{n}", cells) for n, cells in kept[heads:]]
     header = [_line(f"row {n}", cells) for n, cells in kept[:heads]]
     if _repeats(header):
@@ -209,11 +254,11 @@ def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], 
 
 
 def read_project_table(project_id: str, document_id: str, sheet: int | None = None,
-                       page: int = 1) -> dict[str, Any]:
+                       page: int = 1, view: bool = False, ids: Any = None) -> dict[str, Any]:
     """:func:`read_table` over one visible document of the project, read
     from its stored bytes; each reason it cannot be read is stated."""
     head, sheets = _project_sheets(project_id, document_id)
-    return head if sheets is None else {**head, **read_table(sheets, sheet, page, head)}
+    return head if sheets is None else {**head, **read_table(sheets, sheet, page, head, view, ids)}
 
 
 def locate_project_table(project_id: str, document_id: str, sheet: int,
