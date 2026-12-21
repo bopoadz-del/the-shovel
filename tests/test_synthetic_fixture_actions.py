@@ -103,19 +103,60 @@ async def test_drawing_qto_measures_synthetic_dxf(fixture_dir):
 # ── spec analysis (process_specification_full — previously untested) ─────────
 
 @pytest.mark.asyncio
-async def test_process_specification_full_on_synthetic_spec(fixture_dir):
+@pytest.mark.parametrize("fck, division", [(40, "03 30 00"), (32, "0330")])
+async def test_process_specification_full_on_synthetic_spec(fixture_dir, tmp_path, fck, division):
     from app.containers.construction import ConstructionContainer
+    from app.containers.construction.documents import ConstructionDocumentsMixin
 
     text = (fixture_dir / "synthetic_spec_section_03_concrete.txt").read_text(encoding="utf-8")
     container = ConstructionContainer()
     # The spec_analyzer block registers via CEREBRUM_DOMAIN_KITS=construction;
     # wire it directly so this proof runs in the virgin CI profile too.
     from app.blocks.spec_analyzer import SpecAnalyzerBlock
-    container.wire("spec_analyzer", SpecAnalyzerBlock())
+    block = SpecAnalyzerBlock()
+    container.wire("spec_analyzer", block)
+    assert container._get_spec_analyzer_block() is block
     result = await container.process_specification_full({"extracted_text": text}, {})
     assert result.get("status") == "success", result
     blob = str(result)
     assert "C32/40" in blob or "32/40" in blob, f"concrete grade not extracted: {blob[:400]}"
+    assert not {"confidence", "methods_specified", "spec_items"} & set(blob.split("'"))
+
+    # Two sections over two pages: each sentence carries its page and section, a
+    # wrapped line is one sentence, and the division passed keeps the reading to it.
+    pages = [f"SECTION 03 30 00 - CAST IN PLACE CONCRETE\nConcrete shall be grade C{fck} with a "
+             f"strength not less than {fck} MPa\nat 28 days. Cement shall conform to ASTM C150 Type I.",
+             "03 20 00 CONCRETE REINFORCING\nBars shall be to ASTM A615 Grade 60. A hold point applies."]
+    sections, sentences = ConstructionDocumentsMixin._spec_sections(pages)
+    assert sections == [{"number": "03 30 00", "title": "CAST IN PLACE CONCRETE", "page": 1},
+                        {"number": "03 20 00", "title": "CONCRETE REINFORCING", "page": 2}]
+    strength = (f"Concrete shall be grade C{fck} with a strength not less than {fck} MPa at 28 days.")
+    assert (1, "03 30 00", strength) in sentences
+    assert (2, "03 20 00", "A hold point applies.") in sentences
+
+    kept = await container.process_specification_full(
+        {"extracted_text": "\n".join(pages), "division": division}, {})
+    assert kept["status"] == "success", kept
+    assert [q["text"] for q in kept["requirement_sentences"]["minimum_value"]] == [strength]
+    assert kept["standards_referenced"][0]["value"] == "C150"
+    assert kept["standards_referenced"][0]["quotes"] == [
+        {"text": "Cement shall conform to ASTM C150 Type I.", "page": 1, "section": "03 30 00"}]
+    assert [m["quotes"][0]["section"] for m in kept["material_specs"]] == ["03 30 00"] * len(kept["material_specs"])
+    assert kept["qa_qc_requirements"] == [] and "A615" not in str(kept)
+    missing = await container.process_specification_full(
+        {"extracted_text": "\n".join(pages), "division": "09"}, {})
+    assert (missing["status"], len(missing["sections"])) == ("error", 2)
+
+    # A PDF with no text layer goes to the block whole (for its OCR) and is read, not refused.
+    import fitz
+
+    pdf = fitz.open()
+    pdf.new_page()
+    scan = tmp_path / "scan.pdf"
+    pdf.save(str(scan))
+    pdf.close()
+    blank = await container.process_specification_full({"file_path": str(scan)}, {})
+    assert (blank["status"], blank["pages"], blank["sections"]) == ("success", 1, [])
 
 
 @pytest.mark.asyncio
