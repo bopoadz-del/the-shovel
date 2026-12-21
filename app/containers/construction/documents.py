@@ -71,9 +71,8 @@ def _om_outline_from_text(text: str) -> Optional[Dict[str, Any]]:
 
 
 def _briefing_rows(value: Any) -> List[Dict[str, Any]]:
-    """Rows the caller read from the documents: a list of dicts or strings."""
-    if not value:
-        return []
+    """Rows the caller read from the documents: a list of dicts or strings.
+    Nothing given (None, empty) gives no rows: the filter drops it."""
     items = value if isinstance(value, (list, tuple)) else [value]
     return [r if isinstance(r, dict) else {"item": str(r)} for r in items if r]
 

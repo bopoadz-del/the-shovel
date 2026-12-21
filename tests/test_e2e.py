@@ -128,6 +128,18 @@ class TestConstructionBlocks:
         assert not [v for v in inner["variances"] if "severity" in v]
         assert "cost_impacts" in inner
         assert inner["items_analyzed"] == 3
+        # a row priced by rate, a drawing quantity keyed by the description,
+        # and a row with neither benchmark nor drawing quantity
+        rows = [{"item_key": "k1", "description": "Kerbs", "rate": 30, "quantity": 50},
+                {"description": "Paving", "rate": 12, "quantity": 400},
+                {"item_key": "k3", "description": "Topsoil", "rate": 5, "quantity": 10}]
+        r4 = _r(await b.execute({"boq_data": rows,
+                                 "historical_benchmarks": {"k1": {"avg_cost": 25, "std_dev": 5}},
+                                 "drawing_data": {"Paving": 380}}, {}))
+        got = {v["item_key"]: v for v in r4["variances"]}
+        assert got["k1"]["actual_cost"] == 30.0 and got["k1"]["variance_pct"] == 20.0
+        assert got["paving"]["qty_diff"] == -20.0 and got["paving"]["cost_impact"] == -240.0
+        assert r4["items_not_compared"] == ["k3"]
         r3 = await b.execute({"boq_data": BOQ_ITEMS}, {})
         assert _r(r3)["inputs_not_given"] == ["historical_benchmarks or drawing_data"]
 

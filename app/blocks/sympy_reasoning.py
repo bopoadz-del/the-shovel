@@ -374,8 +374,6 @@ class SymPyReasoningBlock(UniversalBlock):
         out: List[Dict] = []
         for item in boq_data:
             key = self._row_key(item)
-            if not key:
-                continue
             dval = drawing_data.get(key)
             if dval is None:
                 # also try the original ``item`` / ``description`` verbatim
