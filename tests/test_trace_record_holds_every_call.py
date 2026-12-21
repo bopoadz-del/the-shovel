@@ -109,10 +109,10 @@ def test_looked_up_ids_once_each_in_order(rounds, expected):
 def test_offered_ids_are_read_from_the_input_text(a, b):
     entries = sorted(catalogue.entries(), key=catalogue.order)
     first, last = entries[a], entries[b]
-    text = "lead\n" + catalogue.index_line(last) + "\n" + catalogue.index_line(first) + "\ntail"
+    text = "lead\n" + catalogue.table_row(last) + "\n" + catalogue.table_row(first) + "\ntail"
     assert catalogue.offered_ids(text) == [first["id"], last["id"]]  # the index's order
-    assert catalogue.offered_ids(catalogue.index_line(last)) == [last["id"]]
-    assert catalogue.offered_ids(first["id"]) == []  # an id alone is not its index line
+    assert catalogue.offered_ids(catalogue.table_row(last)) == [last["id"]]
+    assert catalogue.offered_ids(first["id"]) == []  # an id alone is not its table row
     assert catalogue.offered_ids("") == [] and catalogue.offered_ids(None) == []
 
 
@@ -148,7 +148,7 @@ def test_every_call_holds_args_the_result_the_model_got_and_ms(monkeypatch, capl
     assert calls[0]["args"] == {}  # lists are not kept: no user words
     # The ids: what the input carried, and what the lookup returned.
     system = seen[0][0]["content"]
-    assert row["index_offered"] and all(catalogue.index_line(e) in system for e in catalogue.entries()
+    assert row["index_offered"] and all(catalogue.table_row(e) in system for e in catalogue.entries()
                                         if e["id"] in row["index_offered"])
     assert row["entries_looked_up"] == ["formula:arithmetic_step"] == calls[2]["ids"]
     # The DRIVER_TURN log line carries none of it.

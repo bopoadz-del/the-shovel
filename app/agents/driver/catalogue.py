@@ -569,11 +569,18 @@ def index_lines(items: Optional[List[Dict[str, Any]]] = None) -> List[str]:
     return [index_line(e) for e in sorted(items if items is not None else entries(), key=order)]
 
 
+def table_row(entry: Dict[str, Any]) -> str:
+    """An entry's row in the table of contents: ``id | name | for`` (its
+    kind is the group the row sits under)."""
+    return f"{entry['id']} | {_one_line(entry['name'], 80)} | {entry['for'] or '-'}"
+
+
 def offered_ids(text: Any) -> List[str]:
-    """The ids of the entries whose index line ``text`` (the input the model
-    was sent) carries, in the index's order: read from the input, not assumed."""
-    text = text if isinstance(text, str) else ""
-    return [e["id"] for e in sorted(entries(), key=order) if index_line(e) in text]
+    """The ids of the entries whose table row is a line of ``text`` (the
+    input the model was sent), in the index's order: read from the input,
+    not assumed."""
+    rows = {line.strip() for line in text.splitlines()} if isinstance(text, str) else set()
+    return [e["id"] for e in sorted(entries(), key=order) if table_row(e) in rows]
 
 
 def asked_ids(ids: Any) -> List[str]:
@@ -888,7 +895,7 @@ def master_table() -> str:
             rows = sorted((listed[i] for i in ids if listed[i]["kind"] in kinds), key=order)
             if rows:
                 out.append(f"  {label}:")
-                out += [f"    {e['id']} | {_one_line(e['name'], 80)} | {e['for'] or '-'}" for e in rows]
+                out += [f"    {table_row(e)}" for e in rows]
         items = taught.get(kid) or {} if kid else {}
         if items.get("chains"):
             out.append("  chains:")
