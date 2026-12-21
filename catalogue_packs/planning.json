@@ -1246,7 +1246,7 @@
     {
       "id": "planning.craft.crew_missing_rate_not_worked",
       "kind": "example",
-      "text": "Worked case for formula:manhours_per_unit_from_source: given {\"output_per_day\": 3, \"hours_per_day\": 9} the calculator gives {\"status\": \"error\", \"error\": \"manhours_per_unit_from_source failed: not worked: no man-hours for one unit stated, and the crew size not given (or not above 0)\"}.",
+      "text": "Worked case for formula:manhours_per_unit_from_source: given {\"output_per_day\": 3, \"hours_per_day\": 9} the calculator gives {\"status\": \"needs_input\", \"error\": \"not worked: no man-hours for one unit stated, and the crew size not given (or not above 0) The Man-hours for one unit from a source's rate calculator needs the crew size. What crew size should I use?\"}.",
       "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
       "date": "2026-12-20",
       "validated": false,
@@ -1259,7 +1259,7 @@
     {
       "id": "planning.craft.method_document_gives_no_rate",
       "kind": "example",
-      "text": "Worked case for formula:manhours_per_unit_from_source: given {} the calculator gives {\"status\": \"error\", \"error\": \"manhours_per_unit_from_source failed: not worked: no man-hours for one unit stated, and the output in a working day, the crew size, the hours of the working day not given (or not above 0)\"}.",
+      "text": "Worked case for formula:manhours_per_unit_from_source: given {} the calculator gives {\"status\": \"needs_input\", \"error\": \"not worked: no man-hours for one unit stated, and the output in a working day, the crew size, the hours of the working day not given (or not above 0) The Man-hours for one unit from a source's rate calculator needs the output in a working day (units a day), crew size and working hours per day. What values should I use for the output in a working day (units a day), crew size and working hours per day?\"}.",
       "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
       "date": "2026-12-20",
       "validated": false,
