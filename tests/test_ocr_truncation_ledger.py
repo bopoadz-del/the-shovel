@@ -379,7 +379,7 @@ def test_fetch_document_tool_passes_the_partial_read_note(
     monkeypatch.setattr(rt, "_off_loop", _fake_off_loop)
     monkeypatch.setattr(
         rt, "_fetch_document_content",
-        lambda pid, doc_id, filename: (content, doc, None),
+        lambda pid, doc_id, filename, start=0: (content, doc, None),
     )
     out = asyncio.run(handle_fetch_document(call))
     if call.project_id:

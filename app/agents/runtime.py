@@ -5053,15 +5053,21 @@ def _fetch_corpora(project_id: str) -> list[tuple[str, str]]:
 
 
 def _fetch_document_content(
-    project_id: str, doc_id: str, filename: str
+    project_id: str, doc_id: str, filename: str, start: int = 0
 ) -> tuple:
     """Resolve one project document and return its text content.
 
     Returns ``(content, doc, error)`` where ``content`` is
-    ``{"text", "truncated", "source", "layer"}`` (``layer``: the corpus the
-    document was read from, :func:`_fetch_corpora`) and exactly one of
-    ``content``/``error`` is set. The document is found by its key or its
-    exact stored name (``app.core.document_ref``); no similar name stands in.
+    ``{"text", "truncated", "source", "layer", "read_from", "read_to",
+    "of"}`` (``layer``: the corpus the document was read from,
+    :func:`_fetch_corpora`) and exactly one of ``content``/``error`` is set.
+    The document is found by its key or its exact stored name
+    (``app.core.document_ref``); no similar name stands in.
+
+    ``start`` is the character to begin the read at (0 = the start). A read
+    begun past the end is an error naming the length, so the model can
+    correct its own next call. ``read_from``/``read_to``/``of`` let a stopped
+    read be carried on from ``read_to``.
     """
     try:
         from app.core import document_ref
@@ -5138,10 +5144,18 @@ def _fetch_document_content(
         )
 
     fetch_cap = _effective_fetch_document_max_chars()
-    truncated = len(text) > fetch_cap
-    if truncated:
-        text = text[:fetch_cap]
-    content = {"text": text, "truncated": truncated, "source": source, "layer": doc_layer}
+    total = len(text)
+    start = max(0, int(start or 0))
+    if start and start >= total:
+        return None, doc, (
+            f"start {start} is past the end of this document, which is {total} "
+            f"characters; read from 0 up to {total}"
+        )
+    window = text[start:start + fetch_cap]
+    read_to = start + len(window)
+    truncated = read_to < total
+    content = {"text": window, "truncated": truncated, "source": source, "layer": doc_layer,
+               "read_from": start, "read_to": read_to, "of": total}
     if partial_note:
         # The ledger says this document was partially read; the answer for it
         # must say so too, never present the OCR'd prefix as the whole file.
