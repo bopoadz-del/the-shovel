@@ -113,6 +113,11 @@ class CPMResult(BaseModel):
     early_finish: Optional[date] = None
     late_start: Optional[date] = None
     late_finish: Optional[date] = None
+    #: The last day the activity is worked. ``early_finish`` is the working
+    #: day AFTER that (the early-finish offset projected, EF+1), so a finish
+    #: shown to a reader is this one. For an activity ending at offset 0 there
+    #: is no worked day before it and it is ``early_finish``.
+    last_worked_day: Optional[date] = None
 
 
 class CPMInput(BaseModel):

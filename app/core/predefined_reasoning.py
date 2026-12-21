@@ -572,19 +572,21 @@ def deliver_histogram(session: ProjectSession, deliverable: bool,
             "brief (no resource-loaded P6 schedule was provided; these are "
             "planning estimates, not site resource returns).",
         ]
+    from app.lib.formula_registry import written_in_full
+
     parts.append("Persons on site on the busiest day of each period:")
     for per in periods[:24]:
         persons = per.get("peak_persons")
         parts.append(f"- {per.get('label')}: "
-                     + (f"{persons:g}" if persons is not None else "not counted"))
+                     + (written_in_full(persons) if persons is not None else "not counted"))
     if h.get("peak_total"):
         parts.append(
-            f"Peak manpower {h['peak_total']:g} on one day, in "
+            f"Peak manpower {written_in_full(h['peak_total'])} on one day, in "
             f"{h.get('peak_period')}.")
     if h.get("total_man_days") is not None:
-        parts.append(f"{h['total_man_days']:,g} man-days overall (crew x working days).")
+        parts.append(f"{written_in_full(h['total_man_days'])} man-days overall (crew x working days).")
     if h.get("total_manhours") is not None:
-        parts.append(f"{h['total_manhours']:,g} man-hours overall.")
+        parts.append(f"{written_in_full(h['total_manhours'])} man-hours overall.")
     else:
         parts.append("Man-hours need the project's working hours per day "
                      "(hours_per_day), which was not given.")
@@ -662,7 +664,7 @@ def deliver_compress(session: ProjectSession, deliverable: bool,
              f"{revised.get('project_duration')} after ({c.get('days_saved')} saved).",
              f"Critical path after the cuts: {', '.join(revised.get('critical_path') or [])}."]
     for r in revised.get("results") or []:
-        finish = f", finishes {r['early_finish']}" if r.get("early_finish") else ""
+        finish = f", finishes {r['last_worked_day']}" if r.get("last_worked_day") else ""
         parts.append(f"- {r['id']}: {r['duration']} days, total float {r['total_float']}{finish}")
     return "\n".join(parts + _dates_line(session))
 

@@ -185,6 +185,18 @@ def near_critical_ids(
     return [aid for aid, tf in floats if 0 < tf <= band]
 
 
+def last_worked_day(calendar: Optional[WorkCalendar], start: Optional[date],
+                    early_finish_day: int) -> Optional[date]:
+    """The date of the last day an activity ending at ``early_finish_day``
+    (working days from the start) is worked: the working day before the
+    early-finish offset projected, or that projection itself for an activity
+    ending at offset 0, which has no worked day before it. ``None`` without
+    both a declared working week and a start date."""
+    if calendar is None or start is None or early_finish_day < 0:
+        return None
+    return calendar.nth_working_day(start, max(early_finish_day - 1, 0))
+
+
 def compute_cpm(data: CPMInput) -> CPMOutput:
     """Run the full Critical Path Method over an activity network."""
     activities = data.activities
@@ -227,6 +239,7 @@ def compute_cpm(data: CPMInput) -> CPMOutput:
             is_critical=(tf <= 0),
             early_start=proj(es), early_finish=proj(ef),
             late_start=proj(ls), late_finish=proj(lf),
+            last_worked_day=last_worked_day(cal, start, ef),
         ))
 
     critical = sorted((r for r in results if r.is_critical),
@@ -304,6 +317,7 @@ def run_cpm(data: CPMInput) -> CPMOutput:
             is_critical=r["is_critical"],
             early_start=r.get("early_start_date"), early_finish=r.get("early_finish_date"),
             late_start=r.get("late_start_date"), late_finish=r.get("late_finish_date"),
+            last_worked_day=last_worked_day(data.calendar, data.project_start, r["early_finish"]),
         ) for r in rows],
         project_duration=result["project_duration"],
         project_finish=result.get("project_finish"),

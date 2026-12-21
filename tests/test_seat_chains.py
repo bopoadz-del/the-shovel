@@ -435,6 +435,43 @@ def test_bar_chart_then_compression_fed_by_its_critical_bars(workflow, rows):
     assert pr._dates_line(type("S", (), {"data": {"dates_missing": None}})()) == []
 
 
+@pytest.mark.parametrize("week, start, rows", [
+    ([6, 0, 1, 2, 3], "2027-03-07", [("P1", 6, []), ("P2", 8, ["P1"]), ("P3", 4, ["P2"]), ("P4", 10, ["P1"])]),
+    ([0, 1, 2, 3, 4], "2027-05-03", [("K", 3, []), ("L", 7, ["K"]), ("M", 2, ["K"])]),
+])
+def test_a_dated_bar_ends_on_its_last_worked_day_and_the_cut_moves_it_back(workflow, week, start, rows):
+    # The finding: the bar chart and compression printed the early-finish date as
+    # projected, the working day AFTER the last one worked, one day late on every bar.
+    import re
+    from datetime import date, timedelta
+
+    def nth_worked(n):  # the n-th worked date (1 = the start's), counted on the week given
+        d, seen = date.fromisoformat(start), 0
+        while True:
+            if d.weekday() in week:
+                seen += 1
+                if seen == n:
+                    return d
+            d += timedelta(days=1)
+
+    acts = [{"id": i, "name": f"activity {i}", "duration": d, "predecessors": p} for i, d, p in rows]
+    args = {"activities": acts, "work_weekdays": week, "start_date": start}
+    bar = workflow("bar_chart", args)["answer"]
+    bars = {m[0]: (int(m[1]), int(m[2]), m[3]) for m in
+            re.findall(r"^- (\w+) activity \w+: day (\d+) to day (\d+) \(\S+ to (\S+)\)", bar, re.M)}
+    assert set(bars) == {i for i, _, _ in rows}
+    for _sd, end_day, finish in bars.values():
+        # a bar ending after day N of work ends on the N-th worked date, a day of the week given
+        assert finish == nth_worked(end_day).isoformat(), bar
+        assert date.fromisoformat(finish).weekday() in week
+    # the second step is fed by the first: a day off the bar that ends last moves its finish
+    # back to the worked day before the one the chart printed
+    last = max(bars, key=lambda i: bars[i][1])
+    out = workflow("compress_schedule", {**args, "reductions": {last: 1}})["answer"]
+    after = re.search(rf"^- {last}: \d+ days, total float \d+, finishes (\S+)$", out, re.M).group(1)
+    assert after == nth_worked(bars[last][1] - 1).isoformat(), out
+
+
 # -- door (generate_wbs): a bill row with no duration is named, never 0 working days --
 
 @pytest.mark.parametrize("rated, rows, days", [
@@ -568,6 +605,7 @@ def test_a_histogram_gives_man_days_then_man_hours_only_on_the_working_day_given
     # The finding: "about N man-hours overall" was crew x days x a built-in
     # 8-hour day nobody had declared.
     import re
+    from app.lib.formula_registry import written_in_full
     rows = [{"id": i, "name": n, "duration": d, "predecessors": pr, "resources": r}
             for i, n, d, pr, r in acts]
     base = {"activities": rows, "work_weekdays": [0, 1, 2, 3, 4], "start_date": "2027-02-01"}
@@ -577,7 +615,7 @@ def test_a_histogram_gives_man_days_then_man_hours_only_on_the_working_day_given
     assert "man-hours overall" not in first and "need the project's working hours per day" in first, first
     # the second step is fed by the first: its man-days, on the working day now given, are the man-hours
     second = str(workflow("resource_histogram", {**base, "hours_per_day": day_hours}))
-    assert f"{man_days * day_hours:,g} man-hours overall" in second, second
+    assert f"{written_in_full(man_days * day_hours)} man-hours overall" in second, second
     assert "need the project's working hours per day" not in second, second
 
 

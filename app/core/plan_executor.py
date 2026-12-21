@@ -262,7 +262,7 @@ class PlanExecutor:
         dated = {r.id: r for r in out.results}
         value = [{**b.model_dump(mode="json"),
                   "start": _iso(dated[b.id].early_start),
-                  "finish": _iso(dated[b.id].early_finish)}
+                  "finish": _iso(dated[b.id].last_worked_day)}
                  for b in gantt_data(out.results)]
         session.data[step.output_key or "gantt"] = value
         session.data["gantt_project_duration"] = out.project_duration

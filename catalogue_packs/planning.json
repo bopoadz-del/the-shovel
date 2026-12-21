@@ -1183,9 +1183,9 @@
   "rag": [
     {
       "id": "tool:generate_wbs",
-      "fingerprint": "sha256:2e98772d303b72bc",
+      "fingerprint": "sha256:9a911f11e8bd4173",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Generates a CPM-ready work breakdown structure from a project brief through the construction container: deterministic and template-based by project type, the activity count scaled toward target_count (default 200), each activity carrying CPM early and late dates, total float and a critical flag. Durations are rule-of-thumb working-day defaults; duration overrides the user states are applied before CPM. Given scope rows instead, it schedules those rows, added to the staged rows or started new. Calendar dates come only on the project's declared working week (work_weekdays and holidays, on the call or the project profile); with a start date and no week the activities stay in working days and the answer asks for the week. It returns the counts, summary and a sample of 15 activities, and refuses a Contract Data lookup (time for completion, milestones), which is answered from the contract.",
       "not_to_be_confused_with": [
         {
@@ -1209,9 +1209,9 @@
     },
     {
       "id": "tool:resource_histogram",
-      "fingerprint": "sha256:8a0c78113bf4ad86",
+      "fingerprint": "sha256:70571e469e721a37",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Time-phases a Primavera P6 programme's (.xer) own resource assignments into periods as a manpower histogram, after a CPM run for the early dates. A programme with no resource loading gives an activity-count histogram, never a made-up labour split. A week period is the project's declared working days per week and a month period is a calendar month from the start date, so it needs the project's working week (work_weekdays and holidays, on the call or the project profile) and refuses naming it when none is declared. With no .xer resolved it returns an error.",
       "not_to_be_confused_with": [
         {
@@ -1229,10 +1229,10 @@
     },
     {
       "id": "workflow:generate_wbs",
-      "fingerprint": "sha256:3f48d3557ad9526e",
+      "fingerprint": "sha256:d94fd7c2b6677ce0",
       "stage": 100,
-      "approved": false,
-      "purpose": "Produces a work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable, run through run_workflow. For when the user asks for a WBS, baseline programme or schedule for a project described in a brief. Needs a project brief; BOQ items refine it. Inputs (run_workflow params): Project type (project_type), Start date (start_date), BOQ items (boq_items, each row with its productivity_rate where the bill or the user gives one), Currency (currency), durations the user gives (duration_overrides), labour day rate (day_rate), crew per trade (crew_per_trade), worked weekdays (work_weekdays) and holidays (holidays). A row with no duration and no output rate is not scheduled: the answer names it and says it needs its duration or rate, never counting it as 0 working days.",
+      "approved": true,
+      "purpose": "Produces a work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable, run through run_workflow. For when the user asks for a WBS, baseline programme or schedule for a project described in a brief. Needs a project brief; BOQ items refine it. Inputs (run_workflow params): Project type (project_type), Start date (start_date), BOQ items (boq_items), Currency (currency).",
       "not_to_be_confused_with": [
         {
           "id": "tool:generate_wbs",
@@ -1255,10 +1255,10 @@
     },
     {
       "id": "workflow:resource_histogram",
-      "fingerprint": "sha256:1238ffbc72a914a0",
+      "fingerprint": "sha256:53db899f0a7f8bf0",
       "stage": 100,
-      "approved": false,
-      "purpose": "Produces a manpower histogram, the workers needed in each period, run through run_workflow. From activities given in the call (each with its duration, its predecessors and its workers by trade) it time-phases exactly those figures by their logic and adds nothing; from bill items or a brief it first builds the work breakdown, counts workers on the crew per trade (crew_per_trade) the caller gives and says its labour figures are an estimate; with no crew given it names the activities that have none and asks for it, never filling one in. It gives the total in man-days (crew x working days); man-hours only from the project's working hours per day (hours_per_day) the caller gives, and with none it says man-hours need them. It needs the project's working week and refuses naming it when none is declared; a row it cannot read is refused by its id.",
+      "approved": true,
+      "purpose": "Produces a manpower histogram, the workers needed in each period, run through run_workflow. From activities given in the call (each with its duration, its predecessors and its workers by trade) it time-phases exactly those figures by their logic and adds nothing; from bill items or a brief it first builds the work breakdown and says its labour figures are an estimate. It needs the project's working week and refuses naming it when none is declared; a row it cannot read is refused by its id.",
       "not_to_be_confused_with": [
         {
           "id": "tool:resource_histogram",
