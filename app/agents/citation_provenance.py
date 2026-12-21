@@ -2240,13 +2240,16 @@ def _mention_unit(text: str, m: re.Match) -> str:
     as written, else singular and lowercase ("days" -> "day"); "" for none.
 
     The mention pattern stops at the first unit it knows, which may be only
-    the head of the unit written ("m" of "m*m", of "m/day"). The whole word
-    after the number is the unit: read by the converter when it knows it,
-    and otherwise no unit the converter compares ("": the number alone) --
-    never its head, which names another kind of quantity."""
+    the head of the unit written ("m" of "m*m", of "m/day"). The unit is the
+    longest run of words after the number the converter reads as one, so a
+    unit written in words ("m3 per day", "m3 a day") is the unit it reads
+    ("m3/day"); else the whole word after the number: read by the converter
+    when it knows it, and otherwise no unit the converter compares ("": the
+    number alone) -- never its head, which names another kind of quantity."""
     post = (m.group("post") or "").strip()
-    word = _UNIT_AFTER_FIGURE.match(text[m.end("num"):m.end("num") + 48]) if post else None
-    whole = word.group(1).split()[0].rstrip(".") if word else post
+    tail = text[m.end("num"):m.end("num") + 48]
+    word = _UNIT_AFTER_FIGURE.match(tail) if post else None
+    whole = (_unit_written_after(tail) or word.group(1).split()[0].rstrip(".")) if word else post
     if whole.lower() != post.lower():
         return whole if _unit_kind(whole) is not None else ""
     raw = post or (m.group("pre") or "").strip()
