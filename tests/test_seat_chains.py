@@ -273,6 +273,89 @@ def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(
     assert "APPROVED" in again and "Every compared measurement is within the tolerance" in again
 
 
+# -- door (reading a long document): read on from where it stopped, search inside one doc --
+
+
+@pytest.mark.parametrize("marker, page", [("qzlatermarker", 7), ("zxdeepphrase", 12)])
+def test_a_long_document_is_read_on_from_where_it_stopped_and_searched_inside(
+        monkeypatch, marker, page):
+    # The finding (seat, 21 Dec): a long document could only be read from its
+    # start, cut at the cap, with no word of how to go on, and a search could
+    # not be kept to one document. Long-document chains ran out the turn.
+    import app.agents.runtime as runtime
+    from app.agents.base.tools import handle_fetch_document, handle_search_project_documents
+    from app.core import doc_index, document_ref
+    from app.core import projects as _projects
+    from app.core.rag import retriever as retr
+
+    def run(coro):
+        return asyncio.new_event_loop().run_until_complete(coro)
+
+    # A document whose text runs past one read, the marker in its later part.
+    # The read window is wide, but the tool-result cap is small, so the reply
+    # is trimmed to the cap -- the case the live defect skipped text over.
+    import json as _json
+    monkeypatch.setattr(runtime, "_effective_fetch_document_max_chars", lambda: 100_000)
+    monkeypatch.setattr(runtime, "_effective_tool_result_max_chars", lambda: 600)
+    text = ("x" * 400) + marker + ("y" * 400)
+    doc = {"id": "d-long", "original_name": "report.txt", "file_path": "/x", "doc_type": "spec"}
+    monkeypatch.setattr(_projects, "list_documents", lambda pid, **_k: [doc] if pid == "p" else [])
+    monkeypatch.setattr(document_ref, "resolve", lambda docs, key: doc if docs else None)
+    monkeypatch.setattr(runtime, "_fetch_corpora", lambda pid: [])
+    monkeypatch.setattr(retr, "available", lambda: False)
+    monkeypatch.setattr(doc_index, "extract_document_text", lambda path, name: text)
+
+    class _Fetch:
+        name = "fetch_document"
+        project_id = "p"
+
+        def __init__(self, start):
+            self.args = {"document_id": "d-long", "start": start}
+
+    # Step 1: a read from the start stops with truncated and a next. read_to
+    # names the characters actually delivered (not a wider window), and the
+    # whole reply fits the cap, so nothing is cut behind read_to.
+    first = run(handle_fetch_document(_Fetch(0)))["result"]
+    assert first["truncated"] is True and first["of"] == len(text)
+    assert first["read_from"] == 0 and first["read_to"] == len(first["content"])
+    assert first["content"] == text[:first["read_to"]]
+    assert first["next"] and f"start={first['read_to']}" in first["next"]
+    assert len(_json.dumps(first, default=str)) <= 600
+
+    # Step 2, fed by step 1's own read_to: the read begins exactly where the
+    # shown text ended -- the two reads join with no gap, so no text is skipped.
+    second = run(handle_fetch_document(_Fetch(first["read_to"])))["result"]
+    assert second["read_from"] == first["read_to"]
+    assert second["content"] == text[first["read_to"]:second["read_to"]]
+    assert text[:second["read_to"]] == first["content"] + second["content"]
+
+    # ...and a search kept to that one document returns a passage whose page
+    # lies in the later part, not another file's hit.
+    monkeypatch.setattr("app.core.rag.retrieval_worker.enabled", lambda: False)
+    monkeypatch.setattr(retr, "_doc_name_for_id", lambda d: "report.txt")
+
+    class _Chunk:
+        def __init__(self, cid, did, score, txt, pg):
+            self.chunk_id, self.doc_id, self.score = cid, did, score
+            self.text, self.page, self.layer = txt, pg, "own"
+
+    pool = [
+        _Chunk("c-late", "d-long", 0.90, f"alpha beta {marker} gamma delta", page),
+        _Chunk("c-other", "d-other", 0.95, f"{marker} in another file", 1),
+    ]
+    monkeypatch.setattr(retr, "retrieve_with_filter", lambda q, pid, k=5, **_k: (list(pool), 0))
+
+    class _Search:
+        name = "search_project_documents"
+        project_id = "p"
+        args = {"query": marker, "top_k": 5, "document_id": "d-long"}
+
+    rows = run(handle_search_project_documents(_Search()))["result"]["results"]
+    assert rows and {r["document_id"] for r in rows} == {"d-long"}
+    assert marker in rows[0]["snippet"]
+    assert rows[0]["page"] == page
+
+
 # -- switch (drawing reader): a drawing's measured area feeds the working sheet -----------
 
 @requires_construction_kit
