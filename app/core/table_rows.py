@@ -148,7 +148,7 @@ def read_table(sheets: list[tuple[str, list[list[str]]]], sheet: int | None = No
         more = (f"call {READ_TOOL} again with sheet={sheet}, view=true and page={page + 1} "
                 "for more rows") if page < count else ""
         chosen = (f"to read chosen rows whole, call {READ_TOOL} with sheet={sheet} and "
-                  "ids=[their ids]; to count or total them, pass those ids to table_rows_aggregate")
+                  "ids=[their ids]; to count or total them, pass those ids to table_rows_aggregate as row_ids")
         return {"status": "ok", "sheet": sheet, "name": name, "rows_in_view": lines,
                 "rows_total": len(viewed), "page": page, "pages": count,
                 "next": "; ".join(t for t in (chosen, more) if t)}

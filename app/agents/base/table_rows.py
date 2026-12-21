@@ -33,7 +33,12 @@ READ_SCHEMA = {"type": "function", "function": {"name": READ, "description": (
         "match": {"type": "string", "description": "Optional, with sheet: a text or value "
                   "the rows must hold; returns the matching rows instead of a page."},
         "match_column": {"type": "string", "description": "Optional, with match: a column "
-                         "letter as printed, to match only that column's cells."}},
+                         "letter as printed, to match only that column's cells."},
+        "view": {"type": "boolean", "description": "Optional, with sheet: list every data "
+                 "row once, compact (its id and first few non-empty cells), paged, so a row "
+                 "deep in the sheet is seen without paging to it."},
+        "ids": {"type": "array", "items": {"type": "string"}, "description": "Optional, with "
+                "sheet: the ids (as this read prints them) of the rows to read whole."}},
         "required": ["document_id"]}}}
 
 AGGREGATE_SCHEMA = {"type": "function", "function": {"name": AGGREGATE, "description": (
@@ -91,6 +96,8 @@ _PARAMS = {"document_id": Param(label="document id", kind="text", required=True)
     "page": Param(label="page of the listing", kind="text", required=False),
     "match": Param(label="text the rows must hold", kind="text", required=False),
     "match_column": Param(label="column letter to match in", kind="text", required=False),
+    "view": Param(label="list the rows in view", kind="boolean", required=False),
+    "ids": Param(label="row ids to read whole", kind="list", required=False),
 }, when_to_use="To see a workbook's sheets, and a sheet's rows with their ids, before "
                "counting or totalling rows. To reach the rows that hold a given text or "
                "value on a large sheet, pass it as match instead of paging.",
@@ -114,7 +121,7 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
                                 match, call.args.get("match_column"),
                                 whole(call.args.get("page")) or 1)
     else:
-        view = bool(call.args.get("view"))
+        view = str(call.args.get("view") or "").strip().lower() in ("true", "1", "yes", "on")
         ids = call.args.get("ids")
         if isinstance(ids, str):
             ids = [t.strip() for t in ids.split(",") if t.strip()] if "," in ids else [ids.strip()]
