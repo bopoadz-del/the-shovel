@@ -807,7 +807,8 @@ async def test_job_requisition_refuses_without_scope(c, payload):
 async def test_safety_briefing_uses_given_scope_not_a_canned_site(c, scope):
     out = await c.safety_briefing({"message": scope}, {})
     assert out["status"] == "success"
-    assert scope in out["briefing"]            # drafted from the given works
+    assert out["scope"] == scope               # assembled from the given works
+    assert "briefing" not in out               # no advice prose of its own
     blob = json.dumps(out).lower()
     # the former hardwired single-project briefing is gone from the code
     assert "green village" not in blob
