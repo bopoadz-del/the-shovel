@@ -33,7 +33,7 @@ async def test_manpower_planner_delegates_to_resource_histogram(block):
         },
     ]
     result = await block.process({"activities": activities, "period_unit": "week",
-                                  "work_weekdays": [6, 0, 1, 2, 3]})
+                                  "work_weekdays": [6, 0, 1, 2, 3], "hours_per_day": 8})
 
     assert result["status"] == "success"
     assert result["period_unit"] == "week"
@@ -108,7 +108,7 @@ async def test_manpower_planner_accepts_boq_derived_activities(block):
         },
     ]
     result = await block.process({"activities": activities, "period_unit": "week",
-                                  "work_weekdays": [6, 0, 1, 2, 3]})
+                                  "work_weekdays": [6, 0, 1, 2, 3], "hours_per_day": 8})
     assert result["status"] == "success", result
     assert result["by_trade_totals"]["General"] > 0
     assert result["total_manhours"] > 0

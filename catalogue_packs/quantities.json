@@ -1034,7 +1034,7 @@
     },
     {
       "id": "tool:bill_rows_read",
-      "fingerprint": "sha256:b7aa1f1ce95a5025",
+      "fingerprint": "sha256:6ed3e133db0481d6",
       "stage": 100,
       "approved": true,
       "purpose": "Reads a priced bill's rows as its derived copy holds them. With text: every row one of whose own cells contains it (plain, case-insensitive), over the whole bill or one section, with the ids the section read prints; no match is an answer, not an error. With neither text nor section: the bill's sections, one line each (number, pages, items, the kind of its last line, heading). With section: its heading once, then every row with its id, reference, page, description, unit, quantity, rate, amount and kind. Paged.",

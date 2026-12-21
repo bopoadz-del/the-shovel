@@ -1195,7 +1195,7 @@ def test_a_facts_tool_call_on_the_driver_path_is_refused_and_names_the_notes_too
 @pytest.mark.parametrize("asked,offered", [("tool:read_memory", True), ("tool:list_memory", True)])
 def test_the_catalogue_neither_indexes_nor_explains_a_tool_the_driver_path_does_not_offer(asked, offered):
     from app.agents.driver import catalogue
-    index = catalogue.index_block()
+    index = catalogue.master_table_block()
     assert "tool:remember_fact" not in index
     assert asked in index
     got = catalogue.lookup(["tool:remember_fact", asked])

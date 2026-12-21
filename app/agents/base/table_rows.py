@@ -33,7 +33,12 @@ READ_SCHEMA = {"type": "function", "function": {"name": READ, "description": (
         "match": {"type": "string", "description": "Optional, with sheet: a text or value "
                   "the rows must hold; returns the matching rows instead of a page."},
         "match_column": {"type": "string", "description": "Optional, with match: a column "
-                         "letter as printed, to match only that column's cells."}},
+                         "letter as printed, to match only that column's cells."},
+        "view": {"type": "boolean", "description": "Optional, with sheet: list every data "
+                 "row once, compact (its id and first few non-empty cells), paged, so a row "
+                 "deep in the sheet is seen without paging to it."},
+        "ids": {"type": "array", "items": {"type": "string"}, "description": "Optional, with "
+                "sheet: the ids (as this read prints them) of the rows to read whole."}},
         "required": ["document_id"]}}}
 
 AGGREGATE_SCHEMA = {"type": "function", "function": {"name": AGGREGATE, "description": (
@@ -91,6 +96,8 @@ _PARAMS = {"document_id": Param(label="document id", kind="text", required=True)
     "page": Param(label="page of the listing", kind="text", required=False),
     "match": Param(label="text the rows must hold", kind="text", required=False),
     "match_column": Param(label="column letter to match in", kind="text", required=False),
+    "view": Param(label="list the rows in view", kind="boolean", required=False),
+    "ids": Param(label="row ids to read whole", kind="list", required=False),
 }, when_to_use="To see a workbook's sheets, and a sheet's rows with their ids, before "
                "counting or totalling rows. To reach the rows that hold a given text or "
                "value on a large sheet, pass it as match instead of paging.",
@@ -114,9 +121,13 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
                                 match, call.args.get("match_column"),
                                 whole(call.args.get("page")) or 1)
     else:
+        view = str(call.args.get("view") or "").strip().lower() in ("true", "1", "yes", "on")
+        ids = call.args.get("ids")
+        if isinstance(ids, str):
+            ids = [t.strip() for t in ids.split(",") if t.strip()] if "," in ids else [ids.strip()]
         result = await off_loop(table_rows.read_project_table, call.project_id,
                                 str(call.args.get("document_id") or "").strip(), sheet,
-                                whole(call.args.get("page")) or 1)
+                                whole(call.args.get("page")) or 1, view, ids)
     unused = unused_page(call.args.get("page"), result.get("page"))
     if match is None and call.args.get("match_column") not in (None, ""):
         unused.append("match_column is read only together with match")
@@ -125,7 +136,8 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
     if result.get("status") == "ok":
         # The read as a passage in the shape every search tool returns, so a
         # figure quoted from a row is backed like a searched one.
-        lines = [*(result.get("header_rows") or []), *(result.get("rows") or [])]
+        lines = [*(result.get("header_rows") or []), *(result.get("rows") or []),
+                 *(result.get("rows_in_view") or [])]
         lines = lines or [f"sheet {s['sheet']} | {s['name']} | {s['rows']} rows | "
                           f"{s['columns']} columns | header rows: {s['header_rows'] or 'none found'}"
                           for s in result.get("sheets") or []]

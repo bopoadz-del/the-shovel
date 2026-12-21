@@ -43,7 +43,7 @@ def test_sections_arrive_whole_and_in_order(project):
     "A calculator's input is one of four things: a figure the user stated; a figure read from a "
     "project document, cited, when the question is about the project; the result of an earlier "
     "step; a total a row tool returned.",
-    "Read an index entry in full with catalogue_lookup before you rely on it.",
+    "Read an item in full with catalogue_lookup and its id before you rely on it.",
     "every arithmetic step, even one division, is run.",
     "A calculated figure always comes from the tools at answer time, never from a note.",
 ])

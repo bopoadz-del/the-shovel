@@ -76,11 +76,11 @@ def test_nothing_switched_on_sends_nothing(files, switch):
 
 
 @pytest.mark.parametrize("hat", [None, "commercial", "safety"])
-def test_every_turn_carries_it_after_the_rules_and_before_the_index(files, hat):
+def test_every_turn_carries_it_after_the_rules_and_before_the_table(files, hat):
     block = cf.teaching_block(files)
     content = context.system_message(None, None, hat)["content"]
     assert block and block in content
-    assert content.index("Standing rules") < content.index(block) < content.index("Catalogue index")
+    assert content.index("Standing rules") < content.index(block) < content.index("Table of contents")
     for doc in _two(files, True):
         assert all(part in _norm(content) for part in _parts(doc))
 
