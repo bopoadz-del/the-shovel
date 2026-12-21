@@ -120,9 +120,13 @@ async def handle_search_project_documents(call: ToolCall) -> dict:
     except (TypeError, ValueError):
         top_k = 5
     turn = getattr(call, "search_turn", None)
+    # Optional: keep the search to one document's passages. A blank value is
+    # the same as not passing it (search the whole project).
+    document_id = (args.get("document_id") or "").strip() or None
     results = await search_project_documents(
         project_id, query, top_k, trace_path="tool", turn=turn,
         conversation_id=getattr(call, "conversation_id", None),
+        document_id=document_id,
     )
     from app.agents.runtime import _effective_tool_result_max_chars
 
@@ -302,13 +306,23 @@ async def handle_fetch_document(call: ToolCall) -> dict:
                 "hint": "Pass the id from the attachment note or a search result, or the file's name.",
             },
         }
-    content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename))
+    # Where to begin the read. Providers may ship it as a string; a bad value
+    # reads from the start.
+    try:
+        start = max(0, int(args.get("start") or 0))
+    except (TypeError, ValueError, OverflowError):
+        start = 0
+    content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename, start))
     if err == document_ref.NOT_FOUND:
         searched = [(project_id, document_ref.OWN), *(await _off_loop(_fetch_corpora, project_id))]
         return {"name": name, "ok": False, "result": (
             await _off_loop(document_ref.no_such_document, project_id, doc_id or filename, searched))}
     if err:
         return {"name": name, "ok": False, "result": {"status": "error", "error": err}}
+    truncated = content["truncated"]
+    read_from = content.get("read_from", 0)
+    read_to = content.get("read_to", read_from + len(content.get("text") or ""))
+    of = content.get("of", read_to)
     return {
         "name": "fetch_document",
         "ok": True,
@@ -322,7 +336,16 @@ async def handle_fetch_document(call: ToolCall) -> dict:
             # The read's flags come before the text: past the tool-result cap
             # the message keeps only the head of this object, and how much of
             # the document was read must survive the cut.
-            "truncated": content["truncated"],
+            "truncated": truncated,
+            # Where this read began and ended and the document's full length,
+            # with the exact next call when more remains (empty when the end
+            # was reached), the way the bill reader hands its next page.
+            "read_from": read_from,
+            "read_to": read_to,
+            "of": of,
+            "next": ("" if not truncated else
+                     f"call fetch_document again with document_id={doc.get('id')} "
+                     f"and start={read_to} for the next part"),
             "source": content["source"],
             "partial_read": content.get("partial_read"),
             "content": content["text"],

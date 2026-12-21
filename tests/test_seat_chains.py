@@ -376,3 +376,79 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
         assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
     for note in orders:
         assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
+
+
+# -- door (reading a long document): read on from where it stopped, search inside one doc --
+
+
+@pytest.mark.parametrize("marker, page", [("qzlatermarker", 7), ("zxdeepphrase", 12)])
+def test_a_long_document_is_read_on_from_where_it_stopped_and_searched_inside(
+        monkeypatch, marker, page):
+    # The finding (seat, 21 Dec): a long document could only be read from its
+    # start, cut at the cap, with no word of how to go on, and a search could
+    # not be kept to one document. Long-document chains ran out the turn.
+    import app.agents.runtime as runtime
+    from app.agents.base.tools import handle_fetch_document, handle_search_project_documents
+    from app.core import doc_index, document_ref
+    from app.core import projects as _projects
+    from app.core.rag import retriever as retr
+
+    def run(coro):
+        return asyncio.new_event_loop().run_until_complete(coro)
+
+    # A document whose text runs past one read window, the marker only in its
+    # later part. A small cap keeps the chain fast and its offsets exact.
+    monkeypatch.setattr(runtime, "_effective_fetch_document_max_chars", lambda: 100)
+    text = ("x" * 150) + marker + ("y" * 150)
+    doc = {"id": "d-long", "original_name": "report.txt", "file_path": "/x", "doc_type": "spec"}
+    monkeypatch.setattr(_projects, "list_documents", lambda pid, **_k: [doc] if pid == "p" else [])
+    monkeypatch.setattr(document_ref, "resolve", lambda docs, key: doc if docs else None)
+    monkeypatch.setattr(runtime, "_fetch_corpora", lambda pid: [])
+    monkeypatch.setattr(retr, "available", lambda: False)
+    monkeypatch.setattr(doc_index, "extract_document_text", lambda path, name: text)
+
+    class _Fetch:
+        name = "fetch_document"
+        project_id = "p"
+
+        def __init__(self, start):
+            self.args = {"document_id": "d-long", "start": start}
+
+    # Step 1: a read from the start stops with truncated and a next.
+    first = run(handle_fetch_document(_Fetch(0)))["result"]
+    assert first["truncated"] is True
+    assert (first["read_from"], first["read_to"], first["of"]) == (0, 100, len(text))
+    assert first["next"] and "start=100" in first["next"]
+    assert marker not in first["content"]
+
+    # Step 2, fed by step 1's own read_to: the read from there holds text the
+    # first read did not.
+    second = run(handle_fetch_document(_Fetch(first["read_to"])))["result"]
+    assert second["read_from"] == first["read_to"]
+    assert marker in second["content"]
+
+    # ...and a search kept to that one document returns a passage whose page
+    # lies in the later part, not another file's hit.
+    monkeypatch.setattr("app.core.rag.retrieval_worker.enabled", lambda: False)
+    monkeypatch.setattr(retr, "_doc_name_for_id", lambda d: "report.txt")
+
+    class _Chunk:
+        def __init__(self, cid, did, score, txt, pg):
+            self.chunk_id, self.doc_id, self.score = cid, did, score
+            self.text, self.page, self.layer = txt, pg, "own"
+
+    pool = [
+        _Chunk("c-late", "d-long", 0.90, f"alpha beta {marker} gamma delta", page),
+        _Chunk("c-other", "d-other", 0.95, f"{marker} in another file", 1),
+    ]
+    monkeypatch.setattr(retr, "retrieve_with_filter", lambda q, pid, k=5, **_k: (list(pool), 0))
+
+    class _Search:
+        name = "search_project_documents"
+        project_id = "p"
+        args = {"query": marker, "top_k": 5, "document_id": "d-long"}
+
+    rows = run(handle_search_project_documents(_Search()))["result"]["results"]
+    assert rows and {r["document_id"] for r in rows} == {"d-long"}
+    assert marker in rows[0]["snippet"]
+    assert rows[0]["page"] == page

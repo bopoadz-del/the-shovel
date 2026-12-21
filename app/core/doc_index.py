@@ -5103,8 +5103,12 @@ async def search_project_documents(
     trace_path: str | None = None,
     turn: Any = None,
     conversation_id: str | None = None,
+    document_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Search indexed documents for ``query``, returning up to ``top_k`` results.
+
+    ``document_id`` set: the search is kept to that one document's passages
+    (see :func:`_search_project_documents_traced`).
 
     Retrieval is synchronous work -- query embedding, BM25 + vector over
     Postgres, optional cross-encoder rerank. Run inline in this coroutine it
@@ -5132,13 +5136,14 @@ async def search_project_documents(
 
         results, trace = await retrieval_worker.call(
             retrieval_worker.search_documents_job, project_id, query, top_k, caller_role(),
-            exclude,
+            exclude, document_id,
         )
     else:
         from app.core.offload import to_thread_in
 
         results, trace = await to_thread_in(
             "retrieval", _search_project_documents_traced, project_id, query, top_k, exclude,
+            document_id,
         )
     if turn is not None:
         turn.record_search(
@@ -5240,8 +5245,16 @@ def _search_project_documents_traced(
     query: str,
     top_k: int = 5,
     exclude_chunk_ids: frozenset[str] | set[str] = frozenset(),
+    document_id: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Search indexed documents for ``query``: ``(result rows, trace)``.
+
+    ``document_id`` set: the ranking is kept to that one document's passages
+    and up to ``top_k`` of them are returned, each its own row with its page —
+    the per-document collapse is skipped. Visibility is unchanged: only the
+    chunks the retriever already returned for this project and its merged
+    corpora are considered, so a document the caller could not reach is not
+    reached now. ``None``: unchanged, one row per document.
 
     ``exclude_chunk_ids``: chunks already handed to the model this turn. They
     are left out of the rows (the trace names them ``already_handed``) and the
@@ -5284,6 +5297,12 @@ def _search_project_documents_traced(
     # retriever's cross-encoder pick the best k. Flag off leaves over_fetch
     # unchanged so this path stays byte-identical to today's search.
     over_fetch = max(top_k * 4, 20)
+    if document_id:
+        # A document-scoped search ranks one document's passages; over-fetch
+        # deeper so that document's own passages fill the pool before it is
+        # filtered to that document below, rather than being crowded out by
+        # the rest of the project.
+        over_fetch = max(over_fetch, top_k * 20, 60)
     if _reranker.enabled():
         over_fetch = max(over_fetch, _reranker.candidate_depth(top_k))
     over_fetch += len(exclude_chunk_ids)
@@ -5332,6 +5351,38 @@ def _search_project_documents_traced(
     skipped = [c for c in chunks if str(getattr(c, "chunk_id", "")) in exclude_chunk_ids]
     if skipped:
         chunks = [c for c in chunks if str(getattr(c, "chunk_id", "")) not in exclude_chunk_ids]
+
+    if document_id:
+        # Item (b): rank ONE document's passages. The retriever already
+        # enforced visibility, so filtering its pool to this document keeps
+        # the same tenancy. No per-document collapse: each passage is its own
+        # row, best score first, up to top_k, with its page when the store
+        # holds one.
+        did = str(document_id)
+        searched = (
+            "general_knowledge" if project_id in set(_general_knowledge_project_ids()) else "own"
+        )
+        picked = sorted(
+            (c for c in chunks if str(getattr(c, "doc_id", "")) == did),
+            key=lambda c: float(getattr(c, "score", 0.0) or 0.0), reverse=True,
+        )[:top_k]
+        rows: list[dict[str, Any]] = []
+        for c in picked:
+            row = {
+                "document_id": did,
+                "filename": _doc_name_for_id(did),
+                "snippet": _join_chunk_texts([c], query),
+                "score": round(float(getattr(c, "score", 0.0) or 0.0), 4),
+                "origin": _hit_origin(getattr(c, "layer", None), searched),
+                "ocr": bool(getattr(c, "ocr", False)),
+            }
+            page = getattr(c, "page", None)
+            if page:
+                row["page"] = page
+            rows.append(row)
+        trace = _search_trace(retrieved, {did: picked}, [did], skipped)
+        trace.update(legs)
+        return rows, trace
 
     # Keep the best FEW chunks per document, not just one. A live foundation
     # backfill compaction ask was 1/6: five runs said "I don't have that" about a clause the sixth quoted
