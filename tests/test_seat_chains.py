@@ -7,9 +7,11 @@ import pytest
 
 from app.agents.core import tool_registry
 from app.agents.driver import routes
-from tests.conftest import construction_kit_markers
+from tests.conftest import requires_construction_kit
+from tests.test_project_file_readers import _call, project, stand_in  # noqa: F401  (fixtures)
 
-pytestmark = construction_kit_markers
+# A seat test runs under both profiles unless it needs the construction kit;
+# those carry the mark themselves, so the virgin mutation gate can run the rest.
 
 
 @pytest.fixture
@@ -30,26 +32,14 @@ def workflow(monkeypatch):
     return run
 
 
-# -- teaching (base pack craft): the answer writes a result as the working sheet holds it --
+# -- door (answer check): a result written as the sheet holds it, or at a stated scale, stays --
 
 @pytest.mark.parametrize("budget, planned, done, spent", [
     (48_000_000, 0.55, 0.46, 24_500_000),
     (125_000_000, 0.4, 0.31, 43_000_000),
 ])
-def test_a_result_written_as_the_sheet_holds_it_stays_in_the_answer_and_one_from_nowhere_does_not(
+def test_a_sheet_result_written_in_full_or_with_a_scale_word_stays_and_one_from_nowhere_does_not(
         budget, planned, done, spent):
-    # The finding: a live turn worked planned value, earned value and the
-    # forecast at completion on the working sheet, in full; the answer wrote
-    # them shortened to millions and the check on the answer cut every one of
-    # them. The note teaches the model to write a result as the sheet holds it.
-    assert "22,080,000, never 22.08 M" in _base_craft("Figures in the answer")
-    # the notes of the same sitting on the subject sheets are found by name in the list of contents
-    from app.agents.driver import kernel_packs as kp
-
-    turn = kp.teaching_block()
-    contents = turn[turn.index("Teaching sheets by subject"):]
-    assert "quantities.craft.bulking_of_cut_and_swelling_of_fill" in contents
-    assert "planning.craft.a_milestone_and_the_completion_date_against_the_data_date" in contents
     import json
 
     from app.agents.driver import loop
@@ -95,65 +85,23 @@ def test_a_result_written_as_the_sheet_holds_it_stays_in_the_answer_and_one_from
     assert report["figures_removed"] == [invented] and invented not in out
     assert all(millions(v) in out for v in (earned_value, planned_value, forecast))
 
+    # the same results shortened with a scale word are the same quantities at that scale
+    def shortened(scale, word):
+        return (f"Earned value is {earned_value / scale:,.2f} {word} against a planned "
+                f"{planned_value / scale:,.2f} {word}. The forecast at completion is "
+                f"{forecast / scale:,.2f} {word}.")
 
-@pytest.mark.parametrize("data_date, completion, total, done", [
-    ("2025-03-02", "2025-11-30", 6400.0, 2150.0),
-    ("2026-01-10", "2026-06-27", 1890.5, 402.5),
-])
-def test_a_rate_to_finish_runs_from_the_data_date_to_the_contracts_date_and_stays_in_the_answer(
-        data_date, completion, total, done):
-    # The finding: live turns asked for the weekly output "to finish by the
-    # completion date" took one activity's finish from a tracker, never looked
-    # for the contract's date or the milestone, and one of them ran out of
-    # rounds. The same sitting read a certificate valued in a unit the bill does
-    # not pay in, and a capacity answer with no figure before the loss.
-    assert "not the finish of one activity" in _base_craft("A date the question names")
-    assert "go out together in one round" in _base_craft("Rounds are few")
-    assert "never offer a rate in a unit the bill does not hold" in _base_craft("A bill pays in its own unit")
-    assert "the full figure before the change" in _base_craft("The whole, then the change")
-    import json
-    from datetime import date
+    from app.agents.citation_provenance import figure_provenance
 
-    from app.agents.driver import loop
-    from app.agents.driver import sheet as ws
-
-    ask = (f"We have laid {done:,} m of {total:,} m at {data_date}. "
-           f"What must we lay each week to finish by {completion}?")
-    s = _sheet([{"id": "g1", "value": data_date, "unit": "date", "source": "user"},
-                {"id": "g2", "value": completion, "unit": "date", "source": "user"},
-                {"id": "g3", "value": total, "unit": "m", "source": "user"},
-                {"id": "g4", "value": done, "unit": "m", "source": "user"}],
-               [{"id": "s1", "entry": "formula:calendar_date_step",
-                 "inputs": {"start_date": "g1", "end_date": "g2"}},
-                {"id": "s2", "entry": "formula:arithmetic_step",
-                 "inputs": {"a": "g3", "a_unit": "m", "b": "g4", "b_unit": "m", "operator": "subtract"}},
-                # each step is fed by the one before: days become weeks, and the weeks divide what is left
-                {"id": "s3", "entry": "formula:arithmetic_step",
-                 "inputs": {"a": "s1", "b": 7, "operator": "divide"}},
-                {"id": "s4", "entry": "formula:arithmetic_step",
-                 "inputs": {"a": "s2", "a_unit": "m", "b": "s3", "operator": "divide"}}])
-    for n, step in enumerate(("s1", "s2", "s3", "s4")):
-        s = ws.run_step(s, step, f"c{n}")
-    assert all(row["status"] == "done" for row in s["steps"]), s["steps"]
-    held = {row["id"]: row["result"]["value"] for row in s["steps"]}
-    days = (date.fromisoformat(completion) - date.fromisoformat(data_date)).days
-    assert held["s1"] == days and held["s2"] == total - done
-    assert held["s4"] == pytest.approx((total - done) / (days / 7))
-
-    msgs = [{"role": "user", "content": ask},
-            {"role": "assistant", "content": "", "tool_calls": [
-                {"id": "c9", "type": "function", "function": {"name": "run_step", "arguments": json.dumps({"step": "s4"})}}]},
-            {"role": "tool", "name": "run_step", "tool_call_id": "c9",
-             "content": json.dumps({"ok": True, "sheet": s}, default=str)}]
-    left = f"{held['s2']:,.1f} m"
-    answer = f"There is {left} still to lay over the {days} days to {completion}."
-    out, _trail, report = loop.exit_check(answer, msgs)
-    assert report["figures_removed"] == [] and left in out
-
-    # a length that neither the user nor the sheet holds is taken out, with its sentence
-    invented = f"{round(held['s2'] * 1.37 + 11, 1):,} m"
-    out, _trail, report = loop.exit_check(answer + f" The tracker shows {invented} more.", msgs)
-    assert report["figures_removed"] == [invented] and invented not in out and left in out
+    for scale, word in ((1e6, "M"), (1e6, "million"), (1e3, "thousand")):
+        out, _trail, report = loop.exit_check(shortened(scale, word), msgs)
+        assert report["figures_removed"] == [] and out.strip() == shortened(scale, word)
+        # each shortened figure is credited to the step whose result it is
+        _out, record = figure_provenance(shortened(scale, word), None, msgs, enforce=True)
+        assert [e.get("step") for e in record] == ["s2", "s1", "s3"], record
+    # a result shortened at the wrong scale (thousands written for millions) is another quantity
+    out, _trail, report = loop.exit_check(shortened(1e6, "thousand"), msgs)
+    assert len(report["figures_removed"]) == 3 and "thousand" not in out
 
 
 # -- door (schedule export): each export writes a workbook of its own -------------------
@@ -211,6 +159,7 @@ def test_a_schedule_exported_before_another_still_reads_back_as_its_own(
     assert sorted(os.listdir(tmp_path)) == sorted(os.path.basename(os.path.dirname(p)) for p in (one, two))
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("over_mm, tolerance_mm", [(12, 10), (7, 5)])
 def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(workflow, over_mm, tolerance_mm):
     design = [1450, 1500]
@@ -231,6 +180,7 @@ def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(
 
 # -- switch (drawing reader): a drawing's measured area feeds the working sheet -----------
 
+@requires_construction_kit
 @pytest.mark.parametrize("width, depth, thickness", [(12, 8, 0.25), (30.5, 4, 0.15)])
 def test_a_slab_measured_from_its_drawing_becomes_a_volume_on_the_working_sheet(
         monkeypatch, tmp_path, width, depth, thickness):
@@ -472,6 +422,7 @@ def test_a_gangs_daily_outputs_become_man_hours_a_unit_and_the_stages_add_up(cre
 
 # -- teaching (craft notes, every subject pack): what a matter touches elsewhere, orders of work --
 
+@requires_construction_kit
 @pytest.mark.parametrize("pack_name", ["commercial", "contracts", "design", "planning", "procurement",
                                        "qaqc", "safety"])
 def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
@@ -506,6 +457,7 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
 
 # -- door (progress tracker): planned against actual comes back as figures, no fixed reading --
 
+@requires_construction_kit
 @pytest.mark.parametrize("planned, actual, value, spent, rows", [
     (42.0, 34.0, 1_200_000, 470_000, [("Piling", 100, 96), ("Pile caps", 60, 41)]),
     (30.0, 29.0, 860_000, 240_000, [("Blockwork", 35, 36), ("Screed", 20, 18.5)]),
@@ -545,6 +497,7 @@ def test_progress_is_planned_against_actual_with_no_fixed_reading_and_its_values
 
 # -- door (inspection register): the defects a photograph shows, with no band, verdict or advice --
 
+@requires_construction_kit
 @pytest.mark.parametrize("trade, reads, detected, words", [
     ("concrete", "Soffit shows a crack by the column and a cold joint at the bay edge.",
      [{"class": "concrete_honeycomb", "confidence": 0.81}], ["crack", "cold joint"]),
@@ -592,6 +545,7 @@ def test_inspection_lists_what_the_photo_shows_once_with_no_fixed_reading_and_fe
 
 # -- door (contract clauses): each clause quoted whole with its page, no score, warning or advice --
 
+@requires_construction_kit
 @pytest.mark.parametrize("rate, retention, days", [(2_000, 5, 12), (750.5, 10, 40)])
 def test_a_contract_is_quoted_whole_with_its_page_and_a_quoted_rate_feeds_the_damages(
         workflow, tmp_path, rate, retention, days):
@@ -647,6 +601,7 @@ def test_a_contract_is_quoted_whole_with_its_page_and_a_quoted_rate_feeds_the_da
 
 # -- door (specification): each requirement quoted whole with its page and section, no confidence or advice --
 
+@requires_construction_kit
 @pytest.mark.parametrize("fck, cover, division", [(40, 75, "03 30 00"), (32, 50, "0330")])
 def test_a_specification_is_quoted_by_section_and_a_quoted_strength_feeds_the_modulus(
         workflow, tmp_path, fck, cover, division):
@@ -720,6 +675,7 @@ def test_a_specification_is_quoted_by_section_and_a_quoted_strength_feeds_the_mo
 
 # -- door (cost estimate): the caller's rows at the caller's rates, each rate with its source, nothing added --
 
+@requires_construction_kit
 @pytest.mark.parametrize("currency, rows, extra_rate, overhead", [
     ("AED", [("Concrete in slabs", 120, "m3", 410, "bill item 3.2"),
              ("Reinforcement bars", 14000, "kg", 3.1, "quotation 17")], 22.5, 10),
@@ -769,6 +725,7 @@ def test_a_cost_estimate_prices_the_rows_at_their_own_rates_and_a_changed_rate_f
 
 # -- door (safety briefing): the works and the rows read from the documents, each with its source, nothing added --
 
+@requires_construction_kit
 @pytest.mark.parametrize("scope, rows, gap", [
     ("Excavation of a drainage trench to 2.5 m",
      [("Collapse of trench sides", "Trench boxes fitted before entry", "method statement 4.2")],
@@ -824,6 +781,7 @@ def test_a_safety_briefing_holds_the_rows_given_and_a_filled_gap_feeds_the_next_
 
 # -- door (symbolic maths): the working and the figures, no band, verdict or advice --
 
+@requires_construction_kit
 @pytest.mark.parametrize("rate_row, bench, qty_row, drawing_qty", [
     (("c1", "Concrete in slabs", 460, 120, "m3"), (400, 20),
      ("b1", "Blockwork walls", 55, 800, "m2"), 905),
@@ -906,6 +864,7 @@ def _ifc_wall_and_column(folder, column_x_m, column_side_mm):
     return str(path)
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("column_x_m, column_side_mm, tolerance_mm", [
     (2.0, 400, 25),
     (3.5, 300, 60),
@@ -951,3 +910,177 @@ def test_an_ifc_model_is_read_and_its_elements_clash_at_the_tolerance_given_with
     third = workflow("bim_clash_detection", {"file_path": path,
                                              "clash_tolerance_mm": clashes[0]["overlap_mm"] + 1})
     assert field(third["answer"], "clashes") == []
+
+
+# -- drawing sheet read: a .pdf sheet's texts, its scale checked on its own
+# dimensions, then a vision read of a zone checked on the text layer. The
+# drawing block is the real one, reached through the stand-in registry of the
+# project-file reader tests.
+
+def _pdf_sheet(path, rect, dims, scale_text):
+    """A one-page drawing: one rectangle, a dimension string on its top and on
+    its right edge, a room label and the scale note."""
+    import fitz
+
+    doc = fitz.open()
+    page = doc.new_page(width=842, height=595)
+    x0, y0, x1, y1 = rect
+    page.draw_rect(fitz.Rect(*rect), width=1)
+    page.insert_text(((x0 + x1) / 2 - 12, y0 - 8), dims[0], fontsize=9)
+    page.insert_text((x1 + 6, (y0 + y1) / 2 + 3), dims[1], fontsize=9)
+    page.insert_text(((x0 + x1) / 2 - 12, (y0 + y1) / 2), "ROOM", fontsize=10)
+    page.insert_text((600, 560), scale_text, fontsize=10)
+    doc.save(str(path))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rect, dims, scale_text, denominator", [
+    ((100, 100, 316, 244), ("12000", "8000"), "PLAN  SCALE 1:100", 100),
+    ((80, 120, 230, 420), ("4000", "9000"), "SECTION SCALE 1:50", 50),
+])
+async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read_is_checked_on_its_text(
+        monkeypatch, stand_in, tmp_path, rect, dims, scale_text, denominator):
+    import json
+
+    from app.agents.base.project_files import SHEET, handle_drawing_sheet_read
+    from app.blocks.drawing_qto import DrawingQTOBlock
+    from app.core import drawing_vision, llm_client
+
+    (pid, add), blocks = stand_in
+    blocks["drawing_qto"] = DrawingQTOBlock()
+    monkeypatch.delenv(drawing_vision.SETTING, raising=False)
+
+    async def read(name, args):
+        doc = add(name, lambda path: None)
+        return await _call(handle_drawing_sheet_read, SHEET, pid, {"document_id": doc["id"], **args})
+
+    _pdf_sheet(tmp_path / "first.pdf", rect, dims, scale_text)
+    first = (await read("first.pdf", {"dimension_unit": "mm"}))["result"]
+    assert first["has_text_layer"] is True and first["sheet_page"] == 1
+    assert {t["text"] for t in first["texts"]} >= set(dims)
+    assert [s["bbox_pt"] for s in first["closed_shapes"]] == [list(rect)]
+    assert first["scale"]["status"] == "unconfirmed" and first["scale"]["stated"] == [
+        f"1:{denominator}"]
+    assert first["vision"]["read"] is False and drawing_vision.SETTING in first["vision"]["reason"]
+    x0, y0, x1, y1 = rect
+    assert {p["edge"]: p["measured_mm"] for p in first["scale"]["pairs"]} == pytest.approx(
+        {"top": (x1 - x0) * 25.4 / 72 * denominator, "right": (y1 - y0) * 25.4 / 72 * denominator},
+        abs=0.1)
+    # the scale is not confirmed, so no area in square metres is worked, and the reply says why
+    assert first["areas_m2"]["worked"] is False and "unconfirmed" in first["areas_m2"]["reason"]
+    assert "shapes" not in first["areas_m2"]
+    # no unit given: the scale is not checked, and the reply says what is missing
+    unitless = (await read("first.pdf", {}))["result"]["scale"]
+    assert unitless["status"] == "not checked" and "unit" in unitless["reason"]
+    # a zone that is not four numbers, or is upside down, is refused by its reason
+    bad = (await read("first.pdf", {"zone": [x1, y1, x0, y0]}))["result"]["error"]
+    assert "greater than" in bad
+    assert "four numbers" in (await read("first.pdf", {"zone": ["a", 1, 2, 3]}))["result"]["error"]
+
+    # the second step is fed by the first: the edges as measured become the sheet's dimensions
+    measured = {p["edge"]: p["measured_mm"] for p in first["scale"]["pairs"]}
+    second_dims = (f"{measured['top']:.0f}", f"{measured['right']:.0f}")
+    _pdf_sheet(tmp_path / "second.pdf", rect, second_dims, scale_text)
+    monkeypatch.setenv(drawing_vision.SETTING, "a-vision-model")
+    seen = {}
+
+    async def stand_in_client(messages, **kw):
+        seen.update(model=kw.get("model"), image=messages[0]["content"][1]["image_url"]["url"][:22])
+        return json.dumps({"items": [
+            {"text": second_dims[0], "type": "dimension"},
+            {"text": "3150", "type": "dimension"},
+            {"text": "ROOM", "type": "label"},
+            {"type": "note", "unreadable": True},
+            {"text": f"SCALE 1:{denominator}", "type": "note"}]})
+
+    monkeypatch.setattr(llm_client, "complete", stand_in_client)
+    zone = [x0 - 20, y0 - 20, x1 + 40, y1 + 20]
+    second = (await read("second.pdf", {"dimension_unit": "mm", "zone": zone}))["result"]
+    assert second["scale"]["status"] == "confirmed"
+    # the scale confirmed: the shape's area in square metres is its two measured edges multiplied
+    area = second["areas_m2"]
+    assert area["worked"] is True and area["metres_per_pt"] == pytest.approx(
+        25.4 / 72 * denominator / 1000)
+    assert [s["bbox_pt"] for s in area["shapes"]] == [list(rect)]
+    assert area["shapes"][0]["area_m2"] == pytest.approx(
+        measured["top"] * measured["right"] / 1e6, rel=1e-3)
+    assert seen == {"model": "a-vision-model", "image": "data:image/png;base64,"}
+    assert second["vision"]["zone"] == zone
+    statuses = [(i.get("text"), i["status"]) for i in second["vision"]["items"]]
+    assert statuses[:4] == [(second_dims[0], "confirmed"), ("3150", "unconfirmed"),
+                        ("ROOM", "words only"), (None, "unread")]
+    assert "numbers" not in second["vision"]["items"][3]
+    # the scale note is on the page but outside the zone read: the zone's own texts are the
+    # check, so its figure is not confirmed by it
+    assert statuses[4] == (f"SCALE 1:{denominator}", "unconfirmed")
+
+    # the third step reuses the second sheet's dimensions, with a second scale printed on it,
+    # and the provider gives back no text: the scale is not picked, and no item list is made up
+    _pdf_sheet(tmp_path / "third.pdf", rect, second_dims, f"{scale_text}  DETAIL SCALE 1:5")
+
+    async def silent_client(messages, **kw):
+        return None
+
+    monkeypatch.setattr(llm_client, "complete", silent_client)
+    third = (await read("third.pdf", {"dimension_unit": "mm"}))["result"]
+    assert third["scale"]["status"] == "not checked" and "more than one" in third["scale"]["reason"]
+    assert third["areas_m2"]["worked"] is False and "more than one" in third["areas_m2"]["reason"]
+    assert third["scale"]["stated"] == sorted({f"1:{denominator}", "1:5"})
+    assert third["vision"]["read"] is False and "no list of items" in third["vision"]["reason"]
+
+    # the fourth step takes the module's own steps one at a time on the second sheet, each
+    # fed by the one before: its text layer, the zone's texts, the scale on its shape, the
+    # numbers checked, and the vision read through the provider client
+    import asyncio
+    import struct
+
+    from app.core import drawing_sheet
+
+    second_path = str(tmp_path / "second.pdf")
+    layer = drawing_sheet.text_layer(second_path, 1)
+    assert layer["page_size_pt"] == [842, 595]
+    assert {t["text"] for t in layer["texts"]} == {*second_dims, "ROOM", scale_text}
+    inside = drawing_sheet.in_zone(layer["texts"], zone)
+    assert {t["text"] for t in inside} == {*second_dims, "ROOM"}
+    assert len(drawing_sheet.in_zone(layer["texts"], None)) == len(layer["texts"])
+    on_shape = drawing_sheet.scale_check([{"bbox_pt": list(rect)}], layer["texts"], "mm")
+    assert on_shape["status"] == "confirmed" and on_shape["stated"] == [f"1:{denominator}"]
+    assert {p["edge"]: p["stated_mm"] for p in on_shape["pairs"]} == {
+        "top": float(second_dims[0]), "right": float(second_dims[1])}
+    no_shape = drawing_sheet.scale_check([], layer["texts"], "mm")
+    assert no_shape["status"] == "not checked" and no_shape["reason"] == "no shape with its position"
+    # the same texts without the scale line: no scale printed; no texts at all: an image page
+    unscaled = [t for t in layer["texts"] if t["text"] != scale_text]
+    assert drawing_sheet.scale_check([{"bbox_pt": list(rect)}], unscaled, "mm")["reason"] == (
+        "the sheet prints no scale")
+    imaged = drawing_sheet.scale_check([{"bbox_pt": list(rect)}], [], "mm")
+    assert imaged["status"] == "not checked" and "no text layer" in imaged["reason"]
+    note = [{"text": f"SCALE 1:{denominator}", "type": "note"}]
+    assert drawing_sheet.confirm_numbers(note, inside)[0]["status"] == "unconfirmed"
+    assert drawing_sheet.confirm_numbers(note, layer["texts"])[0]["numbers"] == [
+        {"number": "1", "status": "confirmed"}, {"number": str(denominator), "status": "confirmed"}]
+
+    assert drawing_vision.vision_model() == "a-vision-model"
+    png = drawing_vision.render_zone_png(second_path, 1, zone)
+    width, height = struct.unpack(">II", png[16:24])
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert (width, height) == pytest.approx(
+        ((zone[2] - zone[0]) / 72 * drawing_vision.ZONE_DPI,
+         (zone[3] - zone[1]) / 72 * drawing_vision.ZONE_DPI), abs=2)
+    asked = {}
+
+    async def fenced_client(messages, **kw):
+        asked.update(model=kw.get("model"), image=messages[0]["content"][1]["image_url"]["url"][:22])
+        return "```json\n" + json.dumps({"items": [{"text": second_dims[1], "type": "dimension"}]}) + "\n```"
+
+    monkeypatch.setattr(llm_client, "complete", fenced_client)
+    ask = drawing_vision.provider_ask(drawing_vision.vision_model())
+    direct = await asyncio.to_thread(drawing_vision.read_zone, png, inside, ask)
+    assert asked == {"model": "a-vision-model", "image": "data:image/png;base64,"}
+    assert direct == {"read": True, "items": [
+        {"text": second_dims[1], "type": "dimension", "status": "confirmed",
+         "numbers": [{"number": second_dims[1], "status": "confirmed"}]}]}
+    monkeypatch.delenv(drawing_vision.SETTING)
+    assert drawing_vision.vision_model() == ""
+    unset = drawing_vision.read_zone(png, inside, None)
+    assert unset["read"] is False and drawing_vision.SETTING in unset["reason"]

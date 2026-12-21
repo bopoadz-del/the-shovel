@@ -275,6 +275,43 @@ class TestConstructionBlocks:
         assert inner["quantities"]["floor_area_m2"] == 500
         assert inner["quantities"]["concrete_volume_m3"] == 120
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("column_x_m, column_side_mm, tolerance_mm", [(2.0, 400, 25), (3.5, 300, 60)])
+    async def test_bim_model_read_then_clashed_by_discipline_at_the_tolerance_given(
+            self, tmp_path, column_x_m, column_side_mm, tolerance_mm):
+        """The BIM readers on the container itself, so the virgin profile checks
+        them: the read counts each element, the clash groups the clash under each
+        side's category, and the overlap measured feeds the next tolerance."""
+        from app.containers.construction import ConstructionContainer
+        from tests.test_seat_chains import _ifc_wall_and_column
+        from app.blocks.bim_extractor import BIMExtractorBlock
+        c = ConstructionContainer()
+        # the virgin profile does not load the extractor; wire the real block as the assembler would
+        c.wire("bim_extractor", BIMExtractorBlock())
+        path = _ifc_wall_and_column(tmp_path, column_x_m, column_side_mm)
+
+        for action in (c.bim_analysis, c.bim_clash_detection):
+            assert (await action({}, {}))["status"] == "error"
+
+        read = await c.bim_analysis({"file_path": path}, {})
+        assert read["status"] == "success", read
+        home = {item["name"]: cat for cat, q in read["extracted_quantities"].items() for item in q.get("items", [])}
+        assert read["element_counts"][home["W1"]] == 1 and read["element_counts"][home["C1"]] == 1
+        assert read["model_summary"]["disciplines"] == sorted(read["element_counts"])
+        assert "recommendations" not in read
+
+        clash = await c.bim_clash_detection({"file_path": path, "clash_tolerance_mm": tolerance_mm}, {})
+        assert clash["status"] == "success", clash
+        assert clash["clash_summary"]["tolerance_mm"] == tolerance_mm
+        assert len(clash["clashes"]) == 1
+        found = clash["clashes"][0]
+        assert found["overlap_mm"] == min(column_side_mm / 2, 200.0)
+        assert set(clash["by_discipline"]) == {home["W1"], home["C1"]}
+        assert all(group == [found] for group in clash["by_discipline"].values())
+
+        above = await c.bim_clash_detection({"file_path": path}, {"clash_tolerance_mm": found["overlap_mm"] + 1})
+        assert above["clashes"] == [] and above["by_discipline"] == {}
+
     @requires_construction_kit
     @pytest.mark.asyncio
     async def test_estimate_costs_from_quantities(self):
