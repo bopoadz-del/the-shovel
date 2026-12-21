@@ -7,9 +7,10 @@ import pytest
 
 from app.agents.core import tool_registry
 from app.agents.driver import routes
-from tests.conftest import construction_kit_markers
+from tests.conftest import requires_construction_kit
 
-pytestmark = construction_kit_markers
+# A seat test runs under both profiles unless it needs the construction kit;
+# those carry the mark themselves, so the virgin mutation gate can run the rest.
 
 
 @pytest.fixture
@@ -28,6 +29,78 @@ def workflow(monkeypatch):
         return asyncio.new_event_loop().run_until_complete(routes.run(
             {"workflow": name, "deliverable": False, "params": params}, "", None, None, None))
     return run
+
+
+# -- door (answer check): a result written as the sheet holds it, or at a stated scale, stays --
+
+@pytest.mark.parametrize("budget, planned, done, spent", [
+    (48_000_000, 0.55, 0.46, 24_500_000),
+    (125_000_000, 0.4, 0.31, 43_000_000),
+])
+def test_a_sheet_result_written_in_full_or_with_a_scale_word_stays_and_one_from_nowhere_does_not(
+        budget, planned, done, spent):
+    import json
+
+    from app.agents.driver import loop
+    from app.agents.driver import sheet as ws
+
+    ask = (f"Budget {budget:,}. We planned {planned} of it by now, have done {done} "
+           f"and spent {spent:,}. Where are we, and where do we end?")
+    s = _sheet([{"id": "g1", "value": budget, "unit": "currency", "source": "user"},
+                {"id": "g2", "value": planned, "unit": "-", "source": "user"},
+                {"id": "g3", "value": done, "unit": "-", "source": "user"},
+                {"id": "g4", "value": spent, "unit": "currency", "source": "user"}],
+               [{"id": "s1", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "g1", "b": "g2", "operator": "multiply"}},
+                {"id": "s2", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "g1", "b": "g3", "operator": "multiply"}},
+                # the second step is fed by the first: the forecast rests on the two values above
+                {"id": "s3", "entry": "formula:calculate_evm", "output": "EAC",
+                 "inputs": {"bac": "g1", "pv": "s1", "ev": "s2", "ac": "g4"}}])
+    for n, step in enumerate(("s1", "s2", "s3")):
+        s = ws.run_step(s, step, f"c{n}")
+    held = {row["id"]: row["result"]["value"] for row in s["steps"]}
+    assert all(row["status"] == "done" for row in s["steps"]), s["steps"]
+    planned_value, earned_value, forecast = held["s1"], held["s2"], held["s3"]
+    assert forecast > budget
+    msgs = [{"role": "user", "content": ask},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c9", "type": "function", "function": {"name": "run_step", "arguments": json.dumps({"step": "s3"})}}]},
+            {"role": "tool", "name": "run_step", "tool_call_id": "c9",
+             "content": json.dumps({"ok": True, "sheet": s}, default=str)}]
+
+    def millions(value):
+        return f"{value:,.2f}"
+
+    answer = (f"Earned value is {millions(earned_value)} against a planned {millions(planned_value)}. "
+              f"The forecast at completion is {millions(forecast)}.")
+    out, _trail, report = loop.exit_check(answer, msgs)
+    assert report["figures_removed"] == []
+    assert all(millions(v) in out for v in (earned_value, planned_value, forecast))
+
+    # a quantity that nothing on the sheet holds is still taken out, with its sentence
+    invented = f"{round(forecast / spent * 7.3, 1)} months"
+    out, _trail, report = loop.exit_check(answer + f" The overrun will take {invented} to recover.", msgs)
+    assert report["figures_removed"] == [invented] and invented not in out
+    assert all(millions(v) in out for v in (earned_value, planned_value, forecast))
+
+    # the same results shortened with a scale word are the same quantities at that scale
+    def shortened(scale, word):
+        return (f"Earned value is {earned_value / scale:,.2f} {word} against a planned "
+                f"{planned_value / scale:,.2f} {word}. The forecast at completion is "
+                f"{forecast / scale:,.2f} {word}.")
+
+    from app.agents.citation_provenance import figure_provenance
+
+    for scale, word in ((1e6, "M"), (1e6, "million"), (1e3, "thousand")):
+        out, _trail, report = loop.exit_check(shortened(scale, word), msgs)
+        assert report["figures_removed"] == [] and out.strip() == shortened(scale, word)
+        # each shortened figure is credited to the step whose result it is
+        _out, record = figure_provenance(shortened(scale, word), None, msgs, enforce=True)
+        assert [e.get("step") for e in record] == ["s2", "s1", "s3"], record
+    # a result shortened at the wrong scale (thousands written for millions) is another quantity
+    out, _trail, report = loop.exit_check(shortened(1e6, "thousand"), msgs)
+    assert len(report["figures_removed"]) == 3 and "thousand" not in out
 
 
 # -- door (schedule export): each export writes a workbook of its own -------------------
@@ -85,6 +158,7 @@ def test_a_schedule_exported_before_another_still_reads_back_as_its_own(
     assert sorted(os.listdir(tmp_path)) == sorted(os.path.basename(os.path.dirname(p)) for p in (one, two))
 
 
+@requires_construction_kit
 @pytest.mark.parametrize("over_mm, tolerance_mm", [(12, 10), (7, 5)])
 def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(workflow, over_mm, tolerance_mm):
     design = [1450, 1500]
@@ -240,6 +314,7 @@ def test_stages_on_different_crew_bases_are_not_added(basis_a, basis_b):
 
 # -- switch (drawing reader): a drawing's measured area feeds the working sheet -----------
 
+@requires_construction_kit
 @pytest.mark.parametrize("width, depth, thickness", [(12, 8, 0.25), (30.5, 4, 0.15)])
 def test_a_slab_measured_from_its_drawing_becomes_a_volume_on_the_working_sheet(
         monkeypatch, tmp_path, width, depth, thickness):
@@ -481,6 +556,7 @@ def test_a_gangs_daily_outputs_become_man_hours_a_unit_and_the_stages_add_up(cre
 
 # -- teaching (craft notes, every subject pack): what a matter touches elsewhere, orders of work --
 
+@requires_construction_kit
 @pytest.mark.parametrize("pack_name", ["commercial", "contracts", "design", "planning", "procurement",
                                        "qaqc", "safety"])
 def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
