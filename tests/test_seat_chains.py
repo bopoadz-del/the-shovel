@@ -716,3 +716,52 @@ def test_a_specification_is_quoted_by_section_and_a_quoted_strength_feeds_the_mo
     assert s["steps"][0]["status"] == "done", s["steps"]
     direct = cf.run_calculation("modulus_of_elasticity_concrete", {"fck_n_mm2": fck})
     assert s["steps"][0]["result"]["value"] == direct["result"]["value_mpa"], direct
+
+
+# -- door (cost estimate): the caller's rows at the caller's rates, each rate with its source, nothing added --
+
+@pytest.mark.parametrize("currency, rows, extra_rate, overhead", [
+    ("AED", [("Concrete in slabs", 120, "m3", 410, "bill item 3.2"),
+             ("Reinforcement bars", 14000, "kg", 3.1, "quotation 17")], 22.5, 10),
+    ("USD", [("Blockwork walls", 860, "m2", 38.75, "bill item 4.1"),
+             ("Plaster", 1720, "m2", "1,250.50", "rate given by the user")], 7, 12.5),
+])
+def test_a_cost_estimate_prices_the_rows_at_their_own_rates_and_a_changed_rate_feeds_the_total(
+        workflow, currency, rows, extra_rate, overhead):
+    import ast
+    import re
+
+    from app.agents.driver import catalogue
+
+    def field(answer, name):
+        return ast.literal_eval(re.search(rf"- \*\*{name}:\*\* (.+)", answer).group(1))
+
+    assert "workflow:estimate_costs" in {e["id"] for e in catalogue.entries()}
+    assert routes.cards()["estimate_costs"]["inputs"]["rates"]
+
+    boq = [{"item": n, "quantity": q, "unit": u, "rate": r, "rate_source": s} for n, q, u, r, s in rows]
+    boq.append({"item": "Membrane", "quantity": 300, "unit": "m2"})
+    first = workflow("estimate_costs", {"boq": boq, "currency": currency})
+    assert first["ok"] is True
+    items = field(first["answer"], "line_items")
+    priced = [(li["item"], li["rate"], li["rate_source"]) for li in items if li["total"] is not None]
+    assert priced == [(n, float(str(r).replace(",", "")), s) for n, _q, _u, r, s in rows]
+    assert field(first["answer"], "unpriced_items") == ["Membrane"]
+    assert field(first["answer"], "inputs_not_given") == ["rate for Membrane"]
+    assert field(first["answer"], "additions") == []
+    subtotal = field(first["answer"], "summary")["subtotal"]
+    assert subtotal == field(first["answer"], "summary")["total_estimate"]
+    for judged in ("confidence", "basis_warning", "indicative", "contingency", "benchmark"):
+        assert judged not in first["answer"], judged
+
+    # the rows the first step returned, the missing rate given and an addition stated
+    second = workflow("estimate_costs", {
+        "boq": items, "currency": currency, "additions": {"overhead": overhead},
+        "rates": {"Membrane": {"rate": extra_rate, "source": "the user"}}})
+    summary = field(second["answer"], "summary")
+    new_sub = round(subtotal + 300 * extra_rate, 2)
+    assert summary["subtotal"] == new_sub
+    assert field(second["answer"], "additions") == [
+        {"name": "overhead", "percent": float(overhead), "amount": round(new_sub * overhead / 100, 2)}]
+    assert summary["total_estimate"] == round(new_sub * (1 + overhead / 100), 2)
+    assert field(second["answer"], "inputs_not_given") == []

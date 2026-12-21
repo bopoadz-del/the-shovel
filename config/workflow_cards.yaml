@@ -206,6 +206,16 @@ process_contract:
     file_path: Contract PDF file
     contract_type: The form of contract, as the user or the document names it
 
+estimate_costs:
+  produces: Each row's quantity times its rate with the rate's source beside it, the subtotal, each addition the caller gives as a percent of the subtotal, the total, and what was not given (a rate, a rate's source, the currency); no rate table, no addition of its own
+  use_when: The user asks what measured items cost at rates the bill, a quotation or the user states
+  needs: The rows with quantity, unit and rate, each rate with its source
+  inputs:
+    boq: Rows read from the document or the user (item, quantity, unit, rate, rate_source)
+    rates: Rates by item that replace a row's rate (a figure, or rate and source)
+    currency: The currency the rates are in, as stated
+    additions: Percentages by name applied to the subtotal (overhead, profit, contingency), as stated
+
 process_specification_full:
   produces: The numbered sections of a specification with their titles and pages, and for each grade, material, referenced standard and requirement word (conform, not less than, not exceed, submittal, test certificate, testing, inspection, hold point) the whole sentences that hold it, each with its page and section; no score, confidence or advice
   use_when: The user asks what a specification requires of a material, a grade, a standard, a test or an inspection, overall or in one section

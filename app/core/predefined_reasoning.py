@@ -65,6 +65,7 @@ SCOPED_DISPATCH_ALLOWLIST = frozenset({
     "tender_bid_analysis",
     "daily_site_report",
     "forensic_delay_analysis",
+    "estimate_costs",
     "process_contract",
     "process_specification_full",
     "progress_tracker",

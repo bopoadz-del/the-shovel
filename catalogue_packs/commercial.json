@@ -590,6 +590,13 @@
       "stage": 100,
       "approved": true,
       "purpose": "Produces value-engineering alternatives with savings and their quality and schedule impact, run through run_workflow. For when the user asks how to reduce the cost of priced work without losing function. Needs a priced BOQ. Inputs (run_workflow params): Priced bill of quantities (boq), Target reduction as a fraction of the project cost (target_reduction)."
+    },
+    {
+      "id": "workflow:estimate_costs",
+      "fingerprint": "sha256:1fa1ec598b343588",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Prices rows of quantities at the rates given for them, run through run_workflow: each row's quantity times its rate, with the rate's source shown beside it, the subtotal, each addition the caller gives as a percent of the subtotal (overhead, profit, contingency or any other, by name), and the total. For when the user asks what a set of measured items costs at stated rates. Needs the rows (boq: item, quantity, unit, rate, rate_source) read from the bill, a quotation or the user; rates (by item, a figure or rate and source) replaces a row's rate, so the user can change any rate; currency and additions as the user or the documents state them. It holds no rate table and adds nothing on its own: a row with no rate is not priced and is named in unpriced_items and inputs_not_given, as is a rate with no source and a missing currency. Ask for or find what is named there; never supply a rate yourself."
     }
   ]
 }

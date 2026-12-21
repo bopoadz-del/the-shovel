@@ -9,6 +9,14 @@ from app.core.construction_types import Measurement, SpecItem, RiskItem
 
 from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
 
+
+def _cost_number(value: Any) -> Optional[float]:
+    """A figure as the caller wrote it (a number, or text such as "1,250.50"),
+    or None when nothing was given. A stated 0 stays 0."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return _parse_money_str(value) if isinstance(value, str) else None
+
 logger = logging.getLogger(__name__)
 
 # A money/quantity token: digits with optional thousands/decimal separators.
@@ -704,11 +712,18 @@ class ConstructionBoqMixin:
         quantities = self._calculate_quantities(measurements)
         return {"status": "success", "quantities": quantities, "measurements": measurements}
     async def estimate_costs(self, input_data: Any, params: Dict) -> Dict:
-        """Public action: estimate costs from quantities, BOQ list, or process_document output."""
+        """Public action: price the rows the caller gives at the rates the caller gives.
+
+        Each row is priced at its own rate, shown with the source the caller
+        names for it; a rate in ``rates`` (by item) replaces the row's own, so
+        the user can change any rate. A row with no rate is not priced and is
+        named. Additions (overhead, profit, contingency ...) are the caller's
+        percentages, each applied to the subtotal; none is applied unless
+        given. No rate table is consulted and no figure is filled in.
+        """
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
-        # Accept quantities from multiple upstream shapes
         quantities = p.get("quantities") or data.get("quantities") or {}
 
         # process_document output / raw measurements → derive quantities from measurements
@@ -721,18 +736,17 @@ class ConstructionBoqMixin:
                 "Formwork": {"quantity": raw_q.get("floor_area_m2", 0) * 2, "unit": "m2"},
             }
 
-        # BOQ list → convert to quantities dict
-        boq = p.get("boq") or data.get("boq") or data.get("line_items", [])
-        if not quantities and isinstance(boq, list) and boq:
-            quantities = {
-                item.get("description", item.get("item", f"Item {i+1}")): {
-                    "quantity": item.get("quantity", 0),
-                    "unit": item.get("unit", "ea"),
-                }
-                for i, item in enumerate(boq)
-            }
+        rows: List[Dict] = []
+        if isinstance(quantities, dict):
+            for name, q in quantities.items():
+                row = dict(q) if isinstance(q, dict) else {"quantity": q}
+                row.setdefault("item", name)
+                rows.append(row)
+        boq = p.get("boq") or data.get("boq") or data.get("line_items") or []
+        if not rows and isinstance(boq, list):
+            rows = [r for r in boq if isinstance(r, dict)]
 
-        if not quantities:
+        if not rows:
             return {
                 "status": "error",
                 "error": "No quantities found — extract quantities or supply a BOQ first",
@@ -740,14 +754,58 @@ class ConstructionBoqMixin:
                 "line_items": [],
             }
 
-        return await self.generate_cost_estimate(
-            {"quantities": quantities},
-            {
-                "quantities": quantities,
-                "location": p.get("location") or data.get("location"),
-                "project_type": p.get("project_type", data.get("project_type", "general_building")),
+        rates_given = p.get("rates") or data.get("rates") or {}
+        currency = p.get("currency") or data.get("currency")
+        line_items: List[Dict] = []
+        for i, row in enumerate(rows):
+            name = row.get("item") or row.get("description") or f"Item {i + 1}"
+            quantity = _cost_number(row.get("quantity"))
+            rate, source = _cost_number(row.get("rate", row.get("unit_rate"))), (
+                row.get("rate_source") or row.get("source"))
+            given = rates_given.get(name) if isinstance(rates_given, dict) else None
+            if given is not None:
+                rate = _cost_number(given.get("rate") if isinstance(given, dict) else given)
+                source = given.get("source") if isinstance(given, dict) else None
+            priced = rate is not None and quantity is not None
+            line_items.append({
+                "item": name,
+                "quantity": quantity,
+                "unit": row.get("unit"),
+                "rate": rate,
+                "rate_source": source,
+                "total": round(quantity * rate, 2) if priced else None,
+            })
+
+        priced_rows = [li for li in line_items if li["total"] is not None]
+        subtotal = round(sum(li["total"] for li in priced_rows), 2) if priced_rows else None
+        additions = []
+        for add_name, pct in (p.get("additions") or data.get("additions") or {}).items():
+            pct_v = _cost_number(pct)
+            amount = round(subtotal * pct_v / 100.0, 2) if subtotal is not None and pct_v is not None else None
+            additions.append({"name": add_name, "percent": pct_v, "amount": amount})
+        total = (round(subtotal + sum(a["amount"] or 0 for a in additions), 2)
+                 if subtotal is not None else None)
+
+        not_given = [f"rate for {li['item']}" for li in line_items if li["rate"] is None]
+        not_given += [f"source of the rate for {li['item']}" for li in line_items
+                      if li["rate"] is not None and not li["rate_source"]]
+        if not currency:
+            not_given.append("currency")
+
+        return {
+            "status": "success",
+            "action": "cost_estimate",
+            "currency": currency,
+            "line_items": line_items,
+            "unpriced_items": [li["item"] for li in line_items if li["total"] is None],
+            "additions": additions,
+            "inputs_not_given": not_given,
+            "summary": {
+                "subtotal": subtotal,
+                "total_estimate": total,
+                "currency": currency,
             },
-        )
+        }
     async def payment_certificate(self, input_data: Any, params: Dict) -> Dict:
         """Generate Interim Payment Certificate (IPC) for contractor billing."""
         data = input_data if isinstance(input_data, dict) else {}

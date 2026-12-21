@@ -662,6 +662,27 @@ class TestEstimateCostsDeliver:
         result = await container.estimate_costs({}, {})
         assert result["status"] == "error"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("qty, rate, new_rate, pct", [(120, "410", 395.5, 8), (64, "1,250.50", 1200, 0)])
+    async def test_quantities_priced_at_given_rates_then_a_changed_rate(self, container, qty, rate, new_rate, pct):
+        quantities = {"slab": {"quantity": qty, "unit": "m3", "rate": rate}, "kerb": 40}
+        first = await container.estimate_costs({"quantities": quantities}, {})
+        slab, kerb = first["line_items"]
+        assert (slab["rate"], slab["rate_source"], slab["total"]) == (
+            float(rate.replace(",", "")), None, round(qty * float(rate.replace(",", "")), 2))
+        assert (kerb["quantity"], kerb["rate"], kerb["total"]) == (40.0, None, None)
+        assert first["inputs_not_given"] == ["rate for kerb", "source of the rate for slab", "currency"]
+        assert first["summary"]["total_estimate"] == slab["total"]
+
+        # the first result's rows, one rate changed by the user as a plain figure
+        second = await container.estimate_costs(
+            {"line_items": first["line_items"]},
+            {"rates": {"slab": new_rate}, "additions": {"profit": pct}, "currency": "EUR"})
+        sub = round(qty * new_rate, 2)
+        assert second["summary"] == {"subtotal": sub, "total_estimate": round(sub * (1 + pct / 100), 2),
+                                     "currency": "EUR"}
+        assert second["unpriced_items"] == ["kerb"]
+
 
 class TestProgressTrackerDeliver:
     @pytest.mark.asyncio

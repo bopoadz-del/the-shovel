@@ -263,14 +263,13 @@ class TestConstructionBlocks:
     @requires_construction_kit
     @pytest.mark.asyncio
     async def test_estimate_costs_from_quantities(self):
-        """estimate_costs should produce a cost breakdown when given a
-        quantities dict and the historical_benchmark block is available."""
+        """estimate_costs prices a quantities dict at the rates given with it."""
         from app.containers.construction import ConstructionContainer
         c = ConstructionContainer()
         r = await c.estimate_costs({
             "quantities": {
-                "concrete_m3": {"quantity": 120, "unit": "m3"},
-                "steel_kg": {"quantity": 5000, "unit": "kg"},
+                "concrete_m3": {"quantity": 120, "unit": "m3", "rate": 410},
+                "steel_kg": {"quantity": 5000, "unit": "kg", "rate": 3.1},
             },
             "location": "Lagos",
             "project_type": "residential_building",
@@ -279,7 +278,7 @@ class TestConstructionBlocks:
         assert inner["status"] == "success", inner
         assert inner["action"] == "cost_estimate"
         assert any(item["item"] in {"concrete_m3", "steel_kg"} for item in inner["line_items"])
-        assert inner["summary"]["total_estimate"] > 0
+        assert inner["summary"]["total_estimate"] == 120 * 410 + 5000 * 3.1
 
     @pytest.mark.asyncio
     async def test_formula_executor(self):
