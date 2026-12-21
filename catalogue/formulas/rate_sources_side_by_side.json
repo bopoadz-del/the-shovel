@@ -95,6 +95,29 @@
   "hints": {
     "approved": false,
     "purpose": "",
-    "not_to_be_confused_with": []
+    "not_to_be_confused_with": [],
+    "example": {
+      "inputs": {
+        "sources": {
+          "A": {
+            "stated_manhours_per_unit": 2,
+            "unit": "m2",
+            "crew_basis": "whole gang"
+          },
+          "B": {
+            "output_per_day": 20,
+            "crew_size": 5,
+            "hours_per_day": 10,
+            "unit": "m2",
+            "crew_basis": "whole gang"
+          }
+        }
+      },
+      "outputs": {
+        "lowest_manhours_per_unit": 2.0,
+        "highest_manhours_per_unit": 2.5,
+        "highest_over_lowest": 1.25
+      }
+    }
   }
 }

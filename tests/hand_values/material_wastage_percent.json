@@ -1,0 +1,14 @@
+[
+  {
+    "formula": "material_wastage_percent",
+    "inputs": {"theoretical_production": 515, "agreed_production": 500},
+    "expect": {"difference": 15, "wastage_percent": 3},
+    "working": "Theoretical 515 less agreed 500 = 15; 15 / 500 x 100 = 3 %."
+  },
+  {
+    "formula": "material_wastage_percent",
+    "inputs": {"theoretical_production": 1240, "agreed_production": 1200},
+    "expect": {"difference": 40, "wastage_percent": 3.333333},
+    "working": "1240 - 1200 = 40; 40 / 1200 x 100 = 3.333 %."
+  }
+]

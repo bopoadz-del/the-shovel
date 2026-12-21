@@ -67,6 +67,16 @@
   "hints": {
     "approved": false,
     "purpose": "",
-    "not_to_be_confused_with": []
+    "not_to_be_confused_with": [],
+    "example": {
+      "inputs": {
+        "theoretical_production": 1030,
+        "agreed_production": 1000
+      },
+      "outputs": {
+        "difference": 30.0,
+        "wastage_percent": 3.0
+      }
+    }
   }
 }

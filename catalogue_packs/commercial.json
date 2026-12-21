@@ -127,7 +127,7 @@
           "difference": "manhours_scurve compares man-hours spent with man-hours planned over periods; labour_productivity_report_line measures hours against the allowance the measured quantity earns at the budget rate."
         }
       ],
-      "stage": 50,
+      "stage": 100,
       "when_not": "Hours and quantity must be on the same quantity basis (the reconciled measured quantity); never compare hours on different quantities.",
       "example": {
         "given": "budget 1500 man-hours for 500 m3; 80 m3 and 250 hours to the previous report, 180 m3 to date and 330 hours this period; forecast 520 m3 at a target 3.1",
@@ -146,7 +146,7 @@
           "difference": "material_stock_reconciliation works a material's stock from opening, receipts and closing; material_wastage_percent takes a theoretical and an agreed production already known."
         }
       ],
-      "stage": 50,
+      "stage": 100,
       "when_not": "When the stock movements are what is known (opening, receipts, closing): that is material_stock_reconciliation.",
       "example": {
         "given": "theoretical production 412 m3, agreed production 400 m3",
@@ -165,7 +165,7 @@
           "difference": "material_consumption gives the material a quantity of work needs; material_stock_reconciliation gives what was actually consumed and wasted from the stock count."
         }
       ],
-      "stage": 50,
+      "stage": 100,
       "when_not": "When only a theoretical and an agreed production are known: that is material_wastage_percent.",
       "example": {
         "given": "opening 45 t, received 260 t, closing count 38 t, theoretical use of what was produced 255 t, allowed 2.5 percent",

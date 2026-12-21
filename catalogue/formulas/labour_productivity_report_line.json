@@ -283,6 +283,22 @@
   "hints": {
     "approved": false,
     "purpose": "",
-    "not_to_be_confused_with": []
+    "not_to_be_confused_with": [],
+    "example": {
+      "inputs": {
+        "quantity_to_date": 500,
+        "quantity_to_date_previous": 300,
+        "hours_this_period": 250,
+        "hours_to_date_previous": 330,
+        "forecast_quantity": 1000,
+        "budget_manhours_per_unit": 1.2
+      },
+      "outputs": {
+        "budget_allowance_to_date": 600.0,
+        "variance_to_date": 20.0,
+        "variance_this_period": -10.0,
+        "percent_complete_to_date": 50.0
+      }
+    }
   }
 }

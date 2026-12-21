@@ -123,6 +123,22 @@
   "hints": {
     "approved": false,
     "purpose": "",
-    "not_to_be_confused_with": []
+    "not_to_be_confused_with": [],
+    "example": {
+      "inputs": {
+        "opening_stock": 200,
+        "receipts": 800,
+        "closing_stock": 150,
+        "accounted_for": 800,
+        "allowed_wastage_percent": 5
+      },
+      "outputs": {
+        "sub_total": 1000.0,
+        "consumption": 850.0,
+        "wastage": 50.0,
+        "wastage_percent": 6.25,
+        "excess_wastage_percent": 1.25
+      }
+    }
   }
 }
