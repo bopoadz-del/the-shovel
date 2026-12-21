@@ -135,8 +135,8 @@ def test_the_schedule_plan_with_no_documents_has_no_extract_step():
 
 @pytest.mark.parametrize("unit,msg,expected", [
     ("month", "weekly please", "month"),
-    (None, "by month please", "month"),
-    (None, "please", "week"),
+    ("week", "by month please", "week"),
+    (None, "by month please", None),  # a word in the message sets no period
 ])
 def test_the_histogram_plan_takes_the_declared_period(unit, msg, expected):
     from app.core.predefined_reasoning import build_histogram_plan

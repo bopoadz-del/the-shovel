@@ -490,11 +490,12 @@ def _agent():
     return Agent(name="catalogue-probe", description="probe", system_prompt="", allowed_blocks=[])
 
 
-def test_the_system_message_carries_the_index():
+def test_the_system_message_carries_the_table_of_contents():
     text = context.system_message(None, None, None)["content"]
-    lines = catalogue.index_lines()
-    assert lines[0] in text and lines[-1] in text
-    assert text.index(lines[0]) < text.index("No project is open")  # static lead, profile last
+    table = catalogue.master_table()
+    rows = [r for r in table.splitlines() if r.startswith("    ")]
+    assert table in text and rows[0] in text and rows[-1] in text
+    assert text.index(table) < text.index("No project is open")  # static lead, profile last
 
 
 def test_the_lookup_tool_is_offered_last_with_or_without_a_hat(monkeypatch):
@@ -729,10 +730,12 @@ def test_skill_entries_carry_purpose_and_refusals(pick):
 
 
 @pytest.mark.parametrize("pick", [0, -1])
-def test_index_block_lists_the_index_and_the_lookup(pick):
-    block = catalogue.index_block()
+def test_the_table_of_contents_lists_every_index_entry_once_and_the_lookup(pick):
+    block = catalogue.master_table_block()
     assert catalogue.LOOKUP in block.split("\n", 1)[0]
-    assert catalogue.index_lines()[pick] in block.split("\n")
+    entry = catalogue.entries()[pick]
+    rows = [r.strip() for r in block.split("\n") if r.strip().startswith(entry["id"] + " | ")]
+    assert len(rows) == 1 and rows[0].endswith(" | " + (entry["for"] or "-"))
 
 
 @pytest.mark.parametrize("note", ["This ask names a platform calculator.", ""])

@@ -269,7 +269,8 @@ def build_schedule_plan(context: Dict[str, Any]) -> ExecutionPlan:
         "project_name": context.get("project_name") or "Project",
         "currency": p.get("currency") or "",
         "day_rate": p.get("day_rate"),
-        "crew_per_trade": p.get("crew_per_trade", 4),
+        # the caller's crew, or none: a crew not given is stated missing, never filled in
+        "crew_per_trade": p.get("crew_per_trade"),
         "start_date": p.get("start_date"),
         # the project's own working week, or the project whose profile declares it
         "work_weekdays": p.get("work_weekdays"),
@@ -366,11 +367,23 @@ def deliver_schedule(session: ProjectSession, deliverable: bool,
     s = session.data.get("schedule_summary") or {}
     if not s:
         return "I could not build the schedule for this request."
-    parts = [
-        f"Schedule built: {s.get('activities')} activities over "
-        f"{s.get('duration_days')} working days "
-        f"({s.get('critical_count')} on the critical path).",
-    ]
+    unscheduled = [str(n) for n in s.get("unscheduled_activities") or [] if n]
+    if unscheduled:
+        # A row with no duration is not scheduled: it is named, never counted as 0 days.
+        parts = [f"Schedule built: {s.get('activities')} activities. {len(unscheduled)} have no duration, "
+                 "so they carry no working days and no place on the critical path: "
+                 f"{', '.join(unscheduled)}. Each needs its duration (duration_overrides) "
+                 "or an output rate on its bill row (productivity_rate)."]
+        scheduled = int(s.get("activities") or 0) - len(unscheduled)
+        if scheduled > 0:
+            parts.append(f"The other {scheduled} run over {s.get('duration_days')} working days "
+                         f"({s.get('critical_count')} on the critical path).")
+    else:
+        parts = [
+            f"Schedule built: {s.get('activities')} activities over "
+            f"{s.get('duration_days')} working days "
+            f"({s.get('critical_count')} on the critical path).",
+        ]
     overrides = s.get("duration_overrides_applied") or []
     if overrides:
         bits = ", ".join(
@@ -387,6 +400,17 @@ def deliver_schedule(session: ProjectSession, deliverable: bool,
             "ahead of its install.")
     if s.get("total_man_days"):
         parts.append(f"Total effort is about {s['total_man_days']:,} man-days.")
+    curve = s.get("s_curve") if isinstance(s.get("s_curve"), dict) else {}
+    if curve.get("rows"):
+        name = str(curve.get("period_name") or "Period")
+        parts.append("S-curve (man-days per " + name.lower() + ", cumulative): " + "; ".join(
+            f"{name} {r['period']} (days {r['working_days']}): {r['man_days']:,}, "
+            f"cumulative {r['cumulative_man_days']:,}" for r in curve["rows"]) + ".")
+    no_crew = [str(n) for n in s.get("activities_without_crew") or [] if n]
+    if no_crew:
+        parts.append(f"Man-days are missing: no crew was given for {len(no_crew)} activities "
+                     f"({', '.join(no_crew)}). They need the crew per trade (crew_per_trade) "
+                     "or a crew size on each row.")
     ms = s.get("target_milestones") or []
     if ms:
         named = ", ".join(f"{m.get('name')} ({m.get('target_date')})" for m in ms[:5] if m.get('name'))
@@ -487,14 +511,18 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
     no-fabrication contract stays intact for the schedule-file path)."""
     p = context.get("params") or {}
     msg = context.get("message", "") or ""
-    unit = "month" if re.search(r"\bmonth", msg, re.IGNORECASE) else "week"
     histogram_args = {
-        "period_unit": p.get("period_unit") or unit,
+        # the period the caller asked for; the wording of the turn decides nothing
+        "period_unit": p.get("period_unit"),
         # the project's own week sizes the periods; none is assumed
         "work_weekdays": p.get("work_weekdays"),
         "holidays": p.get("holidays"),
         "project_start": p.get("start_date"),
         "project_id": context.get("project_id") or p.get("project_id"),
+        # the caller's crew per trade, or none: never a guessed headcount
+        "crew_per_trade": p.get("crew_per_trade"),
+        # the project's own working day; man-hours are never sized on a guessed one
+        "hours_per_day": p.get("hours_per_day"),
     }
     if p.get("activities"):
         # The caller's own activities (read from the project's programme) are
@@ -544,13 +572,24 @@ def deliver_histogram(session: ProjectSession, deliverable: bool,
             "brief (no resource-loaded P6 schedule was provided; these are "
             "planning estimates, not site resource returns).",
         ]
+    from app.lib.formula_registry import written_in_full
+
+    parts.append("Persons on site on the busiest day of each period:")
     for per in periods[:24]:
-        parts.append(f"- {per.get('label')}: {int(per.get('total') or 0)} workers")
+        persons = per.get("peak_persons")
+        parts.append(f"- {per.get('label')}: "
+                     + (written_in_full(persons) if persons is not None else "not counted"))
     if h.get("peak_total"):
         parts.append(
-            f"Peak manpower {int(h['peak_total'])} in {h.get('peak_period')}; "
-            f"about {int(h.get('total_manhours') or 0):,} man-hours overall."
-        )
+            f"Peak manpower {written_in_full(h['peak_total'])} on one day, in "
+            f"{h.get('peak_period')}.")
+    if h.get("total_man_days") is not None:
+        parts.append(f"{written_in_full(h['total_man_days'])} man-days overall (crew x working days).")
+    if h.get("total_manhours") is not None:
+        parts.append(f"{written_in_full(h['total_manhours'])} man-hours overall.")
+    else:
+        parts.append("Man-hours need the project's working hours per day "
+                     "(hours_per_day), which was not given.")
     if deliverable:
         parts.append(
             "The cost-loaded workbook (CPM, S-curve, manpower histogram, "
@@ -558,16 +597,92 @@ def deliver_histogram(session: ProjectSession, deliverable: bool,
     return "\n".join(parts)
 
 
+def _network_args(context: Dict[str, Any]) -> Dict[str, Any]:
+    """The arguments a network step takes from the call: the caller's own
+    activity rows (read from whichever document holds the programme) and,
+    for dates, the project's own working week and start date."""
+    p = context.get("params") or {}
+    return {
+        "activities": p.get("activities"),
+        "work_weekdays": p.get("work_weekdays"),
+        "holidays": p.get("holidays"),
+        "start_date": p.get("start_date"),
+        "project_id": context.get("project_id") or p.get("project_id"),
+    }
+
+
+def build_bar_chart_plan(context: Dict[str, Any]) -> ExecutionPlan:
+    """A bar chart of the given activities: one bar per activity at its
+    early start and finish from the forward pass."""
+    return ExecutionPlan(understanding="produce a bar chart", steps=[
+        PlanStep(type="gantt", args=_network_args(context),
+                 description="one bar per activity from the network's forward pass"),
+    ])
+
+
+def build_compress_plan(context: Dict[str, Any]) -> ExecutionPlan:
+    """The network again with the working days the caller takes off each
+    activity; the cuts are the caller's own."""
+    p = context.get("params") or {}
+    return ExecutionPlan(understanding="compress a schedule", steps=[
+        PlanStep(type="compress",
+                 args={**_network_args(context), "reductions": p.get("reductions")},
+                 description="apply the given cuts and run the network again"),
+    ])
+
+
+def _dates_line(session: ProjectSession) -> List[str]:
+    missing = session.data.get("dates_missing")
+    return [f"Days are working days from the start; {missing}"] if missing else []
+
+
+def deliver_bar_chart(session: ProjectSession, deliverable: bool,
+                      message: str = "") -> str:
+    """The bars as rows: id, name, start and finish day, critical or not."""
+    bars = session.data.get("gantt") or []
+    if not bars:
+        return "I could not build the bar chart for this request."
+    parts = [f"Bar chart: {len(bars)} activities over "
+             f"{session.data.get('gantt_project_duration')} working days."]
+    for b in bars:
+        dates = f" ({b['start']} to {b['finish']})" if b.get("start") else ""
+        parts.append(f"- {b['id']} {b.get('name') or ''}: day {b['start_day']} to day "
+                     f"{b['end_day']}{dates}{', critical' if b.get('is_critical') else ''}")
+    return "\n".join(parts + _dates_line(session))
+
+
+def deliver_compress(session: ProjectSession, deliverable: bool,
+                     message: str = "") -> str:
+    """The cuts as given, the duration before and after, and each activity's
+    float after the cuts."""
+    c = session.data.get("compressed") or {}
+    if not c:
+        return "I could not compress the schedule for this request."
+    revised = c.get("revised") or {}
+    cuts = ", ".join(f"{k} by {v} days" for k, v in (c.get("reductions") or {}).items())
+    parts = [f"Cuts as given: {cuts}. Duration {c.get('baseline_duration')} working days before, "
+             f"{revised.get('project_duration')} after ({c.get('days_saved')} saved).",
+             f"Critical path after the cuts: {', '.join(revised.get('critical_path') or [])}."]
+    for r in revised.get("results") or []:
+        finish = f", finishes {r['last_worked_day']}" if r.get("last_worked_day") else ""
+        parts.append(f"- {r['id']}: {r['duration']} days, total float {r['total_float']}{finish}")
+    return "\n".join(parts + _dates_line(session))
+
+
 # action (from smart_orchestrator) -> plan builder
 WORKFLOW_REGISTRY = {
     "generate_wbs": build_schedule_plan,
     "resource_histogram": build_histogram_plan,
+    "bar_chart": build_bar_chart_plan,
+    "compress_schedule": build_compress_plan,
 }
 
 # action -> DELIVER renderer for registry plans (default: the schedule text)
 DELIVER_REGISTRY = {
     "generate_wbs": deliver_schedule,
     "resource_histogram": deliver_histogram,
+    "bar_chart": deliver_bar_chart,
+    "compress_schedule": deliver_compress,
 }
 
 # action -> the session key its DELIVER renders from. When the plan ran and
@@ -576,6 +691,8 @@ DELIVER_REGISTRY = {
 RESULT_KEY_REGISTRY = {
     "generate_wbs": "schedule_summary",
     "resource_histogram": "manpower",
+    "bar_chart": "gantt",
+    "compress_schedule": "compressed",
 }
 
 

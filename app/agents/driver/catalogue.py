@@ -569,11 +569,18 @@ def index_lines(items: Optional[List[Dict[str, Any]]] = None) -> List[str]:
     return [index_line(e) for e in sorted(items if items is not None else entries(), key=order)]
 
 
+def table_row(entry: Dict[str, Any]) -> str:
+    """An entry's row in the table of contents: ``id | name | for`` (its
+    kind is the group the row sits under)."""
+    return f"{entry['id']} | {_one_line(entry['name'], 80)} | {entry['for'] or '-'}"
+
+
 def offered_ids(text: Any) -> List[str]:
-    """The ids of the entries whose index line ``text`` (the input the model
-    was sent) carries, in the index's order: read from the input, not assumed."""
-    text = text if isinstance(text, str) else ""
-    return [e["id"] for e in sorted(entries(), key=order) if index_line(e) in text]
+    """The ids of the entries whose table row is a line of ``text`` (the
+    input the model was sent), in the index's order: read from the input,
+    not assumed."""
+    rows = {line.strip() for line in text.splitlines()} if isinstance(text, str) else set()
+    return [e["id"] for e in sorted(entries(), key=order) if table_row(e) in rows]
 
 
 def asked_ids(ids: Any) -> List[str]:
@@ -747,7 +754,7 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     limit = _result_limit() if limit is None else limit
     asked = asked_ids(ids)
     if not asked:
-        return {"ok": False, "error": "Name the entry ids to look up, as a list (ids from the catalogue index)."}
+        return {"ok": False, "error": "Name the entry ids to look up, as a list (ids from the table of contents)."}
     try:
         first_part = max(0, int(from_part) - 1) if from_part not in (None, "") else 0
     except (TypeError, ValueError):
@@ -757,6 +764,8 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
         held.update((e["id"], e) for e in _stored_entries("kernel", kernel_entries) if e["id"] not in held)
     if any(i not in held for i in asked):
         held.update((e["id"], e) for e in _stored_entries("sheet", sheet_entries) if e["id"] not in held)
+    if any(i not in held for i in asked):
+        held.update((e["id"], e) for e in _stored_entries("taught", taught_item_entries) if e["id"] not in held)
     found = [held[i] for i in asked if i in held]
     unknown = [i for i in asked if i not in held]
     returned: List[Dict[str, Any]] = []
@@ -785,7 +794,7 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     if following:
         result["next"] = following
     if not found:
-        result["error"] = "None of these ids is in the catalogue index."
+        result["error"] = "None of these ids is in the table of contents."
     # The found ids still to ask for come first; then the unknown ones.
     result["unknown"] = unknown
     _cap_names(result, ("not_returned", "unknown"), limit)
@@ -796,12 +805,13 @@ LOOKUP_SCHEMA: Dict[str, Any] = {
     "type": "function",
     "function": {
         "name": LOOKUP,
-        "description": "Read the full catalogue entries for ids from the catalogue index: inputs with "
+        "description": "Read the full catalogue entries for ids from the table of contents: inputs with "
                        "units and ranges, outputs, when to use and when not, examples, what each feeds "
                        f"and how to call it. At most {MAX_LOOKUP} ids per call; found ids past that come "
                        "back under not_returned (counted under not_returned_more when too many to "
                        "list): ask for them in another call. A kernel id (kernel:<id>) returns "
-                       "that kernel's teaching whole, a sheet id (sheet:<id>) that sheet's; long "
+                       "that kernel's teaching whole, a sheet id (sheet:<id>) that sheet's, a chain or "
+                       "note id its text as the teaching carries it; long "
                        "teaching comes in whole parts, with parts_returned of parts_total, and next "
                        "names the ids and from_part to ask for the rest.",
         "parameters": {
@@ -816,7 +826,126 @@ LOOKUP_SCHEMA: Dict[str, Any] = {
 }
 
 
-def index_block() -> str:
-    """The index as the model reads it in the system message."""
-    return ("Catalogue index (id | kind | name | what it is for). Read an entry in full with "
-            f"{LOOKUP} before you rely on its inputs.\n" + "\n".join(index_lines()))
+# -- the master table ---------------------------------------------------------
+
+# The groups under a kernel, in this order: an entry's kind names its group.
+TABLE_GROUPS = (("formulas", ("formula",)), ("knowledge", ("knowledge", "document_type")),
+                ("skills", ("skill",)), ("tools and workflows", ("tool", "workflow")))
+
+
+def _opening_sentence(text: Any) -> str:
+    """The first sentence of ``text``, on one line."""
+    flat = " ".join(str(text or "").split())
+    for n, ch in enumerate(flat):
+        if ch in ".!?" and (n + 1 == len(flat) or flat[n + 1] == " "):
+            return flat[:n + 1]
+    return flat
+
+
+def _taught_items() -> Tuple[List[Tuple[str, Dict[str, Any]]], Dict[str, Dict[str, List[Any]]]]:
+    """The kernels in the table's order and, per kernel, the switched-on
+    items its pack holds: ``lines`` (catalogue ids its approved, non-stale
+    lines name), ``chains`` and ``craft`` (approved), as the turn's teaching
+    lets them through (``kernel_packs.kernel_teaching``)."""
+    from app.agents.driver import kernel_packs
+
+    packs = _packs_or_empty()
+    basis = kernel_packs._entries()
+    held = kernel_packs._held(packs, basis)
+    out: Dict[str, Dict[str, List[Any]]] = {}
+    for kid, pack in packs.items():
+        let = set(kernel_packs.approved_lines(pack, basis)) - {f"chains/{c}" for c in held.get(kid) or ()}
+        out[kid] = {
+            "lines": [line["id"] for part, line in kernel_packs._lines(pack)
+                      if part != "chains" and f"{part}/{line['id']}" in let],
+            "chains": [c for c in pack.get("chains") or [] if f"chains/{c['id']}" in let],
+            "craft": [e for e in pack.get("craft") or [] if e.get("approved") is True],
+        }
+    return list(packs.items()), out
+
+
+def master_table() -> str:
+    """The one table of contents every turn carries, built from the state
+    alone (no question, project or wording): every entry the index lists
+    (``entries``), every approved chain and every approved craft note, each
+    once. First the items of every job: the base kernel, the kernels on no
+    sheet, and the entries no pack line names. Then each sheet of
+    config/teaching_sheets.json by its title, its kernels in the sheet's
+    order, each kernel's items by kind. An entry named by more than one
+    pack sits under the first kernel in that order."""
+    from app.agents.driver import kernel_packs, sheets
+
+    layout = sheets.load()
+    on_sheets = [(s, list(s["kernels"])) for s in layout.get("sheets") or []]
+    sheet_kernels = [k for _, ks in on_sheets for k in ks]
+    listed = {e["id"]: e for e in entries()}
+    _, taught = _taught_items()
+    base = kernel_packs.base_kernel_id()
+    job_kernels = sorted((k for k in taught if k not in sheet_kernels), key=lambda k: (k != base, k))
+    placed: Dict[str, List[str]] = {}
+    seen: set = set()
+    for kid in job_kernels + sheet_kernels:
+        mine = [i for i in (taught.get(kid) or {}).get("lines", []) if i in listed and i not in seen]
+        seen.update(mine)
+        placed[kid] = mine
+
+    def group_lines(ids: List[str], kid: Optional[str]) -> List[str]:
+        out: List[str] = []
+        for label, kinds in TABLE_GROUPS:
+            rows = sorted((listed[i] for i in ids if listed[i]["kind"] in kinds), key=order)
+            if rows:
+                out.append(f"  {label}:")
+                out += [f"    {table_row(e)}" for e in rows]
+        items = taught.get(kid) or {} if kid else {}
+        if items.get("chains"):
+            out.append("  chains:")
+            out += [f"    {c['id']}: " + " > ".join(s["formula"] for s in c["steps"]) for c in items["chains"]]
+        if items.get("craft"):
+            out.append("  notes:")
+            out += [f"    {e['id']}: {_opening_sentence(e.get('text'))}" for e in items["craft"]]
+        return out
+
+    def kernel_section(kid: str) -> List[str]:
+        body = group_lines(placed.get(kid) or [], kid)
+        if not body:
+            return []
+        return [kid] + body
+
+    lines = ["Every job"]
+    for kid in job_kernels:
+        lines += kernel_section(kid)
+    loose = [i for i in listed if i not in seen]
+    if loose:
+        lines += ["not in a kernel"] + group_lines(loose, None)
+    for sheet, kids in on_sheets:
+        section: List[str] = []
+        for kid in kids:
+            section += kernel_section(kid)
+        if section:
+            lines += [f"Sheet {sheet['id']}: {sheet['title']}"] + section
+    return "\n".join(lines)
+
+
+def master_table_block() -> str:
+    """The master table as the model reads it in the system message."""
+    return ("Table of contents: every formula, knowledge file, skill, tool, workflow, chain and note, "
+            "each once, by subject (id | name | what it is for; a chain by its steps; a note by its "
+            "opening sentence). Find the item here first, then read it in full with "
+            f"{LOOKUP} and its id; a whole sheet or kernel with its id.\n" + master_table())
+
+
+def taught_item_entries() -> List[Dict[str, Any]]:
+    """One entry per approved chain and approved craft note, by its own id,
+    carrying under ``text`` the item as a turn carries it
+    (``kernel_packs.chain_text`` / ``craft_text``): what lookup returns for
+    a chain or note id the table shows."""
+    from app.agents.driver import kernel_packs
+
+    _, taught = _taught_items()
+    out: List[Dict[str, Any]] = []
+    for kid, items in taught.items():
+        out += [{"id": c["id"], "kind": "chain", "kernel": kid, "text": kernel_packs.chain_text(c)}
+                for c in items["chains"]]
+        out += [{"id": e["id"], "kind": "note", "kernel": kid, "text": kernel_packs.craft_text(e)}
+                for e in items["craft"]]
+    return out

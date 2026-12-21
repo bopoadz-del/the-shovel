@@ -159,7 +159,7 @@ def turn_input(hat: Optional[str], agent: Any, disciplines: List[str]) -> Dict[s
     from app.agents.driver import catalogue, context, kernel_packs, tools
 
     system = context.system_message(None, None, hat)["content"]
-    blocks = [("standing rules", context.standing_rules()), ("catalogue index", catalogue.index_block()),
+    blocks = [("standing rules", context.standing_rules()), ("table of contents", catalogue.master_table_block()),
               ("export note", context.answer_export_capability_note())]
     blocks += [("teaching, catalogue files", context.file_teaching()),
                ("teaching, kernel packs", context.pack_teaching())]
