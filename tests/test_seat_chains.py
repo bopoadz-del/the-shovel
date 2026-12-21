@@ -9,6 +9,7 @@ from app.agents.core import tool_registry
 from app.agents.driver import routes
 from tests.conftest import requires_construction_kit
 from tests.test_bill_derived import _bill_a as _bill4a, _bill_b as _bill4b
+from tests.test_project_file_readers import _call, project, stand_in  # noqa: F401  (fixtures)
 
 # A seat test runs under both profiles unless it needs the construction kit;
 # those carry the mark themselves, so the virgin mutation gate can run the rest.
@@ -102,6 +103,66 @@ def test_a_sheet_result_written_in_full_or_with_a_scale_word_stays_and_one_from_
     # a result shortened at the wrong scale (thousands written for millions) is another quantity
     out, _trail, report = loop.exit_check(shortened(1e6, "thousand"), msgs)
     assert len(report["figures_removed"]) == 3 and "thousand" not in out
+
+
+# -- door (bill reader): a stored bill with no row copy is named, then read after derivation ---
+# The finding: one real bill is stored as a PDF with no derived row copy, so the
+# bill reader can only answer "no_derived_bill_sheet" -- a code word that names
+# neither the document nor a way to read it. Now the reply states only what the
+# code knows (this document has no derived bill row copy, with its stored type)
+# and names the tool that still reads it whole (fetch_document). The existing
+# plan-then-derive pair (bill_derived.plan_bill_sheet / derive_bill_sheet, the
+# same pair the ops entry scripts.bill_plan_once.main_from_env drives) then
+# builds the copy, so the same call returns the rows and aggregate_ids totals.
+@pytest.mark.parametrize("make_bill", [_bill4a, _bill4b], ids=["bill-a", "bill-b"])
+async def test_a_stored_bill_with_no_row_copy_is_named_then_read_after_derivation(
+        monkeypatch, tmp_path, make_bill):
+    from app.agents.base import bill_rows as tool
+    from app.agents.core.tool_registry import ToolCall
+    from app.agents.runtime import Agent
+    from app.core import bill_aggregate as agg
+    from app.core import bill_derived as bd
+    from tests.test_bill_derived import _BILL, _Docs, _by_page, _source
+
+    words, want, _measure = make_bill()
+    pages = max(w.page for w in words)
+    source = {**_source(), "doc_type": "schedule"}  # a stored PDF with no row copy
+    docs = _Docs(source, pages=pages)
+    docs.install(monkeypatch, tmp_path)
+
+    def _call(name, args):
+        agent = Agent(name="t", description="t", system_prompt="t", allowed_blocks=[])
+        return ToolCall(agent=agent, name=name, args=args, project_id="p1")
+
+    # Step 1: the reader names the document, its stored type, and the tool that
+    # still reads it -- and never claims the rows "will be built".
+    read1 = await tool.handle_bill_rows_read(_call(tool.READ, {"document_id": "src1"}))
+    r1 = read1["result"]
+    assert read1["ok"] is False and r1["reason"] == agg.NO_DERIVED_SHEET
+    assert r1["document_id"] == "src1" and "scan.pdf" in r1["message"]
+    assert r1["doc_type"] == "schedule" and "schedule" in r1["message"]
+    assert "fetch_document" in r1["message"] and "not built yet" not in r1["message"]
+
+    # The derivation, through the existing pair (the ops entry drives the same
+    # plan_bill_sheet -> derive_bill_sheet with the plan's own hash), fed the
+    # readers the test supplies; the live ops run takes the real readers.
+    named = r1["document_id"]
+    plan = bd.plan_bill_sheet("p1", named, classify=_BILL, page_source=_by_page(words))
+    out = bd.derive_bill_sheet("p1", named, plan_hash=plan["plan_hash"],
+                               classify=_BILL, page_source=_by_page(words))
+    assert out["derived"] is True and out["rows"] > 0
+
+    # Step 2, fed by step 1's own document id: the same read now returns rows.
+    read2 = await tool.handle_bill_rows_read(_call(tool.READ, {"document_id": named, "section": 1}))
+    r2 = read2["result"]
+    assert read2["ok"] is True and r2["status"] == "success" and r2["rows"]
+    ids = [line.split(" | ", 1)[0] for line in r2["rows"] if line.endswith("| item")]
+
+    # aggregate_ids totals the rows the read named, over the derived copy.
+    derived = agg.derived_bill_documents("p1", named)[0]
+    rows = agg.read_sheet_rows(derived["file_path"])
+    agg_out = agg.aggregate_ids(rows, ids)
+    assert agg_out["count"] == len(ids) > 0 and agg_out["sum"] > 0
 
 
 # -- door (schedule export): each export writes a workbook of its own -------------------
@@ -455,61 +516,175 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
         assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
 
 
-# -- door (bill reader): a stored bill with no row copy is named, then read after derivation ---
-# The finding: one real bill is stored as a PDF with no derived row copy, so the
-# bill reader can only answer "no_derived_bill_sheet" -- a code word that names
-# neither the document nor a way to read it. Now the reply states only what the
-# code knows (this document has no derived bill row copy, with its stored type)
-# and names the tool that still reads it whole (fetch_document). The existing
-# plan-then-derive pair (bill_derived.plan_bill_sheet / derive_bill_sheet, the
-# same pair the ops entry scripts.bill_plan_once.main_from_env drives) then
-# builds the copy, so the same call returns the rows and aggregate_ids totals.
-@pytest.mark.parametrize("make_bill", [_bill4a, _bill4b], ids=["bill-a", "bill-b"])
-async def test_a_stored_bill_with_no_row_copy_is_named_then_read_after_derivation(
-        monkeypatch, tmp_path, make_bill):
-    from app.agents.base import bill_rows as tool
-    from app.agents.core.tool_registry import ToolCall
-    from app.agents.runtime import Agent
-    from app.core import bill_aggregate as agg
-    from app.core import bill_derived as bd
-    from tests.test_bill_derived import _BILL, _Docs, _by_page, _source
+# -- drawing sheet read: a .pdf sheet's texts, its scale checked on its own
+# dimensions, then a vision read of a zone checked on the text layer. The
+# drawing block is the real one, reached through the stand-in registry of the
+# project-file reader tests.
 
-    words, want, _measure = make_bill()
-    pages = max(w.page for w in words)
-    source = {**_source(), "doc_type": "schedule"}  # a stored PDF with no row copy
-    docs = _Docs(source, pages=pages)
-    docs.install(monkeypatch, tmp_path)
+def _pdf_sheet(path, rect, dims, scale_text):
+    """A one-page drawing: one rectangle, a dimension string on its top and on
+    its right edge, a room label and the scale note."""
+    import fitz
 
-    def _call(name, args):
-        agent = Agent(name="t", description="t", system_prompt="t", allowed_blocks=[])
-        return ToolCall(agent=agent, name=name, args=args, project_id="p1")
+    doc = fitz.open()
+    page = doc.new_page(width=842, height=595)
+    x0, y0, x1, y1 = rect
+    page.draw_rect(fitz.Rect(*rect), width=1)
+    page.insert_text(((x0 + x1) / 2 - 12, y0 - 8), dims[0], fontsize=9)
+    page.insert_text((x1 + 6, (y0 + y1) / 2 + 3), dims[1], fontsize=9)
+    page.insert_text(((x0 + x1) / 2 - 12, (y0 + y1) / 2), "ROOM", fontsize=10)
+    page.insert_text((600, 560), scale_text, fontsize=10)
+    doc.save(str(path))
 
-    # Step 1: the reader names the document, its stored type, and the tool that
-    # still reads it -- and never claims the rows "will be built".
-    read1 = await tool.handle_bill_rows_read(_call(tool.READ, {"document_id": "src1"}))
-    r1 = read1["result"]
-    assert read1["ok"] is False and r1["reason"] == agg.NO_DERIVED_SHEET
-    assert r1["document_id"] == "src1" and "scan.pdf" in r1["message"]
-    assert r1["doc_type"] == "schedule" and "schedule" in r1["message"]
-    assert "fetch_document" in r1["message"] and "not built yet" not in r1["message"]
 
-    # The derivation, through the existing pair (the ops entry drives the same
-    # plan_bill_sheet -> derive_bill_sheet with the plan's own hash), fed the
-    # readers the test supplies; the live ops run takes the real readers.
-    named = r1["document_id"]
-    plan = bd.plan_bill_sheet("p1", named, classify=_BILL, page_source=_by_page(words))
-    out = bd.derive_bill_sheet("p1", named, plan_hash=plan["plan_hash"],
-                               classify=_BILL, page_source=_by_page(words))
-    assert out["derived"] is True and out["rows"] > 0
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rect, dims, scale_text, denominator", [
+    ((100, 100, 316, 244), ("12000", "8000"), "PLAN  SCALE 1:100", 100),
+    ((80, 120, 230, 420), ("4000", "9000"), "SECTION SCALE 1:50", 50),
+])
+async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read_is_checked_on_its_text(
+        monkeypatch, stand_in, tmp_path, rect, dims, scale_text, denominator):
+    import json
 
-    # Step 2, fed by step 1's own document id: the same read now returns rows.
-    read2 = await tool.handle_bill_rows_read(_call(tool.READ, {"document_id": named, "section": 1}))
-    r2 = read2["result"]
-    assert read2["ok"] is True and r2["status"] == "success" and r2["rows"]
-    ids = [line.split(" | ", 1)[0] for line in r2["rows"] if line.endswith("| item")]
+    from app.agents.base.project_files import SHEET, handle_drawing_sheet_read
+    from app.blocks.drawing_qto import DrawingQTOBlock
+    from app.core import drawing_vision, llm_client
 
-    # aggregate_ids totals the rows the read named, over the derived copy.
-    derived = agg.derived_bill_documents("p1", named)[0]
-    rows = agg.read_sheet_rows(derived["file_path"])
-    agg_out = agg.aggregate_ids(rows, ids)
-    assert agg_out["count"] == len(ids) > 0 and agg_out["sum"] > 0
+    (pid, add), blocks = stand_in
+    blocks["drawing_qto"] = DrawingQTOBlock()
+    monkeypatch.delenv(drawing_vision.SETTING, raising=False)
+
+    async def read(name, args):
+        doc = add(name, lambda path: None)
+        return await _call(handle_drawing_sheet_read, SHEET, pid, {"document_id": doc["id"], **args})
+
+    _pdf_sheet(tmp_path / "first.pdf", rect, dims, scale_text)
+    first = (await read("first.pdf", {"dimension_unit": "mm"}))["result"]
+    assert first["has_text_layer"] is True and first["sheet_page"] == 1
+    assert {t["text"] for t in first["texts"]} >= set(dims)
+    assert [s["bbox_pt"] for s in first["closed_shapes"]] == [list(rect)]
+    assert first["scale"]["status"] == "unconfirmed" and first["scale"]["stated"] == [
+        f"1:{denominator}"]
+    assert first["vision"]["read"] is False and drawing_vision.SETTING in first["vision"]["reason"]
+    x0, y0, x1, y1 = rect
+    assert {p["edge"]: p["measured_mm"] for p in first["scale"]["pairs"]} == pytest.approx(
+        {"top": (x1 - x0) * 25.4 / 72 * denominator, "right": (y1 - y0) * 25.4 / 72 * denominator},
+        abs=0.1)
+    # the scale is not confirmed, so no area in square metres is worked, and the reply says why
+    assert first["areas_m2"]["worked"] is False and "unconfirmed" in first["areas_m2"]["reason"]
+    assert "shapes" not in first["areas_m2"]
+    # no unit given: the scale is not checked, and the reply says what is missing
+    unitless = (await read("first.pdf", {}))["result"]["scale"]
+    assert unitless["status"] == "not checked" and "unit" in unitless["reason"]
+    # a zone that is not four numbers, or is upside down, is refused by its reason
+    bad = (await read("first.pdf", {"zone": [x1, y1, x0, y0]}))["result"]["error"]
+    assert "greater than" in bad
+    assert "four numbers" in (await read("first.pdf", {"zone": ["a", 1, 2, 3]}))["result"]["error"]
+
+    # the second step is fed by the first: the edges as measured become the sheet's dimensions
+    measured = {p["edge"]: p["measured_mm"] for p in first["scale"]["pairs"]}
+    second_dims = (f"{measured['top']:.0f}", f"{measured['right']:.0f}")
+    _pdf_sheet(tmp_path / "second.pdf", rect, second_dims, scale_text)
+    monkeypatch.setenv(drawing_vision.SETTING, "a-vision-model")
+    seen = {}
+
+    async def stand_in_client(messages, **kw):
+        seen.update(model=kw.get("model"), image=messages[0]["content"][1]["image_url"]["url"][:22])
+        return json.dumps({"items": [
+            {"text": second_dims[0], "type": "dimension"},
+            {"text": "3150", "type": "dimension"},
+            {"text": "ROOM", "type": "label"},
+            {"type": "note", "unreadable": True},
+            {"text": f"SCALE 1:{denominator}", "type": "note"}]})
+
+    monkeypatch.setattr(llm_client, "complete", stand_in_client)
+    zone = [x0 - 20, y0 - 20, x1 + 40, y1 + 20]
+    second = (await read("second.pdf", {"dimension_unit": "mm", "zone": zone}))["result"]
+    assert second["scale"]["status"] == "confirmed"
+    # the scale confirmed: the shape's area in square metres is its two measured edges multiplied
+    area = second["areas_m2"]
+    assert area["worked"] is True and area["metres_per_pt"] == pytest.approx(
+        25.4 / 72 * denominator / 1000)
+    assert [s["bbox_pt"] for s in area["shapes"]] == [list(rect)]
+    assert area["shapes"][0]["area_m2"] == pytest.approx(
+        measured["top"] * measured["right"] / 1e6, rel=1e-3)
+    assert seen == {"model": "a-vision-model", "image": "data:image/png;base64,"}
+    assert second["vision"]["zone"] == zone
+    statuses = [(i.get("text"), i["status"]) for i in second["vision"]["items"]]
+    assert statuses[:4] == [(second_dims[0], "confirmed"), ("3150", "unconfirmed"),
+                        ("ROOM", "words only"), (None, "unread")]
+    assert "numbers" not in second["vision"]["items"][3]
+    # the scale note is on the page but outside the zone read: the zone's own texts are the
+    # check, so its figure is not confirmed by it
+    assert statuses[4] == (f"SCALE 1:{denominator}", "unconfirmed")
+
+    # the third step reuses the second sheet's dimensions, with a second scale printed on it,
+    # and the provider gives back no text: the scale is not picked, and no item list is made up
+    _pdf_sheet(tmp_path / "third.pdf", rect, second_dims, f"{scale_text}  DETAIL SCALE 1:5")
+
+    async def silent_client(messages, **kw):
+        return None
+
+    monkeypatch.setattr(llm_client, "complete", silent_client)
+    third = (await read("third.pdf", {"dimension_unit": "mm"}))["result"]
+    assert third["scale"]["status"] == "not checked" and "more than one" in third["scale"]["reason"]
+    assert third["areas_m2"]["worked"] is False and "more than one" in third["areas_m2"]["reason"]
+    assert third["scale"]["stated"] == sorted({f"1:{denominator}", "1:5"})
+    assert third["vision"]["read"] is False and "no list of items" in third["vision"]["reason"]
+
+    # the fourth step takes the module's own steps one at a time on the second sheet, each
+    # fed by the one before: its text layer, the zone's texts, the scale on its shape, the
+    # numbers checked, and the vision read through the provider client
+    import asyncio
+    import struct
+
+    from app.core import drawing_sheet
+
+    second_path = str(tmp_path / "second.pdf")
+    layer = drawing_sheet.text_layer(second_path, 1)
+    assert layer["page_size_pt"] == [842, 595]
+    assert {t["text"] for t in layer["texts"]} == {*second_dims, "ROOM", scale_text}
+    inside = drawing_sheet.in_zone(layer["texts"], zone)
+    assert {t["text"] for t in inside} == {*second_dims, "ROOM"}
+    assert len(drawing_sheet.in_zone(layer["texts"], None)) == len(layer["texts"])
+    on_shape = drawing_sheet.scale_check([{"bbox_pt": list(rect)}], layer["texts"], "mm")
+    assert on_shape["status"] == "confirmed" and on_shape["stated"] == [f"1:{denominator}"]
+    assert {p["edge"]: p["stated_mm"] for p in on_shape["pairs"]} == {
+        "top": float(second_dims[0]), "right": float(second_dims[1])}
+    no_shape = drawing_sheet.scale_check([], layer["texts"], "mm")
+    assert no_shape["status"] == "not checked" and no_shape["reason"] == "no shape with its position"
+    # the same texts without the scale line: no scale printed; no texts at all: an image page
+    unscaled = [t for t in layer["texts"] if t["text"] != scale_text]
+    assert drawing_sheet.scale_check([{"bbox_pt": list(rect)}], unscaled, "mm")["reason"] == (
+        "the sheet prints no scale")
+    imaged = drawing_sheet.scale_check([{"bbox_pt": list(rect)}], [], "mm")
+    assert imaged["status"] == "not checked" and "no text layer" in imaged["reason"]
+    note = [{"text": f"SCALE 1:{denominator}", "type": "note"}]
+    assert drawing_sheet.confirm_numbers(note, inside)[0]["status"] == "unconfirmed"
+    assert drawing_sheet.confirm_numbers(note, layer["texts"])[0]["numbers"] == [
+        {"number": "1", "status": "confirmed"}, {"number": str(denominator), "status": "confirmed"}]
+
+    assert drawing_vision.vision_model() == "a-vision-model"
+    png = drawing_vision.render_zone_png(second_path, 1, zone)
+    width, height = struct.unpack(">II", png[16:24])
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert (width, height) == pytest.approx(
+        ((zone[2] - zone[0]) / 72 * drawing_vision.ZONE_DPI,
+         (zone[3] - zone[1]) / 72 * drawing_vision.ZONE_DPI), abs=2)
+    asked = {}
+
+    async def fenced_client(messages, **kw):
+        asked.update(model=kw.get("model"), image=messages[0]["content"][1]["image_url"]["url"][:22])
+        return "```json\n" + json.dumps({"items": [{"text": second_dims[1], "type": "dimension"}]}) + "\n```"
+
+    monkeypatch.setattr(llm_client, "complete", fenced_client)
+    ask = drawing_vision.provider_ask(drawing_vision.vision_model())
+    direct = await asyncio.to_thread(drawing_vision.read_zone, png, inside, ask)
+    assert asked == {"model": "a-vision-model", "image": "data:image/png;base64,"}
+    assert direct == {"read": True, "items": [
+        {"text": second_dims[1], "type": "dimension", "status": "confirmed",
+         "numbers": [{"number": second_dims[1], "status": "confirmed"}]}]}
+    monkeypatch.delenv(drawing_vision.SETTING)
+    assert drawing_vision.vision_model() == ""
+    unset = drawing_vision.read_zone(png, inside, None)
+    assert unset["read"] is False and drawing_vision.SETTING in unset["reason"]
