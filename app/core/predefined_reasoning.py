@@ -71,6 +71,7 @@ SCOPED_DISPATCH_ALLOWLIST = frozenset({
     "progress_tracker",
     "qa_qc_inspection",
     "safety_briefing",
+    "sympy_reason",
 })
 
 

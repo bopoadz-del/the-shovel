@@ -1,4 +1,4 @@
-"""SymPy Reasoning Block — symbolic variance analysis + construction recommendations.
+"""SymPy Reasoning Block — symbolic variance analysis: the working and the figures, no advice.
 
 This block lives up to its name: it builds real symbolic expressions for
 each metric using sympy.symbols, lets sympy simplify them once at module
@@ -160,7 +160,6 @@ class SymPyReasoningBlock(UniversalBlock):
         "output": {
             "type": "table",
             "fields": [
-                {"name": "recommendations", "type": "list", "label": "Recommendations"},
                 {"name": "variances", "type": "list", "label": "Variances"},
                 {"name": "cost_impacts", "type": "list", "label": "Cost Impacts"},
                 {"name": "formulas", "type": "json", "label": "Formulas"},
@@ -180,42 +179,61 @@ class SymPyReasoningBlock(UniversalBlock):
         if expr:
             return self._eval_free_expression(str(expr))
 
-        boq_data = data.get("boq_data", [])
-        drawing_data = data.get("drawing_data", {})
-        spec_data = data.get("spec_data", {})
-        historical_benchmarks = data.get("historical_benchmarks", {})
+        boq_data = data.get("boq_data") or []
+        drawing_data = data.get("drawing_data") or {}
+        historical_benchmarks = data.get("historical_benchmarks") or {}
+        if not boq_data or not (historical_benchmarks or drawing_data):
+            return {
+                "status": "error",
+                "error": (
+                    "nothing to compare: give an expression, or boq_data rows "
+                    "with historical_benchmarks (rates) or drawing_data "
+                    "(quantities)"
+                ),
+                "inputs_not_given": [
+                    name for name, value in (
+                        ("boq_data", boq_data),
+                        ("historical_benchmarks or drawing_data",
+                         historical_benchmarks or drawing_data),
+                    ) if not value
+                ],
+            }
 
         if not _symbolic()["available"]:
             return {"status": "error", "error": "sympy not installed. Run: pip install sympy"}
 
-        threshold = float(
-            params.get("variance_threshold_pct",
-                        self.config.get("variance_threshold_pct", 10.0))
-        )
-
         # Two variance sources, both stay in the same `variances` list so
         # downstream consumers don't need to branch:
-        #   1. BOQ rate vs historical_benchmarks (the original design — needs
-        #      a populated benchmarks dict to fire).
-        #   2. BOQ quantity vs drawing_data quantity (the construction-domain
-        #      headline use case; what the heavy-reasoning prompt expects).
-        variances = self._compute_variances(boq_data, historical_benchmarks, threshold)
-        variances.extend(self._compute_qty_variances(boq_data, drawing_data, threshold))
-        cost_impacts = self._compute_cost_impacts(variances)
-        recommendations = self._generate_recommendations(variances, spec_data, drawing_data)
+        #   1. BOQ rate vs historical_benchmarks.
+        #   2. BOQ quantity vs drawing_data quantity.
+        # Each row is figures only; how far is too far is the caller's call.
+        variances = self._compute_variances(boq_data, historical_benchmarks)
+        variances.extend(self._compute_qty_variances(boq_data, drawing_data))
+        compared = {v["item_key"] for v in variances}
 
         return {
             "status": "success",
-            "recommendations": recommendations,
             "variances": variances,
-            "cost_impacts": cost_impacts,
+            "cost_impacts": self._compute_cost_impacts(variances),
             "items_analyzed": len(boq_data),
-            "high_variance_count": sum(1 for v in variances if v.get("severity") == "high"),
+            "items_not_compared": [
+                key for key in (self._row_key(item) for item in boq_data)
+                if key not in compared
+            ],
             # Expose the closed-form formulas the block evaluated. This makes
             # the math auditable — anyone reading the response can verify the
             # block isn't doing something different from what its name suggests.
             "formulas": dict(_symbolic()["strings"]),
         }
+
+    @staticmethod
+    def _row_key(item: Dict) -> str:
+        return (
+            item.get("item_key")
+            or (item.get("description", "") or "").lower().replace(" ", "_")
+            or item.get("item")
+            or ""
+        )
 
     def _eval_free_expression(self, expr: str) -> Dict:
         """Evaluate a user-supplied arithmetic expression (18.4 - 16) * 2850.
@@ -305,14 +323,11 @@ class SymPyReasoningBlock(UniversalBlock):
         raise ValueError(f"disallowed syntax: {type(node).__name__}")
 
     def _compute_variances(
-        self, boq_data: List, benchmarks: Dict, threshold: float
+        self, boq_data: List, benchmarks: Dict
     ) -> List[Dict]:
         variances = []
         for item in boq_data:
-            key = (
-                item.get("item_key")
-                or item.get("description", "").lower().replace(" ", "_")
-            )
+            key = self._row_key(item)
             # An item with `unit_cost: 0` was previously silently falling
             # through to `rate` — explicit None checks now disambiguate.
             actual_raw = item.get("unit_cost")
@@ -330,13 +345,6 @@ class SymPyReasoningBlock(UniversalBlock):
             variance_pct = _eval_symbolic("variance_pct", subs)
             z_score = _eval_symbolic("z_score", subs) if std_dev > 0 else 0.0
 
-            if abs(variance_pct) > threshold * 2:
-                severity = "high"
-            elif abs(variance_pct) > threshold:
-                severity = "medium"
-            else:
-                severity = "low"
-
             variances.append(
                 {
                     "item_key": key,
@@ -345,7 +353,6 @@ class SymPyReasoningBlock(UniversalBlock):
                     "benchmark_avg": avg_cost,
                     "variance_pct": round(variance_pct, 2),
                     "z_score": round(z_score, 3),
-                    "severity": severity,
                     "quantity": item.get("quantity", 1),
                     "unit": item.get("unit", ""),
                 }
@@ -354,7 +361,7 @@ class SymPyReasoningBlock(UniversalBlock):
         return sorted(variances, key=lambda x: abs(x["variance_pct"]), reverse=True)
 
     def _compute_qty_variances(
-        self, boq_data: List, drawing_data: Dict, threshold: float
+        self, boq_data: List, drawing_data: Dict
     ) -> List[Dict]:
         """Quantity variance: each BOQ row matched against a drawing_data entry.
 
@@ -366,11 +373,7 @@ class SymPyReasoningBlock(UniversalBlock):
         """
         out: List[Dict] = []
         for item in boq_data:
-            key = (
-                item.get("item_key")
-                or (item.get("description", "") or "").lower().replace(" ", "_")
-                or item.get("item")
-            )
+            key = self._row_key(item)
             if not key:
                 continue
             dval = drawing_data.get(key)
@@ -388,13 +391,6 @@ class SymPyReasoningBlock(UniversalBlock):
             rate = float(item.get("rate") or item.get("unit_cost") or 0)
             cost_impact = qty_diff * rate
 
-            if abs(variance_pct) > threshold * 2:
-                severity = "high"
-            elif abs(variance_pct) > threshold:
-                severity = "medium"
-            else:
-                severity = "low"
-
             out.append({
                 "item_key": key,
                 "description": item.get("description", key),
@@ -405,7 +401,6 @@ class SymPyReasoningBlock(UniversalBlock):
                 "variance_pct": round(variance_pct, 2),
                 "rate": rate,
                 "cost_impact": round(cost_impact, 2),
-                "severity": severity,
                 "quantity": boq_qty,
                 "unit": item.get("unit", ""),
             })
@@ -427,63 +422,6 @@ class SymPyReasoningBlock(UniversalBlock):
                     "item_key": v["item_key"],
                     "cost_impact": round(impact, 2),
                     "direction": "over" if impact > 0 else "under",
-                    "severity": v["severity"],
                 }
             )
         return sorted(impacts, key=lambda x: abs(x["cost_impact"]), reverse=True)
-
-    def _generate_recommendations(
-        self, variances: List[Dict], spec_data: Dict, drawing_data: Dict
-    ) -> List[Dict]:
-        templates = {
-            "high_over": {
-                "text": "URGENT: {item} is {pct:.1f}% over benchmark. Review supplier pricing and re-tender.",
-                "severity": "critical",
-                "action_items": [
-                    "Re-tender to 3 suppliers",
-                    "Check market rates",
-                    "Negotiate volume discount",
-                ],
-            },
-            "high_under": {
-                "text": "ALERT: {item} is {pct:.1f}% under benchmark. Verify scope and quality compliance.",
-                "severity": "warning",
-                "action_items": [
-                    "Verify specification compliance",
-                    "Check material grade",
-                    "Audit scope inclusion",
-                ],
-            },
-            "medium_over": {
-                "text": "REVIEW: {item} is {pct:.1f}% above benchmark. Monitor and negotiate.",
-                "severity": "medium",
-                "action_items": ["Request quote breakdown", "Compare with market index"],
-            },
-            "medium_under": {
-                "text": "NOTE: {item} is {pct:.1f}% below benchmark. Confirm quality.",
-                "severity": "low",
-                "action_items": [
-                    "Confirm material specification",
-                    "Check labor inclusion",
-                ],
-            },
-        }
-
-        recs = []
-        for v in variances:
-            if v["severity"] == "low":
-                continue
-            direction = "over" if v["variance_pct"] > 0 else "under"
-            tpl = templates.get(f"{v['severity']}_{direction}", templates["medium_over"])
-            recs.append(
-                {
-                    "item_key": v["item_key"],
-                    "recommendation": tpl["text"].format(
-                        item=v["description"], pct=abs(v["variance_pct"])
-                    ),
-                    "severity": tpl["severity"],
-                    "action_items": tpl["action_items"],
-                    "variance_pct": v["variance_pct"],
-                }
-            )
-        return recs

@@ -2161,7 +2161,7 @@ class ConstructionContainer(
             return {"status": "error", "error": "spec_analyzer block unavailable"}
         return await block.process(input_data, params)
     async def sympy_reason(self, input_data: Any, params: Dict) -> Dict:
-        """Delegate to SymPyReasoningBlock: variance analysis + recommendations."""
+        """Delegate to SymPyReasoningBlock: an expression's value, or variances with their formulas."""
         block = self._resolve_block("sympy_reasoning")
         if block is None:
             return {"status": "error", "error": "sympy_reasoning block unavailable"}

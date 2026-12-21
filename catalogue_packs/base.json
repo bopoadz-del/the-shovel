@@ -671,6 +671,13 @@
       ]
     },
     {
+      "id": "workflow:sympy_reason",
+      "fingerprint": "sha256:85037911cb91ad45",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Works out figures symbolically, run through run_workflow: the value of an arithmetic expression (expression), or each bill row (boq_data: item_key, description, rate, quantity, unit) set against the benchmark rate (historical_benchmarks by item_key: avg_cost, std_dev) or the drawing quantity (drawing_data by item_key: qty) the caller gives, with the variance percent, the z-score, the quantity difference and the cost impact, and the formula each came from. For when the user asks to work out an expression, or how far bill rates sit from benchmark rates or bill quantities from drawing quantities. It holds no benchmark and sets no band: it does not call a variance high or low and gives no advice; rows it could not compare are named in items_not_compared. Read the rates and quantities from the documents or ask; how far is too far is for you and the user to judge from the figures."
+    },
+    {
       "id": "workflow:esg_sustainability_report",
       "fingerprint": "sha256:5f4a7ac54da65850",
       "stage": 100,

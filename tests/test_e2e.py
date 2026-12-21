@@ -124,9 +124,12 @@ class TestConstructionBlocks:
         inner = _r(r)
         assert r["status"] == "success"
         assert "variances" in inner
-        assert "recommendations" in inner
+        assert "recommendations" not in inner
+        assert not [v for v in inner["variances"] if "severity" in v]
         assert "cost_impacts" in inner
         assert inner["items_analyzed"] == 3
+        r3 = await b.execute({"boq_data": BOQ_ITEMS}, {})
+        assert _r(r3)["inputs_not_given"] == ["historical_benchmarks or drawing_data"]
 
     @pytest.mark.asyncio
     async def test_boq_processor_file_csv(self):

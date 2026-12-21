@@ -820,3 +820,53 @@ def test_a_safety_briefing_holds_the_rows_given_and_a_filled_gap_feeds_the_next_
         assert f"- {h}: {c} ({s})" in shown, shown
     assert "Permits: permit to work" in shown
     assert f"Not given: control for {gap}" in shown
+
+
+# -- door (symbolic maths): the working and the figures, no band, verdict or advice --
+
+@pytest.mark.parametrize("rate_row, bench, qty_row, drawing_qty", [
+    (("c1", "Concrete in slabs", 460, 120, "m3"), (400, 20),
+     ("b1", "Blockwork walls", 55, 800, "m2"), 905),
+    (("r1", "Reinforcement bars", 2700, 14, "t"), (3000, 150),
+     ("p1", "Plaster", 18.5, 1720, "m2"), 1600),
+])
+def test_figures_are_compared_with_no_fixed_band_and_a_quantity_difference_feeds_the_expression(
+        workflow, rate_row, bench, qty_row, drawing_qty):
+    import ast
+    import re
+
+    from app.agents.driver import catalogue
+
+    def field(answer, name):
+        return ast.literal_eval(re.search(rf"- \*\*{name}:\*\* (.+)", answer).group(1))
+
+    assert "workflow:sympy_reason" in {e["id"] for e in catalogue.entries()}
+    assert routes.cards()["sympy_reason"]["inputs"]["drawing_data"]
+
+    key, desc, rate, qty, unit = rate_row
+    qkey, qdesc, qrate, qqty, qunit = qty_row
+    rows = [{"item_key": key, "description": desc, "rate": rate, "quantity": qty, "unit": unit},
+            {"item_key": qkey, "description": qdesc, "rate": qrate, "quantity": qqty, "unit": qunit},
+            {"item_key": "x9", "description": "Membrane", "rate": 7, "quantity": 300, "unit": "m2"}]
+    first = workflow("sympy_reason", {
+        "boq_data": rows,
+        "historical_benchmarks": {key: {"avg_cost": bench[0], "std_dev": bench[1]}},
+        "drawing_data": {qkey: {"qty": drawing_qty}}})
+    assert first["ok"] is True
+    got = {v["item_key"]: v for v in field(first["answer"], "variances")}
+    assert got[key]["variance_pct"] == round((rate - bench[0]) / bench[0] * 100, 2)
+    assert got[key]["z_score"] == round((rate - bench[0]) / bench[1], 3)
+    assert got[qkey]["qty_diff"] == drawing_qty - qqty
+    assert field(first["answer"], "cost_impacts") == [
+        {"item_key": key, "cost_impact": (rate - bench[0]) * qty,
+         "direction": "over" if rate > bench[0] else "under"}]
+    assert field(first["answer"], "items_not_compared") == ["x9"]
+    for judged in ("severity", "recommendation", "action_items", "high_variance", "URGENT", "REVIEW"):
+        assert judged not in first["answer"], judged
+
+    # the quantity difference and rate the first step returned, worked out as an expression
+    second = workflow("sympy_reason", {"expression": f"({got[qkey]['qty_diff']}) * {got[qkey]['rate']}"})
+    assert field(second["answer"], "value") == got[qkey]["cost_impact"]
+
+    empty = workflow("sympy_reason", {"boq_data": rows})
+    assert "historical_benchmarks or drawing_data" in str(empty)

@@ -313,6 +313,16 @@ submittal_log_generator:
     contract_start_date: Contract start date
     review_days: Engineer review period in days (held default 14 if omitted)
 
+sympy_reason:
+  produces: The value of an arithmetic expression, or each bill row compared with the benchmark rate or the drawing quantity the caller gives - the variance percent, the z-score, the quantity difference and the cost impact, with the formula used - and the rows it could not compare; no band, verdict or advice of its own
+  use_when: The user asks to work out an expression, or how far bill rates sit from benchmark rates or bill quantities from drawing quantities
+  needs: An expression, or bill rows with benchmark rates or drawing quantities read from the documents or stated by the user
+  inputs:
+    expression: An arithmetic expression (digits and + - * / ** ( ) only)
+    boq_data: Bill rows (item_key, description, rate, quantity, unit)
+    historical_benchmarks: Benchmark rates by item_key (avg_cost, std_dev)
+    drawing_data: Drawing quantities by item_key (qty)
+
 tender_bid_analysis:
   produces: A weighted comparison of tender bids with a recommended bidder
   use_when: The user asks to compare, evaluate or rank bids received from contractors
