@@ -55,6 +55,26 @@
         "required": false,
         "basis": "",
         "described_as": "Optional, with match: a column letter as printed, to match only that column's cells."
+      },
+      {
+        "name": "view",
+        "label": "list the rows in view",
+        "type": "boolean",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Optional, with sheet: list every data row once, compact (its id and first few non-empty cells), paged, so a row deep in the sheet is seen without paging to it."
+      },
+      {
+        "name": "ids",
+        "label": "row ids to read whole",
+        "type": "list",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Optional, with sheet: the ids (as this read prints them) of the rows to read whole."
       }
     ],
     "outputs": [
