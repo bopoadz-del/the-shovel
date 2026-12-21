@@ -553,6 +553,7 @@ class DrawingQTOBlock(UniversalBlock):
         max_pages = int(params.get("max_pages", self.config.get("max_pages", 20)))
         min_length = float(params.get("min_length_units", 0.5))  # in input units
         ocr_fallback = bool(params.get("ocr_fallback", True))
+        shape_positions = params.get("shape_positions") is True
 
         measurements: list[dict] = []
         areas: list[dict] = []
@@ -647,18 +648,21 @@ class DrawingQTOBlock(UniversalBlock):
                                 if w < min_length and h < min_length:
                                     continue
                                 area = w * h
-                                areas.append({
+                                shape = {
                                     "type": "rect",
                                     "page": pi + 1,
-                                    # Where the shape sits on the page, in
-                                    # points, so a text can be tied to its edge.
-                                    "bbox_pt": [round(min(r.x0, r.x1), 2), round(min(r.y0, r.y1), 2),
-                                                round(max(r.x0, r.x1), 2), round(max(r.y0, r.y1), 2)],
                                     "width_pt": round(w, 3),
                                     "height_pt": round(h, 3),
                                     "area_pt2": round(area, 3),
                                     "area_scaled": round(area * scale * scale, 6),
-                                })
+                                }
+                                if shape_positions:
+                                    # Where the shape sits on the page, in points, so a
+                                    # text can be tied to its edge. Asked for only: the
+                                    # take-off itself returns what it always returned.
+                                    shape["bbox_pt"] = [round(min(r.x0, r.x1), 2), round(min(r.y0, r.y1), 2),
+                                                        round(max(r.x0, r.x1), 2), round(max(r.y0, r.y1), 2)]
+                                areas.append(shape)
         except Exception as e:
             return {"status": "error", "error": f"PDF drawing read error: {e}"}
 

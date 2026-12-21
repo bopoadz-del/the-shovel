@@ -113,9 +113,10 @@ def _find(project_id: str, wanted: str) -> dict | None:
     return None
 
 
-async def _read(call: ToolCall, name: str, block: str, kinds: tuple[str, ...]) -> dict:
-    """The named document's file through ``block``: ``{"doc", "page", "out"}``
-    on a read, or the tool's error reply under ``"reply"``."""
+async def _read(call: ToolCall, name: str, block: str, kinds: tuple[str, ...],
+                params: dict | None = None) -> dict:
+    """The named document's file through ``block`` (with ``params``):
+    ``{"doc", "page", "out"}`` on a read, or the tool's error reply under ``"reply"``."""
     from app.core import document_ref
     from app.core.offload import off_loop
 
@@ -150,7 +151,7 @@ async def _read(call: ToolCall, name: str, block: str, kinds: tuple[str, ...]) -
     try:
         from app.dependencies import get_block_instance
 
-        out = await get_block_instance(block).process({"file_path": path}, {})
+        out = await get_block_instance(block).process({"file_path": path}, dict(params or {}))
     except Exception as exc:  # noqa: BLE001 -- reported to the model, never raised into the turn
         return {"reply": _error(name, f"the file reader failed on {filename} "
                                       f"({type(exc).__name__}); nothing is known about its content")}
@@ -338,7 +339,7 @@ async def handle_drawing_sheet_read(call: ToolCall) -> dict:
     sheet_page = _page_number(call.args.get("sheet_page"))
     if sheet_page is None:
         return _error(SHEET, "sheet_page is a whole number from 1")
-    got = await _read(call, SHEET, "drawing_qto", (".pdf",))
+    got = await _read(call, SHEET, "drawing_qto", (".pdf",), {"shape_positions": True})
     if "reply" in got:
         return got["reply"]
     out, page = got["out"], got["page"]
