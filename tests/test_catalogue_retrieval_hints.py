@@ -309,6 +309,10 @@ async def test_fetch_longer_than_one_tool_message_comes_in_windows_read_with_cha
     from app.core import doc_index
     monkeypatch.setattr(doc_index, "extract_document_text", lambda path, name: "word " * words)
     monkeypatch.setattr(fetchable, "_effective_fetch_document_max_chars", lambda: 100_000)
+    # This case isolates the generic _tool_result_content windowing (the net for
+    # a provider cap smaller than the handler's own), so neutralise the handler's
+    # own trim-to-cap, which otherwise paginates the result itself.
+    monkeypatch.setattr(fetchable, "_effective_tool_result_max_chars", lambda: 1_000_000)
     out = await handle_fetch_document(_call("fetch_document", {"document_id": "a"}))
     assert out["result"]["truncated"] is False
     whole = json.dumps(out["result"], default=str)
@@ -342,9 +346,10 @@ async def test_fetch_says_when_only_part_of_a_scan_was_read(fetchable, monkeypat
 def test_the_partial_read_rule_reaches_the_entry_the_model_reads(path):
     """The document reader's approved hint states the partial-read rule, and
     the catalogue the model reads (both its public paths) carries it: a read
-    that stopped early is NOT YET READ and never a claim of absence. On the
-    model-led path the document reader has no next window (it takes an id or a
-    name, nothing else), so the rule sends the model to a search for the rest."""
+    that stopped early is NOT YET READ and never a claim of absence. The
+    document reader reads on from where a part ended (its reply's next), and
+    the search can stay inside one document, so the rule names both ways to
+    the rest."""
     from app.agents.driver import catalogue
     if path == "lookup":
         out = catalogue.lookup(["tool:fetch_document"])
@@ -355,7 +360,7 @@ def test_the_partial_read_rule_reaches_the_entry_the_model_reads(path):
     use = entry["when_to_use"]
     assert entry["gaps"].count("when_to_use") == 0
     for token in ("NOT YET READ", "never a claim of absence",
-                  "truncated", "partial_read", "by a search in its own words, or say what was not read"):
+                  "truncated", "partial_read", "read on with next, search inside it by id, or say what was not read"):
         assert token in use, token
 
 

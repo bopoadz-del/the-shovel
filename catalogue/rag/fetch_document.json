@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Document reader",
-    "described_as": "Fetch the content of ONE specific project document by document_id or filename. A document of the company's Master Corpus opens the same way and is labelled with its layer (master_corpus); the project's own document is read first when both hold the name. Use this when the user refers to a specific or attached file. For open-ended questions across the corpus use search_project_documents instead.",
+    "described_as": "Fetch the content of ONE specific project document by document_id or filename. A document of the company's Master Corpus opens the same way and is labelled with its layer (master_corpus); the project's own document is read first when both hold the name. Use this when the user refers to a specific or attached file. For open-ended questions across the corpus use search_project_documents instead. A long document comes in parts: the reply says where this part ends (read_to of the document's length) and its next field gives the call for the following part (start).",
     "inputs": [
       {
         "name": "document_id",
@@ -25,6 +25,19 @@
         "required": false,
         "basis": "",
         "described_as": "The document's original filename (used when the id is not known)."
+      },
+      {
+        "name": "start",
+        "label": "start position",
+        "type": "integer",
+        "unit": "nr",
+        "range": [
+          0,
+          1000000000
+        ],
+        "required": false,
+        "basis": "",
+        "described_as": "Optional: the character position to read from, taken from an earlier reply's read_to (default 0, the start)."
       }
     ],
     "outputs": [
@@ -51,7 +64,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Reads one document's text by id or exact stored name, from its start up to a fixed length (truncated: cut there; partial_read: part of a scan). Of a long one that is the opening only and the read does not go on: reach a later part by a search in its own words. Of several sharing a name one is read, the project's own first; the others are reached by id; a value naming none lists names holding it.",
+    "purpose": "Reads one document's text by id or exact stored name, a fixed length at a time (partial_read: part of a scan). A long one comes in parts: read_to of its length (of) ends this part; next gives the call for the next part (start); or search inside it by document_id. Of several sharing a name the project's own is read first; the others are reached by id; a value naming none lists names holding it.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_project_documents",
@@ -66,7 +79,7 @@
       {
         "kind": "single_passage",
         "role": "supports",
-        "how": "Use it when the question names the document; for a passage in an unnamed document search first. It returns the document from its start, every sheet of a short workbook included; row counts and totals come from the table row tools. A stopped read (truncated, partial_read) is NOT YET READ, never a claim of absence: reach the rest by a search in its own words, or say what was not read."
+        "how": "Use it when the question names the document; for a passage in an unnamed document search first. It returns the document from its start, every sheet of a short workbook included; row counts and totals come from the table row tools. A stopped read (truncated, partial_read) is NOT YET READ, never a claim of absence: read on with next, search inside it by id, or say what was not read."
       },
       {
         "kind": "totals_across_bill_rows",
