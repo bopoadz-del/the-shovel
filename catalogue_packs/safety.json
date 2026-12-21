@@ -441,6 +441,13 @@
       "stage": 100,
       "approved": false,
       "purpose": "Produces a safety compliance audit of site photos, listing the hazards found, run through run_workflow. For when the user asks to check site photos for safety hazards or compliance. Needs site photos, as a list or a single photo file. Inputs (run_workflow params): Site photos (photos), Photo file (file_path), Audit type (audit_type)."
+    },
+    {
+      "id": "workflow:safety_briefing",
+      "fingerprint": "sha256:8b13efb5944eb32b",
+      "stage": 100,
+      "approved": false,
+      "purpose": "Assembles a safety briefing (toolbox talk) from what the caller gives, run through run_workflow: the works (scope), each hazard with its control, the people at risk and the document it was read from (hazards: hazard, control, people_at_risk, source), the PPE, the permits and the emergency arrangements. For when the user asks for a safety briefing for works, from the project's method statement or risk assessment or what the user states. It holds no hazard list and adds no control or advice: a hazard with no control or no source, and a missing PPE, permits or emergency arrangements list, are named in inputs_not_given. Find them in the documents or ask; never supply one yourself."
     }
   ],
   "craft": [

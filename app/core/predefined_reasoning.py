@@ -70,6 +70,7 @@ SCOPED_DISPATCH_ALLOWLIST = frozenset({
     "process_specification_full",
     "progress_tracker",
     "qa_qc_inspection",
+    "safety_briefing",
 })
 
 

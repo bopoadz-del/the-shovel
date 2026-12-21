@@ -1024,6 +1024,30 @@ class TestWirAndDraftsDeliver:
         assert result["status"] == "error"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("scope, hazard, control", [
+        ("Demolition of a single-storey store", "Asbestos in roof sheets", "Survey and licensed removal"),
+        ("Hot works on a fuel line", "Fire", "Hot work permit and fire watch"),
+    ])
+    async def test_safety_briefing_rows_given_then_the_gap_filled(self, container, scope, hazard, control):
+        from app.agents.runtime import _format_safety_briefing
+
+        first = await container.safety_briefing({"hazards": [hazard], "ppe": "gloves"}, {"scope": scope})
+        assert first["hazards"] == [{"hazard": hazard, "control": None, "people_at_risk": None, "source": None}]
+        assert (first["scope"], first["ppe"], first["permits"]) == (scope, ["gloves"], [])
+        assert first["inputs_not_given"] == [
+            f"control for {hazard}", f"source for {hazard}", "permits", "emergency arrangements"]
+
+        # the first result's rows, the control and its source read from the documents
+        rows = [dict(h, control=control, people_at_risk="operatives", source="method statement 2")
+                for h in first["hazards"]]
+        second = await container.safety_briefing({}, {"hazards": rows})
+        assert (second["scope"], second["title"]) == (None, "Safety briefing")
+        assert second["inputs_not_given"] == ["works", "ppe", "permits", "emergency arrangements"]
+        shown = _format_safety_briefing({**second, "emergency_arrangements": ["muster point"]})
+        assert f"- {hazard}: {control}; operatives (method statement 2)" in shown, shown
+        assert "Emergency arrangements: muster point" in shown
+
+    @pytest.mark.asyncio
     async def test_rfp_empty_is_error(self, container):
         result = await container.rfp_draft({}, {})
         assert result["status"] == "error"

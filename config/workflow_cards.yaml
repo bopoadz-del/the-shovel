@@ -283,6 +283,17 @@ risk_register_auto_populate:
     auto_risks: Risks found in documents
     default_owner: Default risk owner
 
+safety_briefing:
+  produces: A safety briefing assembled from what the caller gives - the works, each hazard with its control, the people at risk and the document it was read from, the PPE, the permits and the emergency arrangements - and what was not given; no hazard, control or advice of its own
+  use_when: The user asks for a safety briefing or toolbox talk for works, from the project's method statement, risk assessment or what the user states
+  needs: The works, and the hazards with their controls read from the documents
+  inputs:
+    scope: The works the briefing is for, as stated
+    hazards: Rows read from the documents (hazard, control, people_at_risk, source)
+    ppe: The PPE the documents require
+    permits: The permits the documents require
+    emergency_arrangements: The emergency arrangements the documents state
+
 safety_compliance_audit:
   produces: A safety compliance audit of site photos, listing the hazards found
   use_when: The user asks to check site photos for safety hazards or compliance

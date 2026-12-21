@@ -6566,10 +6566,17 @@ def _format_safety_briefing(payload: dict[str, Any]) -> str:
     if payload.get("briefing"):
         return str(payload["briefing"])
     lines = [f"**{payload.get('title') or 'Safety briefing'}**", ""]
-    if payload.get("note"):
-        lines.append(str(payload["note"]))
     if payload.get("scope"):
-        lines += ["", f"Works: {payload['scope']}"]
+        lines.append(f"Works: {payload['scope']}")
+    for h in payload.get("hazards") or []:
+        parts = [str(h.get(k)) for k in ("control", "people_at_risk") if h.get(k)]
+        src = f" ({h['source']})" if h.get("source") else ""
+        lines.append(f"- {h.get('hazard')}: " + "; ".join(parts) + src)
+    for key in ("ppe", "permits", "emergency_arrangements"):
+        if payload.get(key):
+            lines.append(f"{key.replace('_', ' ').capitalize()}: " + ", ".join(map(str, payload[key])))
+    if payload.get("inputs_not_given"):
+        lines.append("Not given: " + ", ".join(map(str, payload["inputs_not_given"])))
     return "\n".join(lines).strip()
 
 

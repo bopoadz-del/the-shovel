@@ -70,38 +70,60 @@ def _om_outline_from_text(text: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def _safety_briefing_from_text(text: str) -> Optional[Dict[str, Any]]:
-    """Draft a safety briefing from the works the caller describes.
+def _briefing_rows(value: Any) -> List[Dict[str, Any]]:
+    """Rows the caller read from the documents: a list of dicts or strings."""
+    if not value:
+        return []
+    items = value if isinstance(value, (list, tuple)) else [value]
+    return [r if isinstance(r, dict) else {"item": str(r)} for r in items if r]
 
+
+def _safety_briefing_from_text(
+    text: str, params: Optional[Dict[str, Any]] = None
+) -> Optional[Dict[str, Any]]:
+    """Assemble a safety briefing from the works and the rows the caller gives.
+
+    The hazards, each with its control and the document it was read from, and
+    the PPE, permits and emergency arrangements are the caller's, as read from
+    the method statement, risk assessment or the user; each is returned as
+    given, and what is not given is named in ``inputs_not_given``. Nothing is
+    filled in and no advice is added: the model judges.
     (15 Dec: the former hardwired "Green Village diversion" briefing and its
-    haul-road/diversion keyword scan were removed whole — a safety briefing is
-    for the works the caller describes, not one named site; nothing is keyed on
-    wording and no project's own content lives in the code.)
+    haul-road/diversion keyword scan were removed whole.)
     """
+    p = params or {}
     scope = (text or "").strip()
-    if not scope:
+    hazards = []
+    for row in _briefing_rows(p.get("hazards")):
+        name = str(row.get("hazard") or row.get("item") or "").strip()
+        if name:
+            hazards.append({
+                "hazard": name,
+                "control": row.get("control") or None,
+                "people_at_risk": row.get("people_at_risk") or None,
+                "source": row.get("source") or None,
+            })
+    if not scope and not hazards:
         return None
-    headline = scope.splitlines()[0].strip()
-    briefing = (
-        "Safety briefing for the works described below. State the hazards of "
-        "these works and the control for each, the people at risk, the PPE and "
-        "any permits required, and the emergency arrangements; brief every "
-        "worker and record attendance. This is a draft from the operator brief "
-        "— not a substitute for the approved method statement, risk assessment "
-        "or traffic management plan, and it invents no site-specific control.\n\n"
-        f"Works: {scope}"
-    )
+    lists = {
+        key: [str(r.get("item") or r.get("name") or "") for r in _briefing_rows(p.get(key))]
+        for key in ("ppe", "permits", "emergency_arrangements")
+    }
+    missing = [] if scope else ["works"]
+    if not hazards:
+        missing.append("hazards")
+    for h in hazards:
+        missing += [f"{f} for {h['hazard']}" for f in ("control", "source") if not h[f]]
+    missing += [k.replace("_", " ") for k, v in lists.items() if not v]
+    headline = scope.splitlines()[0].strip() if scope else ""
     return {
         "status": "success",
         "action": "safety_briefing",
         "title": f"Safety briefing — {headline[:80]}" if headline else "Safety briefing",
-        "scope": scope,
-        "briefing": briefing,
-        "note": (
-            "Draft from the operator-described works — not an approved method "
-            "statement, risk assessment or TMP. Hazards and controls not "
-            "supplied are to be assessed on site, never invented."
-        ),
+        "scope": scope or None,
+        "hazards": hazards,
+        **lists,
+        "inputs_not_given": missing,
     }
 
 
@@ -2491,16 +2513,19 @@ class ConstructionDocumentsMixin:
         )
 
     async def safety_briefing(self, input_data: Any, params: Dict) -> Dict:
-        text = self._joined_operator_text(input_data, params)
-        draft = _safety_briefing_from_text(text)
+        # The door hands its params over as input_data; a direct caller may use
+        # either. Both are read, params winning, so no given row is dropped.
+        given = {**(input_data if isinstance(input_data, dict) else {}), **(params or {})}
+        text = self._joined_operator_text(given, params)
+        draft = _safety_briefing_from_text(text, given)
         if draft:
             return draft
         return {
             "status": "error",
             "action": "safety_briefing",
             "error": (
-                "Provide the works or activity in the message — cannot draft a "
-                "safety briefing with no facts"
+                "Provide the works or the hazards read from the documents — "
+                "cannot assemble a safety briefing with no facts"
             ),
         }
 

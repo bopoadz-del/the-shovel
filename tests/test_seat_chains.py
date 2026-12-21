@@ -765,3 +765,58 @@ def test_a_cost_estimate_prices_the_rows_at_their_own_rates_and_a_changed_rate_f
         {"name": "overhead", "percent": float(overhead), "amount": round(new_sub * overhead / 100, 2)}]
     assert summary["total_estimate"] == round(new_sub * (1 + overhead / 100), 2)
     assert field(second["answer"], "inputs_not_given") == []
+
+
+# -- door (safety briefing): the works and the rows read from the documents, each with its source, nothing added --
+
+@pytest.mark.parametrize("scope, rows, gap", [
+    ("Excavation of a drainage trench to 2.5 m",
+     [("Collapse of trench sides", "Trench boxes fitted before entry", "method statement 4.2")],
+     "Buried services"),
+    ("Erection of steel frame at level 3",
+     [("Fall from height", "Harness clipped to a static line", "risk assessment row 7"),
+      ("Falling objects", "Exclusion zone below the lift", "lift plan 2")],
+     "Crane overturning"),
+])
+def test_a_safety_briefing_holds_the_rows_given_and_a_filled_gap_feeds_the_next_briefing(
+        workflow, scope, rows, gap):
+    import ast
+    import re
+
+    from app.agents.driver import catalogue
+    from app.agents.runtime import _format_safety_briefing
+
+    def field(answer, name):
+        return ast.literal_eval(re.search(rf"- \*\*{name}:\*\* (.+)", answer).group(1))
+
+    assert "workflow:safety_briefing" in {e["id"] for e in catalogue.entries()}
+    assert routes.cards()["safety_briefing"]["inputs"]["hazards"]
+
+    hazards = [{"hazard": h, "control": c, "source": s} for h, c, s in rows] + [{"hazard": gap}]
+    first = workflow("safety_briefing", {"scope": scope, "hazards": hazards})
+    assert first["ok"] is True
+    assert f"- **scope:** {scope}\n" in first["answer"]
+    held = field(first["answer"], "hazards")
+    assert [(h["hazard"], h["control"], h["source"]) for h in held] == [*rows, (gap, None, None)]
+    assert field(first["answer"], "inputs_not_given") == [
+        f"control for {gap}", f"source for {gap}", "ppe", "permits", "emergency arrangements"]
+    for judged in ("brief every worker", "not a substitute", "note", "assessed on site"):
+        assert judged not in first["answer"], judged
+
+    # the rows the first step returned, the gap filled from the documents, the lists given
+    for h in held:
+        if h["hazard"] == gap:
+            h.update(control="Permit and survey before the work", source="permit register")
+    second = workflow("safety_briefing", {
+        "scope": scope, "hazards": held, "ppe": ["helmet", "boots"],
+        "permits": ["permit to work"], "emergency_arrangements": ["muster point at the gate"]})
+    assert field(second["answer"], "inputs_not_given") == []
+    assert field(second["answer"], "ppe") == ["helmet", "boots"]
+    shown = _format_safety_briefing({
+        "title": scope, "scope": scope, "hazards": field(second["answer"], "hazards"),
+        "permits": field(second["answer"], "permits"),
+        "inputs_not_given": field(first["answer"], "inputs_not_given")})
+    for h, c, s in [*rows, (gap, "Permit and survey before the work", "permit register")]:
+        assert f"- {h}: {c} ({s})" in shown, shown
+    assert "Permits: permit to work" in shown
+    assert f"Not given: control for {gap}" in shown
