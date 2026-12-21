@@ -706,6 +706,31 @@ def default_work_dir(document_id: str, data_dir: str | None) -> str:
     return os.path.join((data_dir or "data").strip(), "bill_plan", document_id)
 
 
+def derive_row_copy(
+    project_id: str, document_id: str, *, work_dir: str | None = None, **readers: Any,
+) -> dict[str, Any]:
+    """Derive one already-stored bill's row copy in a single ops call: plan the
+    whole document, then derive with that plan's own hash. The heavy page reads
+    run here, in the ingest or a dispatched ops task, never in a web request
+    (``bill_derived`` refuses one).
+
+    ``readers`` are the injectable hooks of ``plan_bill_sheet`` and
+    ``derive_bill_sheet`` -- ``classify``, ``page_source``, ``rows_of_reads``,
+    ``states_of_rows`` and ``block`` -- so the same call runs with the live
+    readers (their defaults) or with readers an ops run or a test supplies.
+    A document the plan does not take as a whole bill (not a PDF, already
+    derived, no rows read) comes back as that plan's own skip dict, underived.
+    """
+    from app.core import bill_derived
+
+    plan = bill_derived.plan_bill_sheet(project_id, document_id, work_dir=work_dir, **readers)
+    plan_hash = plan.get("plan_hash")
+    if not plan_hash:
+        return plan
+    return bill_derived.derive_bill_sheet(
+        project_id, document_id, plan_hash=plan_hash, work_dir=work_dir, **readers)
+
+
 def main_from_env(
     env: Mapping[str, str] | None = None, deps: Deps | None = None,
 ) -> int:

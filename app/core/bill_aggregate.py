@@ -949,6 +949,24 @@ def derived_bill_documents(project_id: str, document_id: str | None = None) -> l
     return out
 
 
+def _no_derived_reply(doc: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The reply when a bill has no derived row copy yet: the reason code, and
+    plain words that the rows are not built and which tool still reads the
+    document whole. With ``doc`` the words name that document, and the reply
+    carries its id and name so the next call can read it with that tool."""
+    reply: dict[str, Any] = {"status": "error", "reason": NO_DERIVED_SHEET}
+    if doc is None:
+        reply["message"] = ("No bill in this project has its rows built yet. "
+                            "Read a bill document whole with fetch_document.")
+        return reply
+    name = doc.get("original_name") or ""
+    reply["document_id"] = doc.get("id")
+    reply["filename"] = name
+    reply["message"] = (f"The rows of {name} are not built yet. "
+                        f"Read the document whole with fetch_document.")
+    return reply
+
+
 def _bills_in_scope(
     project_id: str, document_id: str | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str, str]:
@@ -962,12 +980,12 @@ def _bills_in_scope(
     only when it is named."""
     if not document_id:
         docs = derived_bill_documents(project_id)
-        reply = None if docs else {"status": "error", "reason": NO_DERIVED_SHEET}
+        reply = None if docs else _no_derived_reply()
         return docs, reply, project_id, document_ref.OWN
     doc, owner, layer = document_ref.locate(project_id, document_id)
     if doc is not None:
         docs = derived_bill_documents(owner, doc.get("id"))
-        reply = None if docs else {"status": "error", "reason": NO_DERIVED_SHEET}
+        reply = None if docs else _no_derived_reply(doc)
         return docs, reply, owner, layer
     # A value that resolves to nothing is still tried as it is, in each place
     # in turn: a derived copy may name a source that has no row of its own.

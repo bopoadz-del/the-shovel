@@ -376,3 +376,59 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
         assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
     for note in orders:
         assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
+
+
+# -- door (bill reader): a stored bill with no row copy is named, then read after derivation ---
+# The finding: one real bill is stored as a PDF with no derived row copy, so the
+# bill reader can only answer "no_derived_bill_sheet" -- a code word that names
+# neither the document nor a way to read it. Now the reply is plain words that
+# name the document and the tool that still reads it whole (fetch_document), and
+# the derivation (part 2's one ops call, bill_plan_once.derive_row_copy, the
+# existing plan-then-derive pair with its own plan_hash) builds the row copy so
+# the same call then returns the rows and aggregate_ids totals them.
+@pytest.mark.parametrize("make_bill", [
+    lambda: __import__("tests.test_bill_derived", fromlist=["_bill_a"])._bill_a(),
+    lambda: __import__("tests.test_bill_derived", fromlist=["_bill_b"])._bill_b(),
+], ids=["bill-a", "bill-b"])
+async def test_a_stored_bill_with_no_row_copy_is_named_then_read_after_derivation(
+        monkeypatch, tmp_path, make_bill):
+    from scripts import bill_plan_once
+    from app.agents.base import bill_rows as tool
+    from app.agents.core.tool_registry import ToolCall
+    from app.agents.runtime import Agent
+    from app.core import bill_aggregate as agg
+    from tests.test_bill_derived import _BILL, _Docs, _by_page, _source
+
+    words, want, _measure = make_bill()
+    pages = max(w.page for w in words)
+    docs = _Docs(_source(), pages=pages)   # only the source PDF: no row copy yet
+    docs.install(monkeypatch, tmp_path)
+
+    def _call(name, args):
+        agent = Agent(name="t", description="t", system_prompt="t", allowed_blocks=[])
+        return ToolCall(agent=agent, name=name, args=args, project_id="p1")
+
+    # Step 1: the reader names the document and the tool that still reads it.
+    read1 = await tool.handle_bill_rows_read(_call(tool.READ, {"document_id": "src1"}))
+    r1 = read1["result"]
+    assert read1["ok"] is False and r1["reason"] == agg.NO_DERIVED_SHEET
+    assert r1["document_id"] == "src1" and "scan.pdf" in r1["message"]
+    assert "fetch_document" in r1["message"]
+
+    # The derivation: part (2)'s one ops call, fed the readers the test supplies
+    # (the live call takes the real readers by default). Fed step 1's document id.
+    named = r1["document_id"]
+    out = bill_plan_once.derive_row_copy("p1", named, classify=_BILL, page_source=_by_page(words))
+    assert out["derived"] is True and out["rows"] > 0
+
+    # Step 2, fed by step 1's own document id: the same read now returns rows.
+    read2 = await tool.handle_bill_rows_read(_call(tool.READ, {"document_id": named, "section": 1}))
+    r2 = read2["result"]
+    assert read2["ok"] is True and r2["status"] == "success" and r2["rows"]
+    ids = [line.split(" | ", 1)[0] for line in r2["rows"] if line.endswith("| item")]
+
+    # aggregate_ids totals the rows the read named, over the derived copy.
+    derived = agg.derived_bill_documents("p1", named)[0]
+    rows = agg.read_sheet_rows(derived["file_path"])
+    agg_out = agg.aggregate_ids(rows, ids)
+    assert agg_out["count"] == len(ids) > 0 and agg_out["sum"] > 0
