@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, Optional, Tuple
 
-from app.lib.formula_registry import Param, formula
+from app.lib.formula_registry import Param, formula, written_in_full
 
 
 def _figure(value: Any) -> Tuple[Optional[float], Optional[str]]:
@@ -60,7 +60,7 @@ def _one_source(stated: Any, output_per_day: Any, crew_size: Any, hours_per_day:
                               + ", ".join(missing) + " not given (or not above 0)"}
     crew, hours, output = float(crew_size), float(hours_per_day), float(output_per_day)
     return {"manhours_per_unit": crew * hours / output,
-            "worked_from": f"crew {crew:g} x {hours:g} hours of the day / {output:g} a day"}
+            "worked_from": f"crew {written_in_full(crew)} x {written_in_full(hours)} hours of the day / {written_in_full(output)} a day"}
 
 
 @formula(
@@ -76,8 +76,8 @@ def _one_source(stated: Any, output_per_day: Any, crew_size: Any, hours_per_day:
     inputs={
         "stated_manhours_per_unit": Param("man-hour", 0, 1e6, label="man-hours for one unit, as the source states it"),
         "output_per_day": Param("count/d", 0, 1e9, label="output in a working day (units a day)"),
-        "crew_size": Param("count", 0, 1e6, label="crew size (persons) the output is for"),
-        "hours_per_day": Param("h/d", 0, 24, label="hours of the source's working day"),
+        "crew_size": Param("count", 0, 1e6, label="crew size"),
+        "hours_per_day": Param("h/d", 0, 24, label="working hours per day"),
     },
     outputs={"manhours_per_unit": "man-hour", "worked_from": "-", "not_worked": "-"},
     main_output="manhours_per_unit",
@@ -89,7 +89,10 @@ def manhours_per_unit_from_source(
     hours_per_day: float | None = None,
 ) -> dict:
     """MH/unit = stated figure, else crew x hours of the day / output a day."""
-    return _one_source(stated_manhours_per_unit, output_per_day, crew_size, hours_per_day)
+    worked = _one_source(stated_manhours_per_unit, output_per_day, crew_size, hours_per_day)
+    if worked["manhours_per_unit"] is None:
+        raise ValueError(worked["not_worked"])
+    return worked
 
 
 @formula(
@@ -105,9 +108,10 @@ def manhours_per_unit_from_source(
     ),
     inputs={
         "sources": Param("-", label=(
-            "each source by its name: stated_manhours_per_unit, or output_per_day, "
-            "crew_size and hours_per_day; unit; crew_basis (who the crew counts, "
-            "for example the whole gang or the skilled men only)")),
+            "each source by its name, with the man-hours for one unit as it states "
+            "them, or its output in a working day, crew size and working hours per "
+            "day; its unit; and who its crew counts (for example the whole gang or "
+            "the skilled men only)")),
         "stages_of_one_item": Param("-", label="the rows are stages of one finished item (yes / no)"),
     },
     outputs={
@@ -141,7 +145,7 @@ def rate_sources_side_by_side(sources: Dict[str, Any], stages_of_one_item: bool 
         "highest_over_lowest": None, "finished_item_manhours_per_unit": None,
     }
     out["each_source"] = "; ".join(
-        f"{k}: {v['manhours_per_unit']:g} man-hours for one {v['unit'] or 'unit'} ({v['worked_from']}), "
+        f"{k}: {written_in_full(v['manhours_per_unit'])} man-hours for one {v['unit'] or 'unit'} ({v['worked_from']}), "
         f"crew basis {v['crew_basis'] or 'not given'}" if v["manhours_per_unit"] is not None
         else f"{k}: {v['not_worked']}" for k, v in by_source.items())
     reasons = []

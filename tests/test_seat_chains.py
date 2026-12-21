@@ -143,8 +143,9 @@ def test_report_line_is_fed_by_the_measured_quantity_and_the_stock_by_its_reconc
         "hours_this_period": 10, "hours_to_date_previous": h_prev + h_period, "forecast_quantity": 400})
     assert still["productivity_factor_this_period"] is None and "not worked" in still["not_worked"]
     # no hours of the day given: the rate is not worked and says why
-    assert "hours of the working day" in _calc("manhours_per_unit_from_source", {
-        "output_per_day": 20, "crew_size": 5})["not_worked"]
+    from app.lib import construction_formulas as cf
+    refused = cf.run_calculation("manhours_per_unit_from_source", {"output_per_day": 20, "crew_size": 5})
+    assert refused["status"] == "error" and "hours of the working day" in refused["error"]
     stock = _calc("material_stock_reconciliation", {
         "opening_stock": q_prev + 10, "receipts": q_now * 3, "closing_stock": 10, "accounted_for": q_now * 2})
     assert stock["wastage"] == pytest.approx(q_prev + q_now * 3 - q_now * 2)
@@ -553,8 +554,8 @@ def test_two_sources_rates_feed_the_report_line_and_the_stock_feeds_its_wastage(
     assert manhours_per_unit_from_source(stated_manhours_per_unit=stated)["manhours_per_unit"] == stated
     own_day = manhours_per_unit_from_source(output_per_day=output, crew_size=crew, hours_per_day=hours)
     assert own_day["manhours_per_unit"] == pytest.approx(high, rel=1e-9)
-    no_day = manhours_per_unit_from_source(output_per_day=output, crew_size=crew)
-    assert no_day["manhours_per_unit"] is None and "the hours of the working day" in no_day["not_worked"]
+    with pytest.raises(ValueError, match="the hours of the working day"):
+        manhours_per_unit_from_source(output_per_day=output, crew_size=crew)
     assert "needs_input" in rate_sources_side_by_side({})
 
     side = rate_sources_side_by_side({"first": first, "second": second})

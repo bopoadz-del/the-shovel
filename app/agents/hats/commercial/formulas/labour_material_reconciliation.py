@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from app.lib.formula_registry import Param, formula
+from app.lib.formula_registry import Param, formula, written_in_full
 
 
 def _given(value: Any) -> Optional[float]:
@@ -109,7 +109,7 @@ def labour_productivity_report_line(
         out["variance_this_period"] = allow_period - h_period
         out["productivity_factor_this_period"] = h_period / allow_period
     else:
-        reasons.append(f"the quantity this period is {q_period:g} (to date less previous), so this period's "
+        reasons.append(f"the quantity this period is {written_in_full(q_period)} (to date less previous), so this period's "
                        "man-hours for one unit, allowance, variance and factor are not worked")
     prev_f_qty = _given(forecast_quantity_previous)
     if prev_f_qty is None:
@@ -117,7 +117,7 @@ def labour_productivity_report_line(
         if q_prev > 0:
             out["percent_complete_this_period_basis"] = (
                 "no forecast quantity at the previous report was given, so the previous percent complete "
-                f"is worked on the present forecast quantity ({f_qty:g}); if the forecast has moved since, "
+                f"is worked on the present forecast quantity ({written_in_full(f_qty)}); if the forecast has moved since, "
                 "this period's percent is out by that move")
     out["percent_complete_this_period"] = out["percent_complete_to_date"] - q_prev / prev_f_qty * 100
     target = _given(forecast_target_manhours_per_unit)

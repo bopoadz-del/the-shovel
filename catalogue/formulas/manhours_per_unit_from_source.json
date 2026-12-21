@@ -32,7 +32,7 @@
       },
       {
         "name": "crew_size",
-        "label": "crew size (persons) the output is for",
+        "label": "crew size",
         "type": "number",
         "unit": "count",
         "range": [
@@ -44,7 +44,7 @@
       },
       {
         "name": "hours_per_day",
-        "label": "hours of the source's working day",
+        "label": "working hours per day",
         "type": "number",
         "unit": "h/d",
         "range": [

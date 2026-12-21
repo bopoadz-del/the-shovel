@@ -8,7 +8,7 @@
     "inputs": [
       {
         "name": "sources",
-        "label": "each source by its name: stated_manhours_per_unit, or output_per_day, crew_size and hours_per_day; unit; crew_basis (who the crew counts, for example the whole gang or the skilled men only)",
+        "label": "each source by its name, with the man-hours for one unit as it states them, or its output in a working day, crew size and working hours per day; its unit; and who its crew counts (for example the whole gang or the skilled men only)",
         "type": "table",
         "unit": "",
         "range": null,
