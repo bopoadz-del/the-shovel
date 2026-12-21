@@ -529,6 +529,18 @@ def test_a_dated_bar_ends_on_its_last_worked_day_and_the_cut_moves_it_back(workf
                     return d
             d += timedelta(days=1)
 
+    from app.lib import pm_computations
+    from app.schemas.cpm import Activity, CPMInput, Dependency, WorkCalendar
+
+    # the kernel first: both CPM passes date each activity's last worked day on the week given
+    net = CPMInput(activities=[Activity(id=i, name=f"activity {i}", duration=d,
+                                        predecessors=[Dependency(predecessor_id=x) for x in p])
+                               for i, d, p in rows],
+                   project_start=date.fromisoformat(start), calendar=WorkCalendar(work_weekdays=week))
+    for cpm in (pm_computations.compute_cpm, pm_computations.run_cpm):
+        for r in cpm(net).results:
+            assert r.last_worked_day == nth_worked(r.early_finish_day), (cpm.__name__, r)
+
     acts = [{"id": i, "name": f"activity {i}", "duration": d, "predecessors": p} for i, d, p in rows]
     args = {"activities": acts, "work_weekdays": week, "start_date": start}
     bar = workflow("bar_chart", args)["answer"]
