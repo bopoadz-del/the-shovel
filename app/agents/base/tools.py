@@ -123,10 +123,13 @@ async def handle_search_project_documents(call: ToolCall) -> dict:
     # Optional: keep the search to one document's passages. A blank value is
     # the same as not passing it (search the whole project).
     document_id = (args.get("document_id") or "").strip() or None
+    # Without a document_id the call is made exactly as before -- the argument
+    # is added only when one is given, so nothing changes for a project search.
+    scope = {} if document_id is None else {"document_id": document_id}
     results = await search_project_documents(
         project_id, query, top_k, trace_path="tool", turn=turn,
         conversation_id=getattr(call, "conversation_id", None),
-        document_id=document_id,
+        **scope,
     )
     from app.agents.runtime import _effective_tool_result_max_chars
 

@@ -5130,20 +5130,24 @@ async def search_project_documents(
 
     exclude = frozenset(turn.handed) if turn is not None else frozenset()
 
+    # Without a document_id the inner call is made exactly as before: the
+    # argument is appended only when one is given, so the whole-project search
+    # (and any stand-in for these functions) is called with its old arguments.
+    scope = () if document_id is None else (document_id,)
     if retrieval_worker.enabled():
         # Retrieval's CPU work runs in the worker process (its own GIL).
         from app.core.privileges import caller_role
 
         results, trace = await retrieval_worker.call(
             retrieval_worker.search_documents_job, project_id, query, top_k, caller_role(),
-            exclude, document_id,
+            exclude, *scope,
         )
     else:
         from app.core.offload import to_thread_in
 
         results, trace = await to_thread_in(
             "retrieval", _search_project_documents_traced, project_id, query, top_k, exclude,
-            document_id,
+            *scope,
         )
     if turn is not None:
         turn.record_search(
