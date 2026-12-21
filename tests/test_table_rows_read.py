@@ -205,3 +205,25 @@ def test_sheet_index_columns_is_widest_filled_cell(rows, width):
     (entry,) = table_rows.sheet_index([("S", rows)])
     assert entry["columns"] == width
     assert entry["rows"] == sum(1 for r in rows if any(r))
+
+
+# -- rows in view, then chosen rows read whole by id (covers read_table view/ids) ---
+@pytest.mark.parametrize("book,sheet,n_data", [
+    (TRACKER, 1, 3),   # Footings, Columns, Slab under a two-row header
+    (LOG, 1, 3),       # Mon, Tue, Wed under a two-row header
+])
+def test_rows_in_view_lists_every_row_then_an_id_reads_one_whole(book, sheet, n_data):
+    cells = _cells(book)
+    view = table_rows.read_table(cells, sheet, view=True)
+    assert view["status"] == "ok"
+    lines = view["rows_in_view"]
+    assert view["rows_total"] == n_data and len(lines) == n_data
+    vids = [ln.split(" | ", 1)[0] for ln in lines]
+    assert all(row_ids.ROW_ID_RE.fullmatch(v) for v in vids)
+    # A row deep in the sheet (the last one) is seen without paging to it, and
+    # its id reads the whole row back; a made-up id is refused, not mismatched.
+    chosen = vids[-1]
+    whole = table_rows.read_table(cells, sheet, ids=[chosen, "zzzzzz-9.9"])
+    assert whole["status"] == "ok"
+    assert [ln.split(" | ", 1)[0] for ln in whole["rows"]] == [chosen]
+    assert [r["id"] for r in whole["refused"]] == ["zzzzzz-9.9"]
