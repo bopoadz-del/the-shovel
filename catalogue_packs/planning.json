@@ -329,6 +329,44 @@
         "result": "3 supervisors; 1 HSE officer; 1 document controller; 5 supervision staff in all (calculator run)"
       },
       "verified_by": "run"
+    },
+    {
+      "id": "formula:manhours_per_unit_from_source",
+      "fingerprint": "sha256:8e7225888fe084fc",
+      "approved": false,
+      "purpose": "Man-hours for one unit of work from one source's rate: a stated man-hours figure is taken as it is; otherwise the source's crew size times the hours of ITS working day over its output in a day. The crew and the hours of the day are the source's own inputs and are never assumed; with one missing nothing is worked and the result names what is missing.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:productivity_rate",
+          "difference": "productivity_rate gives output per man-hour from a quantity and the hours spent; manhours_per_unit_from_source turns one source's stated rate or daily crew output into man-hours for one unit."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When several sources are to be compared for one item: that is rate_sources_side_by_side, which works each source the same way.",
+      "example": {
+        "given": "a source's output 24 m2 a day by a crew of 3 on a 9-hour day",
+        "result": "man-hours for one unit 1.125 (calculator run)"
+      },
+      "verified_by": "run"
+    },
+    {
+      "id": "formula:rate_sources_side_by_side",
+      "fingerprint": "sha256:28575c463d7c2266",
+      "approved": false,
+      "purpose": "Several sources' rates for one item side by side: each source's man-hours for one unit worked with its own crew and its own hours of the day, whether the units agree, whether the crews are on the same basis (whole gang or skilled men only, as the caller states for each), and the lowest, the highest and the highest over the lowest. Rows the caller says are stages of one finished item (coats, lifts) are added into the finished item's man-hours for one unit. It picks no figure, averages nothing and gives no status word: the user chooses.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:manhours_per_unit_from_source",
+          "difference": "manhours_per_unit_from_source works one source; rate_sources_side_by_side works several for one item and shows how far apart they are."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the units differ (m3 against m2) or the crews are not on the same basis: the spread is not worked and the result says why; never convert one unit into another without the stated thickness.",
+      "example": {
+        "given": "first source 500 m3 a day, crew 2, 8-hour day; second 600 m3 a day, crew 6, 10-hour day; both whole gang",
+        "result": "first 0.032, second 0.1 man-hours for one m3; highest over lowest 3.125 (calculator run)"
+      },
+      "verified_by": "run"
     }
   ],
   "knowledge": [
@@ -1178,6 +1216,97 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "planning.craft.two_sources_one_unit_different_rates",
+      "kind": "example",
+      "text": "Worked case for formula:rate_sources_side_by_side: given {\"sources\": {\"first\": {\"unit\": \"m3\", \"crew_basis\": \"whole gang\", \"output_per_day\": 500, \"crew_size\": 2, \"hours_per_day\": 8}, \"second\": {\"unit\": \"m3\", \"crew_basis\": \"whole gang\", \"output_per_day\": 600, \"crew_size\": 6, \"hours_per_day\": 10}}} the calculator gives {\"lowest_manhours_per_unit\": 0.032, \"highest_manhours_per_unit\": 0.1, \"highest_over_lowest\": 3.125}.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.stated_manhours_taken_as_given",
+      "kind": "example",
+      "text": "Worked case for formula:manhours_per_unit_from_source: given {\"stated_manhours_per_unit\": 2.4, \"hours_per_day\": 9} the calculator gives {\"manhours_per_unit\": 2.4, \"worked_from\": \"man-hours for one unit as stated\"}.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.crew_missing_rate_not_worked",
+      "kind": "example",
+      "text": "Worked case for formula:manhours_per_unit_from_source: given {\"output_per_day\": 3, \"hours_per_day\": 9} the calculator gives {\"status\": \"needs_input\", \"error\": \"not worked: no man-hours for one unit stated, and the crew size not given (or not above 0) The Man-hours for one unit from a source's rate calculator needs the crew size. What crew size should I use?\"}.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.method_document_gives_no_rate",
+      "kind": "example",
+      "text": "Worked case for formula:manhours_per_unit_from_source: given {} the calculator gives {\"status\": \"needs_input\", \"error\": \"not worked: no man-hours for one unit stated, and the output in a working day, the crew size, the hours of the working day not given (or not above 0) The Man-hours for one unit from a source's rate calculator needs the output in a working day (units a day), crew size and working hours per day. What values should I use for the output in a working day (units a day), crew size and working hours per day?\"}.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.scenario_rate_kept_beside_not_chosen",
+      "kind": "example",
+      "text": "Worked case for formula:rate_sources_side_by_side: given {\"sources\": {\"scenario\": {\"unit\": \"m2\", \"crew_basis\": \"whole gang\", \"stated_manhours_per_unit\": 3.6}, \"project source\": {\"unit\": \"m2\", \"crew_basis\": \"whole gang\", \"stated_manhours_per_unit\": 3.2}}} the calculator gives {\"lowest_manhours_per_unit\": 3.2, \"highest_manhours_per_unit\": 3.6, \"highest_over_lowest\": 1.125}.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.units_differ_spread_not_worked",
+      "kind": "example",
+      "text": "Worked case for formula:rate_sources_side_by_side: given {\"sources\": {\"first\": {\"unit\": \"m3\", \"crew_basis\": \"whole gang\", \"output_per_day\": 650, \"crew_size\": 4, \"hours_per_day\": 8}, \"second\": {\"unit\": \"m2\", \"crew_basis\": \"whole gang\", \"output_per_day\": 650, \"crew_size\": 4, \"hours_per_day\": 8}}} the calculator gives {\"units_agree\": false, \"highest_over_lowest\": null}.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.finished_item_is_sum_of_its_stages",
+      "kind": "example",
+      "text": "Worked case for formula:rate_sources_side_by_side: given {\"sources\": {\"base coat\": {\"unit\": \"m2\", \"crew_basis\": \"whole gang\", \"output_per_day\": 24, \"crew_size\": 3, \"hours_per_day\": 9}, \"finish coat\": {\"unit\": \"m2\", \"crew_basis\": \"whole gang\", \"output_per_day\": 36, \"crew_size\": 3, \"hours_per_day\": 9}}, \"stages_of_one_item\": true} the calculator gives {\"finished_item_manhours_per_unit\": 1.875}.",
+      "source": "owner's rate guidance worked examples, re-made with invented figures (calculator run)",
+      "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false,
+      "verified_by": "run"
     }
   ],
   "rag": [

@@ -1,0 +1,144 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "formula:material_stock_reconciliation",
+  "kind": "formula",
+  "facts": {
+    "name": "Stock reconciliation of a material at a production unit",
+    "described_as": "Stock reconciliation of one material at a production unit (a batching or asphalt plant, a bar yard, a precast yard, a stock of made units): opening stock plus receipts gives the sub-total; less the closing stock gives the consumption; less what is accounted for (the theoretical consumption of what was produced, or the issues) gives the wastage, and its percent of what is accounted for. With an allowed wastage percent given, the excess over it.",
+    "inputs": [
+      {
+        "name": "opening_stock",
+        "label": "opening stock",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "receipts",
+        "label": "receipts (or units produced) in the period",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "closing_stock",
+        "label": "closing stock (physical count)",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "accounted_for",
+        "label": "accounted for: theoretical consumption of what was produced, or the issues",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": true,
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
+        "name": "allowed_wastage_percent",
+        "label": "allowed wastage percent (the project's own)",
+        "type": "number",
+        "unit": "%",
+        "range": [
+          0,
+          100
+        ],
+        "required": false,
+        "basis": ""
+      }
+    ],
+    "outputs": [
+      {
+        "name": "sub_total",
+        "unit": "count",
+        "main": false
+      },
+      {
+        "name": "consumption",
+        "unit": "count",
+        "main": false
+      },
+      {
+        "name": "wastage",
+        "unit": "count",
+        "main": false
+      },
+      {
+        "name": "wastage_percent",
+        "unit": "%",
+        "main": true
+      },
+      {
+        "name": "excess_wastage_percent",
+        "unit": "%",
+        "main": false
+      },
+      {
+        "name": "not_worked",
+        "unit": "",
+        "main": false
+      }
+    ],
+    "call": {
+      "tool": "construction_calc",
+      "arguments": {
+        "calculation": "material_stock_reconciliation"
+      },
+      "inputs_as": "params"
+    },
+    "cites": {
+      "standard": null,
+      "credit": "Stock reconciliation of a material at a production unit"
+    },
+    "source": {
+      "registry": "formula",
+      "owner": "commercial",
+      "file": "app/agents/hats/commercial/formulas/labour_material_reconciliation.py"
+    },
+    "required_groups": [],
+    "feeds": [],
+    "fed_by": []
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": [],
+    "example": {
+      "inputs": {
+        "opening_stock": 200,
+        "receipts": 800,
+        "closing_stock": 150,
+        "accounted_for": 800,
+        "allowed_wastage_percent": 5
+      },
+      "outputs": {
+        "sub_total": 1000.0,
+        "consumption": 850.0,
+        "wastage": 50.0,
+        "wastage_percent": 6.25,
+        "excess_wastage_percent": 1.25
+      }
+    }
+  }
+}

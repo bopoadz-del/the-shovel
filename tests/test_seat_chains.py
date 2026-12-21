@@ -273,6 +273,143 @@ def test_as_built_out_of_tolerance_is_not_approved_and_the_fixed_figure_then_is(
     assert "APPROVED" in again and "Every compared measurement is within the tolerance" in again
 
 
+def _calc(name, params):
+    from app.agents.hats.commercial.formulas import labour_material_reconciliation
+    from app.agents.hats.planning.formulas import rate_sources
+    from app.lib import construction_formulas as cf, formula_registry
+    # the calculator the registry runs is the one written in its subject's formulas file
+    assert formula_registry.get(name).fn.__module__ in (rate_sources.__name__, labour_material_reconciliation.__name__)
+    env = cf.run_calculation(name, params)
+    assert env.get("status") == "success", env
+    return env["result"]
+
+
+@pytest.mark.parametrize("q_prev, q_now, h_prev, h_period", [(60, 150, 220, 300), (0, 40, 0, 100)])
+def test_report_line_is_fed_by_the_measured_quantity_and_the_stock_by_its_reconciliation(q_prev, q_now, h_prev, h_period):
+    # the first step: a source's daily output turned into the budget man-hours for one unit
+    rate = _calc("manhours_per_unit_from_source", {"output_per_day": 20, "crew_size": 5, "hours_per_day": 8})
+    budget = rate["manhours_per_unit"]
+    line = _calc("labour_productivity_report_line", {
+        "budget_manhours_per_unit": budget, "quantity_to_date": q_now, "quantity_to_date_previous": q_prev,
+        "hours_this_period": h_period, "hours_to_date_previous": h_prev, "forecast_quantity": 400})
+    allowance = (q_now - q_prev) * budget
+    assert line["budget_allowance_this_period"] == pytest.approx(allowance)
+    assert line["variance_this_period"] == pytest.approx(allowance - h_period)
+    assert line["productivity_factor_to_date"] == pytest.approx((h_prev + h_period) / (q_now * budget))
+    # the same budget given as hours over a quantity works the same allowance; with the quantity missing it asks
+    whole = _calc("labour_productivity_report_line", {
+        "budget_hours": budget * 400, "budget_quantity": 400, "quantity_to_date": q_now,
+        "quantity_to_date_previous": q_prev, "hours_this_period": h_period, "hours_to_date_previous": h_prev,
+        "forecast_quantity": 400})
+    assert whole["budget_allowance_to_date"] == pytest.approx(line["budget_allowance_to_date"])
+    from app.lib import construction_formulas as cf
+    asked = cf.run_calculation("labour_productivity_report_line", {
+        "budget_hours": budget * 400, "quantity_to_date": q_now, "quantity_to_date_previous": q_prev,
+        "hours_this_period": h_period, "hours_to_date_previous": h_prev, "forecast_quantity": 400})
+    assert asked["status"] == "needs_input" and asked["missing"] == ["budget_manhours_per_unit"]
+    # nothing moved this period: the per-period figures are not worked, never zero
+    still = _calc("labour_productivity_report_line", {
+        "budget_manhours_per_unit": budget, "quantity_to_date": q_now, "quantity_to_date_previous": q_now,
+        "hours_this_period": 10, "hours_to_date_previous": h_prev + h_period, "forecast_quantity": 400})
+    assert still["productivity_factor_this_period"] is None and "not worked" in still["not_worked"]
+    # no hours of the day given: the rate is not worked and says why
+    from app.lib import construction_formulas as cf
+    refused = cf.run_calculation("manhours_per_unit_from_source", {"output_per_day": 20, "crew_size": 5})
+    assert refused["status"] == "needs_input" and "hours of the working day" in refused["error"]
+    assert refused["missing"] == ["hours_per_day"]
+    stock = _calc("material_stock_reconciliation", {
+        "opening_stock": q_prev + 10, "receipts": q_now * 3, "closing_stock": 10, "accounted_for": q_now * 2})
+    assert stock["wastage"] == pytest.approx(q_prev + q_now * 3 - q_now * 2)
+    assert stock["excess_wastage_percent"] is None and "allowed wastage" in stock["not_worked"]
+    allowed = _calc("material_stock_reconciliation", {
+        "opening_stock": q_prev + 10, "receipts": q_now * 3, "closing_stock": 10, "accounted_for": q_now * 2,
+        "allowed_wastage_percent": 2})
+    assert allowed["excess_wastage_percent"] == pytest.approx(stock["wastage_percent"] - 2)
+    waste = _calc("material_wastage_percent", {
+        "theoretical_production": stock["consumption"], "agreed_production": q_now * 2})
+    assert waste["wastage_percent"] == pytest.approx(stock["wastage_percent"])
+
+
+@pytest.mark.parametrize("hours_a, hours_b", [(8, 10), (9, 6)])
+def test_sources_side_by_side_each_use_their_own_day_and_stages_add_into_the_item(hours_a, hours_b):
+    one = {"output_per_day": 16, "crew_size": 2, "hours_per_day": hours_a, "unit": "m2", "crew_basis": "whole gang"}
+    stated = _calc("manhours_per_unit_from_source", {k: one[k] for k in ("output_per_day", "crew_size", "hours_per_day")})["manhours_per_unit"]
+    other = {"stated_manhours_per_unit": stated * 2, "unit": "m2", "crew_basis": "whole gang"}
+    side = _calc("rate_sources_side_by_side", {"sources": {"first": one, "second": other}})
+    assert side["highest_over_lowest"] == pytest.approx(2.0)
+    from app.lib import construction_formulas as cf
+    assert cf.run_calculation("rate_sources_side_by_side", {"sources": {}})["missing"] == ["sources"]
+    third = {"output_per_day": 16, "crew_size": 2, "hours_per_day": hours_b, "unit": "m2", "crew_basis": "skilled only"}
+    mixed = _calc("rate_sources_side_by_side", {"sources": {"first": one, "third": third}})
+    assert mixed["crew_bases_agree"] is False and mixed["highest_over_lowest"] is None
+    stages = _calc("rate_sources_side_by_side", {"sources": {"base coat": one, "finish coat": other},
+                                                 "stages_of_one_item": True})
+    assert stages["finished_item_manhours_per_unit"] == pytest.approx(stated * 3)
+    # a source without its hours of the day is named with what it lacks, where the model reads it
+    short = _calc("rate_sources_side_by_side", {"sources": {"first": one, "fourth": {**third, "hours_per_day": None}}})
+    assert "fourth: not worked" in short["each_source"] and "hours of the working day" in short["each_source"]
+
+
+
+@pytest.mark.parametrize("forecast_now, forecast_prev", [(400, 320), (250, 500)])
+def test_this_periods_percent_says_when_it_is_worked_on_the_present_forecast(forecast_now, forecast_prev):
+    budget = _calc("manhours_per_unit_from_source", {"output_per_day": 25, "crew_size": 4, "hours_per_day": 9})
+    base = {"budget_manhours_per_unit": budget["manhours_per_unit"], "quantity_to_date": 150,
+            "quantity_to_date_previous": 60, "hours_this_period": 120, "hours_to_date_previous": 90,
+            "forecast_quantity": forecast_now}
+    given = _calc("labour_productivity_report_line", {
+        **base, "forecast_quantity_previous": forecast_prev, "forecast_target_manhours_per_unit": 1.5,
+        "project_total_manhours_at_forecast": 40 * forecast_now, "quantity_to_date_unit": " m2 "})
+    assert given["forecast_manhours"] == pytest.approx(1.5 * forecast_now) and given["quantity_unit"] == "m2"
+    assert given["allowance_to_date_percent_of_project"] == pytest.approx(
+        given["budget_allowance_to_date"] / (40 * forecast_now) * 100)
+    assert given["allowance_this_period_percent_of_project"] == pytest.approx(
+        given["budget_allowance_this_period"] / (40 * forecast_now) * 100)
+    assert given["percent_complete_this_period"] == pytest.approx(150 / forecast_now * 100 - 60 / forecast_prev * 100)
+    assert "percent_complete_this_period_basis" not in given
+    # the previous forecast left out: the same line works the previous percent on today's forecast and says so
+    bare = _calc("labour_productivity_report_line", base)
+    moved = given["percent_complete_this_period"] - bare["percent_complete_this_period"]
+    assert moved == pytest.approx(60 / forecast_now * 100 - 60 / forecast_prev * 100)
+    assert f"present forecast quantity ({forecast_now:g})" in bare["percent_complete_this_period_basis"]
+    # nothing measured yet: the to-date rate and factor are not worked, never zero
+    none_yet = _calc("labour_productivity_report_line", {**base, "quantity_to_date": 0, "quantity_to_date_previous": 0})
+    assert none_yet["productivity_factor_to_date"] is None and "no quantity to date" in none_yet["not_worked"]
+
+
+@pytest.mark.parametrize("bad_row, what", [
+    ({"output_per_day": "16 m2", "crew_size": 2, "hours_per_day": 8}, "the output in a working day is given as '16 m2'"),
+    ({"stated_manhours_per_unit": "1.5 mh/m2"}, "the man-hours for one unit is given as '1.5 mh/m2'"),
+])
+def test_a_source_figure_typed_as_text_comes_back_as_that_sources_reason(bad_row, what):
+    good = _calc("manhours_per_unit_from_source", {"output_per_day": 20, "crew_size": 3, "hours_per_day": 8})
+    plain = {"stated_manhours_per_unit": good["manhours_per_unit"], "unit": "m2", "crew_basis": "whole gang"}
+    side = _calc("rate_sources_side_by_side", {"sources": {
+        "first": plain, "second": {**bad_row, "unit": "m2", "crew_basis": "whole gang"}}})
+    assert f"second: not worked: {what}, which is not a number" in side["each_source"]
+    assert side["by_source"]["first"]["manhours_per_unit"] == pytest.approx(good["manhours_per_unit"])
+    assert side["highest_over_lowest"] is None and "1 source(s) give a figure" in side["not_worked"]
+
+
+@pytest.mark.parametrize("basis_a, basis_b", [("whole gang", "skilled men only"), ("skilled men only", None)])
+def test_stages_on_different_crew_bases_are_not_added(basis_a, basis_b):
+    coat = _calc("manhours_per_unit_from_source", {"output_per_day": 30, "crew_size": 3, "hours_per_day": 10})
+    row = {"stated_manhours_per_unit": coat["manhours_per_unit"], "unit": "m2", "crew_basis": basis_a}
+    same = _calc("rate_sources_side_by_side", {"sources": {"first coat": row, "second coat": row},
+                                               "stages_of_one_item": True})
+    assert same["finished_item_manhours_per_unit"] == pytest.approx(2 * coat["manhours_per_unit"])
+    apart = _calc("rate_sources_side_by_side", {"sources": {
+        "first coat": row, "second coat": {**row, "crew_basis": basis_b}}, "stages_of_one_item": True})
+    assert apart["finished_item_manhours_per_unit"] is None
+    assert apart["crew_bases_agree"] is False and "not on the same basis" in apart["not_worked"]
+    other_unit = _calc("rate_sources_side_by_side", {"sources": {
+        "first coat": row, "second coat": {**row, "unit": "m3"}}, "stages_of_one_item": True})
+    assert other_unit["finished_item_manhours_per_unit"] is None and "units are not the same" in other_unit["not_worked"]
+    lacking = _calc("rate_sources_side_by_side", {"sources": {
+        "first coat": row, "second coat": {"unit": "m2", "crew_basis": basis_a}}, "stages_of_one_item": True})
+    assert lacking["finished_item_manhours_per_unit"] is None and "a stage has no figure" in lacking["not_worked"]
+
+
 # -- door (reading a long document): read on from where it stopped, search inside one doc --
 
 
@@ -635,6 +772,104 @@ def test_a_note_is_found_by_its_name_and_every_door_it_names_is_open(pack_name):
         assert set(re.findall(r"\bkernel:[a-z]+", note["text"])) - {f"kernel:{pack_name}"}, note["id"]
     for note in orders:
         assert re.search(r"\b(?:tool|workflow|formula):", note["text"]), note["id"]
+
+
+# ------------- rates of two sources -> the report line; stock -> its wastage
+# Each source is worked on its own crew and day: MH/unit = crew x hours / output.
+# The rate the user takes feeds the report line: allowance = qty x rate,
+# variance = allowance - hours, factor = hours / allowance, % = qty / forecast.
+# The stock's consumption and what it accounts for feed the wastage percent.
+
+@pytest.mark.parametrize(
+    "stated, output, crew, hours, low, high, q_prev, q_now, h_prev, h_period, forecast, "
+    "target, total, period_line, to_date_line, pct_period, project_pcts, stock, wastage", [
+        # 0.5 stated; 4 x 10 / 40 = 1.0 -> low 0.5, high 1.0, ratio 2, stages 1.5.
+        # rate 1.0: qty 300 this period, hours to date 180 + 330 = 510; allowance
+        # 300 / 500; MH/unit 330/300 = 1.1, 510/500 = 1.02; variance -30 / -10;
+        # % 500/1000 = 50, less 200/1000 = 20 -> 30; forecast MH 1000 x 0.9 = 900;
+        # of a 20,000 project: 300 -> 1.5 %, 500 -> 2.5 %.
+        # stock 120 + 900 = 1020; less 80 = 940; less 900 = 40 -> 4.444 %; over 3 % by 1.444.
+        (0.5, 40.0, 4.0, 10.0, 0.5, 1.0, 200.0, 500.0, 180.0, 330.0, 1000.0,
+         0.9, 20000.0, (300.0, 1.1, -30.0, 1.1), (500.0, 1.02, -10.0, 1.02), 30.0, (1.5, 2.5),
+         (120.0, 900.0, 80.0, 900.0, 3.0), (1020.0, 940.0, 40.0, 40 / 9, 40 / 9 - 3)),
+        # 0.6 stated; 5 x 8 / 50 = 0.8 -> low 0.6, high 0.8, ratio 1.333, stages 1.4.
+        # rate 0.8, first report: qty 250, hours 190; allowance 200; MH/unit 0.76;
+        # variance +10; factor 0.95; % 250/500 = 50 both; forecast MH 500 x 0.75 = 375;
+        # of a 10,000 project: 200 -> 2 %.
+        # stock 50 + 500 = 550; less 30 = 520; less 500 = 20 -> 4 %; no allowed % given.
+        (0.6, 50.0, 5.0, 8.0, 0.6, 0.8, 0.0, 250.0, 0.0, 190.0, 500.0,
+         0.75, 10000.0, (200.0, 0.76, 10.0, 0.95), (200.0, 0.76, 10.0, 0.95), 50.0, (2.0, 2.0),
+         (50.0, 500.0, 30.0, 500.0, None), (550.0, 520.0, 20.0, 4.0, None)),
+    ])
+def test_two_sources_rates_feed_the_report_line_and_the_stock_feeds_its_wastage(
+        stated, output, crew, hours, low, high, q_prev, q_now, h_prev, h_period, forecast,
+        target, total, period_line, to_date_line, pct_period, project_pcts, stock, wastage):
+    from app.agents.hats.commercial.formulas.labour_material_reconciliation import (
+        labour_productivity_report_line, material_stock_reconciliation, material_wastage_percent)
+    from app.agents.hats.planning.formulas.rate_sources import (
+        manhours_per_unit_from_source, rate_sources_side_by_side)
+
+    gang = {"unit": "m2", "crew_basis": "whole gang"}
+    first = {**gang, "stated_manhours_per_unit": stated}
+    second = {**gang, "output_per_day": output, "crew_size": crew, "hours_per_day": hours}
+    assert manhours_per_unit_from_source(stated_manhours_per_unit=stated)["manhours_per_unit"] == stated
+    own_day = manhours_per_unit_from_source(output_per_day=output, crew_size=crew, hours_per_day=hours)
+    assert own_day["manhours_per_unit"] == pytest.approx(high, rel=1e-9)
+    refused = manhours_per_unit_from_source(output_per_day=output, crew_size=crew)
+    assert "the hours of the working day" in refused["error"] and refused["needs_input"] == ["hours_per_day"]
+    assert manhours_per_unit_from_source()["needs_input"] == ["output_per_day", "crew_size", "hours_per_day"]
+    assert "needs_input" in rate_sources_side_by_side({})
+
+    side = rate_sources_side_by_side({"first": first, "second": second})
+    assert (side["units_agree"], side["crew_bases_agree"]) == (True, True)
+    assert side["lowest_manhours_per_unit"] == pytest.approx(low, rel=1e-9)
+    assert side["highest_manhours_per_unit"] == pytest.approx(high, rel=1e-9)
+    assert side["highest_over_lowest"] == pytest.approx(high / low, rel=1e-9)
+    typed = rate_sources_side_by_side({"first": first, "typed": {**second, "output_per_day": f"{output:g} m2"}})
+    assert typed["by_source"]["typed"]["manhours_per_unit"] is None
+    assert f"'{output:g} m2'" in typed["by_source"]["typed"]["not_worked"]
+    stages = rate_sources_side_by_side({"coat 1": first, "coat 2": second}, stages_of_one_item=True)
+    assert stages["finished_item_manhours_per_unit"] == pytest.approx(low + high, rel=1e-9)
+    skilled = rate_sources_side_by_side({"coat 1": first, "coat 2": {**second, "crew_basis": "skilled only"}},
+                                        stages_of_one_item=True)
+    assert skilled["finished_item_manhours_per_unit"] is None and "not on the same basis" in skilled["not_worked"]
+
+    # the user takes the higher source's rate; the report line is fed by it
+    rate = side["highest_manhours_per_unit"]
+    common = dict(quantity_to_date=q_now, quantity_to_date_previous=q_prev, hours_this_period=h_period,
+                  hours_to_date_previous=h_prev, forecast_quantity=forecast,
+                  forecast_target_manhours_per_unit=target, project_total_manhours_at_forecast=total)
+    line = labour_productivity_report_line(budget_manhours_per_unit=rate, **common)
+    from_budget = labour_productivity_report_line(budget_hours=rate * forecast, budget_quantity=forecast, **common)
+    assert from_budget["budget_manhours_per_unit"] == pytest.approx(rate, rel=1e-9)
+    got_period = (line["budget_allowance_this_period"], line["actual_manhours_per_unit_this_period"],
+                  line["variance_this_period"], line["productivity_factor_this_period"])
+    got_to_date = (line["budget_allowance_to_date"], line["actual_manhours_per_unit_to_date"],
+                   line["variance_to_date"], line["productivity_factor_to_date"])
+    assert got_period == pytest.approx(period_line, rel=1e-9)
+    assert got_to_date == pytest.approx(to_date_line, rel=1e-9)
+    assert line["percent_complete_to_date"] == pytest.approx(q_now / forecast * 100, rel=1e-9)
+    assert line["percent_complete_this_period"] == pytest.approx(pct_period, rel=1e-9)
+    assert ("percent_complete_this_period_basis" in line) is (q_prev > 0)
+    assert line["forecast_manhours"] == pytest.approx(forecast * target, rel=1e-9)
+    assert line["manhours_at_forecast_quantity_budget_rate"] == pytest.approx(forecast * rate, rel=1e-9)
+    assert (line["allowance_this_period_percent_of_project"],
+            line["allowance_to_date_percent_of_project"]) == pytest.approx(project_pcts, rel=1e-9)
+    still = labour_productivity_report_line(budget_manhours_per_unit=rate, **{**common, "quantity_to_date_previous": q_now})
+    assert still["productivity_factor_this_period"] is None and "quantity this period is 0" in still["not_worked"]
+
+    opening, receipts, closing, accounted, allowed = stock
+    rec = material_stock_reconciliation(opening, receipts, closing, accounted, allowed)
+    sub_total, consumption, wasted, pct, excess = wastage
+    assert (rec["sub_total"], rec["consumption"], rec["wastage"], rec["wastage_percent"]) == pytest.approx(
+        (sub_total, consumption, wasted, pct), rel=1e-9)
+    if excess is None:
+        assert rec["excess_wastage_percent"] is None and "allowed wastage" in rec["not_worked"]
+    else:
+        assert rec["excess_wastage_percent"] == pytest.approx(excess, rel=1e-9)
+    # the consumption it reconciles, against what it accounts for, is the wastage it reports
+    item = material_wastage_percent(rec["consumption"], accounted)
+    assert (item["difference"], item["wastage_percent"]) == pytest.approx((rec["wastage"], pct), rel=1e-9)
 
 
 # -- the table of contents: each item found once, then opened by its id --

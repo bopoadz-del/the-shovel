@@ -1,0 +1,14 @@
+[
+  {
+    "formula": "manhours_per_unit_from_source",
+    "inputs": {"crew_size": 6, "hours_per_day": 10, "output_per_day": 30},
+    "expect": {"manhours_per_unit": 2},
+    "working": "A crew of 6 working 10 hours a day books 6 x 10 = 60 man-hours a day; 60 man-hours over 30 units a day = 2 man-hours for one unit."
+  },
+  {
+    "formula": "manhours_per_unit_from_source",
+    "inputs": {"stated_manhours_per_unit": 1.5},
+    "expect": {"manhours_per_unit": 1.5},
+    "working": "The source states 1.5 man-hours for one unit, so the figure is taken as it is: 1.5."
+  }
+]

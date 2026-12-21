@@ -1,0 +1,14 @@
+[
+  {
+    "formula": "material_stock_reconciliation",
+    "inputs": {"opening_stock": 50, "receipts": 450, "closing_stock": 100, "accounted_for": 380, "allowed_wastage_percent": 4},
+    "expect": {"sub_total": 500, "consumption": 400, "wastage": 20, "wastage_percent": 5.263158, "excess_wastage_percent": 1.263158},
+    "working": "Sub-total 50 + 450 = 500; consumption 500 - 100 closing = 400; wastage 400 - 380 accounted for = 20; 20 / 380 x 100 = 5.263 %; over the allowed 4 % by 1.263."
+  },
+  {
+    "formula": "material_stock_reconciliation",
+    "inputs": {"opening_stock": 0, "receipts": 1000, "closing_stock": 200, "accounted_for": 780},
+    "expect": {"sub_total": 1000, "consumption": 800, "wastage": 20, "wastage_percent": 2.564103},
+    "working": "Sub-total 0 + 1000 = 1000; consumption 1000 - 200 = 800; wastage 800 - 780 = 20; 20 / 780 x 100 = 2.564 %. No allowed percent given, so no excess is worked."
+  }
+]

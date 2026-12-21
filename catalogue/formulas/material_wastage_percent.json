@@ -1,0 +1,82 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "formula:material_wastage_percent",
+  "kind": "formula",
+  "facts": {
+    "name": "Material wastage percent of a reconciled item",
+    "described_as": "Wastage percent of one reconciled item: the theoretical production less the agreed production, over the agreed production, times 100.",
+    "inputs": [
+      {
+        "name": "theoretical_production",
+        "label": "theoretical production (from the material used)",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "agreed_production",
+        "label": "agreed (measured) production",
+        "type": "number",
+        "unit": "count",
+        "range": [
+          0,
+          1000000000000.0
+        ],
+        "required": true,
+        "basis": "",
+        "lower_bound_excluded": true
+      }
+    ],
+    "outputs": [
+      {
+        "name": "wastage_percent",
+        "unit": "%",
+        "main": true
+      },
+      {
+        "name": "difference",
+        "unit": "count",
+        "main": false
+      }
+    ],
+    "call": {
+      "tool": "construction_calc",
+      "arguments": {
+        "calculation": "material_wastage_percent"
+      },
+      "inputs_as": "params"
+    },
+    "cites": {
+      "standard": null,
+      "credit": "Material wastage percent of a reconciled item"
+    },
+    "source": {
+      "registry": "formula",
+      "owner": "commercial",
+      "file": "app/agents/hats/commercial/formulas/labour_material_reconciliation.py"
+    },
+    "required_groups": [],
+    "feeds": [],
+    "fed_by": []
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": [],
+    "example": {
+      "inputs": {
+        "theoretical_production": 1030,
+        "agreed_production": 1000
+      },
+      "outputs": {
+        "difference": 30.0,
+        "wastage_percent": 3.0
+      }
+    }
+  }
+}

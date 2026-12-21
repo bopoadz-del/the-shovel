@@ -351,6 +351,51 @@ CASES: Dict[str, Case] = {
         {"fixed_costs": 12_000, "price_per_unit": 50, "variable_cost_per_unit": 30},
         {"contribution_per_unit": 20.0, "break_even_units": 600.0,
          "break_even_revenue": 30_000.0}, "fixed_costs", None),
+    # Crew 4 x 8 h a day / 16 units a day = 32 / 16 = 2 man-hours a unit.
+    # No input is required (a stated figure or the crew working is enough).
+    # 480 min/d = 8 h/d -> the same 2.
+    "manhours_per_unit_from_source": Case(
+        {"crew_size": 4, "hours_per_day": 8, "output_per_day": 16},
+        {"manhours_per_unit": 2.0}, None,
+        ({"crew_size": 4, "hours_per_day": "480 min/d", "output_per_day": 16},
+         {"manhours_per_unit": 2.0})),
+    # A states 2 man-hours a unit; B works 5 x 10 / 20 = 2.5. Same unit and
+    # crew basis, so lowest 2, highest 2.5, 2.5 / 2 = 1.25 apart.
+    "rate_sources_side_by_side": Case(
+        {"sources": {
+            "A": {"stated_manhours_per_unit": 2, "unit": "m2", "crew_basis": "whole gang"},
+            "B": {"output_per_day": 20, "crew_size": 5, "hours_per_day": 10,
+                  "unit": "m2", "crew_basis": "whole gang"}}},
+        {"lowest_manhours_per_unit": 2.0, "highest_manhours_per_unit": 2.5,
+         "highest_over_lowest": 1.25}, "sources", None),
+    # Budget 1.2 MH a unit. To date 500 (previous 300), so 200 this period;
+    # hours 330 + 250 = 580. Allowance to date 500 x 1.2 = 600, variance
+    # 600 - 580 = 20, factor 580 / 600 = 0.967. This period: allowance
+    # 200 x 1.2 = 240, variance 240 - 250 = -10. Complete 500 / 1000 = 50 %.
+    # 15000 min = 250 man-hours -> the same line.
+    "labour_productivity_report_line": Case(
+        {"quantity_to_date": 500, "quantity_to_date_previous": 300,
+         "hours_this_period": 250, "hours_to_date_previous": 330,
+         "forecast_quantity": 1000, "budget_manhours_per_unit": 1.2},
+        {"budget_allowance_to_date": 600.0, "variance_to_date": 20.0,
+         "productivity_factor_to_date": 0.97, "variance_this_period": -10.0,
+         "percent_complete_to_date": 50.0}, "quantity_to_date",
+        ({"quantity_to_date": 500, "quantity_to_date_previous": 300,
+          "hours_this_period": "15000 min", "hours_to_date_previous": 330,
+          "forecast_quantity": 1000, "budget_manhours_per_unit": 1.2},
+         {"variance_to_date": 20.0, "variance_this_period": -10.0})),
+    # (1030 - 1000) / 1000 x 100 = 3 %. Counts only, so no unit case.
+    "material_wastage_percent": Case(
+        {"theoretical_production": 1030, "agreed_production": 1000},
+        {"difference": 30.0, "wastage_percent": 3.0}, "agreed_production", None),
+    # 200 + 800 = 1000; less 150 closing = 850 used; less 820 accounted for
+    # = 30 wasted; 30 / 820 x 100 = 3.66 %; over an allowed 2 % by 1.66.
+    "material_stock_reconciliation": Case(
+        {"opening_stock": 200, "receipts": 800, "closing_stock": 150,
+         "accounted_for": 820, "allowed_wastage_percent": 2},
+        {"sub_total": 1000.0, "consumption": 850.0, "wastage": 30.0,
+         "wastage_percent": 3.66, "excess_wastage_percent": 1.66},
+        "opening_stock", None),
 }
 
 

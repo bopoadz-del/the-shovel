@@ -1,0 +1,19 @@
+[
+  {
+    "formula": "rate_sources_side_by_side",
+    "inputs": {"sources": {
+      "A": {"stated_manhours_per_unit": 3, "unit": "m3", "crew_basis": "whole gang"},
+      "B": {"output_per_day": 9, "crew_size": 4, "hours_per_day": 9, "unit": "m3", "crew_basis": "whole gang"}}},
+    "expect": {"lowest_manhours_per_unit": 3, "highest_manhours_per_unit": 4, "highest_over_lowest": 1.333333},
+    "working": "A states 3 man-hours for one m3. B: crew 4 x 9 hours = 36 man-hours a day over 9 m3 a day = 4. Same unit, same crew basis: lowest 3, highest 4, 4 / 3 = 1.3333."
+  },
+  {
+    "formula": "rate_sources_side_by_side",
+    "inputs": {"sources": {
+      "first stage": {"stated_manhours_per_unit": 1, "unit": "m2", "crew_basis": "whole gang"},
+      "second stage": {"stated_manhours_per_unit": 0.5, "unit": "m2", "crew_basis": "whole gang"}},
+      "stages_of_one_item": true},
+    "expect": {"finished_item_manhours_per_unit": 1.5},
+    "working": "Two stages of one finished item in the same unit and crew basis are added: 1 + 0.5 = 1.5 man-hours for one m2 of the finished item."
+  }
+]
