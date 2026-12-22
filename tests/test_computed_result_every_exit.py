@@ -306,6 +306,7 @@ def _driver_chat(monkeypatch, user: str, replies: List[Any], *, timeout_s: str =
     """Run ``Agent.chat_stream`` (the core loop wrapper a user's turn goes
     through) in driver mode; each reply is a message, an exception to raise,
     or "hang" for a provider that never answers."""
+    from app.agents import driver
     from app.agents.driver import llm
 
     monkeypatch.setenv("DRIVER_MODE", "on")
@@ -324,6 +325,9 @@ def _driver_chat(monkeypatch, user: str, replies: List[Any], *, timeout_s: str =
             raise reply
         return {"status": "success", "message": reply}
 
+    # A driver turn's outer clock outlives the driver's own ceiling: this test
+    # is of what that clock does when it runs out, so it is the one shortened.
+    monkeypatch.setattr(driver, "turn_seconds", lambda: float(timeout_s))
     monkeypatch.setattr(llm, "call", fake_call)
     install_driver_stream(monkeypatch)
     probe = agent()
