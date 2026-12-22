@@ -242,7 +242,7 @@ def test_a_figure_is_marked_with_the_step_its_number_came_from_and_never_taken_o
 
 
 @pytest.mark.parametrize("length, width, written, scaled", [
-    (1_500, 40, "1.5 km", "60,000 m2"), (2_250, 30, "2.25 km", "67,500 m2")])
+    (1_500, 40, "1.6 km", "64,000 m2"), (2_250, 30, "2.35 km", "70,500 m2")])
 def test_a_figure_at_another_scale_and_a_calculators_own_result_are_traced(length, width, written, scaled):
     import json
 
@@ -253,7 +253,7 @@ def test_a_figure_at_another_scale_and_a_calculators_own_result_are_traced(lengt
 
     s = _sheet([{"id": "g1", "value": length, "unit": "m", "source": "user"},
                 {"id": "g2", "value": width, "unit": "m", "source": "user"},
-                {"id": "g3", "value": 0, "unit": "m", "source": "user"}],
+                {"id": "g3", "value": 100, "unit": "m", "source": "user"}],
                [{"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1", "b": "g3"}},
                 # the second step is fed by the first: the length times the width
                 {"id": "s2", "entry": "formula:arithmetic_step",
@@ -264,7 +264,7 @@ def test_a_figure_at_another_scale_and_a_calculators_own_result_are_traced(lengt
     msgs = [ask, {"role": "tool", "name": "run_step", "content": json.dumps({"ok": True, "sheet": s}, default=str)}]
     _out, trail, _report = loop.exit_check(f"The road is {written} long, {scaled} in all.", msgs)
     assert [(e["figure"], e["traces_to"]) for e in trail] == [(written, "s1"), (scaled, "s2")], trail
-    # traced to its step even where the step rests on a number nobody gave (0 m)
+    # traced to its step even where the step rests on a number nobody gave (100 m)
     assert [e["source"] for e in trail] == [None, None]
     # what a result can be read in: the units of the quantities it was worked from
     assert input_units(s, "s2") == ["m"] and input_units(s, "none such") == []
