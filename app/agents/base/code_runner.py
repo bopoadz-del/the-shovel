@@ -14,6 +14,7 @@ the reply says so every time.
 """
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 from app.agents.core.tool_registry import Statement, ToolCall, tool
@@ -57,18 +58,27 @@ SCHEMA = {
 }
 
 
+def _figure(value: object) -> float | None:
+    """``value`` as the figure it states; None for what states none: no
+    number, a true or false, or a number no float holds."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    # Compared as it is: a whole number too large for a float, an infinity and
+    # a not-a-number are none of them within the range.
+    return float(value) if abs(value) <= sys.float_info.max else None
+
+
 def code_statement(result: dict) -> list[Statement]:
     """What a run states: each number the code bound to ``result`` (one
     number, or the numbers of an object by their own keys). A failed run, a
-    text or a table states no figure."""
+    text, a table or a number too large for a float states no figure."""
     body = result.get("result") if isinstance(result, dict) and "ok" in result else result
     if not isinstance(body, dict) or body.get("status") != "success":
         return []
     value = body.get("result")
     figures = value.items() if isinstance(value, dict) else [("result", value)]
-    return [Statement(figure=float(v), what=str(k))
-            for k, v in figures
-            if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return [Statement(figure=figure, what=str(k))
+            for k, v in figures if (figure := _figure(v)) is not None]
 
 
 def _error(text: str, **more: Any) -> dict:
@@ -87,7 +97,7 @@ def _error(text: str, **more: Any) -> dict:
 async def handle_run_code(call: ToolCall) -> dict:
     """``{status, result, printed, note}`` for one run of the model's code,
     or ``{status: error, error, error_type, printed}``."""
-    from app.core.offload import off_loop
+    from app.core.offload import off_loop_in
     from app.core.sandbox_process import run_in_process
 
     code = call.args.get("code")
@@ -104,8 +114,9 @@ async def handle_run_code(call: ToolCall) -> dict:
                       + ", ".join(map(str, bad)))
 
     # Its own process: killed when its time is up, its memory capped, no
-    # secret in its environment. Nothing the code does can hold the server.
-    ran = await off_loop(run_in_process, code, dict(values), TIME_LIMIT_S)
+    # secret in its environment. Waited for in its own threads, so a run that
+    # never ends holds up no other turn's database reads.
+    ran = await off_loop_in("sandbox", run_in_process, code, dict(values), TIME_LIMIT_S)
     printed = ran.get("stdout") or ""
     if not ran.get("success"):
         return _error(ran.get("error") or "the code failed", error_type=ran.get("error_type"),

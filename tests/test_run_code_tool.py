@@ -202,6 +202,80 @@ def test_more_runs_than_the_limit_are_refused_not_queued_without_end(monkeypatch
     assert run("result = 1")["ok"] is True
 
 
+# -- what a run does to the service around it -----------------------------------
+
+@pytest.mark.parametrize("value, stated", [
+    ("10**400", []),
+    ("{'huge': 10**400, 'kept': 2.5}", [("kept", 2.5)]),
+    ("float('inf')", []),
+    ("2432902008176640000", [("result", 2432902008176640000.0)]),
+])
+def test_a_number_no_float_holds_states_no_figure_and_the_turn_still_answers(value, stated):
+    import json
+
+    from app.agents.runtime import _turn_computed_statements
+
+    out = _run({"code": f"result = {value}"})
+    assert out["ok"] is True
+    assert [(s.what, s.figure) for s in cr.code_statement(out)] == stated
+    turn = [{"role": "user", "content": "work it out"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": cr.NAME, "arguments": "{}"}}]},
+            {"role": "tool", "name": cr.NAME, "tool_call_id": "c1", "content": json.dumps(out)}]
+    assert [(s.what, s.figure) for s in _turn_computed_statements(turn)] == stated
+
+
+@pytest.mark.parametrize("raised", [OverflowError("too large"), ValueError("not a number")])
+def test_a_tool_whose_figure_cannot_be_read_does_not_break_the_turn(monkeypatch, raised):
+    import dataclasses
+    import json
+
+    from app.agents.runtime import _turn_computed_statements
+
+    def unreadable(_result):
+        raise raised
+
+    tr.load()
+    monkeypatch.setitem(tr._TOOLS, cr.NAME, dataclasses.replace(tr._TOOLS[cr.NAME], statement=unreadable))
+    turn = [{"role": "user", "content": "work it out"},
+            {"role": "tool", "name": cr.NAME, "tool_call_id": "c1",
+             "content": json.dumps({"name": cr.NAME, "ok": True, "result": {"status": "success", "result": 4}})}]
+    assert _turn_computed_statements(turn) == []
+
+
+@pytest.mark.parametrize("task_mb, at_rest_mb, own_work_mb", [(2048, 1100, 400), (2048, 1200, 300)])
+def test_all_the_runs_together_leave_the_service_room_for_its_own_work(task_mb, at_rest_mb, own_work_mb):
+    from app.core import sandbox_process
+    assert sandbox_process.AT_ONCE * sandbox_process.MEMORY_MB <= task_mb - at_rest_mb - own_work_mb
+
+
+@pytest.mark.parametrize("before", ["0", "-500"])
+def test_the_run_asks_to_be_the_process_ended_when_memory_is_out(tmp_path, before):
+    from app.core import sandbox_child
+    score = tmp_path / "oom_score_adj"
+    score.write_text(before)
+    sandbox_child._end_me_first(str(score))
+    assert score.read_text() == "1000"
+    sandbox_child._end_me_first(str(tmp_path / "no such file"))        # a system without one: nothing to do
+    assert not (tmp_path / "no such file").exists()
+
+
+@pytest.mark.parametrize("code, ok", [("result = 6 * 7", True), ("result = 1 / 0", False)])
+def test_a_run_is_waited_for_outside_the_turns_own_threads(monkeypatch, code, ok):
+    import threading
+
+    from app.core import sandbox_process
+    real, where = sandbox_process.run_in_process, []
+
+    def seen(*args, **kwargs):
+        where.append(threading.current_thread().name)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(sandbox_process, "run_in_process", seen)
+    assert _run({"code": code})["ok"] is ok
+    assert len(where) == 1 and where[0].startswith("sandbox-work")
+
+
 # -- the jail holds on Linux: the kernel first, the name list second ------------
 
 _LINUX = pytest.mark.skipif(not __import__("sys").platform.startswith("linux"),

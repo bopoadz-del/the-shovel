@@ -13,7 +13,8 @@ process instead:
 * it starts in an empty folder of its own, removed after the run, and on
   Linux the kernel keeps it to that folder and off the network
   (``app.core.sandbox_child``);
-* only a few run at once, so a burst of calls cannot crowd the server.
+* one runs at a time, so a burst of calls cannot crowd the server, and when
+  the machine is out of memory the child is the process the kernel ends.
 
 The reply is the child's JSON, or the reason it was stopped.
 """
@@ -33,7 +34,9 @@ from app.core.subprocess_env import scrubbed_env
 #: Megabytes one run may hold.
 MEMORY_MB = 512
 #: Runs at once; a call past this waits ``BUSY_WAIT_S`` and is then refused.
-AT_ONCE = 2
+#: One: the service rests near 1,100 MB of its 2,048 MB, and two runs at their
+#: cap would leave it nothing for its own work.
+AT_ONCE = 1
 BUSY_WAIT_S = 5.0
 
 _slots = threading.BoundedSemaphore(AT_ONCE)

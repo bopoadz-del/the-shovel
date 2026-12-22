@@ -29,6 +29,16 @@ OUTPUT_CHARS = 6000
 REPLY_CHARS = 200_000
 
 
+def _end_me_first(score_file: str = "/proc/self/oom_score_adj") -> None:
+    """Ask the kernel to end this process, never the web service that started
+    it, when the machine runs out of memory. Linux only: a system without the
+    file has no such choice, and the memory cap still holds."""
+    if not os.path.exists(score_file):
+        return
+    with open(score_file, "w", encoding="ascii") as handle:
+        handle.write("1000")
+
+
 def _limit_self(memory_mb: int, cpu_s: int) -> None:
     """Hard caps on this process where the system has them (POSIX). On
     Windows the parent holds the process in a job object with the same cap."""
@@ -196,6 +206,7 @@ def _cut(text: str) -> tuple[str, int]:
 
 def main() -> None:
     request = json.loads(sys.stdin.read())
+    _end_me_first()
     _limit_self(request["memory_mb"], request["cpu_s"])
     if sys.platform.startswith("linux"):
         preload()
