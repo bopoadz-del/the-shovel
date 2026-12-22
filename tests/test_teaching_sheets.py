@@ -123,12 +123,15 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 # (20 Dec, switch-on after the seat run: the lines the owner had held off or that waited
 # on a door came on. time_and_supply 64 -> 67 with the kit, 56 -> 58 without;
 # measurement 35 -> 36 both ways; site_quality_and_safety 67 -> 68 with the kit.)
-_SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 44,
-                         "sheet:time_and_supply": 67,
-                         "sheet:measurement": 36, "sheet:design": 87, "sheet:site_quality_and_safety": 68}
-_SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 30,
-                            "sheet:time_and_supply": 58,
-                            "sheet:measurement": 36, "sheet:design": 86, "sheet:site_quality_and_safety": 61}
+# (22 Dec, the owner's word: 17 lines on. money_and_contract 44 -> 47 with the kit,
+# 30 -> 33 without; time_and_supply 67 -> 71 and 58 -> 62; site_quality_and_safety
+# 68 -> 70 and 61 -> 62.)
+_SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 47,
+                         "sheet:time_and_supply": 71,
+                         "sheet:measurement": 36, "sheet:design": 87, "sheet:site_quality_and_safety": 70}
+_SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 33,
+                            "sheet:time_and_supply": 62,
+                            "sheet:measurement": 36, "sheet:design": 86, "sheet:site_quality_and_safety": 62}
 
 
 def _held(sheet, packs, basis, layout):

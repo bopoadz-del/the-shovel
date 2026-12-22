@@ -27,6 +27,12 @@ KERNELS = ["commercial", "planning", "quantities"]
 APPROVED_CRAFT = {f"planning.craft.worked_case_{formula}_{n}"
                   for formula in ("crew_days_from_rate_row", "monte_carlo_cost_percentiles",
                                   "monte_carlo_percentiles") for n in (1, 2)}
+# The worked cases of the two rate formulas, on with them (the owner's word, 22 Dec).
+APPROVED_CRAFT |= {f"planning.craft.{case}" for case in (
+    "two_sources_one_unit_different_rates", "stated_manhours_taken_as_given",
+    "crew_missing_rate_not_worked", "method_document_gives_no_rate",
+    "scenario_rate_kept_beside_not_chosen", "units_differ_spread_not_worked",
+    "finished_item_is_sum_of_its_stages")}
 CRAFT = [(name, entry) for name in KERNELS
          for entry in _load(f"catalogue_packs/{name}.json").get("craft", [])
          if entry["kind"] == "example"]
