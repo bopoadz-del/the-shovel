@@ -409,3 +409,72 @@ def test_the_converter_names_what_it_was_not_given(value, src, dst, asked):
     from app.agents.base.formulas.construction_formulas_planning import pe_unit_convert
 
     assert asked in pe_unit_convert(value, src, dst)["error"]
+
+
+# --- a unit is only ever made by cancelling through the table --------------------------
+
+def _joined_units(source: str) -> list:
+    """The lines of ``source`` that give something named a unit a text made by
+    writing names around a "/" or a "*"."""
+    import ast
+
+    def joins(node) -> bool:
+        if isinstance(node, ast.JoinedStr):
+            marks = "".join(str(v.value) for v in node.values if isinstance(v, ast.Constant))
+            return any(m in marks for m in "/*") and any(isinstance(v, ast.FormattedValue) for v in node.values)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return any(isinstance(n, ast.Constant) and str(n.value).strip() in ("/", "*") for n in ast.walk(node))
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "join"
+                and isinstance(node.func.value, ast.Constant) and str(node.func.value.value).strip() in ("/", "*"))
+
+    def named(node) -> str:
+        return str(getattr(node, "id", None) or getattr(node, "attr", None) or getattr(node, "arg", None)
+                   or getattr(node, "value", "")).lower()
+
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        pairs = []
+        if isinstance(node, ast.Assign):
+            pairs = [(t.slice if isinstance(t, ast.Subscript) else t, node.value) for t in node.targets]
+        elif isinstance(node, ast.Dict):
+            pairs = [(k, v) for k, v in zip(node.keys, node.values) if k is not None]
+        elif isinstance(node, ast.keyword):
+            pairs = [(node, node.value)]
+        found += [value.lineno for key, value in pairs
+                  if named(key).endswith("unit") and any(joins(n) for n in ast.walk(value))]
+    return found
+
+
+@pytest.mark.parametrize("where", ["app/agents/base/formulas", "app/agents/driver"])
+def test_no_code_beside_the_reducer_makes_a_unit_by_joining_two(where):
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    made = {f"{path.name}:{line}" for path in (root / where).rglob("*.py") if path.name != "unit_tokens.py"
+            for line in _joined_units(path.read_text(encoding="utf-8"))}
+    assert made == set()
+
+
+@pytest.mark.parametrize("line,caught", [
+    ('unit = f"{a}/{b}"', True), ('return_unit = a + "/" + b', True), ('out = {"result_unit": "*".join((a, b))}', True),
+    ('held(unit=f"{a}*{b}")', True), ('unit = unit_tokens.over(a, b)', False), ('note = f"{a}/{b}"', False)])
+def test_a_joined_unit_would_be_seen(line, caught):
+    assert bool(_joined_units(line)) is caught
+
+
+@pytest.mark.parametrize("operator,a_unit,b_unit", [("multiply", "m3", "SAR/m3"), ("divide", "m3", "day")])
+def test_the_step_returns_the_reducers_unit_and_no_other(monkeypatch, operator, a_unit, b_unit):
+    for name in ("times", "over"):
+        monkeypatch.setattr(unit_tokens, name, lambda a, b: "from the reducer")
+    assert arithmetic_step(operator, 6, 2, a_unit, b_unit)["result_unit"] == "from the reducer"
+    # a sum is in the first value's own unit, as it was given
+    assert arithmetic_step("add", 6, 2, a_unit, a_unit)["result_unit"] == a_unit
+
+
+@pytest.mark.parametrize("output,unit", [("elapsed_days", "d"), ("elapsed_weeks", "week")])
+def test_the_date_steps_units_are_the_tables_own(output, unit):
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+    from app.lib import formula_registry
+
+    assert formula_registry.get("calendar_date_step").outputs[output] == unit
+    assert parse_unit(unit).dimension == "time" and unit_tokens.name(unit_tokens.read(unit)) == unit
