@@ -121,7 +121,7 @@ def test_the_working_sheet_folds_under_the_answer(page: Page, live_app, width):
         results = panel.locator("[data-testid=sw-result]")
         expect(results).to_have_count(len(want["results"]))
         for k, result in enumerate(want["results"]):
-            expect(results.nth(k)).to_contain_text(f"Result: {_shown(result['value'])} {result['unit']}")
+            expect(results.nth(k)).to_contain_text(f"Result: {_shown(result['value'])} {result['unit_shown']}")
         for need in want["needs"]:
             expect(panel.locator("[data-testid=sw-needs]")).to_contain_text(need)
         expect(panel.locator("[data-testid=sw-missing]")).to_have_count(len(want["missing"]))

@@ -146,7 +146,10 @@ def test_a_sheet_turn_plans_runs_in_code_and_records_the_trace(monkeypatch, tota
     assert "step" not in row["rounds"][0]["calls"][0]  # only a run_step call names a step
     # The end event carries the final sheet and the ending, the same as the
     # record holds, for the answer's "how this was worked out" panel.
-    assert end["sheet"] == row["sheet"] and end["ended"] == row["ended"] == "answer"
+    from app.agents.driver import sheet as ws
+
+    assert "unit_shown" not in json.dumps(row["sheet"])  # the kept sheet holds the unit alone
+    assert end["sheet"] == ws.for_panel(row["sheet"]) and end["ended"] == row["ended"] == "answer"
 
 
 def _strict_json(frame):

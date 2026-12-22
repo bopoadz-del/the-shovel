@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:arithmetic_step",
-      "fingerprint": "sha256:0af4f04242239fd4",
+      "fingerprint": "sha256:5fd5a06f516b08c1",
       "approved": true,
       "purpose": "One step of add, subtract, multiply or divide on two values with their units; in a sum or difference the second value is put into the first one's unit when the unit table holds both as one kind by a scale alone; another kind, two named currencies, any other operator and a division by zero are refused, never guessed.",
       "not_to_be_confused_with": [
@@ -32,7 +32,7 @@
     },
     {
       "id": "formula:calendar_date_step",
-      "fingerprint": "sha256:4440c51d98fc0428",
+      "fingerprint": "sha256:312f22efee286765",
       "approved": true,
       "purpose": "Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.",
       "not_to_be_confused_with": [],
@@ -106,7 +106,7 @@
     },
     {
       "id": "formula:pe_unit_convert",
-      "fingerprint": "sha256:2104d0efbfeb0c22",
+      "fingerprint": "sha256:99e086d44f87a215",
       "approved": true,
       "purpose": "Converts one value between units of the same dimension (length, area, volume, force, pressure, mass, time, angle, temperature, ratios of these) and labour effort into working time; a conversion across dimensions is refused, and labour effort without the crew size and hours per day is asked for.",
       "not_to_be_confused_with": [
@@ -124,7 +124,7 @@
     },
     {
       "id": "formula:productivity_rate",
-      "fingerprint": "sha256:5aeecedd9ab65254",
+      "fingerprint": "sha256:d7e8321f5299289b",
       "approved": true,
       "purpose": "Output per man-hour from an output quantity and the man-hours spent; with the crew size, also the crew-hours and the output per crew-hour, which without it are not computed and the crew size is asked for.",
       "not_to_be_confused_with": [
@@ -541,7 +541,7 @@
     },
     {
       "id": "tool:set_project_calendar",
-      "fingerprint": "sha256:279a607bd3815842",
+      "fingerprint": "sha256:d4b44bf9d189dc22",
       "stage": 100,
       "approved": true,
       "purpose": "Saves the open project's working calendar: the weekdays worked and the holidays, which its schedules are then dated on. For when the user states the project's working week or its holidays. The two lists replace the saved ones whole, so both are sent: the user's value where they change it, the saved value (in the project profile) where they do not. Only the project's owner or an admin may save.",

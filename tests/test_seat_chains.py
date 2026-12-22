@@ -280,6 +280,78 @@ def test_a_figure_at_another_scale_and_a_calculators_own_result_are_traced(lengt
     assert [e["flag"] for e in trail] == ["traces to concrete_volume"], trail
 
 
+# -- door (calculator): a unit cancels, and is never made by joining two names -------------
+
+@pytest.mark.parametrize("quantity, unit, start, end, shown", [
+    (3_640, "m", "2027-01-12", "2027-11-27", "m/week"),
+    (18_900, "m3", "2027-03-03", "2027-09-30", "m\u00b3/week"),
+])
+def test_a_rate_a_week_carries_its_week_and_the_days_stay_days(quantity, unit, start, end, shown):
+    import json
+
+    from app.agents.driver import loop
+    from app.agents.driver import sheet as ws
+
+    days = {"entry": "formula:calendar_date_step", "inputs": {"start_date": "g2", "end_date": "g3"}}
+    s = _sheet([{"id": "g1", "value": quantity, "unit": unit, "source": "user"},
+                {"id": "g2", "value": start, "unit": "date", "source": "user"},
+                {"id": "g3", "value": end, "unit": "date", "source": "user"}],
+               [{"id": "s1", **days},                                   # names no output: the days, as ever
+                {"id": "s2", "output": "elapsed_weeks", **days},
+                # fed by the weeks, then by the days: a rate, and the days it was worked over
+                {"id": "s3", "entry": "formula:arithmetic_step", "inputs": {"operator": "divide", "a": "g1", "b": "s2"}},
+                {"id": "s4", "entry": "formula:arithmetic_step",
+                 "inputs": {"operator": "divide", "a": "s1", "b": 7}},
+                {"id": "s5", "entry": "formula:arithmetic_step", "inputs": {"operator": "divide", "a": "g1", "b": "s1"}},
+                {"id": "s6", "entry": "formula:arithmetic_step", "inputs": {"operator": "divide", "a": "g1", "b": "s5"}},
+                {"id": "s7", "entry": "formula:arithmetic_step",
+                 "inputs": {"operator": "divide", "a": "s1", "b": 1, "b_unit": "day"}}])
+    for n, step in enumerate(("s1", "s2", "s3", "s4", "s5", "s6", "s7")):
+        s = ws.run_step(s, step, f"c{n}")
+    assert all(row["status"] == "done" for row in s["steps"]), s["steps"]
+    held = {row["id"]: row["result"] for row in s["steps"]}
+    span = held["s1"]["value"]
+    assert held["s1"]["name"] == "elapsed_days" and held["s2"]["value"] == pytest.approx(span / 7)
+    assert held["s3"]["unit"] == f"{unit}/week" and held["s3"]["value"] == pytest.approx(quantity / (span / 7))
+    assert held["s4"]["unit"] == "d" and held["s4"]["value"] == pytest.approx(span / 7)     # over a plain 7: still days
+    assert held["s6"]["unit"] == "d" and held["s6"]["value"] == pytest.approx(span)         # m3 over m3 a day
+    assert held["s7"]["unit"] == "-"                                                        # a day over a day
+    # the panel's words come beside the unit, for the panel alone
+    panel = {row["id"]: row["result"]["unit_shown"] for row in ws.for_panel(s)["steps"]}
+    assert (panel["s1"], panel["s3"], panel["s7"]) == ("days", shown, "")
+    assert "unit_shown" not in json.dumps(s)
+
+    msgs = [{"role": "user", "content": f"{quantity:,} {unit} from {start} to {end}: what rate a week?"},
+            {"role": "tool", "name": "run_step", "content": json.dumps({"ok": True, "sheet": s}, default=str)}]
+    answer = f"You need {held['s3']['value']:,.2f} {unit} per week."
+    out, trail, _report = loop.exit_check(answer, msgs)
+    assert out.strip() == answer
+    assert [(e["traces_to"], e["source"]) for e in trail] == [("s3", "calculator")], trail
+
+
+@pytest.mark.parametrize("thickness, area, volume", [(50, 6_000, 300), (75, 1_200, 90)])
+def test_a_figure_the_sheet_holds_in_millimetres_converts_and_feeds_the_next_step(thickness, area, volume):
+    from app.agents.driver import sheet as ws
+
+    s = _sheet([{"id": "g1", "value": thickness, "unit": "mm", "source": "user"},
+                {"id": "g2", "value": area, "unit": "m2", "source": "user"}],
+               [{"id": "s1", "entry": "formula:pe_unit_convert",
+                 "inputs": {"value": "g1", "from_unit": "mm", "to_unit": "m"}},
+                # the second step is fed by the first: the area times the thickness in metres
+                {"id": "s2", "entry": "formula:arithmetic_step",
+                 "inputs": {"operator": "multiply", "a": "g2", "b": "s1"}}])
+    for n, step in enumerate(("s1", "s2")):
+        s = ws.run_step(s, step, f"c{n}")
+    results = [row.get("result") for row in s["steps"]]
+    assert results == [{"name": "value_out", "value": pytest.approx(thickness / 1000), "unit": "m"},
+                       {"name": "result", "value": pytest.approx(volume), "unit": "m3"}], s["steps"]
+
+    # a figure of another kind than the unit it is said to be in is still refused, naming both
+    s["plan"][0]["inputs"]["from_unit"] = "kN"
+    refused = ws.run_step(s, "s1", "again")["steps"][0]
+    assert refused["status"] == "failed" and "mm" in refused["error"] and "kN" in refused["error"], refused
+
+
 # -- door (bill reader): a stored bill with no row copy is named, then read after derivation ---
 # The finding: one real bill is stored as a PDF with no derived row copy, so the
 # bill reader can only answer "no_derived_bill_sheet" -- a code word that names
