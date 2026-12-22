@@ -643,7 +643,7 @@
       "id": "tool:run_code",
       "fingerprint": "sha256:e1ec26b7487eb0e1",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Runs a short piece of Python you write in an isolated sandbox (no file, no network) and returns what it printed and the value it put in result: a sum over rows you already hold, a table built from figures you give, date arithmetic. Its figure is your own working, not a checked calculator's, so say so where it is used.",
       "not_to_be_confused_with": [
         {

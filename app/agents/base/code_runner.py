@@ -75,8 +75,7 @@ def _error(text: str, **more: Any) -> dict:
     return {"name": NAME, "ok": False, "result": {"status": "error", "error": text, **more}}
 
 
-# Offered on the driver path (owner approved). Its teaching line in the base
-# pack is stamped approved:false until the fleet manager switches it on.
+# Offered on the driver path, and taught by its line in the base pack.
 @tool(NAME, stores=False, owner="base", display_name="Sandbox code run",
       schema=SCHEMA, kind="computed", statement=code_statement, driver=True, params={
           "code": Param(label="the Python to run", kind="text", required=True),

@@ -18,11 +18,10 @@ def _run(args):
     return asyncio.new_event_loop().run_until_complete(cr.handle_run_code(call))
 
 
-def test_the_sandbox_is_offered_with_its_teaching_still_off():
+def test_the_sandbox_is_offered_and_taught():
     """Owner approved offering it: the tool is now on the driver path, so its
-    schema reaches the model. Its base-pack line is stamped approved:false, so
-    the catalogue the model reads does not teach it yet — the fleet manager
-    flips approved to switch the teaching on."""
+    schema reaches the model, and its base-pack line is approved, so the
+    catalogue the model reads teaches it."""
     import json
     from pathlib import Path
 
@@ -31,9 +30,7 @@ def test_the_sandbox_is_offered_with_its_teaching_still_off():
     base = json.loads((Path(__file__).resolve().parents[1]
                        / "catalogue_packs" / "base.json").read_text(encoding="utf-8"))
     line = [e for e in base.get("rag", []) if e["id"] == f"tool:{cr.NAME}"]
-    # Present but stamped approved:false ⇒ offered in the schema, not yet taught
-    # in the catalogue the model reads (which carries approved lines only).
-    assert line and line[0]["approved"] is False
+    assert line and line[0]["approved"] is True
 
 
 @pytest.mark.parametrize("args, computes, check", [
