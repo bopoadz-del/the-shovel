@@ -136,7 +136,7 @@ def test_an_unknown_hat_is_refused_and_the_turn_continues(monkeypatch):
 
 def test_the_step_limit_holds(monkeypatch):
     _no_retrieval(monkeypatch)
-    monkeypatch.setenv("DRIVER_MAX_STEPS", "2")
+    monkeypatch.setenv("DRIVER_SAFETY_MAX_ROUNDS", "2")
     seen = []
     replies = [{"content": "", "tool_calls": [_call("select_hat", {"hat": "planning"}, f"c{i}")]}
                for i in range(5)]
@@ -153,7 +153,7 @@ def test_out_of_steps_the_driver_answers_from_what_it_found(monkeypatch):
     """CORE: a turn that used its steps ended on "could not finish", throwing
     away what its tools returned. Now one tool-free reply answers from it."""
     _no_retrieval(monkeypatch)
-    monkeypatch.setenv("DRIVER_MAX_STEPS", "2")
+    monkeypatch.setenv("DRIVER_SAFETY_MAX_ROUNDS", "2")
     seen = []
     replies = [{"content": "", "tool_calls": [_call("select_hat", {"hat": "planning"}, f"c{i}")]}
                for i in range(2)] + [{"content": "From what I found: the planning hat applies. "
@@ -658,13 +658,13 @@ def test_streamed_pieces_keep_their_line_breaks(monkeypatch):
 
 
 @pytest.mark.parametrize("value,expected", [
-    (None, 12), ("3", 3), ("18", 18), ("not-a-number", 12)])
-def test_max_steps_default_and_env_override(monkeypatch, value, expected):
-    """With DRIVER_MAX_STEPS unset the driver allows 12 tool rounds; a set
+    (None, 50), ("3", 3), ("18", 18), ("not-a-number", 50)])
+def test_safety_rounds_default_and_env_override(monkeypatch, value, expected):
+    """With DRIVER_SAFETY_MAX_ROUNDS unset a loop ends at 50 tool rounds; a set
     numeric value still wins; a non-numeric value falls back to the same
     default."""
     if value is None:
-        monkeypatch.delenv("DRIVER_MAX_STEPS", raising=False)
+        monkeypatch.delenv("DRIVER_SAFETY_MAX_ROUNDS", raising=False)
     else:
-        monkeypatch.setenv("DRIVER_MAX_STEPS", value)
-    assert driver.max_steps() == expected
+        monkeypatch.setenv("DRIVER_SAFETY_MAX_ROUNDS", value)
+    assert driver.safety_max_rounds() == expected

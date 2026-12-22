@@ -231,7 +231,7 @@ def test_the_sheet_note_of_a_round_is_read(monkeypatch, question, round_no):
     _wire(monkeypatch, "", "", None)
     turn = rt.turn_input(None, None, [], sheet_round=round_no, question=question)
     assert rt.find(question, turn) == ("whole", f"system: working sheet round {round_no}")
-    assert f"This is round {round_no} of" in turn["system"]
+    assert "Working sheet for this turn" in turn["system"]
     assert rt.find(question, rt.turn_input(None, None, [], question=question)) == ("absent", "-")
 
 

@@ -182,7 +182,7 @@ def tool_reply(name, args):
 def test_at_the_step_ceiling_the_stop_line_ends_not_complete(monkeypatch, user, closing, complete):
     # One step allowed: the model spends it on a tool, then the closing call
     # (no tools) writes ``closing``. Nothing written: the stop line stands in.
-    monkeypatch.setenv("DRIVER_SHEET_MAX_ROUNDS", "1")
+    monkeypatch.setenv("DRIVER_SAFETY_MAX_ROUNDS", "1")
     text, end, trace = _turn(monkeypatch, user, [tool_reply("list_memory", {}),
                                                  text_reply(closing, finish=None)], driver="sheet")
     assert end["complete"] is complete

@@ -57,7 +57,7 @@ def _run(monkeypatch, replies, offered_tools, max_steps=None, question="How many
     monkeypatch.setattr(tools, "offered", lambda *a, **k: list(offered_tools))
     monkeypatch.setattr(catalogue, "lookup", lambda ids, limit=None: {"ok": True, "entries": []})
     if max_steps is not None:
-        monkeypatch.setattr(loop.driver, "max_steps", lambda: max_steps)
+        monkeypatch.setattr(loop.driver, "safety_max_rounds", lambda: max_steps)
 
     requests = []
     monkeypatch.setattr(llm, "stream", _model(replies, requests))

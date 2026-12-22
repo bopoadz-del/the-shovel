@@ -50,7 +50,9 @@ SILENT_TURN_FALLBACK = (
     "The assistant did not produce an answer for this turn."
 )
 
+#: The least the watchdog waits, and how much longer than the longest turn.
 DEFAULT_WATCHDOG_SECONDS = 300.0
+_PAST_THE_TURN_SECONDS = 60.0
 
 
 def watchdog_enabled() -> bool:
@@ -63,16 +65,20 @@ def watchdog_enabled() -> bool:
 def watchdog_seconds() -> float:
     """Wall clock for a whole turn at the SSE boundary.
 
-    Above ``CHAT_STREAM_TIMEOUT_SECONDS`` (the agent's own, default 240) on
-    purpose: where the agent has a guard, the agent's structured timeout must
-    be what the user sees. A bad value falls back to the default rather than
-    breaking the stream -- a watchdog that raises is worse than none.
+    Above ``CHAT_STREAM_TIMEOUT_SECONDS`` (the agent's own, default 240) and
+    above the longest driver turn (``driver.turn_seconds``) on purpose: where
+    the turn has its own end, that end must be what the user sees. A bad value
+    falls back to the default rather than breaking the stream -- a watchdog
+    that raises is worse than none.
     """
+    from app.agents import driver
+
+    default = max(DEFAULT_WATCHDOG_SECONDS, driver.turn_seconds() + _PAST_THE_TURN_SECONDS)
     try:
-        value = float(os.getenv("CHAT_SSE_WATCHDOG_SECONDS") or DEFAULT_WATCHDOG_SECONDS)
+        value = float(os.getenv("CHAT_SSE_WATCHDOG_SECONDS") or default)
     except (TypeError, ValueError):
-        return DEFAULT_WATCHDOG_SECONDS
-    return value if value > 0 else DEFAULT_WATCHDOG_SECONDS
+        return default
+    return value if value > 0 else default
 
 
 def _end_carries_answer(raw: str) -> bool:
