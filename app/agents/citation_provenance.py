@@ -2097,12 +2097,10 @@ def _step_results(sheets: list[dict[str, Any]]) -> list[tuple[str, float, list[s
 
 
 def _quantity_kind(unit: str) -> str | None:
-    """What a written unit counts, before any "per": "volume" for m3, m3/week
-    and m3/d/day. None for a unit the converter does not know."""
+    """What a unit the converter knows counts, before any "per": "volume" for
+    m3, m3/week and m3/d/day."""
     from app.agents.base.formulas.construction_formulas_planning import parse_unit
 
-    if _unit_kind(unit) is None:
-        return None
     head = _unit_kind(str(parse_unit(str(unit).strip()).written).split("/")[0])
     return head[0] if head is not None else None
 

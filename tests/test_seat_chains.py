@@ -241,6 +241,45 @@ def test_a_figure_is_marked_with_the_step_its_number_came_from_and_never_taken_o
     assert [e["traces_to"] for e in trail] == [None, None], trail
 
 
+@pytest.mark.parametrize("length, width, written, scaled", [
+    (1_500, 40, "1.5 km", "60,000 m2"), (2_250, 30, "2.25 km", "67,500 m2")])
+def test_a_figure_at_another_scale_and_a_calculators_own_result_are_traced(length, width, written, scaled):
+    import json
+
+    from app.agents.driver import loop
+    from app.agents.driver import sheet as ws
+    from app.agents.driver.sheet import input_units
+    from app.lib import construction_formulas as cf
+
+    s = _sheet([{"id": "g1", "value": length, "unit": "m", "source": "user"},
+                {"id": "g2", "value": width, "unit": "m", "source": "user"},
+                {"id": "g3", "value": 0, "unit": "m", "source": "user"}],
+               [{"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1", "b": "g3"}},
+                # the second step is fed by the first: the length times the width
+                {"id": "s2", "entry": "formula:arithmetic_step",
+                 "inputs": {"operator": "multiply", "a": "s1", "b": "g2"}}])
+    for n, step in enumerate(("s1", "s2")):
+        s = ws.run_step(s, step, f"c{n}")
+    ask = {"role": "user", "content": f"A road {length} m long and {width} m wide."}
+    msgs = [ask, {"role": "tool", "name": "run_step", "content": json.dumps({"ok": True, "sheet": s}, default=str)}]
+    _out, trail, _report = loop.exit_check(f"The road is {written} long, {scaled} in all.", msgs)
+    assert [(e["figure"], e["traces_to"]) for e in trail] == [(written, "s1"), (scaled, "s2")], trail
+    # traced to its step even where the step rests on a number nobody gave (0 m)
+    assert [e["source"] for e in trail] == [None, None]
+    # what a result can be read in: the units of the quantities it was worked from
+    assert input_units(s, "s2") == ["m"] and input_units(s, "none such") == []
+
+    # a calculator run off the sheet is named by its formula
+    given = {"length_m": width, "width_m": 2, "thickness_m": 0.5}
+    run = {"name": "construction_calc", "ok": True, "result": cf.run_calculation("concrete_volume", given)}
+    msgs = [{"role": "user", "content": f"A slab {width} m by 2 m, 0.5 m thick."},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {
+                "name": "construction_calc", "arguments": json.dumps({"calculation": "concrete_volume", **given})}}]},
+            {"role": "tool", "name": "construction_calc", "tool_call_id": "c1", "content": json.dumps(run)}]
+    _out, trail, _report = loop.exit_check(f"The slab takes {width} m3.", msgs)
+    assert [e["flag"] for e in trail] == ["traces to concrete_volume"], trail
+
+
 # -- door (bill reader): a stored bill with no row copy is named, then read after derivation ---
 # The finding: one real bill is stored as a PDF with no derived row copy, so the
 # bill reader can only answer "no_derived_bill_sheet" -- a code word that names

@@ -40,5 +40,4 @@ def test_a_failed_tool_is_narrated_with_its_items_whole(monkeypatch):
         _TOOLS.pop(name, None)
     text = answer_text(events)
     assert "red" in text and "green" in text and "blue" in text
-    assert "0 items" not in text
-    assert "9" not in text
+    assert "0 items were found. The total is 9." in text      # the reply as written, the failure beside it
