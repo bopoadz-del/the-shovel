@@ -333,7 +333,7 @@
     {
       "id": "formula:manhours_per_unit_from_source",
       "fingerprint": "sha256:8e7225888fe084fc",
-      "approved": false,
+      "approved": true,
       "purpose": "Man-hours for one unit of work from one source's rate: a stated man-hours figure is taken as it is; otherwise the source's crew size times the hours of ITS working day over its output in a day. The crew and the hours of the day are the source's own inputs and are never assumed; with one missing nothing is worked and the result names what is missing.",
       "not_to_be_confused_with": [
         {
@@ -352,7 +352,7 @@
     {
       "id": "formula:rate_sources_side_by_side",
       "fingerprint": "sha256:28575c463d7c2266",
-      "approved": false,
+      "approved": true,
       "purpose": "Several sources' rates for one item side by side: each source's man-hours for one unit worked with its own crew and its own hours of the day, whether the units agree, whether the crews are on the same basis (whole gang or skilled men only, as the caller states for each), and the lowest, the highest and the highest over the lowest. Rows the caller says are stages of one finished item (coats, lifts) are added into the finished item's man-hours for one unit. It picks no figure, averages nothing and gives no status word: the user chooses.",
       "not_to_be_confused_with": [
         {
@@ -1227,7 +1227,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false,
+      "approved": true,
       "verified_by": "run"
     },
     {
@@ -1240,7 +1240,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false,
+      "approved": true,
       "verified_by": "run"
     },
     {
@@ -1253,7 +1253,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false,
+      "approved": true,
       "verified_by": "run"
     },
     {
@@ -1266,7 +1266,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false,
+      "approved": true,
       "verified_by": "run"
     },
     {
@@ -1279,7 +1279,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false,
+      "approved": true,
       "verified_by": "run"
     },
     {
@@ -1292,7 +1292,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false,
+      "approved": true,
       "verified_by": "run"
     },
     {
@@ -1305,7 +1305,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false,
+      "approved": true,
       "verified_by": "run"
     }
   ],
@@ -1399,7 +1399,7 @@
       "id": "workflow:bar_chart",
       "fingerprint": "sha256:256647988b5af5e8",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Produces a bar chart of the activities given, one bar per activity at its early start and finish day from the forward pass, critical ones marked, run through run_workflow. Takes the activities as rows read from whichever document holds the programme (id, name, duration in whole working days, predecessors). Days are working days from the start; calendar dates come only when the project's working week (work_weekdays, holidays) and a start date are given, and without them the answer says what dates need. A row it cannot read is refused by its id. Inputs (run_workflow params): Activities (activities), Working weekdays (work_weekdays), Holidays (holidays), Start date (start_date).",
       "not_to_be_confused_with": [
         {
@@ -1412,7 +1412,7 @@
       "id": "workflow:compress_schedule",
       "fingerprint": "sha256:0172eb9439a0c262",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Runs the activities given again with the working days the user takes off named activities, run through run_workflow, and returns the cuts as given, the duration before and after, the days saved, the critical path after and each activity's total float after. It proposes no cut itself: the days to take off each activity come from the user as {activity id: days}. Takes the activities as rows read from whichever document holds the programme; dates come only with the project's working week and a start date. Inputs (run_workflow params): Activities (activities), Reductions (reductions), Working weekdays (work_weekdays), Holidays (holidays), Start date (start_date).",
       "not_to_be_confused_with": [
         {

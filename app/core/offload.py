@@ -36,10 +36,12 @@ _LOG = logging.getLogger(__name__)
 _QUEUE_WARN_S = float(os.getenv("OFFLOAD_QUEUE_WARN_MS", "250")) / 1000
 _last_queue_log = 0.0
 #: Pools for work that must never queue ahead of a turn's database reads:
-#: calculator runs (CPU) and background jobs (hydration). Sized by their own
-#: settings; the turn pool keeps the database pool's size.
+#: calculator runs (CPU), background jobs (hydration) and sandbox runs (a
+#: thread waits for each run's process). Sized by their own settings; the turn
+#: pool keeps the database pool's size.
 _NAMED_POOLS: Dict[str, ThreadPoolExecutor] = {}
-_NAMED_SIZES = {"calc": ("CALC_WORKERS", 4), "background": ("BACKGROUND_WORKERS", 2)}
+_NAMED_SIZES = {"calc": ("CALC_WORKERS", 4), "background": ("BACKGROUND_WORKERS", 2),
+                "sandbox": ("SANDBOX_WORKERS", 4)}
 #: Document retrieval (vector + keyword search, database reads, ranking) ran
 #: in the loop's default executor: min(32, CPUs + 4) threads. CI capture, 15
 #: users: 8 such threads were inside psycopg/ranking at once, the process used
@@ -86,7 +88,7 @@ def _vcpu_pool_size(env: str) -> int:
 
 
 def named_pool(name: str) -> ThreadPoolExecutor:
-    """The dedicated pool for ``name`` ("calc", "background", "retrieval")."""
+    """The dedicated pool for ``name`` ("calc", "background", "sandbox", "retrieval")."""
     if name in _SIZED_FROM_VCPUS and name not in _NAMED_POOLS:
         _NAMED_POOLS[name] = ThreadPoolExecutor(max_workers=_vcpu_pool_size(_SIZED_FROM_VCPUS[name]),
                                                 thread_name_prefix=f"{name}-work")

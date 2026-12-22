@@ -540,6 +540,19 @@
       ]
     },
     {
+      "id": "tool:set_project_calendar",
+      "fingerprint": "sha256:279a607bd3815842",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Saves the open project's working calendar: the weekdays worked and the holidays, which its schedules are then dated on. For when the user states the project's working week or its holidays. The two lists replace the saved ones whole, so both are sent: the user's value where they change it, the saved value (in the project profile) where they do not. Only the project's owner or an admin may save.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:calendar_date_step",
+          "difference": "That one counts calendar days between two dates or shifts a date; this one works nothing out, it saves which days are worked."
+        }
+      ]
+    },
+    {
       "id": "tool:table_rows_aggregate",
       "fingerprint": "sha256:0c8c2c3ea4fd98ec",
       "stage": 100,
@@ -636,6 +649,19 @@
         {
           "id": "tool:search_project_documents",
           "difference": "That one finds passages across documents; this one measures one drawing file."
+        }
+      ]
+    },
+    {
+      "id": "tool:run_code",
+      "fingerprint": "sha256:e1ec26b7487eb0e1",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Runs a short piece of Python you write in an isolated sandbox (no file, no network) and returns what it printed and the value it put in result: a sum over rows you already hold, a table built from figures you give, date arithmetic. Its figure is your own working, not a checked calculator's, so say so where it is used.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:construction_calc",
+          "difference": "construction_calc runs a checked construction calculator; run_code runs your own Python for a working no checked calculator does."
         }
       ]
     }

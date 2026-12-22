@@ -6926,7 +6926,7 @@ def _computed_call(msg: dict[str, Any], spec: Any,
             statements = list(spec.statement(body) or [])
             if not statements and body is not payload:
                 statements = list(spec.statement(payload) or [])
-        except (TypeError, ValueError, KeyError, AttributeError):
+        except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
             _LOG.warning("computed tool %s: its result states no figure", spec.name, exc_info=True)
     # A tool that declares its error wording canonical in one language
     # (its spec's error_language) answers a failure whole in that language:
