@@ -88,3 +88,16 @@ The field stays in the API response schema (removing it would be a breaking chan
 - **What would change the dismissal**: a gtts release relaxing the click cap
   (then bump both and delete the ignore), dropping gtts, or any code path that
   invokes click parsing on request-derived input.
+
+### `CVE-2026-137940` — `pillow==13.0.0` (pip-audit ignore-list)
+
+- **Rule**: known vulnerability in pillow <= 13.0.0 (GHSA-rr9w-vmjp-9cg9)
+- **Why ignored**: no fixed release exists; 13.0.0 is the latest and every
+  version is affected. The advisory is a crash in `ImageMath`'s whole-number
+  divide and modulo; no code here uses `ImageMath`, which
+  `tests/test_pillow_imagemath_is_unreachable.py` holds.
+- **Where recorded**: `--ignore-vuln CVE-2026-137940` in
+  `.github/workflows/dependency-audit.yml` (`IGNORE_ARGS`), approved by the
+  owner on 2026-12-22.
+- **What would change the dismissal**: a pillow release with the fix (then bump
+  and delete the ignore), or any use of `ImageMath`.
