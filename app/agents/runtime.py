@@ -12065,6 +12065,11 @@ def _llm_config(provider: "str | None" = None) -> dict[str, Any]:
         # empty at an 8,000-token limit. A caller that only transcribes asks
         # for a plain reply; a provider without this field is sent nothing.
         "plain_reply": {"thinking": {"type": "disabled"}},
+        # What this provider wants back on a message that called a tool. It
+        # refuses the request (HTTP 400, "The `reasoning_content` in the
+        # thinking mode must be passed back to the API") whenever it no
+        # longer holds that call's reasoning itself.
+        "sent_back": ("reasoning_content",),
     }
 
 
@@ -12843,10 +12848,14 @@ def _repair_tool_call_pairing(
 
 
 def _sanitize_messages_for_provider(
-    messages: list[dict[str, Any]]
+    messages: list[dict[str, Any]], sent_back: tuple[str, ...] = ()
 ) -> list[dict[str, Any]]:
     """Return a copy of ``messages`` with only OpenAI-standard keys per message
-    (and per tool_call). Never mutates the input list."""
+    (and per tool_call). Never mutates the input list.
+
+    ``sent_back`` names what the provider itself says must come back on every
+    message that called a tool (its config's ``sent_back``): it is kept there,
+    empty when the message holds none."""
     clean: list[dict[str, Any]] = []
     for m in messages:
         if not isinstance(m, dict):
@@ -12854,6 +12863,8 @@ def _sanitize_messages_for_provider(
             continue
         cm = {k: m[k] for k in _ALLOWED_MSG_KEYS if k in m}
         tcs = m.get("tool_calls")
+        if tcs:
+            cm.update({k: str(m.get(k) or "") for k in sent_back})
         if isinstance(tcs, list):
             clean_tcs = []
             for tc in tcs:

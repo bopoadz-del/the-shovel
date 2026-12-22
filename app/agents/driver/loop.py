@@ -336,23 +336,38 @@ _ARGS_TOO_DEEP = ("The arguments of this call are nested too deeply to read. "
                   "Send them again with less nesting.")
 
 
+#: What a call is answered with when its arguments stop part way or are no
+#: JSON at all: the model writes them again, whole.
+_ARGS_CUT_OFF = ("The arguments of this call to {} could not be read: they are not complete JSON. "
+                 "The tool was not run. Call it again once with the whole arguments; if they are "
+                 "long, send less in one call.")
+
+
 def _args(tool_call: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[str]]:
-    """``(arguments, None)``, or ``({}, why)`` for arguments nested too deeply
-    to be read or written out again: that call is answered with ``why`` and
-    its tool is not run."""
+    """``(arguments, None)``, or ``({}, why)`` for arguments that are not
+    whole JSON, or are nested too deeply to be read or written out again:
+    that call is answered with ``why`` and its tool is not run."""
     raw = (tool_call.get("function") or {}).get("arguments") or "{}"
     try:
         parsed = json.loads(raw) if isinstance(raw, str) else raw
     except RecursionError:
         return {}, _ARGS_TOO_DEEP
     except ValueError:
-        _LOG.warning("driver: tool %r arguments are not JSON; calling it with none",
-                     (tool_call.get("function") or {}).get("name"))
-        parsed = {}
+        name = str((tool_call.get("function") or {}).get("name") or "")
+        _LOG.warning("driver: tool %r arguments are not JSON; it was not run", name)
+        return {}, _ARGS_CUT_OFF.format(name.replace("_", " ") or "a tool")
     if nested_deeper_than(parsed, _ARGS_MAX_DEPTH):
         return {}, _ARGS_TOO_DEEP
     return (parsed if isinstance(parsed, dict) else {}), None
 
+
+
+def _sent_on(call: Dict[str, Any], unreadable: Optional[str]) -> Dict[str, Any]:
+    """``call`` as every later round carries it: arguments that could not be
+    read are never sent again as they came."""
+    if unreadable is None:
+        return call
+    return {**call, "function": {**(call.get("function") or {}), "arguments": "{}"}}
 
 
 def _given_check(messages: List[Dict[str, Any]]):
@@ -564,6 +579,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # a second decline after the nudge is the final answer).
     catalogue_consulted = False  # catalogue_lookup ran this turn
     catalogue_nudged = False  # the consult nudge already went out this turn
+    # A whole reply the model already wrote that is not on the screen: a held
+    # decline (the nudge), or what stood beside tool calls. Shown if the
+    # provider then refuses the next round.
+    whole_reply: List[str] = []
+    beside_calls: List[str] = []
     step = 0
     ceiling = False  # the safety ceiling ended the turn, not the model
     rounds = driver.safety_max_rounds()
@@ -628,8 +648,26 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                         yield event
                 held = sentence
         if result is None or result["status"] != "success":
-            yield {"type": "error", "message": (result or {}).get("error") or "The language model did not answer."}
-            return
+            # Refused after the answer was already written: the user keeps the
+            # answer. It was written when a whole reply was held back, or when
+            # what stood beside the last calls (on the screen or held) states a
+            # figure this turn's tools or documents returned.
+            _words, beside, _report = await off_loop(exit_check, "".join(beside_calls), _trail(), shared=True)
+            stated = any(e.get("traces_to") or e.get("doc_name") for e in (*provenance, *beside))
+            if streamed[0] or not (whole_reply or stated):
+                yield {"type": "error", "message": (result or {}).get("error") or "The language model did not answer."}
+                return
+            _LOG.warning("driver: refused after the answer was written; the answer stands: %s",
+                         (result or {}).get("error"))
+            for piece in whole_reply or beside_calls:
+                event = await off_loop(_release, piece)
+                if event:
+                    yield event
+            event = _settle(computed_answer.NORMAL_FINISH)
+            if event:
+                yield event
+            answer_done = model_answered = True
+            break
         message = result["message"]
         calls = message.get("tool_calls") or []
         finish = str(result.get("finish_reason") or computed_answer.NORMAL_FINISH)
@@ -637,7 +675,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # ended (a length and a reason only, never the text).
         trace[-1].update(finish=finish, reply_chars=len(message.get("content") or ""))
         if calls:
-            _drop_opening()  # a preamble beside tool calls: never shown
+            whole_reply, beside_calls = [], [p for p in (*opening, *(pending or ()), held, buffer) if p]
+            _drop_opening()  # a preamble beside tool calls: not shown
         if (not calls and not catalogue_nudged and not catalogue_consulted
                 and step + 1 < rounds
                 and any((t.get("function") or {}).get("name") == catalogue.LOOKUP for t in offered)):
@@ -654,6 +693,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 # pending opening is dropped with the step, never shown.
                 msgs.append({"role": "assistant", "content": str(message.get("content") or "")})
                 msgs.append({"role": "system", "content": catalogue.CONSULT_NUDGE})
+                whole_reply = [p for p in (*(pending or ()), held, buffer) if p]
                 continue
         if not calls:
             # A reply with no words (empty, or markdown alone) is not shown;
@@ -682,10 +722,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 cut_off = True
             answer_done = model_answered = True
             break
-        msgs.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": calls})
-        for call in calls:
+        read = [_args(call) for call in calls]
+        msgs.append({"role": "assistant", "content": message.get("content") or "",
+                     "tool_calls": [_sent_on(call, unreadable) for call, (_a, unreadable) in zip(calls, read)],
+                     "reasoning_content": message.get("reasoning_content") or ""})
+        for call, (args, unreadable) in zip(calls, read):
             name = (call.get("function") or {}).get("name") or ""
-            args, unreadable = _args(call)
             started, sent_args = time.monotonic(), _bounded(args, 2)
             # The model's own call, with its real arguments, for the full turn
             # (trace_record.full_turn) -- the masked form keeps sent_args.

@@ -2,6 +2,7 @@
 ``tool_choice`` auto. No tool is forced and no message is rewritten."""
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any, Dict, List, Optional
 
@@ -14,6 +15,10 @@ from app.agents.core.computed_answer import UNREPORTED_FINISH as UNREPORTED
 # agent's own temperature.
 DECISION_TEMPERATURE = 0.0
 DECISION_SEED = 7
+
+_LOG = logging.getLogger(__name__)
+#: How much of the provider's own reason for a refusal is logged.
+_REASON_CHARS = 200
 
 
 def _unstrict(tool: Dict[str, Any]) -> Dict[str, Any]:
@@ -35,7 +40,7 @@ def _payload(cfg: Dict[str, Any], agent: Any, messages: List[Dict[str, Any]],
 
     payload: Dict[str, Any] = {
         "model": model or _resolve_attempt_model(cfg, agent.model),
-        "messages": _sanitize_messages_for_provider(messages),
+        "messages": _sanitize_messages_for_provider(messages, cfg.get("sent_back", ())),
         "temperature": _provider_temperature(cfg, DECISION_TEMPERATURE if tools else agent.temperature),
         "max_tokens": _provider_max_tokens(cfg, agent.max_tokens),
         "stream": stream,
@@ -46,6 +51,19 @@ def _payload(cfg: Dict[str, Any], agent: Any, messages: List[Dict[str, Any]],
         if cfg.get("supports_seed"):
             payload["seed"] = DECISION_SEED
     return payload
+
+
+def _refusal(status: int, body: str, payload: Dict[str, Any]) -> str:
+    """The error for a request the provider refused, with its own reason, and
+    a log line with that reason and how large the request was. The chat door
+    shows the user one plain sentence in its place (``user_safe_error``)."""
+    reason = str(body or "")[:_REASON_CHARS]
+    messages = payload.get("messages") or []
+    _LOG.warning("driver: the provider refused a request: HTTP %s, %d messages, %d characters: %s",
+                 status, len(messages), sum(len(str(m.get("content") or "")) for m in messages), reason)
+    if not status:
+        return "The language model could not be reached."
+    return f"The language model answered HTTP {status}" + (f": {reason}" if reason else ".")
 
 
 async def call(agent: Any, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]],
@@ -69,7 +87,7 @@ async def call(agent: Any, messages: List[Dict[str, Any]], tools: Optional[List[
             model=payload.get("model", ""), agent_name=getattr(agent, "name", "driver"),
         )
         if resp.status_code != 200 or not data:
-            return {"status": "error", "error": f"The language model answered HTTP {resp.status_code}."}
+            return {"status": "error", "error": _refusal(resp.status_code, resp.text, payload)}
         choice = (data.get("choices") or [{}])[0]
         out: Dict[str, Any] = {"status": "success", "message": choice.get("message") or {}}
         if choice.get("finish_reason"):  # a whole response: reported only when the provider says
@@ -100,6 +118,7 @@ async def stream(agent: Any, messages: List[Dict[str, Any]], tools: Optional[Lis
     payload = _payload(cfg, agent, messages, tools, model, stream=True)
     payload.setdefault("stream_options", {"include_usage": True})
     content: List[str] = []
+    reasoning: List[str] = []  # never shown: sent back with the message's tool calls
     calls: Dict[int, Dict[str, Any]] = {}
     finish = ""  # why the provider says the completion ended, as it says it
     try:
@@ -123,6 +142,7 @@ async def stream(agent: Any, messages: List[Dict[str, Any]], tools: Optional[Lis
                 first = (chunk.get("choices") or [{}])[0]
                 finish = str(first.get("finish_reason") or finish)
                 delta = first.get("delta") or {}
+                reasoning.append(str(delta.get("reasoning_content") or ""))
                 text = delta.get("content")
                 if text:
                     content.append(text)
@@ -137,14 +157,12 @@ async def stream(agent: Any, messages: List[Dict[str, Any]], tools: Optional[Lis
                     slot["function"]["name"] += fn.get("name") or ""
                     slot["function"]["arguments"] += fn.get("arguments") or ""
     except llm_client.ProviderStreamError as exc:
-        yield "done", {"status": "error",
-                       "error": (f"The language model answered HTTP {exc.status}."
-                                 if exc.status
-                                 else "The language model could not be reached.")}
+        yield "done", {"status": "error", "error": _refusal(exc.status, exc.text, payload)}
         return
     message: Dict[str, Any] = {"content": "".join(content)}
     if calls:
         message["tool_calls"] = [calls[i] for i in sorted(calls)]
+        message["reasoning_content"] = "".join(reasoning)
     # A stream that ended without the provider saying why is reported as
     # such; computed_answer.not_the_answer reads it as normal unless empty.
     yield "done", {"status": "success", "message": message, "finish_reason": finish or UNREPORTED}
