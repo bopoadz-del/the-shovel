@@ -75,10 +75,10 @@ def _error(text: str, **more: Any) -> dict:
     return {"name": NAME, "ok": False, "result": {"status": "error", "error": text, **more}}
 
 
-# Not offered to the model yet (driver=False): the fleet manager offers it,
-# and switches its teaching line on, in a data-only change after a seat turn.
+# Offered on the driver path (owner approved). Its teaching line in the base
+# pack is stamped approved:false until the fleet manager switches it on.
 @tool(NAME, stores=False, owner="base", display_name="Sandbox code run",
-      schema=SCHEMA, kind="computed", statement=code_statement, driver=False, params={
+      schema=SCHEMA, kind="computed", statement=code_statement, driver=True, params={
           "code": Param(label="the Python to run", kind="text", required=True),
           "values": Param(label="named inputs", kind="object", required=False),
       }, when_to_use="For a sum, a table or a date worked from figures already in hand, "

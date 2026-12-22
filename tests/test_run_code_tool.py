@@ -18,19 +18,37 @@ def _run(args):
     return asyncio.new_event_loop().run_until_complete(cr.handle_run_code(call))
 
 
-def test_the_model_is_not_offered_the_sandbox_yet():
-    """The model's input stays as on main: the tool is registered but not on
-    the driver path, so neither its schema nor a catalogue entry nor a pack
-    line reaches the model. The fleet manager offers it in a data-only change."""
+def test_the_sandbox_is_offered_with_its_teaching_still_off():
+    """Owner approved offering it: the tool is now on the driver path, so its
+    schema reaches the model. Its base-pack line is stamped approved:false, so
+    the catalogue the model reads does not teach it yet — the fleet manager
+    flips approved to switch the teaching on."""
+    import json
     from pathlib import Path
 
-    from app.agents.driver import catalogue
+    assert cr.NAME in tr._TOOLS and cr.NAME in tr.driver_tools()
+    assert not tr.driver_refusal(cr.NAME)
+    base = json.loads((Path(__file__).resolve().parents[1]
+                       / "catalogue_packs" / "base.json").read_text(encoding="utf-8"))
+    line = [e for e in base.get("rag", []) if e["id"] == f"tool:{cr.NAME}"]
+    # Present but stamped approved:false ⇒ offered in the schema, not yet taught
+    # in the catalogue the model reads (which carries approved lines only).
+    assert line and line[0]["approved"] is False
 
-    assert cr.NAME in tr._TOOLS and cr.NAME not in tr.driver_tools()
-    assert tr.driver_refusal(cr.NAME)
-    assert f"tool:{cr.NAME}" not in {e["id"] for e in catalogue.entries()}
-    packs = Path(__file__).resolve().parents[1] / "catalogue_packs"
-    assert all(f"tool:{cr.NAME}" not in p.read_text(encoding="utf-8") for p in packs.glob("*.json"))
+
+@pytest.mark.parametrize("args, computes, check", [
+    ({"code": "result = a + b", "values": {"a": 40, "b": 2}}, True, 42),
+    ({"code": "result = 1 / 0"}, False, "division by zero"),
+])
+def test_offered_run_code_computes_a_number_or_returns_its_error(args, computes, check):
+    """The tool is on the driver path now; a call either computes a number or
+    comes back with its own error text."""
+    assert cr.NAME in tr.driver_tools()
+    out = _run(args)
+    if computes:
+        assert out["ok"] is True and out["result"]["result"] == check
+    else:
+        assert out["ok"] is False and check in out["result"]["error"]
 
 
 @pytest.mark.parametrize("rows, total", [
