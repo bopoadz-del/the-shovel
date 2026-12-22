@@ -46,6 +46,7 @@ def _limit_self(memory_mb: int, cpu_s: int) -> None:
         return
     import resource
 
+    _end_me_first()
     size = int(memory_mb) * 1024 * 1024
     for name, value in (("RLIMIT_DATA", size), ("RLIMIT_AS", 4 * size), ("RLIMIT_CPU", int(cpu_s))):
         limit = getattr(resource, name, None)
@@ -206,7 +207,6 @@ def _cut(text: str) -> tuple[str, int]:
 
 def main() -> None:
     request = json.loads(sys.stdin.read())
-    _end_me_first()
     _limit_self(request["memory_mb"], request["cpu_s"])
     if sys.platform.startswith("linux"):
         preload()

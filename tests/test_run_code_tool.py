@@ -471,8 +471,10 @@ def test_limit_self_caps_memory_and_time_on_posix_only(monkeypatch, os_name, cap
     set_to = []
     monkeypatch.setattr(sandbox_child.os, "name", os_name)
     monkeypatch.setattr(resource, "setrlimit", lambda which, value: set_to.append((which, value)))
+    first = []
+    monkeypatch.setattr(sandbox_child, "_end_me_first", lambda: first.append(True))
     sandbox_child._limit_self(256, 7)
-    assert bool(set_to) is capped
+    assert bool(set_to) is capped and first == ([True] if capped else [])
     if capped:
         assert (resource.RLIMIT_DATA, (256 * 1024 * 1024,) * 2) in set_to
         assert (resource.RLIMIT_CPU, (7, 7)) in set_to
