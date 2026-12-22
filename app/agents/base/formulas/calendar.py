@@ -97,7 +97,8 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
         "amount": Param("count", -_SPAN, _SPAN, label="period count"),
         "period_unit": Param("-", label="period unit"),
     },
-    outputs={"elapsed_days": "d", "result_date": "-", "rule": "-"},
+    outputs={"elapsed_days": "d", "elapsed_weeks": "week", "result_date": "-", "rule": "-"},
+    main_output="elapsed_days",
     standard="Gregorian calendar",
     when_to_use=(
         "Any date derived by adding or counting a period — a completion date "
@@ -107,7 +108,9 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
         "is start_date=2041-03-10, amount=30, period_unit=day, giving "
         "result_date 2041-04-09; the days from a progress date of "
         "2041-03-10 to a milestone date of 2041-04-09 are start_date and "
-        "end_date, giving elapsed_days 30."
+        "end_date, giving elapsed_days 30. The same span in weeks is the "
+        "output elapsed_weeks: a plan step that names it gives a figure in "
+        "weeks, so a quantity divided by it is a rate per week."
     ),
 )
 def calendar_date_step(
@@ -136,7 +139,9 @@ def calendar_date_step(
         if bad:
             bad["needs_input"] = ["end_date"]
             return bad
-        return {"elapsed_days": (end - start).days, "rule": _RULE, "standard": "Gregorian calendar"}
+        days = (end - start).days
+        return {"elapsed_days": days, "elapsed_weeks": round(days / 7, 10), "rule": _RULE,
+                "standard": "Gregorian calendar"}
     whole, bad = _whole(amount)
     if bad:
         return bad

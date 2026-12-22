@@ -1167,4 +1167,4 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                     "".join(p for i, p in enumerate(sent) if i not in assumed_pieces),
                                     calculated=any(n == "construction_calc" for n, _ in ran)),
            "steps": step + 1, "elapsed_s": round(time.monotonic() - t0, 2),
-           **({"trace_record": record_id, "sheet": work, "ended": ended} if sheet_mode else {})}
+           **({"trace_record": record_id, "sheet": sheet.for_panel(work), "ended": ended} if sheet_mode else {})}

@@ -92,6 +92,11 @@
       {
         "name": "value_out",
         "unit": "",
+        "main": true
+      },
+      {
+        "name": "value_out_unit",
+        "unit": "",
         "main": false
       },
       {

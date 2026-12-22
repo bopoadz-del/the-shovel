@@ -267,11 +267,12 @@ def _other_kind(unit: str) -> str:
 
 #: An input that is a bare number with its unit declared beside it takes a
 #: figure written with any unit: the unit goes beside it (the one input
-#: boundary, tests/test_one_input_boundary.py). Every other dimensional input
-#: refuses a unit of another kind.
+#: boundary, tests/test_one_input_boundary.py), and so does one whose unit is
+#: the value of another input it names (``unit_from``), until that input says
+#: otherwise. Every other dimensional input refuses a unit of another kind.
 _UNIT_BESIDE = [(f, n) for f, n in DIMENSIONAL
                 if formula_registry.unit_beside(formula_registry.parameters(formula_registry.get(f)), n)]
-OWN_UNIT = [pair for pair in DIMENSIONAL if pair not in _UNIT_BESIDE]
+OWN_UNIT = [pair for pair in DIMENSIONAL if pair not in _UNIT_BESIDE and not _param(*pair).unit_from]
 
 
 @pytest.mark.parametrize("formula,name", OWN_UNIT, ids=_ids(OWN_UNIT))

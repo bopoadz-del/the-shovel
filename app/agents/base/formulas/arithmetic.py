@@ -7,13 +7,11 @@ are added or subtracted as they are; a second value in another unit of the
 first one's kind (mm against m) is put into the first one's unit through the
 unit table, the reading shown in the method; another kind, two different
 named currencies, or a unit the table needs more to convert (a temperature,
-a working day) is refused naming both units. A product or quotient composes
-the units, and the written method is returned with the result. The units are read
-through the one unit table (``parse_unit``): in a product or quotient a
-fraction (a percent) is its number times the table's scale, a count is a
-plain number in a product
-(a rate times the unit it is per is what it is a rate of), and a length unit raised to a power the table
-names is written as that unit (mm by mm is mm2, m3 over m is m2).
+a working day) is refused naming both units. A product's or quotient's unit is
+worked in one place (``unit_tokens``), where like units cancel through the one
+unit table: a day over a day is a pure number, m3 over m3 a day is a day, m3
+over m is m2. A fraction (a percent) is its number times the table's scale.
+The written method is returned with the result.
 
 The result's unit depends on the inputs, so it is returned beside the
 result as ``result_unit`` (an output ``<name>`` whose unit is not fixed is
@@ -23,9 +21,9 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 from typing import Any, Dict, Optional, Tuple
 
+from app.agents.base.formulas import unit_tokens
 from app.lib.formula_registry import Param, formula
 
 _LOG = logging.getLogger(__name__)
@@ -63,36 +61,10 @@ def _same_unit(a: str, b: str) -> bool:
     return a.lower().replace(" ", "") == b.lower().replace(" ", "")
 
 
-_POWERED_RE = re.compile(r"([A-Za-z]+)([1-4]?)")
-
-
 def _table_unit(text: str) -> Any:
     from app.agents.base.formulas.construction_formulas_planning import parse_unit
 
     return parse_unit(text) if text != "-" else None
-
-
-def _length_power(unit: str) -> Optional[Tuple[str, int]]:
-    """``unit`` as a length unit and its power when the unit table names it
-    so ("mm2" -> ("mm", 2), "m" -> ("m", 1)), else None. The power is taken
-    only when the base is a length and the table knows the whole name, so a
-    name that merely ends in a digit is not one (the table holds each power
-    of a length under its own dimension: area, volume, second moment)."""
-    match = _POWERED_RE.fullmatch(unit.strip())
-    if match is None:
-        return None
-    base, power = match.group(1), int(match.group(2) or 1)
-    base_unit, whole = _table_unit(base), _table_unit(unit.strip())
-    if base_unit is None or whole is None or base_unit.dimension != "length":
-        return None
-    return base, power
-
-
-def _powered_name(base: str, power: int) -> Optional[str]:
-    """The unit the table names for ``base`` to ``power``, else None (a
-    power of zero or below, or one past the table)."""
-    name = base if power == 1 else f"{base}{power}"
-    return name if _length_power(name) is not None else None
 
 
 def _into_unit(value: float, unit: str, target: str) -> Tuple[Optional[float], str]:
@@ -131,52 +103,6 @@ def _as_plain(value: float, unit: str) -> Tuple[float, str, str]:
         plain = value * table.scale
         return plain, "-", f"{value:.15g} {unit} = {plain:.15g}"
     return value, unit, ""
-
-
-def _per(rate: str, other: str) -> Optional[str]:
-    """What ``rate`` ("AED/nr") is a rate of when ``other`` is the unit it is
-    per (the same name, or the table holds both as one kind at one scale,
-    two currencies aside), else None: a value per nr times nr is the value."""
-    num, slash, den = rate.partition("/")
-    if not slash or not num.strip() or "/" in den:
-        return None
-    if _same_unit(den, other):
-        return num.strip()
-    d, o = _table_unit(_unit(den)), _table_unit(other)
-    if d is None or o is None or d.dimension != o.dimension or d.dimension == "currency":
-        return None
-    if d.scale != o.scale or d.offset or o.offset or d.needs or o.needs:
-        return None
-    return num.strip()
-
-
-def _compose(a: str, b: str, operator: str) -> str:
-    """The unit of a product or quotient of a value in ``a`` and one in ``b``."""
-    pa, pb = _length_power(a), _length_power(b)
-    if pa is not None and pb is not None and pa[0].lower() == pb[0].lower():
-        power = pa[1] + pb[1] if operator == "multiply" else pa[1] - pb[1]
-        named = _powered_name(pa[0], power)
-        if named is not None:
-            return named
-    if operator == "multiply":
-        for rate, other in ((a, b), (b, a)):
-            of = _per(rate, other)
-            if of is not None:
-                return of
-        if "-" in (a, b):   # a plain number (a percent read as one) leaves the other unit as it is
-            return b if a == "-" else a
-        # a count times a unit that is not per something is that unit (a count
-        # times a length is a length); against a rate _per could not read, it stays
-        a, b = ("-" if "/" not in o and _table_unit(u) is not None and _table_unit(u).dimension == "count"
-                else u for u, o in ((a, b), (b, a)))
-        if a == "-":
-            return b
-        return a if b == "-" else f"{a}*{b}"
-    if b == "-":
-        return a
-    if _same_unit(a, b):
-        return "-"
-    return f"1/{b}" if a == "-" else f"{a}/{b}"
 
 
 @formula(
@@ -227,9 +153,9 @@ def arithmetic_step(operator: str, a: float, b: float, a_unit: str = "-", b_unit
     elif op == "subtract":
         value, sign, unit = x - y_sum, "-", au
     elif op == "multiply":
-        value, sign, unit = px * py, "*", _compose(cu_a, cu_b, op)
+        value, sign, unit = px * py, "*", unit_tokens.times(cu_a, cu_b)
     else:
-        value, sign, unit = px / py, "/", _compose(cu_a, cu_b, op)
+        value, sign, unit = px / py, "/", unit_tokens.over(cu_a, cu_b)
     value = round(value, 10)
     method = f"{x:.15g} {au} {sign} {y:.15g} {bu} = {value:.15g} {unit}"
     if readings:

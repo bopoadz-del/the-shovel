@@ -535,6 +535,20 @@ def rests_on(sheet: Dict[str, Any], step_id: str) -> List[float]:
     return [number for number, _unit in rests_quantities(sheet, step_id)]
 
 
+def for_panel(sheet: Dict[str, Any]) -> Dict[str, Any]:
+    """The sheet with, beside every given's and result's unit, that unit as
+    the panel prints it (``unit_shown``, from the one renderer). The sheet the
+    model reads, and the one kept, hold the unit alone."""
+    from app.agents.base.formulas import unit_tokens
+
+    out = copy.deepcopy(sheet)
+    held = [g for g in out.get("givens") or [] if isinstance(g, dict)]
+    held += [s["result"] for s in out.get("steps") or [] if isinstance(s, dict) and isinstance(s.get("result"), dict)]
+    for item in held:
+        item["unit_shown"] = unit_tokens.shown(str(item.get("unit") or ""), item.get("value"))
+    return out
+
+
 def input_units(sheet: Dict[str, Any], step_id: str) -> List[str]:
     """The units written on every quantity a step's result rests on, checked
     or not, followed back as ``rests_quantities`` follows them."""
@@ -754,12 +768,13 @@ def _own_results(spec: Any, result: Any, supplied: Any) -> List[str]:
 
 def _output_of(spec: Any, chosen: str, result: Any = None, supplied: Any = None) -> str:
     """The output a step keeps: the one the plan names; else the formula's
-    declared main output; else its only declared output; else, once it has
-    run, the only figure or date of its own that this run returned (a
-    formula that returns one result or another by its inputs)."""
+    declared main output, when this run returned it; else its only declared
+    output; else, once it has run, the only figure or date of its own that
+    this run returned (a formula that returns one result or another by its
+    inputs)."""
     if chosen:
         return chosen
-    if spec.main_output:
+    if spec.main_output and (not isinstance(result, dict) or spec.main_output in result):
         return spec.main_output
     numeric = [k for k in spec.outputs if not k.endswith("_unit")]
     if len(numeric) == 1:

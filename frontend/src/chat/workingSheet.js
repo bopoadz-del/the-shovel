@@ -89,6 +89,12 @@ function stepLabel(sheet, id) {
   return at < 0 ? '' : `step ${at + 1}`
 }
 
+/** The unit beside a given or a result: as the server wrote it for the panel
+ *  (one renderer, from the unit table), else the unit as held. */
+function heldUnit(held) {
+  return String(held.unit_shown ?? held.unit ?? '')
+}
+
 /** A given as named on screen: what the model said it is. */
 function givenLabel(g) {
   return words(g.what) || 'a given'
@@ -100,14 +106,14 @@ function inputView(sheet, name, ref) {
   if (typeof ref === 'string' && GIVEN_REF.test(ref)) {
     const g = sheet.givens.find((x) => x.id === ref)
     return g
-      ? { name: label, from: givenLabel(g), value: g.value, unit: String(g.unit ?? '') }
+      ? { name: label, from: givenLabel(g), value: g.value, unit: heldUnit(g) }
       : { name: label, from: '', missing: true }
   }
   if (typeof ref === 'string' && STEP_REF.test(ref)) {
     const s = stepOf(sheet, ref)
     const from = stepLabel(sheet, ref)
     if (s && s.status === 'done' && isObject(s.result)) {
-      return { name: label, from, value: s.result.value, unit: String(s.result.unit ?? '') }
+      return { name: label, from, value: s.result.value, unit: heldUnit(s.result) }
     }
     return { name: label, from, missing: true }
   }
@@ -162,7 +168,7 @@ export function workingView(rawSheet) {
     key: `${i}:${String(g.id ?? '')}`,
     what: givenLabel(g),
     value: g.value,
-    unit: String(g.unit ?? ''),
+    unit: heldUnit(g),
     source: givenSource(g),
   }))
   const steps = sheet.plan.map((p, i) => {
@@ -176,7 +182,7 @@ export function workingView(rawSheet) {
       tool: entryWords(p.entry),
       status,
       inputs,
-      result: status === 'done' && rec && isObject(rec.result) ? rec.result : null,
+      result: status === 'done' && rec && isObject(rec.result) ? { ...rec.result, unit: heldUnit(rec.result) } : null,
       needs: status === 'waiting_input' && rec && Array.isArray(rec.needs) ? rec.needs.map(words) : [],
     }
   })
