@@ -4,7 +4,7 @@
 that declares ``statement=`` (``tool_registry``) states the figures its result
 holds; a figure it states with the source rows behind it is a tool's figure,
 and the driver's exit check (``loop.exit_check``) keeps it in the answer. A
-figure no tool returned is still removed and listed in ``figures_removed``.
+figure no tool returned is still removed and listed in ``figures_unsourced``.
 
 The bill result here is produced by the REAL ``bill_rows_aggregate`` tool on a
 workbook the test writes and stores the way the store writes a derived sheet;
@@ -119,19 +119,19 @@ def test_the_aggregates_sum_stays_with_or_without_the_separator(
         answer = f"The named rows total {written} m3."
         out, trail, report = loop.exit_check(answer, msgs)
         assert f"{written} m3" in out
-        assert report["figures_removed"] == []
+        assert report["figures_unsourced"] == []
         credited = [e for e in trail if e.get("figure") == f"{written} m3"]
         assert credited and credited[0]["source"] == "calculator"
         assert credited[0]["formula"] == "Bill row count and total"
 
 
 @pytest.mark.parametrize("refs, made_up", [({"E1", "E2"}, "8,111"), ({"E3", "E4"}, "6,023")])
-def test_a_total_no_tool_returned_is_removed_and_listed(tmp_path, monkeypatch, refs, made_up):
+def test_a_total_no_tool_returned_is_shown_and_listed(tmp_path, monkeypatch, refs, made_up):
     path = _workbook(tmp_path)
     msgs = _aggregate(monkeypatch, [_derived("b1", path)], {"row_ids": _ids(path, refs)})
     out, _trail, report = loop.exit_check(f"The named rows total {made_up} m3.", msgs)
-    assert made_up not in out
-    assert report["figures_removed"] == [f"{made_up} m3"]
+    assert made_up in out
+    assert report["figures_unsourced"] == [f"{made_up} m3"]
 
 
 def _not_a_workbook(tmp_path):
@@ -152,8 +152,8 @@ def test_a_bill_that_did_not_return_credits_nothing(tmp_path, monkeypatch, make_
     bills = json.loads(msgs[-1]["content"])["result"]["bills"]
     assert [b["status"] for b in bills] == ["error"]
     out, _trail, report = loop.exit_check("The named rows total 3,545 m3.", msgs)
-    assert "3,545" not in out
-    assert report["figures_removed"] == ["3,545 m3"]
+    assert "3,545" in out
+    assert report["figures_unsourced"] == ["3,545 m3"]
 
 
 @pytest.mark.parametrize("refs, _q, _b, amount", SELECTIONS)
@@ -162,7 +162,7 @@ def test_the_other_measures_sum_is_credited_where_the_statement_states_it(
     path = _workbook(tmp_path)
     msgs = _aggregate(monkeypatch, [_derived("b1", path)], {"row_ids": _ids(path, refs)})
     out, _trail, report = loop.exit_check(f"Their amount is AED {amount}.", msgs)
-    assert amount in out and report["figures_removed"] == []
+    assert amount in out and report["figures_unsourced"] == []
 
 
 @pytest.mark.parametrize("amount", ["AED 64,560", "AED 177,250"])
@@ -175,9 +175,9 @@ def test_no_other_measure_sum_is_credited_when_no_row_carries_it(tmp_path, monke
     other = json.loads(msgs[-1]["content"])["result"]["bills"][0]["other_measure"]
     assert other.get("sum") is None
     out, _trail, report = loop.exit_check(f"Their amount is {amount}.", msgs)
-    assert report["figures_removed"] == [amount]
+    assert report["figures_unsourced"] == [amount]
     kept, _t, kept_report = loop.exit_check("They total 807 m3.", msgs)
-    assert "807 m3" in kept and kept_report["figures_removed"] == []
+    assert "807 m3" in kept and kept_report["figures_unsourced"] == []
 
 
 def test_a_row_figure_the_statement_states_is_credited(tmp_path, monkeypatch):
@@ -185,7 +185,7 @@ def test_a_row_figure_the_statement_states_is_credited(tmp_path, monkeypatch):
     msgs = _aggregate(monkeypatch, [_derived("b1", path)], {"row_ids": _ids(path, {"E3", "E4"})})
     for row_figure in ("615 m3", "1,892 m3"):
         out, _trail, report = loop.exit_check(f"One row holds {row_figure}.", msgs)
-        assert row_figure in out and report["figures_removed"] == []
+        assert row_figure in out and report["figures_unsourced"] == []
 
 
 # The tools that already have their own credit path are credited exactly as
@@ -208,8 +208,8 @@ def test_an_improvised_result_on_numbers_nobody_gave_is_not_credited(runner, val
               "result": {"status": "success", "result": value, "task": "volume of the pit"}}
     msgs = _tool_turn(runner, {"task": "volume of the pit"}, result, "What is the pit volume?")
     out, _trail, report = loop.exit_check(f"The pit holds {written}.", msgs)
-    assert written not in out
-    assert report["figures_removed"] == [written]
+    assert written in out
+    assert report["figures_unsourced"] == [written]
 
 
 @pytest.mark.parametrize("dims, written", [
@@ -225,9 +225,9 @@ def test_a_calculators_result_is_credited_as_before(dims, written):
     ask = f"slab {dims['length_m']} m by {dims['width_m']} m, {dims['thickness_m']} m thick"
     msgs = _tool_turn("construction_calc", args, result, ask)
     out, _trail, report = loop.exit_check(f"Net volume is {written}.", msgs)
-    assert written in out and report["figures_removed"] == []
+    assert written in out and report["figures_unsourced"] == []
     gone, _t, gone_report = loop.exit_check("Net volume is 77.7 m3.", msgs)
-    assert "77.7" not in gone and gone_report["figures_removed"] == ["77.7 m3"]
+    assert "77.7" in gone and gone_report["figures_unsourced"] == ["77.7 m3"]
 
 
 # ``_statement_credits`` on its own: what a declared statement credits.
@@ -319,9 +319,9 @@ def test_exit_check_a_stated_figure_that_is_not_a_plain_number(
                                           _declared_turn(name))
     assert isinstance(out, str) and out.startswith("The rows were read.")
     if credited:
-        assert written in out and report["figures_removed"] == []
+        assert written in out and report["figures_unsourced"] == []
     else:
-        assert written not in out and report["figures_removed"] == [written]
+        assert written in out and report["figures_unsourced"] == [written]
 
 
 @pytest.mark.parametrize("figure", [float("nan"), float("inf"), -float("inf"), 10**400,
@@ -337,7 +337,7 @@ def test_exit_check_a_stated_figure_that_is_not_finite_credits_its_rows_nothing(
         out, _trail, report = loop.exit_check(f"The rows were read. One row holds {written}.",
                                               _declared_turn(name))
         assert out.startswith("The rows were read.")
-        assert written not in out and report["figures_removed"] == [written]
+        assert written in out and report["figures_unsourced"] == [written]
 
 
 @pytest.mark.parametrize("row_figures, kept, removed", [
@@ -352,11 +352,11 @@ def test_exit_check_row_figures_that_are_not_finite_numbers_are_left_out(
                                              row_figures=row_figures)])
     out, _trail, report = loop.exit_check(f"The rows total 2,507 m3; one holds {kept}.",
                                           _declared_turn(name))
-    assert "2,507 m3" in out and kept in out and report["figures_removed"] == []
+    assert "2,507 m3" in out and kept in out and report["figures_unsourced"] == []
     gone, _t, gone_report = loop.exit_check(f"The rows were read. One row holds {removed}.",
                                             _declared_turn(name))
     assert gone.startswith("The rows were read.")
-    assert removed not in gone and gone_report["figures_removed"] == [removed]
+    assert removed in gone and gone_report["figures_unsourced"] == [removed]
 
 
 @pytest.mark.parametrize("row_figures, expected", [
@@ -385,7 +385,7 @@ def test_exit_check_a_bill_sum_too_large_for_a_float_credits_nothing(total):
     msgs = _tool_turn("bill_rows_aggregate", {"row_ids": ["x"]}, result, "What do they total?")
     out, _trail, report = loop.exit_check("The rows were read. The named rows total 1,200 m3.", msgs)
     assert out.startswith("The rows were read.")
-    assert report["figures_removed"] == ["1,200 m3"]
+    assert report["figures_unsourced"] == ["1,200 m3"]
 
 
 # A stated figure is credited by a direct match and by nothing else. The
@@ -426,14 +426,14 @@ def test_a_bill_aggregate_beside_a_calculator_leaves_its_working_as_on_main(
     msgs = _calc_and_bill_turn(tmp_path, monkeypatch, ordered, n)
     answer = f"You need 19.2 m3, which is {short} m3 more than the {ordered} m3 ordered."
     out, _trail, report = loop.exit_check(answer, msgs)
-    assert f"{short} m3" in out and report["figures_removed"] == []
+    assert f"{short} m3" in out and report["figures_unsourced"] == []
     # The working of the calculator's result with the user's own figure.
     kept, _t, kept_report = loop.exit_check("Both together are 31.2 m3.",
                                             _calc_and_bill_turn(tmp_path, monkeypatch, "12", n))
-    assert "31.2 m3" in kept and kept_report["figures_removed"] == []
+    assert "31.2 m3" in kept and kept_report["figures_unsourced"] == []
     # A figure neither the calculator, the user nor the working gave.
     gone, _t, gone_report = loop.exit_check(f"You need {short}7 m3 more.", msgs)
-    assert gone_report["figures_removed"] == [f"{short}7 m3"]
+    assert gone_report["figures_unsourced"] == [f"{short}7 m3"]
 
 
 #: (refs, stated total, two row figures, their sum, an invented total)
@@ -450,28 +450,28 @@ def test_a_bill_only_turn_credits_what_the_statement_states_and_no_working(
     msgs = _aggregate(monkeypatch, [_derived("b1", path)], {"row_ids": _ids(path, refs)})
     count = len(refs)
     out, _t, report = loop.exit_check(f"The {count} rows total {total} m3.", msgs)
-    assert f"{total} m3" in out and report["figures_removed"] == []
+    assert f"{total} m3" in out and report["figures_unsourced"] == []
     for row_figure in rows:
         out, _t, report = loop.exit_check(f"One row holds {row_figure}.", msgs)
-        assert row_figure in out and report["figures_removed"] == []
-    # A sum of two row figures is the model's own arithmetic: removed, as on main.
+        assert row_figure in out and report["figures_unsourced"] == []
+    # A sum of two row figures is the model's own arithmetic: no source.
     for made in (two_row_sum, invented):
         out, _t, report = loop.exit_check(f"Those rows come to {made}.", msgs)
-        assert made not in out and report["figures_removed"] == [made]
+        assert made in out and report["figures_unsourced"] == [made]
 
 
 @pytest.mark.parametrize("given, worked", [(("500", "300"), "800 m3"), (("450", "120"), "570 m3")])
 def test_a_bill_only_turn_does_not_work_the_users_own_figures(tmp_path, monkeypatch, given, worked):
     """The bill's statement turns no pairwise working on: a sum of two
-    figures the user gave is the model's arithmetic, removed as on main."""
+    figures the user gave is the model's arithmetic, with no source."""
     path = _workbook(tmp_path)
     msgs = _aggregate(monkeypatch, [_derived("b1", path)], {"row_ids": _ids(path, {"E1", "E2"})})
     msgs[0] = {"role": "user", "content": (f"{given[0]} m3 and {given[1]} m3 are already dug. "
                                            "What do the named excavation rows total?")}
     out, _t, report = loop.exit_check("The rows total 3,545 m3.", msgs)
-    assert "3,545 m3" in out and report["figures_removed"] == []
+    assert "3,545 m3" in out and report["figures_unsourced"] == []
     out, _t, report = loop.exit_check(f"Together you dug {worked}.", msgs)
-    assert worked not in out and report["figures_removed"] == [worked]
+    assert worked in out and report["figures_unsourced"] == [worked]
     # The user's own figure is still the user's.
     out, _t, report = loop.exit_check(f"You dug {given[0]} m3.", msgs)
-    assert f"{given[0]} m3" in out and report["figures_removed"] == []
+    assert f"{given[0]} m3" in out and report["figures_unsourced"] == []

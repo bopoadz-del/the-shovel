@@ -300,3 +300,14 @@ test('clicking the document word opens its cited source; an unmatched one is a p
   assert.ok(plain.container.textContent.includes('document'))
   plain.unmount()
 })
+
+test('a figure shows the step it traces to, or that no step result holds it', () => {
+  const html = renderToStaticMarkup(React.createElement(WhyThisAnswer, { entries: [
+    { figure: '79.87 m per week', source: 'calculator', formula: 'arithmetic_step', inputs: {},
+      step: 's3', traces_to: 's3', flag: 'traces to s3' },
+    { figure: '412 m', source: null, traces_to: null, flag: 'no step result holds this figure' },
+    { figure: '9 m', source: null },
+  ] }))
+  assert.match(html, /79\.87 m per week[\s\S]*traces to s3[\s\S]*412 m[\s\S]*no step result holds this figure/)
+  assert.ok(!html.includes('9 m<')) // an older stored entry with neither is left out
+})

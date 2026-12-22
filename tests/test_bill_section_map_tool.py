@@ -329,13 +329,13 @@ def test_a_figure_quoted_from_a_heading_the_tool_returned_is_shown_whole(monkeyp
     (PIPES, "Bill No. 3 covers 900MM pipes 2.5M deep.", "900"),
     (DUCTS, "Bill No. 7 covers 450MM ducts with 3.8M cover.", "3.8"),
 ])
-def test_a_figure_in_no_heading_is_still_removed(monkeypatch, chunks, answer, unbacked):
-    # The credit is for what the tool returned, not for anything written
-    # after it ran.
+def test_a_figure_in_no_heading_is_shown_as_written(monkeypatch, chunks, answer, unbacked):
+    # The reply is shown as written; the credit is for what the tool returned,
+    # not for anything written after it ran.
     project_id, doc_id = _ids()
     _index(project_id, doc_id, chunks)
     shown = _turn(monkeypatch, project_id, (NAME, {"document_id": doc_id}), answer)
-    assert unbacked not in shown
+    assert unbacked in shown and answer in shown
 
 
 @pytest.mark.parametrize("chunks, answer", [

@@ -37,17 +37,16 @@ def test_an_out_of_range_input_is_asked_not_replaced(monkeypatch):
     events, env = _run(monkeypatch, 4, "I multiplied the figures and the stored total is 16.")
     text = answer_text(events)
     assert env.get("needs_input") is True
-    assert "16" not in text
+    assert "I multiplied the figures and the stored total is 16." in text     # shown as written
     question = str(env.get("question") or "")
     assert question and question in text
 
 
-def test_an_out_of_range_input_is_not_worked_by_hand(monkeypatch):
+def test_an_out_of_range_input_is_asked_for_beside_a_reply_worked_by_hand(monkeypatch):
     events, env = _run(monkeypatch, 4, "4 times 4 is 16, so the stored total is 16.")
     text = answer_text(events)
-    assert "4 times 4" not in text
-    assert "16" not in text
-    assert env.get("needs_input") is True
+    assert "4 times 4 is 16, so the stored total is 16." in text
+    assert env.get("needs_input") is True and str(env.get("question")) in text
 
 
 def test_the_rejection_names_the_range_and_the_unit(monkeypatch):

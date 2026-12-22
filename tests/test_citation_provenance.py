@@ -717,13 +717,12 @@ def _level_turn(level, rise):
     (43, 10, "-53 m"), (7, 2.5, "-9.5 m"),        # a minus code never wrote
     (-43, 10, "53 m"), (43, 10, "33 m"),          # the sizes of the givens worked another way
 ])
-def test_on_a_sheet_turn_a_step_result_with_its_sign_turned_is_withheld(level, rise, said):
+def test_on_a_sheet_turn_a_step_result_with_its_sign_turned_has_no_source(level, rise, said):
     from app.agents.citation_provenance import figure_provenance
 
     messages = _level_turn(level, rise)
     out, entries = figure_provenance(f"The new level is {said}.", None, messages, tool_passages=True)
-    assert said not in out and said.lstrip("-") not in out
-    assert entries == []
+    assert said in out and [(e["source"], e["traces_to"]) for e in entries] == [(None, None)]
     _same, record = figure_provenance(f"The new level is {said}.", None, messages, enforce=False,
                                       tool_passages=True)
     assert [e["source"] for e in record] == [None]
@@ -773,8 +772,8 @@ def test_on_a_sheet_turn_a_step_result_of_zero_is_credited_to_its_step(a, b):
 def test_pairwise_working_is_allowed_only_on_a_turn_without_a_working_sheet(level, rise, worked):
     """The same workflow result and the same reply, twice: a turn with no
     sheet credits a product of the user's own numbers as the calculator's
-    working, as it always did; the turn that carries a sheet withholds it,
-    because there the product would have been a step."""
+    working, as it always did; the turn that carries a sheet gives it no
+    source, because there the product would have been a step."""
     import json
 
     from app.agents.citation_provenance import figure_provenance
@@ -795,8 +794,8 @@ def test_pairwise_working_is_allowed_only_on_a_turn_without_a_working_sheet(leve
     assert out == answer
     assert [(e["figure"], e.get("working")) for e in entries] == [(f"{level + rise} m", None), (worked, True)]
     out, entries = figure_provenance(answer, None, on_sheet, tool_passages=True)
-    assert worked not in out and f"{level + rise} m" in out
-    assert [e["figure"] for e in entries] == [f"{level + rise} m"]
+    assert worked in out and f"{level + rise} m" in out
+    assert [e["figure"] for e in entries if e["source"]] == [f"{level + rise} m"]
 
 
 # --- an unbacked figure takes its own clause, and nothing else ---------------
@@ -825,18 +824,13 @@ _TABLE = ("The rows come to 5,892.\n\n| Item | Depth | Quantity | Amount |\n|---
     ({"a": "88.5 m", "b": "middle", "c": "deep"}, "88.5 m", "1,225"),
     ({"a": "shallow", "b": "middle", "c": "about 99.5 m, as drawn"}, "99.5 m", "1,292"),
 ])
-def test_an_unbacked_figure_in_a_table_row_empties_its_cell_and_the_row_stays(cells, unbacked, amount):
+def test_an_unbacked_figure_in_a_table_row_stays_and_is_marked(cells, unbacked, amount):
     """Live 9 Dec: one cell of a bill row held a depth no evidence held, and
     the whole row left -- a table of two rows under a total of three."""
     answer = _TABLE.format(**cells)
-    out, _ = figure_provenance(answer, None, _rows_turn(), tool_passages=True)
-    assert unbacked not in out
-    row = next(line for line in out.splitlines() if amount in line and line.startswith("|"))
-    assert row.count("|") == 5 and "||" not in row, row     # still a row of four cells
-    assert sum(line.startswith("|") for line in out.splitlines()) == sum(
-        line.startswith("|") for line in answer.splitlines())
-    for kept in ("1,225", "3,375", "1,292", "5,892"):
-        assert kept in out
+    out, entries = figure_provenance(answer, None, _rows_turn(), tool_passages=True)
+    assert out == answer and amount in out
+    assert [e["figure"] for e in entries if e["source"] is None] == [unbacked]
 
 
 @pytest.mark.parametrize("sentence", [
@@ -844,18 +838,15 @@ def test_an_unbacked_figure_in_a_table_row_empties_its_cell_and_the_row_stays(ce
     "41.7 kg and 43.9 kg are made up.",
     "Made up: 41.7 kg, then 43.9 kg, then 47.3 kg.",
 ])
-def test_two_unbacked_figures_in_one_sentence_take_that_sentence_only(sentence):
-    """The second figure went with the first one's sentence; the words that
-    moved into its place are the next sentence, and they stay."""
-    after = "The next sentence holds 250 and stays."
-    out, _ = figure_provenance(f"The rows come to 5,892. {sentence} {after}", None, _rows_turn(),
-                               tool_passages=True)
-    assert after in out and "5,892" in out
-    assert "kg" not in out
+def test_unbacked_figures_in_one_sentence_stay_and_each_is_marked(sentence):
+    answer = f"The rows come to 5,892. {sentence} The next sentence holds 250 and stays."
+    out, entries = figure_provenance(answer, None, _rows_turn(), tool_passages=True)
+    assert out == answer
+    assert len([e for e in entries if e["source"] is None]) == sentence.count("kg")
 
 
 @pytest.mark.parametrize("inside", ["about 41.7 kg a metre", "say 43.9 kg"])
-def test_an_unbacked_figure_in_brackets_takes_the_brackets_only(inside):
-    out, _ = figure_provenance(f"The rows come to 5,892 ({inside}) for the three items.", None, _rows_turn(),
-                               tool_passages=True)
-    assert "kg" not in out and "for the three items" in out and "5,892" in out
+def test_an_unbacked_figure_in_brackets_stays_and_is_marked(inside):
+    answer = f"The rows come to 5,892 ({inside}) for the three items."
+    out, entries = figure_provenance(answer, None, _rows_turn(), tool_passages=True)
+    assert out == answer and [e["source"] for e in entries] == [None]

@@ -25,6 +25,12 @@ SOURCE_CALCULATOR = "calculator"
 SOURCE_USER_NOTE = "user_note"
 USER_NOTE_LABEL = "Told by the user, from the project notes"
 
+#: What each figure of an answer is marked with, for display only: the step
+#: (or run) whose result it is, or that no step result holds it. A mark never
+#: changes, hides or holds back the figure; the reader decides.
+FLAG_TRACES = "traces to {}"
+FLAG_UNHELD = "no step result holds this figure"
+
 #: Provenance of the answer just finished in this task (read by the message
 #: store so the record is saved with the assistant message).
 LAST_PROVENANCE: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar(

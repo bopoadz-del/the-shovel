@@ -105,12 +105,12 @@ def test_a_driver_turn_never_shows_a_registry_identifier(monkeypatch):
 
 
 @pytest.mark.parametrize("width,depth", [(500, 3), (80, 7)])
-def test_a_rejected_input_goes_back_to_the_model_and_its_own_figure_never_reaches_the_user(
+def test_a_rejected_input_goes_back_to_the_model_and_the_user_reads_its_question(
         monkeypatch, width, depth):
     """Lane 2 CORE, off the sheet: a calculator that rejected an out-of-range
-    input hands its question back to the model (the round continues). A
-    figure the model then works out itself never reaches the user; the
-    calculator's own question does, and it is not called a tool error."""
+    input hands its question back to the model (the round continues). What
+    the model then writes is shown as written; the calculator's own question
+    is shown with it, and it is not called a tool error."""
     from app.agents.core import computed_answer
     from tests.test_driver_mode import _agent, _no_retrieval
 
@@ -141,7 +141,7 @@ def test_a_rejected_input_goes_back_to_the_model_and_its_own_figure_never_reache
     text = "".join(e["content"] for e in events if e["type"] == "token")
     assert len(calls) == 2, "the model reads the calculator's needs-input result"
     assert any("did not run; needs input" in t and "ask the user for it" in t for t in told), told
-    assert str(own) not in text, text
+    assert str(own) in text, text
     assert f"({width} m)" in text and "What widget width should I use?" in text, text
     assert computed_answer.LABELS["en"]["tool_error"] not in text, text
     assert "widget_width_m" not in text

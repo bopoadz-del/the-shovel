@@ -1842,9 +1842,11 @@ def figure_provenance(
 ) -> tuple[str, list[dict[str, Any]]]:
     """Return ``(answer, provenance)``: every figure credited to its source --
     the user's own words, a calculator run (formula and inputs), or a
-    retrieved chunk (layer, document, page). With ``enforce`` a figure that
-    matches none of them is removed (its clause); without, the answer is
-    returned unchanged and only the record is built. Never raises -- on
+    retrieved chunk (layer, document, page). The answer is always returned as
+    written: a figure that matches none of them stays, on the record with no
+    source. Each entry carries ``traces_to`` and the ``flag`` shown with it
+    (``_flagged``). With ``enforce`` (the exit check) a figure credited to a
+    chunk is also graded on the sentence it came from. Never raises -- on
     failure the answer passes through with an empty record."""
     from app.agents import provenance_trail as pt
 
@@ -1990,7 +1992,7 @@ def figure_provenance(
 
         entries: list[dict[str, Any]] = []
         tools_hold = tool_quantities(ev)
-        bad: list[re.Match] = []
+        steps = _step_results(sheets)
         for m, value in _figure_mentions(text):
             fig = m.group(0).strip()
             entry: dict[str, Any] | None = None
@@ -2012,7 +2014,9 @@ def figure_provenance(
                     # it only at the precision written, in a unit of its kind,
                     # with the sign code wrote.
                     result = [(-n if meta[_RESULT_SIGN] else n, str(meta.get("unit") or "")) for n in nums]
-                    if not _held_as_written(text, m, written, decimals, result):
+                    if not (_held_as_written(text, m, written, decimals, result)
+                            or _step_holding(text, m, written, decimals,
+                                             [s for s in steps if s[0] == meta["step"]])):
                         continue
                 elif not any(_match(size, _rescaled(nums)) for size in sizes):
                     continue
@@ -2066,20 +2070,82 @@ def figure_provenance(
             if entry is None and _held_as_written(text, m, written, decimals, tools_hold):
 
                 entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "tool_result": True}
-            if entry is None:
-                bad.append(m)
-                entries.append({"figure": fig, "source": None})
-            else:
-                entries.append(entry)
-        if not enforce:
-            return text, entries
-        out = _without_clauses(text, bad)
-        if bad:
-            _LOG.info("figure_provenance: removed %d figure(s) with no source", len(bad))
-        return out, [e for e in entries if e.get("source")]
+            entries.append(_flagged(entry or {"figure": fig, "source": None},
+                                    _step_holding(text, m, written, decimals, steps)))
+        return text, entries
     except Exception:  # noqa: BLE001 -- a gate must never break an answer
         _LOG.exception("figure_provenance failed; passing answer through")
         return text, []
+
+
+def _step_results(sheets: list[dict[str, Any]]) -> list[tuple[str, float, list[str]]]:
+    """Every step result on the turn's working sheets, the newest sheet first:
+    ``(step id, value, units)``. The units are the ones the result can be read
+    in: the unit code wrote on it and, when that is a plain count (what a
+    formula that works in the caller's own unit declares), the units of the
+    quantities the step was worked from."""
+    from app.agents.driver import sheet as working_sheet
+
+    out: list[tuple[str, float, list[str]]] = []
+    for payload in reversed(sheets):
+        for row in working_sheet.code_results(payload):
+            units = [row["unit"]]
+            if (_unit_kind(row["unit"]) or ("",))[0] == "count":
+                units += working_sheet.input_units(payload, row["step"])
+            out.append((row["step"], row["value"], units))
+    return out
+
+
+def _quantity_kind(unit: str) -> str | None:
+    """What a unit the converter knows counts, before any "per": "volume" for
+    m3, m3/week and m3/d/day."""
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+
+    head = _unit_kind(str(parse_unit(str(unit).strip()).written).split("/")[0])
+    return head[0] if head is not None else None
+
+
+def _another_kind(unit: str, other: str) -> bool:
+    """True when two written units clearly name different kinds of quantity
+    (a length and a sum of money), or two currencies. The label on a step's
+    result can be wrong where its number is right, so units that differ only
+    in scale or in what they are per are not another kind; nor is a unit the
+    converter does not know."""
+    if _two_currencies(unit, other):
+        return True
+    here, there = _unit_kind(unit), _unit_kind(other)
+    if here is None or there is None or here[0] == there[0]:
+        return False
+    return _quantity_kind(unit) != _quantity_kind(other)
+
+
+def _step_holding(text: str, m: re.Match, written: float, decimals: int,
+                  steps: list[tuple[str, float, list[str]]]) -> str:
+    """The id of the first step whose result is the figure ``m`` ("" for
+    none): the same number at the digits written, with its sign, whatever the
+    unit label says, unless the units name different kinds of quantity
+    (``_another_kind``); or the same quantity at another scale."""
+    unit = _mention_unit(text, m)
+    for step, value, units in steps:
+        if _held_as_written(text, m, written, decimals, [(value, u) for u in units]):
+            return step
+        if ((value < 0) == (written < 0) and _same_figure(abs(value), abs(written), decimals)
+                and any(not _another_kind(unit, u) for u in units)):
+            return step
+    return ""
+
+
+def _flagged(entry: dict[str, Any], step: str) -> dict[str, Any]:
+    """``entry`` with the step its figure traces to (else the calculator or
+    tool run credited with it) and the words shown beside the figure."""
+    from app.agents import provenance_trail as pt
+
+    run = ""
+    if entry.get("source") == pt.SOURCE_CALCULATOR:
+        run = str(entry.get("step") or entry.get("formula") or "a tool result")
+    traces_to = step or run
+    return {**entry, "traces_to": traces_to or None,
+            "flag": pt.FLAG_TRACES.format(traces_to) if traces_to else pt.FLAG_UNHELD}
 
 
 def _finite(value: Any) -> float | None:
@@ -2482,39 +2548,3 @@ def _given_to_us(number: float, given_pool: set[float], passages: list[list[floa
     found in neither is the model's own -- and so is a given figure with its
     sign turned (-43 written as 43)."""
     return _match(number, given_pool) or any(_match(number, nums) for nums in passages)
-
-
-def _without_clauses(text: str, mentions: list[re.Match]) -> str:
-    """``text`` less the clause of each mention, the last one first. A mention
-    that stood in a clause already taken out went with it: its place now
-    holds the words that followed, and those are left as written."""
-    out, cut = text, len(text)
-    for m in reversed(mentions):
-        if m.start() >= cut:
-            continue
-        start, end = _clause_span(out, m.start(), m.end())
-        head, tail = out[:start].rstrip(" ,;"), out[end:]
-        # An emptied table cell keeps its two bars apart.
-        out = head + (" " if head.endswith("|") and tail.startswith("|") else "") + tail
-        cut = start
-    return out
-
-
-def _clause_span(text: str, start: int, end: int) -> tuple[int, int]:
-    """Its cell when [start, end) stands in a table row (the row and its
-    other cells stay as written), else the parenthetical around it, else the
-    sentence around it."""
-    line = text.rfind("\n", 0, start) + 1
-    stop = text.find("\n", end)
-    stop = len(text) if stop == -1 else stop
-    left, right = text.rfind("|", line, start), text.find("|", end, stop)
-    if text[line:stop].lstrip().startswith("|") and left != -1 and right != -1:
-        return left + 1, right
-    open_ = text.rfind("(", 0, start)
-    close = text.find(")", end)
-    if open_ != -1 and close != -1 and ")" not in text[open_:start] and "\n" not in text[open_:close]:
-        return open_, close + 1
-    left = max(text.rfind(". ", 0, start), text.rfind("\n", 0, start))
-    rights = [i for i in (text.find(". ", end), text.find("\n", end)) if i != -1]
-    right = min(rights) + 1 if rights else len(text)
-    return (left + 1 if left != -1 else 0), right
