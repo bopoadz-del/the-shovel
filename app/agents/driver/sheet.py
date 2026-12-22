@@ -535,6 +535,14 @@ def rests_on(sheet: Dict[str, Any], step_id: str) -> List[float]:
     return [number for number, _unit in rests_quantities(sheet, step_id)]
 
 
+def input_units(sheet: Dict[str, Any], step_id: str) -> List[str]:
+    """The units written on every quantity a step's result rests on, checked
+    or not, followed back as ``rests_quantities`` follows them."""
+    unchecked = [{k: v for k, v in g.items() if k != "checked"}
+                 for g in sheet.get("givens") or [] if isinstance(g, dict)]
+    return list(dict.fromkeys(unit for _n, unit in rests_quantities({**sheet, "givens": unchecked}, step_id) if unit))
+
+
 def rests_quantities(sheet: Dict[str, Any], step_id: str) -> List[Tuple[float, str]]:
     """The quantities a step's result rests on that nothing has checked yet,
     each as (number, unit): every given it reads that code has not marked

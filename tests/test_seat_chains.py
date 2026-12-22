@@ -111,13 +111,13 @@ def test_a_sheet_result_written_in_full_or_with_a_scale_word_stays_and_one_from_
     answer = (f"Earned value is {millions(earned_value)} against a planned {millions(planned_value)}. "
               f"The forecast at completion is {millions(forecast)}.")
     out, _trail, report = loop.exit_check(answer, msgs)
-    assert report["figures_removed"] == []
+    assert report["figures_unsourced"] == []
     assert all(millions(v) in out for v in (earned_value, planned_value, forecast))
 
-    # a quantity that nothing on the sheet holds is still taken out, with its sentence
+    # a quantity that nothing on the sheet holds is marked, and shown as written
     invented = f"{round(forecast / spent * 7.3, 1)} months"
     out, _trail, report = loop.exit_check(answer + f" The overrun will take {invented} to recover.", msgs)
-    assert report["figures_removed"] == [invented] and invented not in out
+    assert report["figures_unsourced"] == [invented] and invented in out
     assert all(millions(v) in out for v in (earned_value, planned_value, forecast))
 
     # the same results shortened with a scale word are the same quantities at that scale
@@ -130,13 +130,13 @@ def test_a_sheet_result_written_in_full_or_with_a_scale_word_stays_and_one_from_
 
     for scale, word in ((1e6, "M"), (1e6, "million"), (1e3, "thousand")):
         out, _trail, report = loop.exit_check(shortened(scale, word), msgs)
-        assert report["figures_removed"] == [] and out.strip() == shortened(scale, word)
+        assert report["figures_unsourced"] == [] and out.strip() == shortened(scale, word)
         # each shortened figure is credited to the step whose result it is
         _out, record = figure_provenance(shortened(scale, word), None, msgs, enforce=True)
         assert [e.get("step") for e in record] == ["s2", "s1", "s3"], record
     # a result shortened at the wrong scale (thousands written for millions) is another quantity
     out, _trail, report = loop.exit_check(shortened(1e6, "thousand"), msgs)
-    assert len(report["figures_removed"]) == 3 and "thousand" not in out
+    assert len(report["figures_unsourced"]) == 3 and out.strip() == shortened(1e6, "thousand")
 
 
 # -- door (answer check): a rate written in words is the rate the sheet holds -----------
@@ -145,7 +145,7 @@ def test_a_sheet_result_written_in_full_or_with_a_scale_word_stays_and_one_from_
     (18_900, "m3", "2027-03-03", "2027-09-30"),
     (4_250, "m2", "2028-01-10", "2028-02-24"),
 ])
-def test_a_rate_the_sheet_holds_stays_written_with_per_or_a_and_not_against_another_period(
+def test_a_rate_the_sheet_holds_is_that_step_written_with_per_or_a(
         quantity, unit, start, end):
     import json
 
@@ -170,15 +170,75 @@ def test_a_rate_the_sheet_holds_stays_written_with_per_or_a_and_not_against_anot
     # the rate the sheet holds, its unit written with a slash or in words
     for written in (f"{unit}/day", f"{unit} per day", f"{unit} a day"):
         answer = f"That is {rate:,.2f} {written}."
-        out, _trail, report = loop.exit_check(answer, msgs)
-        assert report["figures_removed"] == [] and out.strip() == answer, (written, report)
-    # the same figure against another period is another quantity: it is cut
-    for written in (f"{unit} per week", f"{unit} a week", f"{unit}/week"):
-        out, _trail, report = loop.exit_check(f"That is {rate:,.2f} {written}.", msgs)
-        assert len(report["figures_removed"]) == 1 and f"{rate:,.2f}" not in out, (written, report)
-    # a rate the sheet does not hold is cut, written in words as with a slash
-    out, _trail, report = loop.exit_check(f"That is {rate + 3:,.2f} {unit} per day.", msgs)
-    assert len(report["figures_removed"]) == 1 and f"{rate + 3:,.2f}" not in out
+        out, trail, report = loop.exit_check(answer, msgs)
+        assert report["figures_unsourced"] == [] and out.strip() == answer, (written, report)
+        assert [e["flag"] for e in trail] == ["traces to s2"], trail
+    # a rate the sheet does not hold is marked, written in words as with a slash
+    wrong = f"That is {rate + 3:,.2f} {unit} per day."
+    out, trail, report = loop.exit_check(wrong, msgs)
+    assert len(report["figures_unsourced"]) == 1 and out.strip() == wrong
+    assert [e["flag"] for e in trail] == ["no step result holds this figure"], trail
+
+
+# -- door (answer check): the reply is shown as written, each figure marked with its step ---
+
+@pytest.mark.parametrize("quantity, unit, start, end, stock, stock_unit", [
+    (3_640, "m", "2027-01-12", "2027-11-27", (45, 260, 38, 255), "t"),
+    (18_900, "m3", "2027-03-03", "2027-09-30", (120, 900, 95, 890), "m3"),
+])
+def test_a_figure_is_marked_with_the_step_its_number_came_from_and_never_taken_out(
+        quantity, unit, start, end, stock, stock_unit):
+    import json
+
+    from app.agents.driver import loop
+    from app.agents.driver import sheet as ws
+
+    opening, received, closing, used = stock
+    s = _sheet([{"id": "g1", "value": quantity, "unit": unit, "source": "user"},
+                {"id": "g2", "value": start, "unit": "date", "source": "user"},
+                {"id": "g3", "value": end, "unit": "date", "source": "user"},
+                {"id": "g4", "value": opening, "unit": stock_unit, "source": "user"},
+                {"id": "g5", "value": received, "unit": stock_unit, "source": "user"},
+                {"id": "g6", "value": closing, "unit": stock_unit, "source": "user"},
+                {"id": "g7", "value": used, "unit": stock_unit, "source": "user"}],
+               [{"id": "s1", "entry": "formula:calendar_date_step", "output": "elapsed_days",
+                 "inputs": {"start_date": "g2", "end_date": "g3"}},
+                # each step is fed by the one before: the days in sevens, then the quantity over them
+                {"id": "s2", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "s1", "b": 7, "b_unit": "day", "operator": "divide"}},
+                {"id": "s3", "entry": "formula:arithmetic_step",
+                 "inputs": {"a": "g1", "b": "s2", "operator": "divide"}},
+                {"id": "s4", "entry": "formula:material_stock_reconciliation", "output": "wastage",
+                 "inputs": {"opening_stock": "g4", "receipts": "g5", "closing_stock": "g6",
+                            "accounted_for": "g7"}}])
+    for n, step in enumerate(("s1", "s2", "s3", "s4")):
+        s = ws.run_step(s, step, f"c{n}")
+    held = {row["id"]: row["result"] for row in s["steps"]}
+    assert all(row["status"] == "done" for row in s["steps"]), s["steps"]
+    rate, wasted = held["s3"]["value"], held["s4"]["value"]
+    # the labels are wrong where the numbers are right: no week, and no tonne or cubic metre
+    assert "week" not in held["s3"]["unit"] and held["s4"]["unit"] == "count"
+    msgs = [{"role": "user", "content": f"{quantity:,} {unit} from {start} to {end}: what rate a week? "
+                                        f"Stock {opening} {stock_unit}, in {received} {stock_unit}, left "
+                                        f"{closing} {stock_unit}, used {used} {stock_unit}: what is wasted?"},
+            {"role": "tool", "name": "run_step", "content": json.dumps({"ok": True, "sheet": s}, default=str)}]
+
+    answer = f"You need {rate:,.2f} {unit} per week. The waste is {wasted:g} {stock_unit}."
+    out, trail, _report = loop.exit_check(answer, msgs)
+    assert out.strip() == answer
+    assert [e["flag"] for e in trail] == ["traces to s3", "traces to s4"], trail
+
+    # an invented figure, alone in the reply: shown as written, and marked
+    invented = f"It will take {rate * 1.37 + 1000:,.1f} {unit}."
+    out, trail, report = loop.exit_check(invented, msgs)
+    assert out.strip() == invented and len(report["figures_unsourced"]) == 1
+    assert [e["flag"] for e in trail] == ["no step result holds this figure"], trail
+
+    # the step's own number against another kind of quantity is not that step's figure
+    money = f"It costs SAR {rate:,.2f}, and SAR {wasted:g} is lost."
+    out, trail, _report = loop.exit_check(money, msgs)
+    assert out.strip() == money
+    assert [e["traces_to"] for e in trail] == [None, None], trail
 
 
 # -- door (bill reader): a stored bill with no row copy is named, then read after derivation ---

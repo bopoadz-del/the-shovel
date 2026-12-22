@@ -53,10 +53,22 @@ HANDBOOK = ("d_hand", "general_knowledge", 17, "Waterproofing Handbook.pdf",
             "Typical membrane lap width is 100 mm for torch-applied sheets.")
 
 
+#: The mark of a figure that is no step's or run's result.
+UNHELD = {"traces_to": None, "flag": "no step result holds this figure"}
+
+
+#: The mark of a figure that is no step's or run's result.
+UNHELD = {"traces_to": None, "flag": "no step result holds this figure"}
+
+
+#: The mark of a figure that is no step's or run's result.
+UNHELD = {"traces_to": None, "flag": "no step result holds this figure"}
+
+
 def test_user_value_is_credited_to_the_user():
     _out, prov = figure_provenance("With a 120 mm lap you need more rolls.", None,
                                    _user("Using a 120 mm lap, how many rolls?"))
-    assert prov == [{"figure": "120 mm", "source": pt.SOURCE_USER}]
+    assert prov == [{"figure": "120 mm", "source": pt.SOURCE_USER, **UNHELD}]
 
 
 def test_calculator_result_is_credited_with_formula_and_inputs():
@@ -104,18 +116,19 @@ def test_a_contract_figure_folded_into_the_turn_is_the_project_not_user_input(fi
     assert by[figure]["source"] != pt.SOURCE_USER
 
 
-def test_an_unsourced_figure_is_removed_when_enforced():
-    answer = "You will dig 10.17 m3. Allow for working space."
+@pytest.mark.parametrize("figure", ["10.17 m3", "88.4 t"])
+def test_an_unsourced_figure_is_kept_and_marked_when_enforced(figure):
+    answer = f"You will dig {figure}. Allow for working space."
     out, prov = figure_provenance(answer, None, _user("How much do I dig for the pit?"))
-    assert "10.17" not in out and "working space" in out
-    assert prov == []
+    assert out == answer
+    assert prov == [{"figure": figure, "source": None, **UNHELD}]
 
 
 def test_recording_only_leaves_the_answer_unchanged_and_marks_the_gap():
     answer = "You will dig 10.17 m3."
     out, prov = figure_provenance(answer, None, _user("How much do I dig?"), enforce=False)
     assert out == answer
-    assert prov == [{"figure": "10.17 m3", "source": None}]
+    assert prov == [{"figure": "10.17 m3", "source": None, **UNHELD}]
 
 
 def test_the_old_path_records_without_rewriting():
@@ -124,7 +137,7 @@ def test_the_old_path_records_without_rewriting():
     audit: dict = {}
     answer = "You will dig 10.17 m3."
     assert _record_figure_provenance(answer, None, _user("How much?"), audit) == answer
-    assert audit["provenance"] == [{"figure": "10.17 m3", "source": None}]
+    assert audit["provenance"] == [{"figure": "10.17 m3", "source": None, **UNHELD}]
 
 
 def test_the_assistant_message_stores_its_provenance(tmp_path, monkeypatch):

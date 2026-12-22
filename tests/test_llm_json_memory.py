@@ -695,10 +695,10 @@ def failing_tool():
     ("read_memory", {"name": "paths"}),
     ("list_memory", {}),
 ])
-def test_a_notes_call_does_not_back_a_figure_when_the_tool_failed(client, monkeypatch, failing_tool,
+def test_a_failed_tool_is_told_beside_the_reply_with_or_without_a_notes_call(client, monkeypatch, failing_tool,
                                                                   figure, notes_call):
-    """A turn whose only real tool failed shows the failure and no figure --
-    the same with a successful notes call beside it as without one."""
+    """A turn whose only real tool failed shows the failure and the reply as
+    written -- the same with a successful notes call beside it as without."""
     h = _user(client, "nb")
     pid = _project(client, h, "Notes back nothing")
     llm_memory.write(pid, "paths", json.dumps({"ask_first": "which bill"}), "c#1")
@@ -713,7 +713,7 @@ def test_a_notes_call_does_not_back_a_figure_when_the_tool_failed(client, monkey
     if notes_call:
         assert _tool_results(seen)["m1"]["ok"] is True
     text = _streamed_text(r)
-    assert f"The total is {figure}" not in text
+    assert f"The total is {figure}" in text
     assert "Could not use these items: red, green, blue" in text
 
 
@@ -1283,18 +1283,18 @@ def test_a_figure_the_user_told_comes_back_with_its_source_in_a_new_chat(client,
     # Figures are matched by size; the credit carries the note's own words.
     assert credited[0]["doc_name"] == "Told by the user, from the project notes"
     assert credited[0]["sentence"] == words
-    assert shown not in (end.get("exit_check") or {}).get("figures_removed", [])
-    # Negative: a figure in no note and no document is still withheld.
+    assert shown not in (end.get("exit_check") or {}).get("figures_unsourced", [])
+    # Negative: a figure in no note and no document is shown and listed.
     seen = []
     _script(monkeypatch, [{"content": "", "tool_calls": [_call("read_memory", {"name": "site"}, "m1")]},
                           {"content": f"It is {other}."}], seen)
     r = _turn(client, h, pid)
-    assert other not in _streamed_text(r)
-    assert other in _end_event(r)["exit_check"]["figures_removed"]
+    assert other in _streamed_text(r)
+    assert other in _end_event(r)["exit_check"]["figures_unsourced"]
 
 
 @pytest.mark.parametrize("figure", ["2.35", "418"])
-def test_a_figure_in_a_note_not_marked_as_told_is_still_withheld(client, monkeypatch, figure):
+def test_a_figure_in_a_note_not_marked_as_told_is_not_the_users(client, monkeypatch, figure):
     h = _user(client, "untold")
     pid = _project(client, h, f"Unmarked {uuid.uuid4().hex[:6]}")
     llm_memory.write(pid, "site", json.dumps({"datum": figure}), "c#1")
@@ -1303,7 +1303,7 @@ def test_a_figure_in_a_note_not_marked_as_told_is_still_withheld(client, monkeyp
                           {"content": f"It is {figure} m."}], seen)
     r = _turn(client, h, pid)
     assert r.status_code == 200, r.text
-    assert figure not in _streamed_text(r)
+    assert figure in _streamed_text(r)
     assert all(e.get("source") != "user_note" for e in _end_event(r).get("provenance") or [])
 
 
@@ -1374,7 +1374,7 @@ def test_figure_provenance_credits_a_told_note_and_nothing_else_from_notes(figur
     assert [(e["figure"], e["source"], e["doc_name"]) for e in trail] == [
         (f"{figure} {unit}", "user_note", "Told by the user, from the project notes")]
     out, trail = cp.figure_provenance(answer, None, [user, untold], enforce=True, tool_passages=True)
-    assert str(figure) not in out and trail == []
+    assert out == answer and [e["source"] for e in trail] == [None]
 
 
 @pytest.mark.parametrize("result,records", [
@@ -1424,7 +1424,7 @@ def test_a_told_note_holding_a_figure_the_user_never_wrote_is_refused_and_backs_
     assert got["r1"]["ok"] is False
     with pytest.raises(llm_memory.MemoryRefused):
         llm_memory.read(pid, "site")
-    assert figure not in _streamed_text(r)
+    assert figure in _streamed_text(r)
     assert all(e.get("source") != "user_note" for e in _end_event(r).get("provenance") or [])
 
 
@@ -1620,7 +1620,7 @@ def test_a_delegated_turn_cannot_store_the_delegating_models_figure_as_told(clie
                           {"content": f"From your notes: {figure} {unit}."}], seen)
     r = _turn(client, h, pid)
     assert all(e.get("source") != "user_note" for e in _end_event(r).get("provenance") or [])
-    assert f"{figure} {unit}" not in _streamed_text(r)
+    assert f"{figure} {unit}" in _streamed_text(r)
 
 
 @pytest.mark.parametrize("text,values", [
@@ -1664,7 +1664,7 @@ def test_untold_figures_names_what_the_user_did_not_write(value, said, before, u
 
 
 @pytest.mark.parametrize("key,figure", [("level_250", "250"), ("zone_418", "418")])
-def test_a_figure_only_in_a_told_notes_key_name_is_still_withheld(client, monkeypatch, key, figure):
+def test_a_figure_only_in_a_told_notes_key_name_is_not_the_users(client, monkeypatch, key, figure):
     h = _user(client, "keyname")
     pid = _project(client, h, f"Key {uuid.uuid4().hex[:6]}")
     llm_memory.write(pid, "site", json.dumps({key: "north side", "told_by_user": True}), "c#1")
@@ -1673,7 +1673,7 @@ def test_a_figure_only_in_a_told_notes_key_name_is_still_withheld(client, monkey
                           {"content": f"It is {figure} m."}], seen)
     r = _turn(client, h, pid)
     assert r.status_code == 200, r.text
-    assert f"{figure} m" not in _streamed_text(r)
+    assert f"{figure} m" in _streamed_text(r)
     assert all(e.get("source") != "user_note" for e in _end_event(r).get("provenance") or [])
 
 
@@ -1693,11 +1693,11 @@ def test_a_told_figure_is_kept_by_value_when_the_turns_only_tool_failed(client, 
     r = _turn(client, h, pid)
     assert r.status_code == 200, r.text
     assert answer in _streamed_text(r)
-    # Negative: a figure the note does not hold is still cut.
+    # Negative: a figure the note does not hold is shown and listed.
     seen = []
     _script(monkeypatch, [{"content": "", "tool_calls": calls}, {"content": f"Your notes say {other}."}], seen)
     r = _turn(client, h, pid)
-    assert other not in _streamed_text(r)
+    assert other in _streamed_text(r)
 
 
 @pytest.mark.parametrize("said,answer,other", [
@@ -1718,7 +1718,7 @@ def test_the_users_own_figure_written_another_way_is_kept_when_the_turns_only_to
     _script(monkeypatch, [{"content": "", "tool_calls": [_call(failing_tool, {}, "f1")]},
                           {"content": other}], seen)
     r = _turn(client, h, pid, said)
-    assert other not in _streamed_text(r)
+    assert other in _streamed_text(r)
 
 
 def _two_agents():
@@ -1808,7 +1808,7 @@ def test_a_refused_facts_call_is_not_a_failed_tool_and_the_answer_stays_whole(cl
     r = _turn(client, h, pid)
     assert r.status_code == 200, r.text
     assert _streamed_text(r).strip() == answer
-    assert (_end_event(r).get("exit_check") or {}).get("figures_removed", []) == []
+    assert (_end_event(r).get("exit_check") or {}).get("figures_unsourced", []) == []
 
 
 def test_every_tool_named_instead_is_one_the_driver_path_offers():
@@ -1996,5 +1996,5 @@ def test_figure_provenance_credits_a_told_figure_written_a_thousand_times_larger
     told = _tool_msg("read_memory", {"status": "success", "told_by_user": True, "data": {"v": held}})
     user = {"role": "user", "content": "what is it?"}
     out, trail = cp.figure_provenance(answer, None, [user, told], enforce=True, tool_passages=True)
-    assert (out == answer) is kept
-    assert [e["source"] for e in trail] == (["user_note"] if kept else [])
+    assert out == answer
+    assert [e["source"] for e in trail] == ["user_note" if kept else None]

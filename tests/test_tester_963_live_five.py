@@ -90,8 +90,8 @@ def test_the_advisors_figure_is_credited_when_the_call_names_its_rule_id(answer,
                               "rule_id": "asphalt.compaction_trial_30m"})
     assert "30 m" in messages[-1]["content"]
     out, _trail, report = loop.exit_check(answer, messages)
-    assert (answer in out) is kept
-    assert report["figures_removed"] == ([] if kept else ["45 m"])
+    assert answer in out
+    assert report["figures_unsourced"] == ([] if kept else ["45 m"])
 
 
 # --- D-c: the inputs a formula still needs are named -----------------------------
@@ -139,7 +139,7 @@ def test_a_rate_written_a_day_backs_the_steps_crew_days(rate, quantity, unit, da
     assert all(g.get("checked") for g in work["givens"])
     answer = f"The line takes {days} days."
     out, _trail, report = loop.exit_check(answer, messages)
-    assert out == answer and report["figures_removed"] == []
+    assert out == answer and report["figures_unsourced"] == []
 
 
 # --- D-e: a figure in working days is checked ------------------------------------
@@ -160,15 +160,15 @@ def test_the_steps_working_days_are_shown(b_days, duration):
     assert step["result"] == {"name": "project_duration", "value": float(duration), "unit": "working days"}
     answer = f"The network runs {duration} working days."
     out, _trail, report = loop.exit_check(answer, messages)
-    assert out == answer and report["figures_removed"] == []
+    assert out == answer and report["figures_unsourced"] == []
 
 
 @pytest.mark.parametrize("b_days,wrong", [(8, 19), (9, 21)])
-def test_working_days_no_step_returned_are_removed(b_days, wrong):
+def test_working_days_no_step_returned_are_listed(b_days, wrong):
     messages, _work, _step = _network(b_days)
     out, _trail, report = loop.exit_check(f"The network runs {wrong} working days.", messages)
-    assert f"{wrong} working days" not in out
-    assert report["figures_removed"] == [f"{wrong} working days"]
+    assert f"{wrong} working days" in out
+    assert report["figures_unsourced"] == [f"{wrong} working days"]
 
 
 @pytest.mark.parametrize("text,unit", [("19 working days", "working days"), ("4 calendar weeks", "calendar weeks"),

@@ -26,7 +26,7 @@ def test_a_workflows_own_figures_survive_the_exit_check(monkeypatch):
     text = answer_text(events)
     assert "211,111.11" in text and "48,200" in text
     end = events[-1]
-    assert not end["exit_check"]["figures_removed"]
+    assert not end["exit_check"]["figures_unsourced"]
 
 
 def test_a_payment_certificate_takes_a_stated_zero_retention():
