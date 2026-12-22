@@ -352,6 +352,180 @@ def test_a_figure_the_sheet_holds_in_millimetres_converts_and_feeds_the_next_ste
     assert refused["status"] == "failed" and "mm" in refused["error"] and "kN" in refused["error"], refused
 
 
+# -- door (model call): a round carries what the provider wants, and says why it was refused ---
+# The finding: a provider in thinking mode refuses the next round of a turn
+# (HTTP 400) when the reasoning of a tool call does not come back with it. The
+# reply was dropped, and nothing said why.
+
+_REFUSED = '{"error": {"message": "The `reasoning_content` in the thinking mode must be passed back to the API"}}'
+
+
+def _turn_with_the_provider(monkeypatch, rounds, user, **kwargs):
+    """One turn through the driver's own loop with the provider's streaming
+    egress played by ``rounds``: each is the chunks of one reply, or the body
+    of a refusal. Returns (events, the messages each round was sent)."""
+    import asyncio
+    import json
+
+    from app.agents.driver import loop
+    from app.core import llm_client
+    from tests.lane5_core_support import agent, no_retrieval
+
+    no_retrieval(monkeypatch)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "invented-key")
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    sent, left = [], list(rounds)
+
+    async def provider_stream(url, payload, headers, **_kw):
+        sent.append([dict(m) for m in payload["messages"]])
+        reply = left.pop(0)
+        if callable(reply):
+            reply = reply(sent[-1])
+        if isinstance(reply, str):
+            raise llm_client.ProviderStreamError(400, reply)
+        for choice in reply:
+            yield "data: " + json.dumps({"choices": [choice]})
+
+    monkeypatch.setattr(llm_client, "provider_stream", provider_stream)
+
+    async def go():
+        return [e async for e in loop.stream(agent(), user_message=user, **kwargs)]
+
+    return asyncio.run(go()), sent
+
+
+def _says(text, finish="stop"):
+    return [{"delta": {"content": text}, "finish_reason": finish}]
+
+
+def _calls(name, arguments, text="", thought=()):
+    """The chunks of a reply that reasons, may write, and calls one tool."""
+    import json
+
+    arguments = arguments if isinstance(arguments, str) else json.dumps(arguments)
+    return [*({"delta": {"reasoning_content": part}} for part in thought),
+            *([{"delta": {"content": text}}] if text else []),
+            {"delta": {"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+                                       "function": {"name": name, "arguments": arguments}}]},
+             "finish_reason": "tool_calls"}]
+
+
+def _words(events):
+    return "".join(e.get("content", "") for e in events if e.get("type") == "token")
+
+
+@pytest.mark.parametrize("thought, figure", [(("Look the slab ", "up first."), "150 mm"),
+                                             ((), "275 mm")])          # a call made with no reasoning streamed
+def test_a_tool_calls_reasoning_goes_back_every_round_and_is_never_shown(monkeypatch, thought, figure):
+    look = {"ids": ["formula:concrete_volume"]}
+
+    def strict(reply):
+        """A provider that refuses a tool call come back without its reasoning."""
+        return lambda messages: (_REFUSED if any("reasoning_content" not in m for m in messages if m.get("tool_calls"))
+                                 else reply)
+
+    events, sent = _turn_with_the_provider(monkeypatch, [
+        _calls("catalogue_lookup", look, thought=thought), strict(_calls("catalogue_lookup", look, thought=("Again.",))),
+        strict(_says(f"The slab is {figure} thick."))], f"Is the slab {figure}?")
+    assert _words(events).startswith(f"The slab is {figure} thick.") and not [e for e in events if e["type"] == "error"]
+    # each call's own reasoning, on the second round and still on the third
+    assert [m["reasoning_content"] for m in sent[2] if m.get("tool_calls")] == ["".join(thought), "Again."]
+    assert "Again." not in _words(events) and "up first" not in _words(events)
+
+
+@pytest.mark.parametrize("streamed", [True, False])
+def test_the_providers_reason_for_a_refusal_is_logged_and_named_without_the_users_words(
+        monkeypatch, caplog, streamed):
+    import asyncio
+    import logging
+    import types
+
+    from app.agents.driver import llm
+    from app.core import llm_client
+    from app.routers.chat_watchdog import PROVIDER_FAILURE_MESSAGE, user_safe_error
+    from tests.lane5_core_support import agent
+
+    monkeypatch.setattr(logging.getLogger(llm.__name__), "disabled", False)
+    caplog.set_level(logging.WARNING, logger=llm.__name__)
+    ask = "How deep is the 12.75 m trench?"
+    if streamed:
+        events, _sent = _turn_with_the_provider(monkeypatch, [_REFUSED], ask)
+        error = [e["message"] for e in events if e["type"] == "error"][0]
+    else:
+        async def provider_post(*_a, **_k):
+            return types.SimpleNamespace(status_code=400, text=_REFUSED), None
+
+        monkeypatch.setenv("DEEPSEEK_API_KEY", "invented-key")
+        monkeypatch.setattr(llm_client, "provider_post", provider_post)
+        error = asyncio.run(llm.call(agent(), [{"role": "user", "content": ask}], None))["error"]
+    said = [r.getMessage() for r in caplog.records if "refused a request" in r.getMessage()]
+    assert len(said) == 1 and "HTTP 400" in said[0] and "must be passed back" in said[0] and "12.75" not in said[0]
+    assert "HTTP 400" in error and "must be passed back" in error
+    assert user_safe_error(error) == PROVIDER_FAILURE_MESSAGE        # what the user reads instead
+
+
+@pytest.mark.parametrize("length, width", [(12, 8), (20, 6)])
+def test_an_answer_already_written_survives_a_refusal_that_comes_after_it(monkeypatch, caplog, length, width):
+    import logging
+
+    from app.agents.driver import loop
+
+    monkeypatch.setattr(logging.getLogger(loop.__name__), "disabled", False)
+    caplog.set_level(logging.WARNING, logger=loop.__name__)
+    ask = f"What is the area of a slab {length} m by {width} m?"
+    work = {"givens": [{"id": "g1", "value": length, "unit": "m", "source": "user"},
+                       {"id": "g2", "value": width, "unit": "m", "source": "user"}],
+            "plan": [{"id": "s1", "entry": "formula:arithmetic_step",
+                      "inputs": {"operator": "multiply", "a": "g1", "b": "g2"}}]}
+    answer = f"The slab is {length * width} m2, from the two sides you gave. Tell me the thickness for its volume."
+    events, sent = _turn_with_the_provider(monkeypatch, [
+        _calls("sheet_update", work), _calls("run_step", {"step": "s1"}),
+        _calls("list_memory", {}, text=answer),                # the whole answer, beside one more call
+        _REFUSED], ask, sheet_mode=True, conversation_id=f"late-{length}")
+    assert len(sent) == 4 and _words(events).startswith(answer)
+    assert not [e for e in events if e["type"] == "error"]
+    assert [e["ended"] for e in events if e["type"] == "end"] == ["answer"]
+    assert any("the answer stands" in r.getMessage() and "must be passed back" in r.getMessage() for r in caplog.records)
+    # with nothing answered yet, a refusal is still an error
+    events, _sent = _turn_with_the_provider(monkeypatch, [_calls("sheet_update", work), _REFUSED], ask,
+                                            sheet_mode=True, conversation_id=f"early-{length}")
+    assert [e["type"] for e in events if e["type"] in ("error", "end")] == ["error"]
+
+
+@pytest.mark.parametrize("decline", ["The asked figure is not available in anything I have seen.",
+                                     "That count is not contained in anything retrieved."])
+def test_a_whole_reply_held_back_for_one_more_look_is_shown_when_that_look_is_refused(monkeypatch, decline):
+    events, sent = _turn_with_the_provider(monkeypatch, [_says(decline), _REFUSED], "How many widgets?")
+    assert len(sent) == 2 and _words(events).startswith(decline)
+    assert not [e for e in events if e["type"] == "error"]
+
+
+@pytest.mark.parametrize("cut_off", ['{"givens": [{"id": "g1", "value": 12, "un', '{"name": "site", "data'])
+def test_arguments_cut_off_part_way_are_asked_for_again_and_never_sent_back(monkeypatch, cut_off):
+    import json
+
+    from app.agents.runtime import Agent
+
+    ran = []
+    real = Agent._run_tool_call
+
+    async def recorded(self, call, *args, **kwargs):
+        ran.append(call["function"]["name"])
+        return await real(self, call, *args, **kwargs)
+
+    monkeypatch.setattr(Agent, "_run_tool_call", recorded)
+    events, sent = _turn_with_the_provider(monkeypatch, [
+        _calls("read_memory", cut_off), _calls("list_memory", {}), _says("Nothing is noted for this yet.")],
+        "What did I tell you about the site?")
+    assert _words(events).startswith("Nothing is noted for this yet.") and "read_memory" not in ran
+    told = [m["content"] for m in sent[1] if m.get("role") == "tool"][0]
+    assert "read memory" in told and "Call it again once" in told
+    for messages in sent[1:]:              # every later round: whole JSON, never what came
+        carried = [c["function"]["arguments"] for m in messages for c in m.get("tool_calls") or []]
+        assert carried and all(isinstance(json.loads(c), dict) for c in carried)
+        assert cut_off not in json.dumps(messages)
+
+
 # -- door (bill reader): a stored bill with no row copy is named, then read after derivation ---
 # The finding: one real bill is stored as a PDF with no derived row copy, so the
 # bill reader can only answer "no_derived_bill_sheet" -- a code word that names

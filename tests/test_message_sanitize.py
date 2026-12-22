@@ -9,6 +9,8 @@ message at a single chokepoint. These tests lock that in.
 from __future__ import annotations
 
 import asyncio
+
+import pytest
 from unittest.mock import patch, AsyncMock, MagicMock
 
 from app.agents.runtime import Agent, _sanitize_messages_for_provider
@@ -171,3 +173,23 @@ def test_missing_tool_results_are_stubbed_so_the_payload_is_legal():
     assert out[2]["role"] == "tool" and out[2]["tool_call_id"] == "fetch_document:4"
     assert out[3]["role"] == "user"
     assert "missing from history" in out[1]["content"]
+
+
+@pytest.mark.parametrize("held, sent", [({"reasoning_content": "Look it up."}, "Look it up."), ({}, "")])
+def test_what_the_provider_wants_back_is_kept_on_tool_calls_only(held, sent):
+    call = {"id": "c1", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+    messages = [{"role": "user", "content": "hi", "reasoning_content": "x"},
+                {"role": "assistant", "content": "", "tool_calls": [call], **held},
+                {"role": "tool", "tool_call_id": "c1", "content": "{}"},
+                {"role": "assistant", "content": "done", **held}]
+    kept = _sanitize_messages_for_provider(messages, ("reasoning_content",))
+    assert kept[1]["reasoning_content"] == sent
+    assert all("reasoning_content" not in m for m in (kept[0], kept[2], kept[3]))
+    assert all("reasoning_content" not in m for m in _sanitize_messages_for_provider(messages))
+
+
+@pytest.mark.parametrize("provider, wants", [("deepseek", ("reasoning_content",)), ("openrouter", ())])
+def test_each_provider_names_what_it_wants_sent_back(provider, wants):
+    from app.agents.runtime import _llm_config
+
+    assert _llm_config(provider=provider).get("sent_back", ()) == wants
