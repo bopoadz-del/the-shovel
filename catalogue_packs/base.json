@@ -540,6 +540,19 @@
       ]
     },
     {
+      "id": "tool:set_project_calendar",
+      "fingerprint": "sha256:279a607bd3815842",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Saves the open project's working calendar: the weekdays worked and the holidays, which its schedules are then dated on. For when the user states the project's working week or its holidays. The two lists replace the saved ones whole, so both are sent: the user's value where they change it, the saved value (in the project profile) where they do not. Only the project's owner or an admin may save.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:calendar_date_step",
+          "difference": "That one counts calendar days between two dates or shifts a date; this one works nothing out, it saves which days are worked."
+        }
+      ]
+    },
+    {
       "id": "tool:table_rows_aggregate",
       "fingerprint": "sha256:0c8c2c3ea4fd98ec",
       "stage": 100,

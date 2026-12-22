@@ -91,18 +91,21 @@ APPROVED_LINES = {
     "kernel:commercial": {
         "formulas": {"formula:break_even_point", "formula:calculate_evm", "formula:calculate_interim_payment",
             "formula:calculate_payment", "formula:cost_plus_additions", "formula:interim_payment_to_date",
-            "formula:roi_calculator"},
+            "formula:roi_calculator",
+            # the owner's word, 22 Dec
+            "formula:labour_productivity_report_line", "formula:material_wastage_percent"},
         "knowledge": {"knowledge:boq_rate_card_reference", "knowledge:construction_catalog_rates_ksa_2025",
             "knowledge:construction_rates_gulf_ksa_2025", "knowledge:evm_thresholds_and_traffic_lights",
             "knowledge:indicative_rates_au_uk", "knowledge:procurement.interim_payment_flow"},
         "skills": {"skill:commercial.q1", "skill:commercial.q3", "skill:commercial.q4"},
-        "chains": {"measured_work_to_certificate", "measured_work_to_payment_due", "risk_cost_to_return"},
+        "chains": {"measured_quantity_to_productivity_line", "measured_work_to_certificate",
+            "measured_work_to_payment_due", "risk_cost_to_return"},
     },
     "kernel:contracts": {
-        # formula:enforce_critical_rules left the set 19 Dec (Job 4b): its words
-        # changed, so its stamp lost approval; it waits for the advisor's seat
-        # run and is not held off by this file.
-        "formulas": {"formula:delay_damages_daily", "formula:generate_doc_number",
+        # formula:enforce_critical_rules left the set 19 Dec (Job 4b) when its
+        # words changed; back on the owner's word, 22 Dec.
+        "formulas": {"formula:delay_damages_daily", "formula:enforce_critical_rules",
+            "formula:generate_doc_number",
             "formula:next_ncr_status", "formula:score_risk"},
         "knowledge": {"knowledge:fidic_2017_administration", "knowledge:fidic_contracts_red_white",
             "knowledge:fidic_golden_principles", "knowledge:ksa_construction_authorities",
@@ -116,10 +119,11 @@ APPROVED_LINES = {
         "formulas": {"formula:cash_flow", "formula:cpm_network", "formula:crew_days_from_rate_row",
             "formula:crew_sizing", "formula:critical_path_float",
             "formula:electrical_installation_sequence", "formula:floor_cycle_progress",
-            "formula:manhours_scurve", "formula:monte_carlo_cost_percentiles",
-            "formula:monte_carlo_percentiles", "formula:plumbing_flow_programme",
+            "formula:manhours_per_unit_from_source", "formula:manhours_scurve",
+            "formula:monte_carlo_cost_percentiles", "formula:monte_carlo_percentiles", "formula:plumbing_flow_programme",
             "formula:productivity_benchmark", "formula:productivity_manpower_duration",
-            "formula:progress_kpi", "formula:progress_quantity", "formula:supervision_ratio"},
+            "formula:progress_kpi", "formula:progress_quantity", "formula:rate_sources_side_by_side",
+            "formula:supervision_ratio"},
         "knowledge": {"knowledge:diaphragm_wall.panel_sequence", "knowledge:earthworks.equipment_by_haul",
             "knowledge:earthworks.grader_volume_rate", "knowledge:earthworks.grading_area_rate",
             "knowledge:earthworks.loader_buckets_per_truck",
@@ -154,14 +158,14 @@ APPROVED_LINES = {
     },
     "kernel:qaqc": {
         # formula:check_review_timeline and formula:validate_design_status left
-        # the set 19 Dec (Job 4c): words changed, so their stamps lost approval;
-        # they wait for the advisor's seat run and are not held off by this file.
+        # the set 19 Dec (Job 4c) when their words changed; validate_design_status
+        # is back on the owner's word, 22 Dec; check_review_timeline stays off.
         "formulas": {"formula:bim_clash_tolerance", "formula:compaction_control",
             "formula:concrete_curing_time", "formula:concrete_cylinders",
             "formula:concrete_maturity_strength", "formula:concrete_shrinkage",
             "formula:concrete_thermal_cracking_check", "formula:fineness_modulus",
             "formula:formwork_striking_time", "formula:grout_pressure_calc", "formula:laser_scan_accuracy",
-            "formula:modulus_of_rupture"},
+            "formula:modulus_of_rupture", "formula:validate_design_status"},
         "knowledge": {"knowledge:compaction.aashto_t180_ref", "knowledge:compaction.acceptance",
             "knowledge:compaction.field_density", "knowledge:concrete.modulus_of_rupture_beam",
             "knowledge:concrete.split_cylinder_tensile", "knowledge:concrete.target_mean_strength",
