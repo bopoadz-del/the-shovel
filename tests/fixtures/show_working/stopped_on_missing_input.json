@@ -13,14 +13,16 @@
         "value": 1.75,
         "unit": "m",
         "source": "user",
-        "checked": "user"
+        "checked": "user",
+        "unit_shown": "m"
       },
       {
         "id": "g2",
         "what": "bulking factor",
         "value": 1.25,
         "unit": "-",
-        "source": "general knowledge"
+        "source": "general knowledge",
+        "unit_shown": ""
       }
     ],
     "plan": [

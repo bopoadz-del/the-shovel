@@ -50,6 +50,11 @@
       {
         "name": "elapsed_days",
         "unit": "d",
+        "main": true
+      },
+      {
+        "name": "elapsed_weeks",
+        "unit": "week",
         "main": false
       },
       {
@@ -95,7 +100,7 @@
       "outputs": {
         "elapsed_days": 50
       },
-      "chain": "Invented example, one per form. Two dates: start 2025-01-10 and end 2025-03-01 give 50 days between them. A start date with a count AND its unit: start 2025-01-10 with a period count of 6 and the period unit week gives the end date 2025-02-21. A duration already known in days, say 50 days of extension, is not passed to this calculator at all."
+      "chain": "Invented example, one per form. Two dates: start 2025-01-10 and end 2025-03-01 give 50 days between them. The same two dates with the step's output named elapsed_weeks give 7.14 weeks, so 300 m over them is 300 m divided by elapsed_weeks, 42 m/week. A start date with a count AND its unit: start 2025-01-10 with a period count of 6 and the period unit week gives the end date 2025-02-21. A duration already known in days, say 50 days of extension, is not passed to this calculator at all."
     }
   }
 }

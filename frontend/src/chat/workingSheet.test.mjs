@@ -43,7 +43,7 @@ test('real chain end event: steps in plan order, results resolved, every typed g
   assert.deepEqual(v.steps.map((s) => s.status), ['done', 'done', 'done'])
   assert.deepEqual(v.steps.map((s) => s.result.value), [7.2, 50.4, 100.8])
   // step 2 reads step 1's result, resolved from the sheet and named by place
-  assert.deepEqual(v.steps[1].inputs[1], { name: 'a', from: 'step 1', value: 7.2, unit: 'm2' })
+  assert.deepEqual(v.steps[1].inputs[1], { name: 'a', from: 'step 1', value: 7.2, unit: 'm²' })
   assert.deepEqual(v.steps[0].inputs[1], { name: 'a', from: 'wall length', value: 12, unit: 'm' })
   // the user typed every figure: code marked each "user", none is unchecked
   assert.deepEqual(v.givens.map((g) => g.source), ['your words', 'your words', 'your words', 'your words'])
@@ -203,7 +203,7 @@ test('real end event with {value, unit} literals in the plan: each shown as its 
   const v = workingView(turn.sheet)
   const b = v.steps.map((s) => s.inputs.find((i) => i.name === 'b'))
   assert.deepEqual(b.map(inputText), ['1.05', '2.5 m3'])
-  assert.deepEqual(v.steps.map((s) => quantityText(s.result.value, s.result.unit)), ['42 m3', '44.5 m3'])
+  assert.deepEqual(v.steps.map((s) => quantityText(s.result.value, s.result.unit)), ['42 m³', '44.5 m³'])
   const shown = v.steps.flatMap((s) => s.inputs.map(inputText)).join(' | ')
   assert.ok(!shown.includes('[object'), shown)
 })
@@ -299,4 +299,17 @@ test('the sheet is done only when the backend wrote done: true', () => {
   const sheet = (done) => ({ givens: [{ id: 'g1', what: 'x', value: 1, unit: 'm' }], done })
   assert.equal(workingView(sheet(true)).done, true)
   for (const done of ['yes', 1, 'true', {}]) assert.equal(workingView(sheet(done)).done, false)
+})
+
+test('a unit is shown as the server wrote it for the panel, else as held', () => {
+  const view = workingView({
+    givens: [{ id: 'g1', what: 'pipe', value: 300, unit: 'm3', unit_shown: 'm\u00b3' }],
+    plan: [{ id: 's1', entry: 'formula:arithmetic_step', inputs: { a: 'g1' } },
+      { id: 's2', entry: 'formula:arithmetic_step', inputs: { a: 's1' } }],
+    steps: [{ id: 's1', status: 'done', result: { value: 42, unit: 'm3/week', unit_shown: 'm\u00b3/week' } },
+      { id: 's2', status: 'done', result: { value: 6, unit: 'day' } }],
+  })
+  assert.equal(view.givens[0].unit, 'm\u00b3')
+  assert.deepEqual(view.steps.map((s) => quantityText(s.result.value, s.result.unit)), ['42 m\u00b3/week', '6 day'])
+  assert.deepEqual(view.steps[1].inputs[0].unit, 'm\u00b3/week')
 })

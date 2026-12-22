@@ -22,7 +22,8 @@
         "value": 40.0,
         "unit": "m3",
         "source": "user",
-        "checked": "user"
+        "checked": "user",
+        "unit_shown": "m³"
       }
     ],
     "plan": [
@@ -60,7 +61,8 @@
         "result": {
           "name": "result",
           "value": 42.0,
-          "unit": "m3"
+          "unit": "m3",
+          "unit_shown": "m³"
         },
         "inputs": {
           "operator": "multiply",
@@ -79,7 +81,8 @@
         "result": {
           "name": "result",
           "value": 44.5,
-          "unit": "m3"
+          "unit": "m3",
+          "unit_shown": "m³"
         },
         "inputs": {
           "operator": "add",
