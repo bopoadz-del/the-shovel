@@ -231,11 +231,24 @@ async def test_the_boundary_watchdog_sits_above_the_agent_s_own():
     assert DEFAULT_WATCHDOG_SECONDS > 240.0
 
 
+@pytest.mark.parametrize("ceiling", ["600", "1500"])
+def test_the_watchdog_waits_longer_than_the_longest_driver_turn(monkeypatch, ceiling):
+    """The turn's own ending delivers what the model has; this one delivers an
+    error, so it must be the last clock to run out."""
+    from app.agents import driver
+
+    monkeypatch.delenv("CHAT_SSE_WATCHDOG_SECONDS", raising=False)
+    monkeypatch.setenv("DRIVER_SAFETY_MAX_SECONDS", ceiling)
+    assert watchdog_seconds() > driver.turn_seconds() > float(ceiling)
+
+
 def test_a_bad_env_value_falls_back_instead_of_raising(monkeypatch):
     """A watchdog that raises is worse than no watchdog."""
+    monkeypatch.delenv("CHAT_SSE_WATCHDOG_SECONDS", raising=False)
+    unset = watchdog_seconds()
     for bad in ("", "abc", "-5", "0"):
         monkeypatch.setenv("CHAT_SSE_WATCHDOG_SECONDS", bad)
-        assert watchdog_seconds() == DEFAULT_WATCHDOG_SECONDS, bad
+        assert watchdog_seconds() == unset, bad
     monkeypatch.setenv("CHAT_SSE_WATCHDOG_SECONDS", "12.5")
     assert watchdog_seconds() == 12.5
 

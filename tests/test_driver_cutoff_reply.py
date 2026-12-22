@@ -142,7 +142,7 @@ def test_a_cut_off_closing_at_the_ceiling_says_so(monkeypatch, user, reply, line
     # (no tools) is itself cut off. The stop line does not stand in -- words
     # were written -- but the cut-short line is added and the end event is
     # not complete.
-    monkeypatch.setenv("DRIVER_SHEET_MAX_ROUNDS", "1")
+    monkeypatch.setenv("DRIVER_SAFETY_MAX_ROUNDS", "1")
     text, end, _ = _turn(monkeypatch, user, [tool_reply("list_memory", {}),
                                              text_reply(reply, finish="length")], driver="sheet")
     assert line in text

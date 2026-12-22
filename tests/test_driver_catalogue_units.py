@@ -31,16 +31,16 @@ def _isolated(monkeypatch, tmp_path):
 
 # --- the ceilings -------------------------------------------------------------
 
-@pytest.mark.parametrize("raw,rounds", [("", 12), ("3", 3), ("0", 1), ("many", 12), ("20", 20)])
-def test_sheet_max_rounds(monkeypatch, raw, rounds):
-    monkeypatch.setenv("DRIVER_SHEET_MAX_ROUNDS", raw)
-    assert driver.sheet_max_rounds() == rounds
+@pytest.mark.parametrize("raw,rounds", [("", 50), ("3", 3), ("0", 1), ("many", 50), ("20", 20)])
+def test_safety_max_rounds(monkeypatch, raw, rounds):
+    monkeypatch.setenv("DRIVER_SAFETY_MAX_ROUNDS", raw)
+    assert driver.safety_max_rounds() == rounds
 
 
-@pytest.mark.parametrize("raw,seconds", [("", 150.0), ("45", 45.0), ("0", 1.0), ("soon", 150.0)])
-def test_sheet_max_seconds(monkeypatch, raw, seconds):
-    monkeypatch.setenv("DRIVER_SHEET_MAX_SECONDS", raw)
-    assert driver.sheet_max_seconds() == seconds
+@pytest.mark.parametrize("raw,seconds", [("", 600.0), ("45", 45.0), ("0", 1.0), ("soon", 600.0)])
+def test_safety_max_seconds(monkeypatch, raw, seconds):
+    monkeypatch.setenv("DRIVER_SAFETY_MAX_SECONDS", raw)
+    assert driver.safety_max_seconds() == seconds
 
 
 @pytest.mark.parametrize("ceiling", [-1.0, -0.001])
@@ -50,7 +50,7 @@ def test_the_seconds_ceiling_ends_the_rounds(monkeypatch, ceiling):
     from app.agents.driver import llm
 
     install_driver_stream(monkeypatch)
-    monkeypatch.setattr(driver, "sheet_max_seconds", lambda: ceiling)
+    monkeypatch.setattr(driver, "safety_max_seconds", lambda: ceiling)
     seen = []
 
     async def fake_call(agent, messages, offered, model="", timeout=120.0):

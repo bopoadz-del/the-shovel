@@ -262,7 +262,7 @@ def turn_input(hat: Optional[str], agent: Any, disciplines: List[str],
     if sheet_round:
         from app.agents.driver import loop, sheet
 
-        note = loop._sheet_note(sheet.new_sheet("reach-table", question), sheet_round, 0.0)
+        note = loop._sheet_note(sheet.new_sheet("reach-table", question))
         systems.append(note)
         blocks.append((f"working sheet round {sheet_round}", note))
     system = norm(" \n ".join(systems))
@@ -425,7 +425,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     agent = Agent(name="reach-table", description="reach table", system_prompt="", allowed_blocks=[])
     disciplines = [h["discipline"] for h in context.hats()]
-    rounds = parse_rounds(args.sheet_rounds, driver.sheet_max_rounds())
+    rounds = parse_rounds(args.sheet_rounds, driver.safety_max_rounds())
     project = (args.project, args.user) if args.project else None
     stage, kernel = args.as_if_stage, args.kernel
     if kernel and ":" not in kernel:

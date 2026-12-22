@@ -62,7 +62,7 @@ def _turns() -> dict:
 
     agent = Agent(name="door", description="door", system_prompt="", allowed_blocks=[])
     hats = [h["discipline"] for h in context.hats()]
-    rounds = rt.parse_rounds("1,last", driver.sheet_max_rounds())
+    rounds = rt.parse_rounds("1,last", driver.safety_max_rounds())
     turns = rt.turns_for(agent, hats, None, rounds)
     return {k: hashlib.sha256(json.dumps(v, sort_keys=True, default=str).encode()).hexdigest()
             for k, v in turns.items()}

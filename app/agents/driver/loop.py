@@ -6,7 +6,6 @@ from __future__ import annotations
 import copy
 import json
 import logging
-import math
 import re
 import time
 import uuid
@@ -316,43 +315,12 @@ _SHEET_RULES = (
     "only when no document or tool gives it. A figure given for one thing is a given for that thing "
     "only: when the question needs a rate, a quantity or a price that nobody gave for the very thing "
     "asked about, write it under missing and ask for it; never borrow a figure that was given for "
-    "something else.")
+    "something else. Write what you found onto the sheet as you go.")
 
 
-def _budget_sentence(round_no: int, elapsed: float, rounds: int, seconds: float, tail: str) -> str:
-    """One line stating what is left of the turn's budget: the round of the
-    round ceiling, and, when a seconds ceiling exists, the seconds left as of
-    ``elapsed`` (rounded down, so never more than is left). It is stated,
-    never enforced here: the model plans its own rounds; the ceilings stay
-    where they are."""
-    if math.isinf(seconds):
-        # A setting that leaves no seconds ceiling: the loop's own check
-        # (elapsed > seconds) never ends the turn, so only the rounds do.
-        return (f"This is round {round_no} of {rounds} for this turn; no tool round starts after round "
-                f"{rounds}, so {tail}")
-    left = max(0, math.floor(seconds - elapsed))
-    return (f"This is round {round_no} of {rounds} for this turn, with {left} of {math.floor(seconds)} "
-            f"seconds left; no tool round starts after round {rounds} or once the seconds have run "
-            f"out, whichever comes first, so {tail}")
-
-
-def _sheet_note(work: Dict[str, Any], round_no: int, elapsed: float) -> str:
-    """The rules and what is left of the turn's budget (one line), then the
-    sheet. The budget is both ceilings the loop enforces, read from the same
-    settings the loop reads (``driver.sheet_max_rounds`` and
-    ``driver.sheet_max_seconds``)."""
-    budget = _budget_sentence(round_no, elapsed, driver.sheet_max_rounds(),
-                              driver.sheet_max_seconds(),
-                              "write what you found onto the sheet as you go.")
-    return _SHEET_RULES + " " + budget + "\n" + sheet.render(work)
-
-
-def _round_note(round_no: int, elapsed: float) -> str:
-    """Off the sheet the model is told the same budget sentence a sheet turn
-    gets, read from the same setting the loop reads (``driver.max_steps()``).
-    No seconds ceiling off the sheet, so none is named."""
-    return _budget_sentence(round_no, elapsed, driver.max_steps(), math.inf,
-                            "plan the rest of the turn inside the rounds left.")
+def _sheet_note(work: Dict[str, Any]) -> str:
+    """The rules, then the sheet as it stands."""
+    return _SHEET_RULES + "\n" + sheet.render(work)
 
 
 def _build_sha() -> str:
@@ -403,8 +371,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     ``catalogue``): the turn carries a working sheet, handed back to the model
     every round; the tools stay offered every round and no code ends the turn
     with a tool's question -- a needs-input result goes back to the model as
-    the tool result -- short of the round / seconds ceiling; one trace record
-    is written per turn."""
+    the tool result; one trace record is written per turn. The turn ends when
+    the model answers; the safety ceiling (``driver.safety_max_rounds`` /
+    ``safety_max_seconds``) ends only one that never would."""
     t0 = time.monotonic()
     turn_id = uuid.uuid4().hex
     # 6b: anchor llm_first_token to the generation-turn start (the model-call
@@ -429,7 +398,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     if isinstance(d, dict) and str(d.get("id") or "").strip()]
     work: Optional[Dict[str, Any]] = None  # the working sheet (sheet_mode only)
     sheet_msg: Dict[str, Any] = {"role": "system", "content": ""}
-    round_msg: Optional[Dict[str, Any]] = None  # the round budget note (off the sheet)
     question_set = trace_record.UNSET
     if conversation_id and not sheet_mode:
         # A turn off the sheet is stored as the default path stores it: the
@@ -456,7 +424,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # it is kept even when the turn fails part way.
             await off_loop(agent_memory.append_message, conversation_id, "user", user_message)
         work = sheet.new_sheet(f"{conversation_id or ''}@{int(time.time() * 1000)}", user_message, previous)
-        sheet_msg["content"] = _sheet_note(work, 1, time.monotonic() - t0)
+        sheet_msg["content"] = _sheet_note(work)
         msgs.insert(len(msgs) - 1, sheet_msg)
         # The request's own question set (a per-turn sheet request) wins;
         # else the project's profile names one.
@@ -464,12 +432,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                       or await off_loop(driver.project_setting, project_id, user_id, "question_set"))
         if chosen_set in trace_record.QUESTION_SETS:
             question_set = chosen_set
-    else:
-        # Off the sheet the model is otherwise never told how many rounds the
-        # turn has: it gets the same budget sentence a sheet turn gets,
-        # handed back every round.
-        round_msg = {"role": "system", "content": _round_note(1, time.monotonic() - t0)}
-        msgs.insert(len(msgs) - 1, round_msg)
     used: List[str] = []
     ran: List[tuple] = []  # (tool, arguments) of every tool run, for the credit lines
     computed: List[tuple] = []  # (envelope, inputs) of every calculation that succeeded
@@ -603,20 +565,17 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     catalogue_consulted = False  # catalogue_lookup ran this turn
     catalogue_nudged = False  # the consult nudge already went out this turn
     step = 0
-    ceiling = False  # the sheet turn ran out of rounds or seconds
-    rounds = driver.sheet_max_rounds() if sheet_mode else driver.max_steps()
+    ceiling = False  # the safety ceiling ended the turn, not the model
+    rounds = driver.safety_max_rounds()
     for step in range(rounds):
-        if sheet_mode and time.monotonic() - t0 > driver.sheet_max_seconds():
-            ceiling = True
+        if time.monotonic() - t0 > driver.safety_max_seconds():
             break
         offered = tools.offered(agent, project_id, hat, disciplines)
         if work is not None:
             # The sheet as it stands, handed back every round; its tools are
             # offered every round -- never withdrawn while a step is open.
-            sheet_msg["content"] = _sheet_note(work, step + 1, time.monotonic() - t0)
+            sheet_msg["content"] = _sheet_note(work)
             offered = offered + tools.sheet_schemas()
-        elif round_msg is not None:
-            round_msg["content"] = _round_note(step + 1, time.monotonic() - t0)
         for spec in offered:
             nm = (spec.get("function") or {}).get("name")
             if nm and nm not in offered_specs:
@@ -925,8 +884,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # model places it -- supplies the input from a given, an earlier step
         # or a document and calls again, or asks the user for it.
     if not answer_done:
-        # Out of steps: answer from the evidence already gathered, no tools.
-        ceiling = True  # the round (or seconds) ceiling ended the tool rounds
+        # The safety ceiling: answer from the evidence already gathered, no tools.
+        ceiling = True
         msgs.append({"role": "system", "content": _FINISH})
         finished = False
         buffer, scan = "", []
