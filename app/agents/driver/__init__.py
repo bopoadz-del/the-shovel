@@ -64,13 +64,6 @@ def enabled() -> bool:
     return m == "on" or (m == "request" and _REQUESTED.get()) or _ON_SHEET.get() is True
 
 
-def max_steps() -> int:
-    try:
-        return max(1, int(os.getenv("DRIVER_MAX_STEPS") or "12"))
-    except ValueError:
-        return 12
-
-
 def model() -> str:
     """Model for driver turns; empty means the provider's default."""
     return (os.getenv("DRIVER_MODEL") or "").strip()
@@ -132,19 +125,36 @@ def on_sheet() -> Optional[bool]:
     return True if _SHEET_REQUESTED.get() else _ON_SHEET.get()
 
 
-def sheet_max_rounds() -> int:
-    """Rounds a catalogue-path turn may take (``DRIVER_SHEET_MAX_ROUNDS``,
-    default 12): the ceiling that ends a turn whose steps are still open."""
+# A turn ends when the model gives its answer: a reply that calls no tool. The
+# two ceilings below are for a turn that never would -- a loop -- and are set
+# well past what real work takes. The model is not told of them: they say
+# nothing about when it is done.
+
+def safety_max_rounds() -> int:
+    """Rounds after which a turn is taken to be looping
+    (``DRIVER_SAFETY_MAX_ROUNDS``, default 50)."""
     try:
-        return max(1, int(os.getenv("DRIVER_SHEET_MAX_ROUNDS") or "12"))
+        return max(1, int(os.getenv("DRIVER_SAFETY_MAX_ROUNDS") or "50"))
     except ValueError:
-        return 12
+        return 50
 
 
-def sheet_max_seconds() -> float:
-    """Seconds a catalogue-path turn may spend before its ceiling
-    (``DRIVER_SHEET_MAX_SECONDS``, default 150)."""
+def safety_max_seconds() -> float:
+    """Seconds after which no further round of a turn starts
+    (``DRIVER_SAFETY_MAX_SECONDS``, default 600)."""
     try:
-        return max(1.0, float(os.getenv("DRIVER_SHEET_MAX_SECONDS") or "150"))
+        return max(1.0, float(os.getenv("DRIVER_SAFETY_MAX_SECONDS") or "600"))
     except ValueError:
-        return 150.0
+        return 600.0
+
+
+#: What a turn may still need once the seconds ceiling is reached: the round
+#: that was running then, and the closing reply.
+_CLOSING_SECONDS = 240.0
+
+
+def turn_seconds() -> float:
+    """The longest a driver turn can take, its closing reply included. Every
+    clock outside the driver runs longer than this, so the safety ceiling is
+    what ends a loop and the reply is never lost to an outer timeout."""
+    return safety_max_seconds() + _CLOSING_SECONDS

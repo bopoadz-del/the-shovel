@@ -181,6 +181,118 @@ def test_a_rate_the_sheet_holds_stays_written_with_per_or_a_and_not_against_anot
     assert len(report["figures_removed"]) == 1 and f"{rate + 3:,.2f}" not in out
 
 
+# -- door (turn loop): the model says when it is done; a ceiling ends only a loop ----------
+
+def _long_turn(monkeypatch, conv, givens, plan, answer):
+    """A sheet turn that looks things up one at a time before it works its
+    steps, through the agent's own chat door. Returns (words, end event)."""
+    import asyncio
+
+    from app.agents.driver import llm
+    from tests.lane5_core_support import agent, call, install_driver_stream, no_retrieval
+
+    no_retrieval(monkeypatch)
+    install_driver_stream(monkeypatch)
+    rounds = [call("sheet_update", {"givens": [g]}, f"g{n}") for n, g in enumerate(givens)]
+    rounds += [call("sheet_update", {"plan": plan}, "p")]
+    rounds += [call("run_step", {"step": step["id"]}, step["id"]) for step in plan]
+
+    async def model(_agent, messages, offered, model="", timeout=120.0):
+        if not offered:
+            return {"status": "success", "message": {"content": "Stopped before the figure."}}
+        if rounds:
+            return {"status": "success", "message": {"content": "", "tool_calls": [rounds.pop(0)]}}
+        return {"status": "success", "message": {"content": answer}}
+
+    monkeypatch.setattr(llm, "call", model)
+
+    async def go():
+        from app.agents.driver import loop
+        return [e async for e in loop.stream(agent(), user_message=" ".join(
+            f"{g['value']} {g['unit']}" for g in givens), conversation_id=conv, sheet_mode=True)]
+
+    events = asyncio.run(go())
+    return ("".join(e["content"] for e in events if e["type"] == "token"),
+            [e for e in events if e["type"] == "end"][0])
+
+
+@pytest.mark.parametrize("unit, pieces, share, answer", [
+    ("day", [31, 28, 31, 30, 31, 30, 34], 5, "43 day"),               # seven stretches of work, in fifths
+    ("m3", [410, 395, 402, 388, 420, 405, 380], 8, "350 m3"),         # seven stockpiles, in eighths
+])
+def test_a_chain_longer_than_twelve_rounds_ends_when_the_model_answers(monkeypatch, unit, pieces, share, answer):
+    givens = [{"id": f"g{n}", "value": v, "unit": unit, "source": "user"} for n, v in enumerate(pieces, 1)]
+    # each step is fed by the one before it: the running total, then its share
+    plan = [{"id": f"s{n}", "entry": "formula:arithmetic_step",
+             "inputs": {"operator": "add", "a": f"s{n - 1}" if n > 1 else "g1", "b": f"g{n + 1}"}}
+            for n in range(1, len(pieces))]
+    last = f"s{len(pieces)}"
+    plan.append({"id": last, "entry": "formula:arithmetic_step",
+                 "inputs": {"operator": "divide", "a": f"s{len(pieces) - 1}", "b": f"g{len(pieces) + 1}"}})
+    givens.append({"id": f"g{len(pieces) + 1}", "value": share, "unit": "-", "source": "user"})
+    text, end = _long_turn(monkeypatch, f"long-{unit}", givens, plan, f"Each share is {answer}.")
+    assert end["steps"] > 12 and end["ended"] == "answer"
+    assert f"Each share is {answer}." in text
+    held = {row["id"]: row for row in end["sheet"]["steps"]}
+    assert held[last]["status"] == "done" and f"{held[last]['result']['value']:g} {unit}" == answer
+
+
+@pytest.mark.parametrize("rounds", ["6", "9"])
+def test_a_turn_that_never_answers_ends_at_the_safety_ceiling_with_what_the_model_has(monkeypatch, rounds):
+    import asyncio
+
+    from app.agents.driver import llm, loop
+    from tests.lane5_core_support import agent, call, install_driver_stream, no_retrieval
+
+    no_retrieval(monkeypatch)
+    install_driver_stream(monkeypatch)
+    monkeypatch.setenv("DRIVER_SAFETY_MAX_ROUNDS", rounds)
+    asked = []
+
+    async def model(_agent, messages, offered, model="", timeout=120.0):
+        asked.append(len(offered))
+        if not offered:
+            return {"status": "success", "message": {"content": "The trench is 12 m long; its depth was not found."}}
+        return {"status": "success", "message": {"content": "", "tool_calls": [call("list_memory", {}, "same")]}}
+
+    monkeypatch.setattr(llm, "call", model)
+
+    async def go():
+        return [e async for e in loop.stream(agent(), user_message="How deep is the 12 m trench?",
+                                             conversation_id=f"loop-{rounds}", sheet_mode=True)]
+
+    events = asyncio.run(go())
+    assert len(asked) == int(rounds) + 1 and asked[-1] == 0
+    assert [e["ended"] for e in events if e["type"] == "end"] == ["ceiling"]
+    assert "its depth was not found" in "".join(e["content"] for e in events if e["type"] == "token")
+
+
+@pytest.mark.parametrize("agent_limit", ["1", "2"])
+def test_the_agents_own_clock_does_not_end_a_driver_turn_before_the_driver_does(monkeypatch, agent_limit):
+    import asyncio
+
+    from app.agents import driver
+    from app.agents.driver import loop
+    from tests.lane5_core_support import agent
+
+    monkeypatch.setenv("CHAT_STREAM_TIMEOUT_SECONDS", agent_limit)
+    monkeypatch.setattr(driver, "enabled", lambda: True)
+
+    async def slow(*_args, **_kwargs):
+        await asyncio.sleep(float(agent_limit) + 0.5)
+        yield {"type": "token", "content": "The slab takes 57.6 m3."}
+        yield {"type": "end", "complete": True}
+
+    monkeypatch.setattr(loop, "stream", slow)
+
+    async def go():
+        return [e async for e in agent().chat_stream("How much concrete?")]
+
+    events = asyncio.run(go())
+    assert "57.6 m3" in "".join(e.get("content", "") for e in events if e.get("type") == "token")
+    assert not [e for e in events if e.get("type") == "error"]
+
+
 # -- door (bill reader): a stored bill with no row copy is named, then read after derivation ---
 # The finding: one real bill is stored as a PDF with no derived row copy, so the
 # bill reader can only answer "no_derived_bill_sheet" -- a code word that names

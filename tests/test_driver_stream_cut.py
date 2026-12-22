@@ -375,6 +375,6 @@ def test_the_closing_call_after_the_step_ceiling_cuts_the_same_way(monkeypatch, 
     # One tool round is the whole allowance: the turn is out of steps after
     # the search, and its closing call (no tools) streams the reply. That
     # call's pieces are cut by the same rule.
-    monkeypatch.setenv("DRIVER_MAX_STEPS", "1")
+    monkeypatch.setenv("DRIVER_SAFETY_MAX_ROUNDS", "1")
     events = _turn(monkeypatch, user, [_search_call("rate"), _text(reply, range(size, len(reply), size))], doc)
     _check_whole(events, figures, page, doc)

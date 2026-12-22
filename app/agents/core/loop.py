@@ -877,7 +877,7 @@ async def chat_stream(
     _SENTINEL = object()
 
     async def _inner():
-        nonlocal token_emitted, terminal_emitted
+        nonlocal token_emitted, terminal_emitted, timeout_s
         _LOG.info(
             "chat_stream: start agent=%s conv=%s project=%s timeout=%.1fs heartbeat=%.1fs",
             agent_name, conversation_id, project_id, timeout_s, heartbeat_s,
@@ -891,13 +891,15 @@ async def chat_stream(
         # deadline is the only correct semantic for a wall-clock cap.
         # Computed here, before the producer, because the producer now
         # passes it down so LLM calls cannot outlive the turn.
-        deadline = time.monotonic() + timeout_s
+        started = time.monotonic()
+        deadline = started + timeout_s
 
         # Shared, mutable: the producer writes what it is waiting on, the
         # consumer reads it when the wall clock runs out.
         phase: dict[str, Any] = {"name": "starting", "since": time.monotonic()}
 
         async def producer() -> None:
+            nonlocal deadline, timeout_s
             # This task's own context: the turn's retrieval memo lives
             # and dies with it (vector_store._TURN_MEMO).
             from app.core.rag.vector_store import start_turn_memo
@@ -917,6 +919,11 @@ async def chat_stream(
                     # Driver mode (F-DRIVER Phase B, DRIVER_MODE): the model
                     # drives the turn; same deadline, heartbeat and guarantee.
                     from app.agents.driver import loop as driver_loop
+                    # The turn ends when the model answers, or at the driver's
+                    # own safety ceiling, which still delivers what the model
+                    # has; this clock, which delivers an error, is the last one.
+                    timeout_s = max(timeout_s, driver.turn_seconds())
+                    deadline = started + timeout_s
                     events = driver_loop.stream(
                         self, user_message=user_message, history=history,
                         project_id=project_id, conversation_id=conversation_id,
