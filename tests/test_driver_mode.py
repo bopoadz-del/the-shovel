@@ -317,7 +317,7 @@ def test_an_unknown_workflow_is_refused(monkeypatch):
     assert out["ok"] is False and "invent_a_bridge" in out["error"]
 
 
-def test_the_exit_check_keeps_backed_figures_and_removes_unbacked_ones():
+def test_the_exit_check_keeps_every_figure_and_lists_the_unbacked_ones():
     msgs = [
         {"role": "user", "content": "What slump does the spec allow?"},
         {"role": "assistant", "content": "", "tool_calls": [_call("search_project_documents", {"query": "slump"}, "c1")]},
@@ -328,8 +328,8 @@ def test_the_exit_check_keeps_backed_figures_and_removes_unbacked_ones():
     assert "75 mm" in kept
     assert isinstance(trail, list)
     gone, _, report = loop.exit_check("The specified slump is 75 mm. The cube strength is 913 MPa.", msgs)
-    assert "75 mm" in gone and "913" not in gone
-    assert report["figures_removed"] == ["913 MPa"] and report["passages_read"] == 1
+    assert "75 mm" in gone and "913 MPa" in gone
+    assert report["figures_unsourced"] == ["913 MPa"] and report["passages_read"] == 1
 
 
 def test_a_driver_answer_passes_the_exit_check_before_it_streams(monkeypatch):

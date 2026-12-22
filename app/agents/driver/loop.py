@@ -18,7 +18,7 @@ from app.agents.core.computed_answer import has_words, turn_complete
 from app.agents.core import tool_registry
 from app.agents.core.tool_registry import is_notes
 from app.agents.driver import catalogue, context, llm, render, routes, sheet, sources, tools, trace_record, trace_store
-from app.core import llm_memory, turn_progress
+from app.core import turn_progress
 from app.core.llm_memory import nested_deeper_than
 from app.core.offload import off_loop
 
@@ -64,11 +64,12 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
                model_version: Optional[str] = None) -> tuple:
     """The one check before a driver answer leaves: an attribution no
     evidence record backs is removed (citation_provenance.gate), and every
-    figure is credited to the user's words, a tool run or a retrieved
-    passage -- one that matches none is removed (figure_provenance). The
-    evidence is this turn's own messages: the user's words and the tool
-    runs. Returns (answer, provenance trail, report): the report names the
-    figures removed and counts the passages read, for the end event."""
+    figure is marked with the step result it traces to, or that none holds
+    it (figure_provenance). The mark is for display: no figure is removed,
+    changed or held back on it. The evidence is this turn's own messages:
+    the user's words and the tool runs. Returns (answer, provenance trail,
+    report): the report names the figures with no source and counts the
+    passages read, for the end event."""
     from app.agents import citation_provenance as cp
 
     # The text's length after each stage, for the turn's trace: a stage
@@ -97,20 +98,13 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
 
         answer = answer_exit.check_text(answer)
         stages.append(("answer_exit", len(answer.strip())))
-    checked = cp.gate(answer, None, msgs, tool_passages=True, annotate=False)
-    stages.append((computed_answer.CITATION_STAGE, len(checked.strip())))
-    _, every = cp.figure_provenance(checked, None, msgs, enforce=False, tool_passages=True)
+    out = cp.gate(answer, None, msgs, tool_passages=True, annotate=False)
+    stages.append((computed_answer.CITATION_STAGE, len(out.strip())))
+    # The platform's own words (a calculator's question, a workflow's request,
+    # a rendered result) come from the tool's own result: they carry no marks.
+    trail: List[Dict[str, Any]] = []
     if not platform:
-        out, trail = cp.figure_provenance(checked, None, msgs, enforce=True, tool_passages=True)
-    else:
-        # The platform's own words (a calculator's question, a workflow's
-        # request, a rendered result) come from the tool's own result: their
-        # figures are the tool's, so none is removed. Lane 5: the range in
-        # "accepts (0% to 100%). What bulking should I use?" was cut, and the
-        # question with it.
-        out, trail = checked, []
-        every = []
-    stages.append(("figure_provenance", len(out.strip())))
+        _, trail = cp.figure_provenance(out, None, msgs, enforce=True, tool_passages=True)
     out = _tidy(out)
     stages.append(("tidy", len(out.strip())))
     if shared:
@@ -122,7 +116,7 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
     report = {
         "identifiers_replaced": identifiers,
         "assertions_removed": assertions_removed,
-        "figures_removed": [e["figure"] for e in every if not e.get("source")],
+        "figures_unsourced": [e["figure"] for e in trail if not e.get("source")],
         "stages": stages,
         "passages_read": sum(1 for r in cp.build_evidence(None, msgs, tool_passages=True).records
                              if r.kind == "retrieval"),
@@ -151,7 +145,7 @@ def _without_missing_pages(value: Any) -> Any:
 
 
 #: Brackets left empty, or holding only separators, once the exit check has
-#: removed an unbacked figure or attribution from them.
+#: removed an unbacked attribution from them.
 _EMPTY_BRACKETS = re.compile(r"\s*[(\[]\s*[,;:\-–—]*\s*[)\]]")
 
 
@@ -486,19 +480,13 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # Calculations whose LAST result asked for an input (name -> its own
     # question). Read only at the end of the turn, by structure.
     asking: Dict[str, str] = {}
-    # The user's figures, by value (llm_memory.figure_values), and the
-    # figures of notes read back this turn that the note's own record marks
-    # as told by the user (checked against the user's words when written):
-    # the user's figures too, from an earlier chat.
-    user_numbers = llm_memory.figure_values(user_message or "")
-    told_numbers: set = set()
     evidence: List[Dict[str, Any]] = []  # tool results, whole, for the exit check
     exports: List[Dict[str, Any]] = []
     yield {"type": "start", "mode": "driver", "agent": agent.name}
     yield turn_progress.event("writing")
     answer_done = False
     provenance: List[Dict[str, Any]] = []
-    check: Dict[str, Any] = {"figures_removed": [], "passages_read": 0}
+    check: Dict[str, Any] = {"figures_unsourced": [], "passages_read": 0}
     # The platform's own line stood in for an answer that is not there: the
     # step-ceiling stop, or the incomplete line after a withheld reply.
     stood_in = False
@@ -511,12 +499,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
 
     sent: List[str] = []
     # The opening of the model's current reply, held until it is known to be
-    # the answer: SHORT_REPLY_CHARS written with no more than CUT_SHARE cut
-    # by the stages, or the reply ended (computed_answer.not_the_answer).
+    # the answer: SHORT_REPLY_CHARS written, or the reply ended
+    # (computed_answer.not_the_answer).
     # Withheld only on that positive evidence -- never on its words, length
     # or punctuation alone (GRADER 1250Z: "Yes", "Grade B" are answers).
     opening: List[str] = []
-    written = [0, 0]  # characters of the current reply: the model wrote / the stages kept
+    written = [0]  # characters of the current reply the model wrote
     streamed = [0]  # characters of the current reply the provider has sent so far
     withheld: Dict[str, Any] = {}  # why, and how many characters (never the text)
     #: Per stage, the characters that went in and came out over the turn.
@@ -550,9 +538,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     def _settle(finish: str) -> Optional[Dict[str, Any]]:
         """The model's reply ended: its held opening is shown, or withheld
         when it is positive evidence of not being the answer."""
-        why = computed_answer.not_the_answer(written[0], written[1], finish) if opening else ""
+        why = computed_answer.not_the_answer(written[0], finish) if opening else ""
         if why:
-            withheld.update(reason=why, finish=finish, written=written[0], kept=written[1])
+            withheld.update(reason=why, finish=finish, written=written[0])
             _drop_opening()
             return None
         return _flush()
@@ -560,20 +548,13 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     def _release(piece: str, model_text: bool = True) -> Optional[Dict[str, Any]]:
         """Exit-check one finished piece of the answer and hand it out.
         ``model_text`` False: the platform's own words (a calculator's
-        question, a computed result), which no failed run makes unbacked."""
+        question, a computed result), whose figures carry no marks."""
         if not piece.strip():  # layout only (a blank line): nothing to check
             if opening:  # it belongs after the held opening, not before it
                 opening.append(piece)
                 return None
             sent.append(piece)
             return {"type": "token", "content": piece}
-        if model_text and (failed or asking) and not succeeded and llm_memory.figure_values(piece) - user_numbers - told_numbers:
-            # No tool this turn returned a result (each failed, or a
-            # calculation's last result still needs an input): nothing backs
-            # a number the user did not write, bare counts included.
-            if opening or not has_words("".join(sent)):
-                written[0] += len(piece.strip())  # removed whole: counted as cut
-            return None
         checked, trail, report = exit_check(piece, _trail(), shared=model_text, platform=not model_text,
                                             turn_id=turn_id, model_version=driver.model() or None)
         # The checks tidy whitespace; the piece's own ending (a line break
@@ -584,19 +565,16 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         for name, length in report.get("stages") or ():
             stage_chars[name] = stage_chars.get(name, 0) + length
         provenance.extend(trail)
-        check["figures_removed"].extend(report["figures_removed"])
+        check["figures_unsourced"].extend(report["figures_unsourced"])
         check["identifiers_replaced"] = check.get("identifiers_replaced", 0) + report["identifiers_replaced"]
         check["passages_read"] = report["passages_read"]
         if model_text and (opening or not has_words("".join(sent))):
             written[0] += len(piece.strip())
-            # Kept: what the stages left, citations removed not counted as cut.
-            written[1] += computed_answer.kept_after_stages(report.get("stages") or ())
             opening.append(checked)
             opening_counts.append(report.get("bare_numbers_unheld"))
             # The reply is at least as long as what has streamed: a sentence
             # held back for the next one is not held for its length as well.
-            if max(written[0], streamed[0]) < computed_answer.SHORT_REPLY_CHARS or computed_answer.not_the_answer(
-                    written[0], written[1], computed_answer.NORMAL_FINISH):
+            if max(written[0], streamed[0]) < computed_answer.SHORT_REPLY_CHARS:
                 return None
             return _flush()
         _count(report.get("bare_numbers_unheld"))
@@ -651,7 +629,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # tool calls.
         buffer, held, result, scan = "", None, None, []
         _drop_opening()
-        written[:], streamed[0] = [0, 0], 0
+        written[0] = streamed[0] = 0
         from app.agents.missing_input import declines_for_lack
         # A leading run of decline-like sentences is held, not streamed: if
         # the reply ends while still declining, the consult-nudge decision
@@ -905,14 +883,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     if error:
                         failed.append((shown_name, error))
             yield {"type": "tool_result", "tool": name, "name": name, "ok": ok}
-            told = result_of_call.get("result") if ok and is_notes(name) else None
-            if isinstance(told, dict) and told.get("told_by_user") is True:
-                told_numbers |= llm_memory.note_figures(told.get("data"))
             full = json.dumps(result_of_call, default=str)
             tool_msg = {"role": "tool", "name": name, "tool_call_id": call.get("id") or name}
             # The model gets at most _TOOL_RESULT_CHARS of a result; the exit
             # check reads it whole -- cut, the JSON no longer parses and every
-            # figure it backs looks unsourced (live: 23 figures removed).
+            # figure it backs looks unsourced (live: 23 figures).
             # A calculation reaches the model as prose in the registry's own
             # words (render.render_calculation), never as raw keys it could
             # copy into the answer; the exit check still reads the full result.
@@ -956,7 +931,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         finished = False
         buffer, scan = "", []
         _drop_opening()
-        written[:], streamed[0] = [0, 0], 0
+        written[0] = streamed[0] = 0
         finish = computed_answer.NORMAL_FINISH
         async for kind, value in llm.stream(agent, msgs, [], model=driver.model()):
             if kind == "done":
@@ -1163,7 +1138,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                   else "question" if answer_done else "step_limit"),
         "complete": complete,
         "cut_short": cut_off,
-        "figures_removed": check["figures_removed"], "identifiers_replaced": check.get("identifiers_replaced", 0),
+        "figures_unsourced": check["figures_unsourced"], "identifiers_replaced": check.get("identifiers_replaced", 0),
         # Lengths only: the answer's characters after each stage, what was
         # shown, and why a reply was withheld with its lengths (never text).
         "stage_chars": stage_chars, "shown_chars": len("".join(sent)),

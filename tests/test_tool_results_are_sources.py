@@ -208,10 +208,10 @@ def test_a_figure_a_tool_returned_is_kept_and_credited_to_a_tool(result, unit, w
     (41.877912, "minute", "41.88 kg"),    # the same digits, another kind of quantity
     (641.877912, "minute", "41.88 min"),  # its digits inside a longer run
 ])
-def test_a_figure_no_tool_result_holds_is_still_removed(result, unit, written):
+def test_a_figure_no_tool_result_holds_has_no_source(result, unit, written):
     out, trail = _checked(f"The figure is {written} for this item.",
                           _turn(_evaluated(result, unit, x=6.0), ask=_stating({"x": 6.0})))
-    assert written not in out and not trail
+    assert written in out and [e["source"] for e in trail] == [None]
 
 
 @pytest.mark.parametrize("ratio,written", [(0.1278350515, "12.78%"), (0.4188, "41.88%")])
@@ -248,12 +248,12 @@ def test_a_step_on_a_given_a_tool_returned_keeps_its_result(total, written):
 
 
 @pytest.mark.parametrize("total,written", [(7250400.0, "SAR 1,812,600"), (48200.0, "SAR 12,050.00")])
-def test_a_step_on_a_given_nobody_gave_still_loses_its_result(total, written):
+def test_a_step_on_a_given_nobody_gave_still_loses_its_credit(total, written):
     """The given is the model's own number: no tool returned it."""
     msgs, sheet = _sheet_turn(total, "SAR", None)
     assert not next(g for g in sheet["givens"] if g["id"] == "g1").get("checked")
-    out, _trail = _checked(f"The value is {written} at that share.", msgs)
-    assert written not in out
+    out, trail = _checked(f"The value is {written} at that share.", msgs)
+    assert written in out and [e["source"] for e in trail] == [None]
 
 
 @pytest.mark.parametrize("total,written", [
@@ -265,8 +265,8 @@ def test_a_step_on_a_given_nobody_gave_still_loses_its_result(total, written):
 ])
 def test_a_steps_result_is_one_quantity_at_the_precision_written(total, written):
     msgs, _sheet = _sheet_turn(total, "SAR", total)
-    out, _trail = _checked(f"The value is {written} at that share.", msgs)
-    assert written not in out
+    out, trail = _checked(f"The value is {written} at that share.", msgs)
+    assert written in out and [e["source"] for e in trail] == [None]
 
 
 @pytest.mark.parametrize("number,unit,who", [(4200.0, "m", "tool"), (4200.0, "", "tool"), (4200.0, "kg", ""), (6.0, "", "")])
@@ -293,7 +293,7 @@ def _amount_read(amount, code):
 ])
 def test_an_amount_a_tool_read_in_one_currency_is_not_the_answers_in_another(amount, held, written, kept):
     out, trail = _checked(f"The amount is {written} for this item.", _amount_read(amount, held))
-    assert (written in out) is kept
+    assert written in out
     assert bool([e for e in trail if e["figure"] == written and e.get("tool_result")]) is kept
 
 

@@ -48,7 +48,7 @@ def test_a_driver_turn_leaves_a_trace_without_the_users_words(monkeypatch):
     trace = json.loads(lines[0][len("DRIVER_TURN "):])
     assert trace["ended"] == "answer"  # the model's own words are shown
     assert trace["refused_open"] == ["widget_register"]  # recorded, not acted on
-    assert trace["figures_removed"] == []
+    assert trace["figures_unsourced"] == []
     first = trace["steps"][0]
     assert first["workflows"] == 1
     assert first["calls"] == [{"tool": "run_workflow", "workflow": "widget_register", "calculation": None,

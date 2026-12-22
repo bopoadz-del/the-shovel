@@ -214,10 +214,17 @@ class _Lines(logging.Handler):
         self.lines.append(record.getMessage())
 
 
-def _turn(monkeypatch, user, reply):
-    from app.agents.driver import loop
+def _turn(monkeypatch, user, reply, finish_reason=""):
+    from app.agents.driver import llm, loop
 
     install_driver_stream(monkeypatch)
+    plain = llm.stream
+
+    async def stream(*args, **kwargs):
+        async for kind, value in plain(*args, **kwargs):
+            yield kind, ({**value, "finish_reason": finish_reason} if kind == "done" and finish_reason else value)
+
+    monkeypatch.setattr(llm, "stream", stream)
     log = logging.getLogger(loop.__name__)
     monkeypatch.setattr(log, "disabled", False)
     seen = _Lines()
@@ -392,17 +399,16 @@ def test_record_figure_provenance_records_a_failed_count_as_not_checked(monkeypa
 
 
 @pytest.mark.parametrize("user, reply", [
-    ("Concrete for a 30 x 20 raft, 1.5 deep?",
-     "Volume is 30 x 20 x 1.5 = 900 m3, written 9e2, see p. 12.\n\n3. Then 945 with waste."),
-    ("Tiles for a 12 x 4 floor?",
-     "Area is 12 x 4 = 600 m2 of tiles.\n\n2. Then 77 boxes with waste."),
+    ("Concrete for a 30 x 20 raft, 1.5 deep?", "Then 945 with waste."),
+    ("Tiles for a 12 x 4 floor?", "Then 77 boxes with waste."),
 ])
 def test_stream_records_no_number_of_a_withheld_reply(monkeypatch, user, reply):
-    # loop.stream / _release / _settle: a held opening that is withheld was
-    # never shown, so none of its numbers is recorded as shown.
-    events, end, trace = _turn(monkeypatch, user, reply)
+    # loop.stream / _release / _settle: a held opening that is withheld (here
+    # a short one the provider cut off) was never shown, so none of its
+    # numbers is recorded as shown.
+    events, end, trace = _turn(monkeypatch, user, reply, finish_reason="length")
     shown = answer_text(events)
-    assert trace["withheld"].get("reason")  # the reply was withheld
+    assert trace["withheld"].get("reason") == "unfinished"
     assert "945" not in shown and "77" not in shown
     assert end["exit_check"].get("bare_numbers_unheld", []) == []
     assert trace["bare_numbers_unheld"] == {"count": 0, "numbers": [], "pieces_not_checked": 0}

@@ -81,11 +81,11 @@ def test_a_model_that_asks_the_user_itself_still_gets_the_question_once(monkeypa
     assert question and text.count(question) == 1
 
 
-@pytest.mark.parametrize("bad,closing,removed", [
-    (4, "You gave 4 and squared it is 16.", "16"),
-    (7, "The gate is 49 for the blend.", "49"),
+@pytest.mark.parametrize("bad,closing", [
+    (4, "You gave 4 and squared it is 16."),
+    (7, "The gate is 49 for the blend."),
 ])
-def test_an_open_ask_keeps_the_question_and_drops_the_hand_figure(monkeypatch, bad, closing, removed):
+def test_an_open_ask_shows_the_question_beside_the_reply_as_written(monkeypatch, bad, closing):
     with registered(_NAME, _square, "Turn end gate", _SPEC, {"value": "ratio"}):
         events, seen = drive(monkeypatch, "calculate the turn end gate", [
             {"content": "", "tool_calls": [_first(bad)]},
@@ -96,7 +96,7 @@ def test_an_open_ask_keeps_the_question_and_drops_the_hand_figure(monkeypatch, b
     question = str(env.get("question") or "").strip()
     assert question and question in text
     assert text.count(question) == 1
-    assert removed not in text
+    assert closing in text
 
 
 @pytest.mark.parametrize("bad", [4, 7])

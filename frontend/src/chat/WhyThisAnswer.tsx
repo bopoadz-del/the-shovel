@@ -9,6 +9,9 @@
  *     input carrying WHERE its value came from (S-12b);
  *   • the operator's own words;
  *   • a retrieved document chunk.
+ * A figure with none of these is listed too, with the backend's own words that
+ * no step result holds it. The marks are for the reader: the answer itself is
+ * never changed by them.
  *
  * No fetching here, and no internal identifiers reach the screen: the badge
  * renders a fixed vocabulary, the formula name is humanised + guarded, and an
@@ -32,9 +35,14 @@ export interface ProvenanceInput {
 
 export interface ProvenanceEntry {
   figure: string
-  source: string
+  source: string | null
+  /** The step (or run) whose result the figure is, and the words shown for it:
+   *  "traces to s3" / "no step result holds this figure". */
+  traces_to?: string | null
+  flag?: string
   /** calculator entries */
   formula?: string
+  step?: string
   inputs?: ProvenanceInput[]
   provenance?: 'kernel' | 'reference_table' | 'improvised' | string
   standard?: string
@@ -202,6 +210,7 @@ function CalcRow({
           {badge && <span className={`why-badge why-badge--${badge.tone}`}>{badge.label}</span>}
         </div>
         {formula && <div className="why-row__formula">{formula}</div>}
+        {e.step && e.flag && <div className="why-row__where">{e.flag}</div>}
         <CalcInputs
           inputs={inputs}
           open={open}
@@ -230,13 +239,29 @@ const TIER: Record<string, { label: string; tone: string }> = {
   general_knowledge: { label: 'General', tone: 'warn' },
 }
 
+/** A figure no user word, document or finished calculation accounts for: the
+ *  figure as the answer wrote it, with the backend's mark. */
+function MarkedRow({ e }: { e: ProvenanceEntry }) {
+  return (
+    <li className="why-row" data-source="marked">
+      <Calculator className="why-row__icon" aria-hidden />
+      <div className="why-row__body">
+        <div className="why-row__head">
+          <span className="why-row__figure">{e.figure}</span>
+        </div>
+        <div className="why-row__where">{e.flag}</div>
+      </div>
+    </li>
+  )
+}
+
 function SimpleRow({ e }: { e: ProvenanceEntry }) {
   const isUser = e.source === 'user_input'
   const Icon = isUser ? MessageSquare : FileText
   const where = isUser
     ? 'From your message'
     : [e.doc_name, e.layer_label, e.page_or_section].filter(Boolean).join(' · ') || 'From a retrieved document'
-  const tier = TIER[e.source]
+  const tier = e.source ? TIER[e.source] : undefined
   const competing = Array.isArray(e.competing) && e.competing.length > 0 ? e.competing : []
   return (
     <li className="why-row" data-source={isUser ? 'user' : 'document'}>
@@ -257,9 +282,9 @@ function SimpleRow({ e }: { e: ProvenanceEntry }) {
 }
 
 export default function WhyThisAnswer({ entries, sources, streaming, onOpenSource }: Props) {
-  // Only figures the turn could actually attribute; a null-source figure never
-  // reaches the client, but guard anyway.
-  const rows = (entries ?? []).filter((e) => e && e.source)
+  // Every figure the turn attributed, and every one it marked as held by no
+  // step result; an older stored entry with neither is left out.
+  const rows = (entries ?? []).filter((e) => e && (e.source || e.flag))
   if (streaming && rows.length === 0) {
     return (
       <section className="why-panel" aria-label="Why this answer">
@@ -276,8 +301,10 @@ export default function WhyThisAnswer({ entries, sources, streaming, onOpenSourc
         {rows.map((e, i) =>
           e.source === 'calculator' ? (
             <CalcRow key={i} e={e} sources={sources} onOpenSource={onOpenSource} />
-          ) : (
+          ) : e.source ? (
             <SimpleRow key={i} e={e} />
+          ) : (
+            <MarkedRow key={i} e={e} />
           ),
         )}
       </ul>

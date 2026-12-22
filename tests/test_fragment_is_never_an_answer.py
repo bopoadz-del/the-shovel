@@ -1,8 +1,8 @@
 """A model reply is withheld only on POSITIVE evidence that it is not the
-answer (GRADER 1250Z on #449): the platform's stages cut more than
-``CUT_SHARE`` of it, or the completion did not end normally (a length limit,
-a tool call left pending, a stream cut without a reason) and is under
-``SHORT_REPLY_CHARS``. Never on its words, length or punctuation alone: a
+answer (GRADER 1250Z on #449): the completion did not end normally (a length
+limit, a tool call left pending, a stream cut without a reason) and is under
+``SHORT_REPLY_CHARS``. Never on what a check found in it, nor on its words,
+length or punctuation alone: a
 whole short reply that ended normally ("Yes", "No", "Grade B", one word, a
 short Arabic answer) is shown as it is.
 
@@ -124,17 +124,16 @@ def _turn(monkeypatch, user, replies):
 
 # ── the rule itself ─────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("written,kept,finish,why", [
-    (30, 3, "stop", "stage_cut"), (120, 50, "stop", "stage_cut"),
-    (3, 3, "length", "unfinished"), (12, 12, "content_filter", "unfinished"),
-    (3, 3, "tool_calls", "unfinished"),
-    (3, 3, "stop", ""), (2, 2, "stop", ""),
+@pytest.mark.parametrize("written,finish,why", [
+    (3, "length", "unfinished"), (12, "content_filter", "unfinished"),
+    (3, "tool_calls", "unfinished"),
+    (3, "stop", ""), (2, "stop", ""),
     # no finish reason from the provider: normal, unless nothing was written
-    (2, 2, "unreported", ""), (12, 12, "", ""), (0, 0, "unreported", "unfinished"), (0, 0, "", "unfinished"),
-    (60, 60, "length", ""), (90, 90, "tool_calls", ""),
+    (2, "unreported", ""), (12, "", ""), (0, "unreported", "unfinished"), (0, "", "unfinished"),
+    (60, "length", ""), (90, "tool_calls", ""),
 ])
-def test_only_positive_evidence_withholds(written, kept, finish, why):
-    assert computed_answer.not_the_answer(written, kept, finish) == why
+def test_only_positive_evidence_withholds(written, finish, why):
+    assert computed_answer.not_the_answer(written, finish) == why
 
 
 # ── a cut completion ────────────────────────────────────────────────────────
@@ -146,7 +145,7 @@ def test_a_cut_completion_with_a_computed_result_shows_the_tools_statement(monke
     assert "QRZ" not in text
     assert area in text
     assert EN not in text
-    assert trace["withheld"] == {"reason": "unfinished", "finish": "length", "written": 3, "kept": 3}
+    assert trace["withheld"] == {"reason": "unfinished", "finish": "length", "written": 3}
     assert "QRZ" not in json.dumps(trace)  # lengths and reasons only, never the text
 
 
@@ -165,36 +164,14 @@ def test_a_cut_completion_without_a_result_says_the_reply_was_incomplete(monkeyp
     assert trace["steps"][0]["reply_chars"] == len(stub)
 
 
-@pytest.mark.parametrize("figure", ["7,391", "15,207"])
-def test_an_answer_a_stage_cut_down_is_not_shown(monkeypatch, figure):
-    # A stage that removes every figure (standing in for any stage that cuts
-    # too much) leaves "Plank total" of a longer answer: the stage lengths
-    # show which stage cut it, and the reply is withheld though it ended
-    # normally.
-    monkeypatch.setattr(loop, "_tidy", lambda text: re.sub(r"\s*[\d.,]{3,}[^.]*", "", text).strip())
-    answer = f"Plank {figure} m2 is the sum of the plank rows on every sheet."
+@pytest.mark.parametrize("figure", ["7,391 m2", "15,207 m2"])
+def test_a_reply_made_of_figures_no_source_holds_is_shown_as_written(monkeypatch, figure):
+    # Every figure of the reply is the model's own: the reply reaches the user
+    # whole and the turn's record lists the figure.
+    answer = f"Plank {figure}."
     text, trace = _turn(monkeypatch, "What do the plank rows add up to?", [text_reply(answer)])
-    assert "Plank" not in text
-    assert EN in text
-    stages = trace["stage_chars"]
-    # the lengths name the stage that cut it: not the citation stage
-    assert stages["citation_gate"] > stages["figure_provenance"] or stages["figure_provenance"] > stages["tidy"]
-    assert trace["withheld"]["reason"] == "stage_cut"
-
-
-# ── what the citation stage removes is not a cut ────────────────────────────
-
-@pytest.mark.parametrize("stages,kept", [
-    # the citation stage alone removed most of it: all is kept
-    ([("model", 34), ("readable", 34), ("citation_gate", 7), ("figure_provenance", 7), ("tidy", 7)], 34),
-    ([("model", 20), ("citation_gate", 4), ("tidy", 4)], 20),
-    # another stage's removal counts; a lengthening stage adds nothing
-    ([("model", 30), ("readable", 40), ("citation_gate", 40), ("figure_provenance", 10)], 0),
-    ([("model", 30), ("citation_gate", 20), ("tidy", 12)], 22),
-    ([], 0),
-])
-def test_only_non_citation_stages_count_as_cut(stages, kept):
-    assert computed_answer.kept_after_stages(stages) == kept
+    assert answer in text and EN not in text
+    assert trace["withheld"] == {} and trace["figures_unsourced"] == [figure]
 
 
 @pytest.mark.parametrize("cited,shown", [

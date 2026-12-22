@@ -935,8 +935,8 @@ def test_a_figure_code_wrote_on_the_sheet_is_shown_and_listed_in_the_trace(monke
 
 
 @pytest.mark.parametrize("a,b,wrong", [(55, 2, "58"), (12, 4, "49")])
-def test_a_figure_in_a_unit_that_no_step_produced_is_still_removed(monkeypatch, a, b, wrong):
-    """The gate stays on: only the value code wrote is credited."""
+def test_a_figure_that_no_step_produced_is_shown_with_no_source(monkeypatch, a, b, wrong):
+    """Only the value code wrote is credited; the reply is shown as written."""
     conv = f"nofig-{a}"
     _scripted(monkeypatch, [
         {"content": "", "tool_calls": [_call("sheet_update", {
@@ -947,7 +947,7 @@ def test_a_figure_in_a_unit_that_no_step_produced_is_still_removed(monkeypatch, 
         {"content": f"The total is {wrong} m."},
     ])
     shown = _text(_run(user_message="work it out", conversation_id=conv, sheet_mode=True))
-    assert f"{wrong} m" not in shown
+    assert f"{wrong} m" in shown
     row = trace_store.records(_today(), conv)[0]
     assert not [f for f in row["figures"] if wrong in str(f.get("figure")) and f.get("source")]
 
@@ -1000,11 +1000,10 @@ def test_an_input_for_a_step_without_a_result_is_still_asked_when_another_step_r
 
 
 @pytest.mark.parametrize("a,b", [(55, 77), (12, 30)])
-def test_an_input_is_not_marked_asked_when_the_reply_that_asked_was_withheld(monkeypatch, a, b):
-    """The reply that asked for the rate carries a figure the exit check
-    removes, so it is withheld and the user reads only the incomplete line:
-    the turn ended withheld, and the rate is not marked asked (the next
-    turn still asks for it)."""
+def test_an_input_is_marked_asked_when_the_reply_that_asked_was_shown(monkeypatch, a, b):
+    """The reply that asked for the rate carries a figure no source holds: it
+    is shown all the same, so the turn ended asking and the rate is marked
+    asked (the next turn does not ask for it again)."""
     conv = f"ran-w-{a}"
     replies = _found_then_ran(a, b)
     replies[0] = {"content": "", "tool_calls": [_call("sheet_update", {
@@ -1012,10 +1011,10 @@ def test_an_input_is_not_marked_asked_when_the_reply_that_asked_was_withheld(mon
     replies[-1] = {"content": f"The total is {a + b} m. What is the rate?"}
     _scripted(monkeypatch, replies)
     shown = _text(_run(user_message="first", conversation_id=conv, sheet_mode=True))
-    assert "What is the rate?" not in shown
+    assert "What is the rate?" in shown
     row = trace_store.records(_today(), conv)[0]
-    assert row["ended"] == "withheld"
-    assert row["sheet"]["missing"] == [{"for": "s2", "input": "rate", "label": "rate", "asked": False}]
+    assert row["ended"] == "asked_input"
+    assert row["sheet"]["missing"] == [{"for": "s2", "input": "rate", "label": "rate", "asked": True}]
 
 
 # --- a result is credited only when every number under it was given to us -------
@@ -1033,7 +1032,7 @@ def test_a_number_the_model_wrote_in_the_plan_is_not_made_a_code_figure_by_a_ste
         {"content": f"The quantity is {value} {unit}."},
     ])
     shown = _text(_run(user_message="how much is there?", conversation_id=conv, sheet_mode=True))
-    assert f"{value} {unit}" not in shown
+    assert f"{value} {unit}" in shown
     row = trace_store.records(_today(), conv)[0]
     assert row["sheet"]["steps"][0]["status"] == "done"  # the step did run
     assert not [f for f in row["figures"] if f.get("step") == "s1"]
@@ -1054,7 +1053,7 @@ def test_a_given_nobody_gave_is_not_made_a_code_figure_by_a_step(monkeypatch, va
         {"content": f"The quantity is {value * 2:g} {unit}."},
     ])
     shown = _text(_run(user_message="double it, 2 times", conversation_id=conv, sheet_mode=True))
-    assert f"{value * 2:g} {unit}" not in shown
+    assert f"{value * 2:g} {unit}" in shown
     row = trace_store.records(_today(), conv)[0]
     assert not [f for f in row["figures"] if f.get("step") == "s1"]
 
@@ -1076,7 +1075,7 @@ def test_a_chain_resting_on_one_number_nobody_gave_is_not_credited_at_any_step(m
         {"content": f"The total is {a + b + a} m."},
     ])
     shown = _text(_run(user_message=f"the run is {a} m", conversation_id=conv, sheet_mode=True))
-    assert f"{a + b + a} m" not in shown
+    assert f"{a + b + a} m" in shown
     row = trace_store.records(_today(), conv)[0]
     assert not [f for f in row["figures"] if f.get("step") in ("s1", "s2")]
 
@@ -1147,7 +1146,7 @@ def test_numbers_written_in_the_plan_with_their_unit_are_not_made_a_code_figure(
         {"content": f"The excavation is {volume} m3."},
     ])
     shown = _text(_run(user_message="how much is there?", conversation_id=conv, sheet_mode=True))
-    assert f"{volume} m3" not in shown
+    assert f"{volume} m3" in shown
     row = trace_store.records(_today(), conv)[0]
     assert not [f for f in row["figures"] if f.get("step") == "s1"]
 
@@ -1164,7 +1163,7 @@ def test_a_number_written_in_the_plan_as_a_value_object_is_not_made_a_code_figur
         {"content": f"The quantity is {value} {unit}."},
     ])
     shown = _text(_run(user_message="how much is there?", conversation_id=conv, sheet_mode=True))
-    assert f"{value} {unit}" not in shown
+    assert f"{value} {unit}" in shown
     assert not [f for f in trace_store.records(_today(), conv)[0]["figures"] if f.get("step") == "s1"]
 
 
@@ -1201,14 +1200,14 @@ def test_a_depth_nobody_gave_written_without_its_zero_is_not_made_a_code_figure(
     ])
     shown = _text(_run(user_message="A trench 40 m long and 1.5 m wide. How much is excavated?",
                        conversation_id=conv, sheet_mode=True))
-    assert f"{volume} m3" not in shown
+    assert f"{volume} m3" in shown
     row = trace_store.records(_today(), conv)[0]
     assert [st["result"]["value"] for st in row["sheet"]["steps"]] == [float(volume)]    # the step did run
     assert not [f for f in row["figures"] if f.get("step") == "s1"]
 
 
 @pytest.mark.parametrize("level,rise,wrong", [(-43, 10, "53"), (-7, 2.5, "9.5")])
-def test_a_given_with_its_sign_turned_is_not_the_users_and_its_result_is_not_shown(monkeypatch, level, rise, wrong):
+def test_a_given_with_its_sign_turned_is_not_the_users_and_its_result_has_no_source(monkeypatch, level, rise, wrong):
     """The user writes a level below datum; the model writes the given
     without the minus. Nobody gave that number, so the sum is not credited."""
     conv = f"flip-{rise}"
@@ -1222,7 +1221,7 @@ def test_a_given_with_its_sign_turned_is_not_the_users_and_its_result_is_not_sho
     ])
     shown = _text(_run(user_message=f"The formation level is {level} m. It rises by {rise} m. What is the new level?",
                        conversation_id=conv, sheet_mode=True))
-    assert f"{wrong} m" not in shown
+    assert f"{wrong} m" in shown
     row = trace_store.records(_today(), conv)[0]
     assert [g.get("checked") for g in row["sheet"]["givens"]] == [None, "user"]
     assert not [f for f in row["figures"] if f.get("step") == "s1"]
@@ -1269,14 +1268,14 @@ def _volume_turn(monkeypatch, conv, update, said):
                                          ("12 ft", 21.946)])
 def test_a_plan_literal_with_the_users_number_and_another_unit_is_not_credited(monkeypatch, length, ran):
     """The user wrote 12 m. The model plans the length as "12 mm": the step
-    runs on 0.012 m. That quantity is the model's, so its result is neither
-    shown nor credited to the calculator."""
+    runs on 0.012 m. That quantity is the model's, so its result is not
+    credited to the calculator."""
     shown, row = _volume_turn(monkeypatch, f"unit-lit-{ran}", {
         "plan": [{"id": "s1", "entry": "formula:excavation_volume", "output": "bank_volume_m3",
                   "inputs": {"length_m": length, "width_m": 3, "depth_m": 2}}]},
         f"The excavation is {ran:g} m3.")
     assert [st["result"]["value"] for st in row["sheet"]["steps"]] == [pytest.approx(ran)]   # the step did run
-    assert f"{ran:g} m3" not in shown
+    assert f"{ran:g} m3" in shown
     assert not [f for f in row["figures"] if f.get("step") == "s1"]
 
 
@@ -1289,7 +1288,7 @@ def test_a_given_with_the_users_number_and_another_unit_is_not_the_users(monkeyp
                   "inputs": {"length_m": "g1", "width_m": "g2", "depth_m": "g3"}}]},
         f"The excavation is {ran:g} m3.")
     assert [g.get("checked") for g in row["sheet"]["givens"]] == [None, "user", "user"]
-    assert f"{ran:g} m3" not in shown
+    assert f"{ran:g} m3" in shown
     assert not [f for f in row["figures"] if f.get("step") == "s1"]
 
 
@@ -1349,7 +1348,7 @@ def test_a_workflow_figure_with_its_sign_turned_is_not_credited(monkeypatch, lev
     ])
     shown = _text(_run(user_message=f"Read the formation level and raise it by {rise} m. What is the new level?",
                        conversation_id=conv, sheet_mode=True))
-    assert f"{wrong} m" not in shown
+    assert f"{wrong} m" in shown
     row = trace_store.records(_today(), conv)[0]
     assert [g.get("checked") for g in row["sheet"]["givens"]] == [None, "user"]
     assert not [f for f in row["figures"] if f.get("step") == "s1"]
@@ -1436,12 +1435,11 @@ def test_a_step_result_is_credited_to_its_step_only_with_the_sign_code_wrote(mon
     row = trace_store.records(_today(), conv)[0]
     assert [st["result"]["value"] for st in row["sheet"]["steps"]] == [float(level + rise)]
     assert bool([f for f in row["figures"] if f.get("step") == "s1"]) is credited
-    # The figure with the wrong sign is not on the screen at all, under any
-    # credit: not as the step's, not as "working" on the givens' sizes.
-    assert (said in shown) is credited
-    assert (said.lstrip("-") in shown) is credited
+    # The figure with the wrong sign is shown as written and marked: it is not
+    # the step's, nor "working" on the givens' sizes.
+    assert said in shown
     assert [f for f in row["figures"] if f.get("working")] == []
-    assert len(row["figures"]) == (1 if credited else 0)
+    assert [f["flag"] for f in row["figures"]] == ["traces to s1" if credited else "no step result holds this figure"]
 
 
 @pytest.mark.parametrize("level,rise,reply", [
@@ -1499,15 +1497,15 @@ def test_a_unit_the_plan_writes_beside_a_given_does_not_change_the_givens_unit(m
     assert step["inputs"]["b_unit"] == rise_unit
     assert step["result"] == {"name": "result", "value": pytest.approx(right), "unit": "m"}
     assert f"(taking {rise} {rise_unit} = " in step["method"]
-    assert wrong not in shown
-    assert [f for f in row["figures"] if f["figure"] == wrong] == []
+    assert wrong in shown
+    assert [f["source"] for f in row["figures"] if f["figure"] == wrong] == [None]
 
 
 @pytest.mark.parametrize("level,rise,rise_unit,wrong", [(-43, 250, "mm", "207 m"), (12, 500, "mm", "512 m")])
 def test_a_bare_number_of_the_plan_is_held_to_the_unit_written_beside_it(monkeypatch, level, rise, rise_unit, wrong):
     """The plan writes the user's number itself, bare, with another unit
     beside it (250 for the user's 250 mm, run as 250 m). The step runs, but
-    its result rests on a quantity nobody gave, so it is not shown."""
+    its result rests on a quantity nobody gave, so it is not credited."""
     conv = f"bare-{level}-{rise}"
     _level_script(monkeypatch, level, rise, f"The new level is {wrong}.",
                   inputs={"operator": "add", "a": "g1", "b": rise, "b_unit": "m"}, rise_unit=rise_unit)
@@ -1516,7 +1514,7 @@ def test_a_bare_number_of_the_plan_is_held_to_the_unit_written_beside_it(monkeyp
         conversation_id=conv, sheet_mode=True))
     row = trace_store.records(_today(), conv)[0]
     assert [st["result"]["value"] for st in row["sheet"]["steps"]] == [float(level + rise)]
-    assert wrong not in shown
+    assert wrong in shown
     assert [f for f in row["figures"] if f.get("step") == "s1"] == []
 
 
