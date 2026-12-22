@@ -67,7 +67,15 @@ jobs:
       # quietly going stale.
       #
       # Re-check when gtts lifts its ceiling.
-      IGNORE_ARGS: "--ignore-vuln PYSEC-2026-2132"
+      #
+      # ADJUDICATED 2026-12-22 (owner) — CVE-2026-137940, pillow <= 13.0.0.
+      #
+      # A crash in pillow's `ImageMath` (whole-number divide or modulo by -1).
+      # Why it is not fixed: 13.0.0 is the latest pillow, every version is
+      # affected and no fixed release exists. Why that is acceptable: nothing
+      # in this repository uses ImageMath; `tests/test_pillow_imagemath_is_unreachable.py`
+      # is the twin that keeps this true. Re-check when pillow releases a fix.
+      IGNORE_ARGS: "--ignore-vuln PYSEC-2026-2132 --ignore-vuln CVE-2026-137940"
     steps:
       - uses: actions/checkout@v4
 
