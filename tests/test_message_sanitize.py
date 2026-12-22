@@ -193,3 +193,8 @@ def test_each_provider_names_what_it_wants_sent_back(provider, wants):
     from app.agents.runtime import _llm_config
 
     assert _llm_config(provider=provider).get("sent_back", ()) == wants
+
+
+@pytest.mark.parametrize("odd", ["a bare line", None])
+def test_a_message_that_is_no_record_passes_as_it_came(odd):
+    assert odd in _sanitize_messages_for_provider([odd, {"role": "user", "content": "hi", "x": 1}])

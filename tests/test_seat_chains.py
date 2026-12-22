@@ -811,7 +811,10 @@ def test_a_tool_calls_reasoning_goes_back_every_round_and_is_never_shown(monkeyp
         _calls("catalogue_lookup", look, thought=thought), strict(_calls("catalogue_lookup", look, thought=("Again.",))),
         strict(_says(f"The slab is {figure} thick."))], f"Is the slab {figure}?")
     assert _words(events).startswith(f"The slab is {figure} thick.") and not [e for e in events if e["type"] == "error"]
-    # each call's own reasoning, on the second round and still on the third
+    # each call as the model made it, with its own reasoning, on the second round and still on the third
+    import json
+
+    assert [json.loads(c["function"]["arguments"]) for m in sent[2] for c in m.get("tool_calls") or []] == [look, look]
     assert [m["reasoning_content"] for m in sent[2] if m.get("tool_calls")] == ["".join(thought), "Again."]
     assert "Again." not in _words(events) and "up first" not in _words(events)
 
@@ -845,6 +848,8 @@ def test_the_providers_reason_for_a_refusal_is_logged_and_named_without_the_user
     assert len(said) == 1 and "HTTP 400" in said[0] and "must be passed back" in said[0] and "12.75" not in said[0]
     assert "HTTP 400" in error and "must be passed back" in error
     assert user_safe_error(error) == PROVIDER_FAILURE_MESSAGE        # what the user reads instead
+    # a provider that was never reached gave no reason, and no status is named
+    assert llm._refusal(0, "connection reset", {}) == "The language model could not be reached."
 
 
 @pytest.mark.parametrize("length, width", [(12, 8), (20, 6)])
@@ -881,6 +886,16 @@ def test_a_whole_reply_held_back_for_one_more_look_is_shown_when_that_look_is_re
     events, sent = _turn_with_the_provider(monkeypatch, [_says(decline), _REFUSED], "How many widgets?")
     assert len(sent) == 2 and _words(events).startswith(decline)
     assert not [e for e in events if e["type"] == "error"]
+
+
+@pytest.mark.parametrize("arguments, told", [
+    ('{"a": ' * 205 + "1" + "}" * 205, "nested too deeply"), ('{"name": "si', "not complete JSON")])
+def test_a_call_that_cannot_be_read_is_answered_with_why(arguments, told):
+    from app.agents.driver import loop
+
+    read, why = loop._args({"function": {"name": "read_memory", "arguments": arguments}})
+    assert read == {} and told in why
+    assert loop._args({"function": {"name": "read_memory", "arguments": '{"name": "site"}'}}) == ({"name": "site"}, None)
 
 
 @pytest.mark.parametrize("cut_off", ['{"givens": [{"id": "g1", "value": 12, "un', '{"name": "site", "data'])
