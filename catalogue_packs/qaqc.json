@@ -557,8 +557,8 @@
     },
     {
       "id": "skill:qaqc.s3",
-      "fingerprint": "sha256:971735357fb24cbf",
-      "approved": true,
+      "fingerprint": "sha256:955e008fbfd92de3",
+      "approved": false,
       "purpose": "Daily site diary: the day's notes under fixed headings (weather, labour and plant, activities, deliveries, instructions, visitors, delays, incidents), every number as given or UNKNOWN, delays as the stated cause with who stated it, and a to-confirm list; it fills no count that was not given.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -567,6 +567,7 @@
         "write the notes under the fixed headings (weather, labour and plant, activities, deliveries, instructions, visitors, delays, incidents)",
         "give every number as given or UNKNOWN",
         "give each delay as the stated cause with who stated it",
+        "list what each photo shows under its file name as an observation with the detector's certainty, apart from the notes; a photo not analysed is listed as not analysed",
         "end with a to-confirm list"
       ],
       "done_when": "every heading is filled from the notes, every number is as given or UNKNOWN, and the to-confirm list closes the diary.",
@@ -791,6 +792,66 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "qaqc.craft.comparing_as_built_with_design",
+      "kind": "note",
+      "text": "Comparing as-built work with the design. Read both drawings, or the survey and the drawing, and pair only the dimensions of the same element at the same place, naming both sources and putting each pair in one unit. Check each pair with formula:tolerance_check at the tolerance the specification or the drawing gives; if none is given, say so and ask. List what could not be paired as not compared, and never state conformity or acceptance over work that was not compared.",
+      "source": "what the platform offers through its own as-built deviation workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
+    },
+    {
+      "id": "qaqc.craft.an_inspection_request",
+      "kind": "note",
+      "text": "An inspection request. It states the activity, the exact location, the drawing and specification it was built to, the date and time asked for, the checks for that activity and who signs. Take the hold and witness points, the acceptance criteria and the notice period from the project's inspection and test plan and specification for that activity (skill:qaqc.s1); what they do not give is written as not given. It is a draft until the project's own number is issued.",
+      "source": "what the platform offers through its own inspection request workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
+    },
+    {
+      "id": "qaqc.craft.an_operation_and_maintenance_manual",
+      "kind": "note",
+      "text": "An operation and maintenance manual. It follows the contents the project's specification asks for; where it gives none, use the general contents in knowledge:wbdg_operations_maintenance and say so. List every item of equipment with its tag, maker, model, location and warranty from the project's records, and take operating steps, maintenance tasks, intervals and spares from the maker's documents for that item. A section with no document behind it is listed as missing, with what is needed to complete it, and is never filled with general text.",
+      "source": "what the platform offers through its own operation and maintenance manual workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
+    },
+    {
+      "id": "qaqc.craft.a_planned_maintenance_schedule",
+      "kind": "note",
+      "text": "A planned maintenance schedule. It lists for each installed item the task, how often, who does it, the first due date and the dates after it. Tasks and intervals come from the maker's manual and the project's maintenance specification, cited; the first date is counted from the start those documents give (formula:calendar_date_step). An item with no maker's interval is listed as needing one.",
+      "source": "what the platform offers through its own warranty and maintenance workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
+    },
+    {
+      "id": "qaqc.craft.a_submittal_register",
+      "kind": "note",
+      "text": "A submittal register. It has one row for each thing the specification asks to be submitted: the item, the kind of submittal in the specification's own words, the clause and page that asks for it, the date it is due, the review period and its status. Due dates are worked back from the date the programme needs the approval, with the review period the contract or the submittal procedure gives; where either is missing, say so and leave the date open. The bill shows which items are in the works, but only the specification or the contract makes a submittal required.",
+      "source": "what the platform offers through its own submittal register workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
     }
   ]
 }
