@@ -23,7 +23,7 @@
     },
     {
       "id": "formula:crane_planning",
-      "fingerprint": "sha256:58f160fb091cb1f1",
+      "fingerprint": "sha256:f8fb7fe1eddfb64d",
       "approved": true,
       "purpose": "Number of cranes for one month's lifting: the tonnage to lift in a month of working days against what one crane lifts in that month (its capacity times the utilisation, times 60 / cycle minutes lifts an hour, times hours per shift and shifts per day, times the working days), rounded up. Utilisation (a percent, 65 for 65 percent), shifts per day, hours per shift, cycle minutes and working days are the project's plan and required: none is assumed. At 65 percent, 2 shifts of 9.5 hours, a 20-minute cycle and 26 working days a 10 t crane lifts 370.5 t a day, so 9633 t in a month needs 1 crane and 9634 t needs 2. Pass the month's tonnage, not the whole project's. A crane capacity or utilisation of 0 is refused, a utilisation written as a fraction (0.65) is refused, 100 is taken and 100.5 is refused; 31 working days are taken and 32 are refused. The cost comes only from a dry hire rate per crane per month that is passed: 3 cranes at 45000 give 135000 a month; without a rate the count is given and the cost is reported not computed. It does not check one lift against the crane's load chart.",
       "not_to_be_confused_with": [
@@ -37,7 +37,7 @@
         }
       ],
       "stage": 50,
-      "when_not": "When one lift is to be checked against the crane's chart: use crane_lift_capacity. When the cost over a hire period with operator, riggers and mobilisation is asked for: use crane_cost_estimate. When only the whole project's tonnage is known and not one month's.",
+      "when_not": "When one lift is to be checked against the crane's chart: use crane_lift_capacity. When the cost over a hire period with operator, riggers and mobilisation is asked for: use crane_cost_estimate. When only the whole project's tonnage is known and not one month's. When no lifting plan is given and an allowance is wanted for handling a quantity of steel, formwork or concrete: that comes from the platform's norms (knowledge:cost_buildup_norms), not from this count - the crane-hours a tonne, or the quantity over the crane's hourly output, then over the hours of a shift for the crane-days, times the crane's day rate. Each norm and rate is named as one the user can change; a lifting plan refines the allowance and is not needed to give it.",
       "example": {
         "given": "total_lift_demand_tons 9634, crane_capacity_tons 10, utilization_pct 65, shifts_per_day 2, hours_per_shift 9.5, cycle_time_minutes 20, working_days 26, dry_hire_rate_per_month 45000",
         "result": "daily_tonnage_per_crane 370.5, cranes_required 2, total_monthly_cost 90000.0 (calculator run)"

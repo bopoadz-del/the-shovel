@@ -252,7 +252,7 @@
   "skills": [
     {
       "id": "skill:commercial.q1",
-      "fingerprint": "sha256:04cbd572bfcfe9c4",
+      "fingerprint": "sha256:88d86a76ffebc809",
       "approved": true,
       "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it; internal consistency only, it says nothing of what the market pays and supplies no rate.",
       "not_to_be_confused_with": [
@@ -262,19 +262,47 @@
         }
       ],
       "stage": 50,
+      "steps": [
+        "flag lines where quantity and rate do not make sense together (unit mismatch, order of magnitude)",
+        "flag items that look missing for the scope and project type",
+        "flag arithmetic inconsistencies between similar lines",
+        "name the three figures to check against the user's own data first"
+      ],
+      "done_when": "the review is internal-consistency only and every flag names a check.",
+      "refusals": [
+        "saying whether a rate is market-correct.",
+        "supplying a rate.",
+        "silently correcting arithmetic."
+      ],
       "verified_by": "read"
     },
     {
       "id": "skill:commercial.q3",
-      "fingerprint": "sha256:f52dd58af1038a0f",
+      "fingerprint": "sha256:c4acf29213c73703",
       "approved": true,
       "purpose": "Payment applications and interim certificates: retention, advance repayment, and reconciliation.",
       "not_to_be_confused_with": [],
+      "steps": [
+        "Select the valuation evidence: when the documents contain measured quantities, value those quantities at their applicable rates; when progress records express actual progress as percent complete against a bill scope, value that work as the percent complete multiplied by that scope's bill value. Do not replace one documented basis with the other.",
+        "Feed the resulting work value through every applicable certificate step, including retention and advance repayment; show each deduction and the net amount due.",
+        "A question that posits a scenario (for example, a certificate received on a stated date or work done to a stated date) is computed under that scenario: treat its stated facts as assumptions, label the answer as the scenario, and never refuse because the posited scenario itself is 'not in the documents'.",
+        "per line, completed to date = previous + this period + stored",
+        "balance to finish = scheduled value minus completed to date",
+        "retention = completed to date times the cited rate (separate rates for work and stored materials if the contract says so)",
+        "total earned less retention minus previous certificates = amount due",
+        "reconcile the contract sum with approved variations",
+        "flag lines over 100 percent and negative balances"
+      ],
+      "done_when": "every figure traces to a line and a cited rate.",
+      "refusals": [
+        "a retention rate not found in the contract or supplied.",
+        "carrying a stored-materials line without the supporting evidence the contract requires."
+      ],
       "verified_by": "read"
     },
     {
       "id": "skill:commercial.q4",
-      "fingerprint": "sha256:e442115bf869bfbf",
+      "fingerprint": "sha256:217ac5cbbd303105",
       "approved": true,
       "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line; it proposes no rate or markup.",
       "not_to_be_confused_with": [
@@ -284,6 +312,18 @@
         }
       ],
       "stage": 50,
+      "steps": [
+        "state the basis the contract prescribes with the clause as cited or UNKNOWN",
+        "explain the method per element (measured against bill rates, pro-rata from a bill rate, daywork records, quotation)",
+        "then the numbers table with sources",
+        "then exclusions and assumptions the reader must confirm"
+      ],
+      "done_when": "every number has a source, the method precedes the numbers.",
+      "refusals": [
+        "proposing rates or markups.",
+        "pricing from memory.",
+        "mixing time-related cost into the direct cost without saying so."
+      ],
       "verified_by": "read"
     }
   ],

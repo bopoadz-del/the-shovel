@@ -4,9 +4,9 @@
   "formulas": [
     {
       "id": "formula:cash_flow",
-      "fingerprint": "sha256:16958d68f2450977",
+      "fingerprint": "sha256:c57bcfb3ac2ac78e",
       "approved": true,
-      "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over a 30-day month, a calendar convention listed under the constants used, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does); it does not give the month-by-month net cash. The advance and the retention (percents, 10 for 10 percent) and the payment lag in days are required inputs: none is assumed. A lag of L days moves each certificate ceil(L/30) months later, so the certificates of the last ceil(L/30) months of the series (a lag of 30 days loses one, 45 days loses two), the retention release in the last month among them, are paid after the series ends and are not counted in the cash or the peak.",
+      "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over a 30-day month, a calendar convention listed under the constants used, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does); it does not give the month-by-month net cash. The advance and the retention (percents, 10 for 10 percent) and the payment lag in days are required inputs: none is assumed. A lag of L days moves each certificate ceil(L/30) months later, so the certificates of the last ceil(L/30) months of the series (a lag of 30 days loses one, 45 days loses two), the retention release in the last month among them, are paid after the series ends and are not counted in the cash or the peak. The contract value here is the sum of the months given: the advance percent is taken on that sum and all of it is recovered within those months. So give every month of the contract; when only some of its months are asked about, the advance on the whole contract and its slower recovery are not in this figure, and the answer says so and asks for the other months. The payment lag is the whole wait for a month's money: the certifier's time for an interim payment and then the payer's time, added. A contract often gives the advance payment, the interim payments and the final payment different times in one clause: the monthly certificates take the interim ones.",
       "not_to_be_confused_with": [
         {
           "id": "formula:calculate_payment",
@@ -750,7 +750,7 @@
     },
     {
       "id": "skill:planning.l2",
-      "fingerprint": "sha256:724bbbf0262f0a69",
+      "fingerprint": "sha256:cfb767bf5a80e1c0",
       "approved": true,
       "purpose": "Critical path and delay impact: early and late dates, total and free float, the critical path and the days of a stated delay absorbed by float, from the activities and logic supplied; it assumes no durations or logic.",
       "not_to_be_confused_with": [
@@ -759,17 +759,41 @@
           "difference": "l5 finds the one constraint that bounds a work front's throughput from recorded waiting; l2 computes dates and float from the logic."
         }
       ],
-      "verified_by": "read",
-      "when_not": "When the activities, durations or logic are not supplied: the dates and float are not worked out, and no duration or link is assumed. When the reasons a date moved are wanted: that is l3."
+      "when_not": "When the activities, durations or logic are not supplied: the dates and float are not worked out, and no duration or link is assumed. When the reasons a date moved are wanted: that is l3.",
+      "steps": [
+        "where the documents give calendar dates only and no working calendar is stated, compute on calendar days, say so in one line, and show what changes if a working week is stated; never stop to ask for a calendar",
+        "forward and backward pass in the executor",
+        "total float and free float per activity",
+        "the critical path",
+        "for the delay, days absorbed by float and days to the completion date",
+        "show the working"
+      ],
+      "done_when": "free float is computed, no assumption was introduced.",
+      "refusals": [
+        "assuming durations, logic or crash percentages.",
+        "netting concurrent delays without the contract's rule."
+      ],
+      "verified_by": "read"
     },
     {
       "id": "skill:planning.l3",
-      "fingerprint": "sha256:dc00ebfdf5f404fc",
+      "fingerprint": "sha256:34ce42a6b59fd4ef",
       "approved": true,
       "purpose": "Schedule narrative for the owner: what moved and by how much from the programme comparison, and why with a record for each cause; no cause without a record.",
       "not_to_be_confused_with": [],
-      "verified_by": "read",
-      "when_not": "When a cause has no record: it is not given as a cause. When the dates and float themselves are wanted: that is l2."
+      "when_not": "When a cause has no record: it is not given as a cause. When the dates and float themselves are wanted: that is l2.",
+      "steps": [
+        "what moved and by how much (figures from the comparison)",
+        "why, with the record for each cause",
+        "what is being done, as stated by the planner",
+        "what is needed from the owner, as questions"
+      ],
+      "done_when": "every movement figure cites the comparison, every cause cites a record.",
+      "refusals": [
+        "attributing a cause without a record.",
+        "stating recovered days not in the programme."
+      ],
+      "verified_by": "read"
     },
     {
       "id": "skill:planning.l4",

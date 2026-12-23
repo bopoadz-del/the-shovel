@@ -199,11 +199,11 @@ _CASH_K = Constants(
         "funding requirement from a monthly value and cost series."
     ),
     inputs={
-        "monthly_value": Param("currency", 0, 1e12, label="projected monthly work value (series)"),
+        "monthly_value": Param("currency", 0, 1e12, label="projected monthly work value (series), every month of the contract"),
         "monthly_cost": Param("currency", 0, 1e12, label="monthly cost (series)"),
-        "advance_percent": Param("%", 0, 100, label="advance, percent of the contract value"),
+        "advance_percent": Param("%", 0, 100, label="advance, percent of the contract value (the sum of the months given)"),
         "retention_percent": Param("%", 0, 100, label="retention, percent of each valuation"),
-        "payment_lag_days": Param("days", 0, 365, label="payment lag, days"),
+        "payment_lag_days": Param("days", 0, 365, label="payment lag in days, from the month's claim to the money received: the time to certify an interim payment plus the time to pay it"),
     },
     outputs={
         "contract_value": "currency",

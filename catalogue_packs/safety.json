@@ -51,9 +51,9 @@
     },
     {
       "id": "formula:fall_arrest_force",
-      "fingerprint": "sha256:b0b34fa8384b9191",
+      "fingerprint": "sha256:70d0b89649f6ecbb",
       "approved": true,
-      "purpose": "Peak arresting force on a worker held by a personal fall arrest system, from an energy balance: worker mass times g times (1 + free-fall distance over deceleration distance), in kN, and whether it is within the 8 kN limit of OSHA 1926.502. An input not given takes a labelled default (100 kg, 1.8 m free fall, 1.0 m deceleration, g 9.81).",
+      "purpose": "Peak arresting force on a worker held by a personal fall arrest system, from an energy balance: worker mass times g times (1 + free-fall distance over deceleration distance), in kN, and whether it is within the 8 kN limit of OSHA 1926.502. An input not given takes a labelled default (100 kg, 1.8 m free fall, 1.0 m deceleration, g 9.81). The free fall is how far the worker drops before the lanyard goes tight: the lanyard length plus the height of the harness ring above the anchor, minus it when the anchor is higher than the ring. Tied at foot level it is therefore longer than the lanyard, never equal to it. The ring's height is measured or asked for. The free fall is checked against its own limit first: over that limit the arrangement is not acceptable, whatever the force.",
       "not_to_be_confused_with": [],
       "stage": 50,
       "when_not": "When a measured arrest distance or force is to be judged against a manufacturer's rating: the figures are an energy balance from the inputs, no device is read. When the mass, free fall or deceleration distance are not known: the defaults are labelled assumptions, not site figures.",
@@ -136,9 +136,9 @@
   "knowledge": [
     {
       "id": "knowledge:osha_1926_fall_protection",
-      "fingerprint": "sha256:713a896c9fc9385f",
+      "fingerprint": "sha256:758f7e921612f536",
       "approved": true,
-      "purpose": "OSHA 1926.502 fall-protection figures: guardrail top-rail height and strength, midrail gap and toeboard; the personal fall arrest limits (8 kN arresting force, 1.8 m free fall, 1.07 m deceleration, 22.2 kN anchorage per worker); hole covers rated to twice the imposed load. To read with fall_arrest_force and guardrail_top_rail_height.",
+      "purpose": "OSHA 1926.502 fall-protection figures: guardrail top-rail height and strength, midrail gap and toeboard; the personal fall arrest limits (8 kN arresting force, 1.8 m free fall, 1.07 m deceleration, 22.2 kN anchorage per worker); hole covers rated to twice the imposed load. To read with fall_arrest_force and guardrail_top_rail_height. Each limit stands alone: a low arresting force does not excuse a free fall over its limit.",
       "not_to_be_confused_with": [],
       "stage": 50,
       "when_not": "When a project or local code gives different limits: that governs, these are the OSHA 1926.502 figures. When a force is to be calculated: use fall_arrest_force, this only states the limits.",

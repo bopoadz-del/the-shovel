@@ -62,7 +62,7 @@ def scaffold_load_capacity(
     description='Peak arrest force on a falling worker from mass, free-fall distance and deceleration distance.',
     inputs={
         'worker_mass_kg': Param('kg', 20, 300, label='worker mass'),
-        'free_fall_m': Param('m', 0, 10, label='free-fall distance'),
+        'free_fall_m': Param('m', 0, 10, label='free-fall distance: lanyard length plus the height of the harness ring above the anchor (minus, when the anchor is higher)'),
         'deceleration_distance_m': Param('m', 0, 10, label='deceleration distance'),
         'g': Param('-', 9.7, 9.9, label='gravitational acceleration'),
     },

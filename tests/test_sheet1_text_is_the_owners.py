@@ -157,7 +157,8 @@ def test_a_line_dropped_or_moved_off_the_sheet_is_not_on_it_and_stays_unapproved
 
 def _names_a_line_points_at(line):
     names = {n["id"] for n in line.get("not_to_be_confused_with", [])}
-    names |= {s["formula"] for s in line.get("steps", [])}
+    # a chain's steps name formulas; a skill's steps are sentences and name none
+    names |= {s["formula"] for s in line.get("steps", []) if isinstance(s, dict)}
     return names
 
 

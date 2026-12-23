@@ -239,7 +239,7 @@
     },
     {
       "id": "formula:validate_design_status",
-      "fingerprint": "sha256:d5df2f480a575e71",
+      "fingerprint": "sha256:a118f804c5eb774d",
       "approved": true,
       "purpose": "Whether a status may be written on a design document under the project's own design-review procedure text, which the caller gives with it: a status the procedure forbids is not valid; where the procedure lists the statuses a design document may carry, a status outside that list is not valid; spaces, hyphens and underscores are read alike (for comment and For-Comment are FOR_COMMENT). It checks only what the given procedure states; with no procedure text it asks for it, and a procedure that states no status rule gives no verdict. An empty status is asked for.",
       "not_to_be_confused_with": [
@@ -249,7 +249,7 @@
         }
       ],
       "stage": 50,
-      "when_not": "When the review period is to be checked: that is check_review_timeline. When a status is not named in the procedure: where the procedure lists the allowed statuses it is not valid, and it is not guessed.",
+      "when_not": "When the review period is to be checked: that is check_review_timeline. When a status is not named in the procedure: where the procedure lists the allowed statuses it is not valid, and it is not guessed. When it answers that the procedure text given states no status rule: that is about the text it was given, not the procedure; read the procedure's own status clause and answer from it, cited.",
       "example": {
         "given": "design_status APPROVED, procedure_text forbidding 'APPROVED' on design documents",
         "result": "valid False (calculator run); with a procedure forbidding only 'REJECTED', valid True (calculator run)"
