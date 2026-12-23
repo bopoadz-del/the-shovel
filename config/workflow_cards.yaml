@@ -152,9 +152,24 @@ forensic_delay_analysis:
 
 generate_wbs:
   produces: A work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable
-  use_when: The user asks for a WBS, baseline programme or schedule for a project described in a brief
-  needs: A project brief; BOQ items refine it
+  use_when: The user asks for a WBS, baseline programme or schedule for a project, or to change a figure in one built in this chat
+  needs: The activities as rows, each with its duration or the figures it is worked from; or bill items; or a project brief
   inputs:
+    rows: >-
+      Activities, a list of rows: id, name, wbs (a list of levels), predecessors
+      (a list of {id, type, lag_days}), and either duration_days, or quantity,
+      norm, crew and shift_hours. Each figure is an object with value and basis;
+      basis is {label: where the figure was read} or {assumed: true, reason:
+      why}. norm also takes unit: mh_per_unit, output_per_tradesman_day, or
+      output_per_crew_day with heads (the crew it was measured on)
+    changes: >-
+      Changes to a programme built from rows in this chat, a list: rows (the row
+      ids), figure (the one figure to change: duration_days, quantity, norm, crew
+      or shift_hours), value (the new figure) and label (where it came from)
+    duration_overrides: >-
+      New durations for a programme built from bill items or a brief only, as
+      {words of the activity's name: whole working days}; a programme built from
+      rows takes changes instead
     project_type: Project type
     start_date: Start date
     boq_items: BOQ items
