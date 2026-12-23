@@ -337,7 +337,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     },
     {
       "id": "procurement.craft.what_to_buy_and_when",
@@ -349,7 +350,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     },
     {
       "id": "procurement.craft.an_invitation_to_tender",
@@ -361,7 +363,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     },
     {
       "id": "procurement.craft.a_job_requisition",
@@ -373,7 +376,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     }
   ]
 }

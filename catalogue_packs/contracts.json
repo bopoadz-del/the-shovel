@@ -600,7 +600,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     },
     {
       "id": "contracts.craft.a_variation_order_and_who_approves_a_change",
@@ -612,7 +613,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     }
   ]
 }

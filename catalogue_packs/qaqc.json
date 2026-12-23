@@ -802,7 +802,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     },
     {
       "id": "qaqc.craft.an_inspection_request",
@@ -814,7 +815,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     },
     {
       "id": "qaqc.craft.an_operation_and_maintenance_manual",
@@ -826,7 +828,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     },
     {
       "id": "qaqc.craft.a_planned_maintenance_schedule",
@@ -838,7 +841,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     },
     {
       "id": "qaqc.craft.a_submittal_register",
@@ -850,7 +854,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     }
   ]
 }

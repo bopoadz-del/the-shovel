@@ -656,7 +656,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     },
     {
       "id": "commercial.craft.reducing_cost_without_losing_function",
@@ -668,7 +669,8 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false
+      "approved": false,
+      "verified_by": "read"
     }
   ],
   "point_of_view": {
