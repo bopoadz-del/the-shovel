@@ -160,7 +160,7 @@
     {
       "id": "skill:contracts.c1",
       "fingerprint": "sha256:41cad329e63a8843",
-      "approved": false,
+      "approved": true,
       "purpose": "Variation or extension-of-time notice in four lanes kept apart (fact chronology, entitlement, time, money), ending on the hold-point line; it invents no clause, date or amount and asserts no entitlement.",
       "not_to_be_confused_with": [
         {
@@ -189,7 +189,7 @@
     {
       "id": "skill:contracts.c2",
       "fingerprint": "sha256:16a23fbbacdb3325",
-      "approved": false,
+      "approved": true,
       "purpose": "Contract notice letter under a named clause and its time limit: the evidenced facts with dates, what is reserved and what the recipient is asked to do, neutral and under 400 words; it asserts no entitlement and invents no date.",
       "not_to_be_confused_with": [
         {
@@ -218,7 +218,7 @@
     {
       "id": "skill:contracts.c3",
       "fingerprint": "sha256:9523374967c2a004",
-      "approved": false,
+      "approved": true,
       "purpose": "Request for information: one question to the designer or engineer, with the documents and revisions cited, a proposed interpretation and the required-by date or UNKNOWN; never more than one question, never a design solution as if agreed.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -241,7 +241,7 @@
     {
       "id": "skill:contracts.c4",
       "fingerprint": "sha256:4bf8f0ddc404151c",
-      "approved": false,
+      "approved": true,
       "purpose": "Change-event timeline: every dated event from the documents named, each with its source and marked trigger, response, background or consequence, in date order, with gaps flagged; no date is invented or inferred.",
       "not_to_be_confused_with": [
         {
@@ -267,7 +267,7 @@
     {
       "id": "skill:contracts.c5",
       "fingerprint": "sha256:bd1973de83a1597b",
-      "approved": false,
+      "approved": true,
       "purpose": "Evidence ledger: the statements offered split into single items, each typed (fact, document, inference, assumption, hearsay, missing) and rated for strength, each key gap a check with an owner; it does not conclude when the ledger says not yet.",
       "not_to_be_confused_with": [
         {
@@ -294,7 +294,7 @@
     {
       "id": "skill:contracts.c6",
       "fingerprint": "sha256:21ac5a9353b16d47",
-      "approved": false,
+      "approved": true,
       "purpose": "Risk register with controls: each risk as event, cause and consequence, rated on the project's own scales or marked UNRATED, with a response, owner and due date; no numeric score where the project has not defined its scales.",
       "not_to_be_confused_with": [
         {
@@ -320,7 +320,7 @@
     {
       "id": "skill:contracts.c7",
       "fingerprint": "sha256:67a2329aab777f01",
-      "approved": false,
+      "approved": true,
       "purpose": "Contract clause map: the indexed contract searched by category (payment, variations, time, notices, disputes, insurance, warranty and defects, indemnity, liquidated damages, taking over), each hit with document, page and the clause's own heading, every category with no hit marked NOT FOUND; no clause number outside the index and no legal conclusion.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -553,7 +553,7 @@
       "id": "workflow:variation_order_manager",
       "fingerprint": "sha256:3c7bbb9a383c3896",
       "stage": 100,
-      "approved": false,
+      "approved": true,
       "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days). Inside variation_data, prelim_percent, overhead_percent and profit_percent are the contract's or the user's own (0.10 for 10 percent); one not given is not the contract's figure, and the answer names it as one to confirm.",
       "not_to_be_confused_with": [
         {

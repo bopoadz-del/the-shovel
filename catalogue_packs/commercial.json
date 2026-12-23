@@ -253,7 +253,7 @@
     {
       "id": "skill:commercial.q1",
       "fingerprint": "sha256:88d86a76ffebc809",
-      "approved": false,
+      "approved": true,
       "purpose": "Unit-rate consistency review before a bid goes in: line by line, what looks wrong in the rates and quantities, why, what to check and who owns it; internal consistency only, it says nothing of what the market pays and supplies no rate.",
       "not_to_be_confused_with": [
         {
@@ -279,7 +279,7 @@
     {
       "id": "skill:commercial.q3",
       "fingerprint": "sha256:c4acf29213c73703",
-      "approved": false,
+      "approved": true,
       "purpose": "Payment applications and interim certificates: retention, advance repayment, and reconciliation.",
       "not_to_be_confused_with": [],
       "steps": [
@@ -303,7 +303,7 @@
     {
       "id": "skill:commercial.q4",
       "fingerprint": "sha256:217ac5cbbd303105",
-      "approved": false,
+      "approved": true,
       "purpose": "Change pricing narrative: the pricing method the contract prescribes explained before the numbers, the numbers taken as given inputs with their sources, the exclusions and a hold-point line; it proposes no rate or markup.",
       "not_to_be_confused_with": [
         {
