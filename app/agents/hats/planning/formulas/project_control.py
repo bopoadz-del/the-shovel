@@ -196,7 +196,8 @@ _CASH_K = Constants(
     display_name="Contractor cash flow (monthly)",
     description=(
         "Advance, retention, certified valuations, net cash and the peak "
-        "funding requirement from a monthly value and cost series."
+        "funding requirement from a monthly value and cost series, with the "
+        "cash of every month on to the last payment received."
     ),
     inputs={
         "monthly_value": Param("currency", 0, 1e12, label="projected monthly work value (series), every month of the contract"),
@@ -213,6 +214,7 @@ _CASH_K = Constants(
         "check_advance_recovery": "currency",
         "check_retention": "currency",
         "check_valuation": "currency",
+        "monthly_cash": "-",
     },
     refuses={
         "advance_pct": "advance_pct is not taken: give advance_percent in percent (10 for 10 percent).",
@@ -231,7 +233,8 @@ def cash_flow(
     advance paid at month 0, recovered pro-rata; retention deducted monthly
     and released in full at completion (last month); payments arrive lagged by
     ceil(payment_lag_days / 30) months, so the certificates of the last that
-    many months fall after the series and are not counted. The advance, the retention (each in
+    many months fall after the last month of work: monthly_cash runs on to the
+    last of them, and the peak cannot lie there, since only money comes in. The advance, the retention (each in
     percent: 10 for 10 percent) and the lag are required: none is assumed.
     A 30-day month is the calendar convention that turns the lag into months.
     """
@@ -255,17 +258,16 @@ def cash_flow(
     retention_deduction = [-rp * v for v in V]
     certified = [v + ar + rd for v, ar, rd in zip(V, advance_recovery, retention_deduction)]
     certified[-1] += retention_total  # release at completion
-    cash_in = [0.0] * len(V)
-    for m in range(len(V)):
-        if m - lag >= 0:
-            cash_in[m] = certified[m - lag]
-    net = [cash_in[m] - C[m] for m in range(len(V))]
-    cum = [0.0] * len(V)
+    months = len(V) + lag
+    after = [0.0] * lag  # the months after the last month of work
+    cash_in = after + certified
+    net = [cash_in[m] - cost for m, cost in enumerate(C + after)]
+    cum = [0.0] * months
     running = advance_payment
-    for m in range(len(V)):
+    for m in range(months):
         running += net[m]
         cum[m] = running
-    peak = max(0.0, -min(cum))
+    peak = max(0.0, -min(cum[:len(V)]))
     return {
         "contract_value": round(contract_value, 2),
         "advance_payment": round(advance_payment, 2),
@@ -274,6 +276,12 @@ def cash_flow(
         "check_advance_recovery": round(sum(advance_recovery), 2),
         "check_retention": round(sum(retention_deduction), 2),
         "check_valuation": round(sum(certified), 2),
+        "monthly_cash": [
+            {"month": m + 1, "work_value": round(value, 2), "certified": round(cert, 2),
+             "cash_in": round(cash_in[m], 2), "cost": round(cost, 2),
+             "net_cash": round(net[m], 2), "cumulative_cash": round(cum[m], 2)}
+            for m, (value, cert, cost) in enumerate(zip(V + after, certified + after, C + after))
+        ],
         "standard": "owner-supplied project-control template, 09 Nov 2026; standard planner practice",
         "note": (
             f"contract value = {contract_value:,.2f}; advance {ap * 100:g}% = "
@@ -281,7 +289,8 @@ def cash_flow(
             f"valuation; retention {rp * 100:g}% = {retention_total:,.2f} held "
             f"from each valuation and released in the last month; payment lag "
             f"{lag} month(s), so the certificates of the last {min(lag, len(V))} "
-            f"month(s) are paid after the series ends and are not counted; "
+            f"month(s) are paid after the last month of work, in the months "
+            f"that follow it; "
             f"peak funding = {peak:,.2f}."
         ),
     }
