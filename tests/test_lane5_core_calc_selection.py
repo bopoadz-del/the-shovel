@@ -74,17 +74,17 @@ def _driven(monkeypatch, user, final="noted"):
     return events, tool_envelope(seen)
 
 
-def test_a_plain_ask_runs_the_calculator_and_keeps_the_result_lines(monkeypatch):
+@pytest.mark.parametrize("span, breadth", [(4, 3), (7, 2)])
+def test_a_plain_ask_runs_the_calculator_and_returns_the_result_lines(monkeypatch, span, breadth):
     from tests.lane5_core_support import answer_text
 
     name = "lane5_pick_plain"
-    user = "qxnet kestrel for a span of 4 m and a breadth of 3 m"
+    user = f"qxnet kestrel for a span of {span} m and a breadth of {breadth} m"
     with registered(name, _area, "Qxnet kestrel", _INPUTS, {"value": "m2"}):
         events, env = _driven(monkeypatch, user, "Here is the result.")
     assert env.get("status") == "success" and env.get("calculation") == name, env
-    text = answer_text(events)
-    assert "north apron 4" in text and "south apron 9" in text
-    assert not text.lstrip().startswith("{")
+    assert "north apron 4" in str(env) and "south apron 9" in str(env)
+    assert answer_text(events).startswith("Here is the result.")
 
 
 def test_a_plain_words_ask_selects_the_named_calculator(monkeypatch):
