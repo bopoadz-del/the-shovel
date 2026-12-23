@@ -7,15 +7,14 @@ covered without editing this file:
 * a rewrite of machinery wording is grammatical: it never puts a
   determiner where the noun phrase already has one;
 * a citation bracket left open closes on the name it gives, or goes whole;
-* a tool, block, action or operation name never shows, in any written form
-  (``snake_case``, ``block.operation``, a code chip, words ahead of "tool" or
-  "action"); a sentence about the step goes, one about the work keeps its
-  figures;
+* a tool, block, action or operation name reads as its words, in any written
+  form (``snake_case``, ``block.operation``, a code chip), and the sentence
+  it stands in stays (23 Dec 2026: no sentence is taken out of an answer);
 * a ``key: literal`` dump goes whatever markup wraps it, a fenced block of
   data goes, a code fence stays, a tick with no partner goes;
-* the model's account of its own calls (arguments, the engine, what is
-  implemented, which call failed) goes, and the platform says no sentence of
-  that kind itself;
+* a reply that is only the model's account of its own calls (arguments, the
+  engine, what is implemented, which call failed) is told apart from an
+  answer, and the platform says no sentence of that kind itself;
 * site text using the same words (an engine, an action, a failed test, a
   payload) is left exactly as written.
 """
@@ -168,16 +167,15 @@ def _visible(name: str, out: str) -> bool:
 
 
 @pytest.mark.parametrize("name,form", _STEP_CASES)
-def test_step_name_never_shows(name, form):
+def test_step_name_reads_as_words_and_the_sentence_stays(name, form):
     ax = _ax()
     sentence, carries_figure = _forms(name)[form]
     out = ax.check_text(f"{sentence} {_FACT}")
-    assert not _visible(name, out) and "_" not in out and "`" not in out, out
-    assert out.endswith(_FACT), out
+    assert name.replace("_", " ") in out.lower() and "_" not in out and "`" not in out, out
+    assert out.endswith(_FACT) and len(out) > len(_FACT), out
     if carries_figure:
         assert "45 m³ of concrete" in out, out
-    else:
-        assert out == _FACT, out
+    assert ax.only_internals(sentence) is (not carries_figure), sentence
     _idempotent(out)
 
 
@@ -188,23 +186,27 @@ def _made_up_ops(seed: int, n: int = 4) -> list[str]:
 
 
 @pytest.mark.parametrize("seed", list(_SEEDS))
-def test_operation_names_a_tool_listed_never_show(seed):
+def test_operation_names_a_tool_listed_read_as_words(seed):
     """Operation names no registry holds: the turn learns them from the
-    error the tool returned and from the call the model made."""
+    error the tool returned and from the call the model made, and a reply
+    that is only about them is no answer."""
     ax = _ax()
     ops = sorted(set(_made_up_ops(seed)))
     block = f"{random.Random(seed).choice(_NOUNS)}_engine"
-    turn = ax.Turn()
-    ax.note_tool_result(block, {"status": "error", "error": f"Unknown operation: x. Use: {', '.join(ops)}"}, turn)
-    ax.note_evidence(None, [{"role": "assistant", "content": "", "tool_calls": [{"id": "1", "function": {
-        "name": block, "arguments": json.dumps({"operation": ops[0]})}}]}], turn)
-    words = ", ".join(f"`{o.replace('_', ' ')}`" for o in ops)
-    for text in (f"Available operations: {', '.join(ops)}. {_FACT}",
-                 f"The {block.replace('_', ' ')} block offers {words}. {_FACT}",
-                 f"{block}.{ops[0]} returned nothing. {_FACT}"):
-        out = ax.check_text(text, turn=turn)
-        assert not any(_visible(o, out) for o in ops + [block]), (text, out)
-        assert out == _FACT, (text, out)
+    turn, token = ax.begin_turn()
+    try:
+        ax.note_tool_result(block, {"status": "error", "error": f"Unknown operation: x. Use: {', '.join(ops)}"}, turn)
+        ax.note_evidence(None, [{"role": "assistant", "content": "", "tool_calls": [{"id": "1", "function": {
+            "name": block, "arguments": json.dumps({"operation": ops[0]})}}]}], turn)
+        words = ", ".join(f"`{o.replace('_', ' ')}`" for o in ops)
+        for text in (f"Available operations: {', '.join(ops)}.",
+                     f"The {block.replace('_', ' ')} block offers {words}.",
+                     f"{block}.{ops[0]} returned nothing."):
+            out = ax.check_text(f"{text} {_FACT}", turn=turn)
+            assert "_" not in out and "`" not in out and out.endswith(_FACT) and len(out) > len(_FACT), (text, out)
+            assert ax.only_internals(text) is True, text
+    finally:
+        ax.reset_turn(token)
 
 
 # ── 4. dumps and stray ticks ────────────────────────────────────────────────
@@ -279,14 +281,15 @@ _MECH_CASES = ([(s, f, b) for s in _SUBJECTS for f in _FAILS for b in _BECAUSE]
 
 
 @pytest.mark.parametrize("subject,fail,because", _MECH_CASES)
-def test_call_mechanics_never_reach_the_user(subject, fail, because):
+def test_a_reply_that_is_only_call_mechanics_is_no_answer(subject, fail, because):
     ax = _ax()
     op = random.Random(hash((subject, fail, because)) & 0xFFFF).choice(_NOUNS)
     sentence = f"{subject} {fail} {because}." if fail else subject.format(op=op)
-    for text in (f"{sentence} {_FACT}", f"{_FACT}\n- {sentence}\n- The bond is 10%."):
-        out = ax.check_text(text)
-        assert _FACT in out and sentence not in out, (text, out)
-        assert not re.search(r"\b(?:params|JSON|engine version|did not return)\b", out), out
+    assert ax.only_internals(sentence) is True, sentence
+    text = f"{_FACT}\n- {sentence}\n- The bond is 10%."
+    assert ax.only_internals(text) is False
+    out = ax.check_text(text)
+    assert _FACT in out and "The bond is 10%." in out, out
 
 
 @pytest.mark.parametrize("seed", list(_SEEDS))

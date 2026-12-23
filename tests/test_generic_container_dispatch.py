@@ -24,7 +24,7 @@ class _FakeContainer:
             "benchmark_lookup": object(),
         }
 
-    async def execute(self, envelope):
+    async def execute(self, envelope, params=None):
         assert envelope.get("action") == "risk_register_auto_populate"
         return {
             "status": "success",

@@ -75,7 +75,7 @@ def test_default_lines_carry_no_machinery(name, inputs, shown):
     for value in shown:
         assert any(value in line for line in lines), (value, lines)
     for line in lines:
-        assert not answer_contract._MACHINE_RE.search(line), line
+        assert "_" not in line and "calculator" not in line.lower(), line
         assert "not a figure from the project documents" in line
 
 

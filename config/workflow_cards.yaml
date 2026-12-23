@@ -63,6 +63,9 @@ change_order_impact:
     description: Change description
     direct_cost: Direct cost
     trade_involved: Trade involved
+    overhead_percent: Overhead percent of the contract or the user (12 for 12 percent)
+    profit_percent: Profit percent of the contract or the user
+    risk_percent: Risk allowance percent of the contract or the user
 
 claims_builder:
   produces: An extension-of-time or delay claim with a narrative, the delay quantified and the contract entitlement checked
@@ -253,8 +256,8 @@ risk_register_auto_populate:
   use_when: The user asks for a risk register from risks found in documents, specifications or the programme
   needs: The risks identified from the documents
   inputs:
-    risks: Risks
-    auto_risks: Risks found in documents
+    risks: "Risks, a list of rows: description, severity, likelihood, impact, score, owner, mitigation, each as the document or the user gives it"
+    auto_risks: Risks found in documents (rows of the same shape)
     default_owner: Default risk owner
 
 safety_compliance_audit:

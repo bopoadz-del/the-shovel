@@ -675,7 +675,6 @@ def test_sources_side_by_side_each_use_their_own_day_and_stages_add_into_the_ite
     assert "fourth: not worked" in short["each_source"] and "hours of the working day" in short["each_source"]
 
 
-
 @pytest.mark.parametrize("forecast_now, forecast_prev", [(400, 320), (250, 500)])
 def test_this_periods_percent_says_when_it_is_worked_on_the_present_forecast(forecast_now, forecast_prev):
     budget = _calc("manhours_per_unit_from_source", {"output_per_day": 25, "crew_size": 4, "hours_per_day": 9})
@@ -878,14 +877,6 @@ def test_an_answer_already_written_survives_a_refusal_that_comes_after_it(monkey
     events, _sent = _turn_with_the_provider(monkeypatch, [_calls("sheet_update", work), _REFUSED], ask,
                                             sheet_mode=True, conversation_id=f"early-{length}")
     assert [e["type"] for e in events if e["type"] in ("error", "end")] == ["error"]
-
-
-@pytest.mark.parametrize("decline", ["The asked figure is not available in anything I have seen.",
-                                     "That count is not contained in anything retrieved."])
-def test_a_whole_reply_held_back_for_one_more_look_is_shown_when_that_look_is_refused(monkeypatch, decline):
-    events, sent = _turn_with_the_provider(monkeypatch, [_says(decline), _REFUSED], "How many widgets?")
-    assert len(sent) == 2 and _words(events).startswith(decline)
-    assert not [e for e in events if e["type"] == "error"]
 
 
 @pytest.mark.parametrize("arguments, told", [

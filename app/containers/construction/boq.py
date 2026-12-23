@@ -1,5 +1,6 @@
 """Construction container — boq submodule."""
 
+import math
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -421,6 +422,23 @@ def ipc_args_from_ask(text: str, existing: Optional[Dict] = None) -> Dict[str, A
         out.setdefault("user_message", text)
         out.setdefault("text", text)
     return out
+
+
+
+def _stated_number(value: Any) -> Optional[float]:
+    """A figure as given, or written as text with or without its percent sign
+    or thousands commas ("15", "8%", "1,200"); None when it is not a number."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return value if math.isfinite(value) else None
+    text = str(value).strip().rstrip("%").strip()
+    if not re.fullmatch(r"[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?|[+-]?\.[0-9]+", text):
+        return None
+    number = float(text.replace(",", ""))
+    if not math.isfinite(number):
+        return None
+    return int(number) if number.is_integer() else number
 
 
 class ConstructionBoqMixin:
@@ -1383,20 +1401,60 @@ class ConstructionBoqMixin:
 
         risks: List[Dict] = []
 
-        for r in source_risks + doc_risks:
-            severity = r.get("severity", "medium")
-            prob = {"high": 0.7, "medium": 0.4, "low": 0.2}.get(severity, 0.4)
-            impact = {"high": 0.8, "medium": 0.5, "low": 0.3}.get(severity, 0.5)
+        def _given(row: Dict, *names: str) -> Any:
+            return next((row[n] for n in names if row.get(n) not in (None, "")), None)
+
+        def _figure(row: Dict, *names: str) -> Any:
+            """The value as a number when it is one ("4" too), else as given."""
+            value = _given(row, *names)
+            number = _stated_number(value)
+            return value if number is None else number
+
+        def _is_number(value: Any) -> bool:
+            return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+        # A likelihood, an impact or a score the caller gives as a figure is
+        # the project's own scale and is kept as given. A register in which no
+        # risk carries a scored figure is scored from the severity word, and
+        # says so; an impact told in words ("3 weeks late") is no scale.
+        rows = source_risks + doc_risks
+
+        def _own_score(row: Dict) -> Any:
+            score = _figure(row, "risk_score", "score")
+            prob, impact = _figure(row, "probability", "likelihood"), _figure(row, "impact", "consequence")
+            if _is_number(score):
+                return score
+            return round(prob * impact, 4) if _is_number(prob) and _is_number(impact) else None
+
+        scored_by_caller = any(_own_score(r) is not None for r in rows)
+        for r in rows:
+            severity = _given(r, "severity")
+            prob = _figure(r, "probability", "likelihood")
+            impact = _figure(r, "impact", "consequence")
+            if scored_by_caller:
+                score = _own_score(r)
+                basis = "given" if score is not None else "not scored: no figure for both likelihood and impact"
+            elif severity is None:
+                score = None
+                basis = "not scored: no figure for likelihood and impact, and no severity given"
+            else:
+                p_own = {"high": 0.7, "medium": 0.4, "low": 0.2}.get(severity, 0.4)
+                i_own = {"high": 0.8, "medium": 0.5, "low": 0.3}.get(severity, 0.5)
+                score = round(p_own * i_own * 100, 1)
+                prob = p_own if prob is None else prob
+                impact = i_own if impact is None else impact
+                basis = "platform's own figures for the severity word; replace with the project's scale"
             risks.append({
                 "id": f"RISK-{len(risks)+1:03d}",
                 "category": r.get("category", r.get("type", "General")),
                 "description": r.get("description", r.get("context", ""))[:200],
                 "probability": prob,
                 "impact": impact,
-                "risk_score": round(prob * impact * 100, 1),
+                "risk_score": score,
+                "score_basis": basis,
                 "severity": severity,
                 "mitigation": r.get("mitigation", "Review and action as required"),
-                "owner": p.get("default_owner", "Project Manager"),
+                "owner": r.get("owner") or p.get("default_owner"),
                 "status": "Open",
                 "source": "auto",
             })
@@ -1412,7 +1470,9 @@ class ConstructionBoqMixin:
                 "risk_register": [],
             }
 
-        risks.sort(key=lambda x: x["risk_score"], reverse=True)
+        risks.sort(key=lambda x: x["risk_score"] if _is_number(x["risk_score"]) else float("-inf"),
+                   reverse=True)
+        unscored = sum(1 for r in risks if not _is_number(r["risk_score"]))
 
         return {
             "status": "success",
@@ -1423,9 +1483,14 @@ class ConstructionBoqMixin:
             "low_risks": len([r for r in risks if r["severity"] == "low"]),
             "top_risks": risks[:5],
             "risk_register": risks,
+            # A top risk is named among scored risks only, and the ones left
+            # out of the ranking are counted beside it.
             "recommendations": [
                 f"Top risk: {risks[0]['description'][:80]} — assign owner and review weekly"
-            ] if risks else [],
+                + (f" ({unscored} of {len(risks)} risks are not scored and not ranked)" if unscored else "")
+            ] if unscored < len(risks) else [
+                "No risk is scored, so none is ranked: give a likelihood and an impact as figures, or a severity"
+            ],
         }
     async def rfi_generator(self, input_data: Any, params: Dict) -> Dict:
         """Generate Request for Information (RFI) documents from drawing or spec issues."""
@@ -1571,9 +1636,30 @@ class ConstructionBoqMixin:
             }
         if not co_type:
             co_type = "general"
+        given = {**data, **p}
+        fractions, unread = [], []
+        for k in ("overhead_percent", "profit_percent", "risk_percent"):
+            value = given.get(k)
+            if value in (None, ""):
+                continue
+            number = _stated_number(value)
+            if number is None:
+                unread.append(k)
+            elif 0 < number < 1 and "%" not in str(value):
+                fractions.append(k)
+            given[k] = number
+        if fractions or unread:
+            return {
+                "status": "error",
+                "action": "change_order_analysis",
+                "error": "; ".join(
+                    ([", ".join(fractions) + ": give a percent as a percent, 10 for 10 percent"
+                      " (under one percent, with its sign: 0.5%)"] if fractions else [])
+                    + ([", ".join(unread) + ": not a number; give the percent as a figure"] if unread else [])),
+            }
 
         analysis = self._analyze_change_type(co_type, params)
-        cost_impact = self._calculate_co_cost_impact(direct_cost, analysis)
+        cost_impact = self._calculate_co_cost_impact(direct_cost, analysis, given)
     
         return {
             "status": "success",
@@ -1610,13 +1696,28 @@ class ConstructionBoqMixin:
             "complexity": "high" if len(co_type) > 500 else "medium" if len(co_type) > 200 else "low",
             "trade_involved": self._detect_trade_from_text(co_type)
         }
-    def _calculate_co_cost_impact(self, direct_cost: float, analysis: Dict) -> Dict:
+    def _calculate_co_cost_impact(self, direct_cost: float, analysis: Dict,
+                                  given: Optional[Dict] = None) -> Dict:
         direct = float(direct_cost) if direct_cost else 0
-        overhead = direct * 0.20
-        profit = direct * 0.10 if analysis.get("category") == "scope_addition" else 0
+        given = given or {}
         complexity = analysis.get("complexity", "medium")
-        risk_rates = {"low": 0.05, "medium": 0.10, "high": 0.20}
-        risk_allowance = direct * risk_rates.get(complexity, 0.10)
+        own = {
+            "overhead_percent": 0.20,
+            "profit_percent": 0.10 if analysis.get("category") == "scope_addition" else 0,
+            "risk_percent": {"low": 0.05, "medium": 0.10, "high": 0.20}.get(complexity, 0.10),
+        }
+        # A percentage the caller gives (10 for 10 percent) is used as given,
+        # zero included; the platform's own stands in only for one not given,
+        # and rates_basis names it.
+        rates, basis = {}, {}
+        for name, figure in own.items():
+            value = given.get(name)
+            stated = isinstance(value, (int, float)) and not isinstance(value, bool)
+            rates[name] = round(float(value) if stated else figure * 100, 6)
+            basis[name] = "given" if stated else "platform's own figure; confirm against the contract"
+        overhead = direct * rates["overhead_percent"] / 100
+        profit = direct * rates["profit_percent"] / 100
+        risk_allowance = direct * rates["risk_percent"] / 100
         total = direct + overhead + profit + risk_allowance
         return {
             "direct_cost": direct,
@@ -1624,6 +1725,8 @@ class ConstructionBoqMixin:
             "profit": profit,
             "risk_allowance": risk_allowance,
             "total": total,
+            "rates_applied": rates,
+            "rates_basis": basis,
             "breakdown_percentages": {
                 "direct": f"{(direct/total*100):.1f}%" if total else "0%",
                 "overhead": f"{(overhead/total*100):.1f}%" if total else "0%",

@@ -34,7 +34,9 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.agents.driver.catalogue_knowledge import kb_entries, markdown_headings, markdown_sections
+from app.agents.driver.catalogue_knowledge import (
+    kb_entries, markdown_headings, markdown_sections, with_own_text,
+)
 
 #: Every kind an entry may have, in index order.
 KINDS = ("formula", "tool", "workflow", "skill", "kernel", "knowledge", "document_type")
@@ -43,17 +45,6 @@ KINDS = ("formula", "tool", "workflow", "skill", "kernel", "knowledge", "documen
 DECLARED = ("when_to_use", "when_not", "examples")
 
 LOOKUP = "catalogue_lookup"
-
-#: Sent once per turn when the model's reply declines for lack of data and
-#: the catalogue has not been consulted: one more step, with the catalogue
-#: check as the model's own job. It names no entry and no kind of question
-#: -- the model judges what the catalogue holds.
-CONSULT_NUDGE = (
-    "Before declining for lack of data: check the catalogue for a formula, "
-    "kernel or knowledge entry that computes or answers this; open it with "
-    "catalogue_lookup, then answer, or explain precisely which input is "
-    "missing and why no entry supplies it."
-)
 
 #: At most this many entries per lookup: the tool is never the whole
 #: catalogue.
@@ -737,7 +728,8 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     sheet ids), in the order asked: at most ``MAX_LOOKUP`` entries and
     ``LOOKUP_CHARS`` characters of them; the rest are named under
     ``not_returned`` and ids the catalogue does not hold under ``unknown``.
-    Never the whole catalogue.
+    Never the whole catalogue. An encoded rule comes with its own full text
+    (``catalogue_knowledge.with_own_text``).
 
     A kernel's or a sheet's teaching is never cut: it comes in whole items,
     as many as fit, with ``parts_from``, ``parts_returned`` and
@@ -771,7 +763,7 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     returned: List[Dict[str, Any]] = []
     following: Optional[Dict[str, Any]] = None
     size = 0
-    for n, entry in enumerate(found[:MAX_LOOKUP]):
+    for n, entry in enumerate(with_own_text(e) for e in found[:MAX_LOOKUP]):
         if entry.get("kind") in PAGED_KINDS and entry.get("teaching"):
             room = max(limit - LOOKUP_MARGIN - size, 0)
             if returned and room < len(json.dumps(dict(entry, teaching=[]), default=str)) + 200:

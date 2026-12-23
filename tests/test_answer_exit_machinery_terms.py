@@ -1,8 +1,7 @@
-"""Answer-style check 3: the tester's 18 machinery terms never reach the user.
-
-The terms are the authoritative tester list (TESTER_MACHINERY_WORDS.md); the
-exit check removes them whole-word, case-insensitive. Two inputs per decision,
-own inputs, no real document/answer strings.
+"""The 18 words of the tester's machinery list (TESTER_MACHINERY_WORDS.md) are
+ordinary words too: a maturity index, a vector sum, a pipeline, a token
+payment. 23 Dec 2026: the exit check leaves them as written; it was taking
+them out of right answers. Own inputs, no real document/answer strings.
 """
 
 from __future__ import annotations
@@ -31,9 +30,8 @@ from app.agents.answer_exit import _machine_wording
         ("reranker", "reranker"),
     ],
 )
-def test_machinery_term_is_removed(term, variant):
-    out = _machine_wording(f"The {variant} is 5.")
-    assert term not in out.lower()
+def test_a_listed_word_is_left_as_written(term, variant):
+    assert _machine_wording(f"The {variant} is 5.") == f"The {variant} is 5."
 
 
 @pytest.mark.parametrize(
@@ -43,9 +41,8 @@ def test_machinery_term_is_removed(term, variant):
         "semantic search",
     ],
 )
-def test_machinery_phrase_is_removed(phrase):
-    out = _machine_wording(f"The {phrase} is used here.")
-    assert phrase not in out.lower()
+def test_a_listed_phrase_is_left_as_written(phrase):
+    assert _machine_wording(f"The {phrase} is used here.") == f"The {phrase} is used here."
 
 
 @pytest.mark.parametrize(

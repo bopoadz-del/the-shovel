@@ -5244,6 +5244,32 @@ def _search_trace(chunks: list[Any], kept_by_doc: dict[str, list[Any]],
     return {"retrieved_k": len(chunks), "chunks": handed, "not_handed": dropped}
 
 
+def _passages_of_document(
+    project_id: str, document_id: str, query: str, k: int,
+) -> list[Any]:
+    """The passages of one document that best match ``query``, ranked by the
+    store among that document's own passages only (``bm25_search`` with
+    ``doc_ids``), whatever the rest of the project holds. The document is
+    looked for where a retrieval for this project may read: its own documents
+    and its company's Master Corpus (``document_ref.locate``), else the
+    general-knowledge libraries. The store applies its own visibility."""
+    from app.core import document_ref
+    from app.core.rag.retriever import retrievable_project_ids
+    from app.core.rag.vector_store import get_store
+
+    doc, owner, layer = document_ref.locate(project_id, document_id)
+    places = [(owner, layer)] if doc is not None else [
+        (pid, "general_knowledge") for pid in retrievable_project_ids(project_id) if pid != project_id
+    ]
+    for pid, where in places:
+        found = get_store().bm25_search(pid, query, k, doc_ids=[document_id])
+        if found:
+            for c in found:
+                c.layer = where
+            return found
+    return []
+
+
 def _search_project_documents_traced(
     project_id: str,
     query: str,
@@ -5323,6 +5349,21 @@ def _search_project_documents_traced(
             return []
 
     chunks = _query()
+    if document_id:
+        # The project's ranking may hold few or none of this document's
+        # passages (it ranks every document together), so an empty reply said
+        # "not in this document" of words the document prints. The document's
+        # own best passages follow the ones the project's ranking gave.
+        held = {str(getattr(c, "chunk_id", "")) for c in chunks}
+        try:
+            chunks = list(chunks) + [
+                c for c in _passages_of_document(
+                    project_id, str(document_id), query, top_k + len(exclude_chunk_ids))
+                if str(c.chunk_id) not in held
+            ]
+        except Exception:
+            logger.warning("search inside one document: the store's own ranking failed",
+                           exc_info=True)
 
     # Lazy bootstrap: pre-PR-94 callers relied on the legacy code path
     # to build the project index on first search. Preserve that contract
@@ -5368,7 +5409,8 @@ def _search_project_documents_traced(
         )
         picked = sorted(
             (c for c in chunks if str(getattr(c, "doc_id", "")) == did),
-            key=lambda c: float(getattr(c, "score", 0.0) or 0.0), reverse=True,
+            key=lambda c: str(getattr(c, "chunk_id", "")) in held and float(getattr(c, "score", 0.0) or 0.0),
+            reverse=True,
         )[:top_k]
         rows: list[dict[str, Any]] = []
         for c in picked:

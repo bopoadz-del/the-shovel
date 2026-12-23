@@ -200,6 +200,7 @@ async def run(args: Dict[str, Any], user_message: str, project_id: Optional[str]
         # resolved them; the workflow reads them, none are chosen here.
         "document_ids": list(document_ids or []) if safe_project_id else [],
         "params": params, "conversation_id": conversation_id,
+        "read_by_model": True,
     }
     if isinstance(args.get("deliverable"), bool):
         context["deliverable"] = args["deliverable"]

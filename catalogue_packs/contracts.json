@@ -22,7 +22,7 @@
     },
     {
       "id": "formula:enforce_critical_rules",
-      "fingerprint": "sha256:ed25952b168307b5",
+      "fingerprint": "sha256:23c3a309e47d1d34",
       "approved": true,
       "purpose": "Checks document text against the project's own design-review procedure text, which the caller gives with it: it reads the status words that procedure forbids on design documents and lists each one the text uses, naming the procedure's word. It checks only what the given procedure states, carries no procedure of its own, and with no procedure text it asks for it; nothing is rewritten.",
       "not_to_be_confused_with": [
@@ -544,14 +544,14 @@
     },
     {
       "id": "workflow:risk_register_auto_populate",
-      "fingerprint": "sha256:db113600127bdf66",
+      "fingerprint": "sha256:6e6a5045e92254b1",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a risk register with owners, severity and mitigations, run through run_workflow. For when the user asks for a risk register from risks found in documents, specifications or the programme. Needs the risks identified from the documents. Inputs (run_workflow params): Risks (risks), Risks found in documents (auto_risks), Default risk owner (default_owner)."
+      "purpose": "Produces a risk register with owners, severity and mitigations, run through run_workflow. For when the user asks for a risk register from risks found in documents, specifications or the programme. Needs the risks identified from the documents. Each risk keeps the likelihood, impact, score and owner it is given, on the project's own scale; a risk given none of them is listed unscored. Inputs (run_workflow params): Risks (risks), a list of rows with description, severity, likelihood, impact, score, owner, mitigation; Risks found in documents (auto_risks), Default risk owner (default_owner)."
     },
     {
       "id": "workflow:variation_order_manager",
-      "fingerprint": "sha256:3c7bbb9a383c3896",
+      "fingerprint": "sha256:89a07d7686295ed5",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days). Inside variation_data, prelim_percent, overhead_percent and profit_percent are the contract's or the user's own (0.10 for 10 percent); one not given is not the contract's figure, and the answer names it as one to confirm.",

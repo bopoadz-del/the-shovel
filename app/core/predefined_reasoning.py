@@ -970,13 +970,18 @@ async def _run_container_action(action: str, context: Dict[str, Any]) -> Optiona
         except Exception:  # noqa: BLE001
             logger.debug("IPC ask coercion skipped", exc_info=True)
     try:
-        result = await con.execute(envelope)
+        result = await con.execute(envelope, dict(context.get("params") or {}))
     except Exception as e:  # noqa: BLE001
         logger.exception("generic container action %s failed", action)
         return {"handled": True, "status": "error",
                 "answer": f"The {action.replace('_',' ')} step could not complete: {e}",
                 "deliverable": context.get("deliverable"), "exports": [], "plan_steps": [action]}
-    answer = await _synthesize_answer(action, result, context.get("message"))
+    # When the model that asked reads the result itself, it reads the
+    # workflow's own figures: a second model's wording of them is not a source.
+    if context.get("read_by_model"):
+        answer = _render_container_result(action, result)
+    else:
+        answer = await _synthesize_answer(action, result, context.get("message"))
     exports = result.get("exports", []) if isinstance(result, dict) else []
     return {
         "handled": True,

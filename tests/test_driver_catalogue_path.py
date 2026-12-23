@@ -1910,19 +1910,16 @@ def _steps_rows_turn(monkeypatch, steps, answer, *, length=5.0, panel=(6.0, 0.8,
 
 
 @pytest.mark.parametrize("length", [5.0, 4.0])
-def test_a_default_step_beside_a_tools_rows_gets_the_table_and_the_line(monkeypatch, length):
-    # The rows' figure 1 is the footing's own default (number of elements 1):
-    # the line that states those defaults is not the answer carrying the rows
-    # one by one.
+def test_a_default_step_beside_a_tools_rows_gets_the_line_and_no_added_table(monkeypatch, length):
+    # The rows are shown the way the model wrote them; only the default the
+    # step took is added.
     volume = length * 2.5 * 0.6
     rows = [{"zone": "Zone A", "depth": 0, "floors": 1}, {"zone": "Zone B", "depth": 0, "floors": 1}]
     text, _end = _steps_rows_turn(
         monkeypatch, [_FOOTING_STEP], length=length, rows=rows,
         answer=f"Footing concrete {volume:g} m3. Zone A and Zone B both have 1 floor.\nTheir depth is 0.")
-    assert "| Zone | Depth | Floors |" in text and "| Zone B | 0 | 1 |" in text
+    assert "| Zone" not in text and "Zone A and Zone B both have 1 floor." in text
     assert "Assumed, not given, for the volume:" in text and _ASSUMED_WORDS in text
-    # The line is the last thing added: after the table it could have been read into.
-    assert text.index("| Zone B | 0 | 1 |") < text.index("Assumed, not given, for the volume:")
 
 
 @pytest.mark.parametrize("length", [5.0, 4.0])
@@ -1942,15 +1939,14 @@ def test_an_assumption_line_does_not_make_a_list_the_answer_never_showed_into_a_
 
 
 @pytest.mark.parametrize("panel_length", [6.0, 7.0])
-def test_a_table_the_platform_added_does_not_state_the_next_assumption(monkeypatch, panel_length):
-    # A table of a tool's rows and a step's line in one answer, each once.
+def test_the_assumption_line_is_given_once_beside_a_tools_rows(monkeypatch, panel_length):
     wall = panel_length * 0.8 * 20
     rows = [{"zone": "Zone A", "floors": 3, "units": 1}, {"zone": "Zone B", "floors": 4, "units": 1}]
     text, _end = _steps_rows_turn(
         monkeypatch, [_PANEL_STEP], panel=(panel_length, 0.8, 20.0), rows=rows,
         answer=f"Diaphragm wall panel {wall:g} m3. Zone A has 3 floors and Zone B has 4 floors.")
-    assert "| Zone A | 3 | 1 |" in text and "| Zone B | 4 | 1 |" in text
-    assert "Assumed, not given, for the total volume: number of panels 1." in text
+    assert "| Zone" not in text
+    assert text.count("Assumed, not given, for the total volume: number of panels 1.") == 1
 
 
 @pytest.mark.parametrize("length,panel", [(5.0, (2.5, 0.8, 0.5)), (4.0, (5.0, 0.4, 0.5))])

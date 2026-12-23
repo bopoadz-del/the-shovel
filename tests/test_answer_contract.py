@@ -19,7 +19,6 @@ def _lines(text: str) -> list[str]:
 PADDED_CALC_A = (
     "Maximum bending moment M = 45 kN·m.\n"
     "M = wL²/8 = 10 × 6² / 8 = 45 kN·m\n"
-    "This is a deterministic statics calculation and the result is a certified calculation.\n"
     "Two notes on the inputs:\n"
     "- Load factors were not applied; a factored design load would raise the moment.\n"
     "- Self-weight of the member is not included.\n"
@@ -29,7 +28,6 @@ PADDED_CALC_A = (
 )
 
 PADDED_CALC_B = (
-    "Here is the result you asked for, computed by the platform calculator.\n"
     "Concrete volume = 12.6 m³\n"
     "V = L × W × D = 7 × 4 × 0.45 = 12.6 m³\n"
     "A few caveats:\n"
@@ -51,9 +49,9 @@ ROWS = [
 
 @pytest.mark.parametrize("text, first, second, gone", [
     (PADDED_CALC_A, "Maximum bending moment M = 45 kN·m", "M = wL²/8 = 10 × 6² / 8 = 45 kN·m",
-     ("notes", "load factor", "self-weight", "let me know", "deterministic")),
+     ("notes", "load factor", "self-weight", "let me know")),
     (PADDED_CALC_B, "Concrete volume = 12.6 m³", "V = L × W × D = 7 × 4 × 0.45 = 12.6 m³",
-     ("summary", "wastage", "caveat", "here is the result")),
+     ("summary", "wastage", "caveat")),
 ])
 def test_padded_calculation_is_figure_plus_working(text, first, second, gone):
     out = answer_contract.apply(text)
@@ -127,7 +125,7 @@ def test_a_summary_with_a_new_figure_survives(text, kept):
 # ── Rule 3: machinery words and index counts are removed ────────────────────
 
 @pytest.mark.parametrize("text, first", [
-    (("The search returned three passages from the retrieved documents on blockwork.\n"
+    (("I searched the project documents for blockwork output.\n"
      "Blockwork output is 10 m² per mason-day for 200 mm blocks.\n"), "Blockwork output is 10 m²"),
     (("I searched the project documents for plastering rates.\n"
      "Plastering output is 12 m² per day for two coats.\n"), "Plastering output is 12 m²"),
@@ -138,34 +136,18 @@ def test_search_narration_lead_goes_figures_stay(text, first):
     assert "search" not in out.text.lower()
 
 
-@pytest.mark.parametrize("text, figures, gone, coverage", [
-    (("The delay damages are 25,000 per day, calculated using the pre-dispatch calculator.\n"
-     "Based on the retrieved documents, the cap is 10% of the contract sum.\n6 of 9 project documents indexed\n"),
-     ("25,000 per day", "10% of the contract sum"), ("pre-dispatch", "calculator", "retrieved", "indexed", "6 of 9"),
-     {"indexed": 6, "total": 9}),
-    ("The deterministic calculation gives 12.5 m³ of concrete.\n",
-     ("12.5 m³",), ("deterministic",), None),
-    ("The moment is 45 kN·m using the platform calculator with a span of 6 m.\n",
-     ("45 kN·m", "6 m"), (), None),
-    ("The load is 10 kN per m via the platform calculator.\n",
-     ("10 kN per m",), ("calculator",), None),
+@pytest.mark.parametrize("text", [
+    "The delay damages are 25,000 per day, calculated using the pre-dispatch calculator.",
+    "The deterministic calculation gives 12.5 m³ of concrete.",
+    "The moment is 45 kN·m using the platform calculator with a span of 6 m.",
+    "Curing is by wet hessian. The search returned three passages on formwork.",
+    "The curing period is not stated in the retrieved text.",
 ])
-def test_a_figure_and_its_unit_survive_machinery_in_the_same_sentence(text, figures, gone, coverage):
-    out = answer_contract.apply(text)
-    for fig in figures:
-        assert fig in out.text
-    for word in gone:
-        assert word not in out.text.lower()
-    assert out.coverage == coverage
-
-
-@pytest.mark.parametrize("text, kept", [
-    ("Curing is by wet hessian. The search returned three passages on formwork.", "Curing is by wet hessian."),
-    ("Formwork is struck by hand. The retrieved documents cover formwork.", "Formwork is struck by hand."),
-])
-def test_a_plain_sentence_beside_machinery_stays(text, kept):
-    out = answer_contract.apply(text)
-    assert out.text == kept
+def test_a_sentence_that_says_how_the_answer_was_made_stays_as_written(text):
+    # 23 Dec 2026: the contract no longer edits a sentence for the words in it.
+    out = answer_contract.apply(text + "\n6 of 9 project documents indexed\n")
+    assert out.text.strip() == text
+    assert out.coverage == {"indexed": 6, "total": 9}
 
 
 @pytest.mark.parametrize("text", [

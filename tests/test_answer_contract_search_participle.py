@@ -1,70 +1,26 @@
-"""Contract rule 3: a search participle used as an adjective is rewritten in
-place, never kept and never used to drop the sentence.
-
-"the retrieved rows" tells the reader how the answer was made, not what the
-documents say. The sentence around it often carries the refusal itself
-("X is not in the retrieved text"), and rule 3 keeps a negative sentence as
-written, so the word used to reach the reader. The rewrite keeps the scope
-of the claim ("the rows I read") and the sentence's meaning.
+"""The words of a search ("retrieved", "fetched") in an answer are the model's
+own and stay as written. 23 Dec 2026: the contract used to rewrite them in
+place; it changed right answers and a document's own words with them.
 
 Every input here is written for this test; none is product output.
 """
 
 from __future__ import annotations
 
-import re
-
 import pytest
 
 from app.agents import answer_contract
 
-_SEARCH_WORD = re.compile(r"\b(?:retrieved|fetched|passages?|excerpts?|chunks?)\b", re.IGNORECASE)
 
 
-# ── It goes: adjective uses, in refusals and in figure sentences ────────────
-
-@pytest.mark.parametrize("text, kept", [
-    # A refusal: the absence and its scope both stay.
-    ("The curing period is not stated in the retrieved text.",
-     "The curing period is not stated in the text I read."),
-    ("Neither paving area is in the fetched rows, so no comparison can be made.",
-     "Neither paving area is in the rows I read, so no comparison can be made."),
-    # A noun phrase of more than one word, followed by a prepositional phrase.
-    ("No row for handrails appears in the retrieved bill rows for this section.",
-     "No row for handrails appears in the bill rows I read for this section."),
-    # Opening the sentence: the capital moves to the noun.
-    ("Retrieved rows are a partial view of the schedule, not the whole sheet.",
-     "Rows I read are a partial view of the schedule, not the whole sheet."),
-    # After its noun, pointing back at a document the sentence names.
-    ("The only waterproofing note retrieved from it is a general clause on membranes.",
-     "The only waterproofing note read from it is a general clause on membranes."),
-    # A search-unit noun is machinery too: in the reader's words, documents.
-    ("No lintel schedule is in the retrieved passages.",
-     "No lintel schedule is in the documents I read."),
-    ("The sill height is not given in the fetched context.",
-     "The sill height is not given in the documents I read."),
+@pytest.mark.parametrize("text", [
+    "Neither paving area is in the fetched rows, so no comparison can be made.",
+    "No row for handrails appears in the retrieved bill rows for this section.",
+    "Cover to footings is 75 mm in the retrieved material.",
+    "Doors:\n- retrieved rows list 14 doors on level 1\n- 9 doors on level 2",
 ])
-def test_a_search_participle_is_rewritten_and_the_sentence_stays(text, kept):
-    out = answer_contract.apply(text).text
-    assert out == kept
-    assert not _SEARCH_WORD.search(out)
-
-
-@pytest.mark.parametrize("text, figure", [
-    ("Cover to footings is 75 mm in the retrieved material.", "75 mm"),
-    ("The fetched rows give 1,240 m² of blockwork on level 2.", "1,240 m²"),
-])
-def test_a_figure_in_the_sentence_is_untouched(text, figure):
-    out = answer_contract.apply(text).text
-    assert figure in out
-    assert not _SEARCH_WORD.search(out)
-
-
-def test_a_bullet_keeps_its_bullet():
-    text = "Doors:\n- retrieved rows list 14 doors on level 1\n- 9 doors on level 2"
-    out = answer_contract.apply(text).text
-    assert "- rows I read list 14 doors on level 1" in out
-    assert "- 9 doors on level 2" in out
+def test_a_search_word_stays_as_the_model_wrote_it(text):
+    assert answer_contract.apply(text).text == text
 
 
 # ── It stays: the same words that are not the search ───────────────────────

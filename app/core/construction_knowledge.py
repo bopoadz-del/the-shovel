@@ -72,7 +72,8 @@ def get_system_prompt() -> str:
     return ""
 
 def enforce_critical_rules(text: str, procedure_text: str,
-                           document_names: Optional[List[str]] = None) -> List[Dict]:
+                           document_names: Optional[List[str]] = None,
+                           rule: Optional[Dict[str, Any]] = None) -> List[Dict]:
     """
     Check ``text`` against what the project's own design-review procedure
     states, and return one violation dict per status word the procedure
@@ -86,9 +87,10 @@ def enforce_critical_rules(text: str, procedure_text: str,
     ``procedure`` is the catalogue kind. ``procedure_id`` is the live
     procedure document's own code when ``document_names`` (the active
     project's documents, read at run time) contains one of that kind, else
-    the kind id.
+    the kind id. ``rule`` is the rule already read from the procedure
+    (``design_review_rule_given``), when the caller has it.
     """
-    rule = design_review_rule_from_text(procedure_text)
+    rule = rule or design_review_rule_from_text(procedure_text)
     violations = []
     for status in rule["forbidden_statuses"]:
         if re.search(rf"(?<![A-Za-z]){re.escape(status)}(?![A-Za-z])", text or "",
@@ -246,7 +248,45 @@ def _status_key(word: str) -> str:
     return re.sub(r"[\s_\-]+", " ", str(word or "")).strip().upper()
 
 
-def validate_design_status(status: str, procedure_text: str) -> Tuple[Optional[bool], str]:
+def _status_words(given: Any) -> List[str]:
+    """Status words given as a list, or as one text with commas between."""
+    parts = given if isinstance(given, (list, tuple)) else re.split(r"[,;\n]", str(given or ""))
+    return [t for t in (_status_token(p).strip("`") for p in parts) if t]
+
+
+def design_review_rule_given(procedure_text: str, forbidden: Any = None,
+                             allowed: Any = None) -> Tuple[Optional[Dict[str, Any]], str]:
+    """The rule as the caller read it from the procedure: the status words it
+    forbids and the ones it lists. Reading a procedure is the caller's work;
+    this only checks that each word stands in ``procedure_text``. What the
+    caller leaves out is still read from the text: a forbidden word it did not
+    name stays forbidden (unless it named that word as allowed), and the
+    allowed list stands when it gave none. Returns ``(rule, "")``,
+    ``(None, "")`` when no words are given, or ``(None, reason)`` when a word
+    is not in the text."""
+    words = {"forbidden_statuses": _status_words(forbidden), "allowed_statuses": _status_words(allowed)}
+    if not any(words.values()):
+        return None, ""
+    body = _status_key(procedure_text)
+    absent = [w for ws in words.values() for w in ws
+              if not re.search(rf"(?<![A-Z]){re.escape(_status_key(w))}(?![A-Z])", body)]
+    if absent:
+        return None, "The procedure text given does not contain: " + ", ".join(absent) + "."
+    read = design_review_rule_from_text(procedure_text)
+
+    def _others(name: str, besides: List[str]) -> List[str]:
+        held = {_status_key(w) for w in besides}
+        return [w for w in read[name] if _status_key(w) not in held]
+
+    named = words["forbidden_statuses"] + words["allowed_statuses"]
+    words["forbidden_statuses"] += _others("forbidden_statuses", named)
+    if not words["allowed_statuses"]:
+        words["allowed_statuses"] = _others("allowed_statuses", words["forbidden_statuses"])
+    return {**words, "review_period": None}, ""
+
+
+def validate_design_status(status: str, procedure_text: str,
+                           rule: Optional[Dict[str, Any]] = None) -> Tuple[Optional[bool], str]:
     """Whether ``status`` may be written on a design document under the
     project's own design-review procedure (``procedure_text``), read with
     ``design_review_rule_from_text``. Returns ``(valid, message)``.
@@ -255,9 +295,10 @@ def validate_design_status(status: str, procedure_text: str) -> Tuple[Optional[b
     statuses a design document may carry, a status outside that list is not
     valid. Where it forbids some and lists none, any other status is not
     forbidden by it. A procedure that states neither gives ``(None, message)``:
-    there is nothing to check against. Nothing is shipped.
+    there is nothing to check against. Nothing is shipped. ``rule`` is the
+    rule already read (``design_review_rule_given``), when the caller has it.
     """
-    rule = design_review_rule_from_text(procedure_text)
+    rule = rule or design_review_rule_from_text(procedure_text)
     given = _status_key(status)
     forbidden = rule["forbidden_statuses"]
     allowed = rule["allowed_statuses"]

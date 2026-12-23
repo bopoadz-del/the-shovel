@@ -325,11 +325,11 @@ async def test_resource_histogram_workflow_and_tool_agree_on_periods(monkeypatch
     # workflow's delivered answer is prose, so the periods are read here instead.
     captured: list = []
 
-    async def _spy(action, result, message):
+    def _spy(action, result):
         captured.append(result)
         return "render-stub"
 
-    monkeypatch.setattr(pr, "_synthesize_answer", _spy)
+    monkeypatch.setattr(pr, "_render_container_result", _spy)
 
     def _env(wk):
         return {"action": "resource_histogram", "schedule_file": _XER,

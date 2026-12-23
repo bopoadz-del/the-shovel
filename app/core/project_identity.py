@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
+import os
 import re
 from collections.abc import Iterable
 from typing import Any
@@ -98,19 +99,23 @@ def _in_library(word: str) -> bool:
         return _LIBRARY_SEEN[key]
     found = False
     try:
-        from sqlalchemy import select
+        from sqlalchemy import text as sql
+        from sqlalchemy import bindparam
 
         from app.core import projects
-        from app.core.models import RagChunk
+        from app.core.models import rag_chunk_table_name
         from app.core.rag.retriever import _general_knowledge_project_ids
 
         ids = [i for i in _general_knowledge_project_ids() if i]
         if ids:
             pattern = re.compile(r"(?<![A-Za-z0-9])" + re.escape(word) + r"(?![A-Za-z0-9])", re.IGNORECASE)
             with projects.SessionLocal() as session:
+                # The table the search reads, by the same setting.
+                table = rag_chunk_table_name(os.getenv("RAG_VECTOR_NAMESPACE", "v2").strip())
                 rows = session.execute(
-                    select(RagChunk.text).where(RagChunk.project_id.in_(ids),
-                                                RagChunk.text.ilike(f"%{word}%")).limit(20)
+                    sql(f"SELECT text FROM {table} WHERE project_id IN :ids "
+                        "AND LOWER(text) LIKE :word LIMIT 20").bindparams(bindparam("ids", expanding=True)),
+                    {"ids": ids, "word": f"%{key}%"},
                 ).scalars().all()
             found = any(pattern.search(t or "") for t in rows)
     except Exception:  # noqa: BLE001 -- unknown is "not generic": the word stays an identity member
@@ -226,12 +231,24 @@ class Redactor:
         #: this many characters so a name split across chunks is still caught.
         self.span = max([len(n) for n in names] + [len(m) for m in self.members] + [64])
 
+    def _title(self, name: str) -> str:
+        """The display title that stands for a file name found in a text. A
+        name made only of words the platform itself uses ("Health & Safety
+        Plan", "APPROVAL") tells nobody whose file it is and is ordinary
+        wording: it stays as written. Looked up when such a name is met,
+        never for every file of the project; with its extension, or with a
+        figure or a code in it, it is a file's name and is replaced."""
+        words = re.findall(r"[^\W_]+", name)
+        if not _EXT_RE.search(name) and all(w.isalpha() and is_generic(w) for w in words):
+            return name
+        return self.titles[name]
+
     def text(self, value: Any) -> Any:
         if not isinstance(value, str) or not value:
             return value
         out = value
         if self._title_re is not None:
-            out = self._title_re.sub(lambda m: self.titles[m.group(0)], out)
+            out = self._title_re.sub(lambda m: self._title(m.group(0)), out)
         if self._member_re is not None:
             out = self._member_re.sub(self.replacement, out)
         if self.closed:

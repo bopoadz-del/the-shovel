@@ -439,7 +439,7 @@
     },
     {
       "id": "tool:fetch_document",
-      "fingerprint": "sha256:179f4bc4ad4e3494",
+      "fingerprint": "sha256:4062e45618db1e0e",
       "stage": 100,
       "approved": true,
       "purpose": "Reads one document's text by id or exact stored name, a fixed length at a time (partial_read: part of a scan). A long one comes in parts: read_to of its length (of) ends this part; next gives the call for the next part (start); or search inside it by document_id. Of several sharing a name the project's own is read first; the others are reached by id; a value naming none lists names holding it.",
@@ -469,10 +469,10 @@
     },
     {
       "id": "tool:list_project_documents",
-      "fingerprint": "sha256:26eecedad22f023e",
+      "fingerprint": "sha256:679c117a25f51d98",
       "stage": 100,
       "approved": true,
-      "purpose": "Lists the documents this project holds, newest first: the total, then a page of up to limit entries (default 100, at most 200; next_offset asks for the next), each with document id, file name, type and size. It reads no document's text; two entries with the same file name are told apart by id.",
+      "purpose": "Lists the documents this project holds, newest first: the total, then a page of up to limit entries (default 100, at most 200; next_offset asks for the next), each with document id, file name, type and size. It reads no document's text; two entries with the same file name are told apart by id. With filename (words of the name) or doc_type it lists only the documents that match, and matching counts them; when none matches, types says which types the project holds.",
       "not_to_be_confused_with": [
         {
           "id": "tool:search_project_documents",
