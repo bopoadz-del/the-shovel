@@ -13,7 +13,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+pytest.importorskip("playwright.sync_api")
+from playwright.sync_api import Page, expect  # noqa: E402
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "ui_phys"
 
