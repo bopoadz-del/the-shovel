@@ -159,8 +159,8 @@
   "skills": [
     {
       "id": "skill:contracts.c1",
-      "fingerprint": "sha256:e391e05ec63419b6",
-      "approved": true,
+      "fingerprint": "sha256:41cad329e63a8843",
+      "approved": false,
       "purpose": "Variation or extension-of-time notice in four lanes kept apart (fact chronology, entitlement, time, money), ending on the hold-point line; it invents no clause, date or amount and asserts no entitlement.",
       "not_to_be_confused_with": [
         {
@@ -169,12 +169,27 @@
         }
       ],
       "stage": 50,
+      "steps": [
+        "Classify the event: directed variation, constructive variation, delay only, delay with cost, late instruction, unforeseen condition, or UNKNOWN.",
+        "Write the fact chronology as dated bullets, each with its source document.",
+        "State the entitlement pathway in plain words and the clause as supplied or UNKNOWN. Use the contract clause lookup only when the contract is in the index.",
+        "Time lane: activities affected, float status only if the programme supplied it, days claimed only when calculated from supplied dates by the formula executor.",
+        "Money lane: a table of supplied rates and quantities, subtotal only what was supplied, exclusions flagged, otherwise QUANTUM NOT PRICED.",
+        "Records list: diary dates, photos, RFIs, instructions, by reference.",
+        "Questions for the project manager before anything is issued."
+      ],
+      "done_when": "the four lanes do not leak into each other, every number has a source or is UNKNOWN, the issue block is explicit.",
+      "refusals": [
+        "inventing clause numbers, notice periods, time bars, days, hours or money.",
+        "calling a notice a claim when the contract says notice.",
+        "mixing delay cost into the days line."
+      ],
       "verified_by": "read"
     },
     {
       "id": "skill:contracts.c2",
-      "fingerprint": "sha256:975a7e119dfbf5e4",
-      "approved": true,
+      "fingerprint": "sha256:16a23fbbacdb3325",
+      "approved": false,
       "purpose": "Contract notice letter under a named clause and its time limit: the evidenced facts with dates, what is reserved and what the recipient is asked to do, neutral and under 400 words; it asserts no entitlement and invents no date.",
       "not_to_be_confused_with": [
         {
@@ -183,21 +198,50 @@
         }
       ],
       "stage": 50,
+      "steps": [
+        "identify the clause and time limit from the contract text in the index or from the user",
+        "chronology of facts with dates and only what can be evidenced",
+        "effect so far with \"to be updated\"",
+        "what is reserved",
+        "what the recipient is asked to do",
+        "keep under 400 words, neutral"
+      ],
+      "done_when": "the clause and time limit are stated, the unevidenced list is present, no entitlement is asserted.",
+      "refusals": [
+        "adjectives about fairness or conduct.",
+        "accusations.",
+        "any statement of entitlement a lawyer has not confirmed.",
+        "invented dates."
+      ],
       "verified_by": "read"
     },
     {
       "id": "skill:contracts.c3",
-      "fingerprint": "sha256:85d372e68b539adc",
-      "approved": true,
+      "fingerprint": "sha256:9523374967c2a004",
+      "approved": false,
       "purpose": "Request for information: one question to the designer or engineer, with the documents and revisions cited, a proposed interpretation and the required-by date or UNKNOWN; never more than one question, never a design solution as if agreed.",
       "not_to_be_confused_with": [],
       "stage": 50,
+      "steps": [
+        "cite the documents and revisions",
+        "state the gap or conflict in one paragraph",
+        "propose an interpretation and its basis",
+        "state the required-by date from the programme or UNKNOWN",
+        "note cost or time consequence only if supplied",
+        "log the RFI id and status"
+      ],
+      "done_when": "one question, cited references, a date or UNKNOWN, status recorded.",
+      "refusals": [
+        "more than one question per RFI.",
+        "proposing a design solution as if agreed.",
+        "inventing a required-by date not derived from the programme supplied."
+      ],
       "verified_by": "read"
     },
     {
       "id": "skill:contracts.c4",
-      "fingerprint": "sha256:c7eb55470d76daa0",
-      "approved": true,
+      "fingerprint": "sha256:4bf8f0ddc404151c",
+      "approved": false,
       "purpose": "Change-event timeline: every dated event from the documents named, each with its source and marked trigger, response, background or consequence, in date order, with gaps flagged; no date is invented or inferred.",
       "not_to_be_confused_with": [
         {
@@ -206,12 +250,24 @@
         }
       ],
       "stage": 50,
+      "steps": [
+        "extract each dated event with source",
+        "mark each as trigger, response, background or consequence",
+        "flag gaps longer than the notice period if the period was supplied, otherwise flag gaps as \"period UNKNOWN\"",
+        "list documents referred to but not supplied"
+      ],
+      "done_when": "every row has a source, no undated row exists, gaps are visible.",
+      "refusals": [
+        "inventing or inferring dates.",
+        "filling gaps with assumption.",
+        "ordering by narrative instead of date."
+      ],
       "verified_by": "read"
     },
     {
       "id": "skill:contracts.c5",
-      "fingerprint": "sha256:fd99d142b6801bd0",
-      "approved": true,
+      "fingerprint": "sha256:bd1973de83a1597b",
+      "approved": false,
       "purpose": "Evidence ledger: the statements offered split into single items, each typed (fact, document, inference, assumption, hearsay, missing) and rated for strength, each key gap a check with an owner; it does not conclude when the ledger says not yet.",
       "not_to_be_confused_with": [
         {
@@ -220,12 +276,25 @@
         }
       ],
       "stage": 50,
+      "steps": [
+        "split statements into atomic items",
+        "type each item",
+        "rate strength (strong, medium, weak, missing) and relevance (high, medium, low) with a reason",
+        "name the three to five gaps most likely to change the conclusion",
+        "convert each gap into the fastest check with an owner"
+      ],
+      "done_when": "contradictions are highlighted not smoothed, every row has a source or is marked missing.",
+      "refusals": [
+        "grading a compound statement as a whole.",
+        "treating seniority, repetition or confidence as evidence.",
+        "concluding when the ledger says do not conclude yet."
+      ],
       "verified_by": "read"
     },
     {
       "id": "skill:contracts.c6",
-      "fingerprint": "sha256:d9f57a645830acc1",
-      "approved": true,
+      "fingerprint": "sha256:21ac5a9353b16d47",
+      "approved": false,
       "purpose": "Risk register with controls: each risk as event, cause and consequence, rated on the project's own scales or marked UNRATED, with a response, owner and due date; no numeric score where the project has not defined its scales.",
       "not_to_be_confused_with": [
         {
@@ -234,22 +303,44 @@
         }
       ],
       "stage": 50,
+      "steps": [
+        "write each risk as event, cause, consequence",
+        "rate with the supplied scales or mark UNRATED",
+        "assign prevent, reduce, transfer or accept with owner and due date",
+        "define a leading signal and threshold per priority risk",
+        "keep stop conditions in a separate list"
+      ],
+      "done_when": "no rating exists without a scale, every priority risk has an owner and a signal.",
+      "refusals": [
+        "numeric scores when the project has not defined the scales.",
+        "mixing legal, safety or regulatory stop conditions into a relative ranking."
+      ],
       "verified_by": "read"
     },
     {
       "id": "skill:contracts.c7",
-      "fingerprint": "sha256:486474b89dc970a0",
-      "approved": true,
+      "fingerprint": "sha256:67a2329aab777f01",
+      "approved": false,
       "purpose": "Contract clause map: the indexed contract searched by category (payment, variations, time, notices, disputes, insurance, warranty and defects, indemnity, liquidated damages, taking over), each hit with document, page and the clause's own heading, every category with no hit marked NOT FOUND; no clause number outside the index and no legal conclusion.",
       "not_to_be_confused_with": [],
       "stage": 50,
+      "steps": [
+        "run the clause lookup per category using FIDIC-style and common vocabulary (payment certificate, retention, variation, extension of time, notice, dispute board, insurance, defects, indemnity, liquidated damages, taking over)",
+        "list each hit with document, page and the clause's own heading",
+        "mark categories with no hit as NOT FOUND"
+      ],
+      "done_when": "every category is either cited or NOT FOUND.",
+      "refusals": [
+        "quoting a clause number not found in the index.",
+        "summarising a clause as a legal conclusion."
+      ],
       "verified_by": "read"
     }
   ],
   "chains": [
     {
       "id": "monthly_values_to_delay_damages",
-      "fingerprint": "sha256:61dd1e0248d5a5e8",
+      "fingerprint": "sha256:10a96e519eb7f707",
       "approved": false,
       "purpose": "Delay damages at the contract's rate where the contract amount is the sum of the monthly work values forecast: the contractor cash flow gives that contract value, which is the contract amount of the daily delay damages, totalled over the days of delay. No cap is applied.",
       "steps": [
@@ -460,10 +551,10 @@
     },
     {
       "id": "workflow:variation_order_manager",
-      "fingerprint": "sha256:88a6479da1377e45",
+      "fingerprint": "sha256:3c7bbb9a383c3896",
       "stage": 100,
-      "approved": true,
-      "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days).",
+      "approved": false,
+      "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days). Inside variation_data, prelim_percent, overhead_percent and profit_percent are the contract's or the user's own (0.10 for 10 percent); one not given is not the contract's figure, and the answer names it as one to confirm.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:change_order_impact",

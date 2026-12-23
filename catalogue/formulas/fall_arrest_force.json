@@ -20,7 +20,7 @@
       },
       {
         "name": "free_fall_m",
-        "label": "free-fall distance",
+        "label": "free-fall distance: lanyard length plus the height of the harness ring above the anchor (minus, when the anchor is higher)",
         "type": "number",
         "unit": "m",
         "range": [

@@ -8,7 +8,7 @@
     "inputs": [
       {
         "name": "monthly_value",
-        "label": "projected monthly work value (series)",
+        "label": "projected monthly work value (series), every month of the contract",
         "type": "series",
         "unit": "currency",
         "range": [
@@ -32,7 +32,7 @@
       },
       {
         "name": "advance_percent",
-        "label": "advance, percent of the contract value",
+        "label": "advance, percent of the contract value (the sum of the months given)",
         "type": "number",
         "unit": "%",
         "range": [
@@ -56,7 +56,7 @@
       },
       {
         "name": "payment_lag_days",
-        "label": "payment lag, days",
+        "label": "payment lag in days, from the month's claim to the money received: the time to certify an interim payment plus the time to pay it",
         "type": "number",
         "unit": "days",
         "range": [
