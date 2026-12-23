@@ -557,8 +557,8 @@
     },
     {
       "id": "skill:qaqc.s3",
-      "fingerprint": "sha256:955e008fbfd92de3",
-      "approved": false,
+      "fingerprint": "sha256:971735357fb24cbf",
+      "approved": true,
       "purpose": "Daily site diary: the day's notes under fixed headings (weather, labour and plant, activities, deliveries, instructions, visitors, delays, incidents), every number as given or UNKNOWN, delays as the stated cause with who stated it, and a to-confirm list; it fills no count that was not given.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -567,7 +567,6 @@
         "write the notes under the fixed headings (weather, labour and plant, activities, deliveries, instructions, visitors, delays, incidents)",
         "give every number as given or UNKNOWN",
         "give each delay as the stated cause with who stated it",
-        "list what each photo shows under its file name as an observation with the detector's certainty, apart from the notes; a photo not analysed is listed as not analysed",
         "end with a to-confirm list"
       ],
       "done_when": "every heading is filled from the notes, every number is as given or UNKNOWN, and the to-confirm list closes the diary.",

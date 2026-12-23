@@ -471,10 +471,10 @@
       "verified_by": "read"
     },
     {
-      "id": "safety.craft.a_safety_check_from_site_photos",
+      "id": "safety.craft.site_photos_in_a_safety_check_and_a_daily_report",
       "kind": "note",
-      "text": "A safety check from site photos. Report photo by photo what was seen and how sure the detector was, then the hazard it may show and the control for it, removing the hazard first and protective equipment last. Judge seriousness from what could happen at that place and from the project's own safety plan, quoted, and say what needs a person to look on site. A photo not analysed, or one in which nothing was detected, is never reported as compliant.",
-      "source": "what the platform offers through its own site photo safety workflow, put in words as general practice",
+      "text": "Site photos in a safety check and in a daily report. A safety check reports photo by photo what was seen and how sure the detector was, then the hazard it may show and the control for it, removing the hazard first and protective equipment last. Judge seriousness from what could happen at that place and from the project's own safety plan, quoted, and say what needs a person to look on site. A photo not analysed, or one in which nothing was detected, is never reported as compliant. In a daily report (skill:qaqc.s3), what each photo shows is listed under its file name as an observation with the detector's certainty, apart from the notes, and a photo not analysed is listed as not analysed.",
+      "source": "what the platform offers through its own site photo safety and daily report workflows, put in words as general practice",
       "date": "2026-12-24",
       "validated": false,
       "validated_by": null,
