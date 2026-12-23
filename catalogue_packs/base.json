@@ -32,11 +32,12 @@
     },
     {
       "id": "formula:calendar_date_step",
-      "fingerprint": "sha256:383c6f9603d63798",
+      "fingerprint": "sha256:6164db6e88f3e377",
       "approved": false,
-      "purpose": "Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. The days a task has between its programme start and finish are days_counting_both_dates, since both dates are worked; with rest_days, the weekly days off of the project's working week, working_days leaves those out. Whether work fits its dates is judged on these, not on elapsed_days. A duration already known in days is not passed to this calculator at all.",
+      "purpose": "Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.",
       "not_to_be_confused_with": [],
       "stage": 50,
+      "when_not": "When the days a task has between its programme start and finish are wanted, elapsed_days is not the count: both dates are worked, so it is days_counting_both_dates, and with rest_days, the weekly days off of the project's working week, working_days. Whether work fits its dates is judged on these.",
       "verified_by": "read"
     },
     {
