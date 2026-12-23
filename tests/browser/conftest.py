@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("playwright.sync_api")
+# No skip here: a named browser test loads this file before collection starts,
+# where a skip is a crash. Each test file skips itself without the browser package.
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = REPO / "tests" / "fixtures" / "ui_phys"

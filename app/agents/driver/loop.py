@@ -59,8 +59,7 @@ _FINISH = ("No more tool calls are available for this question. Answer the user 
 
 
 def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
-               platform: bool = False, turn_id: Optional[str] = None,
-               model_version: Optional[str] = None) -> tuple:
+               platform: bool = False) -> tuple:
     """The one check before a driver answer leaves: an attribution no
     evidence record backs is removed (citation_provenance.gate), and every
     figure is marked with the step result it traces to, or that none holds
@@ -74,18 +73,6 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
     # The text's length after each stage, for the turn's trace: a stage
     # that cuts an answer to a stub is named by the numbers (lengths only).
     stages: List[tuple] = [("model", len(answer.strip()))]
-    assertions_removed: List[str] = []
-    if not platform:
-        # The platform's own words (a calculator's question, a rendered
-        # result) ARE the turn's evidence; only the model's text is gated.
-        # A formula/kernel the model asserts must be backed by this turn's
-        # own calculator run or catalogue lookup, checked before the
-        # identifiers are rendered readable (after, the name is gone).
-        from app.agents.driver import assertion_gate
-
-        answer, assertions_removed = assertion_gate.enforce(
-            answer, msgs, turn_id=turn_id, model_version=model_version)
-        stages.append(("assertion_gate", len(answer.strip())))
     # No registry identifier leaves: each becomes the name a user reads.
     answer, identifiers = render.readable(answer)
     stages.append(("readable", len(answer.strip())))
@@ -114,7 +101,6 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
             out = out.replace(stored, title)
     report = {
         "identifiers_replaced": identifiers,
-        "assertions_removed": assertions_removed,
         "figures_unsourced": [e["figure"] for e in trail if not e.get("source")],
         "stages": stages,
         "passages_read": sum(1 for r in cp.build_evidence(None, msgs, tool_passages=True).records
@@ -450,7 +436,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     used: List[str] = []
     ran: List[tuple] = []  # (tool, arguments) of every tool run, for the credit lines
     computed: List[tuple] = []  # (envelope, inputs) of every calculation that succeeded
-    tabled: List[list] = []  # every list of per-period / per-item rows another tool returned
     model_answered = False
     failed: List[tuple] = []  # (tool, its own error) of every run that failed
     succeeded = False  # any tool run this turn came back ok
@@ -532,8 +517,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 return None
             sent.append(piece)
             return {"type": "token", "content": piece}
-        checked, trail, report = exit_check(piece, _trail(), shared=model_text, platform=not model_text,
-                                            turn_id=turn_id, model_version=driver.model() or None)
+        checked, trail, report = exit_check(piece, _trail(), shared=model_text, platform=not model_text)
         # The checks tidy whitespace; the piece's own ending (a line break
         # between list items or paragraphs) belongs to the answer's layout.
         ending = piece[len(piece.rstrip()):]
@@ -574,15 +558,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # the model places it; what the model writes is what is shown.
     refused: Dict[str, Dict[str, Any]] = {}
     filled_from_ask: set = set()  # workflows whose inputs were read from the ask once
-    # Consult-before-refusal: once per turn, a declining reply with the
-    # catalogue unconsulted earns one nudge and one more step (never a loop:
-    # a second decline after the nudge is the final answer).
-    catalogue_consulted = False  # catalogue_lookup ran this turn
-    catalogue_nudged = False  # the consult nudge already went out this turn
-    # A whole reply the model already wrote that is not on the screen: a held
-    # decline (the nudge), or what stood beside tool calls. Shown if the
-    # provider then refuses the next round.
-    whole_reply: List[str] = []
+    # What the model wrote beside its last tool calls and is not on the
+    # screen. Shown if the provider then refuses the next round.
     beside_calls: List[str] = []
     step = 0
     ceiling = False  # the safety ceiling ended the turn, not the model
@@ -609,13 +586,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         buffer, held, result, scan = "", None, None, []
         _drop_opening()
         written[0] = streamed[0] = 0
-        from app.agents.missing_input import declines_for_lack
-        # A leading run of decline-like sentences is held, not streamed: if
-        # the reply ends while still declining, the consult-nudge decision
-        # below runs before any of it is shown. The first sentence that does
-        # not decline flushes the run through the normal release path and
-        # streaming continues as usual (never a whole-reply buffer).
-        pending: Optional[List[str]] = []
         async for kind, value in llm.stream(agent, msgs, offered, model=driver.model()):
             if kind == "done":
                 result = value
@@ -629,19 +599,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 if cut is None:
                     break
                 sentence, buffer = buffer[:cut], buffer[cut:]
-                if pending is not None:
-                    if declines_for_lack(sentence):
-                        pending.append(sentence)
-                        continue
-                    # The run was an opening, not the answer: show it through
-                    # the normal one-sentence-held path, then stream on.
-                    for earlier in pending:
-                        if held is not None:
-                            event = await off_loop(_release, held)
-                            if event:
-                                yield event
-                        held = earlier
-                    pending = None
                 if held is not None:
                     event = await off_loop(_release, held)
                     if event:
@@ -649,17 +606,17 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 held = sentence
         if result is None or result["status"] != "success":
             # Refused after the answer was already written: the user keeps the
-            # answer. It was written when a whole reply was held back, or when
+            # answer. It was written when
             # what stood beside the last calls (on the screen or held) states a
             # figure this turn's tools or documents returned.
             _words, beside, _report = await off_loop(exit_check, "".join(beside_calls), _trail(), shared=True)
             stated = any(e.get("traces_to") or e.get("doc_name") for e in (*provenance, *beside))
-            if streamed[0] or not (whole_reply or stated):
+            if streamed[0] or not stated:
                 yield {"type": "error", "message": (result or {}).get("error") or "The language model did not answer."}
                 return
             _LOG.warning("driver: refused after the answer was written; the answer stands: %s",
                          (result or {}).get("error"))
-            for piece in whole_reply or beside_calls:
+            for piece in beside_calls:
                 event = await off_loop(_release, piece)
                 if event:
                     yield event
@@ -675,33 +632,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # ended (a length and a reason only, never the text).
         trace[-1].update(finish=finish, reply_chars=len(message.get("content") or ""))
         if calls:
-            whole_reply, beside_calls = [], [p for p in (*opening, *(pending or ()), held, buffer) if p]
+            beside_calls = [p for p in (*opening, held, buffer) if p]
             _drop_opening()  # a preamble beside tool calls: not shown
-        if (not calls and not catalogue_nudged and not catalogue_consulted
-                and step + 1 < rounds
-                and any((t.get("function") or {}).get("name") == catalogue.LOOKUP for t in offered)):
-            # The model's reply is about to end the turn. A reply that
-            # declines for lack of data, with the catalogue never consulted,
-            # earns ONE nudge and one more step: the model itself checks
-            # whether the catalogue computes or answers this. The decision
-            # counts turn state only (a lookup ran, the nudge went out, a
-            # step remains); the pure text test decides "declines".
-            if declines_for_lack(str(message.get("content") or "")):
-                catalogue_nudged = True
-                _LOG.info("consult-before-refusal: declining reply with catalogue unconsulted; nudging")
-                # The next step sees the decline it is answering. The held
-                # pending opening is dropped with the step, never shown.
-                msgs.append({"role": "assistant", "content": str(message.get("content") or "")})
-                msgs.append({"role": "system", "content": catalogue.CONSULT_NUDGE})
-                whole_reply = [p for p in (*(pending or ()), held, buffer) if p]
-                continue
         if not calls:
             # A reply with no words (empty, or markdown alone) is not shown;
-            # the turn is then answered from its tool results below. A held
-            # decline the nudge did not claim is shown once, here.
-            pieces = list(pending or ())
-            pieces += [held, buffer] if has_words((held or "") + buffer) else []
-            for piece in pieces:
+            # the turn is then answered from its tool results below.
+            for piece in ([held, buffer] if has_words((held or "") + buffer) else []):
                 if piece:
                     event = await off_loop(_release, piece)
                     if event:
@@ -802,7 +738,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 # ask passes only the ids, as before.
                 paged = {"from_part": args["from_part"]} if args.get("from_part") is not None else {}
                 result_of_call = await off_loop(catalogue.lookup, args.get("ids"), **paged)
-                catalogue_consulted = True
             elif name == routes.RUN_WORKFLOW:
                 used.append(f"{name}:{args.get('workflow')}")
                 result_of_call = await routes.run(args, user_message, project_id, user_id, conversation_id,
@@ -833,7 +768,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 result_of_call = await agent._run_tool_call(call, api_key, project_id, conversation_id,
                                                             user_message=user_message, history=history)
                 if result_of_call.get("ok", True):
-                    ran.append((name, args))  # a failed run is credited with nothing
+                    # A failed run is credited with nothing; a rule that was
+                    # read but refused to compute is not a calculation either.
+                    refused_eval = (name == sources.KNOWLEDGE_LOOKUP
+                                    and sources.evaluation_refused(result_of_call))
+                    ran.append((name, {k: v for k, v in args.items() if k != "values"} if refused_eval else args))
                 if name == "construction_calc":
                     # Each numeric input the record does not carry is reported
                     # to the model as a fact; nothing is refused or rewritten.
@@ -904,14 +843,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     asking[calc] = str(envelope.get("question") or "").strip()
             else:
                 shown = _shown_to_model(json.dumps(_without_missing_pages(result_of_call), default=str))
-                # The model's own notes are never rows for the user: a note
-                # kept as a list of records is not added to the answer as a table.
-                # Nor is what a retrieval or navigation tool returned: that is a
-                # document's content for the model to read (a bill's section
-                # index, a listing), and the answer's table of it is the model's.
-                if (isinstance(envelope, dict) and envelope.get("status") == "success"
-                        and not is_notes(name) and name not in sources.RETRIEVAL_TOOLS):
-                    tabled.extend(render.record_lists(envelope))
             if input_facts:
                 shown = shown + "\n" + "\n".join(input_facts)
             msgs.append({**tool_msg, "content": shown})
@@ -1006,18 +937,17 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             written = "".join(sent)
     if model_answered:
         # A result the platform computed reaches the user even when the
-        # model's words stop short of it (a table header with no rows, a
-        # heading with nothing under it): what the answer does not carry is
-        # added in the renderer's words, under a heading left empty. An
-        # answer that presents the result (writes one of its own figures)
-        # and does not stop on an empty heading chose what of it to show:
-        # nothing is added under it.
+        # model's words stop short of it: under a heading left empty, or
+        # when it wrote nothing, the result is added in the renderer's
+        # words. An answer that is written chose what to show and which
+        # calculation to leave behind: nothing is added under it.
+        wrote = has_words("".join(sent))
         for envelope, inputs in computed:
             written = "".join(sent)
             if render.carried(envelope, inputs, written):
                 continue
             last = written.rstrip("\n").rsplit("\n", 1)[-1]
-            if render.presented(envelope, inputs, written) and not _HEADING.match(last):
+            if wrote and not _HEADING.match(last):
                 continue
             block = "\n".join(render.result_lines(envelope, inputs))
             if not block:
@@ -1034,20 +964,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     #: them (which documents the answer used).
     assumed_pieces: set = set()
 
-    if model_answered:
-        # Rows a tool returned per period or per item reach the user as one
-        # row each (Lane 1: a cash flow turned sideways, or Month 1 as
-        # bullets): when the answer shows a list but not row by row, the
-        # list is added as a table in that orientation.
-        for rows in tabled:
-            written = "".join(sent)
-            if not render.rows_presented(rows, written) or render.rows_carried(rows, written):
-                continue
-            block = "\n".join(render.record_table(rows))
-            if block:
-                event = _release("\n\n" + block + "\n", model_text=False)
-                if event:
-                    yield event
     if model_answered and evidence and not has_words("".join(sent)):
         # The model's reply carried no words and nothing above stood in for
         # it: the same recovery every other path uses answers from this

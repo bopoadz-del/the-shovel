@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Project document list",
-    "described_as": "List this project's document register: each document's document_id, filename, type and size -- the project's own documents first (own_documents of them), then the documents of the company's Master Corpus, each labelled layer master_corpus, which the project can open by name too. Use this when the user asks WHAT documents/files the project has. To search INSIDE document content use search_project_documents.",
+    "described_as": "List this project's document register: each document's document_id, filename, type and size -- the project's own documents first (own_documents of them), then the documents of the company's Master Corpus, each labelled layer master_corpus, which the project can open by name too. With filename or doc_type it lists only the documents that match, and matching says how many. Use this when the user asks WHAT documents/files the project has, or to find a document by its name, number, date or type. To search INSIDE document content use search_project_documents.",
     "inputs": [
       {
         "name": "limit",
@@ -31,6 +31,26 @@
         "required": false,
         "basis": "",
         "described_as": "Documents to skip: the next_offset of the page before."
+      },
+      {
+        "name": "filename",
+        "label": "words the file name has",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Words of the file name, in any order; each must be in it."
+      },
+      {
+        "name": "doc_type",
+        "label": "document type",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "One document type as the register writes it, such as drawing."
       }
     ],
     "outputs": [

@@ -141,8 +141,10 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                     "document_id, filename, type and size -- the project's own "
                     "documents first (own_documents of them), then the documents of the "
                     "company's Master Corpus, each labelled layer master_corpus, which the "
-                    "project can open by name too. Use "
-                    "this when the user asks WHAT documents/files the project has. To "
+                    "project can open by name too. With filename or doc_type it lists only "
+                    "the documents that match, and matching says how many. Use "
+                    "this when the user asks WHAT documents/files the project has, or to find "
+                    "a document by its name, number, date or type. To "
                     "search INSIDE document content use search_project_documents."
                 ),
                 "parameters": {
@@ -150,6 +152,8 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                     "properties": {
                         "limit": {"type": ["integer", "string"], "description": "Max documents to return (default 100, newest first)."},
                         "offset": {"type": ["integer", "string"], "description": "Documents to skip: the next_offset of the page before."},
+                        "filename": {"type": "string", "description": "Words of the file name, in any order; each must be in it."},
+                        "doc_type": {"type": "string", "description": "One document type as the register writes it, such as drawing."},
                     },
                     "required": [],
                 },

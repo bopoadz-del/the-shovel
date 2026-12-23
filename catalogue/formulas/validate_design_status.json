@@ -23,6 +23,24 @@
         "range": null,
         "required": true,
         "basis": ""
+      },
+      {
+        "name": "forbidden_statuses",
+        "label": "status words the procedure forbids, as it writes them, commas between",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "allowed_statuses",
+        "label": "statuses the procedure lists for a design document, as it writes them, commas between",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
       }
     ],
     "outputs": [

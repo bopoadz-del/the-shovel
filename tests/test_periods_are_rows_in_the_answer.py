@@ -1,18 +1,10 @@
-"""Rows a tool returns per period reach the user one row each (#974 repair).
-
-Lane 1 (#974 b021b97, FAIL 2nd): the rule in the standing prompt was the
-whole fix, so a sideways table would still pass. These tests run the driver
-path with a scripted model and check what reaches the user: when the answer
-shows a tool's per-period rows but not row by row -- a table turned sideways,
-or a single month written as bullets -- the platform adds them as a table
-with one row per period. An answer already row by row, or one that does not
-show the list at all, is left as written.
-"""
-import json
+"""An answer about a tool's per-period rows reaches the user as the model
+wrote it. 23 Dec 2026: the platform no longer adds a second table of the rows
+under an answer for the way it laid them out; how to lay out a series is in
+the standing rules the model reads. The driver path with a scripted model."""
 
 import pytest
 
-from app.agents.driver import render
 from app.agents.driver import loop as driver_loop  # noqa: F401 -- the path under test
 from app.agents.driver import llm
 from tests.test_driver_mode import _agent, _call, _no_retrieval, _run, _scripted
@@ -54,43 +46,15 @@ def _row_lines(text):
     return [line for line in text.splitlines() if line.startswith("| ") and "---" not in line]
 
 
-def test_a_sideways_table_gets_the_rows_one_per_period(monkeypatch):
-    text = _turn(monkeypatch, "Here is the forecast:\n" + SIDEWAYS)
-    tail = text.split(SIDEWAYS, 1)[1]
-    rows = _row_lines(tail)
-    assert len(rows) == 4, tail  # header + one row per month
-    for record in ROWS:
-        assert any(f"{record['billing']:,.2f}".rstrip("0").rstrip(".") in r or f"{int(record['billing']):,}" in r
-                   for r in rows[1:]), (record, rows)
-
-
-def test_a_single_month_as_bullets_gets_its_row(monkeypatch):
-    one = ROWS[:1]
-    text = _turn(monkeypatch, "Month 1:\n- Billing: 410,500\n- Cumulative: 410,500", rows=one)
-    assert len(_row_lines(text)) == 2, text  # header + the month's row
-
-
-def test_an_answer_already_row_by_row_is_left_as_written(monkeypatch):
-    text = _turn(monkeypatch, "Forecast:\n" + BY_ROW)
-    assert text.count("| Month |") == 1, "a second table was added to an answer already row by row"
-    assert len(_row_lines(text)) == 4
+@pytest.mark.parametrize("table", [BY_ROW, SIDEWAYS])
+def test_the_table_the_model_wrote_is_the_only_one(monkeypatch, table):
+    text = _turn(monkeypatch, "Forecast:\n" + table)
+    assert table in text and len(_row_lines(text)) == len(_row_lines(table)), text
 
 
 def test_an_answer_that_does_not_show_the_list_gets_no_table(monkeypatch):
     text = _turn(monkeypatch, "The contract runs three months; the peak is in the first month.")
     assert not _row_lines(text), text
-
-
-@pytest.mark.parametrize("text,ok", [(BY_ROW, True), (SIDEWAYS, False),
-                                      ("- Billing: 410,500\n- Cumulative: 410,500\n- Month: 1", False)])
-def test_rows_carried_reads_orientation(text, ok):
-    assert render.rows_carried(ROWS if ok or "Month 1" in text else ROWS[:1], text) is ok
-
-
-def test_the_rendered_table_has_one_row_per_record():
-    out = render.record_table(ROWS)
-    assert len([line for line in out if line.startswith("|") and "---" not in line]) == 4
-    assert json.dumps(ROWS)  # the rows themselves are untouched
 
 
 # --- what a reader returned, and a result inside a result, are not rows -----
@@ -121,33 +85,6 @@ def test_what_a_retrieval_or_navigation_tool_returned_is_never_added_as_a_table(
     table of the listing under it."""
     text = _reading_turn(monkeypatch, tool, {"sections": INDEX}, "The work has 3 parts and takes 7 weeks.")
     assert not _row_lines(text), text
-
-
-@pytest.mark.parametrize("listing", [INDEX, INDEX[:2]])
-def test_the_same_listing_from_a_tool_that_is_not_a_reader_is_still_tabled(monkeypatch, listing):
-    text = _reading_turn(monkeypatch, "cash_flow_forecast", {"sections": listing},
-                         "The work has 3 parts and takes 7 weeks.")
-    assert len(_row_lines(text)) == len(listing) + 1, text  # header + one row per record
-
-
-@pytest.mark.parametrize("status", sorted(render._RESULT_STATUS))
-def test_a_list_of_results_is_not_a_list_of_rows(status):
-    """A record with a status of its own is what the tool returned for one
-    of the documents it ran on (its head, its count, its sum), not a row."""
-    heads = [{"document_id": "d-1", "status": status, "rows_scanned": 40, "count": 3, "sum": 1200.0}]
-    assert render.record_lists({"status": "success", "bills": heads, "rows": ROWS}) == [ROWS]
-    assert render.record_lists({"status": "success", "bills": [*heads, dict(heads[0], document_id="d-2")]}) == []
-
-
-@pytest.mark.parametrize("words", [("overdue", "paid"), ("not started", "complete"), (None, "open")])
-def test_rows_with_a_status_column_of_their_own_words_are_still_rows(words):
-    rows = [{"invoice": n, "amount": 250.0 * n, "status": word} for n, word in enumerate(words, 1)]
-    assert render.record_lists({"status": "success", "invoices": rows}) == [rows]
-
-
-@pytest.mark.parametrize("result", [None, "a line of text", 3, ["a", "list"]])
-def test_a_result_that_is_not_a_mapping_holds_no_rows(result):
-    assert render.record_lists(result) == []
 
 
 def test_a_turn_whose_tool_returns_one_result_per_document_adds_no_table_of_them(monkeypatch):

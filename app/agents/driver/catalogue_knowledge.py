@@ -129,6 +129,26 @@ def kb_entry(entry: Dict[str, Any], file: str) -> Dict[str, Any]:
     return out
 
 
+def with_own_text(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """An entry as it is opened: a knowledge base entry with ``states``, its
+    own content whole, as the tool returns it (``kb_sections``: the
+    statement with every figure, the expression, the thresholds). Any other
+    entry is returned as it is.
+
+    The catalogue's own lines are a short purpose; the figures an entry
+    gives (speeds, rates, limits) stand in its statement. Added when the
+    entry is opened, not when the list is built: the facts a pack line is
+    stamped against stay the same."""
+    from app.blocks import _knowledge
+
+    rule_id = (entry.get("code") or {}).get("rule_id") if entry.get("kind") == "knowledge" else None
+    held = _knowledge.get_rule(rule_id) if rule_id else None
+    if not held:
+        return entry
+    returned = _knowledge.match_fields(held)
+    return dict(entry, states={k: copy.deepcopy(returned[k]) for k in kb_sections(held)})
+
+
 def kb_file() -> str:
     """The knowledge base file the ``construction_advisor`` tool reads,
     relative to the repository root."""

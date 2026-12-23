@@ -29,6 +29,7 @@ import pytest
 
 from app.agents import runtime
 from app.agents.citation_provenance import UNVERIFIED_NOTE, gate
+from app.lib import formula_registry
 from app.lib.construction_formulas import (
     CALCULATORS,
     calculator_name_from_text,
@@ -176,8 +177,12 @@ def test_record_question_is_not_routed_to_a_calculator(name, display, frame):
     ) is None, ask
 
 
+#: A calculator that declares no input has no defaults to run on.
+WITH_INPUTS = [(n, d) for n, d in NAMED if formula_registry.parameters(formula_registry.get(n))]
+
+
 @pytest.mark.parametrize("frame", RECORD_FRAMES)
-@pytest.mark.parametrize("name,display", NAMED, ids=[n for n, _d in NAMED])
+@pytest.mark.parametrize("name,display", WITH_INPUTS, ids=[n for n, _d in WITH_INPUTS])
 def test_calculator_tool_does_not_run_a_record_question_on_defaults(name, display, frame):
     """The model may still call the calculator itself; the tool declines."""
     from app.agents.base.tools import handle_construction_calc
@@ -536,14 +541,14 @@ def test_defaulted_cases_are_generated():
 
 @pytest.mark.parametrize("denial", DENIALS)
 @pytest.mark.parametrize("name,display,inputs,env", DEFAULTED, ids=[r[0] for r in DEFAULTED])
-def test_prose_denying_defaults_does_not_stand_beside_default_lines(name, display, inputs, env, denial):
+def test_default_lines_stand_and_the_answers_own_prose_is_left_as_written(name, display, inputs, env, denial):
     ask = f"Calculate the {display.lower()} for " + ", ".join(
         f"{k.replace('_', ' ')} {v:g}" for k, v in inputs.items()) + "."
     figure = _first_figure(env["result"])
     answer = f"The {display.lower()} is {_shown(figure)}. {denial}"
     out = gate(answer, None, _calc_turn(name, inputs, env, ask))
     assert "is an assumed default" in out
-    assert denial not in out, out
+    assert answer in out, out
 
 
 @pytest.mark.parametrize("name,display,inputs,env", DEFAULTED, ids=[r[0] for r in DEFAULTED])

@@ -499,3 +499,36 @@ def test_every_shipped_kb_entry_has_one_entry_read_as_it_is(monkeypatch, field, 
         assert e["code"] == {"tool": "construction_advisor", "rule_id": kb["id"]}
         assert e["source"]["file"] == "app/knowledge/construction_kb.json"
         assert "statement" in e["source"]["sections"]
+
+
+# -- an opened rule carries its own text -------------------------------------------------
+
+@pytest.mark.parametrize("kind", ["formula", "reference_design", "threshold", "checklist", "rule",
+                                  "decision_pattern", "workflow", "table"])
+def test_every_shipped_rule_is_opened_with_its_whole_text(kind):
+    """A turn opened a rule here and read only its short purpose: the speeds
+    its statement gives never reached the model, which asked the user for
+    them. Opened, every rule carries what the tool returns of it, whole."""
+    from app.agents.driver import catalogue
+    from app.blocks import _knowledge
+
+    rules = [r for r in _knowledge.load_knowledge() if r.get("id") and r.get("type") == kind]
+    assert rules
+    for rule in rules:
+        opened = catalogue.lookup([f"knowledge:{rule['id']}"])["entries"][0]
+        assert opened["states"] == {k: rule[k] for k in ck.kb_sections(rule)}, rule["id"]
+
+
+@pytest.mark.parametrize("kind", ["formula", "tool", "workflow"])
+def test_opening_a_rule_leaves_the_listed_entry_and_other_kinds_alone(kind):
+    from app.agents.driver import catalogue
+
+    listed = catalogue.entries()
+    rule = next(e for e in listed if (e["code"] or {}).get("rule_id"))
+    other = next(e for e in listed if e["kind"] == kind)
+    opened = catalogue.lookup([rule["id"], other["id"]])["entries"]
+    assert "states" in opened[0] and "states" not in rule
+    assert opened[1] == other
+    # A rule the file no longer holds is opened as it is listed.
+    gone = dict(rule, code={"tool": "construction_advisor", "rule_id": "zz.not_held"})
+    assert ck.with_own_text(gone) == gone

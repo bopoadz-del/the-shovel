@@ -897,7 +897,9 @@ def _restore(text: str, held: list[str]) -> str:
     return re.sub(r"\x01(\d+)\x02", lambda m: held[int(m.group(1))], text)
 
 
-def _drop_dumps(text: str) -> str:
+def _drop_dumps(text: str, fields: bool = False) -> str:
+    """Raw ``key={...}`` dumps go. ``fields`` also takes ``key: word`` pairs,
+    for :func:`only_internals` alone."""
     def dump(m: re.Match[str]) -> str:
         key = m.group("key")
         plain_key = "_" not in key and "." not in key
@@ -924,7 +926,8 @@ def _drop_dumps(text: str) -> str:
             return m.group(0)
         return _DUMP
 
-    return _FIELD_RE.sub(field, _DUMP_RE.sub(dump, text))
+    text = _DUMP_RE.sub(dump, text)
+    return _FIELD_RE.sub(field, text) if fields else text
 
 
 #: Stands where a tool, block, action or operation name was until the
@@ -1011,9 +1014,10 @@ _EMPTY_CHIP_RE = re.compile(rf"(?<!`)`[ \t{_MARK}]*`(?!`)")
 _PLAIN_WORDS_RE = re.compile(r"[A-Za-z][A-Za-z0-9 -]*[A-Za-z0-9]")
 
 
-def _unwrap_chips(text: str, steps: frozenset[str], called: frozenset[str]) -> str:
+def _unwrap_chips(text: str, steps: frozenset[str] | None, called: frozenset[str]) -> str:
     """A code chip around a code name or plain words loses its ticks; one
-    that names a step becomes a step mark. Ticks with no partner go."""
+    that names a step becomes a step mark when ``steps`` are given. Ticks
+    with no partner go."""
 
     from app.lib.source_labels import _registry_maps
 
@@ -1026,12 +1030,12 @@ def _unwrap_chips(text: str, steps: frozenset[str], called: frozenset[str]) -> s
             low = bare.lower()
             # A code name shown as code is the platform's own name for a
             # step or a field, unless it is a registered name with words.
-            if low in displays or low in params or not _is_word_ident(low, dotted=True):
+            if steps is None or low in displays or low in params or not _is_word_ident(low, dotted=True):
                 return bare
             return _STEP
         if _PLAIN_WORDS_RE.fullmatch(bare):
             key = re.sub(r"[ -]+", "_", bare.lower())
-            if ("_" in key and key in steps) or key in called:
+            if steps and (("_" in key and key in steps) or key in called):
                 return _STEP
             return bare
         return m.group(0)
@@ -1082,8 +1086,10 @@ def _drop_dump_fences(text: str) -> str:
     return _FENCE_RE.sub(fence, text) if "```" in text else text
 
 
-def _plain_identifiers(text: str, steps: frozenset[str] = frozenset(),
+def _plain_identifiers(text: str, steps: frozenset[str] | None = None,
                        called: frozenset[str] = frozenset()) -> str:
+    """Machine names as words. With ``steps`` (:func:`only_internals`) a step's
+    name is marked instead, so the sentence about it can be told."""
     from app.lib.source_labels import (
         _registry_maps,
         parameter_label_words,
@@ -1091,7 +1097,7 @@ def _plain_identifiers(text: str, steps: frozenset[str] = frozenset(),
         plain_registry_text,
     )
 
-    text = plain_registry_text(_unwrap_chips(_drop_dumps(text), steps, called))
+    text = plain_registry_text(_unwrap_chips(_drop_dumps(text, fields=steps is not None), steps, called))
     _displays, params, _units = _registry_maps()
 
     def assign(m: re.Match[str]) -> str:
@@ -1104,7 +1110,7 @@ def _plain_identifiers(text: str, steps: frozenset[str] = frozenset(),
 
     def ident(m: re.Match[str]) -> str:
         token = m.group("id")
-        if _is_step_name(token, steps):
+        if steps is not None and _is_step_name(token, steps):
             return _STEP
         # A registered parameter is authoritative over its name's shape:
         # it reads as its declared label (or its words), even when the name
@@ -1116,7 +1122,7 @@ def _plain_identifiers(text: str, steps: frozenset[str] = frozenset(),
         return _words(token)
 
     text = _IDENT_RE.sub(ident, text)
-    words = _step_words_re(steps)
+    words = _step_words_re(steps) if steps else None
     return words.sub(_STEP, text) if words else text
 
 
@@ -1232,19 +1238,6 @@ _PARAM_PHRASE_RE = re.compile(
     re.IGNORECASE,
 )
 
-#: The answer-style machinery terms (tester's 18-pattern list) that the phrase
-#: rewriter above does not already take: single technical words the platform
-#: uses that have no user-facing meaning. Removed whole-word, case-insensitive.
-_MACHINERY_TERM_RE = re.compile(
-    r"(?<![A-Za-z0-9_-])(?:"
-    r"(?<!document )(?<!documents )indexed(?![ \t]+(?:documents?|files?|chunks?))|"
-    r"index(?:es)?|embed(?:ding|dings)|vector(?:s)?|top-?k|rag|"
-    r"context[ \t]+window|llm|token(?:s)?|pipeline|rerank(?:er)?|semantic[ \t]+search"
-    r")(?![A-Za-z0-9_-])",
-    re.IGNORECASE,
-)
-
-
 def _cap_like(original: str, new: str) -> str:
     return new[:1].upper() + new[1:] if original[:1].isupper() else new
 
@@ -1320,7 +1313,7 @@ def _machine_wording(text: str, tier: str = "project") -> str:
                                          f"inputs {m.group('post')}")),
         text,
     )
-    return _MACHINERY_TERM_RE.sub(" ", text)
+    return text
 
 
 # ── Step names and tool-call mechanics ───────────────────────────────────────
@@ -1603,10 +1596,9 @@ def check_text(
         out = _replace_tool_errors(out, turn)
         out = _drop_dump_fences(out)
         out, held = _protect(out, index)
-        called = frozenset(turn.step_names) if turn else frozenset()
-        out = _plain_identifiers(out, _static_step_names() | called, called)
-        out = _TOOL_PHRASE_RE.sub(_STEP, out)
-        out = _settle_steps(out)
+        # A sentence is never taken out for what it names: the model
+        # decides what the answer says. A machine name reads as its words.
+        out = _plain_identifiers(out).replace(_DUMP, _MARK)
         # M11: a general-only answer (no own-layer source) must not be
         # reworded as if its material were THIS project's documents.
         tier = "project"
@@ -1681,6 +1673,25 @@ def remove_dumps(text: str) -> str:
         return text
 
 
+def only_internals(text: str) -> bool:
+    """True when every sentence of ``text`` is about the platform's own
+    workings (its steps, calls, retries, fields): a reply that answers
+    nothing, so the model is asked again. It only judges the whole reply;
+    no sentence of an answer is taken out by it."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    try:
+        turn = _TURN.get()
+        held_text, held = _protect(_replace_tool_errors(_drop_dump_fences(text), turn), CitationIndex(lookup=False))
+        called = frozenset(turn.step_names) if turn else frozenset()
+        out = _plain_identifiers(held_text, _static_step_names() | called, called)
+        out = _settle_steps(_TOOL_PHRASE_RE.sub(_STEP, out))
+        return not _tidy(_restore(out, held)).strip()
+    except Exception:  # noqa: BLE001 -- the exit must never break an answer
+        _LOG.exception("answer_exit: could not judge the reply; taken as an answer")
+        return False
+
+
 def check_text_or_fallback(text: str, **kwargs: Any) -> str:
     """``check_text`` for a whole answer: one that was nothing but internals,
     or the platform's empty-turn reply, becomes the turn's own question for
@@ -1691,7 +1702,8 @@ def check_text_or_fallback(text: str, **kwargs: Any) -> str:
 
     checked = check_text(text, **kwargs)
     if isinstance(text, str) and text.strip() and (
-            not (checked or "").strip() or checked.strip() == _EMPTY_RESPONSE_FALLBACK):
+            not (checked or "").strip() or checked.strip() == _EMPTY_RESPONSE_FALLBACK
+            or only_internals(text)):
         turn = kwargs.get("turn") or _TURN.get()
         asked = check_text("\n".join(turn.questions), **kwargs) if turn and turn.questions else ""
         # A tool that answered this turn answers before the generic reply.

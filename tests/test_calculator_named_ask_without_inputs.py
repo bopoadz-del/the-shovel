@@ -19,7 +19,7 @@ Generated from the registry, not known strings:
   the calculator already ran;
 * an answer that only narrates the failed step, or copies the tool's error,
   leaves as that calculator's question;
-* the platform's pre-dispatch wording never reaches the user;
+* a sentence the model wrote stays as written, whatever words it uses;
 * a whole turn with no figures ends on the question by label.
 """
 from __future__ import annotations
@@ -165,10 +165,9 @@ _SITE_TEXT = (
 
 @pytest.mark.parametrize("form", ("pre-dispatch", "Pre-dispatch", "predispatch", "pre-dispatched",
                                   "PRE-DISPATCH"))
-def test_pre_dispatch_wording_never_reaches_the_user(form):
-    fact = "The register lists 4 open risks."
-    out = answer_exit.check_text(f"The {form} step returned nothing useful. {fact}")
-    assert form.lower() not in out.lower() and fact in out, out
+def test_a_sentence_is_not_cut_for_a_word_in_it(form):
+    text = f"The {form} step returned nothing useful. The register lists 4 open risks."
+    assert answer_exit.check_text(text) == text
 
 
 @pytest.mark.parametrize("text", _SITE_TEXT)

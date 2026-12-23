@@ -1340,78 +1340,6 @@ def _credited_default_lines(credits: list[_CalculatorCredit], answer: str) -> li
     return lines
 
 
-# A sentence that says no default (or no other default) was used: the
-# negation governs "default" within a few words, either side.
-_DEFAULT_DENIAL_RE = re.compile(
-    r"(?:\b(?:no|not|none|never|without)\b|n['’]t\b)(?:\W+\w+){0,4}?\W+defaults?\b"
-    r"|\bdefaults?\b(?:\W+\w+){0,3}?\W+(?:not|never)\b",
-    re.IGNORECASE,
-)
-
-
-def _denied_params(sentence: str, credits: list[_CalculatorCredit]) -> tuple[bool, bool]:
-    """``(names a parameter, names a defaulted parameter)`` for this sentence."""
-    from app.lib.source_labels import calculator_parameter_words
-
-    low = sentence.lower()
-    named = defaulted = False
-    for credit in credits:
-        for key, words, is_default in calculator_parameter_words(
-            credit.calculation, credit.inputs,
-        ):
-            if len(words) >= 3 and re.search(rf"\b{re.escape(words)}\b", low):
-                named = True
-                defaulted = defaulted or is_default
-    return named, defaulted
-
-
-def _strip_default_denials(
-    text: str,
-    credits: list[_CalculatorCredit],
-    answer: str,
-    *,
-    whole_answer: bool = True,
-) -> str:
-    """Drop a sentence denying defaults when the answer's credit lists some.
-
-    A denial about one input the user did state stays; a blanket one ("no
-    other defaults were used") or one about a defaulted input contradicts
-    the default lines beneath it. ``whole_answer=False``: ``answer`` is one
-    piece of a streamed answer, so any credited run's defaults count.
-    """
-    committed = [c for c in credits if not whole_answer or _answer_commits(answer, c)]
-    if whole_answer:
-        stated = _credited_default_lines(committed, answer)
-    else:
-        stated = [line for credit in committed for line in credit.default_lines if line]
-    if not stated:
-        return text
-    lines: list[str] = []
-    changed = False
-    for line in (text or "").split("\n"):
-        parts = re.split(r"((?<=[.!?])\s+)", line)
-        kept: list[str] = []
-        for part in parts:
-            body = part.strip()
-            if (
-                body
-                and _DEFAULT_DENIAL_RE.search(part)
-                and not any(body in dl or dl in part for dl in stated)
-            ):
-                named, defaulted = _denied_params(part, committed)
-                if defaulted or not named:
-                    changed = True
-                    if kept and re.fullmatch(r"\s+", kept[-1] or ""):
-                        kept.pop()
-                    continue
-            kept.append(part)
-        rebuilt = "".join(kept)
-        if line.strip() and not rebuilt.strip():
-            continue
-        lines.append(rebuilt.rstrip() if rebuilt != line else line)
-    return "\n".join(lines) if changed else text
-
-
 def gate(
     text: str,
     rag_sys_msg: dict[str, Any] | None,
@@ -1454,7 +1382,6 @@ def gate(
 
         if SENTINEL in out:
             out = _tidy(out)
-        out = _strip_default_denials(out, credits, text, whole_answer=annotate)
         if not annotate:
             # A piece of a streamed answer: strip only; the stream adds the
             # calculator credit and the note once, at its end (closing_notes).

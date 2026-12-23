@@ -440,8 +440,7 @@ def test_machinery_refusal_reads_in_user_terms(det, adj, noun):
     _assert_idempotent(out)
 
 
-@pytest.mark.parametrize("phrase", ["tool call", "tool calls", "tool results", "function output",
-                                    "search results", "retrieval results", "supplied parameters"])
+@pytest.mark.parametrize("phrase", ["search results", "retrieval results", "supplied parameters"])
 def test_machinery_terms_read_in_user_terms(phrase):
     ax = _ax()
     out = ax.check_text(f"The {phrase} did not include a rate.")

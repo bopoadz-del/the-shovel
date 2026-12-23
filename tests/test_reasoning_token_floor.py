@@ -9,20 +9,25 @@ identically, and the user gets the canned message.
 The mechanism is a generic ``reasoning_min_tokens`` hook applied at the same
 outbound chokepoint as ``fixed_temperature`` (``_provider_max_tokens``), so a
 constrained provider can declare its floor in ``_llm_config`` rather than
-hardcoding a value globally. Neither supported provider (DeepSeek primary,
-OpenRouter fallback) declares one today, so both pass the agent's own budget
-through untouched (OpenRouter still applies its credit ceiling separately).
+hardcoding a value globally. DeepSeek declares one: at 8,192 tokens its
+reasoning took the whole allowance on long turns and the reply came back empty.
+OpenRouter declares none and applies its credit ceiling separately.
 """
 from __future__ import annotations
+
+import pytest
 
 import app.agents.runtime as rt
 
 
-def test_deepseek_config_declares_no_reasoning_floor(monkeypatch):
+@pytest.mark.parametrize("model", ["deepseek-flash", "deepseek-v4-pro"])
+def test_deepseek_config_declares_its_reasoning_floor(monkeypatch, model):
+    """Whichever DeepSeek model the setting names, the floor is declared."""
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("DEEPSEEK_MODEL", model)
     cfg = rt._llm_config()
     assert cfg["provider"] == "deepseek"
-    assert "reasoning_min_tokens" not in cfg, cfg
+    assert cfg["reasoning_min_tokens"] == rt.DEEPSEEK_REASONING_MIN_TOKENS > 8192
 
 
 def test_floor_lifts_a_starving_budget():
@@ -36,8 +41,10 @@ def test_floor_does_not_shrink_a_generous_budget():
     assert rt._provider_max_tokens(cfg, 8192) == 8192
 
 
-def test_deepseek_keeps_the_agents_budget_with_no_floor(monkeypatch):
+@pytest.mark.parametrize("asked, sent", [
+    (1024, rt.DEEPSEEK_REASONING_MIN_TOKENS), (8192, rt.DEEPSEEK_REASONING_MIN_TOKENS),
+    (rt.DEEPSEEK_REASONING_MIN_TOKENS + 1, rt.DEEPSEEK_REASONING_MIN_TOKENS + 1),
+])
+def test_deepseek_lifts_a_budget_under_its_floor_and_keeps_one_above(monkeypatch, asked, sent):
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
-    cfg = rt._llm_config()
-    assert rt._provider_max_tokens(cfg, 1024) == 1024
-    assert rt._provider_max_tokens(cfg, 8192) == 8192
+    assert rt._provider_max_tokens(rt._llm_config(), asked) == sent

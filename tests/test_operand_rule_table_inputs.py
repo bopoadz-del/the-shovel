@@ -240,3 +240,30 @@ def test_run_carries_operand_leaves_an_unknown_calculator_to_run_calculation(
     monkeypatch.setattr(cf, "_inspect", stub)
     assert run_carries_operand(name, params, stated=NO_FIGURE_ASKS[0]) is (not known)
     assert bool(read) is known
+
+
+def test_a_calculator_that_takes_no_input_is_never_a_run_on_defaults():
+    """A turn asked whether a rail height is allowed and called the calculator
+    that states it: refused, twice, as a run on defaults, and told "needs
+    input". A calculator that declares no input has none to give."""
+    import asyncio
+
+    from app.agents.base.tools import handle_construction_calc
+    from app.agents.core.tool_registry import ToolCall
+    from app.lib import formula_registry
+
+    fixed = [s.name for s in formula_registry.all_specs() if not formula_registry.parameters(s)]
+    assert fixed
+    for name in fixed:
+        out = asyncio.run(handle_construction_calc(ToolCall(
+            agent=None, name="construction_calc", args={"calculation": name, "params": {}},
+            user_message="Is the rail we measured on site allowed?")))
+        assert out["ok"] is True and out["result"]["status"] == "success", (name, out)
+
+
+def test_a_refused_run_is_told_its_own_reason_and_not_that_it_needs_input():
+    from app.agents.driver import render
+
+    refused = _defaulted_run_refusal("formwork_striking_time", {}, "Who signs the daily report?")
+    told = render.render_calculation(refused)
+    assert refused["reason"] in told and "needs input" not in told

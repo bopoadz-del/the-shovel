@@ -21,6 +21,9 @@ RETRIEVAL_TOOLS = frozenset({"search_project_documents", "search_general_knowled
                              "fetch_document", "list_project_documents", "bill_section_map",
                              "bill_rows_read", "table_rows_read", "programme_file_read",
                              "drawing_measures_read", "drawing_sheet_read"})
+#: The look-up of encoded knowledge: the entries it matched are the model's
+#: reading matter, never rows of the answer nor a calculation.
+KNOWLEDGE_LOOKUP = "construction_advisor"
 #: Tools whose credit is written elsewhere (the attribution gate credits
 #: construction_calc) or that produce no figures.
 _NO_CREDIT_LINE = frozenset({"select_hat", "construction_calc", "remember_fact", "delegate_to_agent"})
@@ -288,18 +291,38 @@ def _display_name(hit: Dict[str, Any], layer: str) -> str:
     return ""
 
 
+def evaluation_refused(result_of_call: Dict[str, Any]) -> bool:
+    """True when the encoded knowledge returned a rule but did not compute it
+    (its own ``evaluation_error``)."""
+    result = result_of_call.get("result")
+    return isinstance(result, dict) and bool(result.get("evaluation_error"))
+
+
 def tool_credit_lines(calls: List[Dict[str, Any]]) -> str:
     """'Calculated with: <tool's display name> (<inputs>)' for each
-    calculation tool run -- the name the tool declares, never its id."""
+    calculation tool run -- the name the tool declares, never its id. The
+    encoded rules a turn evaluated share one line that names each rule once
+    by its own title, however many times it ran."""
+    from app.blocks import _knowledge
     from app.lib.source_labels import tool_label
 
+    titles: List[str] = []
+    for name, args in calls:
+        if name == KNOWLEDGE_LOOKUP and args.get("values"):
+            title = str((_knowledge.get_rule(str(args.get("rule_id") or "")) or {}).get("title") or "").strip()
+            if title and title not in titles:
+                titles.append(title)
     lines = []
     for name, args in calls:
         if (name in RETRIEVAL_TOOLS or name in _NO_CREDIT_LINE or name.startswith("run_workflow")
-                or is_notes(name)):
+                or is_notes(name) or (name == KNOWLEDGE_LOOKUP and not args.get("values"))):
             continue
-        shown = {k: v for k, v in args.items() if k not in ("message", "user_message", "text", "brief")}
+        shown = {k: v for k, v in args.items() if k not in ("message", "user_message", "text", "brief", "code")}
+        if name == KNOWLEDGE_LOOKUP:
+            shown = {}
         line = "Calculated with: " + tool_label(name, shown)
+        if name == KNOWLEDGE_LOOKUP and titles:
+            line += f" ({'; '.join(titles)})"
         if line not in lines:
             lines.append(line)
     return "\n".join(lines)

@@ -101,3 +101,35 @@ def test_tool_offered_only_with_project_scope(runtime):
     without = runtime.tool_definitions(project_id=None)
     names2 = {t["function"]["name"] for t in without}
     assert "list_project_documents" not in names2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ask, want", [
+    ({"filename": "culvert tracker"}, {"MV_Culvert - Progress Tracker 0711.xlsx"}),
+    ({"filename": "TRACKER, 0711"}, {"MV_Culvert - Progress Tracker 0711.xlsx"}),
+    ({"doc_type": "Drawing"}, {"QX-DWG-ST-0001.pdf", "QX-DWG-ST-0002.pdf"}),
+    ({"doc_type": "drawing", "filename": "0002"}, {"QX-DWG-ST-0002.pdf"}),
+    ({"filename": " ", "doc_type": ""}, {"MV_Culvert - Progress Tracker 0711.xlsx", "QX-DWG-ST-0001.pdf", "QX-DWG-ST-0002.pdf"}),
+])
+async def test_the_list_is_asked_for_by_name_and_type(runtime, tmp_path, monkeypatch, ask, want):
+    from app.core import projects as store
+    monkeypatch.setenv("FORK_DATA_DIR", str(tmp_path))
+    pid = store.create_project("Filter Test")["id"]
+    for name in ("MV_Culvert - Progress Tracker 0711.xlsx", "QX-DWG-ST-0001.pdf", "QX-DWG-ST-0002.pdf"):
+        store.add_document(pid, name, "s_" + name, str(tmp_path / name), 10)
+    res = (await runtime._run_tool_call(_tool_call("list_project_documents", ask), project_id=pid))["result"]
+    assert {d["filename"] for d in res["documents"]} == want
+    assert res["total_documents"] == 3 and res["returned"] == len(want) and res["next_offset"] is None
+    assert ("matching" in res) is any(v.strip() for v in ask.values())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ask", [{"filename": "culvert zebra"}, {"doc_type": "no such type"}])
+async def test_nothing_that_matches_says_which_types_there_are(runtime, tmp_path, monkeypatch, ask):
+    from app.core import projects as store
+    monkeypatch.setenv("FORK_DATA_DIR", str(tmp_path))
+    pid = store.create_project("Filter Test 2")["id"]
+    for name in ("culvert notes.txt", "culvert DWG 1.pdf", "culvert DWG 2.pdf"):
+        store.add_document(pid, name, "s_" + name, str(tmp_path / name), 10)
+    res = (await runtime._run_tool_call(_tool_call("list_project_documents", ask), project_id=pid))["result"]
+    assert res["documents"] == [] and res["matching"] == 0 and res["types"] == {"drawing": 2, "document": 1}

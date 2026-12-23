@@ -679,7 +679,7 @@ def _exit_leaves_nothing(text: str) -> bool:
         return False
     from app.agents import answer_exit
 
-    return not (answer_exit.check_text(text) or "").strip()
+    return answer_exit.only_internals(text) or not (answer_exit.check_text(text) or "").strip()
 
 
 #: Retry instruction when the model's reply was only about the platform's own
@@ -11878,6 +11878,8 @@ def _build_exports_from_audit(
 # pinned: the API accepts 0–2 on non-thinking models and ignores it in
 # thinking mode rather than 400ing (unlike Moonshot K2).
 DEEPSEEK_API_URL = "https://api.deepseek.com/v1/chat/completions"
+#: The least output allowance a DeepSeek request is sent with: reasoning plus reply.
+DEEPSEEK_REASONING_MIN_TOKENS = 32768
 DEEPSEEK_DEFAULT_MODEL = "deepseek-chat"
 
 # OpenRouter — OpenAI-compatible chat-completions, the platform fallback.
@@ -12065,6 +12067,10 @@ def _llm_config(provider: "str | None" = None) -> dict[str, Any]:
         # empty at an 8,000-token limit. A caller that only transcribes asks
         # for a plain reply; a provider without this field is sent nothing.
         "plain_reply": {"thinking": {"type": "disabled"}},
+        # The reasoning and the reply share one allowance. At 8,192 tokens the
+        # reasoning of a long turn took all of it and the reply came back
+        # empty (finish_reason=length); the model's own limit is far higher.
+        "reasoning_min_tokens": DEEPSEEK_REASONING_MIN_TOKENS,
         # What this provider wants back on a message that called a tool. It
         # refuses the request (HTTP 400, "The `reasoning_content` in the
         # thinking mode must be passed back to the API") whenever it no
@@ -12158,13 +12164,13 @@ def _provider_max_tokens(cfg: dict[str, Any], configured: int) -> int:
     budget is spent on chain-of-thought first, so a configured cap below the
     model's reasoning burn yields finish_reason=length with EMPTY content every
     time. The floor only LIFTS a starving budget; a generous agent budget
-    passes through, and providers without the field (DeepSeek) keep the agent's
-    own value.
+    passes through, and a provider without the field keeps the agent's own
+    value.
 
     OpenRouter additionally applies a CEILING (``OPENROUTER_MAX_TOKENS``,
     default 2048). OpenRouter reserves the full requested max_tokens against
     remaining credit even for :free models, so an agent YAML of 8192 402s a
-    $0-balance free account. DeepSeek is unchanged.
+    $0-balance free account. DeepSeek has no ceiling.
     """
     tokens = int(configured)
     floor = cfg.get("reasoning_min_tokens")

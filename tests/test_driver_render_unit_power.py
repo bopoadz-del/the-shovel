@@ -14,10 +14,9 @@ converter's own unit table, not by a list of spellings here.
 import pytest
 
 from app.agents.driver import render
-from tests.test_periods_are_rows_in_the_answer import ROWS, _row_lines, _turn
+from tests.test_periods_are_rows_in_the_answer import _row_lines, _turn
 from tests.test_driver_mode import _stream_through_call  # noqa: F401 -- the harness's autouse stream fixture
 
-MONTHS = [{"month": 2, "billing": 0.0}, {"month": 3, "billing": 0.0}]
 
 
 @pytest.mark.parametrize("text,figures", [
@@ -44,22 +43,6 @@ def test_digits_that_are_no_unit_power_stay_figures(text, figures):
     assert render._numbers(text) == figures
 
 
-@pytest.mark.parametrize("answer", ["The volume is 7.875 m3.", "The slab area is 40.5 m2."])
-def test_a_unit_digit_does_not_show_a_list(answer):
-    assert not render.rows_presented(MONTHS, answer)
-
-
-@pytest.mark.parametrize("answer", ["In month 3 nothing is billed.", "Month 2: nil."])
-def test_a_real_figure_still_shows_the_list(answer):
-    assert render.rows_presented(MONTHS, answer)
-
-
-def test_rows_carried_does_not_take_the_unit_digit_for_a_row_figure():
-    rows = [{"month": 3, "volume": 7.875}, {"month": 2, "volume": 4.5}]
-    assert not render.rows_carried(rows, "Pour 7.875 m3\nPour 4.5 m2")
-    assert render.rows_carried(rows, "Month 3: 7.875 m3\nMonth 2: 4.5 m2")
-
-
 @pytest.mark.parametrize("figure", [3, 2])
 def test_a_calculation_is_not_carried_by_a_unit_digit(figure):
     env = {"status": "success", "calculation": "electrical_installation_sequence",
@@ -76,14 +59,6 @@ def test_a_driver_turn_with_a_unit_digit_gets_no_table(monkeypatch, answer):
     text = _turn(monkeypatch, answer)
     assert "first month" in text and not _row_lines(text), text
 
-
-@pytest.mark.parametrize("answer", [
-    "Month 3 billing is 394,250, priced per m2 of slab.",
-    "Month 2 billing is 395,250, priced per m3 of concrete.",
-])
-def test_a_driver_turn_that_shows_one_month_sideways_still_gets_the_table(monkeypatch, answer):
-    text = _turn(monkeypatch, answer)
-    assert len(_row_lines(text)) == len(ROWS) + 1, text
 
 def _entries_msg(entry):
     import json

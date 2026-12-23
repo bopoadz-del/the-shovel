@@ -1,5 +1,10 @@
-"""A step name never stands in a sentence the user reads, and a turn never
-ends empty because of it.
+"""A step's machine name reads as its words, the sentence it stands in stays,
+and a reply that is only about the platform's own steps is asked again.
+
+23 Dec 2026: the exit check no longer takes a sentence out of an answer for
+what it names (it was removing figures and their basis from right answers).
+The reading that tells such a sentence serves one question about the whole
+reply, ``answer_exit.only_internals``: does it answer anything at all?
 
 Live (S3 UI re-check, two agents, first ask):
 
@@ -51,9 +56,8 @@ def _step_names() -> list[str]:
 
 STEPS = _step_names()
 
-#: (frame with the step, what the user reads). A frame whose sentence is about
-#: the step goes whole; one whose step sits in a phrase loses the phrase; a
-#: step that did the finding is said as what was found.
+#: (frame with the step, what is left when sentences about steps are set
+#: aside: FACT alone means the rest of the frame is only about the step).
 FRAMES = (
     ("I cannot report the {s} (IFC2X3 / IFC4 / IFC4.3). " + FACT, FACT),
     ("If the take-off fails, fall back to {s} for a take-off. " + FACT, FACT),
@@ -76,20 +80,21 @@ def test_the_registries_give_cases():
 
 
 @pytest.mark.parametrize("step", STEPS)
-@pytest.mark.parametrize("frame,expected", FRAMES)
-def test_a_step_name_leaves_without_a_placeholder(step, frame, expected):
+@pytest.mark.parametrize("frame,_expected", FRAMES)
+def test_a_step_name_reads_as_words_and_the_sentence_stays(step, frame, _expected):
     out = answer_exit.check_text(frame.format(s=step), turn=answer_exit.Turn())
-    assert out == expected, (step, out)
-    for leak in ("platform step", "``", step, _words(step)):
+    assert _words(step) in out, (step, out)
+    for figure in re.findall(r"\d[\d,]*", frame):
+        assert figure in out, (figure, out)
+    for leak in ("platform step", "``", step):
         assert leak not in out, (leak, out)
 
 
 @pytest.mark.parametrize("phrase", ("tool calls", "tool results", "function outputs", "tool responses"))
-def test_tool_call_phrases_leave_the_same_way(phrase):
-    out = answer_exit.check_text(f"The {phrase} came back empty. {FACT}", turn=answer_exit.Turn())
-    assert out == FACT, out
-    out = answer_exit.check_text(f"Based on the {phrase}, {TOTAL}", turn=answer_exit.Turn())
-    assert out == TOTAL[:1].upper() + TOTAL[1:], out
+def test_tool_call_phrases_do_not_take_the_sentence_with_them(phrase):
+    for text in (f"The {phrase} came back empty. {FACT}", f"Based on the {phrase}, {TOTAL}"):
+        assert answer_exit.check_text(text, turn=answer_exit.Turn()) == text
+    assert answer_exit.only_internals(f"The {phrase} came back empty.") is True
 
 
 # -- tool talk without a tool name -------------------------------------------
@@ -107,9 +112,11 @@ _NOUNS = ("extractors", "drawing take-off", "BOQ read", "schedule parse")
 
 @pytest.mark.parametrize("noun", _NOUNS)
 @pytest.mark.parametrize("retry", _RETRIES)
-def test_retry_narration_never_reaches_the_user(retry, noun):
-    out = answer_exit.check_text(f"{FACT} {retry.format(n=noun)}", turn=answer_exit.Turn())
-    assert out == FACT, out
+def test_retry_narration_alone_is_no_answer_and_beside_a_fact_it_is(retry, noun):
+    text = retry.format(n=noun)
+    assert answer_exit.only_internals(text) is True
+    assert answer_exit.only_internals(f"{FACT} {text}") is False
+    assert FACT in answer_exit.check_text(f"{FACT} {text}", turn=answer_exit.Turn())
 
 
 _ASKS = ("Please provide the {n} IDs so I can continue.", "Which {n} ID should I use?",
@@ -119,9 +126,9 @@ _ASKS = ("Please provide the {n} IDs so I can continue.", "Which {n} ID should I
 @pytest.mark.parametrize("noun", ("formula", "tool", "block", "operation", "action", "chunk",
                                   "calculator", "project", "document", "file"))
 @pytest.mark.parametrize("ask", _ASKS)
-def test_the_user_is_never_asked_for_an_internal_id(ask, noun):
-    out = answer_exit.check_text(f"{FACT} {ask.format(n=noun)}", turn=answer_exit.Turn())
-    assert out == FACT, out
+def test_a_reply_that_only_asks_for_an_internal_id_is_no_answer(ask, noun):
+    assert answer_exit.only_internals(ask.format(n=noun)) is True
+    assert answer_exit.only_internals(f"{FACT} {ask.format(n=noun)}") is False
 
 
 @pytest.mark.parametrize("noun", ("project", "document", "file"))
@@ -140,11 +147,9 @@ def _field_keys() -> list[str]:
 
 @pytest.mark.parametrize("key", _field_keys())
 @pytest.mark.parametrize("value", ("BOQ", "high", "pending", "Tier3"))
-def test_a_payload_field_with_a_word_value_goes(key, value):
-    turn = answer_exit.Turn()
-    assert answer_exit.check_text(f"{FACT} {key}: {value}.", turn=turn) == FACT
-    out = answer_exit.check_text(f"- {key}: {value}\n- slab thickness: 250 mm", turn=turn)
-    assert out == "- slab thickness: 250 mm", out
+def test_a_payload_field_with_a_word_value_reads_as_words(key, value):
+    out = answer_exit.check_text(f"- {key}: {value}\n- slab thickness: 250 mm", turn=answer_exit.Turn())
+    assert out == f"- {_words(key)}: {value}\n- slab thickness: 250 mm", out
 
 
 def _registered_params() -> list[str]:
@@ -181,7 +186,7 @@ def _internal_only() -> list[str]:
 
 @pytest.mark.parametrize("text", _internal_only())
 def test_an_answer_the_exit_would_empty_is_asked_again(text):
-    assert answer_exit.check_text(text, turn=answer_exit.Turn()).strip() == "", text
+    assert answer_exit.only_internals(text) is True, text
     assert runtime._final_text_needs_forced_retry(text, user_message="q") is True
     assert runtime._forced_retry_nudge(text) in (runtime._USER_TERMS_RETRY_NUDGE,
                                                  runtime._SEARCH_PREAMBLE_RETRY_NUDGE)

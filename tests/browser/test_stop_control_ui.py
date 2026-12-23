@@ -20,7 +20,8 @@ from __future__ import annotations
 import re
 
 import pytest
-from playwright.sync_api import Page, expect
+pytest.importorskip("playwright.sync_api")
+from playwright.sync_api import Page, expect  # noqa: E402
 
 from tests.browser.test_ui_phys_nightly import _create_project, _login
 

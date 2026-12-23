@@ -23,6 +23,15 @@
         "range": null,
         "required": true,
         "basis": ""
+      },
+      {
+        "name": "forbidden_statuses",
+        "label": "status words the procedure forbids, as it writes them, commas between",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
       }
     ],
     "outputs": [
@@ -33,6 +42,11 @@
       },
       {
         "name": "violation_count",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "words_checked",
         "unit": "",
         "main": false
       },

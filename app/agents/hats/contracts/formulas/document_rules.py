@@ -47,12 +47,14 @@ def generate_doc_number(doc_type: str, sequence: int, year: int | None = None) -
     inputs={
         'document_text': Param('-', label='document text'),
         'procedure_text': Param('-', label="the project's design-review procedure text"),
+        'forbidden_statuses': Param('-', label="status words the procedure forbids, as it writes them, commas between"),
     },
-    outputs={'compliant': '-', 'violation_count': '-', 'violations': '-',
-             'procedure_rule': '-'},
+    outputs={'compliant': '-', 'violation_count': '-', 'words_checked': '-',
+             'violations': '-', 'procedure_rule': '-'},
     main_output='compliant',
 )
-def enforce_critical_rules(document_text: str, procedure_text: str) -> dict:
+def enforce_critical_rules(document_text: str, procedure_text: str,
+                           forbidden_statuses: str = "") -> dict:
     body = str(document_text or "")
     if not body.strip():
         return {"error": "The document text to check is needed."}
@@ -61,13 +63,18 @@ def enforce_critical_rules(document_text: str, procedure_text: str) -> dict:
         return {"error": ("The project's design-review procedure text is needed; no "
                           "procedure is assumed."),
                 "needs_input": ["procedure_text"]}
-    rule = _ck.design_review_rule_from_text(procedure)
+    rule, absent = _ck.design_review_rule_given(procedure, forbidden_statuses)
+    if absent:
+        return {"error": absent}
+    rule = rule or _ck.design_review_rule_from_text(procedure)
     if not rule["forbidden_statuses"]:
         return {"error": ("The procedure text given states no status word that is forbidden "
                           "on design documents, so there is nothing to check the text "
-                          "against.")}
-    violations = _ck.enforce_critical_rules(body, procedure)
+                          "against. When the procedure does forbid one, give the words in "
+                          "forbidden_statuses.")}
+    violations = _ck.enforce_critical_rules(body, procedure, rule=rule)
     return {"compliant": not violations, "violation_count": len(violations),
+            "words_checked": ", ".join(rule["forbidden_statuses"]),
             "violations": violations,
             "procedure_rule": {"forbidden_statuses": rule["forbidden_statuses"]}}
 

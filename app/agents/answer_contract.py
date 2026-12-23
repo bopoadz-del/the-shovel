@@ -457,32 +457,6 @@ def _move_citations(text: str, markers: _Markers) -> str:
 
 # ── Rule 3: machinery ───────────────────────────────────────────────────────
 
-_MACHINE_TERMS = (
-    r"\bdeterministic(?:ally)?\b",
-    r"\bplatform(?:'s)?\s+calculator\b",
-    r"\bcalculator\b",
-    r"\bpre-?dispatch(?:ed)?\b",
-    r"\b(?:answer|processing|retrieval|ingest(?:ion)?|rag)\s+pipeline\b",
-    r"\b(?:the|a)\s+(?:\w+\s+)?(?:tool|block|hat)\s+(?:call|result|output|returned|ran)\b",
-    r"\bcertified\s+(?:calculation|result|method|formula|figure|output|computation)s?\b",
-    r"\b(?:retrieved|indexed|injected|provided)\s+(?:project\s+)?(?:documents?|excerpts?|passages?|chunks?|context)\b",
-    r"\bsearch\s+(?:returned|found|results?|shows?|showed|surfaced|came\s+back)\b",
-    r"\bI\s+(?:searched|looked\s+through|checked|queried|retrieved)\b[^.\n]*\b(?:documents?|index|corpus|files?|knowledge\s+base)\b",
-    r"\b\d+\s+of\s+\d+\s+(?:project\s+)?documents?\s+(?:are\s+|were\s+)?indexed\b",
-)
-_MACHINE_RE = re.compile("|".join(_MACHINE_TERMS), re.IGNORECASE)
-#: A phrase that only says how a figure was produced, inside a sentence that
-#: also states the figure: removed, the figure stays.
-_MACHINE_CLAUSE_RE = re.compile(
-    r"(?:[ \t]*[,;(—–-][ \t]*|[ \t]+)(?:(?:computed|calculated|obtained|produced|derived|checked|verified)[ \t]+)?"
-    r"(?:by|via|using|with|from|through)[ \t]+(?:the[ \t]+|a[ \t]+)?[^,.;()\n]*?"
-    r"(?:" + "|".join(_MACHINE_TERMS) + r")[^,.;()\n]*[)]?",
-    re.IGNORECASE,
-)
-_LEAD_IN_RE = re.compile(
-    r"^(?:according\s+to|based\s+on|from|per|in)\s+(?:the\s+)?[^,]*?(?:" + "|".join(_MACHINE_TERMS) + r")[^,]*,\s*",
-    re.IGNORECASE,
-)
 _OPEN_MARKS = {"(": ")", "[": "]", "“": "”"}
 _CLOSE_MARKS = {v: k for k, v in _OPEN_MARKS.items()}
 
@@ -631,130 +605,6 @@ _NEGATIVE_RE = re.compile(
 def _figures(text: str) -> Counter:
     """Each figure with its unit word, counted. Citation markers are not figures."""
     return Counter((n.replace(",", ""), u) for n, u in _FIGURE_UNIT_RE.findall(_MARKER_RE.sub("", text)))
-
-
-def _strip_machinery_sentence(sentence: str) -> str:
-    """The sentence without its machinery. A machinery-only sentence goes,
-    unless it reports something absent (that is the refusal itself). A
-    sentence that also states a figure keeps every figure with its unit: if
-    removing the machinery would lose one, the sentence stays as written."""
-    if not _MACHINE_RE.search(sentence):
-        return sentence
-    rest = _MACHINE_RE.sub("", sentence)
-    if not _FIGURE_RE.search(rest):
-        return sentence if _NEGATIVE_RE.search(rest) else ""
-    s = _LEAD_IN_RE.sub("", sentence.lstrip())
-    s = _MACHINE_CLAUSE_RE.sub("", s)
-    s = _MACHINE_RE.sub("", s)
-    s = re.sub(r"\(\s*\)", "", s)
-    s = re.sub(r"[ \t]{2,}", " ", s).strip()
-    s = re.sub(r"\s+([,.;:])", r"\1", s)
-    if s and s[0].islower():
-        s = s[0].upper() + s[1:]
-    if _figures(rest) - _figures(s):
-        return sentence
-    return s
-
-
-#: A word that says a thing came out of the search, used to describe it:
-#: "the retrieved rows", "text retrieved from it". Such a sentence often
-#: carries meaning a reader needs (what was absent, what the answer rests
-#: on), so the word is rewritten in place rather than the sentence dropped.
-_SEARCH_PARTICIPLE = r"(?:retrieved|fetched)"
-#: Where a noun phrase after the participle ends: punctuation, a citation,
-#: or a word that starts a clause or a prepositional phrase.
-_NP_END = (
-    r"(?=\s*(?:[\[\](),.;:!?\"“”—–]|$)|\s+(?:for|from|of|in|on|at|by|with|to|under|about|is|are|was|were|be|been|"
-    r"came|come|comes|show|shows|showed|contain|contains|cover|covers|give|gives|hold|holds|list|lists|"
-    r"and|or|but|that|which|where|so|as)\b)"
-)
-_NP_FUNCTION_WORD = (
-    r"(?:for|from|of|in|on|at|by|with|to|under|about|out|is|are|was|were|be|been|and|or|but|that|which|it|them)\b"
-)
-#: Adjective use: the participle stands before its noun phrase, which never
-#: opens on a function word.
-_PARTICIPLE_NP_RE = re.compile(
-    r"\b" + _SEARCH_PARTICIPLE + r"\s+(?!" + _NP_FUNCTION_WORD + r")"
-    r"((?:[A-Za-z][\w'-]*\s+){0,2}?[A-Za-z][\w'-]*)" + _NP_END,
-    re.IGNORECASE,
-)
-#: After its noun, pointing at a document the sentence already names (a
-#: pronoun or a citation): ``the note retrieved from it``.
-_PARTICIPLE_FROM_RE = re.compile(
-    r"\b" + _SEARCH_PARTICIPLE + r"(?=\s+(?:from|out\s+of)\s+(?:it|them|this|that|these|those|\[))", re.IGNORECASE)
-#: What may stand before an adjective use. After a form of "be" or "have"
-#: the participle is a verb ("the sample was retrieved"), not the search.
-_DETERMINER_BEFORE_RE = re.compile(
-    r"(?:^|[.!?:;(\-–—]\s*|\b(?:the|these|those|this|that|any|all|no|its|their|our|of|in|from|among)\s+)$",
-    re.IGNORECASE,
-)
-#: A search-unit noun is itself machinery; in the reader's words it is a document.
-_SEARCH_UNIT_RE = re.compile(r"\b(?:excerpt|passage|chunk|snippet)(s?)\b|\bcontext\b", re.IGNORECASE)
-#: Quoted text and bracketed spans (citations, file names) are the documents'
-#: own words: they are never rewritten.
-_VERBATIM_RE = re.compile(r"\"[^\"\n]*\"|“[^”\n]*”|\[[^\]\n]*\]")
-
-
-def _reader_unit(m: re.Match) -> str:
-    """A search-unit noun as the reader names it: a document."""
-    if m.group(0).lower() == "context":
-        return "documents"
-    return "document" + (m.group(1) or "")
-
-
-def _reader_noun(phrase: str) -> str:
-    return _SEARCH_UNIT_RE.sub(lambda m: _reader_unit(m), phrase)
-
-
-def _participle_np(m: re.Match) -> str:
-    """One adjective use of a search participle, in the reader's words."""
-    if not _DETERMINER_BEFORE_RE.search(m.string[:m.start()]):
-        # After a verb such as "was": the participle is a verb, not the search.
-        return m.group(0)
-    head = _reader_noun(m.group(1)) + " I read"
-    # A participle that opened a sentence hands its capital to the noun.
-    return head[0].upper() + head[1:] if m.group(0)[0].isupper() else head
-
-
-def _rewrite_search_words(segment: str) -> str:
-    segment = _PARTICIPLE_FROM_RE.sub("read", segment)
-    return _PARTICIPLE_NP_RE.sub(lambda m: _participle_np(m), segment)
-
-
-def _search_words_in_place(text: str) -> str:
-    """Each search participle in the reader's words, everywhere outside
-    quotes and brackets: ``not in the retrieved rows`` becomes ``not in the
-    rows I read`` -- the scope of the claim stays, the machinery goes, and a
-    negative sentence still says what was absent. A sentence is never
-    dropped here and no figure is touched."""
-    out: list[str] = []
-    last = 0
-    for m in _VERBATIM_RE.finditer(text):
-        out.append(_rewrite_search_words(text[last:m.start()]))
-        out.append(m.group(0))
-        last = m.end()
-    out.append(_rewrite_search_words(text[last:]))
-    return "".join(out)
-
-
-def _strip_machinery(text: str) -> str:
-    out: list[str] = []
-    for line in text.split("\n"):
-        if not _MACHINE_RE.search(line):
-            out.append(line)
-            continue
-        lead = re.match(r"^[ \t]*(?:[-*•][ \t]+|\d+[.)][ \t]+)?", line).group(0)
-        body = line[len(lead):]
-        kept = [k for k in (_strip_machinery_sentence(s.strip()) for s in _sentences(body)) if k]
-        new = lead + " ".join(kept)
-        if _figures(_MACHINE_RE.sub("", line)) - _figures(new):
-            # Removing the machinery would lose a figure: the line stays as written.
-            out.append(line)
-        elif kept:
-            out.append(new)
-    # What stays is in the reader's words: a search participle left in a kept
-    # sentence (a refusal keeps its sentences) is rewritten, not kept.
-    return "\n".join(_search_words_in_place(line) for line in out)
 
 
 # ── Rule 2: padding ─────────────────────────────────────────────────────────
@@ -1095,7 +945,6 @@ def apply(
         computed = computed or markers.calculated or any(
             str(r.get("page_or_section") or "").lower() == "calculated" for r in rows)
         if not asking:
-            body = _strip_machinery(body)
             body = _drop_padding(body, computed)
             body = _drop_closing_request(body)
             body = _answer_first(body, computed)

@@ -34,20 +34,27 @@ _NEEDS_PROCEDURE = {"error": ("The project's design-review procedure text is nee
     inputs={
         'design_status': Param('-', label='design review status'),
         'procedure_text': Param('-', label="the project's design-review procedure text"),
+        'forbidden_statuses': Param('-', label="status words the procedure forbids, as it writes them, commas between"),
+        'allowed_statuses': Param('-', label="statuses the procedure lists for a design document, as it writes them, commas between"),
     },
     outputs={'design_status': '-', 'valid': '-', 'message': '-', 'primary_result': '-'},
     main_output='valid',
 )
 @qaqc_calculator
-def validate_design_status(design_status: str, procedure_text: str) -> dict:
+def validate_design_status(design_status: str, procedure_text: str,
+                           forbidden_statuses: str = "", allowed_statuses: str = "") -> dict:
     given = str(design_status or "").strip()
     if not given:
         return {"error": "The design review status to check is needed."}
     if not str(procedure_text or "").strip():
         return dict(_NEEDS_PROCEDURE)
-    valid, message = _ck.validate_design_status(given, str(procedure_text))
+    rule, absent = _ck.design_review_rule_given(str(procedure_text), forbidden_statuses, allowed_statuses)
+    if absent:
+        return {"error": absent}
+    valid, message = _ck.validate_design_status(given, str(procedure_text), rule)
     if valid is None:
-        return {"error": message}
+        return {"error": message + (" When the procedure does state one, give its words in "
+                                    "forbidden_statuses or allowed_statuses.")}
     # The verdict leads; a bare boolean is not read as a primary figure.
     return {"design_status": given, "valid": valid, "message": message,
             "primary_result": {"value": "valid" if valid else "not valid", "unit": "-",
