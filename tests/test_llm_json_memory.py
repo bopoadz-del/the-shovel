@@ -2000,16 +2000,17 @@ def test_figure_provenance_credits_a_told_figure_written_a_thousand_times_larger
     assert [e["source"] for e in trail] == ["user_note" if kept else None]
 
 
-def test_the_encoded_rules_a_turn_ran_share_one_credit_line_by_title():
+@pytest.mark.parametrize("count, times", [(3, 4), (1, 2)])
+def test_the_encoded_rules_a_turn_ran_share_one_credit_line_by_title(count, times):
     """A turn that ran five rules ten times closed with eleven credit lines
     built from the calls' own arguments ("query ..., rule id ...")."""
     from app.agents.driver.sources import KNOWLEDGE_LOOKUP, tool_credit_lines
     from app.blocks import _knowledge
 
-    rules = [r for r in _knowledge.load_knowledge() if _knowledge.evaluation_refusal(r) is None][:3]
-    assert len(rules) == 3
+    rules = [r for r in _knowledge.load_knowledge() if _knowledge.evaluation_refusal(r) is None][:count]
+    assert len(rules) == count
     calls = [(KNOWLEDGE_LOOKUP, {"query": f"q{n}", "rule_id": r["id"], "values": {"a": n}})
-             for n in range(4) for r in rules]
+             for n in range(times) for r in rules]
     text = tool_credit_lines(calls + [(KNOWLEDGE_LOOKUP, {"query": "read only"})])
     assert text.count("Calculated with") == 1
     assert all(text.count(r["title"]) == 1 for r in rules)

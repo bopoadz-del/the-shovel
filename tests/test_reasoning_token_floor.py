@@ -15,11 +15,16 @@ OpenRouter declares none and applies its credit ceiling separately.
 """
 from __future__ import annotations
 
+import pytest
+
 import app.agents.runtime as rt
 
 
-def test_deepseek_config_declares_its_reasoning_floor(monkeypatch):
+@pytest.mark.parametrize("model", ["deepseek-flash", "deepseek-v4-pro"])
+def test_deepseek_config_declares_its_reasoning_floor(monkeypatch, model):
+    """Whichever DeepSeek model the setting names, the floor is declared."""
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("DEEPSEEK_MODEL", model)
     cfg = rt._llm_config()
     assert cfg["provider"] == "deepseek"
     assert cfg["reasoning_min_tokens"] == rt.DEEPSEEK_REASONING_MIN_TOKENS > 8192
@@ -36,10 +41,10 @@ def test_floor_does_not_shrink_a_generous_budget():
     assert rt._provider_max_tokens(cfg, 8192) == 8192
 
 
-def test_deepseek_lifts_a_budget_under_its_floor_and_keeps_one_above(monkeypatch):
+@pytest.mark.parametrize("asked, sent", [
+    (1024, rt.DEEPSEEK_REASONING_MIN_TOKENS), (8192, rt.DEEPSEEK_REASONING_MIN_TOKENS),
+    (rt.DEEPSEEK_REASONING_MIN_TOKENS + 1, rt.DEEPSEEK_REASONING_MIN_TOKENS + 1),
+])
+def test_deepseek_lifts_a_budget_under_its_floor_and_keeps_one_above(monkeypatch, asked, sent):
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
-    cfg = rt._llm_config()
-    floor = rt.DEEPSEEK_REASONING_MIN_TOKENS
-    assert rt._provider_max_tokens(cfg, 1024) == floor
-    assert rt._provider_max_tokens(cfg, 8192) == floor
-    assert rt._provider_max_tokens(cfg, floor + 1) == floor + 1
+    assert rt._provider_max_tokens(rt._llm_config(), asked) == sent
