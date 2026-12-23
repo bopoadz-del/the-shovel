@@ -832,9 +832,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # words (render.render_calculation), never as raw keys it could
             # copy into the answer; the exit check still reads the full result.
             envelope = result_of_call.get("result") if isinstance(result_of_call, dict) else None
+            facts = "\n".join(["", *input_facts]) if input_facts else ""
             if isinstance(envelope, dict) and envelope.get("calculation"):
                 inputs = args.get("params") if isinstance(args.get("params"), dict) else args
-                shown = render.render_calculation(envelope, inputs, on_sheet=work is not None)
+                shown = render.render_calculation(envelope, inputs, on_sheet=work is not None,
+                                                  limit=_TOOL_RESULT_CHARS - len(facts))
                 if envelope.get("status") == "success":
                     computed.append((envelope, inputs))
                 calc = str(envelope["calculation"])
@@ -843,8 +845,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     asking[calc] = str(envelope.get("question") or "").strip()
             else:
                 shown = _shown_to_model(json.dumps(_without_missing_pages(result_of_call), default=str))
-            if input_facts:
-                shown = shown + "\n" + "\n".join(input_facts)
+            shown += facts
             msgs.append({**tool_msg, "content": shown})
             kept[-1]["result"] = shown[:_TOOL_RESULT_CHARS]
             evidence.append({**tool_msg, "content": full})
@@ -949,7 +950,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             last = written.rstrip("\n").rsplit("\n", 1)[-1]
             if wrote and not _HEADING.match(last):
                 continue
-            block = "\n".join(render.result_lines(envelope, inputs))
+            block = "\n".join(render.result_lines(envelope, inputs, _TOOL_RESULT_CHARS))
             if not block:
                 continue
             if _HEADING.match(last):
