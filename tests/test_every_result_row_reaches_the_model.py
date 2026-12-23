@@ -19,6 +19,7 @@ from app.agents.driver.render import (
     _most_rows,
     _outputs,
     _record_table,
+    _result_rows,
     carried,
     render_calculation,
     result_lines,
@@ -55,6 +56,24 @@ def test_render_calculation_gives_every_row(shape, count):
 def test_render_calculation_gives_every_note(count):
     notes = [f"Note {i}." for i in range(1, count + 1)]
     assert render_calculation(_env({"total": 5, "notes": notes})).splitlines()[-count:] == notes
+
+
+@pytest.mark.parametrize("rows,notes,cut", [(5, 1000, "Notes"), (1000, 5, "Rows")])
+def test_render_calculation_holds_notes_and_rows_to_one_limit(rows, notes, cut):
+    env = _env({"rows": _SHAPES["list"](rows), "notes": [f"Note {i} of the work." for i in range(1, notes + 1)]})
+    text = render_calculation(env, limit=4000)
+    lines = text.splitlines()
+    assert 2000 < len(text) <= 4000
+    assert [ln.split(":")[0] for ln in lines if "left out" in ln] == [f"- {cut}"]
+    short = [ln for ln in lines if ln.startswith("- line" if cut == "Notes" else "Note ")]
+    assert len(short) == 5  # the list that fits is given whole
+
+
+@pytest.mark.parametrize("shape,longest", [("list", 12), ("records", 14)])
+def test_result_rows_builds_as_many_rows_as_it_is_asked_for(shape, longest):
+    build, most = _result_rows(_env({"rows": _SHAPES[shape](12)}), {})
+    assert most == longest
+    assert _last(shape, 12) in build(most) and _last(shape, 3) in build(3) and _last(shape, 4) not in build(3)
 
 
 @pytest.mark.parametrize("shape,limit", [("list", 1500), ("mapping", 900), ("records", 1200)])

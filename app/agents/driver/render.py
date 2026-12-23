@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import re
 import string
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.lib.source_labels import CALCULATOR_SUFFIX, input_phrase
 
@@ -140,8 +140,8 @@ def render_calculation(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]
     only -- the inputs it lacks and its own question -- and the model decides
     what to do with it, on the sheet and off it (off it there is no missing
     list, so the model supplies the input or asks the user for it). Every row
-    is given; past ``limit`` characters (the size any tool result is held to)
-    each list says which of its rows were left out."""
+    and note is given; past ``limit`` characters (the size any tool result is
+    held to) each list, the notes too, says which of its rows were left out."""
     from app.lib import formula_registry
 
     calc = str(envelope.get("calculation") or "")
@@ -176,11 +176,14 @@ def render_calculation(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]
         before.append("Inputs: " + "; ".join(_phrases(used, labels, in_units)) + ".")
     after = [result[key].strip() for key in ("standard", "note")
              if isinstance(result.get(key), str) and result[key].strip()]
-    notes = result.get("notes")
-    if isinstance(notes, list):
-        after += [str(n) for n in notes if str(n).strip()]
-    room = None if limit is None else limit - len("\n".join([*before, *after])) - 1
-    return "\n".join([*before, *result_lines(envelope, inputs, room), *after])
+    listed = result.get("notes")
+    notes = [str(n) for n in listed if str(n).strip()] if isinstance(listed, list) else []
+    figures, longest = _result_rows(envelope, inputs)
+
+    def build(most: int) -> List[str]:
+        return [*before, *figures(most), *after, *_first_rows(notes, 0, most, "Notes")]
+
+    return "\n".join(_most_rows(build, max(longest, len(notes)), limit))
 
 
 def _outputs(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]]):
@@ -380,6 +383,12 @@ def result_lines(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = No
     as rows, each mapping output as labelled rows, each list of records as a
     table; then any optional input the run took from a default. Past
     ``limit`` characters each list says which of its rows were left out."""
+    return _most_rows(*_result_rows(envelope, inputs), limit)
+
+
+def _result_rows(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]]) -> Tuple[Callable[[int], List[str]], int]:
+    """The result's lines with at most so many rows of each list, and the
+    length of its longest list."""
     outputs, labels, units = _outputs(envelope, inputs)
     shown = _phrases(outputs, labels, units)
     lists = []  # (title, rows, how many of them are the table's head)
@@ -397,7 +406,7 @@ def result_lines(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = No
             lines += [f"{title}:", *_first_rows(rows, head, most, title)]
         return lines + ([defaults] if defaults else [])
 
-    return _most_rows(build, max((len(rows) for _t, rows, _h in lists), default=0), limit)
+    return build, max((len(rows) for _t, rows, _h in lists), default=0)
 
 
 _NUMBER = re.compile(r"-?\d+(?:[.,]\d+)*")
