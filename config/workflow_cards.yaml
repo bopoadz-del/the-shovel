@@ -210,15 +210,19 @@ payment_certificate:
   inputs:
     contract_value: Contract value
     work_done_percent: Work done (%)
-    gross_valuation: Gross valuation of this period, or the total to date given with the amount certified before
+    gross_valuation: Gross valuation, of this period's work alone or the total to date
     retention_percent: Retention (%)
     advance_percent: Advance payment (%)
     advance_recovery_percent: Advance recovery (%)
     previous_certified: >-
-      Previously certified. A contract value with a percentage of work done, or a
-      valuation to date, is a total to date and needs the amount certified before;
-      when neither the documents nor the user give it, ask for it. Zero only when
-      the user or a document says nothing was certified before
+      Previously certified, taken off the valuation. Give it with a total to date:
+      a contract value with a percentage of work done, or a valuation to date; when
+      neither the documents nor the user give it, ask for it. Leave it out for a
+      valuation of this period's work alone. The user's message is read too: where
+      it gives an earlier amount beside this period's valuation, work the amount
+      due with formula:calculate_interim_payment; where nothing was certified
+      before a valuation to date, with formula:interim_payment_to_date, given the
+      zero
     materials_on_site: Materials on site
 
 procurement_list_generator:
