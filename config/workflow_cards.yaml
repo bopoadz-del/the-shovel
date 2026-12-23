@@ -210,11 +210,15 @@ payment_certificate:
   inputs:
     contract_value: Contract value
     work_done_percent: Work done (%)
-    gross_valuation: Gross valuation
+    gross_valuation: Gross valuation of this period, or the total to date given with the amount certified before
     retention_percent: Retention (%)
     advance_percent: Advance payment (%)
     advance_recovery_percent: Advance recovery (%)
-    previous_certified: Previously certified
+    previous_certified: >-
+      Previously certified. A contract value with a percentage of work done, or a
+      valuation to date, is a total to date and needs the amount certified before;
+      when neither the documents nor the user give it, ask for it. Zero only when
+      the user or a document says nothing was certified before
     materials_on_site: Materials on site
 
 procurement_list_generator:

@@ -645,6 +645,30 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "commercial.craft.monthly_value_from_programme_and_bill",
+      "kind": "note",
+      "text": "Monthly value from the programme and the bill. Take each item's amount from the priced bill over the dates of the programme activities that carry it, say how it was spread over them, and add up by month and to date. Give every month as a row, and name the items no activity carries. With no programme and no monthly figures, say what is missing and ask for it; never choose a spread of your own.",
+      "source": "what the platform offers through its own cash flow workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
+    },
+    {
+      "id": "commercial.craft.reducing_cost_without_losing_function",
+      "kind": "note",
+      "text": "Reducing cost without losing function. Start from the bill's largest amounts and say what each item must do under the drawings and the specification; then offer another material, size, system or method that still does it, with what it changes in quality, time, upkeep and approvals. Price each option from the project's rates or a quotation first, then from the platform's knowledge named as such; with none, say the saving is not priced. A change to the design is a proposal for the designer to approve.",
+      "source": "what the platform offers through its own value engineering workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
     }
   ],
   "point_of_view": {
@@ -714,9 +738,9 @@
     },
     {
       "id": "tool:payment_certificate",
-      "fingerprint": "sha256:4a902c9f413aa1fa",
+      "fingerprint": "sha256:b0531fcd995ecda4",
       "stage": 100,
-      "approved": true,
+      "approved": false,
       "purpose": "Runs the construction container's interim payment certificate on the figures given, each optional: contract value, gross valuation, measured works, materials on site, previously certified amount, advance payment, and the retention, work-done, advance and advance-recovery percentages; the user's ask is read for what the call leaves out.",
       "not_to_be_confused_with": [
         {
@@ -770,10 +794,10 @@
     },
     {
       "id": "workflow:payment_certificate",
-      "fingerprint": "sha256:ffb3a9c44ea4b96e",
+      "fingerprint": "sha256:74537cc772a33747",
       "stage": 100,
-      "approved": true,
-      "purpose": "Produces an interim payment certificate with retention, advance recovery and previous certificates deducted, run through run_workflow. For when the user asks to certify or value a contractor's interim payment for a period. Needs the contract value with the percentage of work done, or the gross valuation. Inputs (run_workflow params): Contract value (contract_value), Work done (%) (work_done_percent), Gross valuation (gross_valuation), Retention (%) (retention_percent), Advance payment (%) (advance_percent), Advance recovery (%) (advance_recovery_percent), Previously certified (previous_certified), Materials on site (materials_on_site).",
+      "approved": false,
+      "purpose": "Produces an interim payment certificate with retention, advance recovery and previous certificates deducted, run through run_workflow. For when the user asks to certify or value a contractor's interim payment for a period. Needs the contract value with the percentage of work done, or the gross valuation. A contract value with a percentage of work done, or a valuation to date, is a total to date: the amount certified before is given with it, or asked for, and is zero only when the user or a document says nothing was certified before. Inputs (run_workflow params): Contract value (contract_value), Work done (%) (work_done_percent), Gross valuation (gross_valuation), Retention (%) (retention_percent), Advance payment (%) (advance_percent), Advance recovery (%) (advance_recovery_percent), Previously certified (previous_certified), Materials on site (materials_on_site).",
       "not_to_be_confused_with": [
         {
           "id": "tool:payment_certificate",
