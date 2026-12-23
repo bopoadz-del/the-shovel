@@ -649,7 +649,7 @@
     {
       "id": "commercial.craft.monthly_value_from_programme_and_bill",
       "kind": "note",
-      "text": "Monthly value from the programme and the bill. Take each item's amount from the priced bill over the dates of the programme activities that carry it, say how it was spread over them, and add up by month and to date. Give every month as a row, and name the items no activity carries. With no programme and no monthly figures, say what is missing and ask for it; never choose a spread of your own.",
+      "text": "Monthly value from the programme and the bill. Take each item's amount from the priced bill over the dates of the programme activities that carry it, say how it was spread over them, and add up by month and to date. Give every month as a row, and name the items no activity carries. With only a total and a number of months, give the months of the platform's own forecast, and say that its spread and any payment term not given are the platform's, not the project's, and whether its months add up to the total. With none of these, say what is missing and ask for it; never choose a spread of your own.",
       "source": "what the platform offers through its own cash flow workflow, put in words as general practice",
       "date": "2026-12-24",
       "validated": false,
