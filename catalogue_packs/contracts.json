@@ -589,6 +589,30 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "contracts.craft.a_delay_claim_method_overlap_and_contents",
+      "kind": "note",
+      "text": "A delay claim: the method, overlapping delays and what the claim holds. Use the delay analysis method the contract or the project's procedure names; where none is named, say so, and state the method used and why the records allow it. To test one event, add it to the programme that was current when it happened and run the network again (kernel:planning: formula:cpm_network): the change in the completion date is its effect. Where the programme gives no links, say so and use the activity's own float. Where updates exist for the period, take the periods one by one, each from its own update, and say which update is missing. Where two delays run at the same time, give the dates they overlap and the number of those days on their own line, with the record for each delay; how those days are shared comes from the contract, and where it gives no rule, say so and give the days unshared. The claim is set out in this order: the events with their dates and records, the clause relied on and the notices given, the effect of each event on the programme, what was done to reduce the delay, the days claimed, the cost claimed from the project's own records, and the list of records attached. Whose risk each event was comes from the contract and the records; where they do not show it, say so, and list a cost with no record as not priced.",
+      "source": "what the platform offers through its own delay analysis and claim workflows, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
+    },
+    {
+      "id": "contracts.craft.a_variation_order_and_who_approves_a_change",
+      "kind": "note",
+      "text": "A variation order, and who approves a change. The order carries its number, the instruction it rests on, the lines added and the lines omitted kept apart, each with quantity, unit, rate and amount, the net of the two, the days and how they were worked, and the contract clause; what is not given is written as not stated. An omitted line is worked as a positive amount and then taken off, and the order is a draft until the person with authority signs it. Who must approve a change, and up to what amount, comes from the contract and the project's own approval limits: read them and quote them, and where the project holds none, say so and ask who approves.",
+      "source": "what the platform offers through its own change and variation workflows, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
     }
   ]
 }

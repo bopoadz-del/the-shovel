@@ -326,6 +326,54 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "procurement.craft.comparing_bids_and_supplier_offers",
+      "kind": "note",
+      "text": "Comparing bids and supplier offers. First put the offers side by side on the same scope: price, time, what each leaves out or makes conditional, and rates far from the others for the same item; check each offer's own sums before using them. A difference in scope is shown and asked about, never priced by guess, and what an offer does not state is written as not stated. Supplier offers are compared one material at a time; an offer that does not meet the specification, or cannot reach site by the date the programme needs the material, is shown as failing that test before any ranking. Score with the weights the tender documents or the user give (formula:evaluate_tender); with none, show the offers side by side, say what each is best at and ask for the weights. A criterion given in days is scored by the rule the tender documents state; where they state none, show the days and ask how to score them. Recommend an award only on what the offers and the tender documents show, name what was not assessed, and list the points to settle with the leading bidder before award: open scope, conditions, unclear rates, missing securities or records.",
+      "source": "what the platform offers through its own tender and supplier workflows, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
+    },
+    {
+      "id": "procurement.craft.what_to_buy_and_when",
+      "kind": "note",
+      "text": "What to buy and when. List what the bill's items need bought, grouped by trade, with quantity, unit and the bill's value. The latest order date is the start of the programme activity that uses the item, less its lead time and the time to approve its submittal (formula:calendar_date_step). Put the earliest order dates first; an item whose lead time or need date is not given is listed apart, with what is missing. For a buying plan, give each material its chosen supplier and the next best offer as well, and name a material with only one offer as such.",
+      "source": "what the platform offers through its own procurement list and supplier workflows, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
+    },
+    {
+      "id": "procurement.craft.an_invitation_to_tender",
+      "kind": "note",
+      "text": "An invitation to tender. It holds the instructions to tenderers, the scope and specification, the draft contract conditions, the drawings, the form of tender, the bill or schedule of rates to price, and the schedules tenderers must complete, with what they must show to qualify and how offers will be judged. Follow the organisation's own tender procedure where the project holds it, and take scope, conditions, criteria and dates from the project's documents; what is not given is written as not stated. It is a draft until the user issues it.",
+      "source": "what the platform offers through its own tender invitation workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
+    },
+    {
+      "id": "procurement.craft.a_job_requisition",
+      "kind": "note",
+      "text": "A job requisition. It is the internal request that starts a purchase or a package: the works and their limits, why they are needed, the location, the date needed, the budget line, the documents attached, who asks and who authorises. Take each from the user and the project's documents, and the approval route from the project's own procedure; what is not given is written as not given. It invites no bidder and sets no evaluation weights: those belong to the tender that follows.",
+      "source": "what the platform offers through its own job requisition workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
     }
   ]
 }

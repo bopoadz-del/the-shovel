@@ -469,6 +469,18 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "safety.craft.a_safety_check_from_site_photos",
+      "kind": "note",
+      "text": "A safety check from site photos. Report photo by photo what was seen and how sure the detector was, then the hazard it may show and the control for it, removing the hazard first and protective equipment last. Judge seriousness from what could happen at that place and from the project's own safety plan, quoted, and say what needs a person to look on site. A photo not analysed, or one in which nothing was detected, is never reported as compliant.",
+      "source": "what the platform offers through its own site photo safety workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": false
     }
   ]
 }
