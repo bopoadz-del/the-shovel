@@ -120,17 +120,19 @@ def test_no_line_waits_for_the_marks(monkeypatch, steps):
     assert order[-1] == "marks"  # after the last line, once
 
 
-def test_marks_read_once_are_the_marks_read_line_by_line():
-    msgs = [{"role": "user", "content": "Length is 40 m."},
+@pytest.mark.parametrize("length, own", [(40, 77), (65, 31)])
+def test_marks_read_once_are_the_marks_read_line_by_line(length, own):
+    msgs = [{"role": "user", "content": f"Length is {length} m."},
             {"role": "tool", "name": "search_project_documents", "content": json.dumps({"ok": True, "results": [
                 {"text": "The bedding is 150 mm thick.", "source_name": "spec.pdf", "page": 4, "chunk_index": 1},
                 {"text": "The cover is 900 mm deep.", "source_name": "notes.pdf", "page": 9, "chunk_index": 2}]})}]
-    pieces = ["The length is 40 m.", "Bedding is 150 mm [source: spec.pdf, p. 4].",
-              "Cover is 900 mm [source: notes.pdf, p. 9].", "Another 77 mm is my own.", ""]
+    pieces = [f"The length is {length} m.", "Bedding is 150 mm [source: spec.pdf, p. 4].",
+              "Cover is 900 mm [source: notes.pdf, p. 9].", f"Another {own} mm is my own.", ""]
     one_by_one = [entry for p in pieces
                   for entry in cp.figure_provenance(p, None, [dict(m) for m in msgs], tool_passages=True)[1]]
     assert cp.figure_marks(pieces, [dict(m) for m in msgs]) == one_by_one
     assert len(one_by_one) == 4 and one_by_one[-1]["source"] is None
+    assert [one_by_one[0]["figure"], one_by_one[-1]["figure"]] == [f"{length} m", f"{own} mm"]
 
 
 def test_marks_that_cannot_be_read_never_break_the_answer(monkeypatch):
