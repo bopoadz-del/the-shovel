@@ -20,7 +20,19 @@ def _ok(chunks: int, source: str = "estimate") -> dict:
     }
 
 
+def _no_other_caller():
+    """An app an earlier test started leaves its keep-warm timer running in this
+    process, and a tick counts the corpus too: it would be one caller more than
+    the ones a test here starts."""
+    health_probes.stop_db_keep_warm()
+    timer = health_probes._keep_warm_thread
+    if timer is not None:
+        timer.join(5)
+        assert not timer.is_alive()
+
+
 def setup_function():
+    _no_other_caller()
     reset_corpus_chunk_cache()
 
 
@@ -240,3 +252,19 @@ def test_refresher_error_is_payload_and_does_not_raise(monkeypatch):
     assert payload["error"]
     assert "RuntimeError" in payload["error"]
     assert "db down" in payload["error"]
+
+
+@pytest.mark.parametrize("interval", [0.01, 0.05])
+def test_a_timer_left_by_an_app_does_not_call_during_a_test_here(monkeypatch, interval):
+    calls = []
+    monkeypatch.setattr(health_probes, "probe_database", lambda: {"ok": True})
+    monkeypatch.setattr(health_probes, "probe_corpus_chunks", lambda: calls.append(1))
+    timer = health_probes.start_db_keep_warm(interval)
+    deadline = time.monotonic() + 5
+    while not calls and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert calls  # the timer does call
+    setup_function()
+    seen = len(calls)
+    time.sleep(interval * 4)
+    assert len(calls) == seen and not timer.is_alive()
