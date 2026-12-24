@@ -29,6 +29,7 @@ import tracemalloc
 import pytest
 
 from app.agents.runtime import (
+    _CG_EAGER_CLOSURE_MAX,
     _CG_REFUSAL,
     _cg_grounded_numbers,
     _cg_is_grounded,
@@ -121,3 +122,15 @@ def test_a_small_context_behaves_exactly_as_before():
     msgs = [{"role": "user", "content": "Extend 100 square metres at the instructed 250 riyals."}]
     grounded = _cg_grounded_numbers("", msgs)
     assert 25000.0 in grounded
+
+
+@pytest.mark.parametrize("count,worked_out_at_once", [(_CG_EAGER_CLOSURE_MAX, True), (_CG_EAGER_CLOSURE_MAX + 1, False)])
+def test_the_pairs_are_worked_out_at_once_only_up_to_the_limit(count, worked_out_at_once):
+    """Figures from the documents, not typed by the user: those have their own rule."""
+    values = [1000.0 + i / 2 for i in range(count)]
+    grounded = _cg_grounded_numbers("Rate (SAR) per unit: " + " ".join(f"{v}" for v in values), [])
+    product = values[-2] * values[-1]
+    assert grounded.base_sorted == tuple(values)
+    assert (product in grounded) is worked_out_at_once
+    assert grounded.lazy_base == (() if worked_out_at_once else grounded.base_sorted)
+    assert _cg_is_grounded(product, grounded)

@@ -70,8 +70,11 @@ def test_a_whole_number_of_a_small_amount_grounds_nothing(share, amount, times, 
     assert rt._cg_percent_grounds(round(daily * times, 2), grounded) is holds
 
 
-def test_a_bare_number_is_no_amount_and_a_long_bill_grounds_no_percentage():
-    bare = rt._cg_grounded_numbers("[doc_id=c3 chunk=1] 10% of bay 4200 is cast.", [])
-    assert bare.percent_products == ()
-    rows = " ".join(f"SAR {n}.50" for n in range(1000, 1000 + rt._CG_PERCENT_PRODUCTS_MAX + 1))
-    assert rt._cg_grounded_numbers(f"[doc_id=b1 chunk=1] VAT 15%. {rows}", []).percent_products == ()
+@pytest.mark.parametrize("text,products", [
+    ("10% of bay 4200 is cast.", ()),                      # a bare number is no amount
+    ("10% of SAR 4,200.00 is retained.", (420.0,)),
+    ("VAT 15%. " + " ".join(f"SAR {n}.50" for n in range(1000, 1001 + rt._CG_PERCENT_PRODUCTS_MAX)), ()),   # a long bill
+])
+def test_only_amounts_count_and_a_long_bill_counts_for_nothing(text, products):
+    grounded = rt._cg_grounded_numbers(f"[doc_id=c3 chunk=1] {text}", [])
+    assert grounded.percent_products == pytest.approx(products)
