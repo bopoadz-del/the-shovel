@@ -686,6 +686,35 @@ def _row_cells(row: SheetRow) -> tuple[str, ...]:
     return (row.ref, row.description, row.unit, row.quantity, row.rate, row.amount)
 
 
+#: The headings a text search names, and the sections listed under each.
+HEADINGS_NAMED, SECTIONS_NAMED = 10, 12
+
+#: The share of a reply the headings named may take, as serialised: the rows
+#: that match are what was asked for, so the headings never push them out.
+HEADINGS_ROOM = (row_ids.PAGE_CHARS - row_ids.RESERVE_CHARS) // 4
+
+
+def _headed_by(secs: Sequence[Section], needle: str, section: int | None) -> dict[str, Any]:
+    """The headings that print ``needle`` and the sections under each. A bill
+    often prints the item in the heading and only its depth or size in the
+    row, so rows alone would read as "the bill does not have it". Facts only:
+    no row is chosen by them; empty when no heading prints the text. As many
+    are named as :data:`HEADINGS_ROOM` holds; ``headings_total`` counts all."""
+    held: dict[str, list[int]] = {}
+    for s, sec in enumerate(secs, start=1):
+        if section is None or s == section:
+            for level in dict.fromkeys(str(h) for h in sec.path):
+                if needle in level.casefold():
+                    held.setdefault(level, []).append(s)
+    if not held:
+        return {}
+    named = [{"heading": _echoed(level), "sections": found[:SECTIONS_NAMED], "sections_total": len(found)}
+             for level, found in list(held.items())[:HEADINGS_NAMED]]
+    while len(named) > 1 and 3 * len(json.dumps(named, default=str)) > HEADINGS_ROOM:
+        named.pop()
+    return {"headings_total": len(held), "headings_with_the_text": named}
+
+
 def find_rows(
     items: Sequence[SheetRow],
     text: str,
@@ -700,7 +729,9 @@ def find_rows(
     :func:`read_section` prints, so the ids go straight to
     :func:`aggregate_ids`. Nothing but containment decides a match: no word
     list, no likeness score. No match is a success with ``matches_total: 0``
-    -- that the bill holds no such row is an answer, not an error."""
+    -- that the bill holds no such row is an answer, not an error. The rows
+    are matched on their own cells; the headings that print the text are named
+    beside them (:func:`_headed_by`)."""
     needle = str(text or "").strip().casefold()
     if not needle:
         return {"status": "error", "error": "text must be words the bill itself prints"}
@@ -717,13 +748,15 @@ def find_rows(
         for n, i in enumerate(sec.rows, start=1)
         if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
     ]
-    paged = _row_page(matches, page, [_echoed(text), ROW_COLUMNS], head)
+    headed = _headed_by(secs, needle, section)
+    paged = _row_page(matches, page, [_echoed(text), ROW_COLUMNS, headed], head)
     return {
         "status": "success",
         "bill": fp,
         "text": _echoed(str(text).strip()),
         "section": section,
         "matches_total": len(matches),
+        **headed,
         "columns": ROW_COLUMNS,
         **paged,
         "next": _next_page(paged["page"], paged["pages"], section, "text"),
