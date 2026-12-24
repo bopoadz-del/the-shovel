@@ -123,6 +123,19 @@ def _parse_vo_priced_lines(text: str) -> List[Dict[str, Any]]:
     return lines
 
 
+def vo_line_text(line: Any) -> str:
+    """A variation line in words, holding only what the line gives."""
+    if not isinstance(line, dict):
+        return str(line)
+    has = {k: v for k, v in line.items() if v is not None and v != ""}
+    words = [str(has[k]) for k in ("kind", "quantity", "unit", "description") if k in has]
+    if "rate" in has:
+        words.append(f"@ {has['rate']}")
+    if "amount" in has:
+        words.append(f"= {has['amount']}")
+    return " ".join(words)
+
+
 def _vo_line_amount(line: Any) -> Optional[float]:
     """The signed cost of a supplied variation line.
 
@@ -2343,8 +2356,7 @@ class ConstructionBoqMixin:
             not vo_description or _DRAFT_VO_ASK_RE.search(vo_description)
         ):
             vo_description = "; ".join(
-                f"{l.get('kind')} {l.get('quantity')} {l.get('unit')} "
-                f"{l.get('description')}".strip()
+                vo_line_text({**l, "rate": None, "amount": None} if isinstance(l, dict) else l)
                 for l in priced_lines
             )
         if not vo_description:

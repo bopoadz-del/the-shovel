@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.universal_base import UniversalContainer
 
-from .boq import ConstructionBoqMixin
+from .boq import ConstructionBoqMixin, vo_line_text
 from .chat import ConstructionChatMixin
 from .documents import ConstructionDocumentsMixin
 from .qto import ConstructionQtoMixin
@@ -1589,15 +1589,7 @@ class ConstructionContainer(
         ]
         if lines:
             parts.append("Lines:")
-            for line in lines:
-                if not isinstance(line, dict):
-                    parts.append(f"  {line}")
-                    continue
-                parts.append(
-                    f"  {line.get('kind')} {line.get('quantity')} "
-                    f"{line.get('unit')} {line.get('description')} "
-                    f"@ {line.get('rate')} = {line.get('amount')}"
-                )
+            parts.extend(f"  {vo_line_text(line)}" for line in lines)
         net = pricing.get("total")
         parts.append(f"Net: {net}")
         parts.append(f"Total: {net}")
@@ -1961,8 +1953,9 @@ class ConstructionContainer(
         ])
     
         total_schedule_impact = sum([
-            r.get("key_findings", {}).get("schedule_impact", 0) 
+            r.get("key_findings", {}).get("schedule_impact", 0)
             for r in results
+            if isinstance(r.get("key_findings", {}).get("schedule_impact"), (int, float))
         ])
     
         all_risks = []

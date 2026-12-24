@@ -78,6 +78,29 @@ def test_what_is_given_is_carried_as_given(given, place):
         "  OMIT 30 m duct A @ 700 = -21000.0\n  ADD 30 m duct B @ 950 = 28500.0\nNet: 7500.0\nTotal: 7500.0")
 
 
+@pytest.mark.parametrize("payload,line", [
+    ({"description": "qx manhole", "amount": 45000}, "ADD qx manhole = 45000.0"),
+    ({"variation_data": {"lines": [{"kind": "OMIT", "quantity": 4, "unit": "nr", "rate": 250}]}},
+     "OMIT 4 nr @ 250 = -1000.0"),
+])
+def test_a_line_shows_only_what_it_gives(payload, line):
+    out = _draft(payload)
+    for text in (out["document_content"], _chat(out), out["description"]):
+        assert "None" not in text
+    assert f"  {line}\n" in out["document_content"]
+    assert f"- {line}\n" in _chat(out)
+
+
+@pytest.mark.parametrize("ask", ["ADD 120 m2 qx tiling @ 85 SAR/m2", "OMIT 40 m2 qx carpet @ 45 SAR/m2"])
+def test_a_draft_with_nothing_given_passes_the_chained_workflow(ask):
+    from app.containers.construction import ConstructionContainer
+
+    out = asyncio.run(ConstructionContainer().intelligent_workflow(
+        {"message": "Draft a variation order: " + ask}, {}))
+    assert out["status"] == "success"
+    assert out["consolidated_summary"]["total_schedule_impact_days"] == 0
+
+
 @pytest.mark.parametrize("given,said", [
     (GIVEN[0], ["QX/VAR/044", "Qx Engineer", "21"]),
     ({}, ["(number not given)", "the contract sets who approves", "the contract sets the approval time"]),
