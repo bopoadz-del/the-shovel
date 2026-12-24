@@ -181,7 +181,9 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                     "the corpus use search_project_documents instead."
                     " A long document comes in parts: the reply says where this part "
                     "ends (read_to of the document's length) and its next field gives the "
-                    "call for the following part (start)."
+                    "call for the following part (start). A search result gives "
+                    "pieces of a page; page opens the text that holds that page, and page_says "
+                    "where that text begins and ends: cite the page the words stand on."
                 ),
                 "parameters": {
                     "type": "object",
@@ -189,6 +191,7 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                         "document_id": {"type": "string", "description": "The document id (preferred when known, e.g. from an attachment note or a prior search result)."},
                         "filename": {"type": "string", "description": "The document's original filename (used when the id is not known)."},
                         "start": {"type": ["integer", "string"], "description": "Optional: the character position to read from, taken from an earlier reply's read_to (default 0, the start)."},
+                        "page": {"type": ["integer", "string"], "description": "Optional: open the document at this page, the page number a search result carries. Given instead of start."},
                     },
                     "required": [],
                 },

@@ -28,10 +28,19 @@ _NAME = {
 #: What notes are, the one text the model reads it in.
 NOTES_ARE = (
     "Your memory holds YOUR NOTES for this project: how to work in it (paths that "
-    "worked, which tool answers which kind of question, what to ask the user first) "
-    "and what the user tells you to remember about the project, in a note whose "
+    "worked, which tool answers which kind of question, what to ask the user first), "
+    "the standing terms its documents set for the whole project (such as a contract's "
+    "advance, retention, payment time and damages, or the working week), and what the "
+    "user tells you to remember about the project, in a note whose "
     f'object carries "{llm_memory.TOLD_BY_USER}": true and holds only what the user wrote '
-    "(a figure the user did not write is refused). A note is not verified until "
+    "(a figure the user did not write is refused). Keep each standing term with its value, "
+    "document, page and revision, in a note of its own kind, the first time you find it. When "
+    "a question turns on a standing term, read that note before you search: open the "
+    "page it names and cite it, and look in the list of documents for a later revision or an "
+    "amendment of that document; where there is one, read what it says of the term, give both "
+    "and write the note again. Search further only when the note has no such term or the "
+    "page no longer says it. A figure the user gave, one question's own figure, or one from a file "
+    "attached to a chat is not a standing term. A note is not verified until "
     "the owner keeps it; an answer that uses a note says it comes from the notes and "
     "whether it is verified. A figure from a note the user told you is shown as told "
     "by the user, never as verified; calculated figures always come from the tools at "

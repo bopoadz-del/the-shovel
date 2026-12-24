@@ -509,10 +509,10 @@
     },
     {
       "id": "tool:list_memory",
-      "fingerprint": "sha256:ea86eea6d8436760",
+      "fingerprint": "sha256:77dfc8755a91062e",
       "stage": 100,
       "approved": true,
-      "purpose": "Lists the names of the working notes kept for this project, with each note's size and the date it was written. The notes hold how to work in the project and what the user told the agent to remember; they belong to this project only, and a note is not verified until the owner keeps it.",
+      "purpose": "Lists the names of the working notes kept for this project, with each note's size and the date it was written. The notes hold how to work in the project, the standing terms its documents set, each with its document and page, and what the user told the agent to remember; they belong to this project only, and a note is not verified until the owner keeps it.",
       "not_to_be_confused_with": [
         {
           "id": "tool:read_memory",
@@ -539,7 +539,7 @@
     },
     {
       "id": "tool:read_memory",
-      "fingerprint": "sha256:386b9dc692b560d7",
+      "fingerprint": "sha256:eb21c3f827778ac3",
       "stage": 100,
       "approved": true,
       "purpose": "Returns the working note named name for this project, with the date it was written. A note is not verified until the owner keeps it: an answer that uses one says it comes from the notes and whether it is verified, and a figure the user told is shown as told by the user. Calculated figures come from the tools at answer time, never from a note.",
@@ -647,7 +647,7 @@
     },
     {
       "id": "tool:write_memory",
-      "fingerprint": "sha256:e94b571f650ac43b",
+      "fingerprint": "sha256:c85d1d18540c7859",
       "stage": 100,
       "approved": true,
       "purpose": "Writes the whole working note named name for this project, as JSON text (an object or an array), replacing any note of that name; to add to a note, read it first. A note of what the user told carries told_by_user true and holds only what the user wrote: a figure the user did not write is refused. Notes belong to this project only.",
