@@ -983,12 +983,10 @@ async def chat_stream(
                         token_emitted = True
                     yield {
                         "type": "error",
-                        "message": (
-                            f"Response timeout — stream exceeded "
-                            f"the wall-clock timeout ({timeout_s:.0f}s) "
-                            f"while waiting on {_stalled} "
-                            f"({_stalled_for:.0f}s)."
-                        ),
+                        # The seconds and the phase are in the log above: in
+                        # the message they read as plumbing, and the user was
+                        # told the service was down.
+                        "message": "Response timeout — the answer was not complete when its time ran out.",
                     }
                     terminal_emitted = True
                     return

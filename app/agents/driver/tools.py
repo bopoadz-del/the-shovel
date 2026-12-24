@@ -279,8 +279,8 @@ def sheet_schemas() -> List[Dict[str, Any]]:
             "description": ("Write this turn's working sheet: the givens (each figure with its unit and "
                             "source), the plan (one step per formula, inputs by reference) and the inputs "
                             "still missing. A given or step with an existing id replaces it. Results are "
-                            "never written here: run_step writes them. The sheet is handed back after "
-                            "every call."),
+                            "never written here: run_step writes them. You are given the sheet as it "
+                            "stands before every reply."),
             "parameters": {"type": "object", "properties": {
                 "givens": {"type": "array", "items": given},
                 "plan": {"type": "array", "items": step},

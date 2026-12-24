@@ -65,7 +65,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Iterable
+from typing import Any, Iterable, NamedTuple
 
 _LOG = logging.getLogger(__name__)
 
@@ -1759,6 +1759,268 @@ def _input_rows(
     return rows
 
 
+class _TurnFigures(NamedTuple):
+    """What a turn's evidence holds for its answer's figures. None of it
+    depends on the answer's words, so it is read once for all of them."""
+    subject_tokens: set[str]
+    retrievals: list[Any]
+    calc_entries: list[tuple[set[float], dict[str, Any]]]
+    stated_entries: list[tuple[set[float], dict[str, Any]]]
+    user_vals: set[float]
+    told_vals: set[float]
+    told_notes: list[Any]
+    working: set[float]
+    tools_hold: list[Any]
+    steps: list[tuple[str, float, list[str]]]
+
+
+def _turn_figures(rag_sys_msg: dict[str, Any] | None, messages: list[dict[str, Any]] | None,
+                  *, enforce: bool, tool_passages: bool) -> _TurnFigures:
+    """The turn's evidence, read for the figures it holds."""
+    from app.agents import provenance_trail as pt
+
+    # S-12a PR-2: a composed project-rate calc (delay_damages_daily) is
+    # mirrored as a credited turn so its rate + ACA read project_data, not
+    # "unresolved". Display is untouched; this only adds provenance.
+    from app.agents.runtime import credit_composed_rate_turns
+    credit_composed_rate_turns(messages)
+    ev = build_evidence(rag_sys_msg, messages, tool_passages=tool_passages)
+    user_vals: set[float] = set()
+    for rec in ev.records:
+        if rec.kind == "user":
+            user_vals = set(_nums(rec.text))  # the latest operator turn wins
+    from app.core import llm_memory
+
+    # A told note's figures, read as every told check reads them
+    # (llm_memory.note_figures): its values, never its key names.
+    told_notes = [json.loads(rec.text) for rec in ev.records if rec.kind == "user_note"]
+    told_vals = {n for note in told_notes for n in llm_memory.note_figures(note)}
+    retrievals = [r for r in ev.records if r.kind == "retrieval" and r.text]
+    # B11: the words of the ask a cited sentence must name when a chunk
+    # carries competing figures in the same unit. Derived only on the
+    # enforced (exit) path; the record path stays unchanged.
+    subject_tokens: set[str] = set()
+    if enforce:
+        from app.agents.runtime import _latest_operator_ask
+
+        subject_tokens = _asked_subject_tokens(_latest_operator_ask(messages))
+    calc_entries: list[tuple[set[float], dict[str, Any]]] = []
+    # A tool's stated figures are matched directly and by nothing else:
+    # they stay out of the pool the pairwise working is built from.
+    stated_entries: list[tuple[set[float], dict[str, Any]]] = []
+    for credit in _calculator_credits(ev):
+        # A figure is credited to a tool for the number it RETURNED, never
+        # for a value it was merely GIVEN: an input came from the user or
+        # a document and is already accounted as such. Pooling the inputs
+        # let an unrelated attempt (a BOQ op the answer disavows, a probe
+        # it did not use) steal the operator's own figure into "Why this
+        # answer" (M13 / UI R6).
+        nums = set(credit.result_numbers)
+        meta: dict[str, Any] = {
+            "source": pt.SOURCE_CALCULATOR, "formula": credit.calculation,
+            "inputs": _input_rows(credit.calculation, credit.inputs, user_vals,
+                                  retrievals, credit.input_sources)}
+        # Thread the envelope_provenance badge + the default lines onto the
+        # entry so "Why this answer" can state WHERE the figure came from
+        # (kernel / reference_table / improvised, the standard, certified)
+        # and which inputs the formula had to default. S-12a.
+        if credit.envelope:
+            meta["provenance"] = credit.envelope.get("provenance")
+            meta["standard"] = credit.envelope.get("standard")
+            meta["certified"] = credit.envelope.get("certified")
+        defaults = list(credit.default_lines) + [line for _code, line in credit.currency_defaults]
+        if defaults:
+            meta["defaults"] = defaults
+        calc_entries.append((nums, meta))
+    # A platform workflow's own result is a source too: the figures its
+    # answer carries (an EVM's CV and EAC, a cash flow's month rows) were
+    # produced by the run, not by the model.
+    sheets: list[dict[str, Any]] = []
+    # What the calculators returned, before the workflows are added: the
+    # given check below reads a workflow's answer itself, with its signs.
+    calculator_numbers = [set(nums) for nums, _meta in calc_entries]
+    for rec in ev.records:
+        if rec.kind != "tool_run":
+            continue
+        try:
+            payload = json.loads(rec.text or "")
+        except (TypeError, ValueError):
+            continue
+        if (isinstance(payload, dict) and payload.get("ok") and payload.get("workflow")
+                and isinstance(payload.get("answer"), str)):
+            nums = set(_nums(payload["answer"]))
+            if nums:
+                calc_entries.append((nums, {"source": pt.SOURCE_CALCULATOR,
+                                            "formula": str(payload["workflow"]), "inputs": {}}))
+        if isinstance(payload, dict) and isinstance(payload.get("sheet"), dict):
+            sheets.append(payload["sheet"])
+        if isinstance(payload, dict):
+            # What the tool declares its result states (``statement=``):
+            # only a figure stated with the source rows behind it.
+            stated_entries.extend(_statement_credits(rec.tool, payload, pt.SOURCE_CALCULATOR))
+            stated_entries.extend(_refusal_credits(payload, pt.SOURCE_CALCULATOR, rec.inputs))
+    # Every sheet write and step hands the whole sheet back, so the newest
+    # one holds every result; the older copies are read by nothing.
+    sheets = sheets[-1:]
+    # A working sheet handed back by a tool run carries the results code
+    # wrote on it (a step run by the formula registry). The step is code's
+    # arithmetic, but on numbers the model put on the sheet, so a result
+    # is a figure from code only when every number it rests on was given
+    # by the user (any turn), read from a retrieved passage, or produced
+    # by a calculator or workflow run. Otherwise it is the model's own
+    # number passed through a formula, and it gets no credit.
+    if sheets:
+        from app.agents.driver import sheet as working_sheet
+
+        users_gave, tools_gave, passages_gave = _given_sources(
+            ev, calculator_numbers, _workflow_answers(ev))
+        # A given a tool result of the turn holds (a table's total, a
+        # looked-up rate) was given by that tool.
+        tools_gave = tools_gave + [(n, u) for n, u in tool_quantities(ev) if u is not None]
+        # A given code marked as the user's own (checked when it was
+        # written, possibly in an earlier turn whose message is not in
+        # front of this check) is the user's figure when the answer
+        # quotes it.
+        for sheet_payload in sheets:
+            user_vals |= {abs(v) for v in working_sheet.user_givens(sheet_payload)}
+
+        for sheet_payload in sheets:
+            for row in working_sheet.code_results(sheet_payload):
+                rests = working_sheet.rests_quantities(sheet_payload, row["step"])
+                if all(_quantity_given(n, unit, users_gave, tools_gave, passages_gave)
+                       for n, unit in rests):
+                    # The answer's figures are matched on size, so a
+                    # result is pooled by its size and credited only to
+                    # a figure written with the same sign.
+                    calc_entries.append(({abs(row["value"])}, {
+                        "source": pt.SOURCE_CALCULATOR, "formula": row["entry"], "inputs": {},
+                        "step": row["step"], "unit": row["unit"],
+                        _RESULT_SIGN: row["value"] < 0}))
+    calc_pool: set[float] = set()
+    for nums, _meta in calc_entries:
+        calc_pool |= nums
+    # "Working" lets a substitution line through: a pairwise sum, product,
+    # difference or quotient of the sizes of grounded numbers. A turn that
+    # carries a working sheet has none: there every arithmetic step is a
+    # step code ran, so a figure is a tool's result, a passage's figure,
+    # the user's own, or a step's result written with the sign code
+    # wrote. A figure that is none of these is the model's own -- a step
+    # result with its sign turned, or the result of a step that ran on a
+    # quantity nobody gave -- and sizes worked pairwise would let exactly
+    # those back in (43 and 10 make 33 and 53 whatever the signs were).
+    working = _working(_rescaled(calc_pool | user_vals)) if calc_entries and not sheets else set()
+    return _TurnFigures(subject_tokens, retrievals, calc_entries, stated_entries, user_vals, told_vals,
+                        told_notes, working, tool_quantities(ev), _step_results(sheets))
+
+
+def _mark_figures(text: str, turn: _TurnFigures, enforce: bool) -> list[dict[str, Any]]:
+    """Every figure of ``text`` with its source among what the turn holds."""
+    from app.agents import provenance_trail as pt
+
+    (subject_tokens, retrievals, calc_entries, stated_entries, user_vals, told_vals,
+     told_notes, working, tools_hold, steps) = turn
+    # A figure present in several retrieved chunks belongs to the chunk
+    # the answer CITES, not the first chunk that happens to contain it
+    # (an uncited chunk must not steal the credit from the cited one).
+    # When the answer cites nothing, the pool is unchanged, so a figure
+    # restated without a citation still grounds to the chunk it came from.
+    cited = [r for r in retrievals if _answer_cites_record(text, r)]
+    attrib_pool = cited + [r for r in retrievals if r not in cited]
+    entries: list[dict[str, Any]] = []
+    for m, value in _figure_mentions(text):
+        fig = m.group(0).strip()
+        entry: dict[str, Any] | None = None
+        # S1a: attribute a figure to its SOURCE before crediting the user.
+        # "user_input" is a claim and must be proved against the user's own
+        # numbers only -- but a contract figure gets folded into the operator
+        # turn (RAG fold / predispatch), so user_vals is polluted with
+        # document numbers. Checking the calculator and the retrieved chunks
+        # FIRST means a figure that came from a project/general chunk is
+        # credited to that chunk, and user_input is reached only when the
+        # value matches the user's numbers AND nothing else produced it. A
+        # figure the user never typed can therefore never read user_input.
+        written = -value if _written_negative(text, m) else value
+        decimals = _written_decimals(m.group("num"))
+        sizes = _sizes_written(text, m, value)
+        for nums, meta in (*calc_entries, *stated_entries):
+            if _RESULT_SIGN in meta:
+                # A step's result is one quantity: the answer's figure is
+                # it only at the precision written, in a unit of its kind,
+                # with the sign code wrote.
+                result = [(-n if meta[_RESULT_SIGN] else n, str(meta.get("unit") or "")) for n in nums]
+                if not (_held_as_written(text, m, written, decimals, result)
+                        or _step_holding(text, m, written, decimals,
+                                         [s for s in steps if s[0] == meta["step"]])):
+                    continue
+            elif not any(_match(size, _rescaled(nums)) for size in sizes):
+                continue
+            entry = {"figure": fig, **{k: v for k, v in meta.items() if k != _RESULT_SIGN}}
+            break
+        if entry is None:
+            for rec in attrib_pool:
+                held = [size for size in sizes if _match(size, _nums(rec.text))]
+                if held:
+                    if enforce:
+                        # B11: sentence-level grounding. The chunk's own
+                        # sentence for the figure is recorded with its
+                        # subject score -- the share of the ask's content
+                        # tokens it names -- kept on every chunk-credited
+                        # entry. A chunk holding competing figures in the
+                        # same unit caps the credit to the general tier
+                        # when that sentence names the subject only weakly,
+                        # and when a competing figure's sentence names it
+                        # strictly better, the answer gains one line
+                        # surfacing that figure as the clause's figure
+                        # instead of silently headlining the wrong one.
+                        sentence = _sentence_containing(rec.text, held[0])
+                        score = _subject_score(sentence, subject_tokens)
+                        details = _competing_figure_sentences(
+                            rec.text, held[0], _figure_unit(m), subject_tokens)
+                        competing = [shown for shown, _sent, _sc in details]
+                        entry = _entry_for_record(rec, fig, sentence=sentence)
+                        entry["subject_score"] = score
+                        if competing:
+                            entry["competing"] = competing
+                            best = max(details, key=lambda d: d[2])
+                            surfaced = best[2] > score
+                            if score < 0.5 or surfaced:
+                                entry["source"] = pt.SOURCE_GENERAL
+                            if surfaced:
+                                entry["clause_figure"] = best[0]
+                                entry["clause_sentence"] = best[1]
+                    else:
+                        entry = _entry_for_record(rec, fig)
+                    break
+        if entry is None and any(_match(size, _rescaled(user_vals)) for size in sizes):
+            entry = {"figure": fig, "source": pt.SOURCE_USER}
+        if entry is None and any(_match(size, _rescaled(told_vals)) for size in sizes):
+            entry = {"figure": fig, "source": pt.SOURCE_USER_NOTE, "doc_name": pt.USER_NOTE_LABEL,
+                     "sentence": _told_words(value, told_notes)}
+        if entry is None and working and _match(value, working):
+            entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "working": True}
+        # A figure a tool result of this turn holds -- the number at the
+        # precision the answer writes it to, in a unit of the same kind --
+        # is that tool's figure, whichever tool returned it.
+        if entry is None and _held_as_written(text, m, written, decimals, tools_hold):
+
+            entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "tool_result": True}
+        entries.append(_flagged(entry or {"figure": fig, "source": None},
+                                _step_holding(text, m, written, decimals, steps)))
+    return entries
+
+
+def figure_marks(pieces: list[str], messages: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """The marks of an answer's pieces, each read as the exit check reads it
+    (``figure_provenance`` with ``enforce`` and ``tool_passages``), with the
+    turn's evidence read once for all of them. Never raises."""
+    try:
+        turn = _turn_figures(None, messages, enforce=True, tool_passages=True)
+        return [entry for piece in pieces for entry in _mark_figures(piece, turn, True)]
+    except Exception:  # noqa: BLE001 -- a mark must never break an answer
+        _LOG.exception("figure_marks failed; the answer carries no marks")
+        return []
+
+
 def figure_provenance(
     text: str,
     rag_sys_msg: dict[str, Any] | None,
@@ -1775,231 +2037,13 @@ def figure_provenance(
     (``_flagged``). With ``enforce`` (the exit check) a figure credited to a
     chunk is also graded on the sentence it came from. Never raises -- on
     failure the answer passes through with an empty record."""
-    from app.agents import provenance_trail as pt
-
     try:
         # Empty/whitespace text yields no figure mentions, so the normal flow
         # already returns no record; a non-branching guard keeps None-safety
         # without an early-return `if` (which would be an equivalent mutant).
         text = text or ""
-        # S-12a PR-2: a composed project-rate calc (delay_damages_daily) is
-        # mirrored as a credited turn so its rate + ACA read project_data, not
-        # "unresolved". Display is untouched; this only adds provenance.
-        from app.agents.runtime import credit_composed_rate_turns
-        credit_composed_rate_turns(messages)
-        ev = build_evidence(rag_sys_msg, messages, tool_passages=tool_passages)
-        user_vals: set[float] = set()
-        for rec in ev.records:
-            if rec.kind == "user":
-                user_vals = set(_nums(rec.text))  # the latest operator turn wins
-        from app.core import llm_memory
-
-        # A told note's figures, read as every told check reads them
-        # (llm_memory.note_figures): its values, never its key names.
-        told_notes = [json.loads(rec.text) for rec in ev.records if rec.kind == "user_note"]
-        told_vals = {n for note in told_notes for n in llm_memory.note_figures(note)}
-        retrievals = [r for r in ev.records if r.kind == "retrieval" and r.text]
-        # B11: the words of the ask a cited sentence must name when a chunk
-        # carries competing figures in the same unit. Derived only on the
-        # enforced (exit) path; the record path stays unchanged.
-        subject_tokens: set[str] = set()
-        if enforce:
-            from app.agents.runtime import _latest_operator_ask
-
-            subject_tokens = _asked_subject_tokens(_latest_operator_ask(messages))
-        # A figure present in several retrieved chunks belongs to the chunk
-        # the answer CITES, not the first chunk that happens to contain it
-        # (an uncited chunk must not steal the credit from the cited one).
-        # When the answer cites nothing, the pool is unchanged, so a figure
-        # restated without a citation still grounds to the chunk it came from.
-        cited = [r for r in retrievals if _answer_cites_record(text, r)]
-        attrib_pool = cited + [r for r in retrievals if r not in cited]
-        calc_entries: list[tuple[set[float], dict[str, Any]]] = []
-        # A tool's stated figures are matched directly and by nothing else:
-        # they stay out of the pool the pairwise working is built from.
-        stated_entries: list[tuple[set[float], dict[str, Any]]] = []
-        for credit in _calculator_credits(ev):
-            # A figure is credited to a tool for the number it RETURNED, never
-            # for a value it was merely GIVEN: an input came from the user or
-            # a document and is already accounted as such. Pooling the inputs
-            # let an unrelated attempt (a BOQ op the answer disavows, a probe
-            # it did not use) steal the operator's own figure into "Why this
-            # answer" (M13 / UI R6).
-            nums = set(credit.result_numbers)
-            meta: dict[str, Any] = {
-                "source": pt.SOURCE_CALCULATOR, "formula": credit.calculation,
-                "inputs": _input_rows(credit.calculation, credit.inputs, user_vals,
-                                      retrievals, credit.input_sources)}
-            # Thread the envelope_provenance badge + the default lines onto the
-            # entry so "Why this answer" can state WHERE the figure came from
-            # (kernel / reference_table / improvised, the standard, certified)
-            # and which inputs the formula had to default. S-12a.
-            if credit.envelope:
-                meta["provenance"] = credit.envelope.get("provenance")
-                meta["standard"] = credit.envelope.get("standard")
-                meta["certified"] = credit.envelope.get("certified")
-            defaults = list(credit.default_lines) + [line for _code, line in credit.currency_defaults]
-            if defaults:
-                meta["defaults"] = defaults
-            calc_entries.append((nums, meta))
-        # A platform workflow's own result is a source too: the figures its
-        # answer carries (an EVM's CV and EAC, a cash flow's month rows) were
-        # produced by the run, not by the model.
-        sheets: list[dict[str, Any]] = []
-        # What the calculators returned, before the workflows are added: the
-        # given check below reads a workflow's answer itself, with its signs.
-        calculator_numbers = [set(nums) for nums, _meta in calc_entries]
-        for rec in ev.records:
-            if rec.kind != "tool_run":
-                continue
-            try:
-                payload = json.loads(rec.text or "")
-            except (TypeError, ValueError):
-                continue
-            if (isinstance(payload, dict) and payload.get("ok") and payload.get("workflow")
-                    and isinstance(payload.get("answer"), str)):
-                nums = set(_nums(payload["answer"]))
-                if nums:
-                    calc_entries.append((nums, {"source": pt.SOURCE_CALCULATOR,
-                                                "formula": str(payload["workflow"]), "inputs": {}}))
-            if isinstance(payload, dict) and isinstance(payload.get("sheet"), dict):
-                sheets.append(payload["sheet"])
-            if isinstance(payload, dict):
-                # What the tool declares its result states (``statement=``):
-                # only a figure stated with the source rows behind it.
-                stated_entries.extend(_statement_credits(rec.tool, payload, pt.SOURCE_CALCULATOR))
-                stated_entries.extend(_refusal_credits(payload, pt.SOURCE_CALCULATOR, rec.inputs))
-        # A working sheet handed back by a tool run carries the results code
-        # wrote on it (a step run by the formula registry). The step is code's
-        # arithmetic, but on numbers the model put on the sheet, so a result
-        # is a figure from code only when every number it rests on was given
-        # by the user (any turn), read from a retrieved passage, or produced
-        # by a calculator or workflow run. Otherwise it is the model's own
-        # number passed through a formula, and it gets no credit.
-        if sheets:
-            from app.agents.driver import sheet as working_sheet
-
-            users_gave, tools_gave, passages_gave = _given_sources(
-                ev, calculator_numbers, _workflow_answers(ev))
-            # A given a tool result of the turn holds (a table's total, a
-            # looked-up rate) was given by that tool.
-            tools_gave = tools_gave + [(n, u) for n, u in tool_quantities(ev) if u is not None]
-            # A given code marked as the user's own (checked when it was
-            # written, possibly in an earlier turn whose message is not in
-            # front of this check) is the user's figure when the answer
-            # quotes it.
-            for sheet_payload in sheets:
-                user_vals |= {abs(v) for v in working_sheet.user_givens(sheet_payload)}
-
-            for sheet_payload in sheets:
-                for row in working_sheet.code_results(sheet_payload):
-                    rests = working_sheet.rests_quantities(sheet_payload, row["step"])
-                    if all(_quantity_given(n, unit, users_gave, tools_gave, passages_gave)
-                           for n, unit in rests):
-                        # The answer's figures are matched on size, so a
-                        # result is pooled by its size and credited only to
-                        # a figure written with the same sign.
-                        calc_entries.append(({abs(row["value"])}, {
-                            "source": pt.SOURCE_CALCULATOR, "formula": row["entry"], "inputs": {},
-                            "step": row["step"], "unit": row["unit"],
-                            _RESULT_SIGN: row["value"] < 0}))
-        calc_pool: set[float] = set()
-        for nums, _meta in calc_entries:
-            calc_pool |= nums
-        # "Working" lets a substitution line through: a pairwise sum, product,
-        # difference or quotient of the sizes of grounded numbers. A turn that
-        # carries a working sheet has none: there every arithmetic step is a
-        # step code ran, so a figure is a tool's result, a passage's figure,
-        # the user's own, or a step's result written with the sign code
-        # wrote. A figure that is none of these is the model's own -- a step
-        # result with its sign turned, or the result of a step that ran on a
-        # quantity nobody gave -- and sizes worked pairwise would let exactly
-        # those back in (43 and 10 make 33 and 53 whatever the signs were).
-        working = _working(_rescaled(calc_pool | user_vals)) if calc_entries and not sheets else set()
-
-        entries: list[dict[str, Any]] = []
-        tools_hold = tool_quantities(ev)
-        steps = _step_results(sheets)
-        for m, value in _figure_mentions(text):
-            fig = m.group(0).strip()
-            entry: dict[str, Any] | None = None
-            # S1a: attribute a figure to its SOURCE before crediting the user.
-            # "user_input" is a claim and must be proved against the user's own
-            # numbers only -- but a contract figure gets folded into the operator
-            # turn (RAG fold / predispatch), so user_vals is polluted with
-            # document numbers. Checking the calculator and the retrieved chunks
-            # FIRST means a figure that came from a project/general chunk is
-            # credited to that chunk, and user_input is reached only when the
-            # value matches the user's numbers AND nothing else produced it. A
-            # figure the user never typed can therefore never read user_input.
-            written = -value if _written_negative(text, m) else value
-            decimals = _written_decimals(m.group("num"))
-            sizes = _sizes_written(text, m, value)
-            for nums, meta in (*calc_entries, *stated_entries):
-                if _RESULT_SIGN in meta:
-                    # A step's result is one quantity: the answer's figure is
-                    # it only at the precision written, in a unit of its kind,
-                    # with the sign code wrote.
-                    result = [(-n if meta[_RESULT_SIGN] else n, str(meta.get("unit") or "")) for n in nums]
-                    if not (_held_as_written(text, m, written, decimals, result)
-                            or _step_holding(text, m, written, decimals,
-                                             [s for s in steps if s[0] == meta["step"]])):
-                        continue
-                elif not any(_match(size, _rescaled(nums)) for size in sizes):
-                    continue
-                entry = {"figure": fig, **{k: v for k, v in meta.items() if k != _RESULT_SIGN}}
-                break
-            if entry is None:
-                for rec in attrib_pool:
-                    held = [size for size in sizes if _match(size, _nums(rec.text))]
-                    if held:
-                        if enforce:
-                            # B11: sentence-level grounding. The chunk's own
-                            # sentence for the figure is recorded with its
-                            # subject score -- the share of the ask's content
-                            # tokens it names -- kept on every chunk-credited
-                            # entry. A chunk holding competing figures in the
-                            # same unit caps the credit to the general tier
-                            # when that sentence names the subject only weakly,
-                            # and when a competing figure's sentence names it
-                            # strictly better, the answer gains one line
-                            # surfacing that figure as the clause's figure
-                            # instead of silently headlining the wrong one.
-                            sentence = _sentence_containing(rec.text, held[0])
-                            score = _subject_score(sentence, subject_tokens)
-                            details = _competing_figure_sentences(
-                                rec.text, held[0], _figure_unit(m), subject_tokens)
-                            competing = [shown for shown, _sent, _sc in details]
-                            entry = _entry_for_record(rec, fig, sentence=sentence)
-                            entry["subject_score"] = score
-                            if competing:
-                                entry["competing"] = competing
-                                best = max(details, key=lambda d: d[2])
-                                surfaced = best[2] > score
-                                if score < 0.5 or surfaced:
-                                    entry["source"] = pt.SOURCE_GENERAL
-                                if surfaced:
-                                    entry["clause_figure"] = best[0]
-                                    entry["clause_sentence"] = best[1]
-                        else:
-                            entry = _entry_for_record(rec, fig)
-                        break
-            if entry is None and any(_match(size, _rescaled(user_vals)) for size in sizes):
-                entry = {"figure": fig, "source": pt.SOURCE_USER}
-            if entry is None and any(_match(size, _rescaled(told_vals)) for size in sizes):
-                entry = {"figure": fig, "source": pt.SOURCE_USER_NOTE, "doc_name": pt.USER_NOTE_LABEL,
-                         "sentence": _told_words(value, told_notes)}
-            if entry is None and working and _match(value, working):
-                entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "working": True}
-            # A figure a tool result of this turn holds -- the number at the
-            # precision the answer writes it to, in a unit of the same kind --
-            # is that tool's figure, whichever tool returned it.
-            if entry is None and _held_as_written(text, m, written, decimals, tools_hold):
-
-                entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "tool_result": True}
-            entries.append(_flagged(entry or {"figure": fig, "source": None},
-                                    _step_holding(text, m, written, decimals, steps)))
-        return text, entries
+        turn = _turn_figures(rag_sys_msg, messages, enforce=enforce, tool_passages=tool_passages)
+        return text, _mark_figures(text, turn, enforce)
     except Exception:  # noqa: BLE001 -- a gate must never break an answer
         _LOG.exception("figure_provenance failed; passing answer through")
         return text, []
