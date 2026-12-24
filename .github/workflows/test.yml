@@ -1,3 +1,15 @@
+# On a pull request the suites run the test files the change can reach, and
+# nothing else; on a push to main they run everything, before the deploy.
+#
+# The `changes` job picks (scripts/affected_tests_pick.py) from a map of what
+# each test file ran, opened and listed when the whole suite last ran on main
+# (affected-tests-map.yml builds it after every green main run and keeps it in
+# the Actions cache). It prints why each group of files was chosen, and answers
+# ALL when it cannot know: no map, a map far behind, a change to what every
+# test stands on. The coverage floor, the dead-function audit and the timing
+# tests belong to the whole suite, so they are held on main (and on a pull
+# request that runs everything); what a pull request's choice misses, that run
+# finds before deploy-aws starts.
 name: tests
 
 on:
@@ -33,6 +45,14 @@ jobs:
     outputs:
       docs_only: ${{ steps.diff.outputs.docs_only }}
       is_draft: ${{ steps.diff.outputs.is_draft }}
+      # all, chosen or none; how many shards each suite needs for that; and
+      # whether a timing test is among them.
+      mode: ${{ steps.pick.outputs.mode }}
+      timing: ${{ steps.pick.outputs.timing }}
+      sqlite_shards: ${{ steps.pick.outputs.sqlite_shards }}
+      sqlite_count: ${{ steps.pick.outputs.sqlite_count }}
+      postgres_shards: ${{ steps.pick.outputs.postgres_shards }}
+      postgres_count: ${{ steps.pick.outputs.postgres_count }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,9 +84,48 @@ jobs:
             echo "is_draft=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - uses: actions/setup-python@v5
+        if: steps.diff.outputs.docs_only != 'true' && steps.diff.outputs.is_draft != 'true'
+        with:
+          python-version: "3.11"
+
+      - name: The newest map of what each test file reaches
+        # Kept by affected-tests-map.yml on main. A pull request can read
+        # main's cache and cannot write to it. No map found is not a fault
+        # here: the next step then answers ALL and says so.
+        if: steps.diff.outputs.docs_only != 'true' && steps.diff.outputs.is_draft != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: test-map
+          key: test-map-${{ github.sha }}
+          restore-keys: test-map-
+
+      - name: The test files this change can reach
+        id: pick
+        if: steps.diff.outputs.docs_only != 'true' && steps.diff.outputs.is_draft != 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: |
+          out="${RUNNER_TEMP:-$(mktemp -d)}/picked"
+          whole=""
+          if [ "$EVENT" != "pull_request" ]; then whole="a push to main runs the whole suite"; fi
+          python -m scripts.affected_tests_pick pick --base "origin/$BASE_BRANCH" \
+            --map test-map/map.json --all "$whole" --out "$out" --sqlite 3 --postgres 4
+          # The seconds each test took on main: pytest-split shares by them.
+          if [ -f test-map/test_durations.json ]; then cp test-map/test_durations.json "$out/"; fi
+
+      - uses: actions/upload-artifact@v4
+        if: steps.diff.outputs.docs_only != 'true' && steps.diff.outputs.is_draft != 'true'
+        with:
+          name: test-plan
+          path: ${{ runner.temp }}/picked
+          if-no-files-found: error
+          retention-days: 3
+
   test-shard:
     # The SQLite suite of each profile, split three ways the same way the
-    # PostgreSQL suite is (pytest-split over .test_durations, one pytest-xdist
+    # PostgreSQL suite is (pytest-split over the seconds main measured, one pytest-xdist
     # worker per core in each shard). The three groups of a profile partition
     # exactly the tests the single job ran -- none skipped, none optional.
     # Shard 1 also runs, in the single job's order: the security scan, the
@@ -75,7 +134,11 @@ jobs:
     # production-like the mutation probes. Each shard keeps its coverage file;
     # the `test (<profile>)` job below combines them and enforces every
     # coverage gate on the whole suite.
+    #
+    # On a pull request the same steps run on the chosen files, in as many
+    # shards as their measured seconds need (one to three).
     needs: changes
+    if: needs.changes.outputs.mode != 'none'
     runs-on: ubuntu-latest
     # Hard cap: a healthy run finishes far sooner; anything longer is a hang,
     # and GitHub's default cap is 6 HOURS of billed minutes per hung job.
@@ -84,7 +147,7 @@ jobs:
       fail-fast: false
       matrix:
         profile: [virgin, production-like]
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(needs.changes.outputs.sqlite_shards || '[1]') }}
         include:
           - profile: virgin
             cerebrum_virgin: "true"
@@ -92,7 +155,13 @@ jobs:
           - profile: production-like
             cerebrum_virgin: "false"
             cerebrum_domain_kits: "construction"
-    name: test (${{ matrix.profile }}, shard ${{ matrix.shard }}/3)
+    name: test (${{ matrix.profile }}, shard ${{ matrix.shard }}/${{ needs.changes.outputs.sqlite_count || 1 }})
+    env:
+      # scripts/affected_tests_record.py writes what each test file opened and
+      # which files were run; when the whole suite runs it also labels coverage
+      # with the test file, which is what pull requests pick from.
+      AFFECTED_TESTS_DIR: test-records/${{ matrix.profile }}-shard${{ matrix.shard }}
+      AFFECTED_TESTS_LINES: ${{ needs.changes.outputs.mode == 'all' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
@@ -100,6 +169,18 @@ jobs:
           # Full history, as the single job had: the tests run in the same
           # checkout they always ran in.
           fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        with:
+          name: test-plan
+          path: test-plan
+
+      - name: The seconds each test took on main, and a folder for the records
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        run: |
+          mkdir -p "$AFFECTED_TESTS_DIR"
+          if [ -f test-plan/test_durations.json ]; then cp test-plan/test_durations.json .test_durations; fi
 
       - name: A random development key for this run
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
@@ -132,19 +213,21 @@ jobs:
         run: python scripts/security_scan.py
 
       - name: Run the timing tests (shard 1, first, no coverage instrumentation)
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.shard == 1
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.shard == 1 && needs.changes.outputs.timing == 'true'
         # Same assertions, same limits; only the coverage tracer is off, so
         # the measurement is the event loop's, not the tracer's lock. Run
         # before the suite: after it, the runner's state from the whole
         # suite was part of the measurement (#979).
-        run: pytest tests/ --ignore=tests/browser -v --tb=short --timeout=120 -m timing --no-cov
+        # No recorder either, for the same reason; the next step collects the
+        # same files under it.
+        run: pytest @test-plan/args.txt -v --tb=short --timeout=120 -m timing --no-cov
         env:
           ENV: testing
           DATA_DIR: ${{ runner.temp }}/data-timing
           CEREBRUM_VIRGIN: ${{ matrix.cerebrum_virgin }}
           CEREBRUM_DOMAIN_KITS: ${{ matrix.cerebrum_domain_kits }}
 
-      - name: Run tests (shard ${{ matrix.shard }}/3)
+      - name: Run tests (shard ${{ matrix.shard }}/${{ needs.changes.outputs.sqlite_count }})
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
         # --timeout turns a hung test into a FAILURE with a stack dump
         # instead of a silent 6-hour job. The 2026-07-05 zombie runs all
@@ -161,13 +244,22 @@ jobs:
         # the PostgreSQL shards do. Coverage goes to this shard's own file;
         # the reports and the floor are produced from all shards combined in
         # the `test (<profile>)` job.
+        # --cov-append: without it each process first erases the coverage files
+        # it finds, and the recorder writes to them during the run. The folder is
+        # new on every runner, so nothing old is added.
+        # test-plan/args.txt is `tests/ --ignore=tests/browser`, or the chosen
+        # files. Exit 5 is "nothing selected": it passes only for a chosen list
+        # (all of it may be serial tests, which the next step runs), and the
+        # `test (<profile>)` job then checks that every chosen file was run.
         run: |
           if [ -f .test_durations ]; then cp .test_durations durations-${{ matrix.shard }}.json; else echo '{}' > durations-${{ matrix.shard }}.json; fi
-          pytest tests/ --ignore=tests/browser -v --tb=short --timeout=120 \
+          rc=0
+          python -m pytest -p scripts.affected_tests_record @test-plan/args.txt -v --tb=short --timeout=120 \
             -n auto --dist loadfile -m "not serial" \
-            --splits 3 --group ${{ matrix.shard }} \
+            --splits ${{ needs.changes.outputs.sqlite_count }} --group ${{ matrix.shard }} \
             --durations-path durations-${{ matrix.shard }}.json \
-            --cov=app --cov-report=
+            --cov=app --cov-append --cov-report= || rc=$?
+          [ "$rc" -eq 0 ] || { [ "$rc" -eq 5 ] && [ "${{ needs.changes.outputs.mode }}" = "chosen" ]; }
         env:
           ENV: testing
           DATA_DIR: ${{ runner.temp }}/data
@@ -180,7 +272,7 @@ jobs:
           # (test_scenario_validation timed out this way on the virgin
           # profile of run 28755289990).
           RAG_EMBEDDING_MODEL: fake
-          COVERAGE_FILE: .coverage.${{ matrix.profile }}.shard${{ matrix.shard }}
+          COVERAGE_FILE: test-records/${{ matrix.profile }}-shard${{ matrix.shard }}/.coverage.${{ matrix.profile }}.shard${{ matrix.shard }}
 
       - name: Run the serial tests (shard 1, alone, timing under their own load)
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.shard == 1
@@ -191,7 +283,7 @@ jobs:
         # is a timing test, they all run in the timing step instead.
         run: |
           rc=0
-          pytest tests/ --ignore=tests/browser -v --tb=short --timeout=120 \
+          python -m pytest -p scripts.affected_tests_record @test-plan/args.txt -v --tb=short --timeout=120 \
             -m "serial and not timing" \
             --cov=app --cov-append --cov-report= || rc=$?
           [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]
@@ -200,7 +292,7 @@ jobs:
           DATA_DIR: ${{ runner.temp }}/data-serial
           CEREBRUM_VIRGIN: ${{ matrix.cerebrum_virgin }}
           CEREBRUM_DOMAIN_KITS: ${{ matrix.cerebrum_domain_kits }}
-          COVERAGE_FILE: .coverage.${{ matrix.profile }}.shard${{ matrix.shard }}
+          COVERAGE_FILE: test-records/${{ matrix.profile }}-shard${{ matrix.shard }}/.coverage.${{ matrix.profile }}.shard${{ matrix.shard }}
 
       - name: Mutation probes (decision code)
         # A coverage percentage says a line RAN. It does not say a test would
@@ -219,12 +311,12 @@ jobs:
           RAG_EMBEDDING_MODEL: fake
         run: python scripts/mutation_probes.py
 
-      - name: Keep this shard's coverage
+      - name: Keep this shard's coverage and records
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && always()
         uses: actions/upload-artifact@v4
         with:
           name: test-${{ matrix.profile }}-shard-${{ matrix.shard }}
-          path: .coverage.${{ matrix.profile }}.shard${{ matrix.shard }}
+          path: test-records/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
@@ -256,12 +348,18 @@ jobs:
         # Gated like every other step: on a draft or a docs-only change the
         # shards do no work, so this job does none either. A failed `changes`
         # job leaves both outputs empty, so this step still runs and fails.
+        # When the change reaches no test the shards are skipped; that is
+        # accepted only when `changes` said so.
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
         run: |
-          echo "changes: ${{ needs.changes.result }}"
+          echo "changes: ${{ needs.changes.result }}, tests to run: ${{ needs.changes.outputs.mode }}"
           test "${{ needs.changes.result }}" = "success"
           echo "shards: ${{ needs.test-shard.result }}"
-          test "${{ needs.test-shard.result }}" = "success"
+          if [ "${{ needs.changes.outputs.mode }}" = "none" ]; then
+            test "${{ needs.test-shard.result }}" = "skipped"
+          else
+            test "${{ needs.test-shard.result }}" = "success"
+          fi
 
       - uses: actions/checkout@v4
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
@@ -278,8 +376,24 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install coverage and diff-cover (the versions requirements.txt pins)
+      - uses: actions/download-artifact@v4
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        with:
+          name: test-plan
+          path: test-plan
+
+      - name: This change reaches no test (say so, and scan it all the same)
+        # The checks that need no suite run on every pull request: the
+        # two-input lint and the referenced tests (fast.yml), lint.yml, the
+        # mutation gate; and here the scan shard 1 would have run.
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode == 'none'
+        run: |
+          cat test-plan/why.md
+          echo "::notice::No test file is reached by this change, so none was run. The whole suite runs on main."
+          python scripts/security_scan.py
+
+      - name: Install coverage and diff-cover (the versions requirements.txt pins)
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none'
         run: |
           cov=$(grep -E '^coverage\[toml\]==' requirements.txt)
           dcov=$(grep -E '^diff-cover==' requirements.txt)
@@ -288,13 +402,19 @@ jobs:
           pip install "$cov" "$dcov"
 
       - uses: actions/download-artifact@v4
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none'
         with:
           pattern: test-${{ matrix.profile }}-shard-*
+          path: test-records
           merge-multiple: true
 
-      - name: Coverage floor across all shards (whole suite)
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+      - name: Every chosen test file was run
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none'
+        run: python -m scripts.affected_tests_pick check --plan test-plan --records test-records
+
+      - name: Coverage across all shards (the floor, for the whole suite)
+        id: cover
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none'
         # --cov-fail-under is a regression FLOOR (current coverage ~57%);
         # the global gate fails the job if coverage drops below it or if no
         # tests collect. The diff-cover step below catches the orthogonal
@@ -304,12 +424,27 @@ jobs:
         # for diff-cover, coverage.json for the dead-function audit), from
         # all three shards combined. The floor is checked on the UNROUNDED
         # total, so it is never looser than pytest-cov's --cov-fail-under=25.
+        # Chosen tests cannot be held to the whole suite's floor: they give
+        # coverage.xml for the diff coverage below and no more.
         run: |
-          n=$(ls .coverage.${{ matrix.profile }}.shard* | wc -l)
+          files=$(find test-records -name '.coverage.${{ matrix.profile }}.shard*' | sort)
+          n=$(printf '%s' "$files" | grep -c . || true)
           echo "shard coverage files: $n"
-          test "$n" -eq 3
-          coverage combine .coverage.${{ matrix.profile }}.shard*
+          if [ "${{ needs.changes.outputs.mode }}" = "chosen" ]; then
+            if [ "$n" -eq 0 ]; then
+              echo "the chosen tests are timing tests, which run without coverage"
+              test -z "$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- app)"
+              exit 0
+            fi
+            coverage combine $files
+            coverage xml -o coverage.xml
+            echo "measured=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          test "$n" -eq "${{ needs.changes.outputs.sqlite_count }}"
+          coverage combine $files
           coverage xml -o coverage.xml
+          echo "measured=true" >> "$GITHUB_OUTPUT"
           coverage json -o coverage.json
           coverage report -m --fail-under=25
           python -c "import json,sys; t=json.load(open('coverage.json'))['totals']['percent_covered']; print(f'total coverage {t:.4f}% (floor 25%)'); sys.exit(0 if t >= 25 else 1)"
@@ -327,19 +462,22 @@ jobs:
         # a build that is behaving correctly. The production-like profile is
         # the one that mirrors the deployed configuration, so it is the one
         # whose dead functions actually matter.
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.cerebrum_virgin == 'false'
+        #
+        # The whole suite only: a function the chosen tests do not run is not
+        # dead. The mutation gate still fails a changed function no test names.
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode == 'all' && matrix.cerebrum_virgin == 'false'
         run: python scripts/audit_dead_functions.py coverage.json
 
       - name: Diff coverage (per-PR gate on lines changed)
-        # Runs only on pull_request events. Compares coverage.xml (the whole
-        # suite, all shards combined) against origin/<base>; fails the PR if
+        # Runs only on pull_request events. Compares coverage.xml (every
+        # test that ran, all shards combined) against origin/<base>; fails the PR if
         # <50% of newly-changed lines are covered. Needs the merge-base so
         # diff-cover's three-dot diff (origin/<base>...HEAD) resolves —
         # fetch-depth: 0 on the checkout step above provides it.
         #
         # Blocking: a PR whose newly-changed lines are <50% covered fails,
         # keeping new code from ratcheting coverage down during the pilot.
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && github.event_name == 'pull_request'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none' && github.event_name == 'pull_request' && steps.cover.outputs.measured == 'true'
         continue-on-error: false
         run: |
           # The summary must print even when the gate FAILS -- that is the
@@ -359,7 +497,7 @@ jobs:
           exit "$status"
 
       - name: Upload diff-cover report
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && github.event_name == 'pull_request' && always()
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none' && github.event_name == 'pull_request' && steps.cover.outputs.measured == 'true' && always()
         uses: actions/upload-artifact@v4
         with:
           name: diff-cover-report-${{ matrix.profile }}
@@ -370,10 +508,13 @@ jobs:
 
   test-postgres-shard:
     # The PostgreSQL suite, split four ways by recorded test durations
-    # (.test_durations, pytest-split) and run with one pytest-xdist worker per
+    # (the last run on main, pytest-split) and run with one pytest-xdist worker per
     # core. Every worker gets its own migrated database (tests/conftest.py),
     # because the suite TRUNCATEs between tests. Same tests as the single job
     # this replaces -- none skipped, none optional.
+    # On a pull request: the chosen files, in as many of the four as their
+    # seconds need. All four jobs always report, because the merge rules of main
+    # require these four names; one with no work (`run` is false) ends at once.
     name: test-postgres (shard ${{ matrix.shard }}/4)
     needs: changes
     runs-on: ubuntu-latest
@@ -383,7 +524,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # The fallback is a draft or a docs-only change: four names, no work.
+        include: ${{ fromJSON(needs.changes.outputs.postgres_shards || '[{"shard":1,"run":"false"},{"shard":2,"run":"false"},{"shard":3,"run":"false"},{"shard":4,"run":"false"}]') }}
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -405,42 +547,56 @@ jobs:
     env:
       DATABASE_URL: postgresql+psycopg://thefork:thefork@localhost:5432/thefork
       PYTEST_USE_POSTGRES: "1"
+      AFFECTED_TESTS_DIR: test-records/postgres-shard${{ matrix.shard }}
+      AFFECTED_TESTS_LINES: ${{ needs.changes.outputs.mode == 'all' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
+
+      - uses: actions/download-artifact@v4
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
+        with:
+          name: test-plan
+          path: test-plan
+
+      - name: The seconds each test took on main, and a folder for the records
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
+        run: |
+          mkdir -p "$AFFECTED_TESTS_DIR"
+          if [ -f test-plan/test_durations.json ]; then cp test-plan/test_durations.json .test_durations; fi
 
       - name: A random development key for this run
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         # The app and the tests read CEREBRUM_DEV_KEY; no value is in the
         # source, and none repeats between runs.
         run: echo "CEREBRUM_DEV_KEY=dev-$(openssl rand -hex 16)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         with:
           python-version: "3.11"
           cache: pip
 
       - name: Install system deps for OCR + PDF
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         timeout-minutes: 10
         uses: ./.github/actions/install-system-deps
         with:
           packages: tesseract-ocr poppler-utils antiword catdoc
 
       - name: Install Python deps
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest pytest-asyncio pytest-cov pytest-timeout pytest-xdist pytest-split
 
       - name: Apply Alembic schema
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         run: alembic upgrade head
 
-      - name: Run tests (PostgreSQL, shard ${{ matrix.shard }}/4)
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+      - name: Run tests (PostgreSQL, shard ${{ matrix.shard }}/${{ needs.changes.outputs.postgres_count }})
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         # --timeout: see the matrix job note — a hung test must fail loudly,
         # not park the job at GitHub's 6-hour cap. --dist loadfile keeps each
         # test file on one worker (module-scoped fixtures). The durations
@@ -448,20 +604,28 @@ jobs:
         # this shard's measured times back into the copy.
         run: |
           if [ -f .test_durations ]; then cp .test_durations durations-${{ matrix.shard }}.json; else echo '{}' > durations-${{ matrix.shard }}.json; fi
-          pytest tests/ --ignore=tests/browser -v --tb=short --timeout=120             -n auto --dist loadfile -m 'not serial'             --splits 4 --group ${{ matrix.shard }}             --durations-path durations-${{ matrix.shard }}.json --store-durations             --cov=app --cov-report=
+          rc=0
+          python -m pytest -p scripts.affected_tests_record @test-plan/args.txt -v --tb=short --timeout=120 \
+            -n auto --dist loadfile -m 'not serial' \
+            --splits ${{ needs.changes.outputs.postgres_count }} --group ${{ matrix.shard }} \
+            --durations-path durations-${{ matrix.shard }}.json --store-durations \
+            --cov=app --cov-append --cov-report= || rc=$?
+          # 5 = nothing selected: see the same step of test-shard.
+          [ "$rc" -eq 0 ] || { [ "$rc" -eq 5 ] && [ "${{ needs.changes.outputs.mode }}" = "chosen" ]; }
         env:
           ENV: testing
           DATA_DIR: ${{ runner.temp }}/data
           CEREBRUM_VIRGIN: "true"
           CEREBRUM_DOMAIN_KITS: ""
           RAG_EMBEDDING_MODEL: fake
-          COVERAGE_FILE: .coverage.shard${{ matrix.shard }}
+          COVERAGE_FILE: test-records/postgres-shard${{ matrix.shard }}/.coverage.shard${{ matrix.shard }}
 
       - name: Run the serial tests (shard 1, alone)
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.shard == 1
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true' && matrix.shard == 1
         run: |
           rc=0
-          pytest tests/ --ignore=tests/browser -v --tb=short --timeout=120 -m "serial and not timing" --cov=app --cov-append --cov-report= || rc=$?
+          python -m pytest -p scripts.affected_tests_record @test-plan/args.txt -v --tb=short --timeout=120 \
+            -m "serial and not timing" --cov=app --cov-append --cov-report= || rc=$?
           [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]
         env:
           ENV: testing
@@ -469,15 +633,15 @@ jobs:
           CEREBRUM_VIRGIN: "true"
           CEREBRUM_DOMAIN_KITS: ""
           RAG_EMBEDDING_MODEL: fake
-          COVERAGE_FILE: .coverage.shard${{ matrix.shard }}
+          COVERAGE_FILE: test-records/postgres-shard${{ matrix.shard }}/.coverage.shard${{ matrix.shard }}
 
       - name: Keep this shard's coverage and durations
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && always()
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true' && always()
         uses: actions/upload-artifact@v4
         with:
           name: test-postgres-shard-${{ matrix.shard }}
           path: |
-            .coverage.shard${{ matrix.shard }}
+            test-records/
             durations-${{ matrix.shard }}.json
           include-hidden-files: true
           retention-days: 3
@@ -491,7 +655,8 @@ jobs:
     # required check) needs this job.
     name: test-timing (PostgreSQL, alone)
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+    # On a pull request only when a timing test is among the chosen files.
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.timing != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -517,6 +682,11 @@ jobs:
       PYTEST_USE_POSTGRES: "1"
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-plan
+          path: test-plan
 
       - name: A random development key for this run
         # The app and the tests read CEREBRUM_DEV_KEY; no value is in the
@@ -544,7 +714,7 @@ jobs:
         run: alembic upgrade head
 
       - name: Run the timing tests (alone, no coverage instrumentation)
-        run: pytest tests/ --ignore=tests/browser -v --tb=short --timeout=120 -m timing --no-cov
+        run: pytest @test-plan/args.txt -v --tb=short --timeout=120 -m timing --no-cov
         env:
           ENV: testing
           DATA_DIR: ${{ runner.temp }}/data-timing
@@ -564,12 +734,26 @@ jobs:
     steps:
       - name: Every shard passed
         run: |
+          # A job `changes` said was not needed is skipped; a skip it did not
+          # ask for is a fault.
+          echo "changes: ${{ needs.changes.result }}, tests to run: ${{ needs.changes.outputs.mode }}"
+          test "${{ needs.changes.result }}" = "success"
           echo "shards: ${{ needs.test-postgres-shard.result }}"
           test "${{ needs.test-postgres-shard.result }}" = "success"
           echo "timing: ${{ needs.test-timing.result }}"
-          test "${{ needs.test-timing.result }}" = "success"
+          want=success
+          if [ "${{ needs.changes.outputs.timing }}" = "false" ]; then want=skipped; fi
+          test "${{ needs.test-timing.result }}" = "$want"
 
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-plan
+          path: test-plan
+
+      - name: What was asked for
+        run: cat test-plan/why.md
 
       - name: A random development key for this run
         # The app and the tests read CEREBRUM_DEV_KEY; no value is in the
@@ -581,20 +765,30 @@ jobs:
           python-version: "3.11"
 
       - uses: actions/download-artifact@v4
+        if: needs.changes.outputs.mode != 'none'
         with:
           pattern: test-postgres-shard-*
           merge-multiple: true
 
-      - name: Coverage floor across all shards
+      - name: Every chosen test file was run
+        if: needs.changes.outputs.mode != 'none'
+        run: python -m scripts.affected_tests_pick check --plan test-plan --records test-records
+
+      - name: Coverage floor across all shards (whole suite)
+        if: needs.changes.outputs.mode == 'all'
         run: |
           pip install -q coverage
-          coverage combine .coverage.shard*
+          coverage combine test-records/postgres-shard*/.coverage.shard*
           coverage report --fail-under=25 | tail -3
 
-      - name: Measured test durations (commit as .test_durations to rebalance)
-        run: python scripts/merge_test_durations.py durations-*.json > test_durations.json
+      - name: Measured test durations (affected-tests-map.yml keeps main's)
+        if: needs.changes.outputs.mode == 'all'
+        run: |
+          if [ -f test-plan/test_durations.json ]; then cp test-plan/test_durations.json .test_durations; fi
+          python scripts/merge_test_durations.py durations-*.json > test_durations.json
 
       - uses: actions/upload-artifact@v4
+        if: needs.changes.outputs.mode == 'all'
         with:
           name: test-durations
           path: test_durations.json
