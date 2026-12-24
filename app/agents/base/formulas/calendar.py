@@ -24,11 +24,17 @@ _RULE = (
     "a month or a year keeps the same day of the month, or the last day of "
     "a shorter month"
 )
+_WINDOW_NOTE = (
+    "Days counting both dates counts the start day as well; working days leaves "
+    "out only the weekly days off given, never a public holiday."
+)
 
 
 def _present(value: Any) -> bool:
     if value is None:
         return False
+    if isinstance(value, (list, tuple)):
+        return bool(value)
     return bool(value.strip()) if isinstance(value, str) else True
 
 
@@ -64,11 +70,12 @@ def _period(unit: Any) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
 def _days_off(value: Any) -> Tuple[List[int], Optional[Dict[str, Any]]]:
     """The weekdays off as numbers (Monday 0), from names in a list or a text."""
     names = value if isinstance(value, (list, tuple)) else str(value or "").replace(",", " ").split()
-    week = [day.lower() for day in calendar.day_name]
+    week = {name.lower(): number for days in (calendar.day_name, calendar.day_abbr)
+            for number, name in enumerate(days)}
     given = [str(name).strip().lower() for name in names]
     if any(name not in week for name in given):
         return [], _refusal("unknown_day", "weekdays_off")
-    return sorted({week.index(name) for name in given}), None
+    return sorted({week[name] for name in given}), None
 
 
 def _worked(start: date, days: int, off: List[int]) -> int:
@@ -176,6 +183,7 @@ def calendar_date_step(
             return bad
         if days >= 0:
             out["days_counting_both_dates"] = days + 1
+            out["note"] = _WINDOW_NOTE
             if off:
                 out["working_days"] = _worked(start, days + 1, off)
         return out

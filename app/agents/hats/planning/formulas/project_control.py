@@ -234,8 +234,9 @@ def cash_flow(
     and released in full at completion (last month); payments arrive lagged by
     ceil(payment_lag_days / 30) months, so the certificates of the last that
     many months fall after the last month of work: monthly_cash runs on to the
-    last of them, and the peak cannot lie there, since only money comes in. The advance, the retention (each in
-    percent: 10 for 10 percent) and the lag are required: none is assumed.
+    last of them, and the peak is the lowest point of all its rows. The
+    advance, the retention (each in percent: 10 for 10 percent) and the lag
+    are required: none is assumed.
     A 30-day month is the calendar convention that turns the lag into months.
     """
     V = [float(v) for v in _series(monthly_value)]
@@ -267,7 +268,7 @@ def cash_flow(
     for m in range(months):
         running += net[m]
         cum[m] = running
-    peak = max(0.0, -min(cum[:len(V)]))
+    peak = max(0.0, -min(cum))
     return {
         "contract_value": round(contract_value, 2),
         "advance_payment": round(advance_payment, 2),

@@ -8,6 +8,7 @@ import pytest
 
 from app.agents.base.formulas.calendar import _days_off, _worked, calendar_date_step
 from app.agents.hats.planning.formulas.project_control import cash_flow
+from tests.conftest import requires_construction_kit
 
 
 def _by_hand(start: str, days: int, off: set) -> int:
@@ -55,7 +56,7 @@ def test_days_off_that_cannot_be_used_are_asked_about(arguments, asked):
 
 
 @pytest.mark.parametrize("given,numbers", [
-    ("Friday, saturday", [4, 5]), (["Sunday", "sunday"], [6]), ("", []), (None, []),
+    ("Friday, saturday", [4, 5]), (["Sunday", "sunday"], [6]), ("fri sat", [4, 5]), ("", []), (None, []), ([], []),
 ])
 def test_days_off_are_read_by_name_once_each(given, numbers):
     assert _days_off(given) == (numbers, None)
@@ -96,3 +97,34 @@ def test_the_peak_is_the_lowest_row(value, cost, advance, retention, lag, months
     out = cash_flow(value, cost, advance, retention, lag)
     lowest = min(row["cumulative_cash"] for row in out["monthly_cash"])
     assert out["peak_funding_requirement"] == pytest.approx(max(0.0, -lowest))
+
+
+@pytest.mark.parametrize("given", ["", None, []])
+def test_no_days_off_given_does_not_stop_a_period_being_added(given):
+    assert calendar_date_step("2041-03-10", amount=3, period_unit="day", weekdays_off=given)["result_date"] == "2041-03-13"
+
+
+@pytest.mark.parametrize("value,cost,advance,retention,lag", [
+    ([100, 100], [100, 100], 60, 50, 60),
+    ([40, 80, 120], [70, 90, 60], 55, 48, 90),
+])
+def test_the_peak_holds_when_money_goes_back_after_the_work(value, cost, advance, retention, lag):
+    out = cash_flow(value, cost, advance, retention, lag)
+    assert out["peak_funding_requirement"] == max(0, -min(row["cumulative_cash"] for row in out["monthly_cash"]))
+
+
+@requires_construction_kit
+@pytest.mark.parametrize("months,lag,rows", [(12, 60, 14), (24, 45, 26), (36, 60, 38)])
+def test_every_cash_row_reaches_the_model(months, lag, rows):
+    """The table as the model reads it, not only as the calculator returns it."""
+    from app.agents.driver import loop
+    from app.agents.driver.render import render_calculation
+    from app.lib.construction_formulas import run_calculation
+
+    given = {"monthly_value": [100 + m for m in range(months)], "monthly_cost": [95] * months,
+             "advance_percent": 5, "retention_percent": 10, "payment_lag_days": lag}
+    envelope = run_calculation("cash_flow", given)
+    text = render_calculation(envelope, given, limit=loop._TOOL_RESULT_CHARS)
+    table = [line for line in text.splitlines() if line.startswith("| ") and line.split("|")[1].strip().isdigit()]
+    assert [int(line.split("|")[1]) for line in table] == list(range(1, rows + 1))
+    assert "left out" not in text
