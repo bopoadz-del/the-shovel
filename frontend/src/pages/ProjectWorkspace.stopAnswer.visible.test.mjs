@@ -9,7 +9,9 @@
 //     control comes back at once;
 //  2. stopped before any word arrived: the bubble says so alone; the next
 //     question waits for the stop request, then posts;
-//  3. a turn that ends by itself is never stopped and never says it was.
+//  3. a turn that ends by itself is never stopped and never says it was;
+//  4. an answer that breaks off on an error keeps the words that arrived, with
+//     the error under them, and the next question does not take them away.
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { after, test } from 'node:test'
@@ -70,6 +72,7 @@ const stub = {
   stopHeld: null, // a deferred the stop request waits on, when set
   firstWords: '', // what the open stream sends before it waits
   endAtOnce: false, // the stream answers and ends by itself
+  breaksOff: '', // how the stream breaks off after its first words: 'event' or 'connection'
 }
 
 globalThis.fetch = async (url, init = {}) => {
@@ -81,6 +84,7 @@ globalThis.fetch = async (url, init = {}) => {
     const signal = init.signal
     const words = stub.firstWords
     const endAtOnce = stub.endAtOnce
+    const breaksOff = stub.breaksOff
     const body = new ReadableStream({
       start(c) {
         c.enqueue(sse({ type: 'start' }))
@@ -88,6 +92,15 @@ globalThis.fetch = async (url, init = {}) => {
         if (endAtOnce) {
           c.enqueue(sse({ type: 'end' }))
           c.close()
+          return
+        }
+        if (breaksOff === 'event') {
+          c.enqueue(sse({ type: 'error', message: 'invented provider timeout' }))
+          c.close()
+          return
+        }
+        if (breaksOff === 'connection') {
+          setTimeout(() => c.error(new TypeError('invented network failure')), 50)
           return
         }
         // Open until the page aborts its request, as a running answer is.
@@ -133,6 +146,7 @@ async function mountWorkspace() {
   stub.stopHeld = null
   stub.firstWords = ''
   stub.endAtOnce = false
+  stub.breaksOff = ''
   const container = dom.window.document.createElement('div')
   dom.window.document.body.appendChild(container)
   const root = createRoot(container)
@@ -232,3 +246,25 @@ test('a turn that ends by itself posts no stop and never says it was stopped', a
   assert.doesNotMatch(ws.text(), /stopped/i)
   ws.unmount()
 })
+
+for (const [how, words] of [['event', 'The first invented month comes to 120.'], ['connection', 'Forty invented loads a day.']]) {
+  test(`an answer that breaks off (${how}) keeps its words, with the error under them, and the next question leaves them there`, async () => {
+    const ws = await mountWorkspace()
+    stub.breaksOff = how
+    stub.firstWords = words
+    await ws.ask('Spread the invented bill by month.')
+    await until('the send control', () => Boolean(ws.sendButton()))
+    const shown = ws.text()
+    assert.ok(shown.includes(words), `the words that arrived stay: ${shown.slice(-300)}`)
+    const under = shown.slice(shown.indexOf(words) + words.length)
+    assert.match(under, /try again|too long|connection|busy|unavailable|wrong/i, `the error stands under them: ${under}`)
+
+    stub.breaksOff = ''
+    stub.endAtOnce = true
+    stub.firstWords = 'A second invented answer.'
+    await ws.ask('And the next one?')
+    await until('the next answer', () => ws.text().includes('A second invented answer.'))
+    assert.ok(ws.text().includes(words), 'the words of the broken answer are still there')
+    ws.unmount()
+  })
+}

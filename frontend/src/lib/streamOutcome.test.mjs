@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { INTERRUPTED_MESSAGE, STOPPED_MESSAGE, isInterruptedStream, stoppedBubbleContent } from './streamOutcome.js'
+import { INTERRUPTED_MESSAGE, STOPPED_MESSAGE, brokenOffBubble, isInterruptedStream, stoppedBubbleContent } from './streamOutcome.js'
 
 test('a stream that closed with no end event and no text is interrupted', () => {
   assert.equal(isInterruptedStream(false, ''), true)
@@ -221,4 +221,16 @@ test('the wait returns the answer of a turn that ran past the limit', async () =
     assert.deepEqual(rows, [U('q1'), A('done')])
   }
   assert.equal(typeof STILL_RUNNING_MESSAGE, 'string')
+})
+
+test('an answer that breaks off on an error keeps its words, with the error under them', () => {
+  for (const [words, error] of [['The first month comes to 120.', 'Timed out.'], ['| A | 1 |\n', 'The service is busy.']]) {
+    const kept = brokenOffBubble(words, error)
+    assert.ok(kept.content.startsWith(words.trimEnd()))
+    assert.ok(kept.content.endsWith(`_${error}_`))
+    assert.equal(kept.error, false) // the next question does not drop it
+  }
+  for (const nothing of ['', '  \n', undefined]) {
+    assert.deepEqual(brokenOffBubble(nothing, 'Timed out.'), { content: 'Timed out.', error: true })
+  }
 })

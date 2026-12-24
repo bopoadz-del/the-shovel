@@ -1,6 +1,7 @@
 export declare const INTERRUPTED_MESSAGE: string
 export declare const STOPPED_MESSAGE: string
 export declare function stoppedBubbleContent(content: string): string
+export declare function brokenOffBubble(content: string, message: string): { content: string; error: boolean }
 export declare function isInterruptedStream(streamEnded: boolean, content: string): boolean
 export declare function answerFollowsLastUserRow(rows: ReadonlyArray<{ role: string }> | null | undefined, minUserRows?: number): boolean
 export declare const STORED_ANSWER_POLL_MS: number

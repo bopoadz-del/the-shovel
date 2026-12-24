@@ -44,6 +44,7 @@ import {
 } from '../chat/sessionDocuments'
 import {
   INTERRUPTED_MESSAGE,
+  brokenOffBubble,
   STILL_RUNNING_MESSAGE,
   isInterruptedStream,
   reopenedSession,
@@ -1725,7 +1726,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, content: friendly, streaming: false, error: true, toolStatus: undefined }
+                    ? { ...m, ...brokenOffBubble(m.content, friendly), streaming: false, toolStatus: undefined }
                     : m
                 )
               )
@@ -1774,7 +1775,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantMsgId
-                ? { ...m, content: friendly, streaming: false, error: true, toolStatus: undefined }
+                ? { ...m, ...brokenOffBubble(m.content, friendly), streaming: false, toolStatus: undefined }
                 : m
             )
           )
@@ -1828,7 +1829,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
-            ? { ...m, content: friendly, streaming: false, error: true, toolStatus: undefined }
+            ? { ...m, ...brokenOffBubble(m.content, friendly), streaming: false, toolStatus: undefined }
             : m
         )
       )
