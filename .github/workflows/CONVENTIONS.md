@@ -79,6 +79,16 @@ This produces `latest` only on `main` (or whatever the repo's default branch is)
 - Never reference `secrets.GITHUB_TOKEN` unless you actually need write to the repo from the workflow. The token has wider permissions than most workflows need; the `permissions:` block in section 1 is what scopes it down.
 - For external API keys (DeepSeek, Anthropic, etc.), use **repository secrets**, not environment secrets, unless you actually need per-environment values. PR #14 records the policy on `.env` handling; the workflow side is the same — never echo a key, never pass it to a step that logs its env.
 
+## 7. A pull request runs the tests its change can reach
+
+`test.yml` runs the whole suite on a push to `main`, before the deploy. On a pull request its `changes` job picks the test files instead, and prints why each was picked:
+
+- `scripts/affected_tests_record.py` (a pytest plugin) records what each test file opened, listed and started while the whole suite runs, and labels coverage with the test file.
+- `affected-tests-map.yml` turns that into one map after every green run on `main` and keeps it in the Actions cache of `main`.
+- `scripts/affected_tests_pick.py` picks from the map. It answers ALL when it cannot know: no map, a map far behind, or a change to what every test stands on (`EVERY_TEST` in that script: conftest, requirements, pytest settings, `alembic/`, `test.yml`, these scripts).
+
+When you add something every test stands on, add its path to `EVERY_TEST`. Do not add a feature's name to the scripts: they hold general rules only. If the number of shards on `main` changes, change `SHARDS` in `affected-tests-map.yml` with it.
+
 ---
 
 If a workflow change needs to break any of these, document the exception in the PR body. The reviewer's job is to challenge the exception; the workflow author's job is to justify it.

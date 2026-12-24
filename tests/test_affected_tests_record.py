@@ -1,0 +1,143 @@
+"""The recorder writes down what a test file opened, listed, loaded and
+started, and leaves the run's results as they were."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+import pytest
+
+from scripts.affected_tests_record import EVERY, Recorder, _is_test_frame, _source_of, function_name
+from tests import _reach_repo as repo
+
+
+@pytest.fixture(scope="module")
+def runs(tmp_path_factory):
+    """The small suite run under the recorder: the folder and its record."""
+    folder = tmp_path_factory.mktemp("record")
+    repo.build(folder / "repo", folder / "records")
+    (file,) = (folder / "records").glob("record-*.json")
+    return folder, json.loads(file.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("kind, path, tests", [
+    ("read", "data/rates.json", ["tests/test_rate_1.py"]),
+    ("read", "app/other.py", ["tests/test_scan.py"]),
+    ("listed", "data/packs", ["tests/test_packs.py"]),
+])
+def test_a_file_or_folder_is_tied_to_the_test_that_read_it(runs, kind, path, tests):
+    assert runs[1][kind][path]["tests"] == tests
+
+
+@pytest.mark.parametrize("path, function", [
+    ("data/rates.json", "app/rates.py::_load"), ("data/packs", "app/packs.py::packs"),
+])
+def test_the_functions_that_read_it_are_kept(runs, path, function):
+    book = runs[1]["read"].get(path) or runs[1]["listed"][path]
+    assert any(function in stack for stack in book["stacks"])
+
+
+@pytest.mark.parametrize("path", ["app/sums.py", "app/rates.py"])
+def test_an_import_is_not_a_read(runs, path):
+    assert path not in runs[1]["read"]
+
+
+@pytest.mark.parametrize("test, named", [
+    ("tests/test_process.py", ["scripts/tool.py"]), ("tests/test_add.py", None),
+])
+def test_a_started_process_is_tied_to_the_files_it_names(runs, test, named):
+    assert runs[1]["started"].get(test) == named
+
+
+@pytest.mark.parametrize("test, count", [("tests/test_add.py", 1), ("tests/test_names.py", 1)])
+def test_what_ran_is_counted_and_no_fault_is_hidden(runs, test, count):
+    assert runs[1]["ran"][test] == count
+    assert test in runs[1]["collected"]
+    assert not runs[1]["faults"]
+
+
+@pytest.mark.parametrize("body, code, word", [
+    ("def test_x():\n    assert open('data/rates.json').read() == ''\n", 1, "1 failed"),
+    ("def test_x():\n    assert open('data/rates.json').read()\n", 0, "1 passed"),
+    ("import pytest\npytest.skip('no', allow_module_level=True)\n", 5, "1 skipped"),
+])
+def test_a_result_is_what_it_would_be_without_the_recorder(runs, tmp_path, body, code, word):
+    folder = runs[0]
+    repo.write(folder / "repo", {"tests/test_x.py": body})
+    try:
+        done = repo.run_suite(folder / "repo", tmp_path / "out", "tests/test_x.py", lines=False)
+    finally:
+        repo.write(folder / "repo", {"tests/test_x.py": None})
+    assert (done.returncode, word in done.stdout) == (code, True), done.stdout + done.stderr
+    (file,) = (tmp_path / "out").glob("record-*.json")
+    assert json.loads(file.read_text(encoding="utf-8"))["ran"] == {"tests/test_x.py": 1}
+
+
+@pytest.mark.parametrize("path, expected", [
+    ("app/x.py", "app/x.py"), (".git/config", None), ("lib/site-packages/a.py", None),
+    ("../beside.txt", None), (".", "."), (b"data/a.json", "data/a.json"), (7, None),
+])
+def test_only_the_repositorys_own_files_count(tmp_path, monkeypatch, path, expected):
+    monkeypatch.chdir(tmp_path)
+    assert Recorder(str(tmp_path)).inside(path) == expected
+
+
+@pytest.mark.parametrize("args, seen", [
+    (("a.json", "r", 0), True), (("a.json", "w", 0), False), (("a.json", "r+", 0), False),
+    (("a.json", None, os.O_RDONLY), True), (("a.json", None, os.O_WRONLY), False),
+])
+def test_a_write_is_not_a_read(tmp_path, monkeypatch, args, seen):
+    monkeypatch.chdir(tmp_path)
+    recorder = Recorder(str(tmp_path))
+    recorder.note("open", args, sys._getframe())
+    assert ("a.json" in recorder.read) is seen
+
+
+@pytest.mark.parametrize("command, cwd, now, named", [
+    (["git", "ls-files"], None, "tests/test_a.py", ["."]),
+    (["git", "ls-files"], None, EVERY, None),
+    (["python", "-c", "import app.main"], None, EVERY, ["app/main.py"]),
+    (["python", "tool.py"], "sub", "tests/test_a.py", ["sub/tool.py"]),
+    ('python "sub/tool.py" --now', None, "tests/test_a.py", ["sub/tool.py"]),
+    (["git", "status"], "..", "tests/test_a.py", None),
+])
+def test_what_a_started_process_can_see(tmp_path, monkeypatch, command, cwd, now, named):
+    for name in ("app/main.py", "sub/tool.py"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("")
+    caller = tmp_path / "caller.py"
+    monkeypatch.chdir(tmp_path)
+    recorder = Recorder(str(tmp_path))
+    recorder.now = now
+    space = {"note": recorder.note, "sys": sys, "args": ("x", command, cwd, None)}
+    exec(compile("note('subprocess.Popen', args, sys._getframe())", str(caller), "exec"), space)
+    assert recorder.as_json()["started"].get(now) == named
+
+
+@pytest.mark.parametrize("name, expected", [("a.<locals>.b", "a.b"), ("C.m", "C.m")])
+def test_a_nested_function_is_named_as_the_map_names_it(name, expected):
+    assert function_name(name) == expected
+
+
+@pytest.mark.parametrize("loaded, source", [
+    ("scripts/a.py", "scripts/a.py"), ("scripts/__pycache__/a.cpython-311.pyc", "scripts/a.py"), ("a.so", None),
+])
+def test_a_compiled_file_stands_for_its_source(loaded, source):
+    assert _source_of(loaded) == source
+
+
+@pytest.mark.parametrize("frame, expected", [
+    ("tests/test_a.py::test_x", True), ("tests/conftest.py::f", True), ("tests/_help.py::f", False),
+])
+def test_a_helpers_frame_is_kept_and_a_tests_own_is_not(frame, expected):
+    assert _is_test_frame(frame) is expected
+
+
+@pytest.mark.parametrize("errors, expected", [([ValueError()], {"ValueError": 1}),
+                                              ([OSError(), OSError()], {"OSError": 2})])
+def test_a_fault_of_the_recorder_is_counted(tmp_path, errors, expected):
+    recorder = Recorder(str(tmp_path))
+    for error in errors:
+        recorder.fault(error)
+    assert recorder.as_json()["faults"] == expected

@@ -672,8 +672,8 @@ def test_draft_checker_refuses_an_expression_it_cannot_read(cond):
     ("test.yml", "is_draft: ${{ steps.diff.outputs.is_draft }}", "is_draft: 'false'"),
     ("docker-publish.yml", "|| ! github.event.pull_request.draft", "|| github.event.pull_request.draft"),
     ("docker-publish.yml", "|| ! github.event.pull_request.draft", "|| ! github.event.pull_request.draft || true"),
-    ("test.yml", "    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'\n",
-     "    if: needs.changes.outputs.docs_only != 'true' || needs.changes.outputs.is_draft != 'true'\n"),
+    ("test.yml", "    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs",
+     "    if: needs.changes.outputs.docs_only != 'true' || needs.changes.outputs.is_draft != 'true' && needs"),
     ("docker-publish.yml", "    needs: build\n", "    needs: build\n    if: ${{ !cancelled() }}\n"),
     ("test.yml", "\n  test-timing:\n",
      ("\n  heavy-report:\n    needs: test\n    runs-on: ubuntu-latest\n"
