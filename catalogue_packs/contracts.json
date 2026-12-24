@@ -600,7 +600,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false,
+      "approved": true,
       "verified_by": "read"
     },
     {
@@ -613,7 +613,7 @@
       "validated_by": null,
       "validated_on": null,
       "stage": 50,
-      "approved": false,
+      "approved": true,
       "verified_by": "read"
     }
   ]

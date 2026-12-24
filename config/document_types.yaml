@@ -30,8 +30,6 @@ reading:
   - "A contract amount stated both with and without VAT: a percentage of the contract price is worked on the amount without VAT unless the contract says otherwise, and the answer says which amount it used."
   - "A workbook (a tracker, a log, a quantity sheet) is read by its rows with table_rows_read and counted or totalled with table_rows_aggregate, not totalled by eye; a priced bill has its own bill row tools."
   - "A contract states its percentages, limits, amounts and periods in its particulars or appendix as well as in its conditions; read both before saying a contract figure is absent."
-  - "One contract item is printed under different names in different forms of contract: the contract sum may be the accepted contract amount or the contract price; delay damages may be liquidated damages; the defects period may be the defects liability, defects notification or maintenance period; the completion period may be the time for completion. Search under the formal names as well as the user's word before saying it is not given, and give the figure under the name the document prints."
-  - "When the first passages of a search do not hold the figure, open the document that should hold it: search inside it by its id for more passages, then read the page. Say which document was read before saying the figure is not given."
 
 document_types:
   - name: drawing

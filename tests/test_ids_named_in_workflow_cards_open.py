@@ -1,12 +1,11 @@
-"""What a workflow card and the standing rules send the model to is there, and does it.
+"""What a workflow card sends the model to is there, and does it.
 
 The payment certificate's card told the model to send a zero for "nothing
 certified before", which the certificate refuses on a valuation to date, and
 did not say that an earlier amount also comes off a valuation of one period.
-The card now names the calculator for each of those two cases, and the
-standing rules name the entry that lists a contract item's other names. An id
-that does not open, or a calculator that gives another sum than the card says,
-sends the model nowhere. Every figure here is invented.
+The card now names the calculator for each of those two cases. An id that does
+not open, or a calculator that gives another sum than the card says, sends the
+model nowhere. Every figure here is invented.
 """
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ import re
 
 import pytest
 
-from app.agents.driver import catalogue, context, routes
+from app.agents.driver import catalogue, routes
 from app.containers.construction import ConstructionContainer
 from app.lib.construction_formulas import run_calculation
 from tests.conftest import requires_construction_kit
@@ -25,8 +24,8 @@ _ID = re.compile(r"\b(?:formula|knowledge|document_type|skill|tool|workflow):[a-
 @requires_construction_kit
 @pytest.mark.parametrize("words", [
     lambda: " ".join(routes.card_inputs("payment_certificate").values()),
-    context.standing_rules,
-], ids=["payment card", "standing rules"])
+    lambda: str(routes.cards()),
+], ids=["payment card", "every card"])
 def test_every_id_the_model_is_sent_to_opens(words):
     named = set(_ID.findall(words()))
     assert named
