@@ -49,7 +49,7 @@ def world(monkeypatch, tmp_path):
 
 
 def _read(**args):
-    return asyncio.run(handle_fetch_document(ToolCall(name="fetch_document", args=args, project_id=PROJECT)))
+    return asyncio.run(handle_fetch_document(ToolCall(agent=None, name="fetch_document", args=args, project_id=PROJECT)))
 
 
 @pytest.mark.parametrize("page, first, never", [

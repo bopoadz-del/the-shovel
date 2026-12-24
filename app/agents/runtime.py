@@ -5144,8 +5144,8 @@ def _fetch_document_content(
         text = ""
     if not text.strip():
         source = "extracted"
-        if page is not None:
-            page_error = _page_start([], [], page)[1]
+        if page is not None:  # only indexed text knows its pages: say so before reading the whole file
+            return None, doc, partial_note or _page_start([], [], page)[1]
         try:
             from app.core.doc_index import extract_document_text
             text = extract_document_text(
