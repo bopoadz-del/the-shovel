@@ -30,6 +30,8 @@ _ARN = "arn:aws:secretsmanager:us-west-2:111122223333:secret:svc/app-AbCdEf"
     ("HYDRATION_HOUR_UTC", "23", "23"),
     ("PDF_OCR_PAGE_CAP", "080", "80"),
     ("PDF_OCR_FORCE_PAGE_CAP", "1", "1"),
+    ("DEEPSEEK_MODEL", "deepseek-flash", "deepseek-flash"),
+    ("DEEPSEEK_MODEL", " deepseek-v4-pro ", "deepseek-v4-pro"),
 ])
 def test_allowed_values_are_normalised(key, value, want):
     assert sef.validate_request(key, value) == want
@@ -46,10 +48,26 @@ def test_allowed_values_are_normalised(key, value, want):
     ("PDF_OCR_PAGE_CAP", "0"),             # posint must be >= 1
     ("PDF_OCR_BOQ_PAGE_CAP", "1e3"),
     ("PDF_OCR_BOQ_PAGE_CAP", "1234567"),
+    ("DEEPSEEK_MODEL", ""),
+    ("DEEPSEEK_MODEL", "deepseek-v4-pr0"),  # no such model
+    ("DEEPSEEK_MODEL", "openrouter/free"),  # another provider's model
+    ("DEEPSEEK_MODEL", "_note"),            # a comment in the price file
 ])
 def test_refused_requests(key, value):
     with pytest.raises(sef.Refused):
         sef.validate_request(key, value)
+
+
+@pytest.mark.parametrize("provider,rows,want", [
+    ("one", {"_note": "words", "b": {"prompt": 1}, "a": {"prompt": 2}}, ["a", "b"]),
+    ("two", {"c": {"prompt": 0}}, ["c"]),
+    ("absent", None, []),
+])
+def test_only_models_with_a_rate_may_be_set(tmp_path, monkeypatch, provider, rows, want):
+    prices = tmp_path / "prices.json"
+    prices.write_text(json.dumps({"providers": {provider: rows} if rows else {}}), encoding="utf-8")
+    monkeypatch.setattr(sef, "_PRICING", prices)
+    assert sef.priced_models(provider) == want
 
 
 @pytest.mark.parametrize("word", ["KEY", "SECRET", "TOKEN", "PASSWORD", "URL", "DSN"])
@@ -260,6 +278,7 @@ def test_refused_key_never_builds_clients(key, execute):
 @pytest.mark.parametrize("key,value,current", [
     ("HYDRATION_ENABLED", "true", "false"),
     ("PDF_OCR_BOQ_PAGE_CAP", "200", "160"),
+    ("DEEPSEEK_MODEL", "deepseek-v4-pro", "deepseek-flash"),
 ])
 def test_plan_prints_only_the_one_key_and_writes_nothing(key, value, current):
     rc, lines, calls, secrets = _run(key, value, False,
@@ -329,6 +348,7 @@ def test_execute_stops_before_the_roll_when_the_write_did_not_land(key, value):
 @pytest.mark.parametrize("key,value", [
     ("PDF_OCR_PAGE_CAP", "120"),
     ("HYDRATION_LLM_SUMMARY", "true"),
+    ("DEEPSEEK_MODEL", "deepseek-v4-pro"),
 ])
 def test_execute_for_a_key_without_a_startup_line_ends_on_read_back(key, value):
     rc, lines, calls, secrets = _run(key, value, True)

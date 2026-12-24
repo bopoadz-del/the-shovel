@@ -55,6 +55,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 _BOM = "﻿"
 
@@ -66,9 +67,20 @@ ALLOWLIST: dict[str, str] = {
     "PDF_OCR_BOQ_PAGE_CAP": "posint",
     "PDF_OCR_PAGE_CAP": "posint",
     "PDF_OCR_FORCE_PAGE_CAP": "posint",
+    "DEEPSEEK_MODEL": "model:deepseek",
 }
 
 _BOOL_VALUES = {"true", "false"}
+
+_PRICING = Path(__file__).resolve().parents[1] / "config" / "llm_pricing.json"
+
+
+def priced_models(provider: str) -> list[str]:
+    """The provider's models that config/llm_pricing.json gives a rate for.
+    Only these may be set: a mistyped name would fail every turn, and a model
+    without a rate would be charged to the daily cap at the fallback rate."""
+    rows = json.loads(_PRICING.read_text(encoding="utf-8"))["providers"].get(provider) or {}
+    return sorted(name for name, row in rows.items() if isinstance(row, dict))
 
 
 class Refused(Exception):
@@ -87,6 +99,11 @@ def validate_request(key: str, value: str) -> str:
         if norm not in _BOOL_VALUES:
             raise Refused(f"{key} takes true or false, got {raw!r}")
         return norm
+    if kind.startswith("model:"):
+        names = priced_models(kind.partition(":")[2])
+        if raw not in names:
+            raise Refused(f"{key} takes one of {names}, got {raw!r}")
+        return raw
     if not re.fullmatch(r"[0-9]{1,6}", raw):
         raise Refused(f"{key} takes a non-negative integer, got {raw!r}")
     num = int(raw)
