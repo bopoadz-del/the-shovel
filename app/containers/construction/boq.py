@@ -2434,7 +2434,8 @@ class ConstructionBoqMixin:
         return {
             "status": "success",
             "action": "variation_order_processed",
-            "vo_number": vo_number,
+            # Absent when none was given: no placeholder another draft would share.
+            **({"vo_number": vo_number} if vo_number is not None else {}),
             "vo_type": vo_type,
             "category": category,
             "description": vo_description[:200] if vo_description else "",

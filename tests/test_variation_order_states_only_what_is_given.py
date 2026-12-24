@@ -48,7 +48,7 @@ def _in_detail(payload, extra):
 ])
 def test_what_is_not_given_is_said_to_be_not_given(payload):
     out = _draft(payload)
-    assert out["vo_number"] is None
+    assert "vo_number" not in out
     assert out["approval_workflow"] == {
         "required_approvers": "not given; the contract sets who approves",
         "estimated_approval_days": "not given; the contract sets the approval time",
@@ -91,4 +91,5 @@ def test_the_workflow_the_model_runs_hands_it_the_same(given, said):
     assert out["ok"] is True
     for words in said:
         assert words in out["answer"]
+    assert "vo_number:** None" not in out["answer"]
     assert set(GIVEN[0]) <= set(routes.card_inputs("variation_order_manager"))

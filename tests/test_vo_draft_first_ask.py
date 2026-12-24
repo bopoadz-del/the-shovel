@@ -91,7 +91,7 @@ def _assert_drafted_vo_body(result: dict) -> None:
     )
     assert str(body).strip(), f"hollow success / empty draft: {result}"
     # The ask gives no number: none is made up, and the draft says so.
-    assert result["vo_number"] is None, result
+    assert "vo_number" not in result, result
     assert "(number not given)" in body
 
 
@@ -211,7 +211,7 @@ async def test_omit_only_and_add_only_drafts():
     assert omit["status"] == "success"
     assert omit["vo_type"] == "omission"
     assert omit["net"] == pytest.approx(-1800.0)
-    assert omit["vo_number"] is None
+    assert "vo_number" not in omit
 
     add = await ConstructionContainer().variation_order_manager(
         {
