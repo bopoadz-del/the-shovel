@@ -3,6 +3,8 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
+from typing import Optional
+
 from app.lib.formula_registry import Param, formula
 
 
@@ -25,10 +27,10 @@ from app.lib.formula_registry import Param, formula
     required_groups=(('rate_percent', 'amount_per_day'), ('contract_amount', 'amount_per_day')),
 )
 def delay_damages_daily(
-    rate_percent: float = 0.0,
-    contract_amount: float = 0.0,
+    rate_percent: Optional[float] = None,
+    contract_amount: Optional[float] = None,
     currency: str = "",
-    amount_per_day: float = 0.0,
+    amount_per_day: Optional[float] = None,
     days: float = 0.0,
 ) -> dict:
     """Daily delay damages, and their total over ``days`` when given.
@@ -36,13 +38,14 @@ def delay_damages_daily(
     The contract states either a flat ``amount_per_day``, or (FIDIC
     Sub-Clause 8.8) a rate: rate% × Accepted Contract Amount / Contract
     Price per calendar day. Operands are parameters -- this function does
-    not invent a rate, an amount or a period.
+    not invent a rate, an amount or a period. The two ways are alternatives:
+    the one not used is None, not given, never a rate or an amount of 0.
     """
-    pct = float(rate_percent)
-    base = float(contract_amount)
+    pct = float(rate_percent or 0)
+    base = float(contract_amount or 0)
     if pct < 0 or base < 0:
         return {"error": "rate_percent and contract_amount must be >= 0."}
-    flat = float(amount_per_day)
+    flat = float(amount_per_day or 0)
     n_days = float(days)
     if flat < 0 or n_days < 0:
         return {"error": "amount_per_day and days must be >= 0."}
@@ -62,10 +65,10 @@ def delay_damages_daily(
             "note": f"{_money(daily)} per calendar day.",
         }
     else:
-        # Empty-args / unbound class: defaults are 0, 0. Emitting
-        # "0% of SAR 0.00" looks like a successful rate and poisons the
-        # turn (live per-milestone delay-damages ask). A genuine 0% rate against a real base is
-        # still 0/day — only a missing contract amount is unbound.
+        # Empty-args / unbound class: emitting "0% of SAR 0.00" looks like a
+        # successful rate and poisons the turn (live per-milestone
+        # delay-damages ask). A genuine 0% rate against a real base is still
+        # 0/day; a contract amount or a rate nobody gave is unbound.
         if base <= 0:
             return {
                 "error": (
@@ -73,6 +76,9 @@ def delay_damages_daily(
                     "(unbound delay-damages / empty rates)."
                 )
             }
+        if rate_percent is None:
+            return {"error": "delay_damages_daily needs the contract's rate or a flat amount per day.",
+                    "needs_input": ["rate_percent"]}
         daily = round(base * (pct / 100.0), 2)
         out = {
             "daily_amount": daily,
@@ -86,6 +92,8 @@ def delay_damages_daily(
                 f"per calendar day."
             ),
         }
+    # No days given (or none of delay): no total, and the result says so.
+    out["days"] = None
     if n_days > 0:
         total = round(daily * n_days, 2)
         out["days"] = n_days

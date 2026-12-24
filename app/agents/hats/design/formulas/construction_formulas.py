@@ -503,9 +503,9 @@ def post_tensioning_force(
 def composite_column_design(
     axial_load_kn: float, column_diameter_mm: float,
     concrete_grade_n_mm2: float = 60.0,
-    use_i_beam: bool = True, i_beam_weight_t: float = 0.0,
-    steel_area_mm2: float = 0.0, steel_fy_mpa: float = 355.0,
-    rebar_area_mm2: float = 0.0, rebar_fy_mpa: float = 500.0,
+    use_i_beam: bool = True, i_beam_weight_t: Optional[float] = None,
+    steel_area_mm2: Optional[float] = None, steel_fy_mpa: float = 355.0,
+    rebar_area_mm2: Optional[float] = None, rebar_fy_mpa: float = 500.0,
 ) -> Dict[str, Any]:
     """Compares two different columns of one diameter under an axial load.
 
@@ -525,11 +525,12 @@ def composite_column_design(
         raise ValueError("column_diameter_mm must be > 0")
     if axial_load_kn < 0 or concrete_grade_n_mm2 <= 0:
         raise ValueError("axial_load_kn must be >= 0 and concrete_grade_n_mm2 must be > 0")
-    if steel_area_mm2 < 0 or rebar_area_mm2 < 0 or steel_fy_mpa <= 0 or rebar_fy_mpa <= 0:
+    # Either column's own steel is what the call gives; the one not given is None.
+    section, rebar = float(steel_area_mm2 or 0), float(rebar_area_mm2 or 0)
+    if section < 0 or rebar < 0 or steel_fy_mpa <= 0 or rebar_fy_mpa <= 0:
         raise ValueError("steel and reinforcement areas must be >= 0 and yields must be > 0")
     gross = math.pi * (column_diameter_mm / 2) ** 2
-    steel = float(steel_area_mm2) if use_i_beam else 0.0
-    rebar = float(rebar_area_mm2)
+    steel = section if use_i_beam else 0.0
     if steel + rebar > gross:
         raise ValueError("steel plus reinforcement area exceeds the gross section")
     if steel <= 0 and rebar <= 0:
@@ -565,7 +566,7 @@ def composite_column_design(
         "bending are separate checks. The concrete factor 0.85 is the one for an encased section; "
         "the code allows 1.0 for a filled one."
     )
-    if float(i_beam_weight_t) > 0:
+    if float(i_beam_weight_t or 0) > 0:
         note += (
             f" The section mass of {written_in_full(i_beam_weight_t)} t is not an area and does not "
             "enter the resistance; the structural steel is taken from steel_area_mm2."

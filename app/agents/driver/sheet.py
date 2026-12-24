@@ -7,7 +7,9 @@ chain is done::
      "givens":  [{"id": "g1", "what": "...", "value": 20, "unit": "nr", "source": "user"}],
      "plan":    [{"id": "s1", "entry": "formula:<name>", "inputs": {"<input>": "g1"}}],
      "steps":   [{"id": "s1", "call_id": "...", "status": "done",
-                  "result": {"name": "...", "value": 1.5, "unit": "m3"}}],
+                  "result": {"name": "...", "value": 1.5, "unit": "m3"}},
+                 {"id": "s2", "call_id": "...", "status": "done",
+                  "results": [{"name": "...", "value": 2, "unit": "m"}, ...]}],
      "missing": [{"for": "s2", "input": "...", "label": "...", "asked": true}],
      "done": false}
 
@@ -22,6 +24,9 @@ Who writes what -- the point of the sheet:
   left in ``missing`` is always waiting on a step that has not run;
 * a plan input names a given (``g1``) or an earlier step (``s1``); code
   resolves the reference (``resolve_inputs``), so a value is never re-typed;
+* a step whose plan names no output of a formula that gives several keeps
+  every one of them (``results``); a later step says which one it reads by
+  its name (``s2.<name>``);
 * a result is code's arithmetic on numbers the model put on the sheet (the
   givens, a number written in the plan), so each result carries the numbers
   it rests on (``rests_on``) for the exit check to hold against what the
@@ -53,6 +58,8 @@ STEP_STATUSES = ("done", "failed", "waiting_input")
 
 _GIVEN_ID = re.compile(r"^g\d+$")
 _STEP_ID = re.compile(r"^s\d+$")
+#: A step's id, alone or with the name of one of the figures it keeps.
+_STEP_REF = re.compile(r"^(s\d+)(?:\.[A-Za-z_]\w*)?$")
 
 
 def new_sheet(turn: str, question: str, previous: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -160,12 +167,27 @@ def _refs(value: Any) -> List[str]:
     """The pointers (given or step ids) an input holds: the input itself when
     it is one, or each pointer among a list's items. A list input names its
     numbers by pointer as a single input does, so a correction, the check
-    for an unknown id and the trace of what a step rests on follow both."""
-    if isinstance(value, str):
-        return [value] if (_GIVEN_ID.match(value) or _STEP_ID.match(value)) else []
-    if isinstance(value, list):
-        return [item for item in value if _pointer(item)]
-    return []
+    for an unknown id and the trace of what a step rests on follow both. A
+    pointer to one figure of a step (``s1.<name>``) is that step's id."""
+    items = value if isinstance(value, list) else [value]
+    return [_step_named(item) or item for item in items if _pointer(item)]
+
+
+def _step_named(ref: Any) -> str:
+    """The step id a pointer names (``s1`` for ``s1`` and ``s1.<name>``), or
+    "" when it is no pointer to a step."""
+    found = _STEP_REF.match(ref) if isinstance(ref, str) else None
+    return found.group(1) if found else ""
+
+
+def _kept(step: Any) -> List[Dict[str, Any]]:
+    """The results a done step holds: its one result, or each of the several
+    it kept; [] for a step that is not done or holds none. The one reader of
+    a step's result on the sheet."""
+    if not isinstance(step, dict) or step.get("status") != "done":
+        return []
+    held = step["results"] if isinstance(step.get("results"), list) else [step.get("result")]
+    return [r for r in held if isinstance(r, dict) and r]
 
 
 def _holds_non_finite(value: Any) -> bool:
@@ -306,7 +328,8 @@ def resolve_inputs(sheet: Dict[str, Any], step_id: str) -> Tuple[Dict[str, Any],
     """The values a plan step runs on: each reference to a given or to an
     earlier step's result replaced by ``{"value", "unit"}``; a literal input
     (a text option, a number the model wrote) is passed as written.
-    A reference to a step that is not done is a problem, never a guess."""
+    A reference to a step that is not done, or to a step that keeps several
+    figures without saying which, is a problem, never a guess."""
     plan = next((p for p in sheet.get("plan") or [] if p.get("id") == step_id), None)
     if plan is None:
         return {}, [f"{step_id} is not a plan step"]
@@ -314,19 +337,12 @@ def resolve_inputs(sheet: Dict[str, Any], step_id: str) -> Tuple[Dict[str, Any],
     values: Dict[str, Any] = {}
     problems: List[str] = []
     for name, ref in (plan.get("inputs") or {}).items():
-        if isinstance(ref, str) and _GIVEN_ID.match(ref):
-            given = givens.get(ref)
-            if given is None:
-                problems.append(f"{name}: given {ref} is not on the sheet")
+        if _pointer(ref):
+            held, problem = _fetch(sheet, givens, ref)
+            if problem:
+                problems.append(f"{name}: {problem}")
                 continue
-            values[name] = _held(given)
-        elif isinstance(ref, str) and _STEP_ID.match(ref):
-            step = _step(sheet, ref)
-            if step is None or step.get("status") != "done" or not step.get("result"):
-                problems.append(f"{name}: step {ref} has no result yet")
-                continue
-            result = step["result"]
-            values[name] = _held(result)
+            values[name] = held
         elif isinstance(ref, list) and any(_pointer(item) for item in ref):
             # A list input (low, likely and high durations) names its numbers
             # one by one, as givens or earlier steps: each is fetched from the
@@ -348,8 +364,8 @@ def resolve_inputs(sheet: Dict[str, Any], step_id: str) -> Tuple[Dict[str, Any],
 
 
 def _pointer(item: Any) -> bool:
-    """A given id (g1) or a step id (s1) written as a list's item."""
-    return isinstance(item, str) and bool(_GIVEN_ID.match(item) or _STEP_ID.match(item))
+    """A given id (g1), a step id (s1) or one figure of a step (s1.<name>)."""
+    return isinstance(item, str) and bool(_GIVEN_ID.match(item) or _STEP_REF.match(item))
 
 
 def _fetch(sheet: Dict[str, Any], givens: Dict[str, Any], ref: str) -> Tuple[Any, str]:
@@ -357,10 +373,16 @@ def _fetch(sheet: Dict[str, Any], givens: Dict[str, Any], ref: str) -> Tuple[Any
     if _GIVEN_ID.match(ref):
         given = givens.get(ref)
         return (None, f"given {ref} is not on the sheet") if given is None else (_held(given), "")
-    step = _step(sheet, ref)
-    if step is None or step.get("status") != "done" or not step.get("result"):
-        return None, f"step {ref} has no result yet"
-    return _held(step["result"]), ""
+    sid = _step_named(ref)
+    wanted = ref[len(sid) + 1:]
+    kept = _kept(_step(sheet, sid))
+    if not kept:
+        return None, f"step {sid} has no result yet"
+    found = [r for r in kept if r.get("name") == wanted] if wanted else kept
+    if len(found) == 1:
+        return _held(found[0]), ""
+    what = f"keeps no figure named {wanted!r}" if wanted else "keeps several figures and the input names none"
+    return None, f"step {sid} {what}; write one of: " + ", ".join(f"{sid}.{r.get('name')}" for r in kept)
 
 
 def record_result(sheet: Dict[str, Any], step_id: str, call_id: str,
@@ -475,31 +497,28 @@ def close_answered(sheet: Dict[str, Any]) -> Dict[str, Any]:
     without a result stays as the model wrote it (every item names its
     step: ``apply_update`` refuses one that does not)."""
     out = copy.deepcopy(sheet)
-    ran = {st.get("id") for st in out.get("steps") or []
-           if st.get("status") == "done" and st.get("result")}
+    ran = {st.get("id") for st in out.get("steps") or [] if _kept(st)}
     out["missing"] = [m for m in out.get("missing") or [] if not m.get("for") or m.get("for") not in ran]
     return out
 
 
 def code_results(sheet: Any) -> List[Dict[str, Any]]:
-    """The results code wrote on the sheet: one per done step, with its
-    step id, entry, output name, value and unit exactly as written. The
+    """The results code wrote on the sheet: every figure of each done step,
+    with its step id, entry, output name, value and unit exactly as written. The
     model cannot write a step (``apply_update`` refuses it), so every row
     here is a figure from code. Anything not shaped like a sheet gives []."""
     if not isinstance(sheet, dict):
         return []
     rows: List[Dict[str, Any]] = []
     for st in sheet.get("steps") or []:
-        if not isinstance(st, dict) or st.get("status") != "done" or not isinstance(st.get("result"), dict):
-            continue
-        result = st["result"]
-        value = _figure(result)
-        if value is None:
-            continue
-        rows.append({"step": str(st.get("id") or ""), "entry": str(st.get("entry") or ""),
-                     "name": str(result.get("name") or ""), "value": value,
-                     "unit": str(result.get("unit") or ""),
-                     "rests_on": rests_on(sheet, str(st.get("id") or ""))})
+        for result in _kept(st):
+            value = _figure(result)
+            if value is None:
+                continue
+            rows.append({"step": str(st.get("id") or ""), "entry": str(st.get("entry") or ""),
+                         "name": str(result.get("name") or ""), "value": value,
+                         "unit": str(result.get("unit") or ""),
+                         "rests_on": rests_on(sheet, str(st.get("id") or ""))})
     return rows
 
 
@@ -543,7 +562,7 @@ def for_panel(sheet: Dict[str, Any]) -> Dict[str, Any]:
 
     out = copy.deepcopy(sheet)
     held = [g for g in out.get("givens") or [] if isinstance(g, dict)]
-    held += [s["result"] for s in out.get("steps") or [] if isinstance(s, dict) and isinstance(s.get("result"), dict)]
+    held += [r for s in out.get("steps") or [] for r in _kept(s)]
     for item in held:
         item["unit_shown"] = unit_tokens.shown(str(item.get("unit") or ""), item.get("value"))
     return out
@@ -582,8 +601,8 @@ def rests_quantities(sheet: Dict[str, Any], step_id: str) -> List[Tuple[float, s
                 # single input is; a number typed in the list is the model's
                 # own and is read as written.
                 for item in ref:
-                    if isinstance(item, str) and _STEP_ID.match(item):
-                        frontier.append(item)
+                    if _step_named(item):
+                        frontier.append(_step_named(item))
                     elif isinstance(item, str) and _GIVEN_ID.match(item):
                         given = givens.get(item) or {}
                         number = _figure(given)
@@ -592,8 +611,8 @@ def rests_quantities(sheet: Dict[str, Any], step_id: str) -> List[Tuple[float, s
                     else:
                         found.extend(written_quantities(item) if written_numbers(item) else [])
                 continue
-            if isinstance(ref, str) and _STEP_ID.match(ref):
-                frontier.append(ref)
+            if _step_named(ref):
+                frontier.append(_step_named(ref))
             elif isinstance(ref, str) and _GIVEN_ID.match(ref):
                 given = givens.get(ref) or {}
                 number = _figure(given)
@@ -783,6 +802,87 @@ def _output_of(spec: Any, chosen: str, result: Any = None, supplied: Any = None)
     return own[0] if len(own) == 1 else ""
 
 
+def _several_outputs(spec: Any, result: Any, supplied: Any) -> List[str]:
+    """The outputs a step keeps when its plan names none of several: every
+    declared output this run returned as one value (a figure, a date, a text,
+    a yes/no) that is not an input handed back; else, when it returned none
+    under a declared name, the figures and dates it did return."""
+    from app.lib import formula_registry
+
+    if not isinstance(result, dict):
+        return []
+    own = [k for k in result if not k.endswith("_unit") and k not in (supplied or {})]
+    declared = [k for k in own if k in spec.outputs
+                and formula_registry.result_kind(result[k]) in formula_registry.HELD_KINDS]
+    return declared or [k for k in own if formula_registry.result_kind(result[k])
+                        in ("number", formula_registry.DATE_KIND)]
+
+
+def _held_output(spec: Any, result: Dict[str, Any], output: str) -> Optional[Dict[str, Any]]:
+    """One output of a run as a step holds it: name, value and unit; None for
+    a table or for nothing at all, which a step cannot hold as one value."""
+    from app.lib import formula_registry
+
+    kind = formula_registry.result_kind(result[output])
+    if kind == "number":
+        declared = spec.outputs.get(output) or "-"
+        unit = str(result.get(f"{output}_unit") or stated_value_unit(result, output, declared)
+                   or declared).strip() or "-"
+        return {"name": output, "value": _number(result[output]), "unit": unit}
+    if kind == formula_registry.DATE_KIND:
+        return {"name": output, "kind": kind, "value": _date(result[output]), "unit": DATE_UNIT}
+    if kind in formula_registry.HELD_KINDS:
+        return {"name": output, "kind": kind, "value": result[output], "unit": "-"}
+    return None
+
+
+#: The word the unit table reads as money in no currency named.
+_ANY_CURRENCY = "currency"
+
+
+def _currencies(unit: str) -> set:
+    """The currencies a unit names, by the unit table ("SAR/m3" -> SAR); the
+    generic word is itself, no unit and any other unit name none."""
+    from app.agents.base.formulas import unit_tokens
+    from app.agents.base.formulas.construction_formulas_planning import unit_dimension, unit_key
+
+    token = unit_tokens.read(unit)
+    return {_ANY_CURRENCY if unit_key(n) == _ANY_CURRENCY else n
+            for n in (*token.of, *token.per) if unit_dimension(n) == _ANY_CURRENCY}
+
+
+def _one_currency(sheet: Dict[str, Any], step_id: str, spec: Any) -> str:
+    """The one currency every money quantity the step rests on names, or ""
+    when they name none, more than one, or one of them names none (a bare
+    figure given to an input declared in money, the generic word)."""
+    from app.lib import formula_registry
+
+    named = {c for unit in input_units(sheet, step_id) for c in _currencies(unit)}
+    params = formula_registry.parameters(spec)
+    givens = {g["id"]: g for g in sheet.get("givens") or []}
+    inputs = next((p.get("inputs") or {} for p in sheet.get("plan") or [] if p.get("id") == step_id), {})
+    for name, ref in inputs.items():
+        money = name in params and _currencies(params[name].unit)
+        for item in ref if isinstance(ref, list) else [ref]:
+            held = _fetch(sheet, givens, item)[0] if _pointer(item) else item
+            for _number_read, unit in written_quantities(held) if written_numbers(held) else []:
+                found = _currencies(unit or _unit_beside(inputs, name))
+                named |= found or ({_ANY_CURRENCY} if money else set())
+    return named.pop() if len(named) == 1 and _ANY_CURRENCY not in named else ""
+
+
+def _in_currency(unit: str, code: str) -> str:
+    """``unit`` with the generic word for money written as ``code``."""
+    from app.agents.base.formulas import unit_tokens
+    from app.agents.base.formulas.construction_formulas_planning import unit_key
+
+    if not code or _ANY_CURRENCY not in _currencies(unit):
+        return unit
+    token = unit_tokens.read(unit)
+    of, per = (tuple(code if unit_key(n) == _ANY_CURRENCY else n for n in names) for names in token)
+    return unit_tokens.name(unit_tokens.Token(of, per))
+
+
 def _no_output_error(name: str, output: str, result: Any, supplied: Any = None) -> str:
     """Why a step that ran kept no result, with the outputs the formula did
     return (those a step can keep), so the step can be re-planned with one
@@ -812,7 +912,9 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
 
     The step's entry names a registered formula (``formula:<name>``). Its
     inputs are resolved from the sheet, converted to the formula's declared
-    units and held to its declared ranges; a required input that is absent
+    units and held to its declared ranges; a formula that gives several
+    figures of which the plan names none leaves them all on the step
+    (``results``); a required input that is absent
     leaves the step ``waiting_input`` with the inputs' labels; a refused
     value, an unknown entry or the formula's own error leaves it ``failed``
     with the reason. Returns the new sheet."""
@@ -885,30 +987,28 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     output = _output_of(spec, str(plan.get("output") or ""), result, supplied)
     if not output and isinstance(result, dict) and list(result) == ["value"]:
         output = "value"
-    if not isinstance(result, dict) or not output or output not in result:
+    kept = [output] if output else _several_outputs(spec, result, supplied)
+    if not isinstance(result, dict) or not kept or kept[0] not in result:
         return _end(status="failed", error=_no_output_error(name, output, result, supplied))
-    kind = formula_registry.result_kind(result[output])
-    if kind == "number":
-        declared = spec.outputs.get(output) or "-"
-        unit = str(result.get(f"{output}_unit") or stated_value_unit(result, output, declared)
-                   or declared).strip() or "-"
-        held = {"name": output, "value": _number(result[output]), "unit": unit}
-    elif kind == formula_registry.DATE_KIND:
-        held = {"name": output, "kind": kind, "value": _date(result[output]), "unit": DATE_UNIT}
-    elif kind in formula_registry.HELD_KINDS:
-        held = {"name": output, "kind": kind, "value": result[output], "unit": "-"}
-    else:
+    held = [_held_output(spec, result, k) for k in kept]
+    if held[0] is None:  # a single output; several are chosen from the kinds a step holds
+        kind = formula_registry.result_kind(result[kept[0]])
         return _end(status="failed", error=(
-            f"output {output!r} of {name} is {'a table' if kind == 'table' else 'empty'}: "
+            f"output {kept[0]!r} of {name} is {'a table' if kind == 'table' else 'empty'}: "
             "a step keeps one value (a number, a date, a text or a yes/no)"))
-    done = {"status": "done", "result": held, "inputs": supplied}
+    # Money whose formula declares no currency of its own is in the one
+    # currency the step's own money quantities name.
+    code = _one_currency(out, step_id, spec) if any(_currencies(h["unit"]) for h in held) else ""
+    held = [{**h, "unit": _in_currency(h["unit"], code)} for h in held]
+    done = {"status": "done", **({"result": held[0]} if len(held) == 1 else {"results": held}),
+            "inputs": supplied}
     if result.get("method"):
         done["method"] = str(result["method"])
     # An optional input this run took from the formula's default, found by
     # the rule the calculator path uses, so the model reading the step back
     # can re-plan with the value the user meant; and every step this one
     # rests on that took one, so the assumption travels with the figure.
-    taken = defaults_taken(spec, name, supplied)
+    taken = defaults_taken(spec, name, supplied, result)
     if taken:
         done["defaults_used"] = taken
     upstream = rests_on_defaults(out, step_id)
@@ -917,16 +1017,16 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     return _end(**done)
 
 
-def defaults_taken(spec: Any, name: str, supplied: Dict[str, Any]) -> List[Dict[str, Any]]:
+def defaults_taken(spec: Any, name: str, supplied: Dict[str, Any], result: Any = None) -> List[Dict[str, Any]]:
     """The declared optional inputs a run with ``supplied`` takes from the
     formula's defaults, as the calculator path finds them and the answer
     states them. An input supplied, even at the default's own value, is not
     taken; nor is a None default, a bool, or an input the formula does not
-    declare to its users."""
+    declare to its users, or one ``result`` says the run did not use."""
     from app.agents.driver import render
     from app.lib.construction_formulas import _defaults_taken
 
-    rows = render.assumed_defaults(name, _defaults_taken(spec.fn, supplied, name))
+    rows = render.assumed_defaults(name, _defaults_taken(spec.fn, supplied, name, result))
     return [{k: r[k] for k in ("parameter", "value", "label")} for r in rows]
 
 
@@ -947,49 +1047,58 @@ def _upstream(sheet: Dict[str, Any], step_id: str) -> List[str]:
 
 def rests_on_defaults(sheet: Dict[str, Any], step_id: str) -> List[Dict[str, Any]]:
     """The done steps ``step_id`` rests on that took a default: each with
-    its figure and the defaults it took."""
+    what it keeps (``result`` or ``results``) and the defaults it took."""
     out = []
     for sid in _upstream(sheet, step_id):
         st = _step(sheet, sid) or {}
-        if st.get("status") == "done" and st.get("defaults_used") and isinstance(st.get("result"), dict):
-            out.append({"step": sid, "result": dict(st["result"]), "defaults_used": list(st["defaults_used"])})
+        if _kept(st) and st.get("defaults_used"):
+            out.append({"step": sid, **{k: copy.deepcopy(st[k]) for k in ("result", "results", "defaults_used")
+                                        if k in st}})
     return out
 
 
-def _figure_label(result: Dict[str, Any]) -> str:
-    """A step's figure named in words, without its value: the line that
+def _figure_label(step: Dict[str, Any]) -> str:
+    """What a step works out, named in words, without any value: the line that
     tells the user what was assumed never prints a figure itself, so it
-    cannot bring back one the answer's check removed."""
+    cannot bring back one the answer's check removed. A step that keeps one
+    figure is named by it, one that keeps several by its calculation."""
     from app.agents.driver import render
+    from app.lib import formula_registry
 
-    unit = str(result.get("unit") or "").strip()
-    return render._label_without_unit(str(result.get("name") or ""), unit)
+    kept = _kept(step)
+    if len(kept) > 1:
+        name = str(step.get("entry") or "").partition(":")[2]
+        spec = formula_registry.get(name)
+        return "figures of " + (spec.display_name if spec else name.replace("_", " "))
+    return render._label_without_unit(str(kept[0].get("name") or ""), str(kept[0].get("unit") or "").strip())
 
 
 def assumed_lines(sheet: Any) -> List[str]:
-    """One line for each done step that took a default: it tells the user
-    what was assumed, naming the step's figure and every later figure
-    carried from it. A step gets its line because it took the default, a
-    fact the sheet holds; nothing about the answer's wording decides it.
-    Anything not shaped like a sheet gives []."""
+    """What the turn assumed, for the user: each assumption (an input and the
+    value taken for it) is said once, with every figure it touches named once
+    -- the figures of the steps that took it, then those carried from them.
+    Assumptions that touch the same figures share one line. An assumption is
+    said because a step took the default, a fact the sheet holds; nothing
+    about the answer's wording decides it. Anything not shaped like a sheet
+    gives []."""
     from app.agents.driver import render
 
     if not isinstance(sheet, dict):
         return []
-    lines = []
-    for st in sheet.get("steps") or []:
-        if not isinstance(st, dict) or st.get("status") != "done" or not st.get("defaults_used"):
-            continue
-        sid = str(st.get("id") or "")
-        later = [s["result"] for s in sheet.get("steps") or []
-                 if isinstance(s, dict) and s.get("status") == "done" and isinstance(s.get("result"), dict)
-                 and any(r.get("step") == sid for r in s.get("rests_on_defaults") or [])]
-        words = render.assumed_words(render.assumed_defaults(str(st.get("entry") or "").partition(":")[2],
-                                                             st["defaults_used"]))
-        if not words:
-            continue
-        line = f"Assumed, not given, for the {_figure_label(st['result'])}: {words}"
-        if later:
-            line += "; carried into the " + ", the ".join(_figure_label(r) for r in later)
-        lines.append(line + ".")
-    return lines
+    done = [st for st in sheet.get("steps") or [] if _kept(st)]
+    touched: Dict[str, Tuple[List[str], List[str]]] = {}  # assumption -> its figures, those carried from them
+    for st in done:
+        later = [_figure_label(s) for s in done
+                 if any(r.get("step") == st.get("id") for r in s.get("rests_on_defaults") or [])]
+        entry = str(st.get("entry") or "").partition(":")[2]
+        for row in render.assumed_defaults(entry, st.get("defaults_used")):
+            figures, carried = touched.setdefault(render.assumed_words([row]), ([], []))
+            figures.append(_figure_label(st))
+            carried.extend(later)
+    lines: Dict[Tuple[Tuple[str, ...], Tuple[str, ...]], List[str]] = {}
+    for words, (figures, carried) in touched.items():
+        own = tuple(dict.fromkeys(figures))
+        lines.setdefault((own, tuple(c for c in dict.fromkeys(carried) if c not in own)), []).append(words)
+    return [f"Assumed, not given, for the {', the '.join(own)}: {'; '.join(words)}"
+            + (f"; carried into the {', the '.join(carried)}" if carried else "") + "."
+            for (own, carried), words in lines.items()]

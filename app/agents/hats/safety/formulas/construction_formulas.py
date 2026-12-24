@@ -23,14 +23,16 @@ from typing import Dict, Optional
 def wind_load_on_formwork(
     wind_velocity_m_s: float,
     formwork_area_m2: Optional[float] = None,
-    formwork_height_m: float = 0.0,
-    formwork_width_m: float = 0.0,
+    formwork_height_m: Optional[float] = None,
+    formwork_width_m: Optional[float] = None,
     shape_factor: float = 1.0,
 ) -> Dict[str, float]:
     """Wind on climbing formwork: q = 0.613 x V^2, F = q x A, M = F x h/2,
     section modulus z = b x h^2/6, bending stress = M/z.
 
-    When the area is not given, it is the product of the width and the height.
+    When the area is not given, it is the product of the width and the height:
+    the area, or the two sides, is what the call gives, and the other is None,
+    not given.
     """
     width = float(formwork_width_m or 0)
     height = float(formwork_height_m or 0)
