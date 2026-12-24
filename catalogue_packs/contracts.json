@@ -501,14 +501,18 @@
     },
     {
       "id": "workflow:claims_builder",
-      "fingerprint": "sha256:d915d26b440942e0",
+      "fingerprint": "sha256:ae9a44de3229c722",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces an extension-of-time or delay claim with a narrative, the delay quantified and the contract entitlement checked, run through run_workflow. For when the user asks to build, draft or prepare a claim or extension-of-time submission for delays already incurred. Needs the delay events (description, delay days, responsibility, date, cost impact), or a current and a baseline programme to derive them; the contract file adds the entitlement check. Inputs (run_workflow params): Delay events (delay_events), Current programme file (schedule_file), Baseline programme file (baseline_file), Contract file (contract_file), Claim type (claim_type), Notification date (notification_date).",
+      "purpose": "Sets out an extension-of-time or delay claim from the events given: each event with everything said about it, and the delay days and the cost added up, run through run_workflow. It prints what it is given and judges nothing: it does not read the contract, does not decide fault, entitlement or the effect on the critical path, and puts nothing in place of what is missing. For when the user asks to build, draft or prepare a claim or extension-of-time submission for delays already incurred. Needs the delay events, or a current and a baseline programme to derive them. An event carries its description, delay_days, date and cost_impact, and any other fact held about it is printed as given, such as cause, responsibility, clause, effect on the programme, mitigation and evidence: give only what the records or the user show. Inputs (run_workflow params): Delay events (delay_events), Current programme file (schedule_file), Baseline programme file (baseline_file), Contract file (contract_file), Claim type (claim_type), Notification date (notification_date).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:forensic_delay_analysis",
           "difference": "That one analyses the programmes for what caused delay and who is responsible, before any claim is drafted; this one builds the claim for delays already incurred."
+        },
+        {
+          "id": "skill:contracts.c2",
+          "difference": "That one is the notice letter under a named clause and its time limit, written in words from the evidenced facts; this one lists the events of a claim and adds them up. A notice is not taken from this workflow."
         }
       ]
     },
