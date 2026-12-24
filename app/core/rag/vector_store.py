@@ -1898,13 +1898,15 @@ class VectorStore:
         """The page each chunk of one named document was read from, in the
         order :meth:`doc_chunk_texts` gives its texts (None where the reader
         recorded no page)."""
-        cls = self._rag_chunk_cls
         with self._lock:
             with self._session_factory()() as session:
                 stmt = (
-                    select(cls.page)
-                    .where(cls.project_id == project_id, cls.doc_id == doc_id)
-                    .order_by(cls.chunk_index)
+                    select(self._rag_chunk_cls.page)
+                    .where(
+                        self._rag_chunk_cls.project_id == project_id,
+                        self._rag_chunk_cls.doc_id == doc_id,
+                    )
+                    .order_by(self._rag_chunk_cls.chunk_index)
                 )
                 return [p for (p,) in session.execute(stmt).all()]
 

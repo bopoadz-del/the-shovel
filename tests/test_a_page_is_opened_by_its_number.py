@@ -64,10 +64,11 @@ def test_the_read_begins_at_the_first_text_of_the_page(world, page, first, never
     assert whole[out["result"]["read_from"]:] == body      # the position it names is the position it read
 
 
-def test_the_part_after_a_page_is_reached_by_the_position_the_reply_names(world):
-    page = _read(document_id=world["programme"], page=49)["result"]
+@pytest.mark.parametrize("number, first", [(49, "crane 140 days"), (208, "crane starts")])
+def test_the_part_after_a_page_is_reached_by_the_position_the_reply_names(world, number, first):
+    page = _read(document_id=world["programme"], page=number)["result"]
     again = _read(document_id=world["programme"], start=page["read_from"])["result"]
-    assert again["content"] == page["content"]
+    assert again["content"] == page["content"] and page["content"].startswith(first)
 
 
 def test_a_page_wins_over_a_start_given_with_it(world):
@@ -100,6 +101,15 @@ def test_no_page_reads_from_the_start_as_before(world, blank):
 def test_page_start_counts_the_joined_text(texts, pages, page, start):
     assert _page_start(texts, pages, page) == (start, None)
     assert "\n\n".join(texts)[start:].startswith(texts[pages.index(page)])
+
+
+@pytest.mark.parametrize("name, pages", [("programme", [p for _, p in PIECES]), ("note", [None, None])])
+def test_the_pages_come_in_the_order_of_the_texts(world, name, pages):
+    from app.core.rag import vector_store
+
+    store = vector_store.get_store()
+    assert store.doc_chunk_pages(PROJECT, world[name]) == pages
+    assert len(store.doc_chunk_texts(PROJECT, [world[name]])[world[name]]) == len(pages)
 
 
 def test_pages_that_do_not_line_up_with_the_text_are_never_used():

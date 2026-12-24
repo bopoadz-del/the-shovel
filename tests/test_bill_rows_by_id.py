@@ -1215,11 +1215,14 @@ def test_a_text_the_headings_print_names_the_sections_under_them(tmp_path, bill,
     assert all(agg.read_section(items, s)["status"] == "success" for s in sections)
 
 
-def test_rows_that_match_do_not_hide_a_heading_that_prints_the_text(tmp_path):
-    crane = ("Bill No. 20 - Pump station", "Electric overhead travelling crane, 2 tons")
+@pytest.mark.parametrize("crane, text", [
+    (("Bill No. 20 - Pump station", "Electric overhead travelling crane, 2 tons"), "overhead"),
+    (("Bill No. 7 - Workshop", "Monorail hoist over the site road"), "site"),
+])
+def test_rows_that_match_do_not_hide_a_heading_that_prints_the_text(tmp_path, crane, text):
     bill = [_row(("Bill No. 1 - General",), 20, "", "site overhead and profit"),
             _row(crane, 314, "B", "single girder type", "Nr", "1"), _row(crane, 314, "C", "hoist", "Nr", "1")]
-    out = agg.find_rows(_items(tmp_path, bill), "overhead")
+    out = agg.find_rows(_items(tmp_path, bill), text)
     assert out["matches_total"] == 1 and "profit" in out["rows"][0]
     assert out["headings_with_the_text"] == [{"heading": crane[1], "sections": [2], "sections_total": 1}]
 
@@ -1230,10 +1233,11 @@ def test_a_text_no_heading_prints_carries_no_heading(tmp_path, bill, text):
     assert "headings_with_the_text" not in out and "headings_total" not in out
 
 
-def test_the_headings_named_are_bounded_and_say_how_many_there_are(tmp_path):
-    bill = [_row(("Bill", f"Pipe size {n}"), n, "", f"laying {n}", "m", "1") for n in range(1, 41)]
+@pytest.mark.parametrize("count", [40, 23])
+def test_the_headings_named_are_bounded_and_say_how_many_there_are(tmp_path, count):
+    bill = [_row(("Bill", f"Pipe size {n}"), n, "", f"laying {n}", "m", "1") for n in range(1, count + 1)]
     out = agg.find_rows(_items(tmp_path, bill), "pipe size")
-    assert out["headings_total"] == 40 and len(out["headings_with_the_text"]) == agg.HEADINGS_NAMED
+    assert out["headings_total"] == count and len(out["headings_with_the_text"]) == agg.HEADINGS_NAMED
     out = agg.find_rows(_items(tmp_path, bill), "bill")
-    assert out["headings_with_the_text"][0]["sections_total"] == 40
+    assert out["headings_with_the_text"][0]["sections_total"] == count
     assert len(out["headings_with_the_text"][0]["sections"]) == agg.SECTIONS_NAMED
