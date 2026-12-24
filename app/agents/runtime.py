@@ -5052,8 +5052,21 @@ def _fetch_corpora(project_id: str) -> list[tuple[str, str]]:
     return libraries + document_ref.places(project_id)[1:]
 
 
+def _page_start(texts: list[str], pages: list[int | None], page: int) -> tuple[int, str | None]:
+    """``(character, error)``: where ``page`` begins in the document's joined
+    chunk texts. A page the text does not hold is an error naming the pages it
+    does; another page is never opened in its place."""
+    held = sorted({p for p in pages if p is not None})
+    if not held or len(pages) != len(texts):
+        return 0, "this document's text carries no page numbers; read it by start, or search inside it by document_id"
+    if page not in held:
+        return 0, (f"page {page} holds no text in this document; "
+                   f"its text is on {len(held)} pages between {held[0]} and {held[-1]}")
+    return sum(len(t) + 2 for t in texts[:pages.index(page)]), None
+
+
 def _fetch_document_content(
-    project_id: str, doc_id: str, filename: str, start: int = 0
+    project_id: str, doc_id: str, filename: str, start: int = 0, page: int | None = None
 ) -> tuple:
     """Resolve one project document and return its text content.
 
@@ -5067,7 +5080,8 @@ def _fetch_document_content(
     ``start`` is the character to begin the read at (0 = the start). A read
     begun past the end is an error naming the length, so the model can
     correct its own next call. ``read_from``/``read_to``/``of`` let a stopped
-    read be carried on from ``read_to``.
+    read be carried on from ``read_to``. ``page`` begins the read at the first
+    text of that page instead, the page number a search result carries.
     """
     try:
         from app.core import document_ref
@@ -5112,6 +5126,7 @@ def _fetch_document_content(
     # Preferred source: the indexed RAG chunks (already extracted/cleaned).
     text = ""
     source = "chunks"
+    page_error = None
     try:
         from app.core.rag import retriever as _rag
         from app.core.rag import vector_store as _vs
@@ -5120,12 +5135,17 @@ def _fetch_document_content(
             # Master-Corpus document's chunks are not stored under the active
             # project id, so querying that would return nothing and silently
             # fall through to raw extraction (or an empty-document error).
-            chunks = _vs.get_store().doc_chunk_texts(doc_project_id, [doc["id"]])
-            text = "\n\n".join(chunks.get(doc["id"], []) or [])
+            store = _vs.get_store()
+            texts = store.doc_chunk_texts(doc_project_id, [doc["id"]]).get(doc["id"], []) or []
+            text = "\n\n".join(texts)
+            if page is not None and text.strip():
+                start, page_error = _page_start(texts, store.doc_chunk_pages(doc_project_id, doc["id"]), page)
     except Exception:  # noqa: BLE001 — fall through to raw extraction
         text = ""
     if not text.strip():
         source = "extracted"
+        if page is not None:
+            page_error = _page_start([], [], page)[1]
         try:
             from app.core.doc_index import extract_document_text
             text = extract_document_text(
@@ -5143,6 +5163,8 @@ def _fetch_document_content(
             "that is not yet OCR-indexed)"
         )
 
+    if page_error:
+        return None, doc, page_error
     fetch_cap = _effective_fetch_document_max_chars()
     total = len(text)
     start = max(0, int(start or 0))
