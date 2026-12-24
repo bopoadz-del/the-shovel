@@ -99,6 +99,19 @@ def test_a_turn_holds_one_sheet_however_many_steps_it_runs(monkeypatch, steps):
 
 
 @pytest.mark.parametrize("steps", [2, 5])
+def test_the_closing_reply_at_the_round_limit_reads_the_sheet_as_it_stands(monkeypatch, steps):
+    monkeypatch.setenv("DRIVER_SAFETY_MAX_ROUNDS", str(steps + 1))
+    seen, results = _chain(monkeypatch, steps)
+    events = _run(user_message="start at 100 m3 and add 7 m3 each time", conversation_id=None,
+                  project_id=None, sheet_mode=True)
+    notes = [m["content"] for m in seen[-1] if m["role"] == "system" and '"steps"' in m["content"]]
+    assert len(seen) == steps + 2 and len(notes) == 1
+    sheet = json.loads(notes[0][notes[0].index('{"'):])
+    assert [s["result"]["value"] for s in sheet["steps"]] == results  # the last round's step too
+    assert all(str(r) in _text(events) for r in results)
+
+
+@pytest.mark.parametrize("steps", [2, 5])
 def test_no_line_waits_for_the_marks(monkeypatch, steps):
     _seen, results = _chain(monkeypatch, steps)
     order = []
@@ -146,6 +159,45 @@ def test_marks_that_cannot_be_read_never_break_the_answer(monkeypatch):
                   project_id=None, sheet_mode=True)
     assert all(str(r) in _text(events) for r in results)
     assert _end(events)["provenance"] == [] and _end(events)["complete"] is True
+
+
+OPENING = ("You asked whether payment falls due in 45 days under the contract. I will read the payment terms in the "
+           "contract first. Then I will compare them with the invoice dates. One moment please.")
+STATED = ("The terms give 45 days for the payment of an invoice [source: terms.pdf, p. 4]. I will look for a later "
+          "change to them now. Then I will compare the two. One moment please.")
+
+
+@pytest.mark.parametrize("before, after, stands", [
+    (OPENING, "", False),      # the user's own figure, said again before the search found it
+    (OPENING, STATED, True),   # stated once the search had returned it
+    ("", STATED, True)])
+def test_an_opening_line_never_stands_for_an_answer_the_provider_refused(monkeypatch, before, after, stands):
+    from app.agents.runtime import Agent
+
+    def look(cid):
+        return [_call("search_project_documents", {"query": "payment terms"}, cid)]
+
+    replies = [{"content": before, "tool_calls": look("c1")}, {"content": after, "tool_calls": look("c2")}, None]
+
+    async def stream(agent, messages, offered, model="", timeout=120.0):
+        reply = replies.pop(0)
+        if reply is None:
+            yield "done", {"status": "error", "error": "The language model is overloaded."}
+            return
+        if reply["content"]:
+            yield "content", reply["content"]
+        yield "done", {"status": "success", "message": reply, "finish_reason": "tool_calls"}
+
+    async def found(self, call, *args, **kwargs):
+        return {"ok": True, "result": {"results": [{
+            "filename": "terms.pdf", "snippet": "Payment falls due in 45 days.", "page": 4, "chunk_index": 1,
+            "document_id": "d1", "score": 0.9}]}}
+
+    monkeypatch.setattr(llm, "stream", stream)
+    monkeypatch.setattr(Agent, "_run_tool_call", found)
+    events = _run(user_message="Is payment really due in 45 days?", conversation_id=None, project_id=None)
+    assert bool([e for e in events if e.get("type") == "error"]) is not stands
+    assert bool([e for e in events if e.get("type") == "end" and e.get("complete")]) is stands
 
 
 FIRST = "The first month is billed at 120,000 and the second at 95,000.\n"

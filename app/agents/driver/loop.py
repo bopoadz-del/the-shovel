@@ -149,6 +149,11 @@ def _counts(shown: str, trail: List[Dict[str, Any]], msgs: List[Dict[str, Any]])
     return counts
 
 
+def _states_a_figure(marks: Any) -> bool:
+    """True when a mark names a document or a step of this turn."""
+    return any(e.get("traces_to") or e.get("doc_name") for e in marks)
+
+
 def _account(marked: List[str], shown: str, msgs: List[Dict[str, Any]]) -> tuple:
     """Once, after the last word: the marks of the model's pieces and the
     counts of what was shown, from one reading of the turn's evidence."""
@@ -524,6 +529,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     #: with it when it is withheld: a figure never shown is never recorded.
     to_mark: List[str] = []
     opening_marks: List[str] = []
+    # What the shown pieces stated when they were shown: how many were read,
+    # and whether one held a figure the turn had been given by then. A result
+    # that arrives later never turns an opening line into the answer.
+    shown_read, shown_states = 0, False
 
     def _drop_opening() -> None:
         """The held opening is not shown: its text and what would be marked
@@ -657,8 +666,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             from app.agents import citation_provenance as cp
 
             _words, beside, _report = await off_loop(exit_check, "".join(beside_calls), _trail(), shared=True)
-            before = await off_loop(cp.figure_marks, to_mark, _trail())
-            stated = any(e.get("traces_to") or e.get("doc_name") for e in (*before, *beside))
+            before = await off_loop(cp.figure_marks, to_mark[shown_read:], _trail())
+            stated = shown_states or _states_a_figure((*before, *beside))
             if streamed[0] or not stated:
                 yield {"type": "error", "message": (result or {}).get("error") or "The language model did not answer."}
                 return
@@ -682,6 +691,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         if calls:
             beside_calls = [p for p in (*opening, held, buffer) if p]
             _drop_opening()  # a preamble beside tool calls: not shown
+            if len(to_mark) > shown_read:
+                from app.agents import citation_provenance as cp
+
+                shown_states = shown_states or _states_a_figure(
+                    await off_loop(cp.figure_marks, to_mark[shown_read:], _trail()))
+                shown_read = len(to_mark)
         if not calls:
             # A reply with no words (empty, or markdown alone) is not shown;
             # the turn is then answered from its tool results below.
@@ -915,6 +930,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     if not answer_done:
         # The safety ceiling: answer from the evidence already gathered, no tools.
         ceiling = True
+        if work is not None:  # the sheet as the last round left it
+            sheet_msg["content"] = _sheet_note(work)
         msgs.append({"role": "system", "content": _FINISH})
         finished = False
         buffer, scan = "", []
