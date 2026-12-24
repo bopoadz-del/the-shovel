@@ -35,7 +35,7 @@ def test_flat_daily_amount_over_days_through_the_tool(amount, days, total):
     assert res["daily_amount"] == amount
     assert res["days"] == days
     assert res["currency"] is None
-    assert res["note"] == f"{amount:,.2f} per calendar day. Over {days} days: {total:,.2f}."
+    assert res["note"] == f"{amount:,.2f} per day. Over {days} days: {total:,.2f}."
 
 
 @pytest.mark.parametrize("amount", [750, 4000])
@@ -44,7 +44,7 @@ def test_flat_daily_amount_alone_needs_no_contract_amount(amount):
     assert out["daily_amount"] == amount
     assert "total_amount" not in out and "rate_percent" not in out
     assert out.get("currency") is None
-    assert out["note"] == f"{amount:,.2f} per calendar day."
+    assert out["note"] == f"{amount:,.2f} per day."
 
 
 @pytest.mark.parametrize("cur", ["EUR", " aed "])
@@ -52,7 +52,7 @@ def test_flat_daily_amount_keeps_a_given_currency(cur):
     out = delay_damages_daily(amount_per_day=100, days=3, currency=cur)
     code = cur.strip().upper()
     assert out["currency"] == code
-    assert out["note"] == f"{code} 100.00 per calendar day. Over 3 days: {code} 300.00."
+    assert out["note"] == f"{code} 100.00 per day. Over 3 days: {code} 300.00."
 
 
 @pytest.mark.parametrize("amount,days", [(-1, 10), (500, -2)])
@@ -71,7 +71,7 @@ def test_percent_of_contract_path_through_the_tool(pct, base, days, daily, total
     res = env["result"]["result"]
     assert res["daily_amount"] == daily and res["total_amount"] == total
     assert res["currency"] is None
-    assert res["note"].startswith(f"{pct:g}% of {base:,.2f} = {daily:,.2f} per calendar day.")
+    assert res["note"].startswith(f"{pct:g}% of {base:,.2f} = {daily:,.2f} per day.")
 
 
 @pytest.mark.parametrize("pct,base", [(0.1, 1_000_000), (0.5, 2_000_000)])
@@ -120,14 +120,14 @@ def test_days_beyond_the_declared_range_are_refused(days, ok):
 def test_a_fractional_daily_amount_is_rounded_to_cents(amount, daily):
     out = delay_damages_daily(amount_per_day=amount)
     assert out["daily_amount"] == daily
-    assert out["per"] == "calendar day"
+    assert out["per"] == "day"
 
 
 @pytest.mark.parametrize("amount,days,total", [(33.33, 3, 99.99), (1000.5, 1.5, 1500.75)])
 def test_a_fractional_total_is_rounded_to_cents(amount, days, total):
     out = delay_damages_daily(amount_per_day=amount, days=days)
     assert out["total_amount"] == total
-    assert out["per"] == "calendar day"
+    assert out["per"] == "day"
 
 
 # A flat daily amount under 1 is a real amount: accepted and totalled.

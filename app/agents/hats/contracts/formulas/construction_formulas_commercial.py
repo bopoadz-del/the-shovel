@@ -35,11 +35,14 @@ def delay_damages_daily(
 ) -> dict:
     """Daily delay damages, and their total over ``days`` when given.
 
-    The contract states either a flat ``amount_per_day``, or (FIDIC
-    Sub-Clause 8.8) a rate: rate% × Accepted Contract Amount / Contract
-    Price per calendar day. Operands are parameters -- this function does
-    not invent a rate, an amount or a period. The two ways are alternatives:
-    the one not used is None, not given, never a rate or an amount of 0.
+    The contract states either a flat ``amount_per_day``, or a rate as a
+    percent of an amount it names. Operands are parameters -- this function
+    does not invent a rate, an amount or a period. Whether a day is a calendar
+    or a working day, which part of the works the rate covers and what the
+    amount is called are the contract's to say: none of them is given here, so
+    none is stated in the result.
+    The two ways are alternatives: the one not used is None, not given, never
+    a rate or an amount of 0.
     """
     pct = float(rate_percent or 0)
     base = float(contract_amount or 0)
@@ -61,8 +64,8 @@ def delay_damages_daily(
         out = {
             "daily_amount": daily,
             "currency": cur or None,
-            "per": "calendar day",
-            "note": f"{_money(daily)} per calendar day.",
+            "per": "day",
+            "note": f"{_money(daily)} per day.",
         }
     else:
         # Empty-args / unbound class: emitting "0% of SAR 0.00" looks like a
@@ -85,11 +88,11 @@ def delay_damages_daily(
             "rate_percent": pct,
             "contract_amount": round(base, 2),
             "currency": cur or None,
-            "per": "calendar day",
-            "standard": "FIDIC Sub-Clause 8.8 (rate × Accepted Contract Amount)",
+            "per": "day",
+            "standard": "Rate × contract amount, both as given",
             "note": (
                 f"{pct:g}% of {_money(base)} = {_money(daily)} "
-                f"per calendar day."
+                f"per day."
             ),
         }
     # No days given (or none of delay): no total, and the result says so.
