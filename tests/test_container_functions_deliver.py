@@ -728,10 +728,7 @@ class TestClaimsBuilderDeliver:
 
     @pytest.mark.asyncio
     async def test_quantum_from_event_costs_hand_derived(self, container):
-        """Two events: 10 d / 25_000 + 5 d / 10_000 → delay 15 d, claim 35_000.
-        Breakdown: staff 30% = 10_500, accommodation 20% = 7_000,
-        plant 25% = 8_750, insurances 10% = 3_500, OH 15% = 5_250.
-        """
+        """Two events: 10 d / 25_000 + 5 d / 10_000 → delay 15 d, claim 35_000."""
         result = await container.claims_builder(
             {
                 "delay_events": [
@@ -747,11 +744,6 @@ class TestClaimsBuilderDeliver:
         assert q["calculation_mode"] == "event_sum"
         assert q["prolongation_period_days"] == 15
         assert q["total_claim"] == 35_000.0
-        assert q["breakdown"]["site_staff"] == 10_500.0
-        assert q["breakdown"]["site_accommodation"] == 7_000.0
-        assert q["breakdown"]["plant_standing"] == 8_750.0
-        assert q["breakdown"]["insurances_bonds"] == 3_500.0
-        assert q["breakdown"]["overheads_profit"] == 5_250.0
 
 
 class TestChangeOrderImpactDeliver:

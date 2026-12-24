@@ -1484,57 +1484,6 @@ class ConstructionContainer(
     # early_start/resources.labor keys the parser never produces). resource_histogram
     # now delegates to the hand-verified app.lib.pm_computations.resource_histogram
     # (real TASKRSRC time-phasing) or returns an honest error.
-    def _generate_claim_narrative(self, events: List[Dict], delay_analysis: Dict, entitlement: Dict) -> Dict:
-        total_delay = delay_analysis.get("total_delay_days", 0)
-        exec_summary = f"""EXTENSION OF TIME CLAIM
-
-    The Contractor has encountered delays totaling {total_delay} calendar days due to circumstances beyond our control and for which the Contract provides entitlement to Extension of Time and associated costs.
-
-    Key Events:
-    """
-        for i, event in enumerate(events[:5], 1):
-            exec_summary += f"{i}. {event.get('description', 'Unknown event')} ({event.get('delay_days', 0)} days)\n"
-    
-        full_narrative = f"""BACKGROUND
-    The Contractor has been progressing the Works in accordance with the Approved Programme when the following delay events occurred:
-
-    {chr(10).join([f"Event {i+1}: {e.get('description')} on {e.get('date')}" for i, e in enumerate(events)])}
-
-    CONTRACTUAL ENTITLEMENT
-    Under Clause {entitlement.get('relevant_clause', '[XX]')} of the Conditions of Contract, the Contractor is entitled to an Extension of Time for delays caused by {entitlement.get('entitlement_basis', '[compensable delay events]')}.
-
-    CAUSATION ANALYSIS
-    {delay_analysis.get('impact_assessment', 'The delays affected the critical path as demonstrated in the attached delay analysis.')}
-
-    DELAY QUANTIFICATION
-    Total Extension of Time Sought: {total_delay} days
-    """
-        return {
-            "executive_summary": exec_summary,
-            "full_narrative": full_narrative,
-            "word_count": len(full_narrative.split())
-        }
-    def _build_causation_link(self, events: List[Dict], delay_analysis: Dict) -> List[Dict]:
-        linkages = []
-        for event in events:
-            linkages.append({
-                "event": event.get("description"),
-                "date": event.get("date"),
-                "cause": event.get("cause", "Employer Risk Event"),
-                "effect": f"Delay of {event.get('delay_days')} days to {event.get('affected_activity', 'critical path')}",
-                "mitigation_attempted": event.get("mitigation", "None possible"),
-                "concurrent": event.get("concurrent", False),
-                "compensable": event.get("compensable", True)
-            })
-        return linkages
-    def _identify_concurrent_delays(self, events: List[Dict]) -> List[Dict]:
-        return [e for e in events if e.get("concurrent", False)]
-    def _list_claim_documents(self, events: List[Dict]) -> List[str]:
-        return ["Delay notices", "Schedule analysis", "Daily reports", "Photos"]
-    def _compile_evidence_list(self, events: List[Dict]) -> List[Dict]:
-        return [{"event": e.get("description"), "evidence": e.get("evidence", [])} for e in events]
-    def _anticipate_defenses(self, events: List[Dict]) -> List[str]:
-        return ["Mitigation efforts were reasonable"]
     def _score_schedule(self, duration: int, all_durations: List[int]) -> float:
         if not all_durations or duration <= 0:
             return 50

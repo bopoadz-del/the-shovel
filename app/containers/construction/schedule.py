@@ -82,51 +82,6 @@ def _look_ahead_window_from_text(text: str) -> Tuple[Optional[int], Optional[int
     return None, None
 
 
-def _delay_claim_facts_from_text(text: str) -> Optional[Dict[str, Any]]:
-    """Pull a delay-claim notice from operator-stated days / rate / clause."""
-    t = text or ""
-    days_m = re.search(
-        r"(\d+(?:\.\d+)?)\s+calendar\s+days?",
-        t,
-        re.IGNORECASE,
-    )
-    if not days_m:
-        days_m = re.search(
-            r"access was given\s+(\d+(?:\.\d+)?)\s+calendar\s+days?",
-            t,
-            re.IGNORECASE,
-        )
-    rate_m = re.search(
-        r"(\d+(?:\.\d+)?)\s*%\s+of\s+(?:the\s+)?(?:contract\s+price|contract\s+sum)",
-        t,
-        re.IGNORECASE,
-    )
-    clause_m = re.search(
-        r"clause\s+(\d+(?:\.\d+)*)",
-        t,
-        re.IGNORECASE,
-    )
-    if not days_m:
-        return None
-    milestone = ""
-    ms = re.search(
-        r"(Milestone\s+\d+\s*\([^)]+\))",
-        t,
-        re.IGNORECASE,
-    )
-    if ms:
-        milestone = ms.group(1)
-    comms = "Aconex" if re.search(r"\baconex\b", t, re.I) else ""
-    return {
-        "delay_days": float(days_m.group(1)),
-        "rate_percent_per_day": float(rate_m.group(1)) if rate_m else None,
-        "clause": clause_m.group(1) if clause_m else "",
-        "milestone": milestone,
-        "communication": comms,
-        "source_text": t,
-    }
-
-
 def _operator_milestones_from_text(text: str) -> Dict[str, Any]:
     """Extract Time for Completion / Milestone N (name, days) from a brief."""
     t = text or ""
@@ -154,61 +109,20 @@ def _operator_milestones_from_text(text: str) -> Dict[str, Any]:
     return out
 
 
-def _draft_delay_claim_notice(
-    facts: Dict[str, Any],
-    notification_date: str,
-) -> Dict[str, Any]:
-    days = facts.get("delay_days")
-    rate = facts.get("rate_percent_per_day")
-    clause = facts.get("clause") or "8.8"
-    milestone = facts.get("milestone") or "the stated milestone"
-    comms = facts.get("communication") or "the approved communication method"
-    rate_s = f"{rate:g}% of the Contract Price per calendar day" if rate else (
-        "the delay-damages rate stated in Contract Data"
-    )
-    quantum = None
-    if rate is not None and days is not None:
-        quantum = (
-            f"{rate:g}% × Contract Price × {days:g} calendar days. "
-            "Contract Price is not restated in this turn — apply the "
-            "Accepted Contract Amount from Contract Data."
-        )
-    notice = (
-        f"DELAY CLAIM NOTICE — Clause {clause}\n\n"
-        f"The Contractor gives notice of delay to {milestone}. "
-        f"Access was given {days:g} calendar days after the Engineer "
-        f"instructed date. Delay damages for this milestone are {rate_s}.\n\n"
-        f"This notice is issued via {comms}. "
-        "It is a draft from operator-supplied facts — not a submitted claim."
-    )
-    return {
-        "status": "success",
-        "action": "claim_generated",
-        "claim_type": "delay_notice",
-        "claim_number": "DRAFT-CLAIM",
-        "issued": False,
-        "notification_date": notification_date,
-        "clause": clause,
-        "milestone": milestone,
-        "delay_days": days,
-        "rate_percent_per_day": rate,
-        "communication": comms,
-        "quantum_formula": quantum,
-        "claim_narrative": {
-            "executive_summary": notice,
-            "full_narrative": notice,
-        },
-        "delay_summary": {
-            "total_delay_days": days,
-            "delay_events_count": 1,
-        },
-        "note": (
-            "Draft delay-claim notice from operator facts. "
-            "No events were invented."
-        ),
-    }
-
-
+def _claim_text(events: List[Dict[str, Any]], days_line: str) -> str:
+    """The claim in words: each event with everything given about it, and the
+    days. Fault, entitlement and effect on the critical path are the caller's
+    to state: nothing here has read a contract or a programme that shows them."""
+    lines = []
+    for number, event in enumerate(events, 1):
+        said = "; ".join(f"{key.replace('_', ' ')}: {value}" for key, value in event.items())
+        lines.append(f"{number}. {said}")
+    parts = ["DELAY CLAIM"]
+    if lines:
+        parts.append("Delay events:\n" + "\n".join(lines))
+    if days_line:
+        parts.append(days_line)
+    return "\n\n".join(parts)
 
 
 _MONTHS = {
@@ -2055,8 +1969,9 @@ class ConstructionScheduleMixin:
         schedule_file = data.get("schedule_file") or p.get("schedule_file")
         contract_file = data.get("contract_file") or p.get("contract_file")
         baseline_file = data.get("baseline_file") or p.get("baseline_file")
-        notification_date = p.get("notification_date", datetime.now(timezone.utc).isoformat())
-        claim_type = p.get("claim_type", "eot")
+        # What the claim states comes from the caller. A value nobody gave is
+        # left out of the answer, never filled in.
+        given = {key: data.get(key) or p.get(key) for key in ("claim_type", "notification_date")}
         text = " ".join(
             str(x)
             for x in (
@@ -2086,10 +2001,6 @@ class ConstructionScheduleMixin:
                 ),
             }
 
-        notice_facts = _delay_claim_facts_from_text(text)
-        if notice_facts and not delay_events and not (schedule_file and baseline_file):
-            return _draft_delay_claim_notice(notice_facts, notification_date)
-
         if not delay_events and not (schedule_file and baseline_file):
             # Honest gate — NEVER fabricate delay events. A claim built on invented
             # events produces a $-quantified EOT/quantum figure with no basis.
@@ -2107,51 +2018,46 @@ class ConstructionScheduleMixin:
             delay_analysis = await self.parse_primavera_schedule({"file_path": schedule_file}, {"baseline_file": baseline_file})
             delay_details = delay_analysis.get("delay_analysis", {})
         else:
-            delay_details = {"total_delay_days": sum(e.get("delay_days", 0) for e in delay_events)}
-    
-        contract_entitlement = {}
-        if contract_file:
-            contract_data = await self.process_contract({"file_path": contract_file}, {})
-            contract_entitlement = self._check_eot_entitlement(contract_data, delay_events)
-    
-        narrative = self._generate_claim_narrative(delay_events, delay_details, contract_entitlement)
-        quantum = self._calculate_prolongation_costs(delay_details.get("total_delay_days", 0), delay_events)
-        causation = self._build_causation_link(delay_events, delay_details)
-    
-        return {
+            stated = [e["delay_days"] for e in delay_events if e.get("delay_days") is not None]
+            delay_details = {"total_delay_days": sum(stated)} if stated else {}
+        total_days = delay_details.get("total_delay_days")
+        if total_days is None:
+            days_line = ""
+        elif schedule_file and baseline_file:
+            days_line = f"Delay between the two programmes: {total_days} days"
+        else:
+            days_line = f"Sum of the delay days given: {total_days} days ({len(stated)} of {len(delay_events)} events)"
+
+        # Each event as it was given, whatever its keys; an empty one says nothing.
+        events = [{key: value for key, value in e.items() if value not in (None, "")} for e in delay_events]
+        told = _claim_text(events, days_line)
+        quantum = self._calculate_prolongation_costs(total_days, events)
+        answer = {
             "status": "success",
             "action": "claim_generated",
-            "claim_type": claim_type,
-            "claim_number": f"EOT-{datetime.now(timezone.utc).strftime('%Y%m%d')}-001",
-            "notification_date": notification_date,
-            "delay_summary": {
-                "total_delay_days": delay_details.get("total_delay_days", 0),
-                "delay_events_count": len(delay_events),
-                "critical_path_impact": delay_details.get("critical_path_impact", False),
-                "concurrent_delays": self._identify_concurrent_delays(delay_events)
-            },
-            "entitlement_analysis": contract_entitlement,
-            "cause_and_effect": causation,
-            "claim_narrative": narrative,
+            **{key: value for key, value in given.items() if value},
+            "delay_summary": {"delay_events_count": len(events)},
+            "cause_and_effect": events,
+            "claim_narrative": {"executive_summary": told, "full_narrative": told, "word_count": len(told.split())},
             "quantum_calculation": quantum,
-            "supporting_documents": self._list_claim_documents(delay_events),
             "submission_package": {
-                "covering_letter": narrative.get("executive_summary"),
-                "detailed_narrative": narrative.get("full_narrative"),
+                "covering_letter": told,
+                "detailed_narrative": told,
                 "delay_analysis": delay_details,
                 "quantum_appendix": quantum,
-                "evidence_bundle": self._compile_evidence_list(delay_events)
             },
-            "risk_assessment": {
-                "claim_strength": "strong" if contract_entitlement.get("clear_entitlement") else "moderate",
-                "potential_settlement_range": f"{quantum.get('total_claim', 0) * 0.7} - {quantum.get('total_claim', 0)}",
-                "counter_arguments": self._anticipate_defenses(delay_events),
-                "recommended_strategy": "negotiate_settlement" if len(delay_events) > 5 else "formal_claim"
-            }
         }
+        if total_days is not None:
+            answer["delay_summary"]["total_delay_days"] = total_days
+        if contract_file:
+            answer["entitlement_analysis"] = {
+                "status": "not_checked",
+                "reason": "This step did not check entitlement against the contract file: read its clause and cite it.",
+            }
+        return answer
     def _calculate_prolongation_costs(
         self,
-        total_days: int,
+        total_days: Optional[int],
         events: List[Dict],
         daily_rate: Optional[float] = None,
     ) -> Dict:
@@ -2161,12 +2067,10 @@ class ConstructionScheduleMixin:
         - If `events` carries real per-event `cost_impact` values, sum those
           (the actual claim, derived from project data).
         - Otherwise, fall back to a daily-rate × total_days approach. The
-          caller must pass `daily_rate` explicitly; the previous hardcoded
-          $5000/day is no longer the default.
+          caller must pass `daily_rate` explicitly.
 
-        The breakdown percentages (site staff, accommodation, etc.) sum to 1.0
-        and are applied to whichever total is used so the line items
-        reconcile to the total.
+        The total is not split into heads of cost and no rate is worked back
+        from it: the records give neither.
         """
         # Mode 1: use real per-event costs when present.
         evt_costs = [
@@ -2177,11 +2081,10 @@ class ConstructionScheduleMixin:
         if evt_costs:
             total_claim = round(sum(evt_costs), 2)
             mode = "event_sum"
-            implied_daily = round(total_claim / total_days, 2) if total_days else 0.0
         else:
-            # Mode 2: daily-rate × days. No more hardcoded $5000/day default —
-            # caller must supply the prolongation rate from project records.
-            if daily_rate is None or daily_rate <= 0:
+            # Mode 2: daily-rate × days. The caller must supply the
+            # prolongation rate from project records.
+            if daily_rate is None or daily_rate <= 0 or total_days is None:
                 return {
                     "status": "error",
                     "error": (
@@ -2191,97 +2094,18 @@ class ConstructionScheduleMixin:
                     ),
                 }
             total_claim = round(daily_rate * total_days, 2)
-            implied_daily = daily_rate
             mode = "daily_rate"
 
-        breakdown_pct = {
-            "site_staff": 0.30,
-            "site_accommodation": 0.20,
-            "plant_standing": 0.25,
-            "insurances_bonds": 0.10,
-            "overheads_profit": 0.15,
-        }
-        breakdown = {k: round(total_claim * pct, 2) for k, pct in breakdown_pct.items()}
-
-        return {
-            "prolongation_period_days": total_days,
+        quantum = {
             "calculation_mode": mode,
             "events_used": len(evt_costs),
-            "daily_preliminaries_rate": implied_daily,
-            "breakdown": breakdown,
-            "breakdown_percentages": breakdown_pct,
             "total_claim": total_claim,
         }
-    def _check_eot_entitlement(self, contract_data: Dict, events: List[Dict]) -> Dict:
-        """EOT entitlement check — keyword-based, honest about its limits.
-
-        Previously returned a hardcoded `{"clear_entitlement": True,
-        "relevant_clause": "14.1"}` regardless of contract or events. Now
-        keyword-matches the contract text for common Employer Risk Event
-        triggers and surfaces what was actually found.
-
-        Real legal/contractual assessment requires lawyer review; this
-        method's output is a *first-pass triage*, not a verdict.
-        """
-        text = ""
-        if isinstance(contract_data, dict):
-            text = str(contract_data.get("text") or contract_data.get("content") or "").lower()
-        elif isinstance(contract_data, str):
-            text = contract_data.lower()
-
-        # Employer-risk triggers (very rough — FIDIC, NEC, ad-hoc variants):
-        triggers = {
-            "variation": "Variation issued by Employer",
-            "instruction": "Engineer/Employer instruction",
-            "delay by employer": "Delay caused by Employer",
-            "exceptional weather": "Exceptional adverse weather",
-            "force majeure": "Force majeure event",
-            "unforeseeable": "Unforeseeable physical conditions",
-            "suspension": "Suspension by Employer",
-            "change in legislation": "Change in legislation",
-            "late drawing": "Late issue of drawings",
-            "late access": "Late access to site",
-        }
-        found_triggers = [
-            label for kw, label in triggers.items() if text and kw in text
-        ]
-
-        # Look for explicit clause references in the contract text.
-        clause_match = None
-        try:
-            import re as _re
-            m = _re.search(
-                r"\b(?:clause|sub[- ]?clause|section|sec\.?)\s+(\d+(?:\.\d+)*)",
-                text,
-            )
-            if m:
-                clause_match = m.group(1)
-        except Exception:
-            logger.warning(
-                "swallowed %s in _check_eot_entitlement() — continuing",
-                "Exception", exc_info=True,
-            )
-
-        # An event with `compensable=True` AND a matched trigger = clearer
-        # entitlement. Empty event list = nothing to claim.
-        compensable_events = [e for e in events if e.get("compensable")]
-        clear_entitlement = bool(compensable_events) and bool(found_triggers)
-
-        return {
-            "clear_entitlement": clear_entitlement,
-            "compensable_event_count": len(compensable_events),
-            "trigger_keywords_found": found_triggers,
-            "relevant_clause": clause_match,
-            "entitlement_basis": (
-                "Compensable event matched a contract trigger keyword"
-                if clear_entitlement
-                else "No clear trigger keywords matched, OR no compensable events provided"
-            ),
-            "_caveat": (
-                "Keyword-based first-pass triage. A real EOT entitlement "
-                "decision requires lawyer review of the actual clauses."
-            ),
-        }
+        if total_days is not None:
+            quantum["prolongation_period_days"] = total_days
+        if mode == "daily_rate":
+            quantum["daily_preliminaries_rate"] = daily_rate
+        return quantum
     async def forensic_delay_analysis(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
@@ -2351,7 +2175,6 @@ class ConstructionScheduleMixin:
                 "Contractual Provisions", "Methodology", "As-Planned vs As-Built",
                 "Delay Events Analysis", "Causation", "Entitlement Quantification", "Conclusions"
             ],
-            "recommended_claim_value": apportionment["compensable_days"] * 5000 if apportionment["compensable_days"] > 0 else 0
         }
     def _run_collapsed_as_built(self, baseline: Dict, updated: Dict, events: List[Dict]) -> Dict:
         """Collapsed As-Built (CAB) method — real implementation.
