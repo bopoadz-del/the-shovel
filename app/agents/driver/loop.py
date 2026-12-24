@@ -58,8 +58,25 @@ _FINISH = ("No more tool calls are available for this question. Answer the user 
            "user would need to provide.")
 
 
+async def _in_time(reply: AsyncIterator[tuple], ends_at: float) -> AsyncIterator[tuple]:
+    """The model's reply as it is streamed; past ``ends_at`` it is read no
+    further and ends as one cut short, so what was written is kept."""
+    written: List[str] = []
+    async for kind, value in reply:
+        yield kind, value
+        if kind == "done":
+            return
+        written.append(value)
+        if time.monotonic() > ends_at:
+            if hasattr(reply, "aclose"):  # the connection is closed now, not when it is collected
+                await reply.aclose()
+            yield "done", {"status": "success", "message": {"content": "".join(written)},
+                           "finish_reason": computed_answer.OUT_OF_TIME}
+            return
+
+
 def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
-               platform: bool = False) -> tuple:
+               platform: bool = False, marks: bool = True) -> tuple:
     """The one check before a driver answer leaves: an attribution no
     evidence record backs is removed (citation_provenance.gate), and every
     figure is marked with the step result it traces to, or that none holds
@@ -67,7 +84,10 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
     changed or held back on it. The evidence is this turn's own messages:
     the user's words and the tool runs. Returns (answer, provenance trail,
     report): the report names the figures with no source and counts the
-    passages read, for the end event."""
+    passages read, for the end event. ``marks`` False (one piece of a streamed
+    answer): what changes no word of it -- the marks and the counts -- is left
+    to the end of the turn (``_account``), so no line waits for it; the report
+    carries the text they are read from (``marked``)."""
     from app.agents import citation_provenance as cp
 
     # The text's length after each stage, for the turn's trace: a stage
@@ -89,7 +109,8 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
     # The platform's own words (a calculator's question, a workflow's request,
     # a rendered result) come from the tool's own result: they carry no marks.
     trail: List[Dict[str, Any]] = []
-    if not platform:
+    marked = "" if platform else out
+    if marks and not platform:
         _, trail = cp.figure_provenance(out, None, msgs, enforce=True, tool_passages=True)
     out = _tidy(out)
     stages.append(("tidy", len(out.strip())))
@@ -101,20 +122,45 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
             out = out.replace(stored, title)
     report = {
         "identifiers_replaced": identifiers,
-        "figures_unsourced": [e["figure"] for e in trail if not e.get("source")],
         "stages": stages,
+        "marked": marked,
+    }
+    if marks:
+        report.update(_counts(out, trail, msgs))
+    return out, trail, report
+
+
+def _counts(shown: str, trail: List[Dict[str, Any]], msgs: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """What the end event and the log count of the words shown. Nothing is
+    removed on it."""
+    from app.agents import citation_provenance as cp, unheld_numbers
+
+    counts: Dict[str, Any] = {
+        "figures_unsourced": [e["figure"] for e in trail if not e.get("source")],
         "passages_read": sum(1 for r in cp.build_evidence(None, msgs, tool_passages=True).records
                              if r.kind == "retrieval"),
     }
     # Record only: the bare numbers of what is shown that no evidence holds
-    # (unheld_numbers). Nothing is removed on it.
-    from app.agents import unheld_numbers
-
+    # (unheld_numbers).
     try:
-        report["bare_numbers_unheld"] = unheld_numbers.unheld(out, msgs)
+        counts["bare_numbers_unheld"] = unheld_numbers.unheld(shown, msgs)
     except Exception:  # noqa: BLE001 -- a record must never break an answer
-        report["bare_numbers_unheld"] = None  # not checked, never "none found"
-    return out, trail, report
+        counts["bare_numbers_unheld"] = None  # not checked, never "none found"
+    return counts
+
+
+def _states_a_figure(marks: Any) -> bool:
+    """True when a mark names a document or a step of this turn."""
+    return any(e.get("traces_to") or e.get("doc_name") for e in marks)
+
+
+def _account(marked: List[str], shown: str, msgs: List[Dict[str, Any]]) -> tuple:
+    """Once, after the last word: the marks of the model's pieces and the
+    counts of what was shown, from one reading of the turn's evidence."""
+    from app.agents import citation_provenance as cp
+
+    trail = cp.figure_marks(marked, msgs)
+    return trail, _counts(shown, trail, msgs)
 
 
 def _without_missing_pages(value: Any) -> Any:
@@ -304,6 +350,11 @@ _SHEET_RULES = (
     "something else. Write what you found onto the sheet as you go.")
 
 
+#: What an earlier sheet write or step holds for the exit check once a later
+#: one holds the sheet: a sheet tool's reply, with nothing of its own to read.
+_ON_THE_SHEET = json.dumps({"ok": True, "sheet": {}})
+
+
 def _sheet_note(work: Dict[str, Any]) -> str:
     """The rules, then the sheet as it stands."""
     return _SHEET_RULES + "\n" + sheet.render(work)
@@ -443,11 +494,13 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # question). Read only at the end of the turn, by structure.
     asking: Dict[str, str] = {}
     evidence: List[Dict[str, Any]] = []  # tool results, whole, for the exit check
+    #: The one tool result that holds the working sheet for the exit check: the
+    #: newest write or step. A turn has one sheet, never a copy for every step.
+    sheet_held: Dict[str, Any] = {}
     exports: List[Dict[str, Any]] = []
     yield {"type": "start", "mode": "driver", "agent": agent.name}
     yield turn_progress.event("writing")
     answer_done = False
-    provenance: List[Dict[str, Any]] = []
     check: Dict[str, Any] = {"figures_unsourced": [], "passages_read": 0}
     # The platform's own line stood in for an answer that is not there: the
     # step-ceiling stop, or the incomplete line after a withheld reply.
@@ -471,28 +524,27 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     withheld: Dict[str, Any] = {}  # why, and how many characters (never the text)
     #: Per stage, the characters that went in and came out over the turn.
     stage_chars: Dict[str, int] = {}
-    #: The bare-number counts of the pieces in ``opening``: recorded when the
-    #: opening is shown, dropped with it when it is withheld (never shown).
-    opening_counts: List[Optional[List[str]]] = []
-
-    def _count(found: Optional[List[str]]) -> None:
-        if found is None:  # the count failed: not checked, never "none found"
-            check["bare_numbers_not_checked"] = check.get("bare_numbers_not_checked", 0) + 1
-        else:
-            check.setdefault("bare_numbers_unheld", []).extend(found)
+    #: The model's pieces as the marks read them, marked once after the last
+    #: word. Those of ``opening`` join them when it is shown and are dropped
+    #: with it when it is withheld: a figure never shown is never recorded.
+    to_mark: List[str] = []
+    opening_marks: List[str] = []
+    # What the shown pieces stated when they were shown: how many were read,
+    # and whether one held a figure the turn had been given by then. A result
+    # that arrives later never turns an opening line into the answer.
+    shown_read, shown_states = 0, False
 
     def _drop_opening() -> None:
-        """The held opening is not shown: its text and its bare-number
-        counts go together, so a number never shown is never recorded."""
+        """The held opening is not shown: its text and what would be marked
+        of it go together."""
         opening.clear()
-        opening_counts.clear()
+        opening_marks.clear()
 
     def _flush() -> Optional[Dict[str, Any]]:
         text = "".join(opening)
         opening.clear()
-        for found in opening_counts:
-            _count(found)
-        opening_counts.clear()
+        to_mark.extend(opening_marks)
+        opening_marks.clear()
         if text:  # what is shown is what the turn records as said
             sent.append(text)
         return {"type": "token", "content": text} if text.strip() else None
@@ -517,7 +569,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 return None
             sent.append(piece)
             return {"type": "token", "content": piece}
-        checked, trail, report = exit_check(piece, _trail(), shared=model_text, platform=not model_text)
+        checked, _none, report = exit_check(piece, _trail(), shared=model_text, platform=not model_text,
+                                            marks=False)
         # The checks tidy whitespace; the piece's own ending (a line break
         # between list items or paragraphs) belongs to the answer's layout.
         ending = piece[len(piece.rstrip()):]
@@ -525,20 +578,17 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             checked = checked.rstrip() + ending
         for name, length in report.get("stages") or ():
             stage_chars[name] = stage_chars.get(name, 0) + length
-        provenance.extend(trail)
-        check["figures_unsourced"].extend(report["figures_unsourced"])
         check["identifiers_replaced"] = check.get("identifiers_replaced", 0) + report["identifiers_replaced"]
-        check["passages_read"] = report["passages_read"]
         if model_text and (opening or not has_words("".join(sent))):
             written[0] += len(piece.strip())
             opening.append(checked)
-            opening_counts.append(report.get("bare_numbers_unheld"))
+            opening_marks.append(report["marked"])
             # The reply is at least as long as what has streamed: a sentence
             # held back for the next one is not held for its length as well.
             if max(written[0], streamed[0]) < computed_answer.SHORT_REPLY_CHARS:
                 return None
             return _flush()
-        _count(report.get("bare_numbers_unheld"))
+        to_mark.append(report["marked"])
         sent.append(checked)
         return {"type": "token", "content": checked} if checked.strip() else None
 
@@ -564,6 +614,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     step = 0
     ceiling = False  # the safety ceiling ended the turn, not the model
     rounds = driver.safety_max_rounds()
+    ends_at = t0 + driver.writing_seconds()
     for step in range(rounds):
         if time.monotonic() - t0 > driver.safety_max_seconds():
             break
@@ -586,7 +637,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         buffer, held, result, scan = "", None, None, []
         _drop_opening()
         written[0] = streamed[0] = 0
-        async for kind, value in llm.stream(agent, msgs, offered, model=driver.model()):
+        async for kind, value in _in_time(llm.stream(agent, msgs, offered, model=driver.model()), ends_at):
             if kind == "done":
                 result = value
                 break
@@ -609,8 +660,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # answer. It was written when
             # what stood beside the last calls (on the screen or held) states a
             # figure this turn's tools or documents returned.
+            from app.agents import citation_provenance as cp
+
             _words, beside, _report = await off_loop(exit_check, "".join(beside_calls), _trail(), shared=True)
-            stated = any(e.get("traces_to") or e.get("doc_name") for e in (*provenance, *beside))
+            before = await off_loop(cp.figure_marks, to_mark[shown_read:], _trail())
+            stated = shown_states or _states_a_figure((*before, *beside))
             if streamed[0] or not stated:
                 yield {"type": "error", "message": (result or {}).get("error") or "The language model did not answer."}
                 return
@@ -634,6 +688,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         if calls:
             beside_calls = [p for p in (*opening, held, buffer) if p]
             _drop_opening()  # a preamble beside tool calls: not shown
+            if len(to_mark) > shown_read:
+                from app.agents import citation_provenance as cp
+
+                shown_states = shown_states or _states_a_figure(
+                    await off_loop(cp.figure_marks, to_mark[shown_read:], _trail()))
+                shown_read = len(to_mark)
         if not calls:
             # A reply with no words (empty, or markdown alone) is not shown;
             # the turn is then answered from its tool results below.
@@ -715,8 +775,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 work, problems = sheet.apply_update(work, args)
                 # A given is checked when it is written: against the user's
                 # messages, the passages and the calculator results so far.
-                work = sheet.mark_given(work, _given_check(_trail()))
-                result_of_call = {"ok": not problems, "problems": problems, "sheet": work}
+                work = await off_loop(lambda on_sheet: sheet.mark_given(on_sheet, _given_check(_trail())), work)
+                result_of_call = {"ok": not problems, "problems": problems}
                 if problems:
                     result_of_call["error"] = "; ".join(problems)
             elif work is not None and name == tools.RUN_STEP:
@@ -724,10 +784,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 step_id = str(args.get("step") or "")
                 # Checked again before a step runs: a passage fetched after
                 # the given was written counts too.
-                work = sheet.mark_given(work, _given_check(_trail()))
+                work = await off_loop(lambda on_sheet: sheet.mark_given(on_sheet, _given_check(_trail())), work)
                 work = await off_loop(sheet.run_step, work, step_id, call.get("id") or "")
                 entry = next((s for s in work["steps"] if s.get("id") == step_id), {})
-                result_of_call = {"ok": entry.get("status") == "done", "step": entry, "sheet": work}
+                result_of_call = {"ok": entry.get("status") == "done", "step": entry}
                 if entry.get("status") == "waiting_input":
                     result_of_call["needs_input"] = True
                 elif entry.get("status") != "done":
@@ -776,7 +836,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 if name == "construction_calc":
                     # Each numeric input the record does not carry is reported
                     # to the model as a fact; nothing is refused or rewritten.
-                    input_facts = _unmatched_input_facts(args, _given_check(_trail()))
+                    input_facts = await off_loop(lambda: _unmatched_input_facts(args, _given_check(_trail())))
             ok = bool(result_of_call.get("ok", True))
             # The platform's shared exit check replaces a tool's internal error
             # text copied into the answer, for the errors this turn recorded.
@@ -824,6 +884,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                         failed.append((shown_name, error))
             yield {"type": "tool_result", "tool": name, "name": name, "ok": ok}
             full = json.dumps(result_of_call, default=str)
+            if work is not None and name in (tools.SHEET_UPDATE, tools.RUN_STEP):
+                # The model is given the sheet before every reply; the check
+                # reads it here, once, with every step on it.
+                sheet_held.update(content=_ON_THE_SHEET)
+                full = json.dumps({**result_of_call, "sheet": work}, default=str)
             tool_msg = {"role": "tool", "name": name, "tool_call_id": call.get("id") or name}
             # The model gets at most _TOOL_RESULT_CHARS of a result; the exit
             # check reads it whole -- cut, the JSON no longer parses and every
@@ -832,9 +897,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # words (render.render_calculation), never as raw keys it could
             # copy into the answer; the exit check still reads the full result.
             envelope = result_of_call.get("result") if isinstance(result_of_call, dict) else None
+            facts = "\n".join(["", *input_facts]) if input_facts else ""
             if isinstance(envelope, dict) and envelope.get("calculation"):
                 inputs = args.get("params") if isinstance(args.get("params"), dict) else args
-                shown = render.render_calculation(envelope, inputs, on_sheet=work is not None)
+                shown = render.render_calculation(envelope, inputs, on_sheet=work is not None,
+                                                  limit=_TOOL_RESULT_CHARS - len(facts))
                 if envelope.get("status") == "success":
                     computed.append((envelope, inputs))
                 calc = str(envelope["calculation"])
@@ -843,11 +910,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     asking[calc] = str(envelope.get("question") or "").strip()
             else:
                 shown = _shown_to_model(json.dumps(_without_missing_pages(result_of_call), default=str))
-            if input_facts:
-                shown = shown + "\n" + "\n".join(input_facts)
+            shown += facts
             msgs.append({**tool_msg, "content": shown})
             kept[-1]["result"] = shown[:_TOOL_RESULT_CHARS]
             evidence.append({**tool_msg, "content": full})
+            if work is not None and name in (tools.SHEET_UPDATE, tools.RUN_STEP):
+                sheet_held = evidence[-1]
             answer_exit.note_tool_message(call, evidence[-1])
         if work is not None:
             trace[-1]["sheet"] = json.loads(sheet.render(work))
@@ -859,13 +927,15 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     if not answer_done:
         # The safety ceiling: answer from the evidence already gathered, no tools.
         ceiling = True
+        if work is not None:  # the sheet as the last round left it
+            sheet_msg["content"] = _sheet_note(work)
         msgs.append({"role": "system", "content": _FINISH})
         finished = False
         buffer, scan = "", []
         _drop_opening()
         written[0] = streamed[0] = 0
         finish = computed_answer.NORMAL_FINISH
-        async for kind, value in llm.stream(agent, msgs, [], model=driver.model()):
+        async for kind, value in _in_time(llm.stream(agent, msgs, [], model=driver.model()), ends_at):
             if kind == "done":
                 finished = bool(value and value.get("status") == "success")
                 finish = str((value or {}).get("finish_reason") or finish)
@@ -949,7 +1019,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             last = written.rstrip("\n").rsplit("\n", 1)[-1]
             if wrote and not _HEADING.match(last):
                 continue
-            block = "\n".join(render.result_lines(envelope, inputs))
+            block = "\n".join(render.result_lines(envelope, inputs, _TOOL_RESULT_CHARS))
             if not block:
                 continue
             if _HEADING.match(last):
@@ -1014,6 +1084,13 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         notes = "\n\n" + credit + notes
     if notes.strip():
         yield {"type": "token", "content": notes}
+    # Which source each figure came from, and the counts for the record: once,
+    # when every word is on the screen, never between two lines of the answer.
+    provenance, counts = await off_loop(_account, to_mark, "".join(sent), _trail())
+    if counts["bare_numbers_unheld"] is None:  # the count failed: not checked, never "none found"
+        del counts["bare_numbers_unheld"]
+        counts["bare_numbers_not_checked"] = 1
+    check.update(counts)
     record_id = None
     # What the end event, the trace record and the log say about the ending
     # agrees with the words the user got: a turn whose only words are the

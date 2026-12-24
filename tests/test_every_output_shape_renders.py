@@ -54,12 +54,6 @@ def test_an_input_is_called_a_default_only_when_it_was_not_given():
     assert "density_kg_m3" not in {row["parameter"] for row in given["result"].get("defaults_used") or []}
 
 
-def test_a_capped_list_says_how_many_rows_it_left_out():
-    rows = [{"bidder": f"Bidder {i}", "rank": i} for i in range(1, 13)]
-    text = render.render_calculation(_env({"ranked": rows}, calculation="evaluate_tender"))
-    assert "- and 4 more" in text
-
-
 def test_only_a_declared_input_is_disclosed_as_assumed():
     env = _env({"total_days": 60, "defaults_used": [
         {"parameter": "num_floors", "value": 1, "label": "number of floors"},
@@ -90,16 +84,3 @@ def test_a_record_dropped_from_the_answer_fails_carried():
     every = "Bidder A 81.5; Bidder B 77.0; Bidder C 70.25."
     assert render.carried(env, {}, every)
     assert not render.carried(env, {}, "Bidder A 81.5; Bidder B 77.0.")
-
-
-def test_carried_reads_the_same_capped_rows_the_renderer_shows():
-    """A mapping past the cap: the answer must carry the rows the renderer
-    shows (and the renderer says how many it left out), not the hidden ones."""
-    stages = {f"stage_{i}": 10 + i for i in range(1, 13)}
-    env = _env({"stages": stages})
-    text = render.render_calculation(env)
-    assert "- and 4 more" in text
-    assert render.carried(env, {}, text)
-    shown_only = "; ".join(f"Stage {i}: {10 + i}" for i in range(1, 9))
-    assert render.carried(env, {}, shown_only)
-    assert not render.carried(env, {}, "; ".join(f"Stage {i}: {10 + i}" for i in range(1, 8)))

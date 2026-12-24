@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Contractor cash flow (monthly)",
-    "described_as": "Advance, retention, certified valuations, net cash and the peak funding requirement from a monthly value and cost series.",
+    "described_as": "Advance, retention, certified valuations, net cash and the peak funding requirement from a monthly value and cost series, with the cash of every month on to the last payment received.",
     "inputs": [
       {
         "name": "monthly_value",
@@ -101,6 +101,11 @@
       {
         "name": "check_valuation",
         "unit": "currency",
+        "main": false
+      },
+      {
+        "name": "monthly_cash",
+        "unit": "",
         "main": false
       }
     ],

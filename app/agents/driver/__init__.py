@@ -158,3 +158,15 @@ def turn_seconds() -> float:
     clock outside the driver runs longer than this, so the safety ceiling is
     what ends a loop and the reply is never lost to an outer timeout."""
     return safety_max_seconds() + _CLOSING_SECONDS
+
+
+#: What is left of a turn when its answer stops being read: the time to say it
+#: was cut short, mark its figures and store it, before the outer clock ends
+#: the turn with an error and the words on the screen are lost.
+_KEEPING_SECONDS = 60.0
+
+
+def writing_seconds() -> float:
+    """Seconds into a turn after which no more of its answer is read. What was
+    written by then is kept and said to be cut short."""
+    return turn_seconds() - _KEEPING_SECONDS

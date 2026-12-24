@@ -32,11 +32,12 @@
     },
     {
       "id": "formula:calendar_date_step",
-      "fingerprint": "sha256:312f22efee286765",
+      "fingerprint": "sha256:ed2cc94058b7d7a2",
       "approved": true,
       "purpose": "Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.",
       "not_to_be_confused_with": [],
       "stage": 50,
+      "when_not": "When the days a task has between its programme start and finish are wanted, elapsed_days is not the count: both dates are worked, so it is days_counting_both_dates, and with weekdays_off, the weekly days off of the project's working week, working_days. Whether work fits its dates is judged on these.",
       "verified_by": "read"
     },
     {
@@ -177,9 +178,9 @@
     },
     {
       "id": "knowledge:cost_buildup_norms",
-      "fingerprint": "sha256:837b6939aee4e7b6",
+      "fingerprint": "sha256:ab9ee5a5e9709598",
       "approved": true,
-      "purpose": "General build-up and planning norms for when no project document gives the figure: reinforcement per tonne, formwork per m2, structural concrete per m3, blinding, waterproofing, earthworks, lifting and planning, with the order of priority (the project's figure first, the user's figure wins) and the rules for every answer that uses a norm. Each norm used is shown with its source, and the user can change it.",
+      "purpose": "General build-up and planning norms for when no project document gives the figure: reinforcement per tonne, formwork per m2, structural concrete per m3, blinding, waterproofing, earthworks, lifting and planning, with the order of priority (the project's figure first, the user's figure wins) and the rules for every answer that uses a norm. Each norm used is shown with its source, and the user can change it. A shift length printed beside a rate or an output belongs to that figure only: it turns that rate into an hour and is not the project's working day. The hours a day and the days off come from the project, and more than one document may print them - the contract data, the specification's site rules, the safety plan, the programme's calendar. When the first one read gives no hours, look in the others before a general shift is used; when they differ, show the result on each.",
       "not_to_be_confused_with": [
         {
           "id": "knowledge:market_prices_ksa",
@@ -541,7 +542,7 @@
     },
     {
       "id": "tool:set_project_calendar",
-      "fingerprint": "sha256:d4b44bf9d189dc22",
+      "fingerprint": "sha256:05e06c182fb0fda8",
       "stage": 100,
       "approved": true,
       "purpose": "Saves the open project's working calendar: the weekdays worked and the holidays, which its schedules are then dated on. For when the user states the project's working week or its holidays. The two lists replace the saved ones whole, so both are sent: the user's value where they change it, the saved value (in the project profile) where they do not. Only the project's owner or an admin may save.",

@@ -15,12 +15,11 @@ from __future__ import annotations
 import logging
 import re
 import string
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.lib.source_labels import CALCULATOR_SUFFIX, input_phrase
 
 _LOG = logging.getLogger(__name__)
-_MAX_LIST = 8
 #: The words a tool result's own ``status`` takes.
 _RESULT_STATUS = frozenset({"success", "error", "needs_input"})
 _NOT_OUTPUTS = frozenset({"note", "notes", "standard", "defaults_used", "needs_input", "not_computed"})
@@ -135,12 +134,14 @@ def _phrases(values: Dict[str, Any], labels: Dict[str, str], units: Dict[str, st
 
 
 def render_calculation(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = None,
-                       on_sheet: bool = False) -> str:
+                       on_sheet: bool = False, limit: Optional[int] = None) -> str:
     """A calculator envelope (``run_calculation``'s result) as prose. On the
     working sheet a calculator that did not run is told as the tool result
     only -- the inputs it lacks and its own question -- and the model decides
     what to do with it, on the sheet and off it (off it there is no missing
-    list, so the model supplies the input or asks the user for it)."""
+    list, so the model supplies the input or asks the user for it). Every row
+    and note is given; past ``limit`` characters (the size any tool result is
+    held to) each list, the notes too, says which of its rows were left out."""
     from app.lib import formula_registry
 
     calc = str(envelope.get("calculation") or "")
@@ -167,20 +168,22 @@ def render_calculation(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]
     in_units = {k: p.unit for k, p in params.items()}
     result = envelope.get("result") if isinstance(envelope.get("result"), dict) else {}
     used = {k: v for k, v in (inputs or {}).items() if k in params}
-    lines = [head + "."]
+    before = [head + "."]
     lead = headline(envelope)
     if lead:
-        lines.append(lead)
+        before.append(lead)
     if used:
-        lines.append("Inputs: " + "; ".join(_phrases(used, labels, in_units)) + ".")
-    lines += result_lines(envelope, inputs)
-    for key in ("standard", "note"):
-        if isinstance(result.get(key), str) and result[key].strip():
-            lines.append(result[key].strip())
-    notes = result.get("notes")
-    if isinstance(notes, list):
-        lines += [str(n) for n in notes[:_MAX_LIST] if str(n).strip()]
-    return "\n".join(lines)
+        before.append("Inputs: " + "; ".join(_phrases(used, labels, in_units)) + ".")
+    after = [result[key].strip() for key in ("standard", "note")
+             if isinstance(result.get(key), str) and result[key].strip()]
+    listed = result.get("notes")
+    notes = [str(n) for n in listed if str(n).strip()] if isinstance(listed, list) else []
+    figures, longest = _result_rows(envelope, inputs)
+
+    def build(most: int) -> List[str]:
+        return [*before, *figures(most), *after, *_first_rows(notes, 0, most, "Notes")]
+
+    return "\n".join(_most_rows(build, max(longest, len(notes)), limit))
 
 
 def _outputs(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]]):
@@ -189,7 +192,10 @@ def _outputs(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]]):
     spec = _spec(str(envelope.get("calculation") or ""))
     params = formula_registry.parameters(spec) if spec else {}
     result = envelope.get("result") if isinstance(envelope.get("result"), dict) else {}
-    used = {k for k in (inputs or {}) if k in params}
+    # An input handed back is not a result. A table worked out under the
+    # input's own name (a network's activities, with their dates and float) is.
+    used = {k for k, v in (inputs or {}).items()
+            if k in params and not (isinstance(result.get(k), (list, tuple, dict)) and result[k] != v)}
     outputs = {k: v for k, v in result.items() if k not in used and k not in _NOT_OUTPUTS}
     if isinstance(result.get("primary_result"), dict):
         # value / unit / label beside primary_result repeat it; they are not
@@ -273,8 +279,7 @@ def _items(value: Any) -> List[str]:
     """A list output's rows, each as written (rows of plain values only)."""
     if not isinstance(value, (list, tuple)):
         return []
-    return [str(v).strip() for v in value[:_MAX_LIST]
-            if not isinstance(v, (dict, list, tuple, set)) and str(v).strip()]
+    return [str(v).strip() for v in value if not isinstance(v, (dict, list, tuple, set)) and str(v).strip()]
 
 
 def _title(key: str, labels: Dict[str, str]) -> str:
@@ -285,36 +290,46 @@ def _mapping_rows(value: Any) -> List[str]:
     """A mapping output as labelled rows, one per entry with a plain value."""
     if not isinstance(value, dict):
         return []
-    rows = []
-    for key, item in list(value.items())[:_MAX_LIST]:
-        shown = _value(item)
-        if shown is not None:
-            rows.append(f"- {_title(str(key), {})}: {shown}")
-    return rows + _more(len(value))
+    return [f"- {_title(str(key), {})}: {_value(item)}" for key, item in value.items() if _value(item) is not None]
 
 
 def _record_table(value: Any) -> List[str]:
     """A list of records as one table: the same columns, in the same order,
-    on every row (a field a record lacks is left blank)."""
+    on every row (a field a record lacks is left blank). The first two lines
+    are the table's head."""
     if not isinstance(value, (list, tuple)) or not value or not all(isinstance(v, dict) for v in value):
         return []
-    columns: List[str] = []
-    for record in value[:_MAX_LIST]:
-        for key, item in record.items():
-            if key not in columns and _value(item) is not None:
-                columns.append(key)
+    columns = list(dict.fromkeys(key for record in value for key, item in record.items() if _value(item) is not None))
     if not columns:
         return []
-    out = ["| " + " | ".join(_title(c, {}) for c in columns) + " |",
-           "|" + "|".join(" --- " for _ in columns) + "|"]
-    for record in value[:_MAX_LIST]:
-        out.append("| " + " | ".join(_value(record.get(c)) or "" for c in columns) + " |")
-    return out + _more(len(value))
+    return ["| " + " | ".join(_title(c, {}) for c in columns) + " |",
+            "|" + "|".join(" --- " for _ in columns) + "|",
+            *("| " + " | ".join(_value(record.get(c)) or "" for c in columns) + " |" for record in value)]
 
 
-def _more(count: int) -> List[str]:
-    """What a capped list left out, said rather than dropped."""
-    return [f"- and {count - _MAX_LIST} more"] if count > _MAX_LIST else []
+def _first_rows(rows: List[str], head: int, most: int, title: str) -> List[str]:
+    """The table's head and its first ``most`` rows, then which rows of which
+    list were left out, said rather than dropped."""
+    count = len(rows) - head
+    if count <= most:
+        return rows
+    return [*rows[:head + most],
+            f"- {title}: rows {most + 1} to {count} of {count} left out, the result is too long to show whole"]
+
+
+def _most_rows(build: Callable[[int], List[str]], longest: int, limit: Optional[int]) -> List[str]:
+    """``build`` with as many rows of each list as fit ``limit`` characters."""
+    lines = build(longest)
+    if limit is None or len("\n".join(lines)) <= limit:
+        return lines
+    low, high = 0, longest
+    while low < high - 1:
+        middle = (low + high) // 2
+        if len("\n".join(build(middle))) <= limit:
+            low = middle
+        else:
+            high = middle
+    return build(low)
 
 
 def _states_nothing(value: Any) -> bool:
@@ -362,25 +377,36 @@ def _defaults_line(envelope: Dict[str, Any]) -> Optional[str]:
     return ("Assumed, not given: " + words + ".") if words else None
 
 
-def result_lines(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = None) -> List[str]:
+def result_lines(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]] = None,
+                 limit: Optional[int] = None) -> List[str]:
     """A successful calculation's result: its figures; then each list output
     as rows, each mapping output as labelled rows, each list of records as a
-    table; then any optional input the run took from a default."""
+    table; then any optional input the run took from a default. Past
+    ``limit`` characters each list says which of its rows were left out."""
+    return _most_rows(*_result_rows(envelope, inputs), limit)
+
+
+def _result_rows(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]]) -> Tuple[Callable[[int], List[str]], int]:
+    """The result's lines with at most so many rows of each list, and the
+    length of its longest list."""
     outputs, labels, units = _outputs(envelope, inputs)
-    lines = []
     shown = _phrases(outputs, labels, units)
-    if shown:
-        lines.append("Result: " + "; ".join(shown) + ".")
+    lists = []  # (title, rows, how many of them are the table's head)
     for key, value in outputs.items():
-        rows = _items(value) and ([f"- {row}" for row in _items(value)] + _more(len(value)))
-        rows = rows or _mapping_rows(value) or _record_table(value)
+        rows, head = [f"- {row}" for row in _items(value)] or _mapping_rows(value), 0
+        if not rows:
+            rows, head = _record_table(value), 2
         if rows:
-            lines.append(f"{_title(key, labels)}:")
-            lines += rows
+            lists.append((_title(key, labels), rows, head))
     defaults = _defaults_line(envelope)
-    if defaults:
-        lines.append(defaults)
-    return lines
+
+    def build(most: int) -> List[str]:
+        lines = ["Result: " + "; ".join(shown) + "."] if shown else []
+        for title, rows, head in lists:
+            lines += [f"{title}:", *_first_rows(rows, head, most, title)]
+        return lines + ([defaults] if defaults else [])
+
+    return build, max((len(rows) for _t, rows, _h in lists), default=0)
 
 
 _NUMBER = re.compile(r"-?\d+(?:[.,]\d+)*")
@@ -438,18 +464,17 @@ def carried(envelope: Dict[str, Any], inputs: Optional[Dict[str, Any]], answer: 
 
 
 def _figures_written(value: Any, written: List[float], text: str) -> bool:
-    """The rows a mapping or a list of records renders (the same capped rows
-    the renderer shows) are all in the answer: every figure and name, and for
+    """The rows a mapping or a list of records renders are all in the answer: every figure and name, and for
     a mapping every row's label as well -- a table with the right total and
     invented row names does not carry the result (LANE2)."""
     if isinstance(value, dict):
-        rows = [(key, item) for key, item in list(value.items())[:_MAX_LIST] if _value(item) is not None]
+        rows = [(key, item) for key, item in value.items() if _value(item) is not None]
         for key, _item in rows:
             if not _label_written(str(key), text):
                 return False
         records = [dict(rows)]
     elif isinstance(value, (list, tuple)) and value and all(isinstance(v, dict) for v in value):
-        records = list(value[:_MAX_LIST])
+        records = list(value)
     else:
         records = []
     for record in records:

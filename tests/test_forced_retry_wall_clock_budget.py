@@ -266,11 +266,21 @@ def test_llm_http_timeout_garbage_falls_back_to_150(monkeypatch):
 # ── naming the stalled component ─────────────────────────────────────────────
 
 
+def _stall_lines(monkeypatch) -> List[str]:
+    """The server's own warnings from here on, as written."""
+    from app.agents import runtime
+
+    lines: List[str] = []
+    monkeypatch.setattr(runtime._LOG, "warning", lambda msg, *a, **k: lines.append(msg % a if a else msg))
+    return lines
+
+
 def test_wall_clock_error_names_what_it_was_waiting_on(monkeypatch):
-    """The timeout message must say WHICH phase hung.
+    """The timeout must say WHICH phase hung, in the server's log.
 
     Diagnosing 43e40b3a-e8f needed the ABSENCE of a log line. It should not
-    have; the error itself should say it.
+    have; the log line itself says it. The user's message holds no phase: with
+    one it read as plumbing and was shown as "the service is down".
     """
     _setup_provider(monkeypatch)
     monkeypatch.setenv("CHAT_STREAM_TIMEOUT_SECONDS", "2")
@@ -281,13 +291,15 @@ def test_wall_clock_error_names_what_it_was_waiting_on(monkeypatch):
     async def _hang(*_a, **_kw):
         await asyncio.Future()
 
+    logged = _stall_lines(monkeypatch)
     with patch.object(a, "_call_llm", _hang):
         events = _collect(a.chat_stream(user_message="hello"))
 
     err = next(e for e in events if e["type"] == "error")
     msg = err["message"]
     assert "timeout" in msg.lower(), msg          # frontend banner mapping
-    assert "llm-call iter=0" in msg, msg          # the named component
+    assert "phase" not in msg and "llm-call" not in msg, msg
+    assert [m for m in logged if "llm-call iter=0" in m], logged  # the named component
 
 
 def test_wall_clock_error_names_the_forced_retry(monkeypatch):
@@ -306,11 +318,13 @@ def test_wall_clock_error_names_the_forced_retry(monkeypatch):
             return _ok(LIVE_PREAMBLE)
         await asyncio.Future()
 
+    logged = _stall_lines(monkeypatch)
     with patch.object(a, "_call_llm", _preamble_then_hang):
         events = _collect(a.chat_stream(user_message="what are the delay damages?"))
 
     err = next(e for e in events if e["type"] == "error")
-    assert "forced-retry" in err["message"], err["message"]
+    assert "timeout" in err["message"].lower() and "forced-retry" not in err["message"], err["message"]
+    assert [m for m in logged if "forced-retry" in m], logged
 
 
 # ── the knob ─────────────────────────────────────────────────────────────────
