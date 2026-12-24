@@ -82,7 +82,7 @@ def test_a_turn_holds_one_sheet_however_many_steps_it_runs(monkeypatch, steps):
     seen, results = _chain(monkeypatch, steps)
     read = []
     marks = cp.figure_marks
-    monkeypatch.setattr(cp, "figure_marks", lambda pieces, msgs: read.append(msgs) or marks(pieces, msgs))
+    monkeypatch.setattr(cp, "figure_marks", lambda pieces, msgs, work: read.append(msgs) or marks(pieces, msgs, work))
     events = _run(user_message="start at 100 m3 and add 7 m3 each time", conversation_id=None,
                   project_id=None, sheet_mode=True)
     # The model reads each step's own result; the sheet comes once, before its reply.

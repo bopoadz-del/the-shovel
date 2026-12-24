@@ -21,6 +21,7 @@ export interface SheetView {
 export declare const STEP_STATUSES: string[]
 export declare function readSheet(raw: unknown): Record<string, unknown> | null
 export declare function checkedWord(checked: unknown): string
+export declare function originWords(origin: unknown): string
 export declare function givenSource(given: unknown): string
 export declare function entryWords(entry: unknown): string
 export declare function workingView(sheet: unknown): SheetView | null

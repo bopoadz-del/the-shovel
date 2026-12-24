@@ -154,12 +154,14 @@ def _states_a_figure(marks: Any) -> bool:
     return any(e.get("traces_to") or e.get("doc_name") for e in marks)
 
 
-def _account(marked: List[str], shown: str, msgs: List[Dict[str, Any]]) -> tuple:
+def _account(marked: List[str], shown: str, msgs: List[Dict[str, Any]],
+             work: Optional[Dict[str, Any]] = None) -> tuple:
     """Once, after the last word: the marks of the model's pieces and the
-    counts of what was shown, from one reading of the turn's evidence."""
+    counts of what was shown, from one reading of the turn's evidence and of
+    the working sheet the turn ended with (``work``)."""
     from app.agents import citation_provenance as cp
 
-    trail = cp.figure_marks(marked, msgs)
+    trail = cp.figure_marks(marked, msgs, work)
     return trail, _counts(shown, trail, msgs)
 
 
@@ -408,10 +410,17 @@ def _sent_on(call: Dict[str, Any], unreadable: Optional[str]) -> Dict[str, Any]:
 
 
 def _given_check(messages: List[Dict[str, Any]]):
-    """The check the sheet marks a given with (citation_provenance.given_check)."""
+    """Was this quantity given at all, and by whom (citation_provenance.given_check)."""
     from app.agents import citation_provenance as cp
 
     return cp.given_check(messages)
+
+
+def _with_givens_marked(work: Dict[str, Any], messages: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The sheet with the source of each given checked against the turn so far."""
+    from app.agents import citation_provenance as cp
+
+    return sheet.mark_given(work, cp.given_check(messages), cp.origin_check(messages))
 
 
 async def stream(agent: Any, user_message: str, history: Optional[list] = None,
@@ -775,7 +784,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 work, problems = sheet.apply_update(work, args)
                 # A given is checked when it is written: against the user's
                 # messages, the passages and the calculator results so far.
-                work = await off_loop(lambda on_sheet: sheet.mark_given(on_sheet, _given_check(_trail())), work)
+                work = await off_loop(_with_givens_marked, work, _trail())
                 result_of_call = {"ok": not problems, "problems": problems}
                 if problems:
                     result_of_call["error"] = "; ".join(problems)
@@ -784,7 +793,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 step_id = str(args.get("step") or "")
                 # Checked again before a step runs: a passage fetched after
                 # the given was written counts too.
-                work = await off_loop(lambda on_sheet: sheet.mark_given(on_sheet, _given_check(_trail())), work)
+                work = await off_loop(_with_givens_marked, work, _trail())
                 work = await off_loop(sheet.run_step, work, step_id, call.get("id") or "")
                 entry = next((s for s in work["steps"] if s.get("id") == step_id), {})
                 result_of_call = {"ok": entry.get("status") == "done", "step": entry}
@@ -1086,7 +1095,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         yield {"type": "token", "content": notes}
     # Which source each figure came from, and the counts for the record: once,
     # when every word is on the screen, never between two lines of the answer.
-    provenance, counts = await off_loop(_account, to_mark, "".join(sent), _trail())
+    provenance, counts = await off_loop(_account, to_mark, "".join(sent), _trail(), work)
     if counts["bare_numbers_unheld"] is None:  # the count failed: not checked, never "none found"
         del counts["bare_numbers_unheld"]
         counts["bare_numbers_not_checked"] = 1

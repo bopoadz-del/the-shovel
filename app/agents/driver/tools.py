@@ -254,7 +254,8 @@ def sheet_schemas() -> List[Dict[str, Any]]:
                                                   "input takes it in the calculator list (a percentage "
                                                   "is %, whatever period the document says it runs "
                                                   "over); '-' for a pure number; 'date' for a date"},
-        "source": {"type": "string", "description": "user, or the document and page it was read from"}},
+        "source": {"type": "string", "description": "user; or the id or file name of what it was read from, "
+                                                    "as the platform printed it, then the page or clause"}},
         "required": ["id", "value", "unit"]}
     step = {"type": "object", "properties": {
         "id": {"type": "string", "description": "s1, s2, ..."},

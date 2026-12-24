@@ -421,16 +421,17 @@ def _calc_and_bill_turn(tmp_path, monkeypatch, ordered: str, n: int) -> list[dic
 
 @pytest.mark.parametrize("n", [0, 10, 20, 30, 200])
 @pytest.mark.parametrize("ordered, short", [("15", "4.2"), ("11", "8.2")])
-def test_a_bill_aggregate_beside_a_calculator_leaves_its_working_as_on_main(
+def test_a_bill_aggregate_beside_a_calculator_changes_no_source_of_the_others(
         tmp_path, monkeypatch, n, ordered, short):
     msgs = _calc_and_bill_turn(tmp_path, monkeypatch, ordered, n)
     answer = f"You need 19.2 m3, which is {short} m3 more than the {ordered} m3 ordered."
     out, _trail, report = loop.exit_check(answer, msgs)
-    assert f"{short} m3" in out and report["figures_unsourced"] == []
-    # The working of the calculator's result with the user's own figure.
+    # The calculator's result and the user's own figure keep their sources; what
+    # the reply works from the two is shown, and no calculation gave it.
+    assert f"{short} m3" in out and report["figures_unsourced"] == [f"{short} m3"]
     kept, _t, kept_report = loop.exit_check("Both together are 31.2 m3.",
                                             _calc_and_bill_turn(tmp_path, monkeypatch, "12", n))
-    assert "31.2 m3" in kept and kept_report["figures_unsourced"] == []
+    assert "31.2 m3" in kept and kept_report["figures_unsourced"] == ["31.2 m3"]
     # A figure neither the calculator, the user nor the working gave.
     gone, _t, gone_report = loop.exit_check(f"You need {short}7 m3 more.", msgs)
     assert gone_report["figures_unsourced"] == [f"{short}7 m3"]
