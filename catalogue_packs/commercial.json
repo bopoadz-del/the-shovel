@@ -766,7 +766,7 @@
     },
     {
       "id": "workflow:change_order_impact",
-      "fingerprint": "sha256:d56a2abfaa13fd8e",
+      "fingerprint": "sha256:d421d83af542ef9c",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a cost and schedule impact assessment of one proposed change, run through run_workflow. For when the user asks what a change or variation will do to cost and time, before any order is drafted. Needs the change's type or description, and its direct cost if known. Inputs (run_workflow params): Change type (change_type), Change description (description), Direct cost (direct_cost), Trade involved (trade_involved), Overhead percent (overhead_percent), Profit percent (profit_percent), Risk allowance percent (risk_percent). The percents are the contract's or the user's, 12 for 12 percent; one left out runs on the platform's own figure, which the result names and the answer passes on as one to confirm.",

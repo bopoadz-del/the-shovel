@@ -350,7 +350,7 @@ class TestVariationOrderDeliver:
         overhead = (5_000+750) × 0.10 = 575
         profit = (5_000+750) × 0.08 = 460
         total = 5_000+750+575+460 = 6_785
-        6_785 / 200_000 = 3.3925% → project_manager (<10_000) → approve.
+        No approver, day or recommendation is worked from the amount.
         No contract file → clause / entitlement / notice stay unset (not invented).
         """
         result = await container.variation_order_manager(
@@ -374,8 +374,9 @@ class TestVariationOrderDeliver:
         assert result["pricing"]["overhead"] == 575.0
         assert result["pricing"]["profit"] == 460.0
         assert result["pricing"]["total_value"] == 6_785.0
-        assert result["approval_workflow"]["level"] == "project_manager"
-        assert result["recommended_action"] == "approve"
+        assert "level" not in result["approval_workflow"]
+        assert result["approval_workflow"]["required_approvers"].startswith("not given")
+        assert "recommended_action" not in result
         assert result["contract_compliance"]["variation_clause"] in (None, "")
         assert result["contract_compliance"]["entitlement_clear"] is None
         assert result["contract_compliance"]["notice_requirements_met"] is None

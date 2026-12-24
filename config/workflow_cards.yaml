@@ -336,6 +336,9 @@ variation_order_manager:
     amount: Variation amount (one priced line)
     contract_value: Contract value
     schedule_impact_days: Schedule impact in days (reported "not given" if omitted)
+    vo_number: The order's number, as the contract or the register gives it (reported "not given" if omitted)
+    required_approvers: Who approves the order, as the contract names them (reported "not given" if omitted)
+    estimated_approval_days: Days for approval, as the contract sets them (reported "not given" if omitted)
 
 warranty_maintenance_schedule:
   produces: A warranty register and planned maintenance schedule for installed systems

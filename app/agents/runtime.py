@@ -6272,7 +6272,7 @@ def recover_answer_traced(
 def _format_variation_order(payload: dict[str, Any]) -> str:
     lines = payload.get("lines") or payload.get("vo_lines") or []
     parts = [
-        f"**Variation Order {payload.get('vo_number') or 'VO-D-001'}**",
+        f"**Variation Order {payload.get('vo_number') or '(number not given)'}**",
         f"**Description:** {payload.get('description') or ''}",
         "",
         "### Lines",

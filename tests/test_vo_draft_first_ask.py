@@ -90,9 +90,9 @@ def _assert_drafted_vo_body(result: dict) -> None:
         or ""
     )
     assert str(body).strip(), f"hollow success / empty draft: {result}"
-    vo_no = str(result.get("vo_number") or "")
-    assert vo_no, result
-    assert vo_no.upper().startswith("VO"), vo_no
+    # The ask gives no number: none is made up, and the draft says so.
+    assert result["vo_number"] is None, result
+    assert "(number not given)" in body
 
 
 def test_message_wants_vo_draft_not_impact():
@@ -171,7 +171,6 @@ async def test_first_vo_ask_with_add_omit_rates_drafts_body():
         {},
     )
     _assert_drafted_vo_body(result)
-    assert str(result.get("vo_number", "")).upper().startswith("VO-D"), result
     assert result["vo_type"] == "mixed"
 
 
@@ -212,7 +211,7 @@ async def test_omit_only_and_add_only_drafts():
     assert omit["status"] == "success"
     assert omit["vo_type"] == "omission"
     assert omit["net"] == pytest.approx(-1800.0)
-    assert omit["vo_number"].startswith("VO-D-")
+    assert omit["vo_number"] is None
 
     add = await ConstructionContainer().variation_order_manager(
         {
@@ -298,7 +297,7 @@ async def test_first_vo_ask_predispatch_injects_draft(monkeypatch):
     assert "8400" in injected.replace(",", "").replace(" ", "") or "8,400" in injected
 
     rendered = _format_variation_order(out["result"])
-    assert "VO-D" in rendered
+    assert "**Variation Order (number not given)**" in rendered
     assert "Net" in rendered
     loose = _format_variation_order({
         "action": "variation_order_processed",
@@ -308,12 +307,13 @@ async def test_first_vo_ask_predispatch_injects_draft(monkeypatch):
         "pricing": {"total_value": 1},
     })
     assert "ADD leftover" in loose
+    assert "**Variation Order VO-D-009**" in loose
 
     recovered = _recover_answer_from_tool_messages(
         "HTTP 413",
         [{"role": "tool", "content": json.dumps(out["result"])}],
     )
-    assert "VO-D" in recovered
+    assert "**Variation Order (number not given)**" in recovered
 
 
 def test_empty_fixture_vo_draft_is_not_an_unindexed_refusal():

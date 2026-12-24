@@ -561,7 +561,8 @@ class TestVariationOrderManager:
         assert result["vo_number"] == "VO-001"
         assert result["category"] == "scope_addition"
         assert result["cumulative_impact"]["cumulative_value"] == 50_000.0 + result["pricing"]["total_value"]
-        assert result["approval_workflow"]["level"] in {"project_manager", "contracts_manager", "director", "board_client"}
+        assert result["approval_workflow"]["required_approvers"].startswith("not given")
+        assert result["approval_workflow"]["estimated_approval_days"].startswith("not given")
 
 
 class TestProcurementOptimizer:

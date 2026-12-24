@@ -1576,14 +1576,14 @@ class ConstructionContainer(
             return 0
     def _generate_vo_document(
         self,
-        vo_number: str,
+        vo_number: Optional[str],
         description: str,
         pricing: Dict,
         vo_type: str,
         lines: Optional[List[Dict]] = None,
     ) -> str:
         parts = [
-            f"Variation Order {vo_number}",
+            f"Variation Order {vo_number or '(number not given)'}",
             f"Type: {vo_type}",
             f"Description: {description}",
         ]
