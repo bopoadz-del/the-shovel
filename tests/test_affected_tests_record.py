@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -155,3 +156,37 @@ def test_a_recorded_run_with_workers_erases_no_coverage_file(job):
     runs = [s["run"] for s in steps if "affected_tests_record" in s.get("run", "") and "-n auto" in s["run"]]
     assert len(runs) == 1
     assert "--cov-append" in runs[0].split()
+
+
+_THREADS = """
+import sys, threading
+from pathlib import Path
+import coverage
+from scripts.affected_tests_record import Plugin, Recorder
+
+Plugin(Recorder("."), Path("."), lines=False).start()
+measured = coverage.Coverage(data_file=None, source_pkgs=["app"])
+measured.start()
+sys.setswitchinterval(1e-6)
+tracers = []
+for _ in range(int(sys.argv[1])):
+    batch = [threading.Thread(target=lambda: tracers.append(type(sys.gettrace()).__name__)) for _ in range(16)]
+    for thread in batch:
+        thread.start()
+    for thread in batch:
+        thread.join()
+sys.setswitchinterval(0.005)
+measured.stop()
+print(len(tracers), len(set(tracers)), "NoneType" in tracers)
+"""
+
+
+@pytest.mark.parametrize("rounds, answer", [(1500, "24000 1 False"), (1000, "16000 1 False")])
+def test_no_thread_dies_or_goes_unmeasured_while_a_run_is_recorded(rounds, answer):
+    """Threads that start together, with coverage on and the recorder's hook in
+    place: every one runs, and every one is measured (#1046, second run)."""
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", _THREADS, str(rounds)], cwd=root, capture_output=True,
+                          text=True, timeout=100, check=False)
+    assert done.stdout.strip() == answer, done.stderr[-800:]
+    assert done.stderr == ""

@@ -44,6 +44,7 @@ import os
 import re
 import sys
 import sysconfig
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from types import FrameType
@@ -264,6 +265,38 @@ def _source_of(rel: str) -> str | None:
     return None
 
 
+class _TracersOneByOne:
+    """``sys`` as ``threading`` sees it, with a thread's tracer set under a lock.
+
+    Python announces ``sys.settrace`` to the audit hooks while it is marked as
+    under way, and refuses a second one meanwhile. This plugin's hook is Python
+    code, so another thread can be let in at that moment: it is refused its
+    tracer and dies before its first line, with its test waiting for it (#1046,
+    second run). Coverage sets a thread's tracer twice, when the thread begins
+    and at its first line, and both are kept apart here.
+    """
+
+    def __init__(self) -> None:
+        self._renew()
+        if hasattr(os, "register_at_fork"):
+            os.register_at_fork(after_in_child=self._renew)
+
+    def _renew(self) -> None:
+        """A child copied while another thread held the lock starts with a free one."""
+        self._lock = threading.Lock()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(sys, name)
+
+    def settrace(self, tracer: Any) -> None:
+        def first_line(*event: Any) -> Any:
+            with self._lock:
+                return tracer(*event)
+
+        with self._lock:
+            sys.settrace(first_line)
+
+
 class Plugin:
     """The pytest side: says which test file is being served, and when."""
 
@@ -308,6 +341,7 @@ class Plugin:
                 recorder.fault(exc)
 
         self.active = True
+        threading._sys = _TracersOneByOne()  # type: ignore[attr-defined]
         sys.addaudithook(hook)
         self._watch_imports()
 
