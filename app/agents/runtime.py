@@ -6384,10 +6384,10 @@ def _format_payment_certificate(payload: dict[str, Any]) -> str:
     ded = payload.get("deductions") if isinstance(payload.get("deductions"), dict) else {}
     pay = payload.get("payment") if isinstance(payload.get("payment"), dict) else {}
     lines = [
-        f"**Interim Payment Certificate — {cert.get('period') or 'Current Period'}**",
-        f"**Contractor:** {cert.get('contractor') or 'Contractor'}",
+        f"**Interim Payment Certificate — {cert.get('period') or 'period not given'}**",
+        f"**Contractor:** {cert.get('contractor') or 'not given'}",
         "",
-        f"- Contract value: {val.get('contract_value')}",
+        f"- Contract value: {val.get('contract_value') or 'not given'}",
         f"- Gross valuation: {val.get('gross_valuation')}",
     ]
     if val.get("measured_works") not in (None, "", 0, 0.0):

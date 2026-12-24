@@ -800,6 +800,9 @@ class ConstructionBoqMixin:
             )
         work_done_pct = float(p.get("work_done_percent") or data.get("work_done_percent", 0)
                               or fig.get("work_done_percent", 0)) / 100.0
+        # Stated when the ask writes it or a caller passes a figure for it. A
+        # zero a caller fills in on its own is not the operator's statement.
+        percent_stated = "work_done_percent" in fig or work_done_pct > 0
         previous_certified = float(p.get("previous_certified") or data.get("previous_certified", 0)
                                    or fig.get("previous_certified", 0))
         # The amount certified before is stated when the ask writes it (a
@@ -828,19 +831,23 @@ class ConstructionBoqMixin:
         )
         if advance_payment <= 0 and advance_pct > 0 and contract_value > 0:
             advance_payment = round(contract_value * (advance_pct / 100.0), 2)
-        advance_recovery_pct = float(p.get("advance_recovery_percent",
-                                           fig.get("advance_recovery_percent", 20))) / 100.0
+        stated_recovery = next(
+            (src["advance_recovery_percent"] for src in (p, data, fig)
+             if isinstance(src, dict) and src.get("advance_recovery_percent") not in (None, "")),
+            None,
+        )
+        advance_recovery_pct = float(20 if stated_recovery is None else stated_recovery) / 100.0
         # A rate the certificate took from its own default, not from the ask
         # or the args, is named -- never silent. Recovery counts only when an
         # advance is being recovered; with none it moves no figure.
         assumed = []
         if stated_retention is None and "retention_percent" not in fig:
             assumed.append(("retention_percent", "retention", retention_pct))
-        if (advance_payment > 0 and "advance_recovery_percent" not in p
-                and "advance_recovery_percent" not in fig):
+        if advance_payment > 0 and stated_recovery is None:
             assumed.append(("advance_recovery_percent", "advance recovery", advance_recovery_pct))
-        payment_period = p.get("payment_period", "Current Period")
-        contractor = p.get("contractor_name", p.get("contractor", data.get("contractor_name", "Contractor")))
+        payment_period = p.get("payment_period") or data.get("payment_period") or None
+        contractor = (p.get("contractor_name") or p.get("contractor")
+                      or data.get("contractor_name") or data.get("contractor") or None)
 
         measured_works = float(
             p.get("measured_works") or data.get("measured_works")
@@ -880,7 +887,6 @@ class ConstructionBoqMixin:
         if contract_value <= 0:
             if direct_gross > 0:
                 gross_valuation = round(direct_gross, 2)
-                contract_value = direct_gross
             else:
                 return {
                     "status": "error",
@@ -908,6 +914,22 @@ class ConstructionBoqMixin:
             # wipe it with contract_value × 0% when work_done_percent is
             # absent (live M7: ACA + SAR 42,800,000 this period).
             gross_valuation = round(direct_gross, 2)
+        elif not percent_stated:
+            # A contract value alone values nothing: with no progress and no
+            # valuation the certificate would certify zero as if it were given.
+            return {
+                "status": "error",
+                "error": (
+                    "The contract value was given; the percentage of work done "
+                    "or the gross valuation was not"
+                ),
+                "needs_input": True,
+                "missing": ["work_done_percent", "gross_valuation"],
+                "question": (
+                    "What percentage of the work is done, or what is the gross "
+                    "valuation, for this payment certificate?"
+                ),
+            }
         else:
             gross_valuation = round(contract_value * work_done_pct, 2)
         retention_held = round(gross_valuation * retention_pct, 2)
@@ -918,7 +940,20 @@ class ConstructionBoqMixin:
             gross_valuation - retention_held - advance_recovered - previous_certified, 2
         )
         cumulative_certified = round(previous_certified + net_this_period, 2)
-        remaining_balance = round(contract_value - cumulative_certified, 2)
+        remaining_balance = (
+            round(contract_value - cumulative_certified, 2) if contract_value > 0 else None
+        )
+        percent_complete = round(work_done_pct * 100, 1) if percent_stated else None
+        not_given = [label for label, value in (
+            ("contract value", contract_value or None),
+            ("percentage of work done", percent_complete),
+            ("contractor", contractor),
+            ("payment period", payment_period),
+            ("amount certified before, taken as nil", next(
+                (src["previous_certified"] for src in (p, data, fig)
+                 if isinstance(src, dict) and src.get("previous_certified") not in (None, "")), None)),
+        ) if value is None]
+        not_given_line = f" Not given: {'; '.join(not_given)}." if not_given else ""
         defaults_used = [
             {"parameter": key, "label": label, "value": round(rate * 100, 4), "unit": "%"}
             for key, label, rate in assumed
@@ -938,8 +973,8 @@ class ConstructionBoqMixin:
                 "date_issued": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
             },
             "valuation": {
-                "contract_value": contract_value,
-                "work_completed_percent": round(work_done_pct * 100, 1),
+                "contract_value": contract_value or None,
+                "work_completed_percent": percent_complete,
                 "gross_valuation": gross_valuation,
                 "measured_works": measured_works or None,
                 "materials_on_site": materials_on_site or None,
@@ -959,9 +994,10 @@ class ConstructionBoqMixin:
                 "remaining_contract_balance": remaining_balance,
             },
             "certificate_summary": (
-                f"IPC – {payment_period}: {round(work_done_pct * 100, 1)}% complete. "
-                f"Gross: {gross_valuation:,.2f}. Net due: {net_this_period:,.2f}."
-                + assumed_line
+                "IPC" + (f" – {payment_period}" if payment_period else "") + ": "
+                + (f"{percent_complete}% complete. " if percent_stated else "")
+                + f"Gross: {gross_valuation:,.2f}. Net due: {net_this_period:,.2f}."
+                + not_given_line + assumed_line
             ),
         }
     async def procurement_list_generator(self, input_data: Any, params: Dict) -> Dict:
