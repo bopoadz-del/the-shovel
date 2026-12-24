@@ -8,6 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.agents.base.formulas.calendar import calendar_date_step
+from app.agents.driver import catalogue_files, kernel_packs
 from app.agents.driver import sheet as ws
 from app.agents.driver.render import render_calculation
 from app.lib.construction_formulas import run_calculation
@@ -103,6 +104,15 @@ def test_a_step_past_the_calendar_is_refused(start, amount):
     out = calendar_date_step(start, amount=amount, period_unit="day", weekdays_off="sunday")
     assert out["error"] == "not_a_date"
     assert "result_date" not in out
+
+
+@pytest.mark.parametrize("entry", [
+    lambda: next(x for x in kernel_packs.load()["kernel:base"]["formulas"] if x["id"] == "formula:calendar_date_step")["purpose"],
+    lambda: catalogue_files.load()["formula:calendar_date_step"]["hints"]["purpose"]])
+def test_the_words_the_model_reads_offer_the_step_and_do_not_forbid_it(entry):
+    words = entry()
+    assert "a whole number of days, working days, weeks" in words and "(working days need weekdays_off)" in words
+    assert "not passed to this calculator" not in words
 
 
 @pytest.mark.parametrize("shown,amount,expect", [

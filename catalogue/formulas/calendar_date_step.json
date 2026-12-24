@@ -111,7 +111,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.",
+    "purpose": "Gives the calendar days between two dates, or the date a whole number of days, working days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date (working days need weekdays_off). A duration already known in days is passed only for its end date.",
     "not_to_be_confused_with": [],
     "example": {
       "inputs": {
@@ -121,7 +121,7 @@
       "outputs": {
         "elapsed_days": 50
       },
-      "chain": "Invented example, one per form. Two dates: start 2025-01-10 and end 2025-03-01 give 50 days between them. The same two dates with the step's output named elapsed_weeks give 7.14 weeks, so 300 m over them is 300 m divided by elapsed_weeks, 42 m/week. A start date with a count AND its unit: start 2025-01-10 with a period count of 6 and the period unit week gives the end date 2025-02-21. A duration already known in days, say 50 days of extension, is not passed to this calculator at all."
+      "chain": "Invented example, one per form. Two dates: start 2025-01-10 and end 2025-03-01 give 50 days between them. The same two dates with the step's output named elapsed_weeks give 7.14 weeks, so 300 m over them is 300 m divided by elapsed_weeks, 42 m/week. A start date with a count AND its unit: start 2025-01-10 with a period count of 6 and the period unit week gives the end date 2025-02-21. In working days: start 2025-01-10 with a period count of 6, the period unit working day and weekdays_off friday gives 2025-01-16. A duration already known in days, say 50 days of extension, is passed only for its end date."
     }
   }
 }

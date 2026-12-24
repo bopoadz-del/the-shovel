@@ -47,7 +47,9 @@ from app.lib import formula_registry
 #: means NOT YET READ; never a claim of absence from a partial read) is
 #: PENDING the same way: its pin was recomputed with the new words in.
 #: calendar_date_step was approved by the owner on 5 Dec (as it stands:
-#: elapsed difference, start day not counted); its pin is added below.
+#: elapsed difference, start day not counted); its pin is added below. Its words
+#: gained the step in working days on the owner's order of 24 Dec ("date tool
+#: forward in working days"); its pin was recomputed with them in.
 #: The last eight below are the stage 1 set the owner approved on 5 Dec
 #: (owner approved, 5 Dec, stage 1): the five formulas whose scope sentences
 #: and contract-figure rule were pending, and the two FIDIC contract notes
@@ -84,7 +86,7 @@ APPROVED_HINT_SHA256 = {
     "formula:productivity_manpower_duration": "61071fa8e523396c66165cbe0c37a6a0c950b2a8344ec1ff183c7aa66de0f527",
     "formula:crew_sizing": "0fd4bb0a132e9cf172f1d06b04629be0be54de4b81978552d0d46b9cff11c413",
     "formula:arithmetic_step": "fdf7e0578eb99b6ce0b88579b6350f1cab822206fa7a49e6c16f676b27d688a4",
-    "formula:calendar_date_step": "bad06ce59453a824a1a7925ec2fd89093d38e7d8856af73c2819c8f227e5b504",
+    "formula:calendar_date_step": "eeb922a04b7bddf1ac3c10bc338f7ea1b3714cb2ba60c821efdf350a58f885eb",
     "knowledge:equipment.required_daily_rate": "3fa70c6b1efd4f03d08e33d8a44cad77dfd21fee036123a2dcae8a8fd14182da",
     "knowledge:equipment.required_hourly_rate": "66022bac1e51a547d9a616ed04ece27b352414b273069ad51db30fb33f3efc19",
     "knowledge:equipment.shift_quantity": "4607a7dc974a5d71c1b039c68eefe2d53cb5c160c2d21619fb1efd09b1457134",
