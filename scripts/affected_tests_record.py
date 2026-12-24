@@ -274,16 +274,23 @@ class _TracersOneByOne:
     tracer and dies before its first line, with its test waiting for it (#1046,
     second run). Coverage sets a thread's tracer twice, when the thread begins
     and at its first line, and both are kept apart here.
+
+    One wrapper per tracer, kept for good. Python does not hold the tracer it is
+    about to call, and coverage takes the wrapper off during its first call: a
+    garbage collection at a thread's first line, with a callback in Python, does
+    both. A wrapper with no other owner is freed there and then called.
     """
 
     def __init__(self) -> None:
+        self._wrappers: dict[Any, Any] = {}
         self._renew()
         if hasattr(os, "register_at_fork"):
             os.register_at_fork(after_in_child=self._renew)
 
     def _renew(self) -> None:
-        """A child copied while another thread held the lock starts with a free one."""
-        self._lock = threading.Lock()
+        """A child copied while another thread held the lock starts with a free one.
+        Re-entrant: the same garbage collection can come while the lock is held."""
+        self._lock = threading.RLock()
 
     def __getattr__(self, name: str) -> Any:
         return getattr(sys, name)
@@ -294,7 +301,7 @@ class _TracersOneByOne:
                 return tracer(*event)
 
         with self._lock:
-            sys.settrace(first_line)
+            sys.settrace(self._wrappers.setdefault(tracer, first_line))
 
 
 class Plugin:

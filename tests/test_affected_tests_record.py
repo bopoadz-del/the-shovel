@@ -190,3 +190,36 @@ def test_no_thread_dies_or_goes_unmeasured_while_a_run_is_recorded(rounds, answe
                           text=True, timeout=100, check=False)
     assert done.stdout.strip() == answer, done.stderr[-800:]
     assert done.stderr == ""
+
+
+_COLLECTING = """
+import gc, sys, threading
+import coverage
+from scripts.affected_tests_record import _TracersOneByOne
+
+measured = coverage.Coverage(data_file=None)
+measured.start()
+sys.addaudithook(lambda event, args: None)
+threading._sys = _TracersOneByOne()
+gc.callbacks.append(lambda phase, info: None)
+ran = []
+for turn in range(int(sys.argv[1])):
+    thread = threading.Thread(target=lambda: ran.append(1))
+    gc.set_threshold(1 + turn % 7)
+    thread.start()
+    thread.join()
+    gc.set_threshold(700)
+measured.stop()
+print(len(ran))
+"""
+
+
+@pytest.mark.parametrize("threads", [3000, 2000])
+def test_a_garbage_collection_at_a_threads_first_line_does_not_free_its_tracer(threads):
+    """The collector's callback is itself traced, so coverage takes the wrapper
+    off before the thread's own first call reaches it (#1046, third run)."""
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", _COLLECTING, str(threads)], cwd=root, capture_output=True,
+                          text=True, timeout=100, check=False)
+    assert (done.returncode, done.stdout.strip()) == (0, str(threads)), done.stderr[-800:]
+    assert done.stderr == ""
