@@ -32,6 +32,8 @@ from typing import Any
 OUTPUT_CHARS = 6000
 #: Characters of the whole reply; a result past this is refused, not sent.
 REPLY_CHARS = 200_000
+#: Bytes any one file the run writes may hold.
+FILE_BYTES = 16 * 1024 * 1024
 #: What the child exits with when it could not be locked in and ran nothing.
 REFUSED_EXIT = 3
 
@@ -55,13 +57,20 @@ def _limit_self(memory_mb: int, cpu_s: int) -> None:
 
     _end_me_first()
     size = int(memory_mb) * 1024 * 1024
-    for name, value in (("RLIMIT_DATA", size), ("RLIMIT_AS", 4 * size), ("RLIMIT_CPU", int(cpu_s))):
+    for name, value in (("RLIMIT_DATA", size), ("RLIMIT_AS", 4 * size), ("RLIMIT_CPU", int(cpu_s)),
+                        ("RLIMIT_FSIZE", FILE_BYTES)):
         limit = getattr(resource, name, None)
         if limit is None:
             continue
         hard = resource.getrlimit(limit)[1]
         cap = value if hard == resource.RLIM_INFINITY else min(value, hard)
         resource.setrlimit(limit, (cap, cap))
+
+
+def _one_processor() -> None:
+    """Hold this process to one processor, before any library counts them: a
+    solver that sees several starts helper threads, which the lock refuses."""
+    os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
 
 
 # -- Landlock (Linux): the kernel's own refusal of files ------------------------
@@ -85,11 +94,21 @@ _LEAST_ABI = 2
 _SYS_SECCOMP, _SET_FILTER, _EVERY_THREAD = 317, 1, 1
 _ARCH_X86_64 = 0xC000003E
 _ALLOW, _NOT_PERMITTED, _END = 0x7FFF0000, 0x00050001, 0x80000000
+#: A refused call fails with error number ``_TOLD`` plus its own number, far
+#: above Linux's own error numbers, so that the reply and the log can name it
+#: (:func:`_refused`). ``_MOST`` keeps the sum within what the kernel carries.
+_TOLD, _MOST = 2000, 2000
+#: The names of the refused calls most likely to be met; any other is told by
+#: its number.
+_NAMES = {16: "ioctl", 22: "pipe", 32: "dup", 33: "dup2", 41: "socket", 53: "socketpair", 56: "clone",
+          57: "fork", 58: "vfork", 59: "execve", 62: "kill", 72: "fcntl", 76: "truncate", 82: "rename", 83: "mkdir", 90: "chmod",
+          203: "sched_setaffinity", 234: "tgkill", 257: "openat", 293: "pipe2", 302: "prlimit64",
+          319: "memfd_create", 435: "clone3", 437: "openat2"}
 _ALLOWED_CALLS = {
     # files already open, and those Landlock lets it open
     "read": 0, "write": 1, "close": 3, "stat": 4, "fstat": 5, "lstat": 6, "poll": 7, "lseek": 8,
     "pread64": 17, "pwrite64": 18, "readv": 19, "writev": 20, "access": 21, "ftruncate": 77,
-    "getdents": 78, "getcwd": 79, "rename": 82, "mkdir": 83, "rmdir": 84, "unlink": 87, "readlink": 89,
+    "getdents": 78, "getcwd": 79, "unlink": 87, "readlink": 89,
     "getdents64": 217, "newfstatat": 262, "unlinkat": 263, "readlinkat": 267, "faccessat": 269,
     "statx": 332, "faccessat2": 439,
     # its own memory
@@ -131,7 +150,7 @@ def _call_filter() -> bytes:
     32-bit numbering and calls newer than this list among them)."""
     import struct
 
-    load, both, equal, answer = 0x20, 0x54, 0x15, 0x06
+    load, both, add, equal, at_least, answer, answer_held = 0x20, 0x54, 0x04, 0x15, 0x35, 0x06, 0x16
 
     def when(value: int, *then: tuple) -> list:
         """``then`` runs when the value held is ``value``, else it is stepped over."""
@@ -140,17 +159,44 @@ def _call_filter() -> bytes:
     def argument(which: int) -> tuple:
         return (load, 0, 0, 16 + 8 * which)
 
-    allow, refuse = (answer, 0, 0, _ALLOW), (answer, 0, 0, _NOT_PERMITTED)
+    def refuse(call: int) -> tuple:
+        return (answer, 0, 0, 0x00050000 + _TOLD + call)
+
+    allow = (answer, 0, 0, _ALLOW)
     steps = [(load, 0, 0, 4), (equal, 1, 0, _ARCH_X86_64), (answer, 0, 0, _END), (load, 0, 0, 0)]
     for call in _ALLOWED_CALLS.values():
         steps += when(call, allow)
     for call, (which, values) in _ALLOWED_VALUES.items():
         checks = [step for value in values for step in when(value, allow)]
-        steps += when(call, argument(which), *checks, refuse)
+        steps += when(call, argument(which), *checks, refuse(call))
     for call, which in _OPENS.items():
-        checks = [step for bits in _REFUSED_OPENS for step in when(bits, refuse)]
+        checks = [step for bits in _REFUSED_OPENS for step in when(bits, refuse(call))]
         steps += when(call, argument(which), (both, 0, 0, _OPEN_BITS), *checks, allow)
-    return b"".join(struct.pack("=HBBI", *step) for step in [*steps, refuse])
+    # Every other call: its own number told, or where that is no call's number
+    # (the 32-bit numbering) a plain "not permitted".
+    steps += [(at_least, 2, 0, _MOST), (add, 0, 0, 0x00050000 + _TOLD), (answer_held, 0, 0, 0),
+              (answer, 0, 0, _NOT_PERMITTED)]
+    return b"".join(struct.pack("=HBBI", *step) for step in steps)
+
+
+def _refused(error: str, error_type: str | None) -> str | None:
+    """What the lock refused the code, in words, where ``error`` is the lock's
+    doing; None where it is the code's own."""
+    import re
+
+    held = "Code here works on the values it is given; the same code will be refused again."
+    # Python writes the number as "[Errno N]"; a C++ library as "Unknown error N".
+    told = re.search(r"(?:Errno|Unknown error) (\d+)", error or "")
+    call = int(told.group(1)) - _TOLD if told else -1
+    if 0 <= call < _MOST:
+        name = f" ({_NAMES[call]})" if call in _NAMES else ""
+        return (f"the sandbox refused system call {call}{name}: no network, no other process or thread and "
+                f"no change outside its own folder. {held}")
+    if "can't start new thread" in (error or ""):       # Python's words for it, which leave the number out
+        return f"the sandbox refused a new thread: a run has one processor and one thread. {held}"
+    if error_type == "PermissionError":
+        return f"the sandbox refused a file outside its own folder. {held}"
+    return None
 
 
 def _refuse_calls(libc: Any) -> None:
@@ -258,6 +304,11 @@ def _jail_self(folder: str, app_root: str) -> None:
         _pack_ = 1
         _fields_ = [("allowed", ctypes.c_uint64), ("fd", ctypes.c_int32)]
 
+    # Landlock holds the thread that asks and those it starts later: one that
+    # is already running would keep every file.
+    threads = len(os.listdir("/proc/self/task"))
+    if threads != 1:
+        raise JailError(f"{threads} threads were running before the file lock, which holds only one")
     ruleset = libc.syscall(_SYS_CREATE_RULESET, ctypes.byref(attr), ctypes.sizeof(attr), 0)
     if ruleset < 0:
         raise JailError(f"the kernel refused the sandbox's rules ({os.strerror(ctypes.get_errno())})")
@@ -308,6 +359,7 @@ def main() -> None:
     try:
         _limit_self(request["memory_mb"], request["cpu_s"])
         if sys.platform.startswith("linux"):
+            _one_processor()
             preload()
             no_text_as_code()
             _jail_self(request["folder"], request["app_root"])
@@ -322,9 +374,13 @@ def main() -> None:
     try:
         ran = run_sandboxed(request["code"], state=request.get("values") or {})
         error = ran.error
-        if ran.error_type == "MemoryError":
+        kind = ran.error_type
+        if kind == "MemoryError":
             error = f"the code passed the memory limit of {request['memory_mb']} MB"
-        reply = {"success": ran.success, "error": error, "error_type": ran.error_type}
+        refused = None if ran.success else _refused(ran.error, kind)
+        if refused:
+            error, kind = refused, "SandboxRefused"
+        reply = {"success": ran.success, "error": error, "error_type": kind}
         printed, printed_cut = _cut(ran.stdout or "")
         reply["stdout"], reply["stdout_cut_chars"] = printed, printed_cut
         value = plain(ran.result) if ran.success else None
@@ -337,13 +393,13 @@ def main() -> None:
                                "error": f"the result is {len(text):,} characters, past the "
                                         f"{REPLY_CHARS:,} a run may return: return a summary, "
                                         "totals or the rows that matter"})
-    except (SystemExit, KeyboardInterrupt, GeneratorExit) as exc:  # the code's own, not an end of this child
-        text = json.dumps({"success": False, "error_type": type(exc).__name__, "stdout": "",
-                           "error": f"the code raised {type(exc).__name__} and gave no result; "
-                                    "bind the answer to result instead"})
     except MemoryError:
         text = json.dumps({"success": False, "error_type": "MemoryError", "stdout": "",
                            "error": f"the code passed the memory limit of {request['memory_mb']} MB"})
+    except BaseException as exc:  # noqa: BLE001 - the code ended itself, or its result cannot be written: told as it is
+        text = json.dumps({"success": False, "error_type": type(exc).__name__, "stdout": "",
+                           "error": f"the code gave no result that can be returned ({type(exc).__name__}: "
+                                    f"{str(exc)[:300]}); bind a plain number, text, list or object to result"})
     sys.stdout.write(text)
     sys.stdout.flush()
 

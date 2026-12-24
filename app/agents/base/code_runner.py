@@ -123,11 +123,12 @@ async def handle_run_code(call: ToolCall) -> dict:
     printed = ran.get("stdout") or ""
     if not ran.get("success"):
         # Why it failed, kept in the server's log. The sandbox's own reason in
-        # full; of the code's own error only its type, since its words may
-        # carry a document's or a user's figures.
+        # full, a refused system call by its number; of the code's own error
+        # only its type, since its words may carry a document's or a user's
+        # figures.
         kind = ran.get("error_type")
         _LOG.warning("run_code failed: %s, exit code %s%s", kind, ran.get("exit_code"),
-                     f": {ran.get('error')}" if kind == "SandboxUnavailable" else "")
+                     f": {ran.get('error')}" if kind in ("SandboxUnavailable", "SandboxRefused") else "")
         return _error(ran.get("error") or "the code failed", error_type=ran.get("error_type"),
                       printed=printed)
     value = ran.get("result")
