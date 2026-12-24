@@ -15634,7 +15634,7 @@ async def _dispatch_payment_certificate(
         "contract_value", "gross_valuation", "measured_works",
         "materials_on_site", "retention_percent", "work_done_percent",
         "advance_payment", "advance_percent", "advance_recovery_percent",
-        "previous_certified", "contractor_name", "payment_period",
+        "previous_certified",
     ):
         if params.get(key) not in (None, ""):
             payload[key] = params[key]

@@ -80,6 +80,14 @@ def test_the_printed_certificate_says_not_given(cert, value, heading, contractor
     assert f"- Contract value: {worth}\n" in said
 
 
+@pytest.mark.parametrize("measured, on_site", [(3_450_000.0, None), (None, 41_250.0), (72_000.0, 8_000.0), (None, None)])
+def test_the_printed_certificate_shows_measured_works_and_materials_only_when_given(measured, on_site):
+    said = _format_payment_certificate({"valuation": {"measured_works": measured, "materials_on_site": on_site}})
+    for label, value in (("Measured works", measured), ("Materials on site", on_site)):
+        assert (f"- {label}: {value}\n" in said) is (value is not None)
+        assert (label in said) is (value is not None)
+
+
 @pytest.mark.parametrize("contractor, period", [("Al Noor", "IPC 7"), ("Beta Works", "March 2031")])
 async def test_the_contractor_and_the_period_reach_the_certificate_from_a_call(monkeypatch, contractor, period):
     import app.dependencies
