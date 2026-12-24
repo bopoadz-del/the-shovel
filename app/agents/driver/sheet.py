@@ -63,8 +63,7 @@ def new_sheet(turn: str, question: str, previous: Optional[Dict[str, Any]] = Non
                              "givens": [], "plan": [], "steps": [], "missing": [],
                              "done": False}
     if isinstance(previous, dict):
-        sheet["givens"] = [dict(g, source=g.get("source") or "earlier_turn")
-                           for g in previous.get("givens") or [] if isinstance(g, dict)]
+        sheet["givens"] = [dict(g) for g in previous.get("givens") or [] if isinstance(g, dict)]
         sheet["missing"] = [dict(m) for m in previous.get("missing") or [] if isinstance(m, dict)]
     return sheet
 
@@ -211,16 +210,18 @@ def apply_update(sheet: Dict[str, Any], update: Any) -> Tuple[Dict[str, Any], Li
             continue
         entry = {"id": given["id"], "what": str(given.get("what") or ""),
                  "value": _number(given["value"]), "unit": str(given["unit"]).strip(),
-                 "source": str(given.get("source") or "user")}
+                 "source": str(given.get("source") or "").strip()}
         day = _date(given["value"])
         if day is not None:
             entry.update(kind="date", value=day, unit=DATE_UNIT)
         if _changed(out["givens"], entry, ("value", "unit", "kind")):
             replaced.add(entry["id"])
         else:
-            kept = next((g.get("checked") for g in out["givens"] if g.get("id") == entry["id"]), None)
-            if kept:
-                entry["checked"] = kept  # the same value and unit: code's mark stays
+            kept = next((g for g in out["givens"] if g.get("id") == entry["id"]), {})
+            if kept.get("checked"):
+                entry["checked"] = kept["checked"]  # the same value and unit: code's mark stays
+            if kept.get("origin") and kept.get("source") == entry["source"]:
+                entry["origin"] = kept["origin"]
         _put(out["givens"], entry)
     known = {g["id"] for g in out["givens"]} | {s.get("id") for s in out["plan"]}
     known |= {s.get("id") for s in update.get("plan") or [] if isinstance(s, dict)}
@@ -503,31 +504,38 @@ def code_results(sheet: Any) -> List[Dict[str, Any]]:
     return rows
 
 
-def mark_given(sheet: Dict[str, Any], is_given: Any) -> Dict[str, Any]:
-    """The sheet with ``checked`` on every given whose value ``is_given``
-    (a check against the user's messages, the retrieved passages and the
-    calculators' results of the turn so far): the mark says who gave it
-    (``"user"``, ``"calculator"``, ``"passage"``, ``"tool"``). The mark is
-    code's: an update from the model cannot set it, a given whose value or
-    unit changes loses it (``apply_update`` writes the given anew), and one
-    that stays the same keeps it into the next turn."""
+def mark_given(sheet: Dict[str, Any], is_given: Any, origin_of: Any = None) -> Dict[str, Any]:
+    """The sheet with, on every given, where it comes from (``origin``) and
+    whether it was given at all (``checked``).
+
+    ``origin_of(given, sheet)`` checks the source the model wrote on the given
+    against what the turn holds: a document and its page, the user, a tool, a
+    step; or the words written, when nothing named by them holds the figure.
+    ``checked`` says who gave it (``"user"``, ``"calculator"``, ``"passage"``,
+    ``"tool"``): the kind of a source that was confirmed, else what
+    ``is_given`` finds. Both are code's: an update from the model cannot set
+    them, a given whose value or unit changes loses them (``apply_update``
+    writes the given anew), and one that stays the same keeps them into the
+    next turn."""
+    from app.agents.figure_sources import CHECKED
+
     out = copy.deepcopy(sheet)
     for given in out.get("givens") or []:
         number = _figure(given)
-        by = (is_given(number, str(given.get("unit") or ""))
-              if number is not None and not given.get("checked") else "")
+        if number is None:
+            continue
+        origin = given.get("origin") or {}
+        if origin_of is not None and not origin.get("source"):
+            origin = origin_of(given, out) or {}
+            if origin:
+                given["origin"] = origin
+        if given.get("checked"):
+            continue
+        by = (CHECKED[origin["kind"]] if origin.get("source") and not origin.get("in_words")
+              else is_given(number, str(given.get("unit") or "")))
         if by:
             given["checked"] = by if isinstance(by, str) else True
     return out
-
-
-def user_givens(sheet: Any) -> List[float]:
-    """The values of the givens code marked as the user's own."""
-    if not isinstance(sheet, dict):
-        return []
-    values = [_figure(g) for g in sheet.get("givens") or []
-              if isinstance(g, dict) and g.get("checked") == "user"]
-    return [v for v in values if v is not None]
 
 
 def rests_on(sheet: Dict[str, Any], step_id: str) -> List[float]:
@@ -683,7 +691,10 @@ def unasked(sheet: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def render(sheet: Dict[str, Any]) -> str:
     """The sheet as the model reads it each round: compact JSON, keys in a
-    fixed order, so two runs of the same turn see the same bytes."""
+    fixed order, so two runs of the same turn see the same bytes. The checked
+    origin of a given is for the panel: the model reads the source it wrote."""
+    sheet = {**sheet, "givens": [{k: v for k, v in g.items() if k != "origin"} if isinstance(g, dict) else g
+                                 for g in sheet.get("givens") or []]}
     return json.dumps(sheet, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 

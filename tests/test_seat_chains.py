@@ -177,7 +177,7 @@ def test_a_rate_the_sheet_holds_is_that_step_written_with_per_or_a(
     wrong = f"That is {rate + 3:,.2f} {unit} per day."
     out, trail, report = loop.exit_check(wrong, msgs)
     assert len(report["figures_unsourced"]) == 1 and out.strip() == wrong
-    assert [e["flag"] for e in trail] == ["no step result holds this figure"], trail
+    assert [e["flag"] for e in trail] == ["no source found"], trail
 
 
 # -- door (answer check): the reply is shown as written, each figure marked with its step ---
@@ -232,7 +232,7 @@ def test_a_figure_is_marked_with_the_step_its_number_came_from_and_never_taken_o
     invented = f"It will take {rate * 1.37 + 1000:,.1f} {unit}."
     out, trail, report = loop.exit_check(invented, msgs)
     assert out.strip() == invented and len(report["figures_unsourced"]) == 1
-    assert [e["flag"] for e in trail] == ["no step result holds this figure"], trail
+    assert [e["flag"] for e in trail] == ["no source found"], trail
 
     # the step's own number against another kind of quantity is not that step's figure
     money = f"It costs SAR {rate:,.2f}, and SAR {wasted:g} is lost."

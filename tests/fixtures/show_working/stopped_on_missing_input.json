@@ -13,6 +13,10 @@
         "value": 1.75,
         "unit": "m",
         "source": "user",
+        "origin": {
+          "kind": "user",
+          "source": "user_input"
+        },
         "checked": "user",
         "unit_shown": "m"
       },
@@ -22,6 +26,11 @@
         "value": 1.25,
         "unit": "-",
         "source": "general knowledge",
+        "origin": {
+          "source": null,
+          "stated": "general knowledge",
+          "by_words": true
+        },
         "unit_shown": ""
       }
     ],

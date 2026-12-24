@@ -34,7 +34,7 @@ def test_given_is_stored_as_number_with_unit(value, unit):
     g = s["givens"][0]
     assert g["value"] == float(str(value).replace(",", ""))
     assert g["unit"] == unit
-    assert g["source"] == "user"
+    assert g["source"] == ""  # nobody said where it came from, so nothing is claimed
 
 
 @pytest.mark.parametrize("bad", [
@@ -235,7 +235,7 @@ def test_previous_turn_givens_carry_over_marked(value, unit):
     s = _sheet_with([{"id": "g1", "value": value, "unit": unit}])
     nxt = ws.new_sheet("t2", "next", previous=s)
     assert nxt["givens"][0]["value"] == value and nxt["givens"][0]["unit"] == unit
-    assert nxt["givens"][0]["source"] == "user"
+    assert nxt["givens"][0]["source"] == ""
     assert nxt["plan"] == [] and nxt["steps"] == []
     fresh = ws.new_sheet("t3", "q", previous=None)
     assert fresh["givens"] == []
@@ -402,11 +402,11 @@ def test_error_status_with_a_number_is_still_failed(payload):
 # --- a carried given keeps where it came from ---------------------------------
 
 @pytest.mark.parametrize("value,unit", [(20, "nr"), (3.5, "m")])
-def test_a_carried_given_without_a_source_is_marked_earlier_turn(value, unit):
+def test_a_carried_given_without_a_source_is_carried_as_it_is(value, unit):
     previous = {"givens": [{"id": "g1", "value": value, "unit": unit}],
                 "missing": [{"for": "s1", "input": "depth", "label": "depth", "asked": True}]}
     nxt = ws.new_sheet("t2", "next", previous=previous)
-    assert nxt["givens"] == [{"id": "g1", "value": value, "unit": unit, "source": "earlier_turn"}]
+    assert nxt["givens"] == [{"id": "g1", "value": value, "unit": unit}]
     assert nxt["missing"][0]["asked"] is True
 
 
@@ -661,14 +661,12 @@ def test_code_marks_a_given_checked_and_only_an_unchanged_one_keeps_the_mark(a, 
     assert [g.get("checked") for g in carried["givens"]] == [True, None]
 
 
-@pytest.mark.parametrize("by,kept", [("user", [40.0]), ("passage", []), (True, [])])
-def test_user_givens_are_the_givens_code_marked_as_the_users_own(by, kept):
+@pytest.mark.parametrize("by", ["user", "passage", True])
+def test_a_given_carries_the_mark_of_who_gave_it_and_the_others_none(by):
     s, _ = ws.apply_update(ws.new_sheet("t1", "q"), {"givens": [{"id": "g1", "value": 40, "unit": "m"},
                                                                 {"id": "g2", "value": 3, "unit": "m"}]})
     marked = ws.mark_given(s, lambda number, unit: by if number == 40.0 else "")
     assert marked["givens"][0].get("checked") == by and marked["givens"][1].get("checked") is None
-    assert ws.user_givens(marked) == kept
-    assert ws.user_givens(None) == [] and ws.user_givens({"givens": ["g1"]}) == []
 
 
 @pytest.mark.parametrize("literal,expected", [

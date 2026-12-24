@@ -25,11 +25,18 @@ SOURCE_CALCULATOR = "calculator"
 SOURCE_USER_NOTE = "user_note"
 USER_NOTE_LABEL = "Told by the user, from the project notes"
 
-#: What each figure of an answer is marked with, for display only: the step
-#: (or run) whose result it is, or that no step result holds it. A mark never
-#: changes, hides or holds back the figure; the reader decides.
+#: What is written beside a figure of an answer, for display only. A mark never
+#: changes, hides or holds back the figure; the reader decides. A figure with
+#: a document or the user's own digits behind it needs no words.
 FLAG_TRACES = "traces to {}"
-FLAG_UNHELD = "no step result holds this figure"
+#: The step holds the number with the other sign.
+FLAG_OTHER_SIGN = "traces to {}, which holds {}"
+#: The user's, as the working says, but not written in these digits
+#: ("half a metre" for 0.5 m).
+FLAG_IN_WORDS = "from your message, not written there in these digits"
+#: The source the working names was not read, or does not hold the figure.
+FLAG_NOT_THERE = "the working says: {}; not found there"
+FLAG_NONE = "no source found"
 
 #: Provenance of the answer just finished in this task (read by the message
 #: store so the record is saved with the assistant message).
