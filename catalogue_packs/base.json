@@ -32,12 +32,12 @@
     },
     {
       "id": "formula:calendar_date_step",
-      "fingerprint": "sha256:966b2ff9d97ad3d8",
+      "fingerprint": "sha256:ed2cc94058b7d7a2",
       "approved": true,
       "purpose": "Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "When the days a task has between its programme start and finish are wanted, elapsed_days is not the count: both dates are worked, so it is days_counting_both_dates, and with rest_days, the weekly days off of the project's working week, working_days. Whether work fits its dates is judged on these.",
+      "when_not": "When the days a task has between its programme start and finish are wanted, elapsed_days is not the count: both dates are worked, so it is days_counting_both_dates, and with weekdays_off, the weekly days off of the project's working week, working_days. Whether work fits its dates is judged on these.",
       "verified_by": "read"
     },
     {
@@ -542,7 +542,7 @@
     },
     {
       "id": "tool:set_project_calendar",
-      "fingerprint": "sha256:a35da748cc7b7ef0",
+      "fingerprint": "sha256:05e06c182fb0fda8",
       "stage": 100,
       "approved": true,
       "purpose": "Saves the open project's working calendar: the weekdays worked and the holidays, which its schedules are then dated on. For when the user states the project's working week or its holidays. The two lists replace the saved ones whole, so both are sent: the user's value where they change it, the saved value (in the project profile) where they do not. Only the project's owner or an admin may save.",

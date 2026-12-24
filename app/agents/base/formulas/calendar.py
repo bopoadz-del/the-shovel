@@ -67,7 +67,7 @@ def _days_off(value: Any) -> Tuple[List[int], Optional[Dict[str, Any]]]:
     week = [day.lower() for day in calendar.day_name]
     given = [str(name).strip().lower() for name in names]
     if any(name not in week for name in given):
-        return [], _refusal("unknown_day", "rest_days")
+        return [], _refusal("unknown_day", "weekdays_off")
     return sorted({week.index(name) for name in given}), None
 
 
@@ -117,7 +117,7 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
         "end_date": Param("-", label="end date"),
         "amount": Param("count", -_SPAN, _SPAN, label="period count"),
         "period_unit": Param("-", label="period unit"),
-        "rest_days": Param("-", label="weekly days off, by name"),
+        "weekdays_off": Param("-", label="weekly days off, by name"),
     },
     outputs={"elapsed_days": "d", "elapsed_weeks": "week", "days_counting_both_dates": "d",
              "working_days": "days", "result_date": "-", "rule": "-"},
@@ -135,9 +135,9 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
         "output elapsed_weeks: a plan step that names it gives a figure in "
         "weeks, so a quantity divided by it is a rate per week. The days an "
         "activity has from its start date to its finish date, both worked, are "
-        "the output days_counting_both_dates; with rest_days given, "
+        "the output days_counting_both_dates; with weekdays_off given, "
         "working_days leaves out the days off: 2041-03-10 to 2041-03-19 is "
-        "elapsed_days 9, days_counting_both_dates 10 and, with rest_days "
+        "elapsed_days 9, days_counting_both_dates 10 and, with weekdays_off "
         "sunday, working_days 8."
     ),
 )
@@ -146,7 +146,7 @@ def calendar_date_step(
     end_date: str = "",
     amount: Optional[float] = None,
     period_unit: str = "",
-    rest_days: Any = "",
+    weekdays_off: Any = "",
 ) -> Dict[str, Any]:
     """Days from start to end, or start shifted by a whole period. A date that
     is not a calendar date, a part of a period, an unknown period, both an end
@@ -171,7 +171,7 @@ def calendar_date_step(
         days = (end - start).days
         out = {"elapsed_days": days, "elapsed_weeks": round(days / 7, 10), "rule": _RULE,
                "standard": "Gregorian calendar"}
-        off, bad = _days_off(rest_days)
+        off, bad = _days_off(weekdays_off)
         if bad:
             return bad
         if days >= 0:
@@ -179,8 +179,8 @@ def calendar_date_step(
             if off:
                 out["working_days"] = _worked(start, days + 1, off)
         return out
-    if _present(rest_days):
-        return _refusal("rest_days only applies with end_date", "end_date")
+    if _present(weekdays_off):
+        return _refusal("weekdays_off only applies with end_date", "end_date")
     whole, bad = _whole(amount)
     if bad:
         return bad

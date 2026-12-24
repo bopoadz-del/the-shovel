@@ -33,21 +33,21 @@ def test_both_dates_are_counted_beside_the_elapsed_days(start, end, both):
     ("2044-02-27", "2044-03-12", "Friday, Saturday", {"friday", "saturday"}),
 ])
 def test_the_named_days_off_are_left_out(start, end, rest, off):
-    out = calendar_date_step(start, end, rest_days=rest)
+    out = calendar_date_step(start, end, weekdays_off=rest)
     assert out["working_days"] == _by_hand(start, out["days_counting_both_dates"], off)
     assert out["working_days"] < out["days_counting_both_dates"]
 
 
 @pytest.mark.parametrize("start,end", [("2041-03-19", "2041-03-10"), ("2044-03-01", "2044-02-29")])
 def test_a_finish_before_the_start_gives_no_window(start, end):
-    out = calendar_date_step(start, end, rest_days="friday")
+    out = calendar_date_step(start, end, weekdays_off="friday")
     assert out["elapsed_days"] < 0
     assert "days_counting_both_dates" not in out and "working_days" not in out
 
 
 @pytest.mark.parametrize("arguments,asked", [
-    ({"end_date": "2041-03-19", "rest_days": "weekend"}, "rest_days"),
-    ({"amount": 3, "period_unit": "day", "rest_days": "friday"}, "end_date"),
+    ({"end_date": "2041-03-19", "weekdays_off": "weekend"}, "weekdays_off"),
+    ({"amount": 3, "period_unit": "day", "weekdays_off": "friday"}, "end_date"),
 ])
 def test_days_off_that_cannot_be_used_are_asked_about(arguments, asked):
     out = calendar_date_step("2041-03-10", **arguments)

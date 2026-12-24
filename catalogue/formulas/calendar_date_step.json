@@ -46,7 +46,7 @@
         "basis": ""
       },
       {
-        "name": "rest_days",
+        "name": "weekdays_off",
         "label": "weekly days off, by name",
         "type": "text",
         "unit": "",
