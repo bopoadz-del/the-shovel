@@ -549,9 +549,13 @@ def write_plan(plan: Plan, out: Path, sqlite: int, postgres: int) -> dict[str, s
                                                "notes": plan.notes}, indent=1), encoding="utf-8")
     (out / "why.md").write_text(describe(plan), encoding="utf-8")
     a, b = shards(plan, sqlite), shards(plan, postgres)
+    # The merge rules of main require every PostgreSQL shard by name, so all of
+    # them are listed and the ones without work say so.
+    listed = [{"shard": n, "run": "true" if plan.mode != "none" and n in b else "false"}
+              for n in range(1, postgres + 1)]
     return {"mode": plan.mode, "timing": "true" if plan.timing else "false",
             "sqlite_shards": json.dumps(a), "sqlite_count": str(len(a)),
-            "postgres_shards": json.dumps(b), "postgres_count": str(len(b))}
+            "postgres_shards": json.dumps(listed), "postgres_count": str(len(b))}
 
 
 def check(plan: dict, records: Sequence[dict], root: Path) -> list[str]:

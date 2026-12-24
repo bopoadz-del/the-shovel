@@ -509,10 +509,11 @@ jobs:
     # core. Every worker gets its own migrated database (tests/conftest.py),
     # because the suite TRUNCATEs between tests. Same tests as the single job
     # this replaces -- none skipped, none optional.
-    # On a pull request: the chosen files, in one to four shards.
-    name: test-postgres (shard ${{ matrix.shard }}/${{ needs.changes.outputs.postgres_count || 1 }})
+    # On a pull request: the chosen files, in as many of the four as their
+    # seconds need. All four jobs always report, because the merge rules of main
+    # require these four names; one with no work (`run` is false) ends at once.
+    name: test-postgres (shard ${{ matrix.shard }}/4)
     needs: changes
-    if: needs.changes.outputs.mode != 'none'
     runs-on: ubuntu-latest
     # Same hard cap as the matrix job. This job was the 6h0m zombie in every
     # stuck run on 2026-07-05 (hung inside "Run tests (PostgreSQL)").
@@ -520,7 +521,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.postgres_shards || '[1]') }}
+        # The fallback is a draft or a docs-only change: four names, no work.
+        include: ${{ fromJSON(needs.changes.outputs.postgres_shards || '[{"shard":1,"run":"false"},{"shard":2,"run":"false"},{"shard":3,"run":"false"},{"shard":4,"run":"false"}]') }}
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -546,52 +548,52 @@ jobs:
       AFFECTED_TESTS_LINES: ${{ needs.changes.outputs.mode == 'all' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
 
       - uses: actions/download-artifact@v4
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         with:
           name: test-plan
           path: test-plan
 
       - name: The seconds each test took on main, and a folder for the records
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         run: |
           mkdir -p "$AFFECTED_TESTS_DIR"
           if [ -f test-plan/test_durations.json ]; then cp test-plan/test_durations.json .test_durations; fi
 
       - name: A random development key for this run
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         # The app and the tests read CEREBRUM_DEV_KEY; no value is in the
         # source, and none repeats between runs.
         run: echo "CEREBRUM_DEV_KEY=dev-$(openssl rand -hex 16)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         with:
           python-version: "3.11"
           cache: pip
 
       - name: Install system deps for OCR + PDF
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         timeout-minutes: 10
         uses: ./.github/actions/install-system-deps
         with:
           packages: tesseract-ocr poppler-utils antiword catdoc
 
       - name: Install Python deps
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest pytest-asyncio pytest-cov pytest-timeout pytest-xdist pytest-split
 
       - name: Apply Alembic schema
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         run: alembic upgrade head
 
       - name: Run tests (PostgreSQL, shard ${{ matrix.shard }}/${{ needs.changes.outputs.postgres_count }})
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         # --timeout: see the matrix job note — a hung test must fail loudly,
         # not park the job at GitHub's 6-hour cap. --dist loadfile keeps each
         # test file on one worker (module-scoped fixtures). The durations
@@ -616,7 +618,7 @@ jobs:
           COVERAGE_FILE: test-records/postgres-shard${{ matrix.shard }}/.coverage.shard${{ matrix.shard }}
 
       - name: Run the serial tests (shard 1, alone)
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.shard == 1
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true' && matrix.shard == 1
         run: |
           rc=0
           python -m pytest -p scripts.affected_tests_record @test-plan/args.txt -v --tb=short --timeout=120 \
@@ -631,7 +633,7 @@ jobs:
           COVERAGE_FILE: test-records/postgres-shard${{ matrix.shard }}/.coverage.shard${{ matrix.shard }}
 
       - name: Keep this shard's coverage and durations
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && always()
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true' && always()
         uses: actions/upload-artifact@v4
         with:
           name: test-postgres-shard-${{ matrix.shard }}
@@ -734,9 +736,7 @@ jobs:
           echo "changes: ${{ needs.changes.result }}, tests to run: ${{ needs.changes.outputs.mode }}"
           test "${{ needs.changes.result }}" = "success"
           echo "shards: ${{ needs.test-postgres-shard.result }}"
-          want=success
-          if [ "${{ needs.changes.outputs.mode }}" = "none" ]; then want=skipped; fi
-          test "${{ needs.test-postgres-shard.result }}" = "$want"
+          test "${{ needs.test-postgres-shard.result }}" = "success"
           echo "timing: ${{ needs.test-timing.result }}"
           want=success
           if [ "${{ needs.changes.outputs.timing }}" = "false" ]; then want=skipped; fi

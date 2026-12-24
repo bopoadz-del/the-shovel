@@ -200,7 +200,7 @@ def test_the_number_of_shards_follows_the_measured_seconds(mode, seconds, most, 
 
 @pytest.mark.parametrize("plan, args, outputs", [
     (Plan("all", "no map"), ["tests/", "--ignore=tests/browser"],
-     {"mode": "all", "timing": "true", "sqlite_count": "3", "postgres_shards": "[1, 2, 3, 4]"}),
+     {"mode": "all", "timing": "true", "sqlite_count": "3", "postgres_count": "4"}),
     (Plan("chosen", "two", {"tests/test_b.py": ["ran x"], "tests/test_a.py": ["ran x"]}, timing=False),
      ["tests/test_a.py", "tests/test_b.py"],
      {"mode": "chosen", "timing": "false", "sqlite_shards": "[1]", "postgres_count": "1"}),
@@ -210,6 +210,16 @@ def test_the_plan_is_written_for_pytest_and_for_the_jobs(tmp_path, plan, args, o
     assert (tmp_path / "out" / "args.txt").read_text().split() == args
     assert {k: given[k] for k in outputs} == outputs
     assert json.loads((tmp_path / "out" / "plan.json").read_text())["mode"] == plan.mode
+
+
+@pytest.mark.parametrize("mode, seconds, works", [
+    ("all", 0, [1, 2, 3, 4]), ("chosen", 10, [1]), ("chosen", 2000, [1, 2, 3]), ("none", 0, []),
+])
+def test_every_postgres_shard_is_listed_because_main_requires_it_by_name(tmp_path, mode, seconds, works):
+    given = write_plan(Plan(mode, "", seconds=seconds), tmp_path, sqlite=3, postgres=4)
+    listed = json.loads(given["postgres_shards"])
+    assert [s["shard"] for s in listed] == [1, 2, 3, 4]
+    assert [s["shard"] for s in listed if s["run"] == "true"] == works
 
 
 @pytest.mark.parametrize("plan, said", [
