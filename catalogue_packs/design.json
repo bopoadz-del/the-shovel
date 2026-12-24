@@ -1286,6 +1286,19 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "design.craft.a_sustainability_report_for_a_period",
+      "kind": "note",
+      "text": "A sustainability report for a period. State for the period asked the environmental figures (carbon, energy, water, waste and what was diverted), the social figures (workforce, local hire, training, injuries and their rate) and the governance facts, each from the project's records with its source, or marked not given. Rates and shares are calculated from the recorded figures, never estimated. A score, rating, benchmark or certification is stated only under a method or target the client or the rating scheme gives, and the report names it.",
+      "source": "what the platform offers through its own sustainability report workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
     }
   ]
 }

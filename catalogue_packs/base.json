@@ -398,6 +398,58 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "base.craft.which_document_and_which_contract_governs",
+      "kind": "note",
+      "text": "Which document and which contract governs. When two project documents differ on the same thing, give both, then look in the contract documents for their stated order of precedence and say which one governs, citing that clause. If they state no order, say so and do not choose; a standard form's usual order is general knowledge and is given only as that. A statement about the item itself comes before a general note that applies unless noted otherwise. A project may hold more than one contract, or earlier editions of one: name the contract a figure comes from by the number and title its own document prints, and take the other figures the answer needs from the same contract. When the question does not say which contract and more than one gives the figure, give each with its contract named and ask which is meant. A blank form or a template is not the project's contract.",
+      "source": "what the platform offers through its own document checks, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "base.craft.more_than_one_case",
+      "kind": "note",
+      "text": "More than one case. When the documents, the knowledge or a calculator give different answers for different elements, places or stages and the question does not say which is meant, do not pick one: list each case found with its figure and source, then ask in one short question which is meant. Do not ask when the question names the case or wants all of them, or when every case gives the same answer.",
+      "source": "what the platform offers through its own document checks, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "base.craft.translating_a_document",
+      "kind": "note",
+      "text": "Translating a document. Read the document in full, part by part, and translate only what was read, keeping clause numbers, figures and units as printed. Say which parts were not read, and that the original text governs.",
+      "source": "what the platform offers through its own document tools, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "base.craft.a_real_outcome_the_user_gives",
+      "kind": "note",
+      "text": "A real outcome the user gives. When the user says what a figure given earlier really turned out to be and wants it kept, save it with tool:write_memory as told by the user, with what it was for. Before the same kind of figure is worked again, read that note and show the real outcome beside the new figure, as told by the user.",
+      "source": "what the platform offers through its own project notes, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
     }
   ],
   "rag": [

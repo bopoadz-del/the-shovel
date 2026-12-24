@@ -152,9 +152,24 @@ forensic_delay_analysis:
 
 generate_wbs:
   produces: A work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable
-  use_when: The user asks for a WBS, baseline programme or schedule for a project described in a brief
-  needs: A project brief; BOQ items refine it
+  use_when: The user asks for a WBS, baseline programme or schedule for a project, or to change a figure in one built in this chat
+  needs: The activities as rows, each with its duration or the figures it is worked from; or bill items; or a project brief
   inputs:
+    rows: >-
+      Activities, a list of rows: id, name, wbs (a list of levels), predecessors
+      (a list of {id, type, lag_days}), and either duration_days, or quantity,
+      norm, crew and shift_hours. Each figure is an object with value and basis;
+      basis is {label: where the figure was read} or {assumed: true, reason:
+      why}. norm also takes unit: mh_per_unit, output_per_tradesman_day, or
+      output_per_crew_day with heads (the crew it was measured on)
+    changes: >-
+      Changes to a programme built from rows in this chat, a list: rows (the row
+      ids), figure (the one figure to change: duration_days, quantity, norm, crew
+      or shift_hours), value (the new figure) and label (where it came from)
+    duration_overrides: >-
+      New durations for a programme built from bill items or a brief only, as
+      {words of the activity's name: whole working days}; a programme built from
+      rows takes changes instead
     project_type: Project type
     start_date: Start date
     boq_items: BOQ items
@@ -195,11 +210,19 @@ payment_certificate:
   inputs:
     contract_value: Contract value
     work_done_percent: Work done (%)
-    gross_valuation: Gross valuation
+    gross_valuation: Gross valuation, of this period's work alone or the total to date
     retention_percent: Retention (%)
     advance_percent: Advance payment (%)
     advance_recovery_percent: Advance recovery (%)
-    previous_certified: Previously certified
+    previous_certified: >-
+      Previously certified, taken off the valuation. Give it with a total to date:
+      a contract value with a percentage of work done, or a valuation to date; when
+      neither the documents nor the user give it, ask for it. Leave it out for a
+      valuation of this period's work alone. The user's message is read too: where
+      it gives an earlier amount beside this period's valuation, work the amount
+      due with formula:calculate_interim_payment; where nothing was certified
+      before a valuation to date, with formula:interim_payment_to_date, given the
+      zero
     materials_on_site: Materials on site
 
 procurement_list_generator:
