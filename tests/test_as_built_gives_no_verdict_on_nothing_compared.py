@@ -59,3 +59,16 @@ def test_two_drawings_are_approved_only_on_what_was_matched(built, status, compa
     assert out["status"] == status, out
     assert out.get("deviation_summary", {}).get("measurements_compared") == compared
     assert out.get("sign_off_status") == ("APPROVED" if compared else None)
+
+
+@pytest.mark.parametrize("built, design, blocks", [
+    ([], [_figure("length", 3600)], True),      # the as-built drawing gave no measurement
+    ([_figure("length", 3600)], [], True),      # the design drawing gave none
+    ([_figure("length", 3600)], [_figure("length", 3600)], False),  # there is no drawing reader
+])
+def test_a_drawing_with_no_measurement_is_said_as_that(built, design, blocks):
+    reader = _Reader({"built.dxf": built, "design.dxf": design})
+    out = _run({"as_built_file": "built.dxf", "design_file": "design.dxf", "tolerance_mm": 10},
+               {"drawing_qto": reader if blocks else None})
+    assert out["status"] == "error", out
+    assert "Could not extract comparable dimensions" in out["error"]

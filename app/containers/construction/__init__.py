@@ -629,17 +629,11 @@ class ConstructionContainer(
         caller emits an honest 'needs comparable dimensions' error — NEVER a
         fabricated deviation. (The prior implementation returned a hardcoded
         'Column grid A-1, 18mm' record for every file pair.)"""
-        qto = None
         try:
             qto = self._resolve_block("drawing_qto")
-        except Exception:  # noqa: BLE001
-            qto = None
-        if qto is None:
-            return None
-        try:
             ab = await qto.process({"file_path": as_built_path})
             dg = await qto.process({"file_path": design_path})
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 -- no reader, or a file it cannot read
             return None
         ab_m = (ab or {}).get("measurements") or []
         dg_m = (dg or {}).get("measurements") or []
