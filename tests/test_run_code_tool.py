@@ -282,10 +282,11 @@ _LINUX = pytest.mark.skipif(not __import__("sys").platform.startswith("linux"),
                             reason="the kernel's lock (Landlock) is Linux's")
 
 
-def _plain_child(script: str) -> dict:
+def _plain_child(script: str, abi: int | None = None) -> dict:
     """Run ``script`` as plain Python (no RestrictedPython, no name list) in a
     process that first locks itself in exactly as the sandbox child does, and
-    read the JSON it prints: what the kernel alone refuses."""
+    read the JSON it prints: what the kernel alone refuses. ``abi`` holds the
+    child to the lock an older kernel has."""
     import json
     import subprocess
     import sys
@@ -300,6 +301,7 @@ def _plain_child(script: str) -> dict:
         head = ("import json, os, sys\n"
                 "from app.core import sandbox_child as c\n"
                 "c.preload(); c.no_text_as_code()\n"
+                + (f"c._landlock_abi = lambda libc: {abi}\n" if abi else "") +
                 f"c._jail_self({folder!r}, {root!r})\n")
         env = scrubbed_env()
         env["PYTHONPATH"] = root
@@ -393,7 +395,7 @@ def test_a_text_handed_to_sympy_once_ran_as_plain_python(text, plain_type):
 ])
 def test_a_text_handed_to_sympy_cannot_run_as_plain_python_in_the_sandbox(code):
     out = run(code)
-    assert out["ok"] is False
+    assert out["ok"] is False and out["result"]["error_type"] != "SandboxUnavailable"
     assert not str(out["result"].get("printed") or "").strip()
 
 
@@ -481,8 +483,8 @@ def test_limit_self_caps_memory_and_time_on_posix_only(monkeypatch, os_name, cap
 
 
 @_LINUX
-@pytest.mark.parametrize("abi", [0, 3])
-def test_jail_self_refuses_a_kernel_that_cannot_keep_the_run_off_the_network(abi):
+@pytest.mark.parametrize("abi", [0, 1])
+def test_jail_self_refuses_a_kernel_that_cannot_keep_the_run_off_files(abi):
     """Run in its own process: a lock that went through would hold the tests."""
     import subprocess
     import sys
@@ -499,8 +501,281 @@ def test_jail_self_refuses_a_kernel_that_cannot_keep_the_run_off_the_network(abi
         out = subprocess.run([sys.executable, "-c", script], cwd=folder, capture_output=True,
                              text=True, timeout=60, env={**__import__("os").environ,
                                                          "PYTHONPATH": sandbox_process._ROOT})
-    assert out.stdout.startswith(f"refused: the kernel cannot keep the run off files and the network "
-                                 f"(Landlock ABI {abi}, 4 or later needed)"), out.stderr
+    assert out.stdout.startswith(f"refused: the kernel cannot keep the run off files "
+                                 f"(Landlock ABI {abi}, 2 or later needed)"), out.stderr
+
+
+# -- the live server's kernel has Landlock version 2 (files only). Each of these
+# -- runs on this machine's own lock (None) and held to version 2.
+
+_OLD_AND_OWN = pytest.mark.parametrize("abi", [None, 2])
+
+
+def _child_reply(code: str, folder: str, abi: int | None, before: str = ""):
+    """The product's own child, given one request; its exit code and reply."""
+    import json
+    import subprocess
+    import sys
+
+    from app.core import sandbox_process
+    from app.core.subprocess_env import scrubbed_env
+    root = sandbox_process._ROOT
+    script = ("from app.core import sandbox_child as c\n"
+              + (f"c._landlock_abi = lambda libc: {abi}\n" if abi is not None else "") + before + "c.main()\n")
+    out = subprocess.run([sys.executable, "-c", script], cwd=folder, capture_output=True, text=True, timeout=60,
+                         env={**scrubbed_env(), "PYTHONPATH": root},
+                         input=json.dumps({"code": code, "values": {}, "memory_mb": 512, "cpu_s": 12,
+                                           "folder": folder, "app_root": root}))
+    return out.returncode, json.loads(out.stdout)
+
+
+@_LINUX
+@_OLD_AND_OWN
+@pytest.mark.parametrize("code, value", [
+    ("result = 1 + 1", 2),
+    ("import numpy as np\nresult = float(np.mean([1, 2, 6]))", 3.0),
+    ("import datetime\nresult = (datetime.date(2027, 2, 23) - datetime.date(2026, 12, 23)).days", 62),
+    ("import sympy\nx = sympy.Symbol('x')\nresult = str(sympy.expand((x + 1) ** 2))", "x**2 + 2*x + 1"),
+    ("import numpy as np\na = np.arange(90000.0).reshape(300, 300) + np.eye(300) * 1e6\n"
+     "result = round(float(np.linalg.norm(a @ np.linalg.inv(a) - np.eye(300))), 6)", 0.0),
+    ("import scipy.stats\nresult = round(float(scipy.stats.norm.ppf(0.9)), 4)", 1.2816),
+    ("import pint\nresult = float(pint.UnitRegistry().Quantity(2.5, 'tonne').to('kg').magnitude)", 2500.0),
+    ("import time, statistics\ntime.sleep(0.05)\nresult = statistics.median([3, 1, 2])", 2),
+    ("rows = [{'n': i, 'v': i * 1.5} for i in range(200000)]\nresult = sum(r['v'] for r in rows)", 29999850000.0),
+])
+def test_a_good_snippet_runs_on_the_live_servers_kernel_lock(tmp_path, abi, code, value):
+    exit_code, reply = _child_reply(code, str(tmp_path), abi)
+    assert (exit_code, reply["success"], reply["result"]) == (0, True, value), reply["error"]
+
+
+@_LINUX
+@_OLD_AND_OWN
+@pytest.mark.parametrize("what, call", [
+    ("a TCP connection", "socket.create_connection(('127.0.0.1', 80), timeout=2)"),
+    ("a UDP message", "socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('127.0.0.1', 53))"),
+    ("an IPv6 socket", "socket.socket(socket.AF_INET6)"),
+    ("a local socket", "socket.socket(socket.AF_UNIX)"),
+    ("a pair of sockets", "socket.socketpair()"),
+    ("a signal to the server", "os.kill(os.getppid(), 0)"),
+    ("a signal to a thread", "signal.pthread_kill(threading.get_ident(), 0)"),
+    ("the app's folder", "os.listdir(ROOT)"),
+    ("a system file", "open('/etc/hostname').read()"),
+    ("a file written outside", "open(OUTSIDE, 'w')"),
+    ("a file outside emptied", "os.truncate(OUTSIDE, 0)"),
+    ("a file outside emptied by an open with no access mode", "os.open(OUTSIDE, 3 | os.O_TRUNC)"),
+    ("its own file emptied by an open to read", "(open('own.txt', 'w').close(), os.open('own.txt', os.O_TRUNC))"),
+    ("a file's mode", "os.chmod(OUTSIDE, 0)"),
+    ("a file's times", "os.utime(OUTSIDE, (0, 0))"),
+    ("the server's limits", "resource.prlimit(os.getppid(), resource.RLIMIT_CORE)"),
+    ("the server's priority", "os.setpriority(os.PRIO_PROCESS, os.getppid(), 19)"),
+    ("a signal sent by a pipe", "fcntl.fcntl(1, fcntl.F_SETOWN, os.getppid())"),
+    ("a second process", "os.fork()"),
+    ("another program", "os.execv(sys.executable, [sys.executable, '-c', ''])"),
+])
+def test_the_kernel_refuses_network_signals_and_files_on_the_live_servers_lock(tmp_path, abi, what, call):
+    from app.core import sandbox_process
+    outside = tmp_path / "kept.txt"
+    outside.write_text("keep me")
+    script = (_TRY + "import fcntl, resource, signal, socket, threading\n"
+              f"ROOT, OUTSIDE = {sandbox_process._ROOT!r}, {str(outside)!r}\n"
+              f"print(json.dumps({{'got': tried(lambda: {call})}}))")
+    assert _plain_child(script, abi)["got"] == "PermissionError", what
+    assert outside.read_text() == "keep me"
+
+
+@_LINUX
+@pytest.mark.parametrize("name, number, args", [
+    ("io_uring_setup", 425, "1, None"), ("ptrace", 101, "0, 0, 0, 0"), ("clone3", 435, "None, 0"),
+    ("process_vm_readv", 310, "1, None, 0, None, 0, 0"), ("pidfd_send_signal", 424, "-1, 0, None, 0"),
+    ("shmget", 29, "0, 4096, 0o1600"), ("memfd_create", 319, "b'x', 0"), ("openat2", 437, "-100, b'x', None, 0"),
+])
+def test_the_ways_round_the_plain_calls_are_refused_too(name, number, args):
+    script = ("import ctypes, errno\nlibc = ctypes.CDLL(None, use_errno=True)\n"
+              f"back = libc.syscall({number}, {args})\n"
+              "print(json.dumps({'back': back, 'why': errno.errorcode.get(ctypes.get_errno())}))")
+    assert _plain_child(script, 2) == {"back": -1, "why": "EPERM"}, name
+
+
+@_LINUX
+@pytest.mark.parametrize("call", ["socket.socket()", "os.kill(os.getppid(), 0)"])
+def test_the_call_lock_holds_a_thread_that_was_already_running(call):
+    import subprocess
+    import sys
+    from app.core import sandbox_process
+    script = ("import ctypes, os, socket, threading\nfrom app.core import sandbox_child as c\n"
+              "go, answer = threading.Event(), []\n"
+              "def late():\n    go.wait()\n    try:\n"
+              f"        {call}; answer.append('ran')\n"
+              "    except PermissionError:\n        answer.append('refused')\n"
+              "worker = threading.Thread(target=late); worker.start()\n"
+              "libc = ctypes.CDLL(None, use_errno=True); libc.prctl(c._PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)\n"
+              "c._refuse_calls(libc); go.set(); worker.join(); print(answer[0])")
+    out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60,
+                         env={**__import__("os").environ, "PYTHONPATH": sandbox_process._ROOT})
+    assert out.stdout.strip() == "refused", out.stderr
+
+
+@_LINUX
+@pytest.mark.parametrize("step", ["_limit_self", "preload", "no_text_as_code", "_jail_self"])
+def test_a_fault_while_locking_in_is_told_and_nothing_is_run(tmp_path, step):
+    from app.core import sandbox_child
+    exit_code, reply = _child_reply("result = 1 + 1", str(tmp_path), None, f"c.{step} = lambda *a: 1 / 0\n")
+    assert exit_code == sandbox_child.REFUSED_EXIT
+    assert reply["error_type"] == "SandboxUnavailable" and "division by zero" in reply["error"]
+    assert reply["success"] is False and reply["result"] is None
+
+
+@_LINUX
+@pytest.mark.parametrize("abi", [0, 1])
+def test_a_run_the_kernel_cannot_hold_is_refused_with_its_own_exit_code(tmp_path, abi):
+    from app.core import sandbox_child
+    exit_code, reply = _child_reply("result = 1 + 1", str(tmp_path), abi)
+    assert exit_code == sandbox_child.REFUSED_EXIT != 0
+    assert reply["success"] is False and reply["error_type"] == "SandboxUnavailable" and reply["result"] is None
+    assert f"Landlock ABI {abi}, 2 or later needed" in reply["error"]
+
+
+@pytest.mark.parametrize("machine", ["aarch64", "AMD64"])
+def test_a_processor_the_call_lock_is_not_written_for_is_refused(monkeypatch, machine):
+    import platform
+    from app.core import sandbox_child
+    monkeypatch.setattr(platform, "machine", lambda: machine)
+    with pytest.raises(sandbox_child.JailError, match=f"no system-call lock is written for this processor .{machine}"):
+        sandbox_child._refuse_calls(None)
+
+
+@pytest.mark.parametrize("answer, refused", [(-1, True), (4321, True), (0, False)])
+def test_a_call_lock_that_did_not_go_on_every_thread_is_a_refusal(monkeypatch, answer, refused):
+    import platform
+    import types
+    from app.core import sandbox_child
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    asked = []
+    libc = types.SimpleNamespace(syscall=lambda *a: asked.append(a[:3]) or answer)
+    if refused:
+        with pytest.raises(sandbox_child.JailError, match="system-call lock"):
+            sandbox_child._refuse_calls(libc)
+    else:
+        sandbox_child._refuse_calls(libc)
+    assert asked == [(317, 1, 1)]
+
+
+_LET, _NO, _KILL = 0x7FFF0000, 0x00050001, 0x80000000
+
+
+def _filter_answer(number: int, arch: int = 0xC000003E, args: tuple = (0, 0, 0)) -> int:
+    """What the kernel answers for one system call, worked by stepping through
+    the filter as the kernel does."""
+    import struct
+    from app.core import sandbox_child
+    steps, at, held = list(struct.iter_unpack("=HBBI", sandbox_child._call_filter())), 0, 0
+    told = {0: number, 4: arch, **{16 + 8 * i: value for i, value in enumerate(args)}}
+    while True:
+        code, yes, no, k = steps[at]
+        at += 1
+        if code == 0x06:
+            return k
+        if code == 0x20:
+            held = told[k]
+        elif code == 0x54:
+            held &= k
+        else:
+            assert code == 0x15
+            at += yes if held == k else no
+
+
+@pytest.mark.parametrize("what, number, arch, args, answer", [
+    ("read", 0, 0xC000003E, (0, 0, 0), _LET), ("mmap", 9, 0xC000003E, (0, 0, 0), _LET),
+    ("read in the 32-bit numbering", 0x40000000, 0xC000003E, (0, 0, 0), _NO),
+    ("a call newer than the list", 470, 0xC000003E, (0, 0, 0), _NO),
+    ("read on an i386", 3, 0x40000003, (0, 0, 0), _KILL), ("read on an arm64", 63, 0xC00000B7, (0, 0, 0), _KILL),
+    ("open to read", 257, 0xC000003E, (0, 0, 0o2000000), _LET),
+    ("open to write, emptied", 257, 0xC000003E, (0, 0, 0o1101), _LET),
+    ("open to read and write, emptied", 257, 0xC000003E, (0, 0, 0o1102), _LET),
+    ("open to read, emptied", 257, 0xC000003E, (0, 0, 0o1000), _NO),
+    ("open with access mode 3", 257, 0xC000003E, (0, 0, 3), _NO),
+    ("open with access mode 3, emptied", 257, 0xC000003E, (0, 0, 0o1003), _NO),
+    ("old open to read", 2, 0xC000003E, (0, 0, 0), _LET), ("old open to read, emptied", 2, 0xC000003E, (0, 0o1000, 0), _NO),
+    ("fcntl, close-on-exec", 72, 0xC000003E, (1, 2, 0), _LET), ("fcntl, whose signals", 72, 0xC000003E, (1, 8, 0), _NO),
+    ("fcntl, which signal", 72, 0xC000003E, (1, 10, 0), _NO), ("ioctl, a terminal", 16, 0xC000003E, (1, 0x5401, 0), _LET),
+    ("ioctl, whose signals", 16, 0xC000003E, (1, 0x8901, 0), _NO),
+    ("limits of itself", 302, 0xC000003E, (0, 0, 0), _LET), ("limits of another", 302, 0xC000003E, (1, 0, 0), _NO),
+])
+def test_the_filter_answers_each_call(what, number, arch, args, answer):
+    assert _filter_answer(number, arch, args) == answer, what
+
+
+@pytest.mark.parametrize("numbers", [range(0, 300), range(300, 600)])
+def test_the_filter_allows_no_call_that_reaches_out(numbers):
+    """Counted from the filter, not from the list: what is allowed with every
+    argument 0 is the list, the two opens, and the limits of itself."""
+    from app.core import sandbox_child
+    let = {n for n in numbers if _filter_answer(n) == _LET}
+    assert let == {*sandbox_child._ALLOWED_CALLS.values(), 2, 257, 302} & set(numbers)
+    reaching = {41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 53, 54, 288, 299, 307, 425, 426, 427,      # network
+                62, 129, 200, 234, 297, 424, 101, 310, 311, 438, 434,                               # other processes
+                56, 57, 58, 59, 322, 435, 319,                                                      # new processes
+                76, 85, 86, 88, 90, 91, 92, 93, 94, 132, 188, 235, 260, 261, 265, 266, 268, 280, 285, 437,  # files
+                29, 30, 31, 64, 68, 240, 141, 144, 157, 203, 251, 314, 317, 321, 165, 161}          # the machine
+    assert not let & reaching
+
+
+# -- what the parent and the log do with a run that did not end well -------------
+
+def _parent_reads(monkeypatch, reply: dict | None, exit_code: int) -> dict:
+    import json
+    import types
+    from app.core import sandbox_process
+    child = types.SimpleNamespace(returncode=exit_code, _handle=5,
+                                  communicate=lambda *a, **k: (json.dumps(reply).encode() if reply else b"", None))
+    monkeypatch.setattr(sandbox_process.subprocess, "Popen", lambda *a, **k: child)
+    monkeypatch.setattr(sandbox_process, "_cap_on_windows", lambda process, memory_mb: 7)
+    monkeypatch.setattr(sandbox_process, "_close_job", lambda job: None)
+    return sandbox_process.run_in_process("result = 1", {}, 5)
+
+
+@pytest.mark.parametrize("exit_code, used", [(0, True), (3, False), (-9, False)])
+def test_a_result_from_a_run_that_ended_badly_is_not_used(monkeypatch, exit_code, used):
+    got = _parent_reads(monkeypatch, {"success": True, "result": 7, "error": None, "error_type": None,
+                                      "stdout": ""}, exit_code)
+    assert got["success"] is used and got["result"] == (7 if used else None)
+    assert used or f"exit code {exit_code}" in got["error"]
+    assert got["exit_code"] == exit_code
+
+
+@pytest.mark.parametrize("exit_code", [-9, 1])
+def test_a_run_that_left_no_reply_keeps_its_exit_code_for_the_log(monkeypatch, caplog, exit_code):
+    from app.core import sandbox_process
+    got = _parent_reads(monkeypatch, None, exit_code)
+    assert got["success"] is False and got["exit_code"] == exit_code
+    monkeypatch.setattr(sandbox_process, "run_in_process", lambda *a, **k: got)
+    with caplog.at_level("WARNING", logger=cr.__name__):
+        run("result = 1")
+    assert [r.getMessage() for r in caplog.records if r.name == cr.__name__] == [
+        f"run_code failed: MemoryError, exit code {exit_code}"]
+
+
+@pytest.mark.parametrize("code, kind", [("raise SystemExit(3)", "SystemExit"), ("raise SystemExit", "SystemExit"),
+                                        ("raise KeyboardInterrupt", "KeyboardInterrupt")])
+def test_code_that_ends_itself_is_told_so_and_not_taken_for_a_refusal(code, kind):
+    out = run(code)
+    assert out["ok"] is False and out["result"]["error_type"] == kind
+    assert "bind the answer to result" in out["result"]["error"]
+
+
+@pytest.mark.parametrize("kind, words, logged", [
+    ("SandboxUnavailable", "the sandbox did not run the code: no lock", True),
+    ("NameError", "name 'price_4417' is not defined", False),
+])
+def test_the_log_keeps_why_a_run_failed_and_not_the_codes_own_words(monkeypatch, caplog, kind, words, logged):
+    from app.core import sandbox_process
+    monkeypatch.setattr(sandbox_process, "run_in_process", lambda *a, **k: {
+        "success": False, "error": words, "error_type": kind, "stdout": "", "result": None, "exit_code": 3})
+    with caplog.at_level("WARNING", logger=cr.__name__):
+        out = run("result = 1")
+    assert out["ok"] is False and out["result"]["error"] == words and out["result"]["error_type"] == kind
+    line, = [r.getMessage() for r in caplog.records if r.name == cr.__name__]
+    assert line.startswith(f"run_code failed: {kind}, exit code 3") and (words in line) is logged
 
 
 class _FakeKernel:

@@ -14,6 +14,7 @@ the reply says so every time.
 """
 from __future__ import annotations
 
+import logging
 import sys
 from typing import Any
 
@@ -21,6 +22,8 @@ from app.agents.core.tool_registry import Statement, ToolCall, tool
 from app.lib.formula_registry import Param
 
 NAME = "run_code"
+
+_LOG = logging.getLogger(__name__)
 
 #: Seconds one run may take; a run that passes it is stopped and reported.
 TIME_LIMIT_S = 10
@@ -119,6 +122,12 @@ async def handle_run_code(call: ToolCall) -> dict:
     ran = await off_loop_in("sandbox", run_in_process, code, dict(values), TIME_LIMIT_S)
     printed = ran.get("stdout") or ""
     if not ran.get("success"):
+        # Why it failed, kept in the server's log. The sandbox's own reason in
+        # full; of the code's own error only its type, since its words may
+        # carry a document's or a user's figures.
+        kind = ran.get("error_type")
+        _LOG.warning("run_code failed: %s, exit code %s%s", kind, ran.get("exit_code"),
+                     f": {ran.get('error')}" if kind == "SandboxUnavailable" else "")
         return _error(ran.get("error") or "the code failed", error_type=ran.get("error_type"),
                       printed=printed)
     value = ran.get("result")

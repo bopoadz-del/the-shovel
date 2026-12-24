@@ -43,8 +43,9 @@ _slots = threading.BoundedSemaphore(AT_ONCE)
 _ROOT = str(Path(__file__).resolve().parent.parent.parent)
 
 
-def _stopped(error: str, error_type: str) -> Dict[str, Any]:
-    return {"success": False, "error": error, "error_type": error_type, "stdout": "", "result": None}
+def _stopped(error: str, error_type: str, exit_code: Optional[int] = None) -> Dict[str, Any]:
+    return {"success": False, "error": error, "error_type": error_type, "stdout": "", "result": None,
+            "exit_code": exit_code}
 
 
 def _cap_on_windows(process: subprocess.Popen, memory_mb: int) -> Optional[int]:
@@ -156,9 +157,12 @@ def _run(request: str, folder: str, time_limit_s: float, memory_mb: int) -> Dict
         except ValueError:
             return _stopped(f"the run was stopped by the system (exit code {process.returncode}); "
                             f"the usual cause is passing the memory limit of {memory_mb} MB",
-                            "MemoryError")
+                            "MemoryError", process.returncode)
         if not isinstance(reply, dict) or "success" not in reply:
-            return _stopped("the run gave no readable reply", "RuntimeError")
-        return reply
+            return _stopped("the run gave no readable reply", "RuntimeError", process.returncode)
+        if process.returncode != 0 and reply["success"]:
+            return _stopped(f"the run ended with exit code {process.returncode}, so its result "
+                            "is not used", "RuntimeError", process.returncode)
+        return {**reply, "exit_code": process.returncode}
     finally:
         _close_job(job)

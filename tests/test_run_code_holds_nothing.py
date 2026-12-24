@@ -12,7 +12,8 @@ REACH = [
 
 @pytest.mark.parametrize("code", REACH)
 def test_no_file_and_no_network(code):
-    assert run_in_process(code, {}, 10)["success"] is False
+    out = run_in_process(code, {}, 10)
+    assert out["success"] is False and out["error_type"] != "SandboxUnavailable"
     assert not os.path.exists("/tmp/run_code_wrote.npy")
 
 def test_a_sum_written_with_plus_equals_runs():
