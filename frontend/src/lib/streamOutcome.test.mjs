@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { INTERRUPTED_MESSAGE, STOPPED_MESSAGE, isInterruptedStream, stoppedBubbleContent } from './streamOutcome.js'
+import { INTERRUPTED_MESSAGE, STOPPED_MESSAGE, brokenOffBubble, isInterruptedStream, isUnstoredBrokenAnswer, stoppedBubbleContent } from './streamOutcome.js'
 
 test('a stream that closed with no end event and no text is interrupted', () => {
   assert.equal(isInterruptedStream(false, ''), true)
@@ -221,4 +221,25 @@ test('the wait returns the answer of a turn that ran past the limit', async () =
     assert.deepEqual(rows, [U('q1'), A('done')])
   }
   assert.equal(typeof STILL_RUNNING_MESSAGE, 'string')
+})
+
+test('an answer that breaks off on an error keeps its words, with the error under them', () => {
+  for (const [words, error] of [['The first month comes to 120.', 'Timed out.'], ['| A | 1 |\n', 'The service is busy.']]) {
+    const bubble = { content: words }
+    Object.assign(bubble, brokenOffBubble(bubble, error))
+    assert.deepEqual(bubble, { content: words, brokeOff: error }) // the words alone stay the answer
+    assert.deepEqual(brokenOffBubble(bubble, 'A second error.'), {}) // said once
+  }
+  for (const nothing of ['', '  \n', undefined]) {
+    const bubble = { content: nothing }
+    Object.assign(bubble, brokenOffBubble(bubble, 'Timed out.'))
+    assert.deepEqual(bubble, { content: 'Timed out.', error: true })
+    assert.deepEqual(brokenOffBubble(bubble, 'A second error.'), {})
+  }
+})
+
+test('only a broken answer the server never stored has nothing behind it', () => {
+  assert.equal(isUnstoredBrokenAnswer({ brokeOff: 'Timed out.' }), true)
+  assert.equal(isUnstoredBrokenAnswer({ brokeOff: 'Timed out.', storedId: 'm1' }), false)
+  assert.equal(isUnstoredBrokenAnswer({}), false)
 })

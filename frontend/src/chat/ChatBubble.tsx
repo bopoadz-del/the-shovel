@@ -113,6 +113,13 @@ function ChatBubble({ message, onDownload, onExport, onCitation }: Props) {
           )}
         </div>
 
+        {message.brokeOff && (
+          <div className="chat-bubble__broke-off" role="alert">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>{message.brokeOff}</span>
+          </div>
+        )}
+
         {/* Rule 5 of the answer contract: the lead above is the answer; the
             supporting text the contract moved out of it travels here, word
             for word, under the answer, shown open; the user may close it. It sits
@@ -197,6 +204,7 @@ function propsEqual(prev: Props, next: Props): boolean {
     a.details === b.details &&
     !!a.streaming === !!b.streaming &&
     !!a.error === !!b.error &&
+    a.brokeOff === b.brokeOff &&
     a.toolStatus === b.toolStatus &&
     a.exports === b.exports &&
     a.citations === b.citations &&
