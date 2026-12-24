@@ -11,18 +11,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import {
-  checkedWord,
-  endingWords,
-  entryWords,
-  givenSource,
-  literalQuantity,
-  quantityText,
-  readSheet,
-  showNumber,
-  unitWords,
-  workingView,
-} from './workingSheet.js'
+import { checkedWord, endingWords, entryWords, givenSource, literalQuantity, originWords, quantityText, readSheet, showNumber, unitWords, workingView } from './workingSheet.js'
 
 const FIXTURES = new URL('../../../tests/fixtures/show_working/', import.meta.url)
 const recorded = (name) => JSON.parse(readFileSync(new URL(name, FIXTURES), 'utf8'))
@@ -79,8 +68,9 @@ test("each check code records is shown as what code recorded, two givens each", 
     ['user', 'your words'],
     ['calculator', 'a calculation'],
     ['passage', 'a retrieved passage'],
-    [true, 'checked'],
-    ['a_kind_added_later', 'checked'],
+    ['tool', 'a platform look-up'],
+    [true, 'a checked value'],
+    ['a_kind_added_later', 'a checked value'],
   ]
   for (const [checked, word] of cases) {
     for (const value of [450000, 1.75]) {
@@ -108,12 +98,37 @@ test("a given code did not check is shown as not checked, whatever label the mod
   }
 })
 
+test('a given whose source was confirmed is shown with that source, by name and page', () => {
+  const cases = [
+    [{ source: 'project_corpus', kind: 'passage', doc_id: 'd1', doc_name: 'Conditions.pdf', page: 12 }, 'Conditions.pdf, p. 12'],
+    [{ source: 'general_knowledge', kind: 'entry', doc_name: 'Curing guide', page: null }, 'Curing guide'],
+    [{ source: 'project_corpus', kind: 'passage', doc_id: 'd9' }, 'a retrieved passage'],
+    [{ source: 'user_input', kind: 'user' }, 'your words'],
+    [{ source: 'user_input', kind: 'user', in_words: true }, 'your words (not written in these digits)'],
+    [{ source: 'calculator', kind: 'step', step: 's2' }, 'a calculation'],
+    [{ source: 'calculator', kind: 'tool', formula: 'Bill rows' }, 'a platform look-up'],
+  ]
+  for (const [origin, words] of cases) {
+    assert.equal(originWords(origin), words, JSON.stringify(origin))
+    assert.equal(givenSource({ id: 'g1', value: 7, source: 'the label', origin, checked: 'passage' }), words)
+  }
+})
+
+test('a source the turn does not hold is never shown: the mark is, else nothing', () => {
+  const origin = { source: null, stated: 'bill p. 14' }
+  assert.equal(originWords(origin), '')
+  assert.equal(givenSource({ id: 'g1', value: 7, source: 'bill p. 14', origin, checked: 'user' }), 'your words')
+  assert.equal(givenSource({ id: 'g1', value: 7, source: 'bill p. 14', origin }), '')
+  for (const none of [undefined, null, 'user', [], {}]) assert.equal(originWords(none), '')
+})
+
 test('checkedWord on its own, two inputs per word', () => {
   assert.equal(checkedWord('user'), 'your words')
   assert.equal(checkedWord('calculator'), 'a calculation')
   assert.equal(checkedWord('passage'), 'a retrieved passage')
-  assert.equal(checkedWord(true), 'checked')
-  assert.equal(checkedWord('later'), 'checked')
+  assert.equal(checkedWord('tool'), 'a platform look-up')
+  assert.equal(checkedWord(true), 'a checked value')
+  assert.equal(checkedWord('later'), 'a checked value')
   assert.equal(checkedWord(undefined), '')
   assert.equal(checkedWord(0), '')
 })

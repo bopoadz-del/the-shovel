@@ -10,8 +10,8 @@
  *   • the operator's own words;
  *   • a retrieved document chunk.
  * A figure with none of these is listed too, with the backend's own words that
- * no step result holds it. The marks are for the reader: the answer itself is
- * never changed by them.
+ * no source was found, or which source the working names that does not hold it.
+ * The marks are for the reader: the answer itself is never changed by them.
  *
  * No fetching here, and no internal identifiers reach the screen: the badge
  * renders a fixed vocabulary, the formula name is humanised + guarded, and an
@@ -22,6 +22,7 @@ import { useState } from 'react'
 import { Calculator, FileText, MessageSquare } from 'lucide-react'
 import type { CitedSource } from './SourcesList'
 import { textLeaksInternalCode } from './userFacingText'
+import { originWords } from './workingSheet'
 import './WhyThisAnswer.css'
 
 /** One calculator input and where its value came from (S-12a/S-12b). */
@@ -37,7 +38,7 @@ export interface ProvenanceEntry {
   figure: string
   source: string | null
   /** The step (or run) whose result the figure is, and the words shown for it:
-   *  "traces to s3" / "no step result holds this figure". */
+   *  "traces to s3" / "no source found". */
   traces_to?: string | null
   flag?: string
   /** calculator entries */
@@ -50,12 +51,13 @@ export interface ProvenanceEntry {
   defaults?: string[]
   /** retrieval entries */
   doc_name?: string
+  page?: number | null
   page_or_section?: string
   layer_label?: string
-  /** B11: the chunk's own sentence the figure came from, and any competing
-   *  figures the chunk states in the same unit (listed, not silently dropped). */
+  /** The passage's own sentence, when one sentence alone states the figure. */
   sentence?: string
-  competing?: string[]
+  /** The other givens or steps that hold the same figure, each with its source. */
+  also?: Array<{ source?: string; step?: string; doc_name?: string; page?: number | null }>
 }
 
 interface Props {
@@ -211,6 +213,7 @@ function CalcRow({
         </div>
         {formula && <div className="why-row__formula">{formula}</div>}
         {e.step && e.flag && <div className="why-row__where">{e.flag}</div>}
+        <AlsoHeld e={e} />
         <CalcInputs
           inputs={inputs}
           open={open}
@@ -239,6 +242,12 @@ const TIER: Record<string, { label: string; tone: string }> = {
   general_knowledge: { label: 'General', tone: 'warn' },
 }
 
+/** The other sources that hold the same figure, each named once. */
+function AlsoHeld({ e }: { e: ProvenanceEntry }) {
+  const also = [...new Set((Array.isArray(e.also) ? e.also : []).map(originWords).filter(Boolean))]
+  return also.length > 0 ? <div className="why-row__also">Also: {also.join('; ')}</div> : null
+}
+
 /** A figure no user word, document or finished calculation accounts for: the
  *  figure as the answer wrote it, with the backend's mark. */
 function MarkedRow({ e }: { e: ProvenanceEntry }) {
@@ -258,11 +267,11 @@ function MarkedRow({ e }: { e: ProvenanceEntry }) {
 function SimpleRow({ e }: { e: ProvenanceEntry }) {
   const isUser = e.source === 'user_input'
   const Icon = isUser ? MessageSquare : FileText
+  const page = e.page_or_section || (typeof e.page === 'number' ? `p. ${e.page}` : '')
   const where = isUser
     ? 'From your message'
-    : [e.doc_name, e.layer_label, e.page_or_section].filter(Boolean).join(' · ') || 'From a retrieved document'
+    : [e.doc_name, e.layer_label, page].filter(Boolean).join(' · ') || 'From a retrieved document'
   const tier = e.source ? TIER[e.source] : undefined
-  const competing = Array.isArray(e.competing) && e.competing.length > 0 ? e.competing : []
   return (
     <li className="why-row" data-source={isUser ? 'user' : 'document'}>
       <Icon className="why-row__icon" aria-hidden />
@@ -271,11 +280,9 @@ function SimpleRow({ e }: { e: ProvenanceEntry }) {
           <span className="why-row__figure">{e.figure}</span>
           {tier && <span className={`why-badge why-badge--${tier.tone}`}>{tier.label}</span>}
         </div>
-        <div className="why-row__where">{where}</div>
+        <div className="why-row__where">{(isUser && e.flag) || where}</div>
         {e.sentence && <div className="why-row__sentence">{e.sentence}</div>}
-        {competing.length > 0 && (
-          <div className="why-row__competing">Also in this source: {competing.join(', ')}</div>
-        )}
+        <AlsoHeld e={e} />
       </div>
     </li>
   )

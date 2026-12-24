@@ -9,7 +9,9 @@
       "formula": "formula:arithmetic_step",
       "inputs": {},
       "step": "s2",
-      "unit": "m3"
+      "unit": "m3",
+      "traces_to": "s2",
+      "flag": "traces to s2"
     }
   ],
   "sheet": {
@@ -22,6 +24,10 @@
         "value": 40.0,
         "unit": "m3",
         "source": "user",
+        "origin": {
+          "kind": "user",
+          "source": "user_input"
+        },
         "checked": "user",
         "unit_shown": "m³"
       }

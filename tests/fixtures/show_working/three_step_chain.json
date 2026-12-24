@@ -9,7 +9,9 @@
       "formula": "formula:arithmetic_step",
       "inputs": {},
       "step": "s3",
-      "unit": "m*m*nr*nr"
+      "unit": "m2",
+      "traces_to": "s3",
+      "flag": "traces to s3"
     }
   ],
   "sheet": {
@@ -22,6 +24,10 @@
         "value": 12.0,
         "unit": "m",
         "source": "user",
+        "origin": {
+          "kind": "user",
+          "source": "user_input"
+        },
         "checked": "user",
         "unit_shown": "m"
       },
@@ -31,6 +37,10 @@
         "value": 0.6,
         "unit": "m",
         "source": "user",
+        "origin": {
+          "kind": "user",
+          "source": "user_input"
+        },
         "checked": "user",
         "unit_shown": "m"
       },
@@ -40,6 +50,10 @@
         "value": 7.0,
         "unit": "nr",
         "source": "user",
+        "origin": {
+          "kind": "user",
+          "source": "user_input"
+        },
         "checked": "user",
         "unit_shown": "nr"
       },
@@ -49,6 +63,11 @@
         "value": 2.0,
         "unit": "nr",
         "source": "spec",
+        "origin": {
+          "source": null,
+          "stated": "spec",
+          "by_words": true
+        },
         "checked": "user",
         "unit_shown": "nr"
       }
