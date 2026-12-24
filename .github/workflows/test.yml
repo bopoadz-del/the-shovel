@@ -244,6 +244,9 @@ jobs:
         # the PostgreSQL shards do. Coverage goes to this shard's own file;
         # the reports and the floor are produced from all shards combined in
         # the `test (<profile>)` job.
+        # --cov-append: without it each process first erases the coverage files
+        # it finds, and the recorder writes to them during the run. The folder is
+        # new on every runner, so nothing old is added.
         # test-plan/args.txt is `tests/ --ignore=tests/browser`, or the chosen
         # files. Exit 5 is "nothing selected": it passes only for a chosen list
         # (all of it may be serial tests, which the next step runs), and the
@@ -255,7 +258,7 @@ jobs:
             -n auto --dist loadfile -m "not serial" \
             --splits ${{ needs.changes.outputs.sqlite_count }} --group ${{ matrix.shard }} \
             --durations-path durations-${{ matrix.shard }}.json \
-            --cov=app --cov-report= || rc=$?
+            --cov=app --cov-append --cov-report= || rc=$?
           [ "$rc" -eq 0 ] || { [ "$rc" -eq 5 ] && [ "${{ needs.changes.outputs.mode }}" = "chosen" ]; }
         env:
           ENV: testing
@@ -606,7 +609,7 @@ jobs:
             -n auto --dist loadfile -m 'not serial' \
             --splits ${{ needs.changes.outputs.postgres_count }} --group ${{ matrix.shard }} \
             --durations-path durations-${{ matrix.shard }}.json --store-durations \
-            --cov=app --cov-report= || rc=$?
+            --cov=app --cov-append --cov-report= || rc=$?
           # 5 = nothing selected: see the same step of test-shard.
           [ "$rc" -eq 0 ] || { [ "$rc" -eq 5 ] && [ "${{ needs.changes.outputs.mode }}" = "chosen" ]; }
         env:

@@ -2,6 +2,9 @@
 
     AFFECTED_TESTS_DIR=out python -m pytest -p scripts.affected_tests_record tests/ --cov=app
 
+With pytest-xdist add ``--cov-append``: without it each process begins by erasing
+the coverage files it finds, and this plugin writes to them during the run.
+
 Coverage says which lines of ``app`` ran. It does not say what a test read:
 a catalogue file, a list of the modules in a folder, the source of a module it
 scans. This plugin records those, and it labels coverage with the test FILE

@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts.affected_tests_record import EVERY, Recorder, _is_test_frame, _source_of, function_name
 from tests import _reach_repo as repo
@@ -141,3 +143,15 @@ def test_a_fault_of_the_recorder_is_counted(tmp_path, errors, expected):
     for error in errors:
         recorder.fault(error)
     assert recorder.as_json()["faults"] == expected
+
+
+@pytest.mark.parametrize("job", ["test-shard", "test-postgres-shard"])
+def test_a_recorded_run_with_workers_erases_no_coverage_file(job):
+    """The recorder writes to the coverage files during the run. A process that
+    starts by erasing them leaves another one writing to a file that is gone,
+    and the job fails with every test passed (#1046, first run)."""
+    path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "test.yml"
+    steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"][job]["steps"]
+    runs = [s["run"] for s in steps if "affected_tests_record" in s.get("run", "") and "-n auto" in s["run"]]
+    assert len(runs) == 1
+    assert "--cov-append" in runs[0].split()
