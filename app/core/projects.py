@@ -1479,6 +1479,10 @@ def set_document_size_if_zero(doc_id: str, size: int) -> None:
             session.commit()
 
 
+#: How much of a document's id its preview copy is named after.
+_PREVIEW_ID_CHARS = 32
+
+
 def _preview_cache_path(doc: Dict[str, Any]) -> str:
     data_dir = os.getenv("DATA_DIR", "./data")
     cache_dir = os.path.join(data_dir, "preview_cache")
@@ -1486,7 +1490,7 @@ def _preview_cache_path(doc: Dict[str, Any]) -> str:
     ext = os.path.splitext((doc.get("original_name") or "").lower())[1][:20]
     raw_id = "".join(
         c for c in str(doc.get("id") or "unknown") if c.isalnum() or c in "-_"
-    )[:32] or "unknown"
+    )[:_PREVIEW_ID_CHARS] or "unknown"
     return os.path.join(cache_dir, f"{raw_id}{ext}")
 
 
@@ -1648,6 +1652,46 @@ def _fetch_remote_document_bytes(
         extra = f"; {drive_error}" if drive_error else ""
         return None, None, "no Google Drive file id on this document" + extra
     return None, None, drive_error or "Drive download failed"
+
+
+def in_stored_data(path: str) -> bool:
+    """True for a file or folder under the document store or ``DATA_DIR``,
+    those two folders included."""
+    real = os.path.normcase(os.path.realpath(path))
+    for folder in (byte_store.store_root(), os.getenv("DATA_DIR", "./data")):
+        root = os.path.normcase(os.path.realpath(folder))
+        if real == root or real.startswith(root.rstrip(os.sep) + os.sep):
+            return True
+    return False
+
+
+def documents_of_stored_file(path: str) -> List[Dict[str, Any]]:
+    """``project_id`` and ``metadata`` of the documents whose stored file, or
+    preview copy, is the file at ``path``."""
+    real = os.path.realpath(path)
+    name = os.path.basename(real)
+
+    def leads_here(candidate: Optional[str]) -> bool:
+        return bool(candidate) and (
+            os.path.normcase(os.path.realpath(candidate)) == os.path.normcase(real))
+
+    _ensure_db()
+    with SessionLocal() as session:
+        rows = session.execute(
+            select(Document.id, Document.project_id, Document.original_name,
+                   Document.stored_as, Document.file_path, Document.metadata_)
+            .where(or_(Document.stored_as == name,
+                       Document.file_path.in_([path, real]),
+                       func.substr(Document.id, 1, _PREVIEW_ID_CHARS)
+                       == os.path.splitext(name)[0]))
+        ).all()
+    return [
+        {"project_id": r.project_id, "metadata": coerce_document_metadata(r.metadata_)}
+        for r in rows
+        if leads_here(r.file_path)
+        or leads_here(r.stored_as and os.path.join(byte_store.store_root(), r.stored_as))
+        or leads_here(_preview_cache_path({"id": r.id, "original_name": r.original_name}))
+    ]
 
 
 def materialize_document_file(doc: Dict[str, Any]) -> Tuple[Optional[str], str]:

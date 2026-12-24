@@ -130,6 +130,8 @@ class UniversalBlock(ABC):
         params: Dict,
         start: float,
     ) -> Dict:
+        from app.core.privileges import as_asked
+
         return {
             "block": self.name,
             "request_id": request_id,
@@ -140,7 +142,7 @@ class UniversalBlock(ABC):
             "metadata": {
                 "version": self.version,
                 "validation_errors": errors,
-                **params,
+                **as_asked(params),
             },
             "processing_time_ms": int((time.time() - start) * 1000),
         }
@@ -203,9 +205,26 @@ class UniversalBlock(ABC):
     async def process(self, input_data: Any, params: Dict = None) -> Dict:
         """Main processing - implement in subclass"""
         pass
-    
+
+    async def process_for_caller(self, input_data: Any, params: Dict) -> Any:
+        """``process``, where a stored file the caller may not open is a file
+        that is not there (``privileges.without_hidden_files``)."""
+        from app.core import privileges
+
+        if not privileges.reads_only_own():
+            return await self.process(input_data, params)
+        from app.core.offload import off_loop
+
+        # Reads the disk and the database: never on the event loop.
+        (input_data, params), marked = await off_loop(
+            privileges.without_hidden_files, (input_data, params))
+        result = await self.process(input_data, params)
+        return privileges.as_asked(result) if marked else result
+
     async def execute(self, input_data: Any, params: Dict = None) -> Dict:
         """Execute with timing and error handling"""
+        from app.core import privileges
+
         start = time.time()
         request_id = str(uuid.uuid4())[:12]
         params = params or {}
@@ -226,7 +245,7 @@ class UniversalBlock(ABC):
             return self._input_validation_failure(field_errors, request_id, params, start)
         
         try:
-            result = await self.process(input_data, params)
+            result = await self.process_for_caller(input_data, params)
             # Respect error status returned by process()
             if isinstance(result, dict) and result.get("status") == "error":
                 status = "error"
@@ -235,10 +254,12 @@ class UniversalBlock(ABC):
                 status = "success"
                 confidence = result.get("confidence", None) if isinstance(result, dict) else None
         except Exception as e:
-            result = {"error": str(e)}
+            result = {"error": privileges.as_asked(str(e))}
             status = "error"
             confidence = 0.0
-        
+
+        # The answer repeats the params: with the paths as the caller wrote them.
+        params = privileges.as_asked(params)
         execution_time = int((time.time() - start) * 1000)
         self.execution_count += 1
         self.total_execution_time += execution_time
