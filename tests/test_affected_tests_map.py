@@ -2,7 +2,11 @@
 built from less than the whole run."""
 from __future__ import annotations
 
+import ast
 import json
+import re
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -89,3 +93,33 @@ def test_only_what_outlives_the_call_is_kept(frame, expected):
 @pytest.mark.parametrize("files, folders", [(["a/b/c.txt"], {".", "a", "a/b"}), (["d.txt"], {"."})])
 def test_every_folder_above_a_file_is_known(files, folders):
     assert folders_of(files) == folders
+
+
+ROOT = Path(__file__).resolve().parents[1]
+JOB = (ROOT / ".github/workflows/affected-tests-map.yml").read_text(encoding="utf-8")
+
+
+def _packages(script: str, seen: set[str]) -> set[str]:
+    """Every package ``scripts/<script>.py`` imports, also through this repository's own scripts."""
+    if script in seen:
+        return set()
+    seen.add(script)
+    found: set[str] = set()
+    for node in ast.walk(ast.parse((ROOT / f"scripts/{script}.py").read_text(encoding="utf-8"))):
+        names = ([node.module] if isinstance(node, ast.ImportFrom) and node.module else
+                 [alias.name for alias in node.names] if isinstance(node, ast.Import) else [])
+        for name in names:
+            top, _dot, rest = name.partition(".")
+            found |= _packages(rest, seen) if top == "scripts" else {top}
+    return found - set(sys.stdlib_module_names)
+
+
+@pytest.mark.parametrize("script", ["affected_tests_map", "affected_tests_record"])
+def test_the_job_installs_every_package_the_map_builder_imports(script):
+    """The job runs on a bare machine: a package it does not install stops the
+    map, and every pull request then runs the whole suite."""
+    pattern = re.search(r"grep -E '([^']+)' requirements\.txt \| xargs pip install", JOB)
+    pinned = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    installed = {re.split(r"[\[=]", line)[0] for line in pinned if re.search(pattern.group(1), line)}
+    needed = _packages(script, set())
+    assert needed and needed <= installed, needed - installed

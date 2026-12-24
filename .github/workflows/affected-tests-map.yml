@@ -73,7 +73,8 @@ jobs:
       - name: Build the map
         if: steps.left.outputs.records == 'true'
         run: |
-          pip install "$(grep -E '^coverage\[toml\]==' requirements.txt)"
+          # The two packages the map builder imports, at the versions the suite ran on.
+          grep -E '^(coverage\[toml\]|pytest)==' requirements.txt | xargs pip install
           mkdir -p test-map
           python -m scripts.affected_tests_map --records left --commit "$SHA" --shards "$SHARDS" \
             --durations left/test-durations/test_durations.json \
