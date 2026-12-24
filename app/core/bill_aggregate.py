@@ -689,12 +689,17 @@ def _row_cells(row: SheetRow) -> tuple[str, ...]:
 #: The headings a text search names, and the sections listed under each.
 HEADINGS_NAMED, SECTIONS_NAMED = 10, 12
 
+#: The share of a reply the headings named may take, as serialised: the rows
+#: that match are what was asked for, so the headings never push them out.
+HEADINGS_ROOM = (row_ids.PAGE_CHARS - row_ids.RESERVE_CHARS) // 4
+
 
 def _headed_by(secs: Sequence[Section], needle: str, section: int | None) -> dict[str, Any]:
     """The headings that print ``needle`` and the sections under each. A bill
     often prints the item in the heading and only its depth or size in the
     row, so rows alone would read as "the bill does not have it". Facts only:
-    no row is chosen by them; empty when no heading prints the text."""
+    no row is chosen by them; empty when no heading prints the text. As many
+    are named as :data:`HEADINGS_ROOM` holds; ``headings_total`` counts all."""
     held: dict[str, list[int]] = {}
     for s, sec in enumerate(secs, start=1):
         if section is None or s == section:
@@ -703,9 +708,11 @@ def _headed_by(secs: Sequence[Section], needle: str, section: int | None) -> dic
                     held.setdefault(level, []).append(s)
     if not held:
         return {}
-    return {"headings_total": len(held), "headings_with_the_text": [
-        {"heading": _echoed(level), "sections": found[:SECTIONS_NAMED], "sections_total": len(found)}
-        for level, found in list(held.items())[:HEADINGS_NAMED]]}
+    named = [{"heading": _echoed(level), "sections": found[:SECTIONS_NAMED], "sections_total": len(found)}
+             for level, found in list(held.items())[:HEADINGS_NAMED]]
+    while len(named) > 1 and 3 * len(json.dumps(named, default=str)) > HEADINGS_ROOM:
+        named.pop()
+    return {"headings_total": len(held), "headings_with_the_text": named}
 
 
 def find_rows(

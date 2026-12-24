@@ -1233,6 +1233,20 @@ def test_a_text_no_heading_prints_carries_no_heading(tmp_path, bill, text):
     assert "headings_with_the_text" not in out and "headings_total" not in out
 
 
+@pytest.mark.parametrize("letters, count", [(185, 24), (95, 40)])
+def test_long_headings_never_push_out_the_rows_that_match(tmp_path, letters, count):
+    """A letter outside ASCII takes six characters of a reply."""
+    word = "\u062d\u0641\u0631"
+    bill = [_row(("Bill", f"{word} {n % 10} " + "\u0628" * letters), n, "", f"{word} {n}", "m", "1")
+            for n in range(1, count + 1)]
+    items = _items(tmp_path, bill)
+    out = agg.find_rows(items, word)
+    assert out["matches_total"] == count and out["rows"] and "refused" not in out
+    assert out["headings_total"] == 10 and 1 <= len(out["headings_with_the_text"]) < 10
+    pages = [agg.find_rows(items, word, page=p) for p in range(1, out["pages"] + 1)]
+    assert sum(len(p["rows"]) for p in pages) == count and not any("refused" in p for p in pages)
+
+
 @pytest.mark.parametrize("count", [40, 23])
 def test_the_headings_named_are_bounded_and_say_how_many_there_are(tmp_path, count):
     bill = [_row(("Bill", f"Pipe size {n}"), n, "", f"laying {n}", "m", "1") for n in range(1, count + 1)]

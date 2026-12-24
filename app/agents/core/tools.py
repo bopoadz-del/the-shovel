@@ -182,7 +182,8 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                     " A long document comes in parts: the reply says where this part "
                     "ends (read_to of the document's length) and its next field gives the "
                     "call for the following part (start). A search result gives "
-                    "pieces of a page; page opens that page whole, or in parts."
+                    "pieces of a page; page opens the text that holds that page, and page_says "
+                    "where that text begins and ends: cite the page the words stand on."
                 ),
                 "parameters": {
                     "type": "object",

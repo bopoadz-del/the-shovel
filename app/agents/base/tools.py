@@ -382,6 +382,7 @@ async def handle_fetch_document(call: ToolCall) -> dict:
                      f"call fetch_document again with document_id={doc.get('id')} "
                      f"and start={read_to} for the next part"),
             "source": content["source"],
+            **({"page_says": content["page_says"]} if content.get("page_says") else {}),
             "partial_read": content.get("partial_read"),
             "content": body,
         }

@@ -5052,17 +5052,48 @@ def _fetch_corpora(project_id: str) -> list[tuple[str, str]]:
     return libraries + document_ref.places(project_id)[1:]
 
 
-def _page_start(texts: list[str], pages: list[int | None], page: int) -> tuple[int, str | None]:
-    """``(character, error)``: where ``page`` begins in the document's joined
-    chunk texts. A page the text does not hold is an error naming the pages it
-    does; another page is never opened in its place."""
-    held = sorted({p for p in pages if p is not None})
-    if not held or len(pages) != len(texts):
-        return 0, "this document's text carries no page numbers; read it by start, or search inside it by document_id"
-    if page not in held:
-        return 0, (f"page {page} holds no text in this document; "
-                   f"its text is on {len(held)} pages between {held[0]} and {held[-1]}")
-    return sum(len(t) + 2 for t in texts[:pages.index(page)]), None
+def _page_span(
+    texts: list[str], pages: list[int | None], page: int,
+    read: int | None = None, of: int | None = None,
+) -> tuple[tuple[int, int, str] | None, str | None]:
+    """``((start, end, says), error)``: the characters of the document's joined
+    chunk texts that hold ``page``, and in words what they are.
+
+    A stored page is the page a chunk's text STARTS on, so the top of a page,
+    or a whole short page, lies in the chunk begun before it: the span starts
+    there and says so. ``read`` and ``of`` are the pages read and the pages in
+    the file, where the ledger holds them. An error is a page past those, a
+    page before the text begins, or one no stored page number reaches; no other
+    page is opened in its place."""
+    if len(pages) != len(texts) or not any(p is not None for p in pages):
+        return None, "this document's text carries no page numbers; read it by start, or search inside it by document_id"
+    if of and page > of:
+        return None, f"this document has {of} pages; there is no page {page}"
+    if read and page > read and page not in pages:
+        return None, f"page {page} was not read, so what it holds is not known: {read} of this document's pages were read"
+    at = [sum(len(t) + 2 for t in texts[:i]) for i in range(len(texts) + 1)]
+    here = next((i for i, p in enumerate(pages) if p is not None and p >= page), None)
+    if here is None:
+        last = max(p for p in pages if p is not None)
+        first = after = max(i for i, p in enumerate(pages) if p == last)
+        if not of:
+            return None, (f"no stored page number reaches page {page}; the last part of the text "
+                          f"begins on page {last}, read it with start={at[first]}")
+    elif here == 0 and pages[0] != page:
+        return None, f"page {page} holds no text: this document's text begins on page {pages[0]}"
+    else:
+        first = max(0, here - 1)
+        after = here if pages[here] == page else first
+    end = next((i for i in range(after + 1, len(texts)) if pages[i] not in (page, None)), len(texts))
+    begins = "a page not stored" if pages[first] is None else f"page {pages[first]}"
+    if pages[first] == page:
+        says = f"this text begins on page {page}"
+    elif page in pages:
+        says = f"this text begins on {begins}; page {page} starts inside it"
+    else:
+        says = (f"this text begins on {begins}; no part of the text starts on page {page}, so what "
+                "that page holds is inside this text, or the page holds none")
+    return (at[first], at[end], f"{says}. Its end may run on into the next page."), None
 
 
 def _fetch_document_content(
@@ -5080,8 +5111,9 @@ def _fetch_document_content(
     ``start`` is the character to begin the read at (0 = the start). A read
     begun past the end is an error naming the length, so the model can
     correct its own next call. ``read_from``/``read_to``/``of`` let a stopped
-    read be carried on from ``read_to``. ``page`` begins the read at the first
-    text of that page instead, the page number a search result carries.
+    read be carried on from ``read_to``. ``page`` reads the text that holds
+    that page instead (:func:`_page_span`), the page number a search result
+    carries, and ``content["page_says"]`` says where that text begins.
     """
     try:
         from app.core import document_ref
@@ -5126,7 +5158,7 @@ def _fetch_document_content(
     # Preferred source: the indexed RAG chunks (already extracted/cleaned).
     text = ""
     source = "chunks"
-    page_error = None
+    span, page_error = None, None
     try:
         from app.core.rag import retriever as _rag
         from app.core.rag import vector_store as _vs
@@ -5139,13 +5171,16 @@ def _fetch_document_content(
             texts = store.doc_chunk_texts(doc_project_id, [doc["id"]]).get(doc["id"], []) or []
             text = "\n\n".join(texts)
             if page is not None and text.strip():
-                start, page_error = _page_start(texts, store.doc_chunk_pages(doc_project_id, doc["id"]), page)
+                span, page_error = _page_span(
+                    texts, store.doc_chunk_pages(doc_project_id, doc["id"]), page,
+                    (doc.get("pages_ocrd") or None) if partial_note else None, doc.get("pages_in_file") or None)
     except Exception:  # noqa: BLE001 — fall through to raw extraction
         text = ""
     if not text.strip():
         source = "extracted"
         if page is not None:  # only indexed text knows its pages: say so before reading the whole file
-            return None, doc, partial_note or _page_start([], [], page)[1]
+            return None, doc, partial_note or (
+                "this document's indexed text, which carries the page numbers, could not be read; read it without page")
         try:
             from app.core.doc_index import extract_document_text
             text = extract_document_text(
@@ -5164,20 +5199,22 @@ def _fetch_document_content(
         )
 
     if page_error:
-        return None, doc, page_error
+        return None, doc, f"{page_error} ({partial_note})" if partial_note else page_error
     fetch_cap = _effective_fetch_document_max_chars()
     total = len(text)
-    start = max(0, int(start or 0))
+    start, end, says = span or (max(0, int(start or 0)), total, None)
     if start and start >= total:
         return None, doc, (
             f"start {start} is past the end of this document, which is {total} "
             f"characters; read from 0 up to {total}"
         )
-    window = text[start:start + fetch_cap]
+    window = text[start:min(end, start + fetch_cap)]
     read_to = start + len(window)
     truncated = read_to < total
     content = {"text": window, "truncated": truncated, "source": source, "layer": doc_layer,
                "read_from": start, "read_to": read_to, "of": total}
+    if says:
+        content["page_says"] = says
     if partial_note:
         # The ledger says this document was partially read; the answer for it
         # must say so too, never present the OCR'd prefix as the whole file.
