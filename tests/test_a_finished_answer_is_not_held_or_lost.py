@@ -148,6 +148,32 @@ def test_marks_read_once_are_the_marks_read_line_by_line(length, own):
     assert [one_by_one[0]["figure"], one_by_one[-1]["figure"]] == [f"{length} m", f"{own} mm"]
 
 
+@pytest.mark.parametrize("length, own", [(40, 77), (65, 31)])
+def test_the_turn_is_accounted_once_from_its_pieces(length, own):
+    msgs = [{"role": "user", "content": f"Length is {length} m."}]
+    pieces = [f"The length is {length} m.", f"Another {own} mm is my own."]
+    trail, counts = loop._account(pieces, "\n".join(pieces), msgs)
+    assert [(e["figure"], e["source"]) for e in trail] == [(f"{length} m", "user_input"), (f"{own} mm", None)]
+    assert counts["figures_unsourced"] == [f"{own} mm"] and counts["passages_read"] == 0
+
+
+@pytest.mark.parametrize("words, late", [(["One. ", "Two. "], False), ([], True)])
+def test_a_reply_that_finished_is_passed_on_as_it_came(words, late):
+    """Its own ending is the last thing read, in time or not."""
+    ending = {"status": "success", "message": {"content": "".join(words)}, "finish_reason": "stop"}
+
+    async def reply():
+        for w in words:
+            yield "content", w
+        yield "done", ending
+        yield "content", "after the end"
+
+    async def read():
+        return [e async for e in loop._in_time(reply(), 0.0 if late else float("inf"))]
+
+    assert asyncio.run(read()) == [*(("content", w) for w in words), ("done", ending)]
+
+
 def test_marks_that_cannot_be_read_never_break_the_answer(monkeypatch):
     _seen, results = _chain(monkeypatch, 2)
 

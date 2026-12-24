@@ -540,9 +540,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         opening.clear()
         opening_marks.clear()
 
-    def _given_marked(on_sheet: Dict[str, Any]) -> Dict[str, Any]:
-        return sheet.mark_given(on_sheet, _given_check(_trail()))
-
     def _flush() -> Optional[Dict[str, Any]]:
         text = "".join(opening)
         opening.clear()
@@ -778,7 +775,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 work, problems = sheet.apply_update(work, args)
                 # A given is checked when it is written: against the user's
                 # messages, the passages and the calculator results so far.
-                work = await off_loop(_given_marked, work)
+                work = await off_loop(lambda on_sheet: sheet.mark_given(on_sheet, _given_check(_trail())), work)
                 result_of_call = {"ok": not problems, "problems": problems}
                 if problems:
                     result_of_call["error"] = "; ".join(problems)
@@ -787,7 +784,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 step_id = str(args.get("step") or "")
                 # Checked again before a step runs: a passage fetched after
                 # the given was written counts too.
-                work = await off_loop(_given_marked, work)
+                work = await off_loop(lambda on_sheet: sheet.mark_given(on_sheet, _given_check(_trail())), work)
                 work = await off_loop(sheet.run_step, work, step_id, call.get("id") or "")
                 entry = next((s for s in work["steps"] if s.get("id") == step_id), {})
                 result_of_call = {"ok": entry.get("status") == "done", "step": entry}
