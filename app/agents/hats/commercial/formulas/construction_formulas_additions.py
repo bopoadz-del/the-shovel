@@ -154,8 +154,8 @@ def calculate_interim_payment(
 
     FIDIC Red Book Clause 14.3: the Engineer issues an Interim Payment
     Certificate within 28 days of receiving the Statement. Retention is
-    deducted per Clause 14.3 unless the limit (typically 5% of Accepted
-    Contract Amount) has been reached.
+    deducted at the rate given; a limit on it is the contract's to state, and
+    none is given here.
 
     Args:
         gross_valuation: Certified gross amount for this period.
@@ -185,8 +185,8 @@ def calculate_interim_payment(
         "calculation": f"{gross} - ({gross} x {retention_percent}%) = {round(net_payment, 2)}",
         "standard": "FIDIC Red Book Clause 14.3",
         "note": (
-            "Retention at the rate given; FIDIC cap is 5% of Accepted Contract Amount. "
-            "Verify if retention cap has been reached on this project."
+            "Retention at the rate given. No retention limit is applied here: if the "
+            "contract states one, compare the retention held to date with it."
         ),
     }
 
