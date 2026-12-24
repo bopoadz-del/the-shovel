@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Calendar date step",
-    "described_as": "The calendar days between two dates, or the date a whole number of days, weeks, months or years before or after a date. The count is the elapsed difference; the days counting both dates, and the working days among them when the weekly days off are given, stand beside it. A month or a year keeps the same day of the month, or the last day of a shorter month.",
+    "described_as": "The calendar days between two dates, or the date a whole number of days, weeks, months or years before or after a date. The count is the elapsed difference; the days counting both dates, and the working days among them when the weekly days off are given, stand beside it. A number of days with the weekly days off given is stepped in working days. A month or a year keeps the same day of the month, or the last day of a shorter month.",
     "inputs": [
       {
         "name": "start_date",
