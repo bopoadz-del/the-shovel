@@ -56,6 +56,11 @@ def _given(value: Any) -> Any:
     return None if value is None or value == "" or value == [] else value
 
 
+def _in_words(value: Any) -> str:
+    """A given value as it is printed: a list of names on one line."""
+    return ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value)
+
+
 def _vo_scope_after_ask(text: str) -> str:
     """Strip a draft-VO ask so leftover is actual works scope, if any."""
     cleaned = _DRAFT_VO_ASK_RE.sub(" ", text or "")
@@ -2439,8 +2444,8 @@ class ConstructionBoqMixin:
             vo_number, vo_description, pricing, vo_type, lines=priced_lines,
         )
         vo_document = "\n".join([vo_document] + [
-            f"{label}: {words}" for key, (label, words) in _VO_APPROVAL_NOT_GIVEN.items()
-            if stated[key] is None
+            f"{label}: {words if stated[key] is None else _in_words(stated[key])}"
+            for key, (label, words) in _VO_APPROVAL_NOT_GIVEN.items()
         ])
     
         return {

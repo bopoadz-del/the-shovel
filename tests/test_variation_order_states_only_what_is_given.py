@@ -20,6 +20,7 @@ GIVEN = [
     {"vo_number": "QX/VAR/044", "required_approvers": ["Qx Engineer", "Qx Employer"], "estimated_approval_days": 21},
     {"vo_number": 7, "required_approvers": "Qx Board", "estimated_approval_days": 0},
 ]
+PRINTED = [["Approvers: Qx Engineer, Qx Employer", "Approval days: 21"], ["Approvers: Qx Board", "Approval days: 0"]]
 BLANK = {"vo_number": None, "required_approvers": [""], "estimated_approval_days": " "}
 
 
@@ -61,9 +62,9 @@ def test_what_is_not_given_is_said_to_be_not_given(payload):
         assert "None" not in text and "VO-" not in text
 
 
-@pytest.mark.parametrize("given", GIVEN)
+@pytest.mark.parametrize("given,printed", zip(GIVEN, PRINTED, strict=True))
 @pytest.mark.parametrize("place", ["variation_data", "top level", "params"])
-def test_what_is_given_is_carried_as_given(given, place):
+def test_what_is_given_is_carried_and_printed_as_given(given, printed, place):
     if place == "variation_data":
         out = _draft(_in_detail(PRICED, given))
     elif place == "top level":
@@ -75,7 +76,9 @@ def test_what_is_given_is_carried_as_given(given, place):
     assert f"**Variation Order {given['vo_number']}**" in _chat(out)
     assert out["document_content"] == (
         f"Variation Order {given['vo_number']}\nType: mixed\nDescription: duct swap\nLines:\n"
-        "  OMIT 30 m duct A @ 700 = -21000.0\n  ADD 30 m duct B @ 950 = 28500.0\nNet: 7500.0\nTotal: 7500.0")
+        "  OMIT 30 m duct A @ 700 = -21000.0\n  ADD 30 m duct B @ 950 = 28500.0\nNet: 7500.0\nTotal: 7500.0\n"
+        + "\n".join(printed))
+    assert all(line in _chat(out) for line in printed)
 
 
 @pytest.mark.parametrize("payload,line", [
