@@ -33,7 +33,7 @@
     {
       "id": "formula:calendar_date_step",
       "fingerprint": "sha256:6164db6e88f3e377",
-      "approved": false,
+      "approved": true,
       "purpose": "Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -179,7 +179,7 @@
     {
       "id": "knowledge:cost_buildup_norms",
       "fingerprint": "sha256:ab9ee5a5e9709598",
-      "approved": false,
+      "approved": true,
       "purpose": "General build-up and planning norms for when no project document gives the figure: reinforcement per tonne, formwork per m2, structural concrete per m3, blinding, waterproofing, earthworks, lifting and planning, with the order of priority (the project's figure first, the user's figure wins) and the rules for every answer that uses a norm. Each norm used is shown with its source, and the user can change it. A shift length printed beside a rate or an output belongs to that figure only: it turns that rate into an hour and is not the project's working day. The hours a day and the days off come from the project, and more than one document may print them - the contract data, the specification's site rules, the safety plan, the programme's calendar. When the first one read gives no hours, look in the others before a general shift is used; when they differ, show the result on each.",
       "not_to_be_confused_with": [
         {
