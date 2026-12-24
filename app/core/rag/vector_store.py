@@ -1894,6 +1894,22 @@ class VectorStore:
                     out.setdefault(did, []).append(txt or "")
         return out
 
+    def doc_chunk_pages(self, project_id: str, doc_id: str) -> List[Optional[int]]:
+        """The page each chunk of one named document was read from, in the
+        order :meth:`doc_chunk_texts` gives its texts (None where the reader
+        recorded no page)."""
+        with self._lock:
+            with self._session_factory()() as session:
+                stmt = (
+                    select(self._rag_chunk_cls.page)
+                    .where(
+                        self._rag_chunk_cls.project_id == project_id,
+                        self._rag_chunk_cls.doc_id == doc_id,
+                    )
+                    .order_by(self._rag_chunk_cls.chunk_index)
+                )
+                return [p for (p,) in session.execute(stmt).all()]
+
     def chunks_for_docs(
         self,
         project_id: str,

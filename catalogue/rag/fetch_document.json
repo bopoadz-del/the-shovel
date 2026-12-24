@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Document reader",
-    "described_as": "Fetch the content of ONE specific project document by document_id or filename. A document of the company's Master Corpus opens the same way and is labelled with its layer (master_corpus); the project's own document is read first when both hold the name. Use this when the user refers to a specific or attached file. For open-ended questions across the corpus use search_project_documents instead. A long document comes in parts: the reply says where this part ends (read_to of the document's length) and its next field gives the call for the following part (start).",
+    "described_as": "Fetch the content of ONE specific project document by document_id or filename. A document of the company's Master Corpus opens the same way and is labelled with its layer (master_corpus); the project's own document is read first when both hold the name. Use this when the user refers to a specific or attached file. For open-ended questions across the corpus use search_project_documents instead. A long document comes in parts: the reply says where this part ends (read_to of the document's length) and its next field gives the call for the following part (start). A search result gives pieces of a page; page opens the text that holds that page, and page_says where that text begins and ends: cite the page the words stand on.",
     "inputs": [
       {
         "name": "document_id",

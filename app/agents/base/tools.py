@@ -334,7 +334,17 @@ async def handle_fetch_document(call: ToolCall) -> dict:
         start = max(0, int(args.get("start") or 0))
     except (TypeError, ValueError, OverflowError):
         start = 0
-    content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename, start))
+    # A page is opened as asked or refused: a value that is no page number
+    # never becomes the start of the document.
+    page = None
+    if args.get("page") not in (None, ""):
+        asked = str(args["page"]).strip()
+        page = int(asked) if asked.isdecimal() and len(asked) <= 9 else 0
+        if page < 1:
+            return {"name": name, "ok": False, "result": {
+                "status": "error", "error": f"page must be a whole number from 1, not {asked[:40]!r}"}}
+    where = (project_id, doc_id, filename, start) if page is None else (project_id, doc_id, filename, start, page)
+    content, doc, err = (await _off_loop(_fetch_document_content, *where))
     if err == document_ref.NOT_FOUND:
         searched = [(project_id, document_ref.OWN), *(await _off_loop(_fetch_corpora, project_id))]
         return {"name": name, "ok": False, "result": (
@@ -372,6 +382,7 @@ async def handle_fetch_document(call: ToolCall) -> dict:
                      f"call fetch_document again with document_id={doc.get('id')} "
                      f"and start={read_to} for the next part"),
             "source": content["source"],
+            **({"page_says": content["page_says"]} if content.get("page_says") else {}),
             "partial_read": content.get("partial_read"),
             "content": body,
         }
