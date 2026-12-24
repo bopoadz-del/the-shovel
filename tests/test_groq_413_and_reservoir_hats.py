@@ -527,11 +527,7 @@ def test_as_built_and_claim_helpers_parse_operator_facts():
     from app.containers.construction.documents import (
         _as_built_volume_facts_from_text,
     )
-    from app.containers.construction.schedule import (
-        _delay_claim_facts_from_text,
-        _draft_delay_claim_notice,
-        _operator_milestones_from_text,
-    )
+    from app.containers.construction.schedule import _operator_milestones_from_text
 
     vs = _as_built_volume_facts_from_text(
         "concrete blinding 350 m3 versus 310 m3 on 7 January 2025"
@@ -543,20 +539,6 @@ def test_as_built_and_claim_helpers_parse_operator_facts():
     # No location was given, so none is invented — the station-code pattern is gone.
     assert vs["location"] == "not stated"
     assert _as_built_volume_facts_from_text("no volumes here") is None
-
-    facts = _delay_claim_facts_from_text(M9)
-    assert facts["delay_days"] == 28
-    assert facts["rate_percent_per_day"] == 0.015
-    assert facts["clause"] == "8.8.1"
-    assert "Milestone 1" in facts["milestone"]
-    assert facts["communication"] == "Aconex"
-    assert _delay_claim_facts_from_text("no delay days") is None
-
-    notice = _draft_delay_claim_notice(facts, "2026-08-23")
-    assert notice["status"] == "success"
-    assert notice["delay_days"] == 28
-    assert "Aconex" in notice["claim_narrative"]["full_narrative"]
-    assert "0.015" in (notice.get("quantum_formula") or "")
 
     op = _operator_milestones_from_text(M1)
     assert op["time_for_completion_days"] == 852
@@ -631,18 +613,13 @@ async def test_as_built_volume_note_m12():
 
 @pytest.mark.asyncio
 async def test_delay_claim_notice_m9():
+    """No notice is written by code out of the message's words: the ask goes
+    back for its delay events, and the model reads them."""
     from app.containers.construction import ConstructionContainer
 
     out = await ConstructionContainer().claims_builder({"text": M9}, {})
-    assert out["status"] == "success"
-    assert out["delay_days"] == 28
-    assert out["rate_percent_per_day"] == 0.015
-    assert out["clause"] == "8.8.1"
-    assert "Aconex" in (out.get("communication") or "")
-    rendered = _format_claim_notice(out)
-    assert "28" in rendered
-    assert "0.015" in rendered
-    assert "Aconex" in rendered
+    assert out["status"] == "error"
+    assert "delay_events" in out["error"]
 
 
 @pytest.mark.asyncio
@@ -691,11 +668,11 @@ async def test_predispatch_claim_and_ipc(monkeypatch):
         allowed_blocks = ["construction"]
         name = "contracts-manager"
 
+    # A claim ask carries no delay events yet: no draft is put in the model's way.
     msgs = [{"role": "user", "content": M9}]
     out = await _predispatch_remaining_deliverables(_A(), msgs, "proj")
-    assert out is not None
-    assert out["name"] == "claims_builder"
-    assert "8.8.1" in msgs[-1]["content"] or "28" in msgs[-1]["content"]
+    assert out is None or out["name"] != "claims_builder"
+    assert msgs[-1]["content"] == M9
 
     msgs = [{"role": "user", "content": M7}]
     out = await _predispatch_remaining_deliverables(_A(), msgs, "proj")
