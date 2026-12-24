@@ -120,7 +120,7 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
         "rest_days": Param("-", label="weekly days off, by name"),
     },
     outputs={"elapsed_days": "d", "elapsed_weeks": "week", "days_counting_both_dates": "d",
-             "working_days": "d", "result_date": "-", "rule": "-"},
+             "working_days": "days", "result_date": "-", "rule": "-"},
     main_output="elapsed_days",
     standard="Gregorian calendar",
     when_to_use=(

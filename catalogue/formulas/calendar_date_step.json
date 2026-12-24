@@ -73,7 +73,7 @@
       },
       {
         "name": "working_days",
-        "unit": "d",
+        "unit": "days",
         "main": false
       },
       {
@@ -104,7 +104,9 @@
       "file": "app/agents/base/formulas/calendar.py"
     },
     "required_groups": [],
-    "feeds": [],
+    "feeds": [
+      "formula:crane_planning"
+    ],
     "fed_by": []
   },
   "hints": {
