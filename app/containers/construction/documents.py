@@ -860,9 +860,10 @@ class ConstructionDocumentsMixin:
 
         # Honest gate — NEVER return a conformance/APPROVED verdict without a real
         # comparison. No inputs => error, not "0 deviations, APPROVED".
-        compared: Optional[List[Any]] = None  # how many figures were compared, when that is known
+        compared: List[Any] = []  # the as-built figures that found a design figure
         if as_built_file and design_file:
-            deviations = await self._compare_as_built_to_design(as_built_file, design_file, tolerance_mm)
+            deviations = await self._compare_as_built_to_design(
+                as_built_file, design_file, tolerance_mm, compared)
             if deviations is None:
                 return {
                     "status": "error",
@@ -882,7 +883,6 @@ class ConstructionDocumentsMixin:
                     "action": "as_built_deviation_report",
                     "error": "as-built measurements supplied but no design_measurements to compare against.",
                 }
-            compared = []
             deviations = self._compare_measurement_sets(as_built_m, design_m, tolerance_mm, compared)
         else:
             return {
@@ -891,6 +891,19 @@ class ConstructionDocumentsMixin:
                 "error": (
                     "As-built deviation report requires either (as_built_file + design_file) or "
                     "(measurements + design_measurements). No comparison inputs supplied."
+                ),
+            }
+
+        # Figures on both sides, and not one pair among them: nothing was
+        # compared, so there is no deviation to count and nothing to approve.
+        if not compared:
+            return {
+                "status": "error",
+                "action": "as_built_deviation_report",
+                "error": (
+                    "No as-built measurement could be matched to a design measurement, so nothing "
+                    "was compared and no verdict is given. Measurements are matched by type, or by "
+                    "order when they carry no type, and need a number and a unit of length."
                 ),
             }
 
@@ -910,12 +923,9 @@ class ConstructionDocumentsMixin:
                 "major": len(major),
                 "minor": len(minor),
                 # The share of the compared figures that are within tolerance.
-                # It is given only when the number compared is known; no
-                # count is assumed for it.
-                **({"measurements_compared": len(compared),
-                    "conformance_percent": round(
-                        (len(compared) - len(deviations)) / len(compared) * 100, 1)}
-                   if compared else {}),
+                "measurements_compared": len(compared),
+                "conformance_percent": round(
+                    (len(compared) - len(deviations)) / len(compared) * 100, 1),
             },
             "deviations": deviations[:50],
             "critical_items": critical,

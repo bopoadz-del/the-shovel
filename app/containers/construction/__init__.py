@@ -620,7 +620,8 @@ class ConstructionContainer(
     
         return recs
     async def _compare_as_built_to_design(
-        self, as_built_path: str, design_path: str, tolerance_mm: float
+        self, as_built_path: str, design_path: str, tolerance_mm: float,
+        compared: Optional[List[Any]] = None,
     ):
         """Real dimension comparison: extract measurements from BOTH files via the
         drawing_qto block, then compare like-typed dimensions. Returns None when
@@ -644,7 +645,7 @@ class ConstructionContainer(
         dg_m = (dg or {}).get("measurements") or []
         if not ab_m or not dg_m:
             return None
-        return self._compare_measurement_sets(ab_m, dg_m, tolerance_mm)
+        return self._compare_measurement_sets(ab_m, dg_m, tolerance_mm, compared)
     def _group_submittals_by_type(self, submittals: List[Dict]) -> Dict:
         grouped: Dict = {}
         for s in submittals:
