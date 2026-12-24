@@ -16,15 +16,20 @@ export function stoppedBubbleContent(content) {
   return text.trim() ? `${text}\n\n_${STOPPED_MESSAGE}_` : STOPPED_MESSAGE
 }
 
-/** The bubble after an answer broke off on an error: the words that had
- *  arrived, kept, then what went wrong under them; the error alone when
- *  nothing had arrived. `error` marks a bubble that holds only an error:
- *  the page drops those on the next send, and never one that holds words. */
-export function brokenOffBubble(content, message) {
-  const text = String(content || '').trimEnd()
-  return text.trim()
-    ? { content: `${text}\n\n_${message}_`, error: false }
-    : { content: message, error: true }
+/** What an error does to the bubble of the answer it broke off. The words
+ *  that had arrived stay the bubble's content, and `brokeOff` holds what went
+ *  wrong: shown under them, never part of them. With no words the bubble is
+ *  the error alone (`error`), which the page drops on the next send. A bubble
+ *  that already says what went wrong keeps the first word on it. */
+export function brokenOffBubble(bubble, message) {
+  if (bubble.error || bubble.brokeOff) return {}
+  return String(bubble.content || '').trim() ? { brokeOff: message } : { content: message, error: true }
+}
+
+/** True for an answer that broke off and was never stored: the server has no
+ *  answer to download, to judge or to count for it. */
+export function isUnstoredBrokenAnswer(bubble) {
+  return Boolean(bubble.brokeOff) && !bubble.storedId
 }
 
 /** True when the stream closed without its end event and with no answer text. */

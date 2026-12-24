@@ -161,6 +161,8 @@ interface ChatMessage {
   content: string
   streaming?: boolean
   error?: boolean
+  /** What broke the answer off after some of its words had arrived; shown under them. */
+  brokeOff?: string
   /** Transient tool-activity label shown while the agent is calling tools. Cleared on first token. */
   toolStatus?: string
   /** Top retrieved sources, populated from the SSE 'end' event when RAG injection fired. */
@@ -1712,7 +1714,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, content: finalContent, streaming: false, toolStatus: undefined, sources: rawSources, exports: rawExports, provenance: rawProvenance, citations: rawCitations, coverage: rawCoverage, details: rawDetails, sheet: rawSheet, ended: rawEnded, storedId: rawStoredId }
+                    ? { ...m, content: m.error && !finalContent.trim() ? m.content : finalContent, streaming: false, toolStatus: undefined, sources: rawSources, exports: rawExports, provenance: rawProvenance, citations: rawCitations, coverage: rawCoverage, details: rawDetails, sheet: rawSheet, ended: rawEnded, storedId: rawStoredId }
                     : m
                 )
               )
@@ -1726,7 +1728,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, ...brokenOffBubble(m.content, friendly), streaming: false, toolStatus: undefined }
+                    ? { ...m, ...brokenOffBubble(m, friendly), streaming: false, toolStatus: undefined }
                     : m
                 )
               )
@@ -1775,7 +1777,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantMsgId
-                ? { ...m, ...brokenOffBubble(m.content, friendly), streaming: false, toolStatus: undefined }
+                ? { ...m, ...brokenOffBubble(m, friendly), streaming: false, toolStatus: undefined }
                 : m
             )
           )
@@ -1829,7 +1831,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
-            ? { ...m, ...brokenOffBubble(m.content, friendly), streaming: false, toolStatus: undefined }
+            ? { ...m, ...brokenOffBubble(m, friendly), streaming: false, toolStatus: undefined }
             : m
         )
       )

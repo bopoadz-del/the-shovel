@@ -72,7 +72,7 @@ const stub = {
   stopHeld: null, // a deferred the stop request waits on, when set
   firstWords: '', // what the open stream sends before it waits
   endAtOnce: false, // the stream answers and ends by itself
-  breaksOff: '', // how the stream breaks off after its first words: 'event' or 'connection'
+  breaksOff: '', // how the stream breaks off after its first words: 'event', 'connection', 'event, end' or 'event, connection'
 }
 
 globalThis.fetch = async (url, init = {}) => {
@@ -94,12 +94,13 @@ globalThis.fetch = async (url, init = {}) => {
           c.close()
           return
         }
-        if (breaksOff === 'event') {
-          c.enqueue(sse({ type: 'error', message: 'invented provider timeout' }))
+        if (breaksOff.startsWith('event')) c.enqueue(sse({ type: 'error', message: 'invented provider timeout' }))
+        if (breaksOff.endsWith('end')) c.enqueue(sse({ type: 'end' }))
+        if (breaksOff.startsWith('event') && !breaksOff.endsWith('connection')) {
           c.close()
           return
         }
-        if (breaksOff === 'connection') {
+        if (breaksOff.endsWith('connection')) {
           setTimeout(() => c.error(new TypeError('invented network failure')), 50)
           return
         }
@@ -166,6 +167,8 @@ async function mountWorkspace() {
   const ws = {
     text: () => container.textContent.replace(/\s+/g, ' ').trim(),
     box,
+    alerts: () => [...container.querySelectorAll('.chat-list [role="alert"]')],
+    wordButtons: () => container.querySelectorAll('button[aria-label="Download as Word document"]').length,
     stopButton: () => button('Stop answer'),
     sendButton: () => button('Send message'),
     async ask(words) {
@@ -247,7 +250,14 @@ test('a turn that ends by itself posts no stop and never says it was stopped', a
   ws.unmount()
 })
 
-for (const [how, words] of [['event', 'The first invented month comes to 120.'], ['connection', 'Forty invented loads a day.']]) {
+const ERROR_LINE = /try again|too long|connection|busy|unavailable|wrong/i
+
+for (const [how, words] of [
+  ['event', 'The first invented month comes to 120.'],
+  ['connection', 'Forty invented loads a day.'],
+  ['event, end', 'Two invented cranes.'],
+  ['event, connection', 'Six invented pumps.'],
+]) {
   test(`an answer that breaks off (${how}) keeps its words, with the error under them, and the next question leaves them there`, async () => {
     const ws = await mountWorkspace()
     stub.breaksOff = how
@@ -257,7 +267,9 @@ for (const [how, words] of [['event', 'The first invented month comes to 120.'],
     const shown = ws.text()
     assert.ok(shown.includes(words), `the words that arrived stay: ${shown.slice(-300)}`)
     const under = shown.slice(shown.indexOf(words) + words.length)
-    assert.match(under, /try again|too long|connection|busy|unavailable|wrong/i, `the error stands under them: ${under}`)
+    assert.match(under, ERROR_LINE, `the error stands under them: ${under}`)
+    assert.equal(ws.alerts().length, 1, 'what went wrong is said once')
+    assert.equal(ws.wordButtons(), 0, 'the server stored no answer here: nothing to download')
 
     stub.breaksOff = ''
     stub.endAtOnce = true
@@ -265,6 +277,29 @@ for (const [how, words] of [['event', 'The first invented month comes to 120.'],
     await ws.ask('And the next one?')
     await until('the next answer', () => ws.text().includes('A second invented answer.'))
     assert.ok(ws.text().includes(words), 'the words of the broken answer are still there')
+    assert.equal(ws.alerts().length, 1, 'and so is what went wrong')
+    assert.equal(ws.wordButtons(), 1, 'only the whole answer can be downloaded')
+    const sent = stub.chatPosts[1].history.filter((m) => m.role === 'assistant').map((m) => m.content)
+    assert.deepEqual(sent, [words], 'the model reads the words, never the page\'s own error line')
+    ws.unmount()
+  })
+}
+
+for (const how of ['event', 'event, end', 'event, connection']) {
+  test(`an answer that breaks off (${how}) before any word is the error alone, and the next question clears it`, async () => {
+    const ws = await mountWorkspace()
+    stub.breaksOff = how
+    await ws.ask('Spread the invented bill by month.')
+    await until('the send control', () => Boolean(ws.sendButton()))
+    assert.equal(ws.alerts().length, 1)
+    assert.match(ws.alerts()[0].textContent, ERROR_LINE)
+    stub.breaksOff = ''
+    stub.endAtOnce = true
+    stub.firstWords = 'A second invented answer.'
+    await ws.ask('And the next one?')
+    await until('the next answer', () => ws.text().includes('A second invented answer.'))
+    assert.equal(ws.alerts().length, 0)
+    assert.deepEqual(stub.chatPosts[1].history.filter((m) => m.role === 'assistant'), [])
     ws.unmount()
   })
 }

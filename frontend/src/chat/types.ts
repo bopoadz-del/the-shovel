@@ -57,6 +57,9 @@ export interface ChatMessage {
   content: string
   streaming?: boolean
   error?: boolean
+  /** What went wrong, when an error broke the answer off after some of its
+   *  words had arrived. Shown under the words, never part of them. */
+  brokeOff?: string
   /** Transient tool-activity label shown while the agent is calling tools. */
   toolStatus?: string
   /** Top retrieved sources, populated by the SSE 'end' event when RAG fired. */
