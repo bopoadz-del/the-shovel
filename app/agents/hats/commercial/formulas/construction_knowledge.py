@@ -82,7 +82,10 @@ def calculate_payment(
         'ev': Param('currency', 0, 1e13, label='earned value'),
         'ac': Param('currency', 0, 1e13, label='actual cost'),
     },
-    outputs={'cost': 'currency (CV, CPI, EAC)', 'schedule': 'currency (SV, SPI)', 'cpi_health': '-'},
+    # The figures it works out, by the names it returns them under (the PV, EV,
+    # AC and BAC it hands back are inputs).
+    outputs={'CPI': '-', 'SPI': '-', 'CV': 'currency', 'SV': 'currency',
+             'EAC': 'currency', 'ETC': 'currency', 'VAC': 'currency'},
     required_groups=(('pv', 'bcws'), ('ev', 'bcwp'), ('ac', 'acwp')),
 )
 def calculate_evm(

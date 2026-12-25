@@ -1082,8 +1082,9 @@ def _sheet(givens, plan):
 @pytest.mark.parametrize("dims, factor", [((12, 1.5, 2), 1.25), ((6, 4, 1.5), 1.3)])
 def test_a_step_named_by_the_sheets_own_answer_runs_and_feeds_the_next(dims, factor):
     # The seat turn: run_step on an id the plan did not hold, and a plan step on a
-    # formula of several outputs that named none. The note teaches the repair the
-    # sheet itself names: an id the plan holds, and an output from its list.
+    # formula of several outputs that named none. That step keeps every figure; the
+    # note teaches the repair the sheet itself names: an id the plan holds, and for
+    # the step that reads it, a figure from the answer's list.
     from app.agents.driver import sheet as ws
     from app.agents.driver import tools
 
@@ -1101,18 +1102,22 @@ def test_a_step_named_by_the_sheets_own_answer_runs_and_feeds_the_next(dims, fac
     s = ws.run_step(s, "s2", "c0")
     assert "s2 is not a plan step" in s["steps"][-1]["error"]
     s = ws.run_step(s, "s1", "c1")
-    error = next(x for x in s["steps"] if x["id"] == "s1")["error"]
-    listed = error.split("set the step's output to one of: ", 1)[1].split(", ")
-    assert "loose_volume_m3" in listed and "bank_volume_m3" in listed
-    # second step, fed by the first: the output is taken from the first answer's own list
-    s, problems = ws.apply_update(s, {"plan": [
-        {"id": "s1", "entry": "formula:excavation_volume", "inputs": inputs, "output": "loose_volume_m3"},
-        {"id": "s2", "entry": "formula:arithmetic_step", "inputs": {"a": "s1", "b": "g4", "operator": "divide"}}]})
-    assert problems == []
-    s = ws.run_step(ws.run_step(s, "s1", "c2"), "s2", "c3")
-    done = {x["id"]: x for x in s["steps"]}
     bank = dims[0] * dims[1] * dims[2]
-    assert done["s1"]["status"] == "done" and done["s1"]["result"]["value"] == pytest.approx(bank * factor)
+    first = next(x for x in s["steps"] if x["id"] == "s1")
+    kept = {r["name"]: r["value"] for r in first["results"]}
+    assert first["status"] == "done" and kept["loose_volume_m3"] == pytest.approx(bank * factor)
+    # second step, fed by the first: told the names, then one taken from that list
+    reads = {"id": "s2", "entry": "formula:arithmetic_step", "inputs": {"a": "s1", "b": "g4", "operator": "divide"}}
+    s, problems = ws.apply_update(s, {"plan": [reads]})
+    assert problems == []
+    s = ws.run_step(s, "s2", "c2")
+    error = next(x for x in s["steps"] if x["id"] == "s2")["error"]
+    listed = error.split("write one of: ", 1)[1].split(", ")
+    assert "s1.loose_volume_m3" in listed and "s1.bank_volume_m3" in listed
+    s, problems = ws.apply_update(s, {"plan": [{**reads, "inputs": {**reads["inputs"], "a": "s1.loose_volume_m3"}}]})
+    assert problems == []
+    s = ws.run_step(s, "s2", "c3")
+    done = {x["id"]: x for x in s["steps"]}
     assert done["s2"]["status"] == "done" and done["s2"]["result"]["value"] == pytest.approx(bank)
 
 

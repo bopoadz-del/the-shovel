@@ -320,8 +320,8 @@ def test_run_step_chains_a_result_into_the_next_step(a, b):
                       "inputs": {"operator": "multiply", "a": "g1", "b": "g2"}},
                      {"id": "s2", "entry": "formula:arithmetic_step",
                       "inputs": {"operator": "divide", "a": "s1", "b": "g3"}}])
-    s = ws.run_step(s, "s2", "c0")  # s1 has not run: s2 is not guessed
-    assert s["steps"][0]["status"] == "failed" and "s1" in s["steps"][0]["error"]
+    first = ws.run_step(s, "s2", "c0")  # s1 has not run: it runs first, s2 is not guessed
+    assert [st["id"] for st in first["steps"]] == ["s1", "s2"] and first["done"]
     assert ws.open_steps(s) == ["s1", "s2"]
     s = ws.run_step(ws.run_step(s, "s1", "c1"), "s2", "c2")
     assert ws.open_steps(s) == []
@@ -366,7 +366,7 @@ def test_run_step_converts_a_written_unit_to_the_declared_one(dims_mm):
 
 
 @pytest.mark.parametrize("side", [2, 3.5])
-def test_run_step_without_an_output_and_no_main_output_is_failed(side):
+def test_run_step_without_an_output_keeps_every_figure_of_the_formula(side):
     keys = ("length_m", "width_m", "depth_m")
     givens = [{"id": f"g{i + 1}", "value": side, "unit": "m"} for i in range(3)]
     # the bulking factor is given (1.25, never assumed: policy 12 Dec, C3), so
@@ -375,8 +375,11 @@ def test_run_step_without_an_output_and_no_main_output_is_failed(side):
                               "inputs": {**{k: f"g{i + 1}" for i, k in enumerate(keys)},
                                          "bulking_factor": 1.25}}])
     s = ws.run_step(s, "s1", "c1")
-    assert s["steps"][0]["status"] == "failed"
-    assert "names none; set the step's output to one of: bank_volume_m3" in s["steps"][0]["error"]
+    step = s["steps"][0]
+    assert step["status"] == "done" and "error" not in step and s["done"] is True
+    kept = {r["name"]: (r["value"], r["unit"]) for r in step["results"]}
+    assert kept["bank_volume_m3"] == (pytest.approx(side ** 3, abs=0.01), "m3")
+    assert kept["loose_volume_m3"] == (pytest.approx(side ** 3 * 1.25, abs=0.01), "m3")
 
 
 def test_unknown_step_id_is_failed():

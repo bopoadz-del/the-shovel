@@ -328,3 +328,47 @@ test('a unit is shown as the server wrote it for the panel, else as held', () =>
   assert.deepEqual(view.steps.map((s) => quantityText(s.result.value, s.result.unit)), ['42 m\u00b3/week', '6 day'])
   assert.deepEqual(view.steps[1].inputs[0].unit, 'm\u00b3/week')
 })
+
+// A formula that gives several figures, on a step whose plan named none.
+const severalSheet = (figures, read) => ({
+  givens: [{ id: 'g1', what: 'a', value: 1, unit: 'm' }],
+  plan: [{ id: 's1', entry: 'formula:x', inputs: { a: 'g1' } },
+    { id: 's2', entry: 'formula:arithmetic_step', inputs: { a: read } }],
+  steps: [{ id: 's1', status: 'done', results: figures }],
+})
+
+test('a step that keeps several figures shows each by name, value and unit, on two steps', () => {
+  for (const [figures, shown] of [
+    [[{ name: 'CPI', value: 0.8, unit: '-', unit_shown: '' }, { name: 'CV', value: -14, unit: 'SAR' }],
+      ['CPI 0.8', 'CV -14 SAR']],
+    [[{ name: 'bank_volume_m3', value: 6, unit: 'm3', unit_shown: 'm\u00b3' }, { name: 'truck_loads', value: 2, unit: 'nr' }],
+      ['bank volume m3 6 m\u00b3', 'truck loads 2 nr']],
+  ]) {
+    const [step] = workingView(severalSheet(figures, 's1')).steps
+    assert.equal(step.status, 'done')
+    assert.equal(step.result, null)
+    assert.deepEqual(step.results.map((r) => `${r.name} ${quantityText(r.value, r.unit)}`), shown)
+  }
+})
+
+test('an input reads the figure of a step it names, and none when it names none of several, on two figures', () => {
+  const figures = [{ name: 'low', value: 3, unit: 'm' }, { name: 'high', value: 9, unit: 'kg' }]
+  for (const [name, value, unit] of [['low', 3, 'm'], ['high', 9, 'kg']]) {
+    const [input] = workingView(severalSheet(figures, `s1.${name}`)).steps[1].inputs
+    assert.deepEqual(input, { name: 'a', from: 'step 1', value, unit })
+  }
+  for (const ref of ['s1', 's1.middle']) {
+    const [input] = workingView(severalSheet(figures, ref)).steps[1].inputs
+    assert.deepEqual(input, { name: 'a', from: 'step 1', missing: true })
+  }
+})
+
+test('figures on a step that is not done are not shown, on two statuses', () => {
+  for (const status of ['failed', 'waiting_input']) {
+    const sheet = severalSheet([{ name: 'low', value: 3, unit: 'm' }], 's1.low')
+    sheet.steps[0].status = status
+    const [first, second] = workingView(sheet).steps
+    assert.deepEqual([first.result, first.results], [null, []])
+    assert.equal(second.inputs[0].missing, true)
+  }
+})
