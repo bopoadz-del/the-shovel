@@ -229,3 +229,19 @@ def test_a_start_that_is_not_known_is_left_out(world, monkeypatch, lost):
     chunk = SimpleNamespace(project_id=PROJECT, doc_id=world["note"], chunk_index=None if lost == "index" else 1, page=None)
     assert doc_index._passage_starts([chunk]) == []
     assert "starts" not in doc_index._row_document_fields(world["note"], [chunk])
+
+
+@pytest.mark.parametrize("lacks", ["project_id", "chunk_index"])
+def test_a_piece_that_does_not_say_which_one_it_is_gives_no_start_and_asks_nothing(monkeypatch, lacks):
+    from types import SimpleNamespace
+
+    from app.core import doc_index
+    from app.core.rag import vector_store
+
+    asked = []
+    monkeypatch.setattr(vector_store, "get_store", lambda: SimpleNamespace(
+        chars_before_chunk=lambda *which: asked.append(which) or 120))
+    whole = {"project_id": "p", "doc_id": "d", "chunk_index": 3}
+    assert doc_index._passage_starts([SimpleNamespace(**whole)]) == [120] and asked == [("p", "d", 3)]
+    assert doc_index._passage_starts([SimpleNamespace(**whole), SimpleNamespace(**{**whole, lacks: None})]) == []
+    assert len(asked) == 2

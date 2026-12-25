@@ -264,3 +264,18 @@ def test_a_clause_is_not_cut_before_its_last_words(first, other, after):
     ("a b No. 5 pipe laid here today", 2, 2, 2), ("a b Really? d e f g h", 2, 3, 3)])
 def test_where_a_cut_closes(words, end, more, closes):
     assert doc_index._sentence_close(words.split(), end, more) == closes
+
+
+@pytest.mark.parametrize("whole, cut", [("due in 14 days, or later.", "due in 14 days"), ("one clause", "one clause")])
+def test_a_passage_carries_itself_without_its_closing_words(whole, cut):
+    """``Passage.__new__`` keeps both; a row is shortened to the second, and a
+    row whose text is no passage stays as it is."""
+    from app.agents.base.tools import _without_closing_words
+    from app.core import doc_index
+
+    passage = doc_index.Passage.__new__(doc_index.Passage, whole, cut)
+    assert (passage, passage.cut, isinstance(passage, str)) == (whole, cut, True)
+    row = {"page": 4, "snippet": passage}
+    assert _without_closing_words(row) == {"page": 4, "snippet": cut} and row["snippet"] == whole
+    plain = {"page": 5, "snippet": whole}
+    assert _without_closing_words(plain) is plain
