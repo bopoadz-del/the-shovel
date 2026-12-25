@@ -77,18 +77,19 @@ def test_asset_fallback_is_also_unit_filtered():
     assert n == 8
 
 
-def test_an_unclassifiable_unit_takes_no_rate_of_another_unit():
-    """'%' has no unit class: a lump sum of 5,000 is not a rate per cent. The
+@pytest.mark.parametrize("unit, held", [("%", 12.0), ("months", 20500.0)])
+def test_an_unclassifiable_unit_takes_no_rate_of_another_unit(unit, held):
+    """'%' and months have no unit class: a lump sum of 5,000 is no rate per cent. The
     earlier rule priced it from the any-unit pool; it is NO RATE now, and a
     rate held in the same unit still prices it."""
     exact, bycat, byasset = _lookup_env([
         ("Preliminaries/General", "ls", 5000.0, 3),
     ])
-    rate, _n, src = bp._lookup("Preliminaries/General", "%", exact, bycat, byasset)
+    rate, _n, src = bp._lookup("Preliminaries/General", unit, exact, bycat, byasset)
     assert (rate, src) == (None, "NO RATE")
-    exact, bycat, byasset = _lookup_env([("Other", "%", 12.0, 3)])
-    rate, _n, src = bp._lookup("Preliminaries/General", "%", exact, bycat, byasset)
-    assert (rate, src) == (12.0, "weak (asset median)")
+    exact, bycat, byasset = _lookup_env([("Other", unit, held, 3)])
+    rate, _n, src = bp._lookup("Preliminaries/General", unit, exact, bycat, byasset)
+    assert (rate, src) == (held, "weak (asset median)")
 
 
 # -- the deployed card carries the observed MEP cells ---------------------
