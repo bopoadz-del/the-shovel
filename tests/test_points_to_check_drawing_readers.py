@@ -909,3 +909,73 @@ def test_the_drawing_tool_lists_stated_dimensions_apart(tmp_path, monkeypatch, p
     assert [d["length_m"] for d in result["dimensions_stated"]] == dimensioned
     assert round(sum(line["length_m"] for line in result["lines"]), 3) == total_m
     assert result["reading"]["total_length_m"] == total_m
+
+
+# ── L3-106: the advice names the confidence the document was read with ──────
+
+
+@pytest.mark.parametrize("overall, shown", [(0.42, "42%"), (0.65, "65%"), (0.7, None), (0.9, None)])
+def test_the_advice_states_a_low_confidence(overall, shown):
+    recs = ConstructionContainer()._generate_doc_recommendations(
+        {"doc_type": "contract", "confidence": {"overall": overall, "caveats": ["page 3 unread"]}})
+    said = [r for r in recs if "Extraction confidence" in r]
+    assert [f"{shown} (page 3 unread)" in r for r in said] == ([True] if shown else [])
+
+
+# ── L3-106, L2-096, L2-098: the ways into the document readers ──────────────
+
+
+@pytest.mark.parametrize("sheet, scale_text", [("GA PLAN", "SCALE 1:50"), ("SECTION", "SCALE 1:200")])
+def test_a_drawing_given_by_address_is_read_with_its_title_block(tmp_path, monkeypatch, sheet, scale_text):
+    pdf = fitz.open()
+    pdf.new_page(width=1000, height=600).insert_text((100, 100), f"{sheet}\n{scale_text}")
+    path = tmp_path / "sheet.pdf"
+    pdf.save(str(path))
+    pdf.close()
+    container = ConstructionContainer()
+
+    async def _fetched(_url):
+        return str(path)
+
+    monkeypatch.setattr(container, "_download_file", _fetched)
+    monkeypatch.setattr(container, "_extract_title_block", lambda first: {"read": sheet in first["raw_text"]})
+    out = asyncio.run(container.process_document({"url": "https://files.test/s.pdf"}, {"doc_type": "drawing"}))
+    assert out["title_block"] == {"read": True}
+    assert scale_text.split(":")[1] in str(out["scale"])
+
+
+@pytest.mark.parametrize("params", [{}, {"contract_type": "works"}])
+def test_a_contract_read_needs_its_file(params):
+    assert asyncio.run(ConstructionContainer().process_contract({}, params)) == {
+        "status": "error", "error": "No contract file provided"}
+
+
+@pytest.mark.parametrize("risk", ["Late access", "Long delivery"])
+def test_an_office_file_carries_what_the_document_engine_read(tmp_path, monkeypatch, risk):
+    class _Engine:
+        async def execute(self, _input, _params):
+            return {"risks": [{"description": risk}], "requirements": [{"text": risk}]}
+
+    monkeypatch.setitem(BLOCK_REGISTRY, "document_engine", _Engine)
+    out = asyncio.run(ConstructionContainer()._process_office_document(str(tmp_path / "note.docx"), "docx", "text"))
+    assert [r["description"] for r in out["risks"]] == [risk]
+    assert out["specifications"] == [{"text": risk}]
+
+
+@pytest.mark.parametrize("total", [1200, 88.5])
+def test_a_wrapped_analysis_reads_the_same_as_a_bare_one(total):
+    analysis = {"cost_estimate": {"total": total}}
+    texts = [DataTransformer()._construction_to_text(d)["text"] for d in (analysis, {"result": analysis})]
+    assert texts[0] == texts[1] and str(total) in texts[0]
+
+
+# ── L2-105: no history, no score ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("known", [73.0, 12.5])
+def test_a_provider_never_called_keeps_its_score(known):
+    monitor = MonitoringBlock(None, {})
+    provider = next(iter(monitor.providers))
+    monitor.reliability_scores[provider] = known
+    asyncio.run(monitor._calculate_reliability(provider))
+    assert monitor.reliability_scores[provider] == known
