@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:delay_damages_daily",
-      "fingerprint": "sha256:f67e53f085b79119",
+      "fingerprint": "sha256:e5db747f6baad338",
       "approved": true,
       "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8.",
       "not_to_be_confused_with": [

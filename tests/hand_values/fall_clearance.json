@@ -1,0 +1,32 @@
+[
+  {
+    "formula": "fall_clearance",
+    "inputs": {
+      "anchor_height_above_lower_level_m": 8,
+      "lanyard_length_m": 1.5,
+      "deceleration_distance_m": 1.0,
+      "harness_ring_height_above_feet_m": 1.5
+    },
+    "expect": {
+      "distance_needed_below_anchor_m": 4.0,
+      "clearance_left_m": 4.0
+    },
+    "working": "Down from the anchor: lanyard 1.5 + deceleration 1.0 + ring above the feet 1.5 = 4.0 m; the anchor is 8 m above the level below, so 8 - 4.0 = 4.0 m is left under the feet."
+  },
+  {
+    "formula": "fall_clearance",
+    "inputs": {
+      "anchor_height_above_lower_level_m": 4.5,
+      "lanyard_length_m": 1.8,
+      "deceleration_distance_m": 1.07,
+      "harness_ring_height_above_feet_m": 1.5,
+      "harness_stretch_m": 0.3,
+      "safety_margin_m": 0.6
+    },
+    "expect": {
+      "distance_needed_below_anchor_m": 5.27,
+      "clearance_left_m": -0.77
+    },
+    "working": "1.8 + 1.07 + 0.3 + 1.5 = 4.67 m to the feet, already more than the 4.5 m available, plus the 0.6 m margin = 5.27 m needed; 4.5 - 5.27 = -0.77 m, so the worker reaches the level below."
+  }
+]

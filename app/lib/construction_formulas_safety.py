@@ -12,5 +12,6 @@ from app.agents.hats.safety.formulas.construction_formulas_safety import (  # no
     case_rate_per_hours_worked,
     crane_lift_capacity,
     fall_arrest_force,
+    fall_clearance,
     scaffold_load_capacity,
 )

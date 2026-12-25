@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Interim payment to date",
-    "described_as": "Amount due on an interim payment certificate: work done to date plus materials on site, less retention at the contract rate up to its limit, less the amount certified on earlier certificates.",
+    "described_as": "Amount due on an interim payment certificate: work done to date plus materials on site, less retention at the contract rate up to its limit, less the advance payment recovered to date, less the amount certified on earlier certificates. The earlier certificates are given either net, after their own deductions, or as the value of the work in them before deductions, which then carries the same retention and advance recovery as the work to date.",
     "inputs": [
       {
         "name": "work_value_to_date",
@@ -32,14 +32,26 @@
       },
       {
         "name": "previously_certified",
-        "label": "amount certified on earlier certificates",
+        "label": "net amount certified on earlier certificates, after deductions",
         "type": "number",
         "unit": "currency",
         "range": [
           0,
           10000000000000.0
         ],
-        "required": true,
+        "required": false,
+        "basis": "cumulative"
+      },
+      {
+        "name": "previous_work_value",
+        "label": "value of work on earlier certificates, before deductions",
+        "type": "number",
+        "unit": "currency",
+        "range": [
+          0,
+          10000000000000.0
+        ],
+        "required": false,
         "basis": "cumulative"
       },
       {
@@ -65,6 +77,30 @@
         ],
         "required": false,
         "basis": ""
+      },
+      {
+        "name": "advance_recovery_percent",
+        "label": "advance payment recovery, percent of work done",
+        "type": "number",
+        "unit": "%",
+        "range": [
+          0,
+          100
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "advance_recovery_limit",
+        "label": "advance payment still to be recovered at the start",
+        "type": "number",
+        "unit": "currency",
+        "range": [
+          0,
+          10000000000000.0
+        ],
+        "required": false,
+        "basis": ""
       }
     ],
     "outputs": [
@@ -75,6 +111,16 @@
       },
       {
         "name": "retention_to_date",
+        "unit": "currency",
+        "main": false
+      },
+      {
+        "name": "advance_recovery_to_date",
+        "unit": "currency",
+        "main": false
+      },
+      {
+        "name": "previously_certified_net",
         "unit": "currency",
         "main": false
       },
@@ -110,7 +156,12 @@
       "owner": "commercial",
       "file": "app/agents/hats/commercial/formulas/construction_formulas_additions.py"
     },
-    "required_groups": [],
+    "required_groups": [
+      [
+        "previously_certified",
+        "previous_work_value"
+      ]
+    ],
     "feeds": [],
     "fed_by": []
   },

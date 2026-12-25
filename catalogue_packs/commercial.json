@@ -31,7 +31,7 @@
     },
     {
       "id": "formula:calculate_interim_payment",
-      "fingerprint": "sha256:0235f9133dcd0635",
+      "fingerprint": "sha256:fa8f9874e4095a78",
       "approved": true,
       "purpose": "Net payment from one gross valuation less a retention percentage; gives the retention amount and the net.",
       "not_to_be_confused_with": [
@@ -48,7 +48,7 @@
     },
     {
       "id": "formula:calculate_payment",
-      "fingerprint": "sha256:0ca1d11d7a9da451",
+      "fingerprint": "sha256:efa683eb44651fa9",
       "approved": true,
       "purpose": "Net payment due for one period: this period's certified amount less retention on it, with the disputed part (claimed less certified) and the cumulative certified when earlier certificates are given.",
       "not_to_be_confused_with": [
@@ -79,7 +79,7 @@
     },
     {
       "id": "formula:interim_payment_to_date",
-      "fingerprint": "sha256:06617bb6bb0dc657",
+      "fingerprint": "sha256:99aef8e0937205e0",
       "approved": true,
       "purpose": "Amount due on an interim payment certificate measured to date: work done to date plus materials on site, less retention at the contract rate up to its limit, less what earlier certificates already certified.",
       "not_to_be_confused_with": [
@@ -330,7 +330,7 @@
   "chains": [
     {
       "id": "measured_work_to_certificate",
-      "fingerprint": "sha256:ee1a53e86faf7b31",
+      "fingerprint": "sha256:de3680da36242f0d",
       "approved": true,
       "purpose": "Amount due on a certificate from a measured item: value the quantity done to date at its unit rate, then add the materials on site, take retention on the work at the contract rate up to its limit, and deduct what earlier certificates certified; when they certified more than is now due the amount due is negative.",
       "steps": [
