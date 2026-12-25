@@ -211,7 +211,7 @@
   "rag": [
     {
       "id": "tool:procurement_list_generator",
-      "fingerprint": "sha256:f32ec121d12b1b50",
+      "fingerprint": "sha256:e7e9ce0a02f3c745",
       "stage": 100,
       "approved": true,
       "purpose": "Generates a prioritised procurement list through the construction container from a bill of quantities or measured quantities, with the project budget, site location, project type and schedule start when given; each BOQ row is first mapped onto quantity, unit, unit price and total.",
@@ -241,7 +241,7 @@
     },
     {
       "id": "workflow:procurement_list_generator",
-      "fingerprint": "sha256:467f8f6d6c446449",
+      "fingerprint": "sha256:7e25460f3c802b73",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a prioritised procurement list of the materials to buy, with quantities, values and order dates, run through run_workflow. For when the user asks what to buy or order, and when, from a BOQ or quantities. Needs bOQ line items or discrete quantities. Inputs (run_workflow params): BOQ line items (line_items), Quantities (quantities), Programme start date (schedule_start_date), Budget (budget).",
@@ -258,7 +258,7 @@
     },
     {
       "id": "workflow:procurement_optimizer",
-      "fingerprint": "sha256:121273ab893ab006",
+      "fingerprint": "sha256:5cdf30db4fca8190",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a supplier selection ranked on price, lead time and quality for each material, run through run_workflow. For when the user asks which supplier to buy from or how to source materials, given supplier offers. Needs the materials required and the suppliers' offers. Inputs (run_workflow params): Materials required (boq), Supplier offers (suppliers), Required date (required_date), Constraints (constraints).",

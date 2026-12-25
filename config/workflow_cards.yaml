@@ -264,11 +264,11 @@ payment_certificate:
     payment_period: Payment period or certificate number, as the user gives it
 
 procurement_list_generator:
-  produces: A procurement list of the materials to buy, longest lead time first, with quantities, prices and order dates where they are given, and the items with no price or lead time named
+  produces: A procurement list of the materials to buy, the first to be ordered on top, with quantities, prices and order dates where they are given, and the items with no price or lead time named
   use_when: The user asks what to buy or order, and when, from a BOQ or quantities
-  needs: BOQ line items or discrete quantities; an order date needs each item's lead time and the date it is needed
+  needs: BOQ line items or discrete quantities; an order date needs each item's lead time and the date it is needed, and takes off its approval, factory test and delivery time where they are given
   inputs:
-    line_items: "BOQ line items, a list of rows: description, quantity, unit, unit_price, lead_time_weeks, required_date, category, supplier"
+    line_items: "BOQ line items, a list of rows: description, quantity, unit, unit_price, lead_time_weeks (or lead_time_days), approval_days, factory_test_days, delivery_days, required_date, category, supplier"
     quantities: Quantities
     schedule_start_date: Date the items are needed, for rows with no date of their own
     budget: Budget

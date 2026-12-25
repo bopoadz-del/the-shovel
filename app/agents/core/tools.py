@@ -635,7 +635,8 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                             "description": (
                                 "BOQ / estimate line items: description, "
                                 "quantity, unit, unit_price, "
-                                "lead_time_weeks, required_date, category."
+                                "lead_time_weeks (or lead_time_days), approval_days, "
+                                "factory_test_days, delivery_days, required_date, category."
                             ),
                         },
                         "budget": {

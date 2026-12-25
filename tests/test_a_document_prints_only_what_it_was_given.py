@@ -143,3 +143,35 @@ def test_a_panel_that_is_no_panel_is_passed_over(junk):
     status = panels_to_domain_status(panels)
     # what was ordered early is listed; nobody said it is late
     assert status["procurement"]["status"] == "healthy" and status["procurement"]["high_risk"] == 0
+
+
+# -- the last day to order takes off everything given before the need --------------------
+
+@pytest.mark.parametrize("row, order_by, takes_off, leaves_out", [
+    ({"lead_time_weeks": 22, "factory_test_days": 7, "delivery_days": 14, "required_date": "2030-05-20"},
+     "2029-11-26", "lead time, factory test, delivery", "approval of the submittal: not given"),
+    ({"lead_time_days": 160, "factory_test_days": 7, "delivery_days": 14, "approval_days": 15, "required_date": "2031-01-31"},
+     "2030-07-19", "lead time, approval of the submittal, factory test, delivery", None),
+    ({"lead_time_weeks": 4, "required_date": "2030-05-20"}, "2030-04-22", "lead time",
+     "approval of the submittal, factory test, delivery: not given"),
+])
+async def test_the_last_day_to_order_takes_off_the_test_and_the_delivery(row, order_by, takes_off, leaves_out):
+    from datetime import date
+
+    out = await ConstructionContainer().procurement_list_generator({}, {"line_items": [{"description": "Pump", "quantity": 5, **row}]})
+    item = out["procurement_list"][0]
+    assert item["order_by"] == order_by and item["order_by_takes_off"] == takes_off
+    assert item.get("order_by_leaves_out") == leaves_out
+    before = (date.fromisoformat(row["required_date"]) - date.fromisoformat(order_by)).days
+    assert before == row.get("lead_time_weeks", 0) * 7 + sum(v for k, v in row.items() if k.endswith("_days"))
+    assert item["lead_time_weeks"] == row.get("lead_time_weeks", 22.86)
+
+
+@pytest.mark.parametrize("late, early", [("2030-09-01", "2030-06-01"), ("2031-02-10", "2031-02-09")])
+async def test_the_first_to_be_ordered_is_on_top_and_undated_items_follow(late, early):
+    rows = [{"description": "no lead"}, {"description": "undated", "lead_time_weeks": 50},
+            {"description": "late", "lead_time_weeks": 10, "required_date": late},
+            {"description": "early", "lead_time_weeks": 10, "required_date": early}]
+    out = await ConstructionContainer().procurement_list_generator({}, {"line_items": rows})
+    assert [i["item"] for i in out["procurement_list"]] == ["early", "late", "undated", "no lead"]
+    assert "order_by_takes_off" not in out["procurement_list"][2] and out["items_without_a_lead_time"] == ["no lead"]

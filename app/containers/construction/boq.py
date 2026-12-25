@@ -458,6 +458,12 @@ def ipc_args_from_ask(text: str, existing: Optional[Dict] = None) -> Dict[str, A
 
 
 
+#: What a bought item still needs before it is on site, beside its lead time:
+#: the row's field, in calendar days, and its name in words.
+_BEFORE_NEED = {"approval_days": "approval of the submittal", "factory_test_days": "factory test",
+                "delivery_days": "delivery"}
+
+
 def _stated_number(value: Any) -> Optional[float]:
     """A figure as given, or written as text with or without its percent sign
     or thousands commas ("15", "8%", "1,200"); None when it is not a number."""
@@ -1076,8 +1082,9 @@ class ConstructionBoqMixin:
             ),
         }
     async def procurement_list_generator(self, input_data: Any, params: Dict) -> Dict:
-        """What is to be bought, from bill rows or quantities, longest lead time
-        first. A price, lead time or trade nobody gave is named, never filled in."""
+        """What is to be bought, from bill rows or quantities, the first to be
+        ordered on top, then what has no order date, longest lead time first. A
+        price, lead time or trade nobody gave is named, never filled in."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
@@ -1122,9 +1129,10 @@ class ConstructionBoqMixin:
                 "total_items": 0,
                 "procurement_list": [],
             }
-        # The longest lead time first; an item with none stated comes last.
-        items.sort(key=lambda x: x["lead_time_weeks"] if isinstance(x["lead_time_weeks"], (int, float)) else -1,
-                   reverse=True)
+        # The first to be ordered on top; then those with no order date, the
+        # longest lead time first; an item with neither stated comes last.
+        items.sort(key=lambda x: (x["order_by"] == NOT_GIVEN, str(x["order_by"]),
+                                  -x["lead_time_weeks"] if isinstance(x["lead_time_weeks"], (int, float)) else 1))
         priced = [i for i in items if isinstance(i["total_cost"], (int, float))]
         by_category: Dict[str, Dict] = {}
         for i in items:
@@ -1155,23 +1163,34 @@ class ConstructionBoqMixin:
         }
         qty, price, stated_total = (_stated_number(row.get(k)) for k in ("quantity", "unit_price", "total"))
         lead = _stated_number(first_given(("lead_time_weeks", "lead_time"), row))
+        in_days = _stated_number(row.get("lead_time_days")) if lead is None else None
+        # What else stands between the order and the need: each is taken off
+        # when it is given, and named when it is not.
+        parts = {words: _stated_number(row.get(key)) for key, words in _BEFORE_NEED.items()}
+        days = sum(v for v in (in_days, *parts.values()) if v is not None)
+        lead_known = lead is not None or in_days is not None
         if price is None and stated_total is not None and qty:
             price = round(stated_total / qty, 2)
         total = stated_total if stated_total is not None else (
             round(qty * price, 2) if qty is not None and price is not None else None)
         needed = first_given(("required_date", "needed_by"), row) or schedule_start
-        given = {"quantity": qty, "unit_cost": price, "total_cost": total, "lead_time_weeks": lead,
-                 "order_by": self._calculate_order_date(needed, lead) if needed and lead is not None else None}
+        order_by = self._calculate_order_date(needed, lead or 0, days) if needed and lead_known else None
+        given = {"quantity": qty, "unit_cost": price, "total_cost": total,
+                 "lead_time_weeks": round(in_days / 7, 2) if in_days is not None else lead, "order_by": order_by}
+        covers = {} if order_by is None else {
+            "order_by_takes_off": ", ".join(["lead time", *(w for w, v in parts.items() if v is not None)]),
+            **({"order_by_leaves_out": ", ".join(w for w, v in parts.items() if v is None) + ": not given"}
+               if None in parts.values() else {})}
         words = {"unit_cost": "not priced", "total_cost": "not priced"}
         read = {**names, "": ("quantity", "unit_price", "total", "adjusted_rate", "base_rate",
                               "lead_time_weeks", "lead_time")}
         return {**printed(names, row),
                 **{k: words.get(k, NOT_GIVEN) if v is None else v for k, v in given.items()},
-                **the_rest(row, read)}
-    def _calculate_order_date(self, needed: Optional[str], lead_time_weeks: float) -> Optional[str]:
+                **covers, **the_rest(row, read)}
+    def _calculate_order_date(self, needed: Optional[str], lead_time_weeks: float, days: float = 0) -> Optional[str]:
         try:
             start = datetime.strptime(str(needed)[:10], "%Y-%m-%d")
-            return (start - timedelta(weeks=lead_time_weeks)).strftime("%Y-%m-%d")
+            return (start - timedelta(weeks=lead_time_weeks, days=days)).strftime("%Y-%m-%d")
         except (ValueError, OverflowError):
             return None
     async def generate_carbon_report(self, input_data: Any, params: Dict) -> Dict:
