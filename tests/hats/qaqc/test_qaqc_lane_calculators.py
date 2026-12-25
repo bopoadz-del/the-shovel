@@ -163,7 +163,7 @@ def test_striking_check_names_defaults_for_unstated_minima():
     Code minima stay on their defaults and must be named as defaults.
     The label is the quantity (concrete strength at striking), not an hour-age.
     """
-    given = {"concrete_strength_7h": 11.0, "proposed_hours": 10.0}
+    given = {"concrete_strength_7h": 11.0, "proposed_hours": 10.0, "engineer_special_approval": True}
     env = run_calculation("formwork_striking_time", given)
     assert env["status"] == "success", env
     result = env["result"]

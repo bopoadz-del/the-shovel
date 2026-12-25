@@ -65,6 +65,15 @@
         ],
         "required": false,
         "basis": ""
+      },
+      {
+        "name": "engineer_special_approval",
+        "label": "the Engineer's (site supervision consultant's) special approval of a shorter time, true only when the user or a document states it",
+        "type": "flag",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": ""
       }
     ],
     "outputs": [

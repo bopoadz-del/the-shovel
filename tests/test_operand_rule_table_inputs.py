@@ -152,27 +152,27 @@ def test_a_default_wrapped_in_a_table_is_still_not_run(ask, calculation, param, 
     assert out["result"].get("status") == "not_run", out["result"]
 
 
-@pytest.mark.parametrize("wrapped", [[7], (7,), [[7]], ["7"]])
+@pytest.mark.parametrize("wrapped", [[12], (12,), [[12]], ["12"]])
 @pytest.mark.parametrize("ask", [
     "When can I strike the wall formwork?",
     "What does the method statement say about formwork to the columns?",
 ])
 def test_the_runtime_guard_refuses_a_wrapped_default_the_user_never_wrote(wrapped, ask):
     refused = _defaulted_run_refusal("formwork_striking_time",
-                                     {"concrete_strength_7h": wrapped}, ask)
+                                     {"bs8110_minimum_hours": wrapped}, ask)
     assert refused is not None and refused["status"] == "not_run"
 
 
-@pytest.mark.parametrize("wrapped", [[7], (7,), [[7]], ["7"]])
+@pytest.mark.parametrize("wrapped", [[12], (12,), [[12]], ["12"]])
 @pytest.mark.parametrize("ask", [
-    "Wall pour, cube 7 MPa at striking, want to strike at 8 h - ok?",
-    "Cube strength reached 7 MPa; can we strike the slab soffit now?",
+    "Wall pour, minimum 12 h before striking, want to strike at 8 h - ok?",
+    "The specification asks for 12 h; can we strike the wall now?",
 ])
 def test_a_wrapped_default_the_user_wrote_runs(wrapped, ask):
     assert run_carries_operand("formwork_striking_time",
-                               {"concrete_strength_7h": wrapped}, stated=ask) is True
+                               {"bs8110_minimum_hours": wrapped}, stated=ask) is True
     assert _defaulted_run_refusal("formwork_striking_time",
-                                  {"concrete_strength_7h": wrapped}, ask) is None
+                                  {"bs8110_minimum_hours": wrapped}, ask) is None
 
 
 @pytest.mark.parametrize("calculation,param,wrapped,ask", [

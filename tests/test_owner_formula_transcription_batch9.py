@@ -224,8 +224,14 @@ def test_formwork_striking_rule(strength, design, ciria, bs_h, prop_h, hours, ba
     out = formwork_striking_time(
         concrete_strength_7h=strength, design_required_strength=design,
         ciria_surface_strength=ciria, bs8110_minimum_hours=bs_h, proposed_hours=prop_h,
+        engineer_special_approval=True,        # a shorter time needs it (owner, 26 Dec 2026)
     )
     _close(_get(out, "recommended_hours"), hours)
+    without = formwork_striking_time(
+        concrete_strength_7h=strength, design_required_strength=design,
+        ciria_surface_strength=ciria, bs8110_minimum_hours=bs_h, proposed_hours=prop_h,
+    )
+    _close(_get(without, "recommended_hours"), max(bs_h, prop_h))
     assert _get(out, "based_on") == based_on
 
 

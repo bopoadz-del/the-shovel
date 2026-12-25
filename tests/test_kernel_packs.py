@@ -1774,21 +1774,20 @@ def test_qaqc_curing_time_is_unreachable_where_the_words_say(qaqc, fraction, ref
 
 
 @pytest.mark.parametrize("given,strength,defaulted", [
-    ({}, 7.0, True),
-    ({"proposed_hours": 10}, 7.0, True),
+    ({}, None, False),                                  # none given: said to be missing, never a default
+    ({"proposed_hours": 10}, None, False),
     ({"concrete_strength_7h": 2}, 2, False),            # a strength given is not a default
 ])
 def test_qaqc_striking_strength_default_is_the_one_the_words_name(qaqc, given, strength, defaulted):
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(qaqc, "formula:formwork_striking_time")
-    named = _figure_after(words, "a strength at striking (")
+    assert "With no strength result given it says so and assumes none" in words
     result = run_calculation("formwork_striking_time", given)["result"]
     assert result["actual_early_strength_n_mm2"] == strength
     used = {d["parameter"]: d["value"] for d in result.get("defaults_used", [])}
     assert ("concrete_strength_7h" in used) is defaulted
-    if defaulted:
-        assert used["concrete_strength_7h"] == named == strength
+    assert ("No concrete strength result at striking was given." in result["notes"]) is (strength is None)
 
 
 @pytest.mark.parametrize("fck", [30, 40])
@@ -2019,7 +2018,8 @@ def test_qaqc_grout_pressure_default_is_the_one_the_words_name(qaqc, pressure, k
 
 @pytest.mark.parametrize("strength,design,proposed,hours,based_on", [
     (2.9, None, None, 12.0, "insufficient"),      # just short of the CIRIA minimum
-    (3, None, None, 8.0, "test_data"),            # exactly the CIRIA minimum
+    (3, None, None, 12.0, "test_data"),           # exactly the CIRIA minimum: the time is still 12 h
+    (3, None, 8, 12.0, "test_data"),              # a shorter proposed time without the Engineer's approval
     (4, 5, 20, 20, "insufficient"),               # short of design: the longer is the proposed time
     (4, 5, 6, 12.0, "insufficient"),              # short of design: the longer is the BS 8110 minimum
 ])
@@ -2030,7 +2030,7 @@ def test_qaqc_striking_minima_are_the_ones_the_words_name(qaqc, strength, design
     ciria = _figure_after(words, "CIRIA surface minimum (")
     bs8110 = _figure_after(words, "BS 8110 minimum (")
     default_design = _figure_after(words, "design required strength (")
-    default_proposed = _figure_after(words, "proposed time stands (")
+    with_approval = _figure_after(words, "which lowers the minimum to")
     given = {"concrete_strength_7h": strength}
     if design is not None:
         given["design_required_strength"] = design
@@ -2041,8 +2041,9 @@ def test_qaqc_striking_minima_are_the_ones_the_words_name(qaqc, strength, design
     assert result["bs8110_minimum_hours"] == bs8110
     assert result["design_required_strength_n_mm2"] == (default_design if design is None else design)
     meets = strength >= ciria and strength >= result["design_required_strength_n_mm2"]
-    expected = (proposed or default_proposed) if meets else max(proposed or default_proposed, bs8110)
-    assert result["recommended_hours"] == hours == expected
+    assert result["recommended_hours"] == hours == max(proposed or 0, bs8110)
+    approved = run_calculation("formwork_striking_time", {**given, "engineer_special_approval": True})["result"]
+    assert approved["recommended_hours"] == max(proposed or 0, with_approval if meets else bs8110)
     assert result["based_on"] == based_on
 
 
@@ -2166,7 +2167,7 @@ def test_qaqc_striking_at_the_minimum_meets_as_the_words_say(qaqc, design):
     from app.lib.construction_formulas import run_calculation
 
     words = _purpose(qaqc, "formula:formwork_striking_time")
-    assert "is at or above both the CIRIA surface minimum" in words
+    assert "at or above both it meets them" in words
     meets, short = (float(x) for x in re.search(r"so (\S+) N/mm2 meets the CIRIA minimum and (\S+) does not",
                                                 words).groups())
     given = {} if design is None else {"design_required_strength": design}
@@ -2864,7 +2865,7 @@ _DESIGN_EXAMPLES_FIRST = [
     ("beam_governing_moment", {"span_m": 6, "loads": _PT50, "support": "propped_cantilever"}, "moment_kn_m",
      "simply supported and "),
     ("beam_governing_moment", {"span_m": 6, "loads": _UDL + _PT50}, "moment_kn_m", "together give "),
-    ("beam_governing_moment", {"span_m": 6, "loads": _UDL + _PT50}, "position_m", "146.667 at "),
+    ("beam_governing_moment", {"span_m": 6, "loads": _UDL + _PT50}, "position_m", "146.944 at "),
     ("shear_stress_check", {"v_kn": 60, "b_mm": 300, "d_mm": 500}, "shear_stress_n_mm2", "500 mm is "),
     ("shear_stress_check", {"v_kn": 80, "b_mm": 250, "d_mm": 450}, "shear_stress_n_mm2", "450 mm is "),
     ("shear_stress_check", {"v_kn": 0, "b_mm": 300, "d_mm": 500}, "shear_stress_n_mm2", "a shear of 0 gives "),

@@ -48,7 +48,7 @@
     },
     {
       "id": "formula:crew_sizing",
-      "fingerprint": "sha256:9fdfef2b647276e1",
+      "fingerprint": "sha256:dd57d79eed72f194",
       "approved": true,
       "purpose": "Crews needed to put a quantity in place within a stated duration at a rate per crew-day, rounded up to whole crews, with crew-days, man-hours (crew-days times persons per crew times hours per day) and the duration the fielded crews give. Man-hours need the hours per day and the persons per crew: without them the crews and crew-days are given and man-hours are reported not computed, never 0.",
       "not_to_be_confused_with": [
@@ -259,7 +259,7 @@
     },
     {
       "id": "formula:productivity_manpower_duration",
-      "fingerprint": "sha256:32e775affce31919",
+      "fingerprint": "sha256:b6a0357373c2da0d",
       "approved": true,
       "purpose": "Links quantity, productivity, manpower, man-hours and duration: works out every output whose paired inputs are given and refuses when no pair is given; it never supplies a rate itself.",
       "not_to_be_confused_with": [
@@ -918,7 +918,7 @@
     },
     {
       "id": "crew_plan_to_productivity",
-      "fingerprint": "sha256:c381d1b1eb9fe48c",
+      "fingerprint": "sha256:323859c92b7e7330",
       "approved": true,
       "purpose": "The productivity per man-hour a crew plan implies: size the crews, then divide the quantity by the plan's man-hours.",
       "when_not": "When the productivity is measured on site: use the measured figure. Every input of the crew plan (rate, hours, crew size, duration) is the caller's; none is assumed.",
@@ -972,7 +972,7 @@
     },
     {
       "id": "programme_to_crew_productivity",
-      "fingerprint": "sha256:318f64b40f3cd41b",
+      "fingerprint": "sha256:fbf303f6c45fc610",
       "approved": true,
       "purpose": "The crew plan a programme window implies: run the plumbing programme for the stated floors with the given stage rates and fixed days to get its window in working days, size the crews to deliver the stated quantity inside that window at the given crew-day rate, then read the productivity per man-hour that crew plan implies.",
       "when_not": "When the programme window is already known: size the crews with crew_sizing directly. The stage rates, fixed days, crew rate, hours and crew size are the caller's; none is assumed.",

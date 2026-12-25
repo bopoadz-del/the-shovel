@@ -144,8 +144,12 @@ class TestFormworkStrikingTime:
     """
 
     def test_adequate_cube_allows_proposed_early_strike(self):
-        # Defaults: cube 7.0 ≥ CIRIA 3.0 and ≥ design 0.332 → test_data; 8 h.
-        r = _ok("formwork_striking_time")
+        # Cube 7.0 ≥ CIRIA 3.0 and ≥ design 0.332 → test_data; 8 h with the
+        # Engineer's special approval, 12 h without it (owner, 26 Dec 2026).
+        assert _ok("formwork_striking_time", concrete_strength_7h=7.0, proposed_hours=8.0)[
+            "recommended_hours"] == pytest.approx(12.0, abs=1e-9)
+        r = _ok("formwork_striking_time", concrete_strength_7h=7.0, proposed_hours=8.0,
+                engineer_special_approval=True)
         assert r["actual_early_strength_n_mm2"] == pytest.approx(7.0, abs=1e-9)
         assert r["ciria_minimum_strength_n_mm2"] == pytest.approx(3.0, abs=1e-9)
         assert r["based_on"] == "test_data"

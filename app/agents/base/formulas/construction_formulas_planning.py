@@ -295,6 +295,13 @@ def _uncancelled_needs(
             tuple(n for n in dst_needs if n not in common))
 
 
+def _currencies_named(token: Any) -> List[str]:
+    """The currency codes a unit names, in order ("SAR/m3" -> ["SAR"]). The
+    plain word "currency" names none."""
+    parts = [p.strip() for p in normalise_rate(token).split("/")]
+    return [p.upper() for p in parts if unit_key(p) not in _INDEX and _CURRENCY_CODE_RE.match(p.upper())]
+
+
 def convert_units(value: Any, from_unit: Any, to_unit: Any,
                   **context: Any) -> Dict[str, Any]:
     """``value`` in ``from_unit`` expressed in ``to_unit``.
@@ -309,6 +316,14 @@ def convert_units(value: Any, from_unit: Any, to_unit: Any,
     if src is None or dst is None:
         unknown = from_unit if src is None else to_unit
         return {"error": f"Unknown unit {unknown!r}.", "unknown_unit": str(unknown)}
+    if src.dimension == dst.dimension and _OPAQUE in src.dimension.split("/"):
+        # Every currency sits in the table at one scale, so changing one into
+        # another would only relabel the amount.
+        given, wanted = _currencies_named(from_unit), _currencies_named(to_unit)
+        if given and wanted and given != wanted:
+            return {"error": (f"{', '.join(given)} and {', '.join(wanted)} are different currencies and no exchange "
+                              "rate is given. Multiply the amount by the exchange rate the user or a document states."),
+                    "different_currencies": [given[0], wanted[0]]}
     number = float(value)
     route = src.dimension
     crew: Tuple[str, ...] = ()
@@ -429,6 +444,8 @@ def pe_unit_convert(value: float, from_unit: str, to_unit: str,
                         hours_per_day=hours_per_day, days_per_week=days_per_week)
     if "needs_input" in out:
         return out
+    if "different_currencies" in out:
+        return {"error": out["error"]}
     if "error" in out:
         supported = sorted(_FAMILIES) + ["temperature"]
         failed = {"error": (f"Unsupported conversion {from_unit!r} → {to_unit!r}: {out['error']} "

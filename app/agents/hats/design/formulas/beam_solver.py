@@ -154,11 +154,13 @@ def _intensity(loads: list[dict[str, Any]] | None, span: sp.Expr) -> sp.Expr:
                 sp.SingularityFunction(x, a, 0) - sp.SingularityFunction(x, b, 0)
             )
         elif kind == "triangular":
-            a = sp.sympify(load.get("a", 0))
-            b = sp.sympify(load.get("b", span))
-            ramp = (b - x) / (b - a)
-            w += _num(load.get("w_max") or 0) * ramp * (
-                sp.SingularityFunction(x, a, 0) - sp.SingularityFunction(x, b, 0)
+            # The ramp (b - x)/(b - a) between a and b, written in step
+            # functions only: a step times x does not integrate in every case.
+            a = _num(load.get("a", 0))
+            b = _num(load.get("b", span))
+            w += _num(load.get("w_max") or 0) * (
+                sp.SingularityFunction(x, a, 0)
+                - (sp.SingularityFunction(x, a, 1) - sp.SingularityFunction(x, b, 1)) / (b - a)
             )
         else:
             raise ValueError(f"unknown load kind: {kind}")
@@ -247,30 +249,41 @@ def _finite_in_range(value: Any, lo: float, hi: float) -> float | None:
     return v
 
 
-def _critical_points(M: sp.Expr, span: float, loads: list[dict[str, Any]] | None) -> list[float]:
-    """Candidate extrema positions: derivative roots, the two ends, and every
-    load application point (the kinks of a piecewise-linear moment field)."""
-    pts = [0.0, float(span)]
-    try:
-        roots = sp.solve(sp.diff(M, x), x)
-    except Exception:  # noqa: BLE001 -- a piecewise moment field has no closed derivative roots; the ends and load points still hold
-        logger.warning(
-            "beam solver: derivative roots did not solve symbolically; "
-            "using the ends and load points",
-            exc_info=True,
-        )
-        roots = []
-    for r in roots:
-        v = _finite_in_range(r, 0.0, float(span))
-        if v is not None:
-            pts.append(v)
+def _between_load_points(expr: sp.Expr, at: sp.Expr) -> sp.Expr:
+    """``expr`` as the plain polynomial it is on the stretch holding ``at``:
+    every step function is off before its load point and a power after it."""
+    return expr.replace(
+        sp.SingularityFunction,
+        lambda var, start, power: (var - start) ** power if power >= 0 and at > start else sp.Integer(0),
+    )
+
+
+def _candidate_moments(
+    M: sp.Expr, span: float, loads: list[dict[str, Any]] | None,
+) -> list[tuple[float, float]]:
+    """``(position, moment)`` wherever the moment can be largest: both ends of
+    every stretch between load points, and each place inside a stretch where
+    the shear is zero. A stretch is a polynomial, so its zero shear is solved,
+    never skipped; a moment that jumps at a point is read on both sides."""
+    ends = {sp.Integer(0), _num(span)}
     for load in _load_list(loads):
         for key in ("a", "b"):
-            if key in load:
-                v = _finite_in_range(sp.sympify(load[key]), 0.0, float(span))
-                if v is not None:
-                    pts.append(v)
-    return pts
+            if load.get(key) is not None:
+                at = _num(load[key])
+                if 0 < at < _num(span):
+                    ends.add(at)
+    points = sorted(ends)
+    found: list[tuple[float, float]] = []
+    for start, end in zip(points, points[1:]):
+        stretch = sp.expand(_between_load_points(M, (start + end) / 2))
+        shear = sp.Poly(sp.diff(stretch, x), x)
+        inside = [] if shear.is_zero else [r for r in shear.nroots(n=20) if r.is_real and start < r < end]
+        for at in (start, end, *inside):
+            position = _finite_in_range(at, 0.0, float(span))
+            moment = _finite_in_range(stretch.subs(x, at), -math.inf, math.inf)
+            if position is not None and moment is not None:
+                found.append((position, moment))
+    return found
 
 
 def governing_moment(
@@ -286,13 +299,13 @@ def governing_moment(
     if float(span) <= 0:
         raise ValueError("span must be > 0")
     M = moment_field(span, loads, support)
-    crit = _critical_points(M, float(span), loads)
     best_m: float | None = None
     best_pos: float = 0.0
-    for c in crit:
-        val = _finite_in_range(M.subs(x, c), -math.inf, math.inf)
-        if val is not None and (best_m is None or abs(val) > abs(best_m)):
-            best_m, best_pos = val, c
+    for position, moment in _candidate_moments(M, float(span), loads):
+        # Equal peaks (both ends of a fixed beam) keep the first position:
+        # a difference in the last digits of a float is not a larger moment.
+        if best_m is None or abs(moment) > abs(best_m) + 1e-9 * max(1.0, abs(best_m)):
+            best_m, best_pos = moment, position
     if best_m is None:
         raise ValueError("the moment field produced no finite value to govern")
     return {

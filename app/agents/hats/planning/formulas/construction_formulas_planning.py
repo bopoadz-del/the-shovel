@@ -401,7 +401,47 @@ def _unit_is_per_day(rate_unit: Optional[str]) -> bool:
     unit = str(rate_unit or "").lower()
     if not unit or _unit_is_per_hour(unit):
         return False
-    return any(token in unit for token in _PER_DAY_RATE)
+    if any(token in unit for token in _PER_DAY_RATE):
+        return True
+    from app.agents.base.formulas.construction_formulas_planning import normalise_rate, parse_unit
+
+    below = parse_unit(normalise_rate(unit).split("/")[-1]) if "/" in normalise_rate(unit) else None
+    return below is not None and (below.dimension, below.scale, below.needs) in (
+        ("time", 24.0, ()), ("working time", 1.0, ("hours_per_day",)))
+
+
+# A person named as the thing a rate is per ("m2 per worker per day").
+_PERSON_WORD = re.compile(r"^(?:man|men|person|people|worker|workers|labourer|labourers|laborer|laborers|operative|operatives)$")
+
+
+def _labour_rate_effort(rate_unit: Optional[str]) -> Optional[Tuple[str, Tuple[str, ...], float]]:
+    """What a rate is per, read from its own words by the unit table: the
+    effort unit as written, the figures it needs to become man-hours (none for
+    a man-hour), and its scale. None when the words name no man effort: a crew,
+    a clock time or nothing."""
+    from app.agents.base.formulas.construction_formulas_planning import normalise_rate, parse_unit, unit_key
+
+    below = [part.strip() for part in normalise_rate(rate_unit).split("/")[1:]]
+    if len(below) == 2 and _PERSON_WORD.match(below[0].lower()):
+        below = [f"man-{below[1]}"]
+    if len(below) == 1:
+        named = re.sub(r"^(?:person|worker|labou?r|labou?rer|operative)[\s-]*", "man-", below[0].lower())
+        unit = parse_unit(named)
+        if unit is not None and unit.dimension == "labour effort" and not unit_key(named).startswith("crew"):
+            return below[0], unit.needs, unit.scale
+    return None
+
+
+def _rate_period_not_read(rate_unit: Optional[str]) -> str:
+    """The period a rate is written per when this calculator has no reading
+    for it (a week, a month, a crew-week); empty otherwise."""
+    from app.agents.base.formulas.construction_formulas_planning import normalise_rate, parse_unit
+
+    below = [part.strip() for part in normalise_rate(rate_unit).split("/")[1:]]
+    unit = parse_unit(below[-1]) if below else None
+    if unit is None or _unit_is_per_hour(rate_unit) or _unit_is_per_day(rate_unit) or _labour_rate_effort(rate_unit):
+        return ""
+    return below[-1] if unit.dimension in ("time", "calendar period", "working time", "labour effort") else ""
 
 
 # The number, then the unit words written on the same value. The words stay
@@ -495,6 +535,7 @@ def _must_be_positive(field: str, value: float, required: list) -> dict:
         'productivity': '1/man-hour',
         'required_manpower': '-',
         'manhours_required': 'h',
+        'mandays_required': 'man-day',
         'daily_required_production': '-',
         'duration': 'days',
         'total_cost': 'currency',
@@ -542,6 +583,26 @@ def productivity_manpower_duration(
         rate_unit = prod_unit
     if rate_written and not rate_unit:
         rate_unit = rate_written
+    # A rate per man-day gives man-days. It is neither a rate per man-hour nor
+    # what a crew makes in a day, so it takes no other path below.
+    unread = _rate_period_not_read(rate_unit)
+    if unread:
+        return {"error": (f"The rate is written per {unread}, and this calculation reads a rate per man-hour, "
+                          "per man-day, or per day for the whole crew. Give the rate in one of those.")}
+    effort = _labour_rate_effort(rate_unit)
+    manday_rate = None
+    if effort is not None and effort[1]:
+        manday_rate = prod_value if prod_value is not None else rate_value
+        if manday_rate is not None and manday_rate <= 0:
+            field = "productivity" if prod_value is not None else "productivity_rate"
+            return _must_be_positive(field, manday_rate, ["quantity", field])
+    if manday_rate is not None:
+        if effort[1] != ("hours_per_day",):
+            return {"error": (f"The rate is written per {effort[0]}, and this calculation reads a rate per "
+                              "man-hour, per man-day, or per day for the whole crew. Give the rate in one of those.")}
+        prod_value = rate_value = productivity = productivity_rate = None
+        prod_unit = rate_written = ""
+        rate_unit = None
     if prod_value is not None and _unit_is_per_day(prod_unit):
         if daily_production is None:
             daily_production = prod_value
@@ -629,6 +690,12 @@ def productivity_manpower_duration(
         if remaining_manhours is None:
             remaining_manhours = mh_req
 
+    # Man-days Required = Quantity / Rate per Man-day
+    if quantity is not None and manday_rate is not None:
+        results["mandays_required"] = round(float(quantity) / manday_rate, 4)
+        results["formulas_used"].append("Man-days Required = Quantity / Rate per Man-day")
+        computed = True
+
     # Manhours = Manpower × Working Hours
     if manpower is not None and working_hours is not None:
         mh = float(manpower) * float(working_hours)
@@ -711,6 +778,9 @@ def productivity_manpower_duration(
             f"{float(quantity):g} / {float(daily_production):g} = "
             f"{results['duration']:g} days"
         )
+    if results.get("mandays_required") is not None:
+        note_parts.append(f"{written_in_full(quantity)} / {written_in_full(manday_rate)} = "
+                          f"{written_in_full(results['mandays_required'])} man-days")
     if results.get("total_cost") is not None and results.get("duration") is not None:
         note_parts.append(
             f"{results['duration']:g} × {results['crew_cost_per_day']:g} = "

@@ -207,6 +207,11 @@
         "main": false
       },
       {
+        "name": "mandays_required",
+        "unit": "man-day",
+        "main": false
+      },
+      {
         "name": "daily_required_production",
         "unit": "",
         "main": false
