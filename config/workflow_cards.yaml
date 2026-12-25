@@ -173,7 +173,7 @@ generate_wbs:
   inputs:
     rows: >-
       Activities, a list of rows: id, name, wbs (a list of levels), predecessors
-      (a list of {id, type, lag_days}), and either duration_days, or quantity,
+      (a list of {id, type, lag_days, basis}), and either duration_days, or quantity,
       norm, crew and shift_hours. Each figure is an object with value and basis;
       basis is {label: where the figure was read} or {assumed: true, reason:
       why}. norm also takes unit: mh_per_unit, output_per_tradesman_day, or
@@ -211,7 +211,7 @@ look_ahead:
   use_when: The user asks what work is coming up in the next weeks from the programme
   needs: The programme's activities with their start and finish dates, read from whichever document holds the programme (for a .xer, programme_file_read reads it by its document id), or a Primavera programme file (.xer) passed as a file, not as a document id
   inputs:
-    activities: "Activities, a list of rows read from the programme: name, start (YYYY-MM-DD), finish (YYYY-MM-DD)"
+    activities: "Activities, a list of rows read from the programme: name, start (YYYY-MM-DD), finish (YYYY-MM-DD), and where known total_float (days) and critical (true or false); left out, they come back as not known"
     schedule_file: Programme file
     weeks: Window (weeks)
     data_date: Data date

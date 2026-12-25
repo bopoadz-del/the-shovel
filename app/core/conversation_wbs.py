@@ -177,6 +177,8 @@ def snapshot_from_wbs(wbs: dict[str, Any] | None) -> Optional[dict[str, Any]]:
         "actual_count": wbs.get("actual_count") or len(acts),
         "duration_overrides_applied": wbs.get("duration_overrides_applied") or [],
         "target_milestones": wbs.get("target_milestones") or [],
+        # the rows that could not be built, by id, so an export names them
+        "refused": wbs.get("refused") or {},
     }
 
 

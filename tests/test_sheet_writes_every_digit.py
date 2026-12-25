@@ -97,9 +97,10 @@ def test_a_workbook_shift_formula_carries_the_hours_in_full(hours):
 
     wb = generate_cost_loaded_schedule({"hours_per_day": hours},
                                        [{"id": "A1", "name": "a", "duration": 3, "manpower": 2, "manhours": 40}])
-    cells = [c.value for ws_ in wb.worksheets for row in ws_.iter_rows() for c in row
-             if isinstance(c.value, str) and c.value.startswith("=E") and "*" in c.value]
-    assert cells and all(c.endswith(f"*{written_in_full(hours)}") for c in cells)
+    # The formula reads the shift from its own cell, which holds every digit.
+    checks = [(ws_, c) for ws_ in wb.worksheets for row in ws_.iter_rows() for c in row
+              if isinstance(c.value, str) and c.value.startswith("=E") and "*G" in c.value]
+    assert checks and all(ws_[c.value.split("*")[1]].value == hours for ws_, c in checks)
 
 
 @pytest.mark.parametrize("figure", [1234567.891, 245.1234567])

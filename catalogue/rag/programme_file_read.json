@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Programme file read",
-    "described_as": "Reads a Primavera programme file (.xer) of this project: the project's dates, the count of activities, milestones and work-breakdown nodes, and each activity with its code, name, dates, durations, float and logic, a page at a time. It reads what the file holds and judges nothing.",
+    "described_as": "Reads a Primavera programme file (.xer) of this project: the project's dates, the count of activities, milestones and work-breakdown nodes, and each activity with its code, name, dates, durations, float, calendar and the activities it follows (with the link's type and lag), a page at a time. Days are counted on each activity's own calendar. A date or a float the file does not state is empty: not known, never zero. The first page also gives the critical path worked from the file's links.",
     "inputs": [
       {
         "name": "document_id",

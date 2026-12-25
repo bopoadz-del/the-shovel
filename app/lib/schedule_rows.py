@@ -146,6 +146,23 @@ def merge_rows(staged: List[Dict[str, Any]], incoming: List[Dict[str, Any]]) -> 
     return out + [r for r in incoming if isinstance(r, dict) and str(r.get("id")) in by_id]
 
 
+def _links_said(rid: str, links: List[Any]) -> str:
+    """Where a row's links come from: each link's own basis, written as a
+    figure's is, and by name the links that carry none."""
+    said, unsaid = [], []
+    for link in links:
+        basis = link.get("basis") if isinstance(link.get("basis"), dict) else {}
+        why = basis.get("label") or (f"assumed: {basis.get('reason') or 'no reason given'}"
+                                     if basis.get("assumed") else "")
+        if why:
+            said.append(f"{link['id']} ({why})")
+        else:
+            unsaid.append(str(link["id"]))
+    if unsaid:
+        said.append(f"{', '.join(unsaid)} (assumed: no source was given for this order)")
+    return f"Order of work, {rid} after {'; '.join(said)}" if said else ""
+
+
 def build_from_rows(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Activities (CPM-ready, each holding its row), refusals by id, basis counts."""
     refused: Dict[str, List[str]] = {}
@@ -190,6 +207,9 @@ def build_from_rows(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
                 act["predecessors"] = [str(p["id"]) for p in links]
                 act["links"] = [{"id": str(p["id"]), "type": p.get("type") or "FS",
                                  "lag_days": int(p.get("lag_days") or 0)} for p in links]
+                said = _links_said(act["id"], links)
+                if said:
+                    act["order_basis"] = said
     counts: Dict[str, int] = {"assumed": 0}
     assumed: List[Dict[str, Any]] = []
     for act in built.values():
