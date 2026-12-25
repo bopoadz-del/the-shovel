@@ -255,15 +255,16 @@ def _held_units_per(asked_unit: Optional[str], held_unit: str) -> Optional[float
     none was asked or both are one unit, None when the unit converter cannot
     turn one into the other (a rate per m3 has no rate per m2). A unit is read
     by its own spelling, then by the bill readers' table of spellings ("MT");
-    a "ton" is only what the converter says it is."""
+    a "ton" may be metric or short, so it is never turned into another unit."""
     from app.agents.base.formulas.construction_formulas_planning import convert_units
+    from app.lib.boq_pricing import norm_unit
     from app.lib.boq_units import canon_unit
 
     asked = str(asked_unit or "").strip()
     if not asked or canon_unit(asked) == canon_unit(held_unit):
         return 1.0
     per = convert_units(1.0, asked, held_unit).get("value_out")
-    return per if per is not None else convert_units(1.0, canon_unit(asked), held_unit).get("value_out")
+    return per if per is not None else convert_units(1.0, norm_unit(asked), held_unit).get("value_out")
 
 
 def _location_factor(location: Optional[str]) -> tuple[float, bool]:

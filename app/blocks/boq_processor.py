@@ -346,10 +346,10 @@ class BOQProcessorBlock(UniversalBlock):
 
     def _is_header(self, cells: List[str]) -> bool:
         """True for a row that names a description and at least one more field,
-        and holds no figure of its own."""
+        and more fields than it holds figures: a bill row holds the figures."""
         resolved = self._resolve_columns(cells)
-        return "description" in resolved and len(resolved) >= 2 and not any(
-            read_number(c, point_groups=False) is not None for c in cells)
+        figures = sum(read_number(c, point_groups=False) is not None for c in cells)
+        return "description" in resolved and len(resolved) >= max(2, figures + 1)
 
     def _parse_excel_sync(self, file_path: str, params: Dict) -> Dict:
         import pandas as pd

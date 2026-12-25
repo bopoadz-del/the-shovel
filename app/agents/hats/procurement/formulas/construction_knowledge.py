@@ -7,17 +7,12 @@ import math
 import re
 from decimal import Decimal, localcontext
 from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
+from app.lib.written_number import read_number
 from typing import Dict, List, Optional
 
 
 _NO_CRITERION_SCORES = (
     "Which scores does each tenderer have (technical, commercial, HSE out of 100)?"
-)
-
-# A plain number, after thousands separators are removed. Rejects anything
-# float() would also reject, without catching the exception.
-_PLAIN_NUMBER = re.compile(
-    r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$"
 )
 
 
@@ -28,10 +23,7 @@ def _score_number(value: object) -> Optional[float]:
     if isinstance(value, (int, float)):
         return float(value)
     if isinstance(value, str):
-        text = value.strip().replace(",", "")
-        if not _PLAIN_NUMBER.match(text):
-            return None
-        return float(text)
+        return read_number(value, point_groups=False)
     return None
 
 

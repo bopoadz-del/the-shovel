@@ -208,9 +208,8 @@ def _measurements(value: Any) -> List[Dict[str, Any]]:
             kind, raw = str(item.get("type") or "").strip().lower(), str(item.get("raw") or "")
         else:
             raw_value, unit, kind, raw = item, "mm", "", ""
-        try:
-            number = float(str(raw_value).replace(",", ""))
-        except (TypeError, ValueError):
+        number = _safe_float(raw_value, None)
+        if number is None:
             continue
         scale = _TO_MM.get(unit.rstrip("."))
         if scale is None:
@@ -1694,7 +1693,7 @@ class ConstructionDocumentsMixin:
         for pattern, key, unit in patterns:
             m = re.search(pattern, t)
             if m:
-                val = _safe_float(m.group(1).replace(",", ""))
+                val = _safe_float(m.group(1).rstrip(".,"))
                 if val > 0:
                     quantities[key] = {"quantity": val, "unit": unit}
 

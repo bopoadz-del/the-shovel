@@ -34,6 +34,7 @@ import pytest
 
 from app.agents import evidence_conflicts as conflicts
 from app.agents.hats.procurement import tools as procurement
+from app.agents.hats.procurement.formulas import construction_knowledge as tender_formulas
 from app.blocks import boq_processor
 from app.blocks import historical_benchmark as hb
 from app.blocks.historical_benchmark import (
@@ -50,6 +51,7 @@ from app.blocks.historical_benchmark import (
 )
 from app.containers.construction import ConstructionContainer
 from app.containers.construction import boq as construction_boq
+from app.containers.construction import documents as construction_documents
 from app.containers.construction import helpers
 from app.core import boq_validation
 from app.lib import boq_pricing, boq_ref_codes, boq_units, written_number
@@ -965,7 +967,7 @@ def test_bare_takes_marks_and_sign_off(text, bare, negative):
 
 @pytest.mark.parametrize("text, number", [
     ("1,200 AED/m3", 1200.0), ("SAR 1,200.00 per m3", 1200.0), ("45.00/m2", 45.0), ("AED1,250.50/nr", 1250.5),
-    ("(8,450.50)", -8450.5), ("1,200/-", 1200.0), ("Rs500", 500.0), ("Rs.500.50", 500.5), ("2.5 million", 2.5e6),
+    ("(8,450.50)", -8450.5), ("(8,450.50) credit", -8450.5), ("less (1,200.00) AED/m2", -1200.0), ("1,200/-", 1200.0), ("Rs500", 500.0), ("Rs.500.50", 500.5), ("2.5 million", 2.5e6),
     ("USD 1.2M", 1.2e6), ("40 cu m", 40.0), ("40 sq m", 40.0), ("15 lin m", 15.0), ("3 lump sum", 3.0),
     ("approx 40", 40.0), ("Qty 40", 40.0), ("-500 AED/m3", -500.0), ("40 m2 (approx)", 40.0), (12.5, 12.5)])
 def test_the_one_figure_in_words_is_read(text, number):
@@ -1180,7 +1182,8 @@ def test_a_page_without_the_header_keeps_its_first_row(monkeypatch, pages, count
 
 
 @pytest.mark.parametrize("cells, header", [
-    (_PDF_HEADER, True), (["Description", "Qty"], True), (_PDF_ROWS[0], False), (["Item total", "Unit", "", "4"], False)])
+    (_PDF_HEADER, True), (["Description", "Qty"], True), (_PDF_ROWS[0], False), (["Item name", "Unit", "3", "4"], False),
+    (["Description", "Unit", "Qty", "1.15"], True)])
 def test_is_header(cells, header):
     import pandas as pd
 
@@ -1313,6 +1316,7 @@ def test_a_common_bill_name_finds_its_row(name, unit, base):
 @pytest.mark.parametrize("name, unit, said", [
     ("steel beams", "t", "'structural steel' per kg"), ("universal steel columns", "t", "'structural steel' per kg"),
     ("formwork to concrete slab", "m3", "a rate per m3 cannot be worked"),
+    ("rebar", "ton", "a rate per ton cannot be worked"), ("structural steel", "Tons", "a rate per Tons cannot be worked"),
     ("concrete kerb", None, "measured per m;"), ("concrete blocks", None, "measured per m2;")])
 def test_a_name_that_does_not_say_the_row_is_asked_about(name, unit, said):
     out = _lookup(item=name, unit=unit)
@@ -1369,3 +1373,38 @@ def test_one_near_group_shows_its_rates_unconfirmed(text, group):
     assert out["near_match"]["low"] <= out["near_match"]["mid"] <= out["near_match"]["high"]
     assert "not confirmed" in out["note"]
     assert _CAT.estimate_cost("zzz qqq", 2)["group"] == "UNKNOWN"
+
+
+# ---- the same comma in a score, a measurement and a quantity in a text --------
+
+@pytest.mark.parametrize("cell, read", [("82,5", 82.5), ("7,25", 7.25), ("1,200", 1200.0), ("90", 90.0), (True, None),
+                                        (None, None), ("good", None)])
+def test_a_score_keeps_its_decimal_comma(cell, read):
+    assert tender_formulas._score_number(cell) == read
+
+
+@pytest.mark.parametrize("cell, mm", [("2,5", 2.5), ("1,200", 1200.0), ({"value": "0,75", "unit": "m"}, 750.0)])
+def test_a_measurement_keeps_its_decimal_comma(cell, mm):
+    assert [m["mm"] for m in construction_documents._measurements(cell)] == [mm]
+    assert construction_documents._measurements(["as shown", {"value": "3", "unit": "furlong"}]) == []
+
+
+@pytest.mark.parametrize("text, hint, quantities", [
+    ("Concrete works 2,5 m3", "auto", {"concrete_m3": {"quantity": 2.5, "unit": "m3"}}),
+    ("Formwork 1,200.50 m2", "report", {"formwork_m2": {"quantity": 1200.5, "unit": "m2"}})])
+def test_a_quantity_in_a_text_keeps_its_decimal_comma(text, hint, quantities):
+    out = asyncio.run(_container()._analyse_text_only(text, hint))
+    assert (out["quantities"], out["doc_type"]) == (quantities, "report")
+
+
+@pytest.mark.parametrize("row, said", [
+    ("Kerb,m,,4500", "their own printed amounts add up to 4,500.00"), ("Kerb,m,Lot,", "could not be read as one number")])
+def test_the_priced_workbook_says_what_the_reader_left_out(monkeypatch, tmp_path, row, said):
+    import openpyxl
+
+    _card(monkeypatch, [("Demolition", "m2", 35.0, 2)])
+    bill = tmp_path / "bill.csv"
+    bill.write_text(f"Description,Unit,Qty,Amount\ndemolition of walls,m2,2,\n{row}\n", encoding="utf-8")
+    out = _endpoint(monkeypatch, tmp_path, {"file_path": str(bill)})
+    cells = [str(c.value) for line in openpyxl.load_workbook(out.path).worksheets[0].iter_rows() for c in line]
+    assert [c for c in cells if said in c and "Priced 1/1 lines" in c]
