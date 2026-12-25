@@ -1172,6 +1172,9 @@ def test_measurements_read_from_words_are_set_apart(rows, kept):
     assert got["quantities"]["concrete_volume_m3"] == 9 and got["read_but_not_used"] == rows[:1]
     priced = asyncio.run(container.estimate_costs(mixed, {}))
     assert priced["read_but_not_used"] == rows[:1] and priced["line_items"][0]["quantity"] == 9
+    # with nothing given at all, each says so in its own words
+    assert "No measurements found" in asyncio.run(container.extract_quantities({}, {}))["error"]
+    assert "file_path or extracted_text" in asyncio.run(container.auto_pipeline({}, {}))["error"]
 
 
 @pytest.mark.parametrize("params, quantities, needs", [

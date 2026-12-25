@@ -2023,7 +2023,7 @@ class ConstructionDocumentsMixin:
                 "error": not priced and any(given.values()),
                 "error_message": None if priced else drawing_cost.get("error"),
                 "data": {"subtotal": drawing_cost["subtotal"], "overhead": drawing_cost["overhead"],
-                         "total_estimate": drawing_cost["total"], "currency": "USD"} if priced else {},
+                         "total_estimate": drawing_cost["total"]} if priced else {},
                 "line_items": [{"item": thing, "quantity": drawing_cost[quantity], "unit": unit,
                                 "total": drawing_cost[f"{thing}_cost"]}
                                for thing, quantity, unit in (("concrete", "concrete_volume_m3", "m3"),
