@@ -448,3 +448,17 @@ def test_a_reader_of_a_named_document_hands_on_that_documents_figures(monkeypatc
     [holder] = fs._tool_holders(None)
     assert (holder.kind, holder.entry["source"]) == own and holder.returned == ((340.0, "mm"),)
     assert (holder.entry.get("doc_id") == "d7") is (kind == "search")
+
+
+@pytest.mark.parametrize("entry, traces", [
+    ({"source": pt.SOURCE_CALCULATOR, "formula": "crew_sizing"}, "crew_sizing"), ({"source": pt.SOURCE_CALCULATOR}, "a tool result"),
+    ({"source": pt.SOURCE_CALCULATOR, "formula": "crew_sizing", "step": "s2"}, "s2")])
+def test_a_figure_of_a_calculator_says_which_one_it_traces_to(entry, traces):
+    assert fs._worded({"figure": "12 days", **entry})["flag"] == pt.FLAG_TRACES.format(traces)
+
+
+@pytest.mark.parametrize("returned, held", [(((12.0, "days"),), [(12.0, "days")]), (((4.0, "kerbs"),), [(4.0, "kerbs")]), ((), [])])
+def test_a_tool_owns_what_it_returned_and_not_the_numbers_of_its_text(returned, held):
+    tool = fs.Holder("tool", {}, text="340 mm of kerb", returned=returned)
+    assert tool.loose == held and tool.written == held
+    assert fs.Holder("passage", {}, text="340 mm of kerb").loose == [(340.0, "mm")]
