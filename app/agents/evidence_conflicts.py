@@ -225,17 +225,20 @@ _UNITS: list[tuple[str, str, float, float]] = [
     (r"m|met(?:re|er)s?", "length", 1.0, 1.0),
     (r"tonnes?|tons?|t", "mass", 1.0, 1.0),
     (r"kg|kilograms?", "mass", 1e-3, 1e-3),
-    (r"(?:calendar\s+|working\s+)?days?", "time", 1.0, 1.0),
-    (r"weeks?|wks?", "time", 7.0, 7.0),
-    (r"months?", "time", 28.0, 31.0),
-    (r"years?|yrs?", "time", 365.0, 366.0),
+    (r"(?i:(?:(?:calendar|working|business|work)\s+)?days?)", "time", 1.0, 1.0),
+    (r"(?i:weeks?|wks?)", "time", 7.0, 7.0),
+    (r"(?i:months?)", "time", 28.0, 31.0),
+    (r"(?i:years?|yrs?)", "time", 365.0, 366.0),
     (r"%|per\s?cent", "percent", 1.0, 1.0),
 ]
 #: A number glued to an ASCII letter, a hyphen, a slash or a point is part of
 #: a code (``IP-INF-053``, ``A-101``, ``3.2.4``), never a quantity.
 _FREE = r"(?<![0-9A-Za-z_\-/.])"
+#: A contract writes a number in words beside its figures: "14 (fourteen) days",
+#: "fourteen (14) days".
+_IN_WORDS = r"(?:\s?\([A-Za-z][A-Za-z -]*\)|\))?"
 _QTY_RE = re.compile(
-    rf"{_FREE}(?P<num>{_NUM})\s?(?P<unit>" + "|".join(f"(?:{u})" for u, *_ in _UNITS) + rf"){_END}")
+    rf"{_FREE}(?P<num>{_NUM}){_IN_WORDS}\s?(?P<unit>" + "|".join(f"(?:{u})" for u, *_ in _UNITS) + rf"){_END}")
 #: A range of one kind is one value covering both ends: "150-200 mm",
 #: "150 to 200 mm", "between 150 and 200 mm", "1.5 m to 2 m". A value inside
 #: it is the same value; a range is never read as its upper end alone.
@@ -285,14 +288,19 @@ class Value:
     norm: Any         # normalised: (low, high) | iso date | canonical text
     start: int
     end: int
-    basis: str = ""   # "working" or "calendar" days, when the text says which
+    basis: str = ""   # "working" or "calendar" time, when the text says which
 
 
 def _day_basis(unit: str) -> str:
-    """Which days a stated time counts: a working day is not a calendar day.
-    "" for a plain "days", which may be either."""
-    word = unit.split()[0].lower()
-    return word if word in ("working", "calendar") else ""
+    """Which days a stated time counts: a working day is not a calendar day,
+    and a week, a month or a year is calendar time. "" for a plain "days",
+    which may be either, and for a unit that is no time."""
+    first, *rest = unit.lower().split()
+    if first in ("working", "business", "work"):
+        return "working"
+    if first == "calendar" or (not rest and not first.startswith("day") and (_unit(unit) or ("",))[0] == "time"):
+        return "calendar"
+    return ""
 
 
 def _unit(unit: str) -> tuple[str, float, float] | None:
@@ -382,7 +390,8 @@ def extract(sentence: str) -> list[Value]:
         for urx, kind, lo, hi in _UNIT_RES:
             if urx.match(unit):
                 n = _num(m.group("num"))
-                add(Value(m.group(0), kind, (n * lo, n * hi), m.start(), m.end(), _day_basis(unit)))
+                raw = m.group(0) if "(" in m.group(0) else m.group(0).replace(")", "")
+                add(Value(raw, kind, (n * lo, n * hi), m.start(), m.end(), _day_basis(unit)))
                 break
     found.sort(key=lambda v: v.start)
     if not found:

@@ -8,6 +8,7 @@ the platform accumulates real project data over time.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -51,6 +52,8 @@ _BASE_RATES: Dict[str, Dict[str, Any]] = {
     "formwork": {"unit": "m2", "base": 35.0, "basis": "all_in",
               "note": "Traditional formwork, incl. labour for erection/stripping."},
     "blockwork": {"unit": "m2", "base": 45.0, "basis": "all_in",
+              "note": "CMU blockwork, supply and lay."},
+    "block wall": {"unit": "m2", "base": 45.0, "basis": "all_in",
               "note": "CMU blockwork, supply and lay."},
     "plaster": {"unit": "m2", "base": 18.0, "basis": "all_in",
               "note": "Internal plaster finish, applied."},
@@ -140,61 +143,127 @@ def _normalize(text: str) -> str:
     return " ".join(str(text or "").lower().replace("/", " ").replace("-", " ").replace("_", " ").split())
 
 
+_ENDINGS_RE = re.compile(r"(?:ements?|ions?|ings?|al|ed|es|s)$")
+
+
+def _stem(word: str) -> str:
+    """A word without the ending its form gives it: 'tile', 'tiles', 'tiled'
+    and 'tiling' share one, so do 'excavate' and 'excavation', and the two
+    spellings 'centre' and 'center'."""
+    word = re.sub(r"([bt])re(s?)$", r"\1er\2", word)
+    if word.endswith("ies") and len(word) > 4:
+        word = word[:-3] + "y"
+    stem = _ENDINGS_RE.sub("", word)
+    stem = stem if len(stem) >= 3 else word
+    return stem[:-1] if stem.endswith("e") and len(stem) > 3 else stem
+
+
 def _same_word(a: str, b: str) -> bool:
-    """One word in two forms: 'beam' and 'beams', 'box' and 'boxes', 'paint'
-    and 'painting', 'tile' and 'tiling', 'quarry' and 'quarries'."""
-    short, long = sorted((a, b), key=len)
-    forms = {short}
-    if len(short) >= 3:
-        forms |= {short + "s", short + "es", short + "ing"}
-        forms |= {short[:-1] + "ing"} if short.endswith("e") else set()
-        forms |= {short[:-1] + "ies"} if short.endswith("y") else set()
-    return long in forms
+    """One word in two forms: 'beam' and 'beams', 'paint' and 'painted'."""
+    return a == b or (min(len(a), len(b)) >= 3 and _stem(a) == _stem(b))
 
 
 def _holds_words(name_words: list, key_words: list) -> bool:
     """True when ``key_words`` stand in ``name_words`` as a run of whole words."""
+    return bool(_runs(name_words, key_words))
+
+
+def _runs(name_words: list, key_words: list) -> list:
+    """Where ``key_words`` stand in ``name_words`` as a run: the start of each."""
     n = len(key_words)
-    return any(
-        all(_same_word(a, b) for a, b in zip(name_words[i:i + n], key_words))
-        for i in range(len(name_words) - n + 1)
-    )
+    return [i for i in range(len(name_words) - n + 1)
+            if all(_same_word(a, b) for a, b in zip(name_words[i:i + n], key_words))]
+
+
+def _trade_words(words: list) -> list:
+    """``words`` with a trade's '-work' form read as the trade: 'plasterwork'
+    is plaster applied. Only for a row that includes the work ('all_in'), or
+    one its other words name too ('structural steelwork'): 'steelwork' alone is
+    not the steel row's bar supply."""
+    applied = [key for key, row in _BASE_RATES.items() if row["basis"] == "all_in" and " " not in key]
+    out = []
+    for word in words:
+        bare = re.sub(r"works?$", "", word)
+        held = any(_same_word(word, key) for key in _BASE_RATES)
+        out.append(bare if not held and bare and any(_same_word(bare, key) for key in applied) else word)
+    bared = [re.sub(r"(?<=\w{3})works?$", "", word) for word in out]
+    long_rows = [_normalize(key).split() for key in _BASE_RATES if len(_normalize(key).split()) > 1]
+    return bared if any(_holds_words(bared, kw) and not _holds_words(out, kw) for kw in long_rows) else out
 
 
 def _match_item(name: str) -> list:
     """The table rows a name could mean.
 
-    A row is found when its words stand in the name as whole words (so
-    'steel' is not found inside another word). A row whose words sit inside a
-    longer row also found is dropped, so 'structural steel beams' is the
-    structural steel row and not the plain steel one. Rows holding one and
-    the same rate count once. More than one row left means the name alone
-    does not say which: the caller decides by the unit asked, or refuses."""
-    words = _normalize(name).split()
-    found = {key: _normalize(key).split() for key in _BASE_RATES}
-    found = {key: kw for key, kw in found.items() if _holds_words(words, kw)}
+    The words naming the work are read before the words naming what it is
+    done to ('formwork to concrete slab' is formwork). A row is found when its
+    words stand there as whole words (so 'steel' is not found inside another
+    word). A row whose words sit inside a longer row also found is dropped,
+    and so is a material standing right before another row's words ('steel
+    formwork', 'concrete tiles'): it says what that work is made of. Rows
+    holding one and the same rate count once. More than one row left means
+    the name alone does not say which: the caller decides by the unit asked,
+    or refuses."""
+    from app.lib.boq_units import work_named
+
+    words = _trade_words(_normalize(name).split())
+    keys = {key: _normalize(key).split() for key in _BASE_RATES}
+    head = _trade_words(_normalize(work_named(_normalize(name))).split())
+    found = {key: kw for key, kw in keys.items() if _holds_words(head, kw)}
+    if not found:
+        head = words
+        found = {key: kw for key, kw in keys.items() if _holds_words(head, kw)}
+
+    def _describes(key: str, kw: list) -> bool:
+        """The row is a material and each time it stands before another row's words."""
+        ends = [i + len(kw) for i in _runs(head, kw)]
+        starts = {i for other, okw in found.items() if other != key for i in _runs(head, okw)}
+        return _BASE_RATES[key]["basis"] == "material" and all(end in starts for end in ends)
+
     rows: list = []
     rates: list = []
     for key, kw in found.items():
         inside_longer = any(len(other) > len(kw) and _holds_words(other, kw) for other in found.values())
         rate = [_BASE_RATES[key][field] for field in ("unit", "base", "basis")]
-        if not inside_longer and rate not in rates:
+        if not inside_longer and not _describes(key, kw) and rate not in rates:
             rows.append(key)
             rates.append(rate)
-    return rows
+    return [named for row in rows for named in _named_apart(row, head)]
+
+
+def _named_apart(row: str, words: list) -> list:
+    """``row``, or the longer rows it may stand for.
+
+    'steel' alone is its own row, but the table also prices two kinds of steel
+    apart. When the name says more than the shared word ('steel beams'), its
+    other words choose the kind, by the words themselves in any order or by the
+    work category they fall in; when they do not, every kind is returned."""
+    from app.lib.boq_pricing import categorize
+
+    kw = _normalize(row).split()
+    kinds = [k for k in _BASE_RATES if len(_normalize(k).split()) > len(kw) and _holds_words(_normalize(k).split(), kw)]
+    if len({_BASE_RATES[k]["base"] for k in kinds}) < 2 or len(words) == len(kw):
+        return [row]
+    said = [k for k in kinds if all(any(_same_word(w, k_word) for w in words) for k_word in _normalize(k).split())]
+    said = said or [k for k in kinds if categorize(k) == categorize(" ".join(words))]
+    if any(_BASE_RATES[k]["base"] == _BASE_RATES[row]["base"] for k in said) and len(said) == 1:
+        return [row]
+    return said or kinds
 
 
 def _held_units_per(asked_unit: Optional[str], held_unit: str) -> Optional[float]:
     """How many of the table's unit make one of the unit asked for: 1.0 when
     none was asked or both are one unit, None when the unit converter cannot
-    turn one into the other (a rate per m3 has no rate per m2)."""
+    turn one into the other (a rate per m3 has no rate per m2). A unit is read
+    by its own spelling, then by the bill readers' table of spellings ("MT");
+    a "ton" is only what the converter says it is."""
     from app.agents.base.formulas.construction_formulas_planning import convert_units
     from app.lib.boq_units import canon_unit
 
     asked = str(asked_unit or "").strip()
     if not asked or canon_unit(asked) == canon_unit(held_unit):
         return 1.0
-    return convert_units(1.0, asked, held_unit).get("value_out")
+    per = convert_units(1.0, asked, held_unit).get("value_out")
+    return per if per is not None else convert_units(1.0, canon_unit(asked), held_unit).get("value_out")
 
 
 def _location_factor(location: Optional[str]) -> tuple[float, bool]:
@@ -218,12 +287,17 @@ def _location_note(location: Optional[str], matched: bool) -> str:
 def _project_factor(project_type: Optional[str]) -> tuple[float, bool]:
     """Return (factor, matched). A project type the table does not hold ->
     (1.0, False): no project-type factor is applied and the answer says so.
-    The name is read the same way on both sides ('data center', 'data-center'
-    and 'data_center' are one type)."""
-    held = {_normalize(key): factor for key, factor in _PROJECT_TYPE_FACTORS.items()}
-    norm = _normalize(project_type or "")
-    if norm in held:
-        return held[norm], True
+    The name is read the same way on both sides ('data center', 'data-centre'
+    and 'datacenter' are one type)."""
+    def one_way(name: str) -> str:
+        return "".join(_stem(word) for word in _normalize(name).split())
+
+    held = {one_way(key): factor for key, factor in _PROJECT_TYPE_FACTORS.items()}
+    joined = {_stem(_normalize(key).replace(" ", "")): factor for key, factor in _PROJECT_TYPE_FACTORS.items()}
+    for names, norm in ((held, one_way(project_type or "")),
+                        (joined, _stem(_normalize(project_type or "").replace(" ", "")))):
+        if norm in names:
+            return names[norm], True
     return 1.0, False
 
 
@@ -281,6 +355,8 @@ class HistoricalBenchmarkBlock(UniversalBlock):
         location = params.get("location") or (input_data.get("location") if isinstance(input_data, dict) else None)
         project_type = params.get("project_type") or (input_data.get("project_type") if isinstance(input_data, dict) else "general_building")
 
+        from app.lib.boq_units import infer_unit
+
         rows = _match_item(item)
         if not rows:
             return {
@@ -292,6 +368,20 @@ class HistoricalBenchmarkBlock(UniversalBlock):
         # The unit asked decides between rows and is honoured: the rate comes
         # back per that unit, or the lookup refuses and names the unit held.
         held = {row: _BASE_RATES[row]["unit"] for row in rows}
+        if not unit:
+            # With no unit asked, a row priced in a unit this work is not
+            # measured in is not its rate: a kerb is not priced per m3.
+            measured = infer_unit(item)
+            if measured and not any(_held_units_per(measured, u) for u in held.values()):
+                return {
+                    "status": "error",
+                    "action": "lookup",
+                    "item": item,
+                    "held_units": held,
+                    "error": (f"'{item}' is measured per {measured}; the benchmark holds only "
+                              + ", ".join(f"'{row}' per {u}" for row, u in held.items())
+                              + ". Name the row and the unit to price it from that."),
+                }
         priced = {row: _held_units_per(unit, held[row]) for row in rows}
         priced = {row: per for row, per in priced.items() if per is not None}
         held_words = ", ".join(f"'{row}' per {held[row]}" for row in rows)
@@ -328,6 +418,7 @@ class HistoricalBenchmarkBlock(UniversalBlock):
         base_rate = round(base_rate, 9) if converted else base["base"]
         adjusted = round(adjusted, 9 if converted else 2)
         basis = base.get("basis", "all_in")
+        factor_note = _location_note(location, loc_matched) + _project_note(project_type, proj_matched)
 
         return {
             "status": "success",
@@ -360,11 +451,10 @@ class HistoricalBenchmarkBlock(UniversalBlock):
                 "project_type": project_type,
             },
             "note": base.get("note", ""),
-            "source_note": (
-                self.config.get("source_note")
-                + _location_note(location, loc_matched)
-                + _project_note(project_type, proj_matched)
-            ),
+            "source_note": self.config.get("source_note") + factor_note,
+            # What was and was not applied, on its own: a caller that builds
+            # its own answer from many lookups says it once.
+            "factor_note": factor_note.strip(),
             "confidence": self.config.get("confidence"),
             # The rate is this block's encoded table, not a document: a line
             # stating differing rates names it as such.

@@ -27,7 +27,7 @@ import statistics as st
 from typing import Any
 
 from app.lib.boq_units import canon_unit, infer_unit, plural_too
-from app.lib.written_number import read_number
+from app.lib.written_number import figure_in_words
 
 # ── rate-card data (loaded once, path relative to this module) ───────────────
 _CARD_PATH = os.path.join(os.path.dirname(__file__), "data", "boq_rate_card.json")
@@ -122,15 +122,9 @@ def categorize(desc: Any) -> str:
 
 
 def _num(x: Any) -> float | None:
-    """A numeric cell as a float, or None: a unit written after the figure
-    ("40 m2") is not part of it."""
-    number = read_number(x)
-    if number is None and isinstance(x, str):
-        number = read_number(_UNIT_AFTER_RE.sub("", x.strip()))
-    return number
-
-
-_UNIT_AFTER_RE = re.compile(r"(?<=[\d.,])\s*(?![eE][+-]?\d)[A-Za-z][A-Za-z0-9²³./]*$")
+    """The figure of a quantity cell, or None: words and a unit beside it
+    ("40 m2", "40 cu m", "approx 40") are not part of it."""
+    return figure_in_words(x)
 
 
 # ── rate-card lookup (ported logic: exact -> category -> asset -> NO RATE) ────
@@ -296,10 +290,12 @@ def price_line_items(
         n, work_category, section}]. Lines with no comparable rate are kept with
         rate 0 and rate_source 'NO RATE' (flagged, never dropped, never invented).
       - ``summary``: {total, exact, published, fallback, no_rate, no_quantity,
-        grand_total, asset_type, currency}. ``exact`` and ``published`` lines
+        unit_inferred, grand_total, asset_type, currency}. ``exact`` and ``published`` lines
         matched the card's own row (observed rates, or a published reference);
         ``fallback`` lines took a pooled median; ``no_quantity`` lines hold no
-        readable quantity and add nothing to the total. ``grand_total`` is the
+        readable quantity: their ``qty`` is None, ``quantity_as_written`` keeps
+        the cell, and they add nothing to the total. ``unit_inferred`` lines
+        stated no unit. ``grand_total`` is the
         estimated qty*rate sum over priced lines.
 
     A line with no unit is priced in the unit its work is measured in
@@ -312,19 +308,20 @@ def price_line_items(
     exact, bycat, byasset = _build_lookup(asset_type, currency)
 
     priced: list[dict[str, Any]] = []
-    n_exact = n_published = n_fallback = n_norate = n_no_quantity = 0
+    n_exact = n_published = n_fallback = n_norate = n_no_quantity = n_unit_inferred = 0
     grand_total = 0.0
 
     for i, it in enumerate(line_items, 1):
         desc = it.get("description") or ""
         qty = _num(it.get("quantity"))
         if qty is None:
-            qty = 0.0
             n_no_quantity += 1
         unit = norm_unit(it.get("unit"))
         unit_source = it.get("unit_source") or "parsed"
         if unit == "?":
             unit, unit_source = norm_unit(infer_unit(desc)), "inferred"
+        if unit_source == "inferred" and unit != "?":
+            n_unit_inferred += 1
         cat = categorize(desc)
         rate, n, source = _lookup(cat, unit, exact, bycat, byasset)
 
@@ -342,7 +339,7 @@ def price_line_items(
                 n_published += 1
             else:
                 n_fallback += 1
-            grand_total += qty * item_rate
+            grand_total += (qty or 0.0) * item_rate
 
         priced.append({
             "item_no": it.get("item_key") or str(i),
@@ -350,6 +347,7 @@ def price_line_items(
             "unit": unit if unit_source == "inferred" else it["unit"],
             "unit_source": unit_source,
             "qty": qty,
+            **({"quantity_as_written": it.get("quantity")} if qty is None else {}),
             "rate": round(item_rate, 2),
             "rate_source": rate_source,
             "n": n,
@@ -364,6 +362,7 @@ def price_line_items(
         "fallback": n_fallback,
         "no_rate": n_norate,
         "no_quantity": n_no_quantity,
+        "unit_inferred": n_unit_inferred,
         "grand_total": round(grand_total, 2),
         "asset_type": asset_type,
         "currency": currency,

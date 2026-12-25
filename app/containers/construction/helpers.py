@@ -5,28 +5,45 @@ from datetime import datetime
 from typing import Any, Optional
 import logging
 
-from app.lib.written_number import read_number
+from app.lib.written_number import figure_in_words, read_number
 
 logger = logging.getLogger(__name__)
 
 
 def _safe_float(value: Any, default: float = 0.0) -> float:
     """``value`` as a float, or ``default`` when it is not one number ("10%"
-    is 10, "1,200" is 1200, "1,5" is 1.5; text and None give the default)."""
+    is 10, "1,200" is 1200, "1,5" is 1.5; text and None give the default).
+    A lone point is the decimal mark here ("1.250" is 1.25)."""
     if isinstance(value, str):
         value = value.replace("%", "")
-    number = read_number(value)
+    number = read_number(value, point_groups=False)
     return default if number is None else number
 
 
 def _parse_money_str(value: Any) -> Optional[float]:
     """The amount in a money string, or None: read_number's rules, with words
-    around the figure ignored and a point that can group thousands read as
-    grouping them ("500.000" is 500000; "1234.567", "0.500" and "1.5" are
-    not grouped). A value that is already a number is returned as it is."""
-    if value is None or isinstance(value, (int, float)):
-        return read_number(value)
-    return read_number(re.sub(r"[^0-9,.\-]", "", str(value)).strip(".,"), point_groups=True)
+    and a unit around the figure ignored ("1,200 AED/m3" is 1200, "(8,450.50)"
+    is -8450.5). None when the text holds no figure, more than one, or one that
+    reads two ways ("500.000")."""
+    if isinstance(value, str):
+        value = _SHORT_MARK_RE.sub("", value)
+    return figure_in_words(value)
+
+
+def _stated_quantity(value: Any) -> "tuple[Optional[float], str]":
+    """A quantity given bare or as ``{"quantity": ..}``, and what to say when it
+    is not one number: ``(None, why)``. A quantity not given at all is 0."""
+    if isinstance(value, dict):
+        value = value.get("quantity")
+    if value is None or value == "":
+        return 0.0, ""
+    number = figure_in_words(value)
+    return (number, "") if number is not None else (
+        None, f"the quantity {value!r} could not be read as one number; give it as a plain number")
+
+
+#: A short word glued to the front of an amount: "Rs.500", "Rs500".
+_SHORT_MARK_RE = re.compile(r"^\s*(?![mM][23]\b)[A-Za-z]{1,4}\.?(?=\d)")
 
 
 def as_rows(value: Any, text_key: str = "description") -> list:

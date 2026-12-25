@@ -34,7 +34,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from app.lib.written_number import read_number
+from app.lib.written_number import point_use, read_number
 
 logger = logging.getLogger(__name__)
 
@@ -68,10 +68,10 @@ class ValidationReport:
         return any(f.severity == "critical" for f in self.flags)
 
 
-def _to_float(value: Any) -> Optional[float]:
+def _to_float(value: Any, point_groups: Optional[bool] = None) -> Optional[float]:
     """The figure in a bill cell (app.lib.written_number), or None when it holds
     no one number (so callers can flag)."""
-    number = read_number(value)
+    number = read_number(value, point_groups=point_groups)
     if number is None and str(value or "").strip():
         logger.warning("could not parse BOQ numeric value %r", value)
     return number
@@ -111,6 +111,9 @@ def validate_boq(
     sum_declared = 0.0
     parsed_count = 0
 
+    figure_keys = ("qty", "quantity", "rate", "unit_rate", "unit_cost", "total", "amount", "line_total")
+    point_groups = point_use(raw.get(k) for raw in items if isinstance(raw, dict) for k in figure_keys)
+
     for i, raw in enumerate(items):
         if not isinstance(raw, dict):
             report.flags.append(Flag(
@@ -128,10 +131,22 @@ def validate_boq(
                 if k in raw and raw[k] is not None and raw[k] != "":
                     return raw[k]
             return None
-        qty = _to_float(_first("qty", "quantity"))
-        rate = _to_float(_first("rate", "unit_rate", "unit_cost"))
-        declared = _to_float(_first("total", "amount", "line_total"))
+        cells = {
+            "quantity": _first("qty", "quantity"),
+            "rate": _first("rate", "unit_rate", "unit_cost"),
+            "amount": _first("total", "amount", "line_total"),
+        }
+        qty, rate, declared = (_to_float(cell, point_groups) for cell in cells.values())
         desc = str(raw.get("description") or raw.get("item") or raw.get("name") or f"row {i + 1}").strip()
+
+        for name, cell in cells.items():
+            if cell is not None and str(cell).strip() and _to_float(cell, point_groups) is None:
+                report.flags.append(Flag(
+                    kind="input_unparseable",
+                    line_index=i,
+                    description=f"Row {i + 1} ({desc}): the {name} {str(cell).strip()!r} could not be read as one number",
+                    severity="warning",
+                ))
 
         # No usable numbers at all -- skip but warn, the operator may have
         # passed a row that's purely a section header.

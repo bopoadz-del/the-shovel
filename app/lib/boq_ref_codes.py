@@ -15,10 +15,12 @@ class; M20, B500B likewise), as are plain decimals and clause numbers:
                     three or more numeric groups           A.1.2.3, 1.2.3
     still numeric   letters + digits, no dot group         T12, C30, C30/37,
                                                            M20, B500B
-    still numeric   one letter + a strength that stops at   M12.5, M2.5, B7.5
-                    the half (classes step by halves)
-                    -- unless the text numbers other items
-                    under the same letter (A1.4 beside A1.5)
+    either          one letter + a number that stops at     M12.5, B2.5, E10.5
+                    the half: a strength class steps by
+                    halves, and so may item numbers. The
+                    words beside it say which: "mortar
+                    M12.5" is a strength, "item B2.5" and
+                    "E10.5 kerb" are labels
     still numeric   one or two plain groups                4.2, 18.75, 142.00
 """
 from __future__ import annotations
@@ -35,14 +37,53 @@ BOQ_REF_CODE_RE = re.compile(
 
 
 _HALF_CLASS_RE = re.compile(r"[A-Z]\d{1,2}\.5")
+# What has a strength class, or names one; and what comes before an item number.
+_STRENGTH = (r"(?:grades?|class(?:es)?|strengths?|mortars?|concretes?|grouts?|screeds?|cements?|blinding|"
+             r"(?:block|brick)(?:s|work)?|masonry|render|plaster)")
+_LABEL = r"(?:items?|refs?|references?|nos?|numbers?|clauses?|sections?|bills?|codes?)"
+_STRENGTH_BEFORE_RE = re.compile(rf"\b{_STRENGTH}(?:\s+(?:of|is|to|type))?[\s:(=-]*$", re.IGNORECASE)
+_STRENGTH_AFTER_RE = re.compile(rf"[\s)-]*{_STRENGTH}\b", re.IGNORECASE)
+_STRENGTH_RE = re.compile(rf"\b{_STRENGTH}\b", re.IGNORECASE)
+_LABEL_BEFORE_RE = re.compile(rf"\b{_LABEL}[\s.:(#-]*$", re.IGNORECASE)
+_LISTED = r"[A-Z]\d{1,2}(?:\.\d+)?"
+_LIST_JOIN = r"\s*(?:,|/|&|-|\band\b|\bor\b|\bto\b)+\s*(?:(?:and|or)\s+)?"
+_LIST_BEFORE_RE = re.compile(rf"(?:{_LISTED}{_LIST_JOIN})+$")
+_LIST_AFTER_RE = re.compile(rf"(?:{_LIST_JOIN}{_LISTED})+(?![\w.])")
+_CLAUSE_END_RE = re.compile(r"[;\n|]|\.\s")
+
+
+def _is_strength(text: str, m: re.Match[str], numbered: set[str]) -> bool:
+    """Whether a code ending in a half is a strength class in ``text``.
+
+    The nearest words decide: the word before it, then other items numbered
+    under its letter, then the word after it. A code in a list ("M7.5 and
+    M12.5") is read by the words around the list. With none of these, a code
+    that opens a row is its label, and any other is a strength only in a clause
+    about something that has one."""
+    before, after = text[:m.start()], text[m.end():]
+    before = before[max((e.end() for e in _CLAUSE_END_RE.finditer(before)), default=0):]
+    end = _CLAUSE_END_RE.search(after)
+    after = after[:end.start()] if end else after
+    before = _LIST_BEFORE_RE.sub("", before)
+    after = after[listed.end():] if (listed := _LIST_AFTER_RE.match(after)) else after
+    if _LABEL_BEFORE_RE.search(before):
+        return False
+    if _STRENGTH_BEFORE_RE.search(before):
+        return True
+    if m.group(0)[0] in numbered:
+        return False
+    if _STRENGTH_AFTER_RE.match(after) or text.strip() == m.group(0):
+        return True
+    return bool(before.strip()) and _STRENGTH_RE.search(before + " " + after) is not None
 
 
 def _ref_matches(text: str) -> list[re.Match[str]]:
-    """The item references in ``text``. A code that could be a strength class
-    ("M12.5") counts as one only beside another reference of its letter."""
-    found = list(BOQ_REF_CODE_RE.finditer(text or ""))
+    """The item references in ``text``; a strength class is not one."""
+    text = text or ""
+    found = list(BOQ_REF_CODE_RE.finditer(text))
     numbered = {m.group(0)[0] for m in found if not _HALF_CLASS_RE.fullmatch(m.group(0))}
-    return [m for m in found if m.group(0)[0] in numbered or not _HALF_CLASS_RE.fullmatch(m.group(0))]
+    return [m for m in found
+            if not _HALF_CLASS_RE.fullmatch(m.group(0)) or not _is_strength(text, m, numbered)]
 
 
 def is_ref_code(token: str) -> bool:

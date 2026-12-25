@@ -929,6 +929,16 @@ async def _boq_processor_block():
     return module.BOQProcessorBlock
 
 
+def _bill_reading_notes(parsed: Dict[str, Any], summary: Dict[str, Any]) -> List[str]:
+    """What the workbook says of the bill's lines that were not read whole."""
+    notes = list(parsed.get("warnings") or [])
+    if summary["no_quantity"]:
+        notes.append(f"{summary['no_quantity']} lines hold no readable quantity and add nothing to the total.")
+    if summary["unit_inferred"]:
+        notes.append(f"{summary['unit_inferred']} lines state no unit and are priced in the unit their work is measured in.")
+    return notes
+
+
 @router.post("/v1/projects/{project_id}/price-boq")
 async def price_boq(
     project_id: str,
@@ -1012,6 +1022,7 @@ async def price_boq(
             f"Rates ESTIMATED from rate-card medians ({req.asset_type}/{currency}) "
             f"-- NOT tendered prices. Priced {summary['total'] - summary['no_rate']}"
             f"/{summary['total']} lines ({summary['no_rate']} flagged NO RATE)."
+            + "".join(f" {said}" for said in _bill_reading_notes(res, summary))
         ),
     }
     wb = generate_cost_boq(meta, categories)

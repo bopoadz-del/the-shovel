@@ -13,8 +13,9 @@ priced workbook's line in app/routers/exports.py price_boq.
 Rate catalogue (app/lib/construction_catalog.py): UnifiedCatalog _build_index,
 _says, _score_groups, _words_named, lookup, estimate_cost, add_group; the
 groups' unit and basis; to_knowledge_markdown.
-Figures (app/lib/written_number.py): _groups_thousands, read_number; read
-through by _safe_float and _parse_money_str (construction helpers), _to_float
+Figures (app/lib/written_number.py): _groups_thousands, _bare, reads_two_ways,
+point_use, read_number, figure_in_words; read through by _safe_float,
+_parse_money_str and _stated_quantity (construction helpers), _to_float
 (boq_processor, boq_validation), _num (boq_pricing), _coerce_boq_number and
 _coerce_measure (procurement tools).
 Bill columns and rows (app/blocks/boq_processor.py): _numbers_its_rows,
@@ -178,10 +179,10 @@ def test_rows_holding_one_rate_count_once(name, base):
 
 
 @pytest.mark.parametrize("name, unit, row, base", [
-    ("concrete blockwork", "m2", "blockwork", 45.0),
-    ("concrete blockwork", "m3", "concrete", 150.0),
-    ("formwork to concrete walls", "m2", "formwork", 35.0),
-    ("steel formwork", "kg", "steel", 1.0),
+    ("asphalt and backfill", "m2", "asphalt", 40.0),
+    ("asphalt and backfill", "m3", "backfill", 20.0),
+    ("painting concrete walls", "m2", "paint", 12.0),
+    ("painting concrete walls", "m3", "concrete", 150.0),
 ])
 def test_two_rows_named_the_unit_asked_decides(name, unit, row, base):
     out = _lookup(item=name, unit=unit)
@@ -192,9 +193,9 @@ def test_two_rows_named_the_unit_asked_decides(name, unit, row, base):
 
 
 @pytest.mark.parametrize("name, rows", [
-    ("concrete blockwork", ["blockwork", "concrete"]),
-    ("formwork to concrete walls", ["concrete", "formwork"]),
-    ("asphalt over backfill", ["asphalt", "backfill"]),
+    ("painting concrete walls", ["concrete", "paint"]),
+    ("excavation and backfill", ["backfill", "excavation"]),
+    ("asphalt and backfill", ["asphalt", "backfill"]),
 ])
 def test_two_rows_named_and_no_unit_is_refused_with_both(name, rows):
     out = _lookup(item=name)
@@ -311,7 +312,7 @@ def test_generate_cost_estimate_with_no_unit_says_the_unit_held(quantities, unit
 
 @pytest.mark.parametrize("quantities, reason", [
     ({"concrete": {"quantity": 10, "unit": "m2"}}, "'concrete' per m3"),
-    ({"concrete blockwork": 50}, "more than one benchmark row"),
+    ({"asphalt and backfill": 50}, "more than one benchmark row"),
     ({"unobtainium": 4}, "No benchmark rate available"),
 ])
 def test_generate_cost_estimate_line_not_priced_says_why(quantities, reason):
@@ -606,7 +607,7 @@ def test_unit_class_reads_any_spelling(unit, kind):
 
 _WRITTEN = [
     ("1,234.50", 1234.5), ("1.250,00", 1250.0), ("2,5", 2.5), ("0,125", 0.125), ("1,234", 1234.0),
-    ("12,34,567.00", 1234567.0), ("1000,000.50", 1000000.5), ("1.234.567", 1234567.0), ("12.375", 12.375),
+    ("12,34,567.00", 1234567.0), ("1000,000.50", 1000000.5), ("1.234.567", 1234567.0), ("1234.375", 1234.375),
     ("(1,200.00)", -1200.0), ("-3,5", -3.5), ("1 200", 1200.0), ("AED 1,200.00", 1200.0),
     ("1,200.00 SAR", 1200.0), ("$ 75.25", 75.25), ("1.5e3", 1500.0), (" 40 ", 40.0), (7, 7.0),
 ]
@@ -647,7 +648,7 @@ def test_groups_thousands(text, mark, grouped):
 
 
 @pytest.mark.parametrize("text, amount", [
-    ("1,5", 1.5), ("500.000", 500000.0), ("0.500", 0.5), ("1234.567", 1234.567), ("SAR 1.250,00 only", 1250.0),
+    ("1,5", 1.5), ("1.200.500", 1200500.0), ("0.500", 0.5), ("1234.567", 1234.567), ("SAR 1.250,00 only", 1250.0),
     ("Rs.500.50", 500.5), (123.125, 123.125), (0.375, 0.375), ("1.234.567", 1234567.0)])
 def test_a_money_string_keeps_its_size(text, amount):
     assert helpers._parse_money_str(text) == amount

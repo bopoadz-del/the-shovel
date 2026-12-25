@@ -9,7 +9,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core.construction_types import Measurement, SpecItem, RiskItem
 
 from .given import NOT_GIVEN, first_given, printed, the_rest
-from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows, numeric_date_order
+from .helpers import (_parse_money_str, _safe_float, _safe_iso_date, _stated_quantity, as_rows,
+                      numeric_date_order)
 
 logger = logging.getLogger(__name__)
 
@@ -98,8 +99,9 @@ _VO_LINE_RE = re.compile(
 )
 
 
-def _parse_vo_priced_lines(text: str) -> List[Dict[str, Any]]:
-    """Parse ADD/OMIT qty-unit-desc @ rate lines from an operator ask."""
+def _parse_vo_priced_lines(text: str, unread: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Parse ADD/OMIT qty-unit-desc @ rate lines from an operator ask. A line
+    whose quantity or rate is not one number is added to ``unread`` as written."""
     lines: List[Dict[str, Any]] = []
     if not text:
         return lines
@@ -112,7 +114,11 @@ def _parse_vo_priced_lines(text: str) -> List[Dict[str, Any]]:
         unit = (m.group("unit1") or m.group("unit2") or "").strip()
         desc = (m.group("desc1") or m.group("desc2") or "").strip(" :-")
         rate = _parse_money_str(m.group("rate") or "0")
-        if qty is None or rate is None or qty <= 0 or rate <= 0:
+        if qty is None or rate is None:
+            if unread is not None and m.group(0).strip() not in [u["line"] for u in unread]:
+                unread.append({"line": m.group(0).strip(), "why": "its quantity or rate could not be read as one number"})
+            continue
+        if qty <= 0 or rate <= 0:
             continue
         amount = round(float(qty) * float(rate), 2)
         signed = -amount if kind == "OMIT" else amount
@@ -285,25 +291,26 @@ def _carbon_quantities_from_message(text: str) -> Dict[str, float]:
         return out
     t = str(text).lower()
 
-    def _num(m) -> float:
-        return _parse_money_str(m.group(1)) or 0.0
+    def _put(key: str, m, per_unit: float = 1.0) -> None:
+        """The quantity under ``key``; one that is not one number stays as
+        written, so the calculator names it instead of counting 0."""
+        value = _parse_money_str(m.group(1))
+        out[key] = m.group(1) if value is None else value * per_unit
 
     m = re.search(r"([0-9][0-9,.]*)\s*m\s*(?:3|³|\^3|cubic)\b.{0,30}?concret", t) \
         or re.search(r"concret.{0,30}?([0-9][0-9,.]*)\s*m\s*(?:3|³|\^3|cubic)", t)
     if m:
-        out["concrete_m3"] = _num(m)
+        _put("concrete_m3", m)
     # rebar / reinforcement by mass; tonnes -> kg
     m = re.search(r"([0-9][0-9,.]*)\s*(t|tonne|tonnes|ton|kg)\b.{0,30}?(?:rebar|reinforc)", t) \
         or re.search(r"(?:rebar|reinforc).{0,30}?([0-9][0-9,.]*)\s*(t|tonne|tonnes|ton|kg)", t)
     if m:
-        v = _parse_money_str(m.group(1)) or 0.0
-        out["rebar_kg"] = v if m.group(2) == "kg" else v * 1000
+        _put("rebar_kg", m, 1 if m.group(2) == "kg" else 1000)
     # structural steel by mass
     m = re.search(r"([0-9][0-9,.]*)\s*(t|tonne|tonnes|ton|kg)\b.{0,30}?(?:structural\s+)?steel", t) \
         or re.search(r"(?:structural\s+)?steel.{0,30}?([0-9][0-9,.]*)\s*(t|tonne|tonnes|ton|kg)", t)
     if m:
-        v = _parse_money_str(m.group(1)) or 0.0
-        out["steel_kg"] = v if m.group(2) == "kg" else v * 1000
+        _put("steel_kg", m, 1 if m.group(2) == "kg" else 1000)
     return out
 
 
@@ -594,14 +601,14 @@ class ConstructionBoqMixin:
         line_items = []
         currencies = set()
         unpriced_items = []
+        factor_notes: List[str] = []
         for item_name, qty_data in quantities.items():
             # A quantity given with no unit is priced in the unit the benchmark
             # holds for the item, and the line says which; no unit is assumed.
+            quantity, unread = _stated_quantity(qty_data)
             if isinstance(qty_data, dict):
-                quantity = _safe_float(qty_data.get("quantity", 0))
                 unit = qty_data.get("unit") or ""
             else:
-                quantity = _safe_float(qty_data)
                 unit = ""
                 # extract unit from key suffix e.g. concrete_m3 → m3
                 for suffix, u in _UNIT_SUFFIXES.items():
@@ -619,10 +626,10 @@ class ConstructionBoqMixin:
                     "project_type": project_type,
                 },
             )
-            if not isinstance(result, dict) or result.get("status") != "success":
+            if unread or not isinstance(result, dict) or result.get("status") != "success":
                 # No benchmark for this item — record honestly, do not fabricate a rate.
                 unpriced_items.append(item_name)
-                reason = result.get("error") if isinstance(result, dict) else None
+                reason = unread or (result.get("error") if isinstance(result, dict) else None)
                 line_items.append({
                     "item": item_name,
                     "quantity": quantity,
@@ -638,6 +645,8 @@ class ConstructionBoqMixin:
             rates = result.get("rates", {})
             factors = result.get("factors", {})
             currencies.add(rates.get("currency"))
+            if result.get("factor_note") and result["factor_note"] not in factor_notes:
+                factor_notes.append(result["factor_note"])
             # Backward-compat: a saved benchmark result may carry the old
             # ``base_usd`` / ``adjusted_usd`` keys; read them when the new
             # keys are absent (the figure keeps the currency it was saved in).
@@ -654,6 +663,7 @@ class ConstructionBoqMixin:
                 "adjusted_rate": adjusted_rate,
                 "currency": rates.get("currency"),
                 "location_factor": location_factor,
+                "project_type_factor": factors.get("project_type_factor"),
                 "basis": result.get("basis"),
                 "total": round(total, 2),
             })
@@ -703,7 +713,8 @@ class ConstructionBoqMixin:
             },
             "confidence": "low",
             "note": ("Priced from indicative general-knowledge benchmark rates — "
-                     "replace with your project/supplier rates for a real estimate."),
+                     "replace with your project/supplier rates for a real estimate."
+                     + "".join(f" {said}" for said in factor_notes)),
         }
     async def _lookup_unit_cost(
         self, item_name: str, unit: str,
@@ -1247,12 +1258,20 @@ class ConstructionBoqMixin:
         total_carbon = 0.0
         breakdown = []
         unknown_materials = []
+        unread_materials = []
 
         for material, qty_data in quantities.items():
-            if isinstance(qty_data, dict):
-                quantity = _safe_float(qty_data.get("quantity", 0))
-            else:
-                quantity = _safe_float(qty_data)
+            quantity, unread = _stated_quantity(qty_data)
+            if quantity is None:
+                unread_materials.append(str(material))
+                breakdown.append({
+                    "material": material,
+                    "quantity": None,
+                    "factor_kg_co2_per_unit": None,
+                    "total_kg_co2": None,
+                    "note": f"{unread}; not in the total",
+                })
+                continue
 
             key, quantity = _normalise(material, quantity)
             factor = EMBODIED_CARBON_FACTORS.get(key)
@@ -1279,6 +1298,14 @@ class ConstructionBoqMixin:
                 "total_kg_co2": round(carbon, 2),
             })
 
+        if unread_materials and not any(b["total_kg_co2"] is not None for b in breakdown):
+            return {
+                "status": "error",
+                "action": "carbon_report",
+                "error": "; ".join(f"{b['material']}: {b['note']}" for b in breakdown),
+                "unknown_materials": unknown_materials,
+                "unread_quantities": unread_materials,
+            }
         if not any(b["total_kg_co2"] is not None for b in breakdown):
             return {
                 "status": "error",
@@ -1298,6 +1325,7 @@ class ConstructionBoqMixin:
             "total_embodied_carbon_kg": round(total_carbon, 2),
             "total_tonnes_co2": round(total_carbon / 1000, 2),
             "breakdown": breakdown,
+            **({"unread_quantities": unread_materials} if unread_materials else {}),
             # The factors are published rules of thumb, not project EPDs — say so.
             "factor_source": EMBODIED_CARBON_FACTOR_SOURCE,
             "unknown_materials": unknown_materials,
@@ -2030,6 +2058,12 @@ class ConstructionBoqMixin:
 
         if not vo_data and not ask_text:
             return {"status": "error", "error": "Provide vo_data with at least one variation"}
+        if isinstance(top_amount, str) and top_amount.strip() and _parse_money_str(top_amount) is None:
+            return {
+                "status": "error",
+                "action": "variation_order_manager",
+                "error": f"The amount {top_amount!r} could not be read as one number; give it as a plain number.",
+            }
         if not _variation_has_draft_facts(vo_data, ask_text):
             return {
                 "status": "error",
@@ -2040,6 +2074,7 @@ class ConstructionBoqMixin:
             }
 
         priced_lines = list(vo_data.get("lines") or []) if isinstance(vo_data.get("lines"), list) else []
+        lines_not_priced: List[Any] = []
         if not priced_lines:
             priced_lines = _parse_vo_priced_lines(
                 " ".join(
@@ -2047,7 +2082,8 @@ class ConstructionBoqMixin:
                         vo_data.get("description"),
                         ask_text,
                     ) if x
-                )
+                ),
+                lines_not_priced,
             )
         # Each supplied line carries its cost either as `amount` or as a
         # `quantity` and `rate` to multiply; price the latter here (card fields)
@@ -2061,6 +2097,10 @@ class ConstructionBoqMixin:
             {"kind": "OMIT" if l["amount"] < 0 else "ADD", **{k: v for k, v in l.items() if k != "kind"}}
             if isinstance(l, dict) and l["amount"] is not None and not l.get("kind") else l
             for l in priced_lines
+        ]
+        lines_not_priced += [
+            {"line": vo_line_text(l), "why": "it holds no amount, and no quantity and rate, that read as one number"}
+            for l in priced_lines if isinstance(l, dict) and l.get("amount") is None
         ]
         priced_lines = [
             l for l in priced_lines
@@ -2172,6 +2212,9 @@ class ConstructionBoqMixin:
             "category": category,
             "description": vo_description[:200] if vo_description else "",
             "lines": priced_lines,
+            **({"lines_not_priced": lines_not_priced,
+                "warning": f"{len(lines_not_priced)} line(s) are not in the net amount: see lines_not_priced."}
+               if lines_not_priced else {}),
             "net": priced_net if priced_net is not None else pricing["total"],
             "pricing": {
                 "direct_costs": pricing["direct"],
@@ -2770,12 +2813,16 @@ class ConstructionBoqMixin:
                 "missing": ["asset_type"] if not asset else ["currency"],
                 "rate_card_asset_types": options,
             }
+        reading: Dict[str, Any] = {}
         if not line_items:
             block = self._resolve_block("boq_processor")
             if block is None:
                 return {"status": "error", "error": "boq_processor block unavailable"}
-            parsed = await block.process({"file_path": file_path}, {})
-            line_items = (parsed or {}).get("line_items") or []
+            parsed = await block.process({"file_path": file_path}, {}) or {}
+            line_items = parsed.get("line_items") or []
+            # What the reader left out or could not read goes with the price.
+            reading = {k: parsed[k] for k in ("warnings", "rows_left_out", "unread_cells", "skipped_items",
+                                              "pages_skipped", "pages_skipped_reasons") if parsed.get(k)}
             if not line_items:
                 return {
                     "status": "error",
@@ -2783,10 +2830,15 @@ class ConstructionBoqMixin:
                         "No bill lines could be read from that file; a digital "
                         "or spreadsheet BOQ is needed."
                     ),
+                    **reading,
                 }
         if not isinstance(line_items, list):
             return {"status": "error", "error": "line_items must be a list of bill lines"}
         lines = []
+        not_lines = [str(raw) for raw in line_items if not isinstance(raw, dict)]
+        if not_lines:
+            reading["warnings"] = [f"{len(not_lines)} entries are not bill lines and were not priced: "
+                                   + "; ".join(not_lines)]
         for raw in line_items:
             if not isinstance(raw, dict):
                 continue
@@ -2797,10 +2849,15 @@ class ConstructionBoqMixin:
         if not lines:
             return {"status": "error", "error": "line_items held no bill lines"}
         priced, summary = boq_pricing.price_line_items(lines, asset, currency)
+        if summary["no_quantity"]:
+            reading["warnings"] = [*reading.get("warnings", []), (
+                f"{summary['no_quantity']} line(s) hold no quantity that reads as one number: they are priced per "
+                "unit only and add nothing to the total.")]
         return {
             "status": "success",
             "priced_items": priced,
             "summary": summary,
+            **reading,
             "rate_basis": (
                 f"rate card {asset}/{currency}: medians of observed rates, an "
                 "ESTIMATE, not tendered prices; NO RATE lines are left unpriced"

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 # The app's own database and crypto modules load with the block (the server
@@ -14,8 +15,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core import doc_index as _doc_index  # noqa: F401
 from app.core import file_crypto as _file_crypto  # noqa: F401
 from app.core.universal_base import UniversalBlock
-from app.lib.boq_units import reconcile_unit
-from app.lib.written_number import read_number
+from app.lib.boq_units import canon_unit, reconcile_unit
+from app.lib.written_number import point_use, read_number
 
 _logger = logging.getLogger(__name__)
 
@@ -320,7 +321,8 @@ class BOQProcessorBlock(UniversalBlock):
 
     def _parse_csv_sync(self, file_path: str, params: Dict) -> Dict:
         import pandas as pd
-        df = pd.read_csv(file_path)
+        # As written: a point that reads two ways must reach the reader as text.
+        df = pd.read_csv(file_path, dtype=str)
         return self._process_dataframe(df, params)
 
     # How many leading rows to scan for the real column header. Contract
@@ -338,11 +340,16 @@ class BOQProcessorBlock(UniversalBlock):
         """
         limit = min(self._HEADER_SCAN_ROWS, len(df_raw))
         for i in range(limit):
-            cells = [str(c).strip() for c in df_raw.iloc[i].tolist()]
-            resolved = self._resolve_columns(cells)
-            if "description" in resolved and len(resolved) >= 2:
+            if self._is_header([str(c).strip() for c in df_raw.iloc[i].tolist()]):
                 return i
         return 0
+
+    def _is_header(self, cells: List[str]) -> bool:
+        """True for a row that names a description and at least one more field,
+        and holds no figure of its own."""
+        resolved = self._resolve_columns(cells)
+        return "description" in resolved and len(resolved) >= 2 and not any(
+            read_number(c, point_groups=False) is not None for c in cells)
 
     def _parse_excel_sync(self, file_path: str, params: Dict) -> Dict:
         import pandas as pd
@@ -489,6 +496,9 @@ class BOQProcessorBlock(UniversalBlock):
         groups: Dict[Tuple[str, ...], List[List[List[str]]]] = {}
         primary_headers_for: Dict[Tuple[str, ...], List[str]] = {}
         page_table_count = 0
+        # The last table that opened with a bill header: a page without one
+        # carries it on.
+        last_key: Optional[Tuple[str, ...]] = None
         # Track pages we silently dropped so the caller knows the BOQ totals
         # may be incomplete. Previously these failures were swallowed, which
         # turned a partial-parse into a wrong client deliverable.
@@ -524,9 +534,17 @@ class BOQProcessorBlock(UniversalBlock):
                     page.close()
                 tables_seen += len(tables)
                 for tbl in tables:
-                    if not tbl or len(tbl) < 2:
+                    if not tbl:
                         continue
                     headers_raw = [(str(c or "").strip()) for c in tbl[0]]
+                    # A page that carries the table on without repeating the
+                    # header opens with a bill row, and that row is kept.
+                    carried_on = last_key is not None and len(last_key) == len(headers_raw) and not self._is_header(
+                        headers_raw)
+                    if carried_on:
+                        headers_raw = primary_headers_for[last_key]
+                    elif len(tbl) < 2:
+                        continue
                     if not any(headers_raw):
                         continue
                     n_cols = len(headers_raw)
@@ -536,7 +554,7 @@ class BOQProcessorBlock(UniversalBlock):
                     # tables across pages with identical structure merge.
                     key = tuple(self._normalize_col(h) for h in headers_raw)
                     norm_rows: List[List[str]] = []
-                    for row in tbl[1:]:
+                    for row in tbl if carried_on else tbl[1:]:
                         if row is None:
                             continue
                         cells = [(str(c) if c is not None else "") for c in row]
@@ -551,6 +569,8 @@ class BOQProcessorBlock(UniversalBlock):
                         continue
                     groups.setdefault(key, []).extend(norm_rows)
                     primary_headers_for.setdefault(key, headers_raw)
+                    if self._is_header(headers_raw):
+                        last_key = key
                     page_table_count += 1
 
         if not groups:
@@ -639,7 +659,6 @@ class BOQProcessorBlock(UniversalBlock):
         with underscores. Lets us match real BOQ headers like 'Rate (SAR)',
         'Amount (USD)', 'Qty.', 'Item No.' against the short alias list.
         """
-        import re
         from app.core.currencies import CODE_PATTERN
         n = name.strip()
         # Strip any (...) suffix — usually a currency or unit qualifier.
@@ -662,48 +681,87 @@ class BOQProcessorBlock(UniversalBlock):
     def _numbers_its_rows(ncol: str) -> bool:
         """True for a header with a numbering word after the word it numbers
         ('item_no', 'drawing_number_ref'): it labels rows. Alone ('no'), leading
-        ('no_of_units') or totalled ('total_no'), the same word is a count."""
+        ('no_of_units'), totalled ('total_no') or after a word that is itself a
+        quantity ('qty_no'), the same word is a count."""
         first, *rest = ncol.split("_")
-        return first != "total" and any(w in ("no", "number") for w in rest)
+        counted = first == "total" or {"quantity", "qty", "count"} & {first, *rest}
+        return not counted and any(w in ("no", "number") for w in rest)
+
+    # The fields a bill measures, in the order a header naming two of them is
+    # read: "Total Qty" is a quantity, "Unit Rate" a rate, "Bill Amount" an
+    # amount. Only then does a header name a section or describe the row.
+    _MEASURED = ("quantity", "rate", "total", "unit")
+
+    def _field_of(self, ncol: str) -> Optional[Tuple[str, Tuple[int, int]]]:
+        """The one field a normalized header answers, and how closely: an exact
+        alias before one inside a longer header, a real quantity word before a
+        bare 'no'. None when it answers none."""
+        words = ncol.split("_")
+        named: Dict[str, str] = {}
+        for field, names in self._COL_MAP.items():
+            aliases = [self._normalize_col(n) for n in names]
+            if ncol in aliases:
+                weak = field == "quantity" and ncol in ("no", "number")
+                return field, ((2, 0) if weak else (0, aliases.index(ncol)))
+            inside = [c for c in aliases
+                      if c in words or ncol.startswith(c + "_") or ncol.endswith("_" + c)]
+            if inside:
+                named[field] = max(inside, key=len)
+        labels = self._numbers_its_rows(ncol)
+        if labels:
+            named.pop("quantity", None)
+        if words[-1] in ("code", "ref", "reference", "id"):
+            named = {f: c for f, c in named.items() if f not in self._MEASURED}
+        # "Cost per m2", "SAR/m3": money per something is a rate.
+        per = "per" in words[1:] or (len(words) > 1 and canon_unit(words[-1]) in ("m", "m2", "m3", "t", "kg", "nr"))
+        if per and "quantity" not in named and (named.get("total") in ("cost", "amount", "value") or self._is_money(words[0])):
+            named["rate"] = ncol
+        if words[-1] in ("unit", "uom") and "quantity" in named:
+            field = "unit"
+        elif named.get("description") in ("description", "desc", "item_description"):
+            field = "description"
+        elif named.get("rate") == "price" and "total" in named:
+            field = "total"
+        else:
+            field = next((f for f in self._MEASURED if f in named), None)
+            if field is None:
+                field = max(named, key=lambda f: len(named[f]), default=None)
+        if field is None:
+            return None
+        weak = labels or (field == "quantity" and named[field] in ("no", "number"))
+        return field, ((3 if labels else 2) if weak else 1, -len(named.get(field, "")))
+
+    @staticmethod
+    def _is_money(word: str) -> bool:
+        from app.core.currencies import CODE_OR_SYMBOL_PATTERN
+        return re.fullmatch(CODE_OR_SYMBOL_PATTERN, word) is not None
+
+    def _columns_by_field(self, columns: List[str]) -> Dict[str, List[str]]:
+        """Each field's columns, the closest named first and then left to right.
+        A column answers one field only."""
+        found = []
+        for i, col in enumerate(columns):
+            hit = self._field_of(self._normalize_col(col))
+            if hit:
+                found.append((hit[1], i, hit[0]))
+        by_field: Dict[str, List[str]] = {}
+        for (closeness, _), i, field in sorted(found):
+            # A row-number column and a bare "No." stand in only when no other does.
+            if closeness < 2 or field not in by_field:
+                by_field.setdefault(field, []).append(columns[i])
+        return by_field
 
     def _resolve_columns(self, columns: List[str]) -> Dict[str, str]:
-        """Map alias-set field names to actual DataFrame column names.
-
-        Two passes: an exact normalized match first, then an alias inside a
-        longer header ('unit_rate_in_sar'), the longest alias first whatever
-        its field, so 'unit_rate' beats 'unit'. A column answers one field
-        only: a rate column is never also the unit or the total.
-        """
-        resolved: Dict[str, str] = {}
-        normalized = [self._normalize_col(c) for c in columns]
-        taken: set = set()
-        aliases = {field: [self._normalize_col(c) for c in names] for field, names in self._COL_MAP.items()}
-        for field, names in aliases.items():
-            idx = next((normalized.index(c) for c in names if c in normalized), None)
-            if idx is not None and idx not in taken:
-                resolved[field] = columns[idx]
-                taken.add(idx)
-        found = []
-        for order, (field, names) in enumerate(aliases.items()):
-            for c in names:
-                for i, ncol in enumerate(normalized):
-                    if not (c in ncol.split("_") or ncol.startswith(c + "_") or ncol.endswith("_" + c)):
-                        continue
-                    labels = self._numbers_its_rows(ncol)
-                    if labels and field == "quantity":
-                        continue
-                    # A row-number column describes the row only when no other can.
-                    last = labels and field == "description"
-                    found.append((last, -len(c), ncol.find(c), i, order, field))
-        for *_, i, _order, field in sorted(found):
-            if field not in resolved and i not in taken:
-                resolved[field] = columns[i]
-                taken.add(i)
-        return resolved
+        """The actual column each field is read from."""
+        return {field: names[0] for field, names in self._columns_by_field(columns).items()}
 
     def _process_dataframe(self, df, params: Dict) -> Dict:
         df.columns = [str(c).strip() for c in df.columns]
-        resolved = self._resolve_columns(list(df.columns))
+        by_field = self._columns_by_field(list(df.columns))
+        resolved = {field: names[0] for field, names in by_field.items()}
+        point_groups = point_use(
+            cell for field in ("quantity", "rate", "total") if list(df.columns).count(resolved.get(field)) == 1
+            for cell in df[resolved[field]])
 
         include_zero = params.get("include_zero_qty", self.config.get("include_zero_qty", False))
         currency = params.get("currency") or self.config.get("currency") or ""
@@ -721,6 +779,14 @@ class BOQProcessorBlock(UniversalBlock):
                 "No quantity column detected; zero-quantity filter disabled and all rows retained."
             )
 
+        if "rate" not in resolved:
+            warnings.append("No rate column detected; every line's rate reads as 0.")
+        for field in ("quantity", "rate", "total"):
+            if len(by_field.get(field, ())) > 1:
+                first, *others = by_field[field]
+                warnings.append(f"More than one {'amount' if field == 'total' else field} column: '{first}' was read; "
+                                f"not read: {', '.join(repr(o) for o in others)}.")
+
         for _, row in df.iterrows():
             description = str(row.get(resolved.get("description", ""), "")).strip()
             if not description or description.lower() == "nan":
@@ -728,7 +794,7 @@ class BOQProcessorBlock(UniversalBlock):
 
             raw_qty = row.get(resolved.get("quantity", ""), 0)
             try:
-                qty = _to_float(raw_qty)
+                qty = _to_float(raw_qty, point_groups)
             except ValueError:
                 skipped_items.append({"description": description, "raw_value": raw_qty})
                 continue
@@ -736,15 +802,18 @@ class BOQProcessorBlock(UniversalBlock):
             for field in ("rate", "total"):
                 cell = row.get(resolved.get(field, ""), 0)
                 try:
-                    figures[field] = _to_float(cell)
+                    figures[field] = _to_float(cell, point_groups)
                 except ValueError:
                     figures[field] = 0.0
                     unread_cells.append({"description": description, "column": field, "raw_value": str(cell)})
             rate, total = figures["rate"], figures["total"]
             if quantity_col_resolved and not include_zero and qty == 0:
-                # A heading prints no figure at all; a line that does is reported.
-                if rate or total or not _is_blank(raw_qty):
-                    left_out.append({"description": description, "quantity": str(raw_qty).strip(),
+                # A heading prints no figure and no unit; a line that does is reported.
+                unit_cell = row.get(resolved.get("unit", ""), "")
+                if rate or total or not _is_blank(raw_qty) or not _is_blank(unit_cell):
+                    left_out.append({"description": description,
+                                     "quantity": "" if _is_blank(raw_qty) else str(raw_qty).strip(),
+                                     "unit": "" if _is_blank(unit_cell) else str(unit_cell).strip(),
                                      "rate": rate, "amount": total})
                 continue
 
@@ -806,6 +875,11 @@ class BOQProcessorBlock(UniversalBlock):
                 "each reads as 0 in its line and is listed in unread_cells."
             )
             result["unread_cells"] = unread_cells
+        if skipped_items:
+            warnings.append(
+                f"{_plural(len(skipped_items), 'row')} left out of the lines and the total: the quantity could not be "
+                "read as one number. See skipped_items."
+            )
         if left_out:
             warnings.append(
                 f"{_plural(len(left_out), 'row')} with a blank or zero quantity left out of the lines and the "
@@ -825,13 +899,14 @@ def _is_blank(val) -> bool:
     return val is None or str(val).strip().lower() in ("", "nan", "none", "nat", "-", "\u2013", "\u2014")
 
 
-def _to_float(val) -> float:
+def _to_float(val, point_groups: Optional[bool] = None) -> float:
     """The figure in a bill cell; a blank cell is 0.0. Raises ``ValueError``
-    for a cell that holds something else ("Lot", "Provisional Sum"), so a
-    caller can tell an unreadable cell from a true zero."""
+    for a cell that holds something else ("Lot", "Provisional Sum") or reads
+    two ways ("1.250" where nothing in the bill says how it uses the point), so
+    a caller can tell an unreadable cell from a true zero."""
     if _is_blank(val):
         return 0.0
-    number = read_number(val)
+    number = read_number(val, point_groups=point_groups)
     if number is None:
         raise ValueError(f"not a number: {val!r}")
     return number

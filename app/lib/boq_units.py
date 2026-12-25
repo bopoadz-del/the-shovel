@@ -42,7 +42,7 @@ _RULES = [
             r"floor(ing| finish| screed)", r"\bscreed", r"\bceiling", r"gypsum", r"partition",
             r"blockwork", r"brickwork", r"masonry", r"cladding", r"waterproof", r"tanking",
             r"\bmembrane", r"insulat", r"surfacing", r"asphalt", r"bituminous", r"wearing course",
-            r"interlock", r"\bpaving", r"geotextile", r"site clearance", r"topsoil"]),
+            r"interlock", r"\bpaving", r"\bblock ?wall", r"\bconcrete block", r"geotextile", r"site clearance", r"topsoil"]),
     # 7. weight -- SPECIFIC to steel (won't catch 'reinforced concrete')
     ("t", [r"\brebar\b", r"\breinforcement\b", r"reinforcing (bar|steel)", r"high[- ]yield",
            r"structural steel", r"steel ?work", r"\brsj\b", r"purlin", r"mild steel bar"]),
@@ -86,16 +86,40 @@ _CANON = {
     "cum": "m3", "cu.m": "m3", "cu.m.": "m3", "mc": "m3", "m^3": "m3",
     "nos": "nr", "nos.": "nr", "no": "nr", "no.": "nr", "ea": "nr", "each": "nr",
     "pcs": "nr", "pce": "nr", "pc": "nr",
-    "tonne": "t", "tonnes": "t", "mt": "t", "ton": "t", "tons": "t",
+    "tonne": "t", "tonnes": "t", "kgs": "kg", "kilogram": "kg", "kilograms": "kg", "mt": "t", "ton": "t", "tons": "t",
+    "month": "months",
     "ls": "sum", "l.s": "sum", "l.s.": "sum", "lumpsum": "sum", "item": "sum", "lot": "sum",
 }
 
 
+# The words that end the naming of the work and begin what it is done to.
+_OBJECT_RE = re.compile(
+    r"\b(?:for|to|around|round|under|underneath|beneath|below|behind|between|over|above|on|in|at|of|from|with)\b",
+    re.I)
+_LAID_TOO_RE = re.compile(r"\b(?:lay|lays|laid|laying|suppl(?:y|ied|ying)|install\w*|provid\w*)\b", re.I)
+
+
+def work_named(description: str) -> str:
+    """The words of a line that name the work, before the thing it is done
+    for: "Excavation" of "Excavation in trenches for ducts"."""
+    return _OBJECT_RE.split(description or "", maxsplit=1)[0].strip()
+
+
 def infer_unit(description: str) -> Optional[str]:
-    """Best-guess standard unit for a BOQ item from its description, else None."""
+    """Best-guess standard unit for a BOQ item from its description, else None.
+
+    Bulk work is measured by volume whatever it is done for: when the words
+    naming the work say so, the object after them ("around chambers") does not
+    change it, unless the line also supplies or lays that object."""
     d = (description or "").strip()
-    if not d:
-        return None
+    head = work_named(d)
+    if _unit_of_words(head) == "m3" and not _LAID_TOO_RE.search(d[len(head):]):
+        return "m3"
+    return _unit_of_words(d)
+
+
+def _unit_of_words(d: str) -> Optional[str]:
+    """The unit of the first rule whose word stands in ``d``."""
     for unit, pats in _COMPILED:
         for p in pats:
             if p.search(d):
@@ -106,7 +130,17 @@ def infer_unit(description: str) -> Optional[str]:
 def canon_unit(u: str) -> str:
     """Normalise a unit token (mq->m2, cum->m3, nos->nr, tonne->t, ls->sum ...)."""
     u = (u or "").strip().lower().replace("²", "2").replace("³", "3").replace(" ", "")
-    return _CANON.get(u, u)
+    return _CANON.get(u) or _written_out(u)
+
+
+_WRITTEN_OUT_RE = re.compile(r"(square|sq\.?|cubic|cu\.?|linear|lin\.?|running)?(met(?:er|re)s?|mtrs?|m)")
+_POWER = {"sq": "m2", "cu": "m3"}
+
+
+def _written_out(u: str) -> str:
+    """A metre written in words as its mark: "cubicmetres" is m3, "metre" m."""
+    m = _WRITTEN_OUT_RE.fullmatch(u)
+    return _POWER.get((m.group(1) or "")[:2], "m") if m else u
 
 
 def reconcile_unit(parsed_unit: str, description: str) -> Tuple[str, str, bool, Optional[str]]:
