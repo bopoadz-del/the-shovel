@@ -834,6 +834,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 _add_offers(exports, result_of_call.get("exports"))
                 if result_of_call.get("ok"):
                     refused.pop(workflow, None)
+                    ran.append((name, args))
                 elif result_of_call.get("missing"):
                     refused[workflow] = result_of_call
             elif not_offered:

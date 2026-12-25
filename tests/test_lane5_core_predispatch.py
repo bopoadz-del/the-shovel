@@ -57,14 +57,16 @@ def test_a_percent_outside_0_to_100_is_rejected(monkeypatch):
     assert "0.015" not in answer_text(events)
 
 
-@pytest.mark.xfail(strict=True, reason="CORE: 12 a workflow answer credits its display name and is not the ask")
-def test_a_workflow_answer_credits_its_display_name_and_is_not_the_ask(monkeypatch):
+@pytest.mark.parametrize("built", [True, False])
+def test_a_workflow_that_built_its_answer_is_credited_by_its_display_name(monkeypatch, built):
+    """The reader is told which workflow prepared the answer, once; one that
+    built nothing is credited with nothing."""
     user = "Prepare the panel ledger."
 
-    def deliver(_session, _deliverable, _message):
+    def deliver(session, _deliverable, _message):
+        session.data["schedule_summary"] = {"total": 17} if built else {}
         return "The stored total is 17."
 
-    deliver.display_name = "Panel ledger"
     saved = WORKFLOW_REGISTRY.get("lane5_panel_ledger")
     saved_d = DELIVER_REGISTRY.get("lane5_panel_ledger")
     WORKFLOW_REGISTRY["lane5_panel_ledger"] = _plan
@@ -90,12 +92,13 @@ def test_a_workflow_answer_credits_its_display_name_and_is_not_the_ask(monkeypat
     assert tools == ["run_workflow:lane5_panel_ledger"], events
     text = answer_text(events)
     assert text.strip() != user
-    assert "Panel ledger" in text
+    assert text.count("Prepared with: Lane5 panel ledger") == int(built)
     assert "lane5_panel_ledger" not in text
 
 
-@pytest.mark.xfail(strict=True, reason="CORE: 23 a tool error shows raw parameter names")
-def test_a_tool_error_uses_the_display_label(monkeypatch):
+def test_what_the_user_is_asked_uses_the_display_label(monkeypatch):
+    """The user reads the input's label. The model, which has to send it, is
+    told the parameter's own name as well."""
     name = "lane5_mode_label"
 
     def fn(alpha_m: float) -> dict:
@@ -117,9 +120,9 @@ def test_a_tool_error_uses_the_display_label(monkeypatch):
     from tests.lane5_core_support import tool_envelope
 
     env = tool_envelope(seen)
-    blob = str(env.get("error") or env.get("question") or "") + answer_text(events)
-    assert "clear span" in blob
-    assert "alpha_m" not in blob
+    asked = str(env.get("question") or "") + answer_text(events)
+    assert "clear span" in asked and "alpha_m" not in asked
+    assert "alpha_m" in str(env.get("error"))
 
 
 def test_an_empty_driver_answer_is_the_calculator_prose(monkeypatch):

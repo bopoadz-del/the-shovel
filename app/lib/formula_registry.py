@@ -1728,7 +1728,7 @@ def _param_gaps(where: str, kind: str, p: Any, required: Optional[bool]) -> List
     if kind in NUMERIC_KINDS:
         # An input whose unit is its sibling input's value declares it there.
         if (not p.unit or p.unit == "-") and not getattr(p, "unit_from", ""):
-            gaps.append(f"{where}:unit")
+            gaps.append(f"{where}:unit" + (" (a pure number is a count or a ratio)" if p.unit == "-" else ""))
         if p.lo is None or p.hi is None:
             gaps.append(f"{where}:range")
     return gaps

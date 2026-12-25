@@ -3704,6 +3704,7 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
             params.get("text"), params.get("formula"), params.get("message"),
         ) if x not in (None, "")
     )
+    from_words: Dict[str, Any] = {}
     if text_blob:
         # Only an input this calculator accepts spends a figure: a stray key
         # another extractor read ("damages: 45") is dropped later, unbound.
@@ -3715,8 +3716,9 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
             accepted = {}
         inputs = {k: v for k, v in params.items()
                   if _accepts_param(fn, k) or _unique_semantic_dest(_snake_key(k), accepted)}
-        params.update(_unspent_ask_figures(
-            inputs, extract_calculation_params_from_text(fn, text_blob), text_blob))
+        from_words = _unspent_ask_figures(
+            inputs, extract_calculation_params_from_text(fn, text_blob), text_blob)
+        params.update(from_words)
     # Re-run the symbol alias AFTER both text extractors. The ask sentence rides
     # along in ``text`` / ``query`` and both extractors above pull "E = 200",
     # "I = 2.0e-4" (and a shortened ``c``) back out of it as bare keys — after
@@ -3950,6 +3952,11 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
     }
     if conversions:
         envelope["conversions"] = conversions
+    read = {key: params[key] for key in from_words if params.get(key) not in (None, "")}
+    if read:
+        # The inputs nobody named: this run took them from the words it was
+        # given, so the credit can show what it used.
+        envelope["read_from_words"] = read
     if derived:
         # An input worked out of the ask's own figures is shown with its
         # working, so the answer can state where the value came from.

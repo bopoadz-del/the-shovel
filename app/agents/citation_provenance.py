@@ -950,7 +950,8 @@ def _calculator_credits(ev: Evidence) -> list[_CalculatorCredit]:
         except Exception:  # noqa: BLE001 -- a missing badge must not drop the credit
             envelope = {}
 
-        raw_inputs = _governing_inputs(rec.inputs)
+        read = payload.get("read_from_words")
+        raw_inputs = {**(read if isinstance(read, dict) else {}), **_governing_inputs(rec.inputs)}
         src_map = payload.get("_input_sources")
         src_map = src_map if isinstance(src_map, dict) else {}
         credits.append(_CalculatorCredit(
