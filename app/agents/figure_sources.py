@@ -533,9 +533,10 @@ def source_of_input(value: Any, unit: str, texts: list[Holder]) -> str:
     """Where a direct calculator's input was read, as its row says it: the
     user's words, or the one document that holds it, or the model's own working
     or assumption; "" when none does."""
-    from app.lib.formula_registry import value_and_unit
+    from app.lib.formula_registry import figure_value, value_and_unit
 
-    read = (float(value), "") if cp._finite_number(value) else value_and_unit(str(value))
+    number = figure_value(value)
+    read = value_and_unit(str(value)) if number is None else (number, "")
     if read is None:
         return ""
     figure = _figure_given(float(read[0]), read[1] or unit)
