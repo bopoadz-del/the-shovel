@@ -27,8 +27,10 @@ def held_writer(monkeypatch):
     real_append = audit._append
 
     def _held(path, lines):
-        entered.set()
-        assert release.wait(10.0)
+        entered.set()  # set only while an append is held here
+        let_go = release.wait(10.0)
+        entered.clear()
+        assert let_go
         real_append(path, lines)
 
     monkeypatch.setattr(audit, "_append", _held)
@@ -52,12 +54,10 @@ def test_write_returns_while_the_disk_append_is_held(monkeypatch, tmp_path, held
     audit.write({"i": -1})
     assert entered.wait(5.0)  # the writer thread is now stuck inside the append
 
-    t0 = time.perf_counter()
     for i in range(n_rows):
         audit.write({"i": i})
-    elapsed = time.perf_counter() - t0
 
-    assert elapsed < 0.5, f"write blocked for {elapsed:.3f}s behind the disk append"
+    assert entered.is_set()  # every write returned while the append was held
     assert threading.current_thread().name != "rag-audit-writer"
     assert _rows(log) == []  # nothing reached disk while the append is held
 

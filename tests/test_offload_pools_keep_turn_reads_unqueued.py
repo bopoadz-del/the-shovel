@@ -124,21 +124,20 @@ def test_a_calculator_call_stays_prompt_while_the_background_pool_is_saturated(m
     size = offload.named_pool("background")._max_workers
 
     async def run():
-        blockers = [asyncio.ensure_future(offload.off_loop_in("background", release.wait, 5)) for _ in range(size + 2)]
+        blockers = [asyncio.ensure_future(offload.off_loop_in("background", release.wait, 60)) for _ in range(size + 2)]
         await asyncio.sleep(0.05)
         # The queued background calls may have logged; the calc call gets a
         # fresh rate limit, so a calc wait could not hide behind theirs.
         offload._last_queue_log = 0.0
-        started = time.monotonic()
         out = await tools.handle_construction_calc(_calc_call())
-        took = time.monotonic() - started
+        ended = [b.done() for b in blockers]  # read before they are let go
         release.set()
         await asyncio.gather(*blockers)
-        return out, took
+        return out, ended
 
-    out, took = asyncio.run(run())
+    out, ended = asyncio.run(run())
     assert out["ok"], out
-    assert took < 0.5, f"the calculator waited {took:.2f}s behind background work"
+    assert not any(ended), "the calculator waited behind background work"
     assert not any("OFFLOAD_QUEUE pool=calc" in m for m in offload_log.messages), offload_log.messages
 
 
