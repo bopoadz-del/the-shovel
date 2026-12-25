@@ -184,7 +184,7 @@ APPROVED_LINES = {
     },
     "kernel:safety": {
         "formulas": {"formula:case_rate_per_hours_worked", "formula:crane_lift_capacity",
-            "formula:fall_arrest_force", "formula:fall_clearance",
+            "formula:fall_arrest_force",
             "formula:guardrail_top_rail_height",
             "formula:scaffold_load_capacity", "formula:wind_load_on_formwork"},
         "knowledge": {"knowledge:equipment.crane_rating_check",
