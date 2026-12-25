@@ -102,12 +102,15 @@ def labour_productivity_report_line(
     }
     if q_now <= 0:
         reasons.append("no quantity to date, so the to-date man-hours for one unit and factor are not worked")
+    if rate <= 0:
+        reasons.append("the budget man-hours for one unit are 0, so no hours are allowed and the "
+                       "productivity factors (hours over allowance) are not worked")
     if q_period > 0:
         allow_period = q_period * rate
         out["budget_allowance_this_period"] = allow_period
         out["actual_manhours_per_unit_this_period"] = h_period / q_period
         out["variance_this_period"] = allow_period - h_period
-        out["productivity_factor_this_period"] = h_period / allow_period
+        out["productivity_factor_this_period"] = (h_period / allow_period) if allow_period > 0 else None
     else:
         reasons.append(f"the quantity this period is {written_in_full(q_period)} (to date less previous), so this period's "
                        "man-hours for one unit, allowance, variance and factor are not worked")

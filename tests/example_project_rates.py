@@ -27,7 +27,7 @@ SUPERVISION_RATIOS = {
     "concrete_m3_per_supervisor": 35000, "steel_t_per_supervisor": 2500,
     "dia_inch_per_supervisor": 17500, "cable_km_per_supervisor": 65,
     "area_m2_per_supervisor": 20000, "supervisors_per_hse_officer": 8,
-    "staff_per_document_controller": 15,
+    "supervisors_per_document_controller": 15,
 }
 ELECTRICAL_STAGE_RATES = {"stage_output_rates": {
     "1st_fix_conduit_boxes": 50, "2nd_fix_equipment_panels": 75, "cabling_testing": 100,

@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core import audit, byte_store, doc_index, file_crypto, projects as store
 from app.core.project_calendar import WorkingWeekError, calendar_settings
@@ -150,6 +150,9 @@ class ProgressRequest(BaseModel):
     planned_percent: float = 0
     actual_percent: float = 0
     contract_value: float = 0
+    # The programme's whole length in days: a project that is behind gets its
+    # days of delay worked from it, and none without it.
+    project_duration_days: Optional[float] = Field(default=None, gt=0)
     reporting_period: Optional[str] = None
     activities: List[Dict[str, Any]] = []
     photos: List[str] = []

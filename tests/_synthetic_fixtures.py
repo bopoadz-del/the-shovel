@@ -320,7 +320,7 @@ def build_baseline_xer(path: Path) -> dict[str, Any]:
     return {
         "total_activities": len(tasks),
         "critical_activities": n_critical,
-        "project_duration": (critical_finish - _XER_START).days,
+        "project_duration": (critical_finish - _XER_START).days + 1,  # both end days counted
         "data_date": _XER_DATA_DATE.strftime("%Y-%m-%d"),
     }
 

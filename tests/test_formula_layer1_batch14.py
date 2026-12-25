@@ -1017,10 +1017,11 @@ def test_f115_m_unlisted_item_gets_no_rate(item):
 
 @pytest.mark.parametrize("item", ["ceiling plaster", "epoxy paint floors"])
 def test_f115_b_never_a_project_figure(item):
-    # section B: tier GENERAL, confidence MEDIUM at most, provenance says unverified
+    # section B: tier GENERAL, provenance says unverified; the confidence is
+    # the one the knowledge base holds for the row (the one copy)
     r = _ok(F115, {"work_item": item})
     assert r["tier"] == "GENERAL"
-    assert r["confidence"] == "MEDIUM"
+    assert r["confidence"] == "benchmark"
     assert "unverified" in r["provenance"].lower()
 
 

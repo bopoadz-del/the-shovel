@@ -69,7 +69,7 @@ def test_mobilization_asks_only_for_included_items():
 @pytest.mark.parametrize("ratio,expected", [(1000, 5), (2500, 2)])
 def test_supervision_uses_given_ratio(ratio, expected):
     out = supervision_ratio(concrete_m3=5000, concrete_m3_per_supervisor=ratio,
-                            supervisors_per_hse_officer=8, staff_per_document_controller=15)
+                            supervisors_per_hse_officer=8, supervisors_per_document_controller=15)
     assert out["civil_supervisors"] == expected
 
 

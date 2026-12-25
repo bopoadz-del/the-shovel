@@ -38,6 +38,11 @@
         "main": false
       },
       {
+        "name": "crew_day_hours",
+        "unit": "h",
+        "main": false
+      },
+      {
         "name": "provenance",
         "unit": "",
         "main": false
@@ -49,6 +54,11 @@
       },
       {
         "name": "confidence",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "needs_review",
         "unit": "",
         "main": false
       },

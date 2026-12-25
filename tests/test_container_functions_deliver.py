@@ -653,7 +653,8 @@ class TestProgressTrackerDeliver:
 
     @pytest.mark.asyncio
     async def test_proxy_spi_hand_derived(self, container):
-        """planned 50, actual 40 → variance −10, SPI 0.8, delay_days = 10/0.5 = 20.
+        """planned 50, actual 40 → variance −10, SPI 0.8. A programme of 300 days:
+        delay = 10% x 300 = 30 days at the average planned pace.
         EV = 0.40 × 1_000_000 = 400_000; PV = 500_000; SV = −100_000.
         """
         result = await container.progress_tracker(
@@ -662,13 +663,14 @@ class TestProgressTrackerDeliver:
                 "planned_percent": 50.0,
                 "actual_percent": 40.0,
                 "contract_value": 1_000_000.0,
+                "project_duration_days": 300,
             },
         )
         assert result["status"] == "success"
         overall = result["overall_progress"]
         assert overall["variance_percent"] == -10.0
         assert overall["schedule_performance_index"] == pytest.approx(0.8)
-        assert overall["estimated_delay_days"] == 20
+        assert overall["estimated_delay_days"] == 30
         assert result["earned_value"]["schedule_variance"] == -100_000.0
 
 

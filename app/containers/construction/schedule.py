@@ -377,11 +377,16 @@ def _typed_programme_activities(text: str) -> List[Dict[str, Any]]:
     for idx, row in enumerate(typed, start=1):
         aid = f"T{idx}"
         dur: Optional[int] = None
+        basis = "typed — operator programme dates"
         try:
             start_d = _date.fromisoformat(str(row["start"])[:10])
             finish_d = _date.fromisoformat(str(row["finish"])[:10])
-            span = (finish_d - start_d).days
-            dur = span if span > 0 else 1
+            # Both end days are worked, as the cash-flow spread counts them.
+            span = (finish_d - start_d).days + 1
+            if span > 0:
+                dur = span
+            else:
+                basis = f"unknown: its finish {finish_d} is before its start {start_d}"
         except Exception:  # noqa: BLE001 — unparseable date pair -> UNKNOWN
             dur = None
         acts.append({
@@ -389,7 +394,7 @@ def _typed_programme_activities(text: str) -> List[Dict[str, Any]]:
             "code": aid,
             "name": str(row["name"])[:160],
             "duration_days": dur,
-            "duration_basis": "typed — operator programme dates",
+            "duration_basis": basis,
             "predecessors": [prev] if prev else [],
             "resources": [],
             "wbs": aid,
@@ -814,6 +819,8 @@ class ConstructionScheduleMixin:
         flat shape. A missing or bad file propagates the block's error honestly — no
         fabricated schedule data.
         """
+        from app.containers.construction import _programme_days
+
         block = self._get_primavera_parser_block()
         if block is None:
             return {
@@ -864,6 +871,7 @@ class ConstructionScheduleMixin:
                 "start": a.get("start") or "",
                 "finish": a.get("finish") or "",
                 "duration": (a.get("original_duration_days") or 0) * 8,
+                "duration_days": a.get("original_duration_days"),
                 "remaining_duration_days": a.get("remaining_duration_days"),
                 "total_float": float_of(a),
                 "total_float_days": float_of(a),
@@ -886,6 +894,7 @@ class ConstructionScheduleMixin:
             "project_name": project_meta.get("name", ""),
             # The status date the file states; "" when it states none.
             "data_date": project_meta.get("data_date") or "",
+            "project_duration": _programme_days(flat_activities),
             "activities": flat_activities,
         }
     def _analyze_delays(self, current: Dict, baseline: Dict) -> Dict:
@@ -959,25 +968,32 @@ class ConstructionScheduleMixin:
         if total_delay <= 0:
             return []
     
+        # What a strategy saves is worked on the network, from the activities
+        # and days cut; no share of the delay is assumed for it.
+        not_worked = {
+            "potential_savings_days": None,
+            "savings_basis": ("not worked: give the activities to shorten and the days to take off "
+                              "each, and the programme is worked again with them"),
+        }
         options = []
         options.append({
             "strategy": "Crash Critical Path",
             "description": "Add resources to critical activities",
-            "potential_savings_days": total_delay * 0.5,
+            **not_worked,
             "cost_impact": "High",
             "feasibility": "Medium"
         })
         options.append({
             "strategy": "Fast Track",
             "description": "Overlap sequential activities",
-            "potential_savings_days": total_delay * 0.3,
+            **not_worked,
             "cost_impact": "Medium",
             "feasibility": "Medium"
         })
         options.append({
             "strategy": "Scope Reduction",
             "description": "Defer non-critical scope to later phase",
-            "potential_savings_days": total_delay * 0.5,
+            **not_worked,
             "cost_impact": "Low",
             "feasibility": "High"
         })
@@ -989,6 +1005,10 @@ class ConstructionScheduleMixin:
         proxy). EV−PV is **schedule variance in currency terms**, not cost
         variance. For true CPI/SPI/CV/SV/EAC use ``evm_calculate`` (or
         ``construction_calc`` → ``calculate_evm``) with PV, EV, and AC.
+
+        ``project_duration_days`` (the programme's whole length in days) is
+        needed for the days of delay of a project that is behind: without it
+        they are not worked, and the answer asks for it by name.
         """
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
@@ -1034,7 +1054,24 @@ class ConstructionScheduleMixin:
                 cost_variance = None
 
         status = "on_track" if abs(variance) <= 2 else ("ahead" if variance > 0 else "delayed")
-        delay_days = round(abs(variance) / 0.5) if variance < -2 else 0
+        # Days behind = the share of the programme behind x its whole length at
+        # the average planned pace. The length is the project's: never assumed.
+        from app.lib.formula_registry import written_in_full
+
+        programme_days = p.get("project_duration_days") or data.get("project_duration_days")
+        try:
+            length = float(programme_days or 0)
+        except (TypeError, ValueError):
+            length = 0.0
+        delay_days, delay_basis = 0, "within the on-track band"
+        if variance < -2 and not 0 < length < float("inf"):
+            delay_days = None
+            delay_basis = ("not worked: give project_duration_days, the programme's whole length in days"
+                           + (f", as a number above 0 ({programme_days!r} was given)" if programme_days else ""))
+        elif variance < -2:
+            delay_days = round(abs(variance) / 100 * length, 1)
+            delay_basis = (f"{abs(variance)}% behind x {written_in_full(length)} days, "
+                           "at the programme's average planned pace")
 
         activity_summary = []
         for act in activities[:20]:
@@ -1084,6 +1121,7 @@ class ConstructionScheduleMixin:
                 **({"schedule_performance_index_error": spi_error} if spi_error else {}),
                 "status": status,
                 "estimated_delay_days": delay_days,
+                "estimated_delay_basis": delay_basis,
             },
             "earned_value": ev_block,
             "activities": activity_summary,
@@ -2096,8 +2134,8 @@ class ConstructionScheduleMixin:
             "action": "forensic_delay_analysis",
             "analysis_method": analysis_method,
             "project_duration": {
-                "baseline": baseline.get("project_duration", 0),
-                "as_built": updated.get("project_duration", 0),
+                "baseline": baseline.get("project_duration"),
+                "as_built": updated.get("project_duration"),
                 "net_delay": results["total_delay_days"]
             },
             "critical_path_analysis": cp_analysis,
@@ -2130,29 +2168,31 @@ class ConstructionScheduleMixin:
         removed represents that event's net impact. Sums the per-event
         deltas to get total apportioned delay.
         """
-        as_built_duration = updated.get("project_duration", 0)
-        baseline_duration = baseline.get("project_duration", 0)
-        net_delay = max(0, as_built_duration - baseline_duration)
+        from app.containers.construction import _event_days
+
+        as_built_duration = updated.get("project_duration")
+        baseline_duration = baseline.get("project_duration")
+        # Not known, never 0, when either file states no dates to measure it by.
+        net_delay = (None if as_built_duration is None or baseline_duration is None
+                     else max(0, as_built_duration - baseline_duration))
 
         # Per-event apportionment: weight by event delay_days when the event
         # touched a critical activity; non-critical events contribute zero.
-        critical_event_days = sum(
-            int(e.get("delay_days", 0))
-            for e in events
-            if e.get("critical", False)
-        )
+        # An event on an activity the as-built states no float for is neither:
+        # until it is settled, nobody's share of the net delay is known.
+        sorted_out = self._sort_events_by_critical(events, updated, baseline)
+        critical_event_days = sorted_out["total"]
         impacts = []
-        for e in events:
-            if not e.get("critical", False):
-                continue
-            ed = int(e.get("delay_days", 0))
-            share = (ed / critical_event_days) if critical_event_days > 0 else 0
+        for e in sorted_out["critical"]:
+            ed = _event_days(e)
+            share = (None if critical_event_days is None
+                     else ed / critical_event_days if critical_event_days > 0 else 0)
             impacts.append({
                 "event": e.get("description") or e.get("id", "(unnamed)"),
                 "date": e.get("date"),
                 "delay_days": ed,
-                "share_of_net_delay": round(share, 3),
-                "apportioned_days": round(net_delay * share, 2),
+                "share_of_net_delay": None if share is None else round(share, 3),
+                "apportioned_days": None if net_delay is None or share is None else round(net_delay * share, 2),
             })
 
         return {
@@ -2160,12 +2200,13 @@ class ConstructionScheduleMixin:
             "total_delay_days": net_delay,
             "impacted_activities": len(impacts),
             "critical_path_impacts": impacts,
+            **sorted_out["said"],
             "as_built_duration": as_built_duration,
             "baseline_duration": baseline_duration,
             "methodology_notes": (
                 "Net delay = as-built - baseline durations. Apportioned across "
                 "critical events weighted by their delay_days. Excludes events "
-                "with critical=False on the assumption their float absorbed them."
+                "off the critical path on the assumption their float absorbed them."
             ),
         }
     def _analyze_concurrency(self, events: List[Dict]) -> Dict:
@@ -2242,7 +2283,7 @@ class ConstructionScheduleMixin:
 
         Returns (activities_with_cpm, summary_dict, error_or_None). On CPM
         failure, returns the activities unchanged and an error string; the
-        summary dict will have zeros / empty lists.
+        summary dict then gives no length (None) and names no critical activity.
         """
         from app.lib.pm_computations import (
             run_cpm, CircularDependencyError,
@@ -2284,8 +2325,9 @@ class ConstructionScheduleMixin:
             )
             cpm_out = run_cpm(cpm_input)
         except (CircularDependencyError, ValueError) as exc:
+            # No network was worked, so its length is not known, never 0 days.
             summary = {
-                "total_duration_days": 0,
+                "total_duration_days": None,
                 "critical_path_activity_ids": [],
                 "critical_count": 0,
             }
@@ -2313,6 +2355,8 @@ class ConstructionScheduleMixin:
                     new["early_start_date"] = r.early_start.isoformat()
                 if r.early_finish is not None:
                     new["early_finish_date"] = r.early_finish.isoformat()
+                if r.last_worked_day is not None:
+                    new["last_worked_day"] = r.last_worked_day.isoformat()
                 if r.is_critical:
                     critical_ids.append(r.id)
             enriched.append(new)
@@ -2324,6 +2368,7 @@ class ConstructionScheduleMixin:
         }
         if cpm_out.project_finish is not None:
             summary["project_finish"] = cpm_out.project_finish.isoformat()
+            summary["project_last_worked_day"] = cpm_out.project_last_worked_day.isoformat()
         if project_start is not None:
             summary["work_weekdays"] = list(calendar.work_weekdays)
         elif start_date:
@@ -2423,16 +2468,16 @@ class ConstructionScheduleMixin:
     async def generate_wbs(self, input_data: Any, params: Dict) -> Dict:
         """Generate a CPM-ready Work Breakdown Structure from a project brief.
 
-        Deterministic template-based: no LLM. Templates per project_type
-        define a phase / sub-phase / activity scaffold; zone multipliers
-        scale the activity count toward ``target_count``. Output activities
-        carry CPM ES/EF/LS/LF/total_float + critical flag, computed via
+        No template: the activities come from the caller's own rows, the
+        project's measured bill scope, a programme the user typed, or the
+        activities the brief names (structured by the LLM, which computes
+        nothing). ``project_type`` is a label only. Output activities carry
+        CPM ES/EF/LS/LF/total_float + critical flag, computed via
         :func:`app.lib.pm_computations.run_cpm`.
 
-        Durations are rule-of-thumb working-day defaults. A chat turn like
-        ``use 6 days per slab and re-run`` is parsed into
-        ``duration_overrides`` and applied before CPM so the recomputed
-        schedule matches the user's N, not the template.
+        Durations are the stated ones, or worked from a stated quantity and
+        rate; one nobody gave stays unknown. With no scope at all the call is
+        refused.
         """
         import uuid
 
@@ -2478,17 +2523,13 @@ class ConstructionScheduleMixin:
         boq_items = self._elect_boq_scope_wbs_items(data, p, brief, user_message)
         boq_derived = bool(boq_items)
 
-        # Clamp target_count to [20, 1000] BEFORE template scaling.
-        # A BOQ-derived high-level WBS keeps the retrieved row count — padding
-        # to 20 would invent packages that are not in the bill.
+        # The count asked for builds nothing (the activities are those of the
+        # rows or the brief), so it is only repeated beside the count built:
+        # as given, never a figure nobody gave and never one moved to a range.
         try:
-            target_count = int(p.get("target_count", data.get("target_count", 200)))
+            target_count = int(p.get("target_count", data.get("target_count")))
         except (TypeError, ValueError):
-            target_count = 200
-        if not boq_derived:
-            target_count = max(20, min(1000, target_count))
-        else:
-            target_count = max(1, min(1000, target_count))
+            target_count = None
 
         stated_type = p.get("project_type") or data.get("project_type")
         project_type = stated_type or self._detect_project_type_from_brief(brief)
@@ -2614,6 +2655,17 @@ class ConstructionScheduleMixin:
             and a["duration_days"] > 0
         ]
         unscheduled = [a for a in activities if a not in schedulable]
+        # What comes after an activity of unknown length cannot be placed either:
+        # it keeps its duration and waits, and the rows before it are scheduled.
+        open_ids = {a["id"] for a in unscheduled}
+        waiting: List[Dict[str, Any]] = []
+        while True:
+            after = [a for a in schedulable if open_ids.intersection(a.get("predecessors") or [])]
+            if not after:
+                break
+            waiting += after
+            open_ids.update(a["id"] for a in after)
+            schedulable = [a for a in schedulable if a["id"] not in open_ids]
 
         # The CPM pass is CPU work (a production LOOP_STALL): never on the
         # event loop.
@@ -2641,9 +2693,33 @@ class ConstructionScheduleMixin:
         # pretends they are scheduled.
         for a in unscheduled:
             a.setdefault("duration_basis", "unknown")
-        enriched = list(enriched) + unscheduled
+        enriched = list(enriched) + waiting + unscheduled
         schedule_incomplete = bool(unscheduled)
         unscheduled_names = [a.get("name") for a in unscheduled]
+        unscheduled_reasons = {
+            a.get("name"): str(a["duration_basis"]).split(":", 1)[1].strip()
+            for a in unscheduled if str(a.get("duration_basis")).startswith("unknown:")}
+        if unscheduled and not cpm_error:
+            # A programme with an activity of unknown length has no length, no end
+            # date and no critical path of its own. What the placed rows come to
+            # among themselves is kept apart, under its own name.
+            summary = {
+                **{k: v for k, v in summary.items() if k in ("work_weekdays", "dates_not_given")},
+                "total_duration_days": None,
+                "critical_path_activity_ids": [],
+                "critical_count": None,
+                "total_not_known_because": "no duration is known for " + ", ".join(
+                    f"{n} ({unscheduled_reasons[n]})" if n in unscheduled_reasons else str(n)
+                    for n in unscheduled_names),
+                "scheduled_rows": {
+                    "count": len(schedulable),
+                    "duration_days": summary["total_duration_days"],
+                    "critical_count": summary["critical_count"],
+                    "critical_path_activity_ids": summary["critical_path_activity_ids"],
+                    "last_worked_day": summary.get("project_last_worked_day"),
+                    "waiting_activities": [a.get("name") for a in waiting],
+                },
+            }
         from app.core.conversation_wbs import stamp_hierarchical_wbs_codes
         enriched = stamp_hierarchical_wbs_codes(enriched, wbs_tree)
 
@@ -2668,7 +2744,7 @@ class ConstructionScheduleMixin:
             "wbs_id": f"wbs-{uuid.uuid4().hex[:8]}",
             "project_type": project_type,
             "brief": brief,
-            "target_count": target_count,
+            **({"target_count": target_count} if target_count is not None else {}),
             "actual_count": len(enriched),
             "start_date": start_date,
             # the declared week the dates sit on, kept with the staged WBS
@@ -2677,6 +2753,7 @@ class ConstructionScheduleMixin:
             "activities": enriched,
             "schedule_incomplete": schedule_incomplete,
             "unscheduled_activities": unscheduled_names,
+            "unscheduled_reasons": unscheduled_reasons,
             "wbs_tree": wbs_tree,
             "summary": summary,
             "procurement_injected": procurement_injected,

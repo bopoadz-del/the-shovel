@@ -236,7 +236,7 @@ class ScheduleFromBriefRequest(_ProjectWorkingWeek):
     project_name: Optional[str] = None
     currency: str = ""
     brief: str = ""
-    target_count: int = 200
+    target_count: Optional[int] = None
     project_type: Optional[str] = None
     start_date: Optional[str] = None
     day_rate: Optional[float] = Field(None, description="opt-in indicative labor rate/day")
@@ -306,7 +306,7 @@ class ScheduleFromDocumentRequest(_ProjectWorkingWeek):
     currency: str = ""
     document_ids: List[str] = Field(..., description="RFP/BOD docs to extract lead times + milestones from")
     brief: str = ""
-    target_count: int = 200
+    target_count: Optional[int] = None
     project_type: Optional[str] = None
     start_date: Optional[str] = None
     day_rate: Optional[float] = Field(None, description="opt-in indicative labor rate/day")
@@ -2084,7 +2084,8 @@ async def export_schedule_from_boq(
         "currency": req.currency,
         "working_week": working_week,
         "assumptions": boq_schedule.schedule_basis(
-            req.manhours_per_unit, req.crew_size, req.hours_per_day),
+            req.manhours_per_unit, req.crew_size, req.hours_per_day)
+            + boq_schedule.unit_notes(activities),
     }
     if req.start_date:
         meta["start_date"] = req.start_date

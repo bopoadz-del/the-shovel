@@ -320,7 +320,7 @@ class PlanExecutor:
             # what this step works out itself.
             **step.args,
             "brief": step.args.get("brief") or "",
-            "target_count": step.args.get("target_count", 200),
+            "target_count": step.args.get("target_count"),
             "project_type": step.args.get("project_type"),
             "start_date": step.args.get("start_date"),
             "user_message": step.args.get("user_message") or step.args.get("brief") or "",
@@ -387,11 +387,14 @@ class PlanExecutor:
         wb = generate_cost_loaded_schedule(meta, bridged)
         fd, path = tempfile.mkstemp(prefix="sched_plan_", suffix=".xlsx"); _os.close(fd)
         wb.save(path)
-        # an activity with no headcount (no crew given, none on its row) has no
-        # man-days: it is named, and the total is not given over a part of the work
+        # an activity with no headcount (no crew given, none on its row) or no
+        # duration has no man-days: it is named, and neither the S-curve nor the
+        # total is given over a part of the work. The total is the last figure of
+        # the S-curve the answer prints beside it.
         no_crew = [a.get("name") or a.get("id") for a in bridged if a.get("manpower") is None]
-        total_mandays = None if no_crew else sum(
-            int(a["manpower"]) * int(a.get("duration", 0) or 0) for a in bridged)
+        whole = not no_crew and all(a.get("duration") is not None for a in bridged)
+        s_curve = time_phased_man_days(bridged, calendar) if whole else None
+        total_mandays = s_curve["rows"][-1]["cumulative_man_days"] if whole else None
         summary = {
             "duration_days": (wbs.get("summary") or {}).get("total_duration_days"),
             "critical_count": (wbs.get("summary") or {}).get("critical_count"),
@@ -402,9 +405,12 @@ class PlanExecutor:
             "duration_overrides_applied": wbs.get("duration_overrides_applied") or [],
             # the door's own rows with no duration: not scheduled, never counted as 0 days
             "unscheduled_activities": wbs.get("unscheduled_activities") or [],
+            "unscheduled_reasons": wbs.get("unscheduled_reasons") or {},
+            "scheduled_rows": (wbs.get("summary") or {}).get("scheduled_rows"),
+            "schedule_problem": wbs.get("cpm_error"),
             "activities_without_crew": no_crew,
-            # the S-curve the workbook draws, as figures; none over a part of the work
-            "s_curve": None if no_crew else time_phased_man_days(bridged, calendar),
+            # the S-curve the workbook draws, as figures
+            "s_curve": s_curve,
         }
         session.data["schedule_workbook_path"] = path
         session.data["schedule_summary"] = summary

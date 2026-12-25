@@ -116,14 +116,17 @@ APPROVED_LINES = {
         "chains": {"delay_range_to_damages_exposure"},
     },
     "kernel:planning": {
-        "formulas": {"formula:cash_flow", "formula:cpm_network", "formula:crew_days_from_rate_row",
+        # formula:supervision_ratio left the set 26 Dec: its words name an input
+        # the calculator no longer has, and wait for the owner's new wording.
+        # formula:cash_flow left it the same day: its words do not name the two
+        # inputs that let a true percent below 1 through, and wait for him too.
+        "formulas": {"formula:cpm_network", "formula:crew_days_from_rate_row",
             "formula:crew_sizing", "formula:critical_path_float",
             "formula:electrical_installation_sequence", "formula:floor_cycle_progress",
             "formula:manhours_per_unit_from_source", "formula:manhours_scurve",
             "formula:monte_carlo_cost_percentiles", "formula:monte_carlo_percentiles", "formula:plumbing_flow_programme",
             "formula:productivity_benchmark", "formula:productivity_manpower_duration",
-            "formula:progress_kpi", "formula:progress_quantity", "formula:rate_sources_side_by_side",
-            "formula:supervision_ratio"},
+            "formula:progress_kpi", "formula:progress_quantity", "formula:rate_sources_side_by_side"},
         "knowledge": {"knowledge:diaphragm_wall.panel_sequence", "knowledge:earthworks.equipment_by_haul",
             "knowledge:earthworks.grader_volume_rate", "knowledge:earthworks.grading_area_rate",
             "knowledge:earthworks.loader_buckets_per_truck",

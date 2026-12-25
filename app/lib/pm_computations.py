@@ -8,7 +8,6 @@ offset conventions.
 """
 
 import logging
-import math
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -250,6 +249,7 @@ def compute_cpm(data: CPMInput) -> CPMOutput:
         results=results,
         project_duration=project_duration,
         project_finish=proj(project_duration),
+        project_last_worked_day=last_worked_day(cal, start, project_duration),
         critical_path=[r.id for r in critical],
         critical_percentage=round(len(critical) / len(results) * 100, 1),
         near_critical=near,
@@ -321,6 +321,7 @@ def run_cpm(data: CPMInput) -> CPMOutput:
         ) for r in rows],
         project_duration=result["project_duration"],
         project_finish=result.get("project_finish"),
+        project_last_worked_day=result.get("project_last_worked_day"),
         critical_path=list(result.get("critical_path") or []),
         critical_percentage=result.get("critical_percentage") or 0.0,
         near_critical=result.get("near_critical"),
@@ -390,7 +391,9 @@ def duration_days_from_rate(
     for key in _DURATION_RESULT_KEYS:
         value = result.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-            return int(math.ceil(value)), None, envelope
+            from app.lib.formula_registry import whole_up
+
+            return whole_up(value), None, envelope
     return None, None, envelope
 
 
@@ -884,14 +887,13 @@ def histogram_from_taskrsrc(
     """Time-phase real P6 ``TASKRSRC`` rows into a :class:`ResourceHistogram`.
 
     Each row contributes ``target_qty`` man-hours spread uniformly across its
-    [start_date, end_date] span, bucketed into periods; ``peak_total`` is the
+    activity's early dates in ``results`` (``early_start_day`` to
+    ``early_finish_day``), bucketed into periods. The assignment's own
+    ``start_date`` and ``end_date`` are not used, and a row whose activity has
+    no CPM result is not placed. ``peak_total`` is the
     busiest day's headcount on the same day-level rule the synthetic branch
     uses, so the peak is in persons even though the period totals are in
-    man-hours. When a row has no
-    dates (P6 sometimes omits them for unstarted activities), the helper
-    falls back to the matching CPM ``early_start_day..early_finish_day`` span
-    from ``results`` — this is the only reason ``results``/``activities`` are
-    optional inputs. ``rsrc_id`` doubles as the trade label since TASKRSRC
+    man-hours. ``rsrc_id`` doubles as the trade label since TASKRSRC
     does not name a discipline directly.
     """
     es_ef = {r.id: (r.early_start_day, r.early_finish_day)

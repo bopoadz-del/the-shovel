@@ -15,7 +15,7 @@ and flagged for review; only blank units are filled.
 from __future__ import annotations
 
 import re
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 
 # Ordered rules: (unit, [regex keywords]). FIRST match wins, so more-specific /
 # overriding operations precede the bulk material they act on: formwork before
@@ -70,6 +70,27 @@ _CANON = {
     "ls": "sum", "item": "sum", "lot": "sum",
 }
 
+#: What else a bill's unit cell writes for the same units, without spaces,
+#: stops, hyphens and apostrophes. Read only where the text IS a unit
+#: (``bill_unit``): in a sentence "2 pieces" and "2 metres deep" are words.
+_IN_A_CELL = {
+    word + end: unit
+    for unit, words in {
+        "m": "metre meter mtr linm linmtr linearm linearmetre linearmeter lmtr runningm runningmetre runningmeter "
+             "rmt rmtr mrun metrerun meterrun",
+        "m2": "squaremetre squaremeter squarem sqmetre sqmeter sqmtr sqmt smt",
+        "m3": "cubicmetre cubicmeter cubicm cumetre cumeter cumtr cumt cbm",
+        "nr": "nr number piece pc pce unit",
+        "t": "tonne ton metricton metrictonne mton",
+        "kg": "kg kilogram kilogramme kilo",
+        "l": "ltr litre liter",
+        "sum": "item lumpsum",
+        "set": "set",
+    }.items() for word in words.split() for end in ("", "s")}
+_IN_A_CELL.update({"ml": "m", "mt": "t", "l/s": "sum", "m^2": "m2", "m^3": "m3"})
+#: The units themselves, as the two tables write them.
+BILL_UNITS = frozenset(_CANON.values()) | frozenset(_IN_A_CELL.values())
+
 
 def infer_unit(description: str) -> Optional[str]:
     """Best-guess standard unit for a BOQ item from its description, else None."""
@@ -84,9 +105,22 @@ def infer_unit(description: str) -> Optional[str]:
 
 
 def canon_unit(u: str) -> str:
-    """Normalise a unit token (mq->m2, cum->m3, nos->nr, tonne->t, ls->sum ...)."""
-    u = (u or "").strip().lower().replace("²", "2").replace("³", "3").replace(" ", "")
+    """Normalise a unit token (mq->m2, cum->m3, nos->nr, tonne->t, ls->sum ...).
+    A full stop closing an abbreviation ("l.m.", "nr.") is not part of the unit."""
+    u = (u or "").strip().lower().replace("²", "2").replace("³", "3").replace(" ", "").rstrip(".")
     return _CANON.get(u, u)
+
+
+def bill_unit(cell: Any) -> str:
+    """The unit a bill's unit cell states, in every way a bill writes it
+    ("Sq. Mtrs" and "m2", "No's" and "nr"); the word as it stands when no
+    table holds it, "" for a cell that states none."""
+    text = "" if cell is None else str(cell)
+    word = canon_unit(text)
+    if word in ("", "nan", "none") or not re.search(r"[^\W_]|%", word):  # "-" states no unit
+        return ""
+    plain = re.sub(r"[\s.\-'\u2019]", "", word)
+    return _IN_A_CELL.get(plain) or canon_unit(plain)
 
 
 def reconcile_unit(parsed_unit: str, description: str) -> Tuple[str, str, bool, Optional[str]]:

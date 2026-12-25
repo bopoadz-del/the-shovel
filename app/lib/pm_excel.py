@@ -58,7 +58,7 @@ def activity_links(a: Dict[str, Any]) -> Any:
     given."""
     typed = a.get("links")
     if isinstance(typed, list) and typed:
-        return [{"id": link.get("id"), "type": link.get("type"),
+        return [{"id": link.get("id"), "predecessor_id": link.get("predecessor_id"), "type": link.get("type"),
                  "lag": link.get("lag", link.get("lag_days"))}
                 if isinstance(link, dict) else link for link in typed]
     return a.get("predecessors")
@@ -157,9 +157,14 @@ def time_phased_man_days(activities: List[Dict[str, Any]], calendar=None) -> Dic
     One function for the workbook's S-curve sheet and the schedule's answer.
     A period is one of the project's declared weeks, else one working day
     (``_period_rows``). An activity adds its headcount for each of its ES->EF
-    days inside the period; a row with no headcount adds nothing here, and the
-    caller says which rows those are.
+    days inside the period; a row with no headcount or no duration adds nothing
+    here, and the caller says which rows those are. The last cumulative figure
+    is the total man-days.
     """
+    def neat(v: float) -> float:  # 9.9 and not 9.899999999999999, 107 and not 107.0
+        v = round(v, 6)
+        return int(v) if float(v).is_integer() else v
+
     cpm, proj, order = _cpm(activities)
     acts = {_activity_id(a): a for a in activities}
     period, period_name = _period_rows(calendar)
@@ -171,8 +176,9 @@ def time_phased_man_days(activities: List[Dict[str, Any]], calendar=None) -> Dic
         for i in order:
             # max(0, overlap): a period the activity does not span adds 0
             overlap = min(cpm[i]["ef"], w_end) - max(cpm[i]["es"], w_start)
-            md += int(acts[i].get("manpower", 0) or 0) * max(0, overlap)
-        cum += md
+            md += (acts[i].get("manpower", 0) or 0) * max(0, overlap)
+        md = neat(md)
+        cum = neat(cum + md)
         rows.append({"period": k + 1, "working_days": f"{w_start + 1}-{min(w_end, proj)}",
                      "man_days": md, "cumulative_man_days": cum})
     return {"period_name": period_name, "rows": rows}
@@ -309,20 +315,23 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         mp.cell(rr, 8, f"=SUM(H4:H{rr - 1})").font = _BOLD
 
     # Time-phased staffing demand: each activity contributes its manpower
-    # across its ES->EF window; the sum per row (one project week, or one
-    # working day when no week is declared) is the histogram.
+    # on the days of its ES->EF window; each row (one project week, or one
+    # working day when no week is declared) shows its busiest day.
     label_row = rr + 3
-    mp.cell(label_row, 1, f"TIME-PHASED MANPOWER DEMAND (per {period_name.lower()})").font = _BOLD
+    mp.cell(label_row, 1, f"TIME-PHASED MANPOWER DEMAND (heads on the busiest day of each {period_name.lower()})").font = _BOLD
     hrow = label_row + 1
     _header(mp, hrow, [period_name, "Working days", "Manpower"])
     pfirst = hrow + 1
     pr = pfirst
     for k in range(n_periods):
         w_start, w_end = k * period, k * period + period
-        demand = sum(
-            int(acts[i].get("manpower", 0) or 0) for i in order
-            if cpm[i]["es"] < w_end and cpm[i]["ef"] > w_start
-        )
+        # The heads on the period's busiest day, the one meaning of peak
+        # manpower (pm_computations.peak_crew): crews that follow each other
+        # inside a week are never on site together, so they are not added.
+        demand = max((sum(
+            (acts[i].get("manpower", 0) or 0) for i in order
+            if cpm[i]["es"] <= day < cpm[i]["ef"]
+        ) for day in range(int(w_start), int(min(w_end, proj)))), default=0)
         mp.cell(pr, 1, k + 1)
         mp.cell(pr, 2, f"{w_start + 1}-{min(w_end, proj)}")
         mp.cell(pr, 3, demand)
@@ -400,7 +409,9 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     summ = wb.create_sheet("Summary")
     summ["A1"] = f"SCHEDULE SUMMARY — {meta.get('project', '')}"; summ["A1"].font = _TITLE
     summ["B3"] = "Project Duration (days)"; summ["C3"] = f"='L2 Schedule'!D{total_cost_row + 2}"
-    summ["B4"] = "Total Man-days"; summ["C4"] = f"='Manpower Histogram'!E{rr}"
+    summ["B4"] = "Total Man-days"
+    # a total over a part of the work is not the programme's
+    summ["C4"] = "not known" if unknown else f"='Manpower Histogram'!E{rr}"
     summ["B5"] = "Peak Manpower"; summ["C5"] = f"='Manpower Histogram'!C{plast + 2}"
     summ["B6"] = "Critical Activities"
     summ["C6"] = "not known" if unknown else sum(1 for i in order if cpm[i]["critical"])
@@ -443,11 +454,13 @@ def generate_evm_workbook(meta: Dict[str, Any], periods: List[Dict[str, Any]]):
         as_text(e.cell(r, 4), p.get("ac", 0)).font = _INPUT
         e.cell(r, 5, f"=C{r}-D{r}").number_format = _MONEY          # CV = EV - AC
         e.cell(r, 6, f"=C{r}-B{r}").number_format = _MONEY          # SV = EV - PV
-        e.cell(r, 7, f"=C{r}/D{r}").number_format = "0.000"        # CPI = EV / AC
-        e.cell(r, 8, f"=C{r}/B{r}").number_format = "0.000"        # SPI = EV / PV
-        e.cell(r, 9, f"=$B$2/G{r}").number_format = _MONEY          # EAC = BAC / CPI
-        e.cell(r, 10, f"=I{r}-D{r}").number_format = _MONEY         # ETC = EAC - AC
-        e.cell(r, 11, f"=$B$2-I{r}").number_format = _MONEY         # VAC = BAC - EAC
+        # A figure that would divide by zero is left blank, as the registered
+        # calculator leaves it, and so is every figure worked from it.
+        e.cell(r, 7, f'=IF(N(D{r})=0,"",C{r}/D{r})').number_format = "0.000"    # CPI = EV / AC
+        e.cell(r, 8, f'=IF(N(B{r})=0,"",C{r}/B{r})').number_format = "0.000"    # SPI = EV / PV
+        e.cell(r, 9, f'=IF(N(G{r})=0,"",$B$2/G{r})').number_format = _MONEY      # EAC = BAC / CPI
+        e.cell(r, 10, f'=IF(I{r}="","",I{r}-D{r})').number_format = _MONEY      # ETC = EAC - AC
+        e.cell(r, 11, f'=IF(I{r}="","",$B$2-I{r})').number_format = _MONEY      # VAC = BAC - EAC
         for col in (2, 3, 4):
             e.cell(r, col).number_format = _MONEY
         r += 1

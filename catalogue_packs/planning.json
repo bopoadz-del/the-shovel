@@ -4,8 +4,8 @@
   "formulas": [
     {
       "id": "formula:cash_flow",
-      "fingerprint": "sha256:5b0d6d0d5f1e03b6",
-      "approved": true,
+      "fingerprint": "sha256:3f17fb3a48ce7cf7",
+      "approved": false,
       "purpose": "Contractor cash flow over a monthly value and cost series: the advance paid at the start and recovered pro rata, retention held monthly and released at the last month, payments lagged by whole months (the lag in days over a 30-day month, a calendar convention listed under the constants used, rounded up). It gives the contract value, the advance, the retention total and the peak funding requirement (how far the cumulative cash, the advance counted in, falls below zero at its lowest, 0 when it never does) and, in monthly_cash, the cash of every month on to the last payment received. The advance and the retention (percents, 10 for 10 percent) and the payment lag in days are required inputs: none is assumed. A lag of L days moves each certificate ceil(L/30) months later, so the certificates of the last ceil(L/30) months of the series (a lag of 30 days loses one, 45 days loses two), the retention release in the last month among them, are paid after the last month of work, in the months that follow it. Interest on an overdraft is worked on every month whose cumulative cash is below zero, those months included. Where the contract releases the retention at other times, the rows are corrected for it and the answer says so. The contract value here is the sum of the months given: the advance percent is taken on that sum and all of it is recovered within those months. So give every month of the contract; when only some of its months are asked about, the advance on the whole contract and its slower recovery are not in this figure, and the answer says so and asks for the other months. The payment lag is the whole wait for a month's money: the certifier's time for an interim payment and then the payer's time, added. A contract often gives the advance payment, the interim payments and the final payment different times in one clause: the monthly certificates take the interim ones.",
       "not_to_be_confused_with": [
         {
@@ -48,7 +48,7 @@
     },
     {
       "id": "formula:crew_sizing",
-      "fingerprint": "sha256:dd57d79eed72f194",
+      "fingerprint": "sha256:326044212c6075f7",
       "approved": true,
       "purpose": "Crews needed to put a quantity in place within a stated duration at a rate per crew-day, rounded up to whole crews, with crew-days, man-hours (crew-days times persons per crew times hours per day) and the duration the fielded crews give. Man-hours need the hours per day and the persons per crew: without them the crews and crew-days are given and man-hours are reported not computed, never 0.",
       "not_to_be_confused_with": [
@@ -91,7 +91,7 @@
     },
     {
       "id": "formula:crew_days_from_rate_row",
-      "fingerprint": "sha256:0affc8a026f8ba44",
+      "fingerprint": "sha256:da4e9d91408b9a2b",
       "approved": true,
       "purpose": "Crew-days for a quantity of one finishing-trade work item at the planner template row's rate (quantity over rate per crew-day); the quantity's unit is converted into the row's unit when it is the same kind and refused, naming both, when it is not. The template is unverified, never a project figure.",
       "not_to_be_confused_with": [
@@ -152,7 +152,7 @@
     },
     {
       "id": "formula:manhours_scurve",
-      "fingerprint": "sha256:cfdc1d4167b8550f",
+      "fingerprint": "sha256:ec70bcc1a969e5b3",
       "approved": true,
       "purpose": "Planned and actual man-hours to date as percentages of the planned total, and a productivity index: the planned percentage divided by the actual percentage.",
       "not_to_be_confused_with": [
@@ -234,7 +234,7 @@
     },
     {
       "id": "formula:productivity_benchmark",
-      "fingerprint": "sha256:29cad4ccb8fcb24d",
+      "fingerprint": "sha256:2b085e418639c4cb",
       "approved": true,
       "purpose": "Looks up an indicative rate per crew-day, its unit and crew for a finishing-trade work item in an owner-supplied planner template marked unverified; a work item not in the template gets no rate.",
       "not_to_be_confused_with": [
@@ -259,7 +259,7 @@
     },
     {
       "id": "formula:productivity_manpower_duration",
-      "fingerprint": "sha256:b6a0357373c2da0d",
+      "fingerprint": "sha256:19cdada23a87727e",
       "approved": true,
       "purpose": "Links quantity, productivity, manpower, man-hours and duration: works out every output whose paired inputs are given and refuses when no pair is given; it never supplies a rate itself.",
       "not_to_be_confused_with": [
@@ -313,8 +313,8 @@
     },
     {
       "id": "formula:supervision_ratio",
-      "fingerprint": "sha256:ca30851a8a4a467c",
-      "approved": true,
+      "fingerprint": "sha256:fa6b419730e5026e",
+      "approved": false,
       "purpose": "Supervisors per discipline and in total, HSE officers and document controllers for the quantities of concrete, steel, piping, cable and area the caller gives, at the quantity per supervisor the caller gives. Only the disciplines with a quantity are reported, and with no quantity at all it refuses. Each discipline's supervisors, the HSE officers and the document controllers are each rounded up to whole persons.",
       "not_to_be_confused_with": [
         {
@@ -855,7 +855,7 @@
   "chains": [
     {
       "id": "benchmark_rate_to_crews",
-      "fingerprint": "sha256:673ddb68657f3de6",
+      "fingerprint": "sha256:29544cf4c87a9d76",
       "approved": true,
       "purpose": "Crews for a finishing quantity: take the template's rate per crew-day for the work item, then size the crews for the quantity and the stated duration.",
       "when_not": "When the project's own rate per crew-day is known: size the crews with crew_sizing on that rate; the template rate is unverified and is never a project figure. When the work item is not a template row: the chain stops at its first step with no rate.",
@@ -918,7 +918,7 @@
     },
     {
       "id": "crew_plan_to_productivity",
-      "fingerprint": "sha256:323859c92b7e7330",
+      "fingerprint": "sha256:fd9201326b8a5451",
       "approved": true,
       "purpose": "The productivity per man-hour a crew plan implies: size the crews, then divide the quantity by the plan's man-hours.",
       "when_not": "When the productivity is measured on site: use the measured figure. Every input of the crew plan (rate, hours, crew size, duration) is the caller's; none is assumed.",
@@ -972,7 +972,7 @@
     },
     {
       "id": "programme_to_crew_productivity",
-      "fingerprint": "sha256:fbf303f6c45fc610",
+      "fingerprint": "sha256:a9532088c51db673",
       "approved": true,
       "purpose": "The crew plan a programme window implies: run the plumbing programme for the stated floors with the given stage rates and fixed days to get its window in working days, size the crews to deliver the stated quantity inside that window at the given crew-day rate, then read the productivity per man-hour that crew plan implies.",
       "when_not": "When the programme window is already known: size the crews with crew_sizing directly. The stage rates, fixed days, crew rate, hours and crew size are the caller's; none is assumed.",

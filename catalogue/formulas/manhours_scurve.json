@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Manhours S-curve",
-    "described_as": "Planned vs actual manhours percent complete and a productivity index (progress earned per manhour).",
+    "described_as": "Planned and actual manhours to date as percentages of the planned total, and an index of the planned over the actual manhours to date. No measured progress goes in, so the index shows the rate hours are spent at against the plan, not work earned.",
     "inputs": [
       {
         "name": "planned_mh",

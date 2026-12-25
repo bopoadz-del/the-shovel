@@ -4,8 +4,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.lib.formula_registry import Constant, Constants
-from app.lib.formula_registry import Param, formula
-import math
+from app.lib.formula_registry import Param, formula, whole_up
 from typing import Any, Dict, Optional
 
 
@@ -25,9 +24,14 @@ from typing import Any, Dict, Optional
         'cable_km_per_supervisor': Param('km', 1, 100000, label='cable per electrical supervisor'),
         'area_m2_per_supervisor': Param('m2', 1, 1e8, label='area per general supervisor'),
         'supervisors_per_hse_officer': Param('count', 1, 1000, label='supervisors per HSE officer'),
-        'staff_per_document_controller': Param('count', 1, 1000, label='supervisors per document controller'),
+        'supervisors_per_document_controller': Param('count', 1, 1000, label='supervisors per document controller'),
     },
     outputs={'civil_supervisors': '-', 'structural_supervisors': '-', 'piping_supervisors': '-', 'electrical_supervisors': '-', 'general_supervisors': '-', 'total_supervisors': '-', 'hse_officers': '-', 'document_controllers': '-', 'total_supervision_staff': '-'},
+    refuses={
+        'staff_per_document_controller': (
+            'staff_per_document_controller is not taken: the controllers are counted on the supervisors only, '
+            'without the HSE officers, so give supervisors_per_document_controller.'),
+    },
 )
 def supervision_ratio(
     concrete_m3: Optional[float] = None,
@@ -41,7 +45,7 @@ def supervision_ratio(
     cable_km_per_supervisor: Optional[float] = None,
     area_m2_per_supervisor: Optional[float] = None,
     supervisors_per_hse_officer: Optional[float] = None,
-    staff_per_document_controller: Optional[float] = None,
+    supervisors_per_document_controller: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Supervision manpower from quantities at the PROJECT's own ratios
@@ -65,7 +69,7 @@ def supervision_ratio(
     missing = [rn for _o, q, rn, r in given if q > 0 and r in (None, "")]
     if any(q > 0 for _o, q, _rn, _r in given):
         for rn, r in (("supervisors_per_hse_officer", supervisors_per_hse_officer),
-                      ("staff_per_document_controller", staff_per_document_controller)):
+                      ("supervisors_per_document_controller", supervisors_per_document_controller)):
             if r in (None, ""):
                 missing.append(rn)
     if missing:
@@ -73,10 +77,10 @@ def supervision_ratio(
 
     out: Dict[str, Any] = {}
     for o, q, _rn, r in given:
-        out[o] = math.ceil(q / float(r)) if q > 0 else 0
+        out[o] = whole_up(q / float(r)) if q > 0 else 0
     total_sup = sum(out.values())
-    hse = math.ceil(total_sup / float(supervisors_per_hse_officer)) if total_sup else 0
-    docs = math.ceil(total_sup / float(staff_per_document_controller)) if total_sup else 0
+    hse = whole_up(total_sup / float(supervisors_per_hse_officer)) if total_sup else 0
+    docs = whole_up(total_sup / float(supervisors_per_document_controller)) if total_sup else 0
     out.update({
         "total_supervisors": total_sup,
         "hse_officers": hse,
@@ -113,7 +117,7 @@ def electrical_installation_sequence(
     if bad:
         return {"error": f"stage output rate must be more than 0 m2/day: {', '.join(bad)}"}
     total = floor_area_m2 * num_floors
-    stages = {k: math.ceil(total / float(v)) for k, v in stage_output_rates.items()}
+    stages = {k: whole_up(total / float(v)) for k, v in stage_output_rates.items()}
     return {"total_area_m2": total, "stages": stages, "total_days": sum(stages.values())}
 
 #: The plumbing stages in order: (stage, how its days are set). An
@@ -166,7 +170,7 @@ def plumbing_flow_programme(
     result = {"stages": {}, "total_days": 0}
     cum = 0
     for name, how in _PLUMBING_STAGES:
-        n = max(1, math.ceil(total / float(rates[name]))) if how == "rate" else float(days[name])
+        n = max(1, whole_up(total / float(rates[name]))) if how == "rate" else float(days[name])
         n = int(n) if float(n).is_integer() else n
         cum += n
         result["stages"][name] = {"days": n, "cumulative_days": cum}

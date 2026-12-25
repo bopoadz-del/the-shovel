@@ -24,7 +24,7 @@ class _ScheduleGenerateRequest(BaseModel):
     # is nothing to schedule without an ask, so the ask is required.
     brief: str = Field(..., min_length=3, description="What to schedule")
     project_type: Optional[str] = None
-    target_count: int = Field(default=200, ge=20, le=1000)
+    target_count: Optional[int] = Field(default=None, ge=1, le=100000)
     start_date: Optional[str] = None
     procurement_lead_times: List[Dict[str, Any]] = Field(default_factory=list)
     target_milestones: List[Dict[str, Any]] = Field(default_factory=list)

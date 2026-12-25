@@ -1065,6 +1065,14 @@ def written_in_full(number: Any) -> str:
     return format(Decimal(repr(value)), "f")
 
 
+def whole_up(value: float) -> int:
+    """``value`` rounded up to a whole number of crews, days or people. A figure
+    that is whole but for the last binary digits of a division (8.4 / 1.2 gives
+    7.000000000000001) is that whole number, never one more."""
+    nearest = round(value)
+    return nearest if math.isclose(value, nearest, rel_tol=1e-12, abs_tol=1e-12) else math.ceil(value)
+
+
 def percent_from_fraction(fraction: Any) -> str:
     """The percent a fraction stands for, written out in full from the exact
     decimal the reader typed ("0.15" -> "15", "1e-13" -> "0.00000000001",

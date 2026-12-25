@@ -138,6 +138,9 @@ class CPMOutput(BaseModel):
     results: List[CPMResult]
     project_duration: int
     project_finish: Optional[date] = None
+    #: The last day the project is worked: ``project_finish`` is the working
+    #: day after it.
+    project_last_worked_day: Optional[date] = None
     critical_path: List[str]
     critical_percentage: float
     #: ``None`` when no near-critical band was supplied (not computed);

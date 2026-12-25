@@ -203,7 +203,7 @@
       },
       {
         "name": "manhours_required",
-        "unit": "h",
+        "unit": "man-hour",
         "main": false
       },
       {

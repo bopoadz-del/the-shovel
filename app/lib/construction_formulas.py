@@ -1175,7 +1175,9 @@ def describe_calculation_params(
         required = param.default is param.empty or key in required_names
         # A declared money unit ("currency/t") wins over a name suffix
         # ("_per_t" alone would read as tonnes).
-        if str(declared.get(key, "")).startswith("currency"):
+        if isinstance(param.default, bool):
+            unit = ""  # a yes or no has no unit, whatever its name ends on
+        elif str(declared.get(key, "")).startswith("currency"):
             unit = declared[key]
         else:
             # Declared (parseable) unit is authoritative; the name->unit default

@@ -63,7 +63,12 @@ def _wbs(a: Dict[str, Any]) -> str:
     return str(a.get("wbs_phase") or a.get("phase") or "")
 
 
-def _manpower(a: Dict[str, Any], crew_per_trade: Optional[int]) -> Optional[int]:
+def _heads(v: float) -> float:
+    """A headcount as it was given: 2.5 stays 2.5, 4.0 is written 4."""
+    return int(v) if float(v).is_integer() else float(v)
+
+
+def _manpower(a: Dict[str, Any], crew_per_trade: Optional[int]) -> Optional[float]:
     """Heads on the activity.
 
     Order matters, and the middle branch is why this is not just a fallback
@@ -82,13 +87,13 @@ def _manpower(a: Dict[str, Any], crew_per_trade: Optional[int]) -> Optional[int]
     """
     v = a.get("manpower")
     if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
-        return int(v)
+        return _heads(v)
     if isinstance(v, (int, float)) and not isinstance(v, bool) and v == 0:
         # The activity states it has no one on it: zero, never a guess.
         return 0
     crew = a.get("crew_size")
     if isinstance(crew, (int, float)) and crew > 0:
-        return int(crew)
+        return _heads(crew)
     if crew_per_trade is None:
         return None
     res = a.get("resources")

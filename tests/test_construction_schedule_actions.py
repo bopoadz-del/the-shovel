@@ -35,12 +35,12 @@ def container():
 
 @requires_construction_kit
 def test_calculate_duration_days_typical(container):
-    assert container._calculate_duration_days("2024-01-01", "2024-01-10") == 9
+    assert container._calculate_duration_days("2024-01-01", "2024-01-10") == 10
 
 
 @requires_construction_kit
 def test_calculate_duration_days_same_day(container):
-    assert container._calculate_duration_days("2024-06-15", "2024-06-15") == 0
+    assert container._calculate_duration_days("2024-06-15", "2024-06-15") == 1
 
 
 @requires_construction_kit
@@ -51,7 +51,7 @@ def test_calculate_duration_days_negative_range_is_zero(container):
 
 @requires_construction_kit
 def test_calculate_duration_days_iso_with_z(container):
-    assert container._calculate_duration_days("2024-01-01T00:00:00Z", "2024-01-10T00:00:00Z") == 9
+    assert container._calculate_duration_days("2024-01-01T00:00:00Z", "2024-01-10T00:00:00Z") == 10
 
 
 @requires_construction_kit
@@ -117,12 +117,10 @@ def test_generate_recovery_options_returns_three_strategies(container):
     assert "Fast Track" in strategies
     assert "Scope Reduction" in strategies
 
-    crash = next(o for o in options if o["strategy"] == "Crash Critical Path")
-    assert crash["potential_savings_days"] == 5.0
-    fast = next(o for o in options if o["strategy"] == "Fast Track")
-    assert fast["potential_savings_days"] == 3.0
-    scope = next(o for o in options if o["strategy"] == "Scope Reduction")
-    assert scope["potential_savings_days"] == 5.0
+    # No source gives the share of a delay a strategy saves, so none is stated.
+    for option in options:
+        assert option["potential_savings_days"] is None
+        assert option["savings_basis"].startswith("not worked: give the activities")
 
 
 # ---------------------------------------------------------------------------
@@ -186,7 +184,9 @@ async def test_progress_tracker_delayed(container):
     assert overall["variance_percent"] == -8.0
     assert overall["status"] == "delayed"
     assert overall["schedule_performance_index"] == pytest.approx(0.84, rel=1e-3)
-    assert overall["estimated_delay_days"] == 16  # round(8 / 0.5)
+    # The programme's length was not given: no days per percent are assumed.
+    assert overall["estimated_delay_days"] is None
+    assert "project_duration_days" in overall["estimated_delay_basis"]
 
     activities = result["activities"]
     assert len(activities) == 2
