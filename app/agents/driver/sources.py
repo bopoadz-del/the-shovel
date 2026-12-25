@@ -298,11 +298,13 @@ def evaluation_refused(result_of_call: Dict[str, Any]) -> bool:
     return isinstance(result, dict) and bool(result.get("evaluation_error"))
 
 
-def tool_credit_lines(calls: List[Dict[str, Any]]) -> str:
+def tool_credit_lines(calls: List[Dict[str, Any]], said: str = "") -> str:
     """'Calculated with: <tool's display name> (<inputs>)' for each
     calculation tool run -- the name the tool declares, never its id. The
     encoded rules a turn evaluated share one line that names each rule once
-    by its own title, however many times it ran."""
+    by its own title, however many times it ran. A tool that ``said`` (the
+    answer and its closing notes) already credits by name is not credited
+    again."""
     from app.agents.core import tool_registry
     from app.agents.provenance_trail import OWN_LABEL
     from app.blocks import _knowledge
@@ -326,6 +328,14 @@ def tool_credit_lines(calls: List[Dict[str, Any]]) -> str:
         line = (OWN_LABEL.capitalize() if own else "Calculated with") + ": " + tool_label(name, shown)
         if name == KNOWLEDGE_LOOKUP and titles:
             line += f" ({'; '.join(titles)})"
-        if line not in lines:
+        if line not in lines and not _credited(tool_label(name, {}), said):
             lines.append(line)
     return "\n".join(lines)
+
+
+def _credited(name: str, said: str) -> bool:
+    """A credit line of ``said`` ("Source: <name> ...", "Calculated with:
+    <name> ...") is this tool's, whatever inputs it lists."""
+    return any(rest == name or rest.startswith(name + " (")
+               for line in said.split("\n")
+               for start, _, rest in [line.strip().partition(": ")] if start in ("Source", "Calculated with"))
