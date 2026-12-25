@@ -10,9 +10,11 @@ money and plain inputs, so the same text is the same number wherever it is read.
 * A lone point is the decimal mark: "12.375" is 12.375 and "1.250" is 1.25,
   unless the other figures of the same document show that its point groups
   thousands (``point_use``; the caller passes that on as ``point_groups``).
+  In such a document a lone comma is the decimal mark: "12,375" is 12.375.
   Either way the answer names each such figure (``lone_point_reading``).
 * ``figure_in_words`` reads the one figure of a cell that also holds words or a
-  unit ("1,200 AED/m3", "approx 40", "40 cu m").
+  unit ("1,200 AED/m3", "approx 40", "40 cu m"), ``unit_written`` the unit
+  that stands with it.
 
 Anything else that is not one finite number is None: unreadable is never zero.
 """
@@ -23,6 +25,7 @@ import re
 from typing import Any, Iterable, Optional
 
 from app.core.currencies import ABBREVIATIONS, CODE_OR_SYMBOL_PATTERN
+from app.lib.boq_units import PER_RE, canon_unit, is_unit
 from app.lib.formula_registry import written_in_full
 
 _MARK = rf"(?:{CODE_OR_SYMBOL_PATTERN}|(?:{'|'.join(ABBREVIATIONS)})(?![A-Za-z]))\.?"
@@ -58,7 +61,9 @@ def _bare(text: str) -> "tuple[str, bool]":
 
 
 _TWO_WAYS_RE = re.compile(r"[1-9]\d{0,2}\.\d{3}")
-_POINT_DECIMAL_RE = re.compile(r"(?:0|\d{4,})?\.\d+|\d+\.(?:\d{1,2}|\d{4,})|\d[\d,]*,\d{3}\.\d+")
+_LONE_COMMA_RE = re.compile(r"[1-9]\d{0,2},\d{3}")
+_POINT_DECIMAL_RE = re.compile(
+    r"(?:0|\d{4,})?\.\d+|\d+\.(?:\d{1,2}|\d{4,})|\d[\d,]*,\d{3}\.\d+|\d{1,3}(?:,\d{2,3})+,\d{3}")
 _POINT_GROUPS_RE = re.compile(r"\d{1,3}(?:\.\d{3})+,\d+|\d{1,3}(?:\.\d{3}){2,}|\d+,(?:\d{1,2}|\d{4,})|0,\d+")
 
 
@@ -96,24 +101,33 @@ _NAMED_AT_MOST = 20
 
 def lone_point_reading(cells: Iterable[tuple[str, Any]], point_groups: Optional[bool]) -> tuple[list[dict], str]:
     """The figures among ``cells`` (what each one is, and its text) whose one
-    point reads two ways, each with the reading used, and one sentence that
+    point reads two ways, or whose one comma is the decimal mark because the
+    other figures show it, each with the reading used, and one sentence that
     says so: ``([], "")`` when there is none."""
     found = [{"cell": name, "as_written": text.strip(), "read_as": figure_in_words(text, point_groups=point_groups)}
-             for name, text in cells if reads_two_ways(text)]
+             for name, text in cells
+             if reads_two_ways(text) or (point_groups and _LONE_COMMA_RE.fullmatch(_one_figure(text) or ""))]
     if not found:
         return [], ""
     use = ("a mark that groups thousands, as the other figures given show" if point_groups else "the decimal mark")
+    commas = [f for f in found if not reads_two_ways(f["as_written"])]
     named = "; ".join(f"{f['cell']} {f['as_written']!r} is {written_in_full(f['read_as'])}" for f in found[:_NAMED_AT_MOST])
     more = f"; and {len(found) - _NAMED_AT_MOST} more" if len(found) > _NAMED_AT_MOST else ""
-    return found, (f"{len(found)} figure{'s' if len(found) > 1 else ''} written with one point and three figures after "
-                   f"it: the point is read as {use}. {named}{more}.")
+    mark = "point" if not commas else "comma" if len(commas) == len(found) else "point or comma"
+    read_as = {"point": f"the point is read as {use}",
+               "comma": "the comma is read as the decimal mark, as the other figures given show"}.get(
+                   mark, "the comma is read as the decimal mark and the point as a mark that groups thousands, "
+                         "as the other figures given show")
+    return found, (f"{len(found)} figure{'s' if len(found) > 1 else ''} written with one {mark} and three figures after "
+                   f"it: {read_as}. {named}{more}.")
 
 
 def read_number(value: Any, *, point_groups: Optional[bool] = None) -> Optional[float]:
     """``value`` as a finite float, or None when it is not one number.
 
-    ``point_groups`` True: a point that reads two ways groups thousands.
-    Otherwise it is the decimal mark."""
+    ``point_groups`` True: the document's comma is its decimal mark, so a
+    point that reads two ways groups thousands and a lone comma does not.
+    Otherwise such a point is the decimal mark and such a comma groups."""
     if isinstance(value, (int, float)):
         return float(value) if math.isfinite(value) else None
     text, negative = _bare(str(value))
@@ -126,7 +140,7 @@ def read_number(value: Any, *, point_groups: Optional[bool] = None) -> Optional[
             return None
         text = whole.replace(group, "") + "." + rest
     elif "," in text:
-        if _groups_thousands(text, ","):
+        if _groups_thousands(text, ",") and not (point_groups and _LONE_COMMA_RE.fullmatch(text)):
             text = text.replace(",", "")
         elif text.count(",") == 1:
             text = text.replace(",", ".")
@@ -201,6 +215,26 @@ def figure_in_words(value: Any, *, point_groups: Optional[bool] = None, amount: 
     number *= scale
     negative = bool(opened and closed) or (sign or "").strip() == "-" or rest.strip() == "-"
     return -number if negative else number
+
+
+def unit_written(value: Any, *, rate: bool = False) -> str:
+    """The unit a text states with its one figure, after it or before it: "cu yd"
+    of "40 cu yd", "m3" of "m3 40". With ``rate``, the unit the figure is per:
+    "m2" of "45 AED/m2". "" when it states none the unit table holds."""
+    found = _figure_among_words(value) if isinstance(value, str) else None
+    if not found:
+        return ""
+    text, figure = found
+    for side, last in ((text[figure.end():], False), (text[:figure.start()], True)):
+        if (PER_RE.match(side) is not None) is not rate:
+            continue
+        words = [w for w in re.split(r"[\s()\[\]:;,]+", PER_RE.sub("", side)) if w]
+        for n in range(min(3, len(words)), 0, -1):
+            unit, rest = " ".join(words[:n]), words[n:]
+            # "40 kg per m3" is a rate, and "in" before a word is no inch.
+            if is_unit(unit) and not (rest and (last or PER_RE.match(rest[0]) or canon_unit(unit) == "in")):
+                return unit
+    return ""
 
 
 def scale_reading(name: str, value: Any, *, point_groups: Optional[bool] = None, amount: bool = False) -> str:

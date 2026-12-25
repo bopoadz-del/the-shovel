@@ -10,7 +10,8 @@ from typing import Any
 
 from app.agents.core.tool_registry import ToolCall, tool
 from app.lib.formula_registry import Param
-from app.lib.written_number import lone_point_reading, point_use, read_number
+from app.lib.boq_units import in_one_unit, is_unit
+from app.lib.written_number import figure_in_words, lone_point_reading, point_use, read_number, unit_written
 
 # A leading number and whatever unit words follow it ("40 m", "1,500 per m").
 _LEADING_MEASURE = re.compile(
@@ -42,11 +43,14 @@ def _coerce_boq_number(value: Any, point_groups: bool | None = None) -> Any:
 
 
 def _coerce_measure(value: Any, point_groups: bool | None = None) -> tuple[Any, str | None]:
-    """A cell as ``(number, unit)``. The unit is set only when the cell is a
-    number followed by a unit token (``40 m``, ``1,500 per m``)."""
+    """A cell as ``(number, unit)``. The unit is set only when the cell writes
+    one with its number (``40 m``, ``40 cu m``, ``1,500 per m``)."""
     number = _coerce_boq_number(value, point_groups)
     if number is not None or not isinstance(value, str):
         return number, None
+    unit = unit_written(value) or unit_written(value, rate=True)
+    if unit and (number := figure_in_words(value, point_groups=point_groups)) is not None:
+        return (int(number) if number.is_integer() else number), unit
     text = value.strip()
     match = _LEADING_MEASURE.match(text)
     if not match:
@@ -188,9 +192,23 @@ def _normalise_boq_row(row: dict, point_groups: bool | None = None) -> dict:
         out[dest] = number
         note_unit(dest, unit)
         filled.add(dest)
-    chosen_unit = quantity_unit or rate_unit
-    if chosen_unit and not str(out.get("unit") or "").strip():
-        out["unit"] = chosen_unit
+    given = str(out.get("unit") or "").strip()
+    unit, why = given or quantity_unit or rate_unit, ""
+    quantity = out.get("quantity")
+    if isinstance(quantity, (int, float)):
+        # The quantity is in its own unit; the line's, then the one the rate
+        # is per, are what it is wanted in.
+        own = quantity_unit if quantity_unit and is_unit(quantity_unit) else unit or ""
+        for wanted in (given, rate_unit):
+            if wanted and not why and (wanted == given or (is_unit(wanted) and is_unit(own))):
+                quantity, own, why = in_one_unit(quantity, own, wanted)
+        unit = own or unit
+    if unit:
+        out["unit"] = unit
+    if quantity != out.get("quantity"):
+        out.update({"quantity_as_written": f"{out['quantity']} {quantity_unit or given}".strip(), "quantity": quantity})
+    if why:
+        out["quantity_note"] = why
     return out
 
 

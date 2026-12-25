@@ -26,8 +26,8 @@ import re
 import statistics as st
 from typing import Any
 
-from app.lib.boq_units import canon_unit, plural_too, unit_key
-from app.lib.written_number import figure_in_words, lone_point_reading, point_use
+from app.lib.boq_units import TON_WORDS, canon_unit, in_one_unit, plural_too, unit_key
+from app.lib.written_number import figure_in_words, lone_point_reading, point_use, unit_written
 
 # ── rate-card data (loaded once, path relative to this module) ───────────────
 _CARD_PATH = os.path.join(os.path.dirname(__file__), "data", "boq_rate_card.json")
@@ -86,12 +86,10 @@ def norm_unit(u: Any) -> str:
     'ton' keeps its own name: a rate card does not say whether it is a metric
     or a short ton, so its rate is not restated per tonne (see _UNIT_SCALE)."""
     token = "" if u is None or u != u else str(u).strip().lower()
-    if unit_key(token) in _TON_WORDS:
+    if unit_key(token) in TON_WORDS:
         return "ton"
     return "?" if token in ("", "nan", "?") else canon_unit(token)
 
-
-_TON_WORDS = ("ton", "tons")
 
 _CATS_RX = [(name, re.compile(plural_too(pat))) for name, pat in CATS]
 
@@ -125,6 +123,18 @@ def _num(x: Any, point_groups: bool | None = None) -> float | None:
     """The figure of a quantity cell, or None: words and a unit beside it
     ("40 m2", "40 cu m", "approx 40") are not part of it."""
     return figure_in_words(x, point_groups=point_groups)
+
+
+def _quantity(item: dict[str, Any], point_groups: bool | None) -> tuple[float | None, str, str]:
+    """A bill line's quantity in the line's unit, that unit, and why there is no
+    quantity. A unit written with the figure is the line's when it states no
+    other, and is turned into the one it states."""
+    stated = "" if norm_unit(item.get("unit")) == "?" else str(item["unit"]).strip()
+    cell = item.get("quantity")
+    figure = _num(cell, point_groups)
+    if figure is None:
+        return None, stated, f"the quantity {cell!r} does not read as one number" if cell not in (None, "") else "no quantity is given"
+    return in_one_unit(figure, unit_written(cell), stated)
 
 
 # ── rate-card lookup (ported logic: exact -> category -> asset -> NO RATE) ────
@@ -293,10 +303,12 @@ def price_line_items(
         no_unit, grand_total, asset_type, currency}. ``exact`` and ``published`` lines
         matched the card's own row (observed rates, or a published reference);
         ``fallback`` lines took a pooled median; ``no_quantity`` lines hold no
-        readable quantity: their ``qty`` is None, ``quantity_as_written`` keeps
-        the cell, and they add nothing to the total. ``no_unit`` lines state
-        no unit: they are NO RATE. ``grand_total`` is the estimated qty*rate
-        sum over priced lines. ``lone_point_cells`` and ``lone_point_note``
+        readable quantity in their unit: their ``qty`` is None,
+        ``quantity_as_written`` keeps the cell, ``quantity_note`` says why, and
+        they add nothing to the total. ``no_unit`` lines state no unit, in the
+        unit cell or with the quantity: they are NO RATE. ``grand_total`` is the estimated qty*rate
+        sum over priced lines. ``quantity_notes`` says why of each quantity
+        given and not used. ``lone_point_cells`` and ``lone_point_note``
         name the quantities whose one point reads two ways, when there are any.
 
     A line with no unit keeps it as not stated (``unit_source``): every rate
@@ -310,6 +322,7 @@ def price_line_items(
     priced: list[dict[str, Any]] = []
     n_exact = n_published = n_fallback = n_norate = n_no_quantity = n_no_unit = 0
     grand_total = 0.0
+    notes: list[str] = []
     figure_keys = ("quantity", "unit_cost", "total_cost", "rate", "amount", "total")
     point_groups = point_use(it.get(k) for it in line_items for k in figure_keys)
     point_cells, point_note = lone_point_reading(
@@ -318,10 +331,13 @@ def price_line_items(
 
     for i, it in enumerate(line_items, 1):
         desc = it.get("description") or ""
-        qty = _num(it.get("quantity"), point_groups)
+        qty, unit_as_given, why = _quantity(it, point_groups)
         if qty is None:
             n_no_quantity += 1
-        unit = norm_unit(it.get("unit"))
+            notes += [f"{desc or f'line {i}'}: {why}"] if it.get("quantity") not in (None, "") else []
+        unit = norm_unit(unit_as_given)
+        from_quantity = unit != "?" and norm_unit(it.get("unit")) == "?"
+        as_written = qty is None or (qty != _num(it.get("quantity"), point_groups))
         if unit == "?":
             n_no_unit += 1
         cat = categorize(desc)
@@ -346,10 +362,11 @@ def price_line_items(
         priced.append({
             "item_no": it.get("item_key") or str(i),
             "description": desc,
-            "unit": unit if unit == "?" else it["unit"],
-            "unit_source": "not stated" if unit == "?" else "parsed",
+            "unit": unit if unit == "?" else unit_as_given if from_quantity else it["unit"],
+            "unit_source": "not stated" if unit == "?" else "with the quantity" if from_quantity else "parsed",
             "qty": qty,
-            **({"quantity_as_written": it.get("quantity")} if qty is None else {}),
+            **({"quantity_as_written": it.get("quantity")} if as_written else {}),
+            **({"quantity_note": why} if why else {}),
             "rate": round(item_rate, 2),
             "rate_source": rate_source,
             "n": n,
@@ -365,6 +382,7 @@ def price_line_items(
         "no_rate": n_norate,
         "no_quantity": n_no_quantity,
         "no_unit": n_no_unit,
+        **({"quantity_notes": notes} if notes else {}),
         "grand_total": round(grand_total, 2),
         "asset_type": asset_type,
         "currency": currency,

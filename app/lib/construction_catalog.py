@@ -38,6 +38,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -680,6 +681,12 @@ class LookupResult:
 #  UNIFIED CATALOG
 # ═══════════════════════════════════════════════════════════════════════════
 
+@lru_cache(maxsize=None)
+def _keyword_pattern(keyword: str) -> "re.Pattern[str]":
+    """The pattern a keyword is found by, compiled once."""
+    return re.compile(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|ing|e?d)?(?![a-z0-9])")
+
+
 class UnifiedCatalog:
     """Keyword-driven catalog covering materials, labour, and equipment."""
 
@@ -719,7 +726,7 @@ class UnifiedCatalog:
         them, so punctuation is no part of a word) as whole words, in the
         singular, the plural, the -ing or the -ed form: 'waterproofing' does not say
         'roofing'."""
-        return re.search(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|ing|e?d)?(?![a-z0-9])", text) is not None
+        return _keyword_pattern(keyword).search(text) is not None
 
     def _score_groups(self, text: str) -> Tuple[Dict[str, int], Dict[str, List[str]], Dict[str, Group]]:
         """Score every group against the input text. Returns (scores, matched_kws, group_map)."""
@@ -731,10 +738,11 @@ class UnifiedCatalog:
         group_map: Dict[str, Group] = {}
 
         for kw, groups in self._keyword_index.items():
+            said = self._says(text, kw)
             for g in groups:
                 key = f"{g.group_type}:{g.name}"
                 group_map[key] = g
-                if self._says(text, kw):
+                if said:
                     # Multi-word exact matches score much higher than single-word
                     bonus = 6 if " " in kw else 2
                     scores[key] = scores.get(key, 0) + bonus

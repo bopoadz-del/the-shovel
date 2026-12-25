@@ -5,7 +5,8 @@ from datetime import datetime
 from typing import Any, Optional
 import logging
 
-from app.lib.written_number import figure_in_words, lone_point_reading, point_use, read_number
+from app.lib.boq_units import in_one_unit
+from app.lib.written_number import figure_in_words, lone_point_reading, point_use, read_number, unit_written
 
 logger = logging.getLogger(__name__)
 
@@ -40,16 +41,24 @@ def _quantity_points(quantities: dict) -> "tuple[Optional[bool], list, str]":
     return (point_groups, *lone_point_reading(((f"{name} quantity", value) for name, value in given.items()), point_groups))
 
 
-def _stated_quantity(value: Any, point_groups: Optional[bool] = None) -> "tuple[Optional[float], str]":
-    """A quantity given bare or as ``{"quantity": ..}``, and what to say when it
-    is not one number: ``(None, why)``. One not given is not 0."""
+def _stated_quantity(value: Any, point_groups: Optional[bool] = None,
+                     key_unit: str = "") -> "tuple[Optional[float], str, str]":
+    """A quantity given bare or as ``{"quantity": .., "unit": ..}``: its figure,
+    its unit, and why there is no figure (``None``; one not given is not 0).
+
+    The unit is the one given beside it, else the one written with the figure
+    ("5 t"), else ``key_unit``, the one its name ends with. A figure written in
+    another of them is turned into the one given, or not used."""
+    unit = ""
     if isinstance(value, dict):
-        value = value.get("quantity")
+        unit, value = str(value.get("unit") or "").strip(), value.get("quantity")
+    unit = unit or key_unit
     if value is None or value == "":
-        return None, "no quantity is given"
+        return None, unit, "no quantity is given"
     number = figure_in_words(value, point_groups=point_groups)
-    return (number, "") if number is not None else (
-        None, f"the quantity {value!r} could not be read as one number; give it as a plain number")
+    if number is None:
+        return None, unit, f"the quantity {value!r} could not be read as one number; give it as a plain number"
+    return in_one_unit(number, unit_written(value), unit)
 
 
 #: A short word glued to the front of an amount: "Rs.500", "Rs500".

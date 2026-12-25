@@ -4,8 +4,8 @@ Both had the answer's numbers sitting in the prompt, same family as the
 payment_certificate / cash_flow figures-from-message fixes:
 
 1. carbon_footprint_calculator computed ZERO for "12,000 m3 of C40
-   concrete and 900t of rebar" — predefined dispatch sent empty params,
-   so the quantities in the message were never parsed.
+   concrete and 900t of rebar" — dispatch sent empty params. The masses are
+   its inputs: with none it asks for them, and reads none out of the prose.
 2. sympy_reason variance question ("planned SAR 4.2M vs actual SAR 5.1M")
    got the cost-grounding refusal — the gate didn't count the USER's own
    supplied figures as grounded, so it refused to echo them back.
@@ -18,10 +18,12 @@ import pytest
 
 class TestCarbonQuantitiesFromMessage:
     def test_extracts_concrete_and_rebar(self):
-        from app.containers.construction.boq import _carbon_quantities_from_message
-        q = _carbon_quantities_from_message(
-            "calculate the embodied carbon for 12,000 m3 of C40 concrete and 900t of rebar"
-        )
+        import asyncio
+
+        from app.containers.construction import ConstructionContainer
+        r = asyncio.run(ConstructionContainer().carbon_footprint_calculator(
+            {"quantities": {"concrete": "12,000 m3", "rebar": "900t"}}, {}))
+        q = {b["normalised_as"]: b["quantity"] for b in r["breakdown"]}
         assert q["concrete_m3"] == 12000.0
         assert q["rebar_kg"] == 900_000.0  # 900 tonnes -> kg
 
@@ -31,6 +33,11 @@ class TestCarbonQuantitiesFromMessage:
         r = await ConstructionContainer().carbon_footprint_calculator(
             {"message": "embodied carbon for 12,000 m3 of C40 concrete and 900t of rebar"},
             {},
+        )
+        assert r["status"] == "error"
+        assert "give the quantity of each material" in r["error"]
+        r = await ConstructionContainer().carbon_footprint_calculator(
+            {"quantities": {"concrete_m3": "12,000", "rebar_t": 900}}, {},
         )
         assert r["status"] == "success"
         assert r["total_embodied_carbon_kg"] > 0

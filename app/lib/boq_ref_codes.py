@@ -38,8 +38,6 @@ BOQ_REF_CODE_RE = re.compile(
 )
 
 
-#: A code with nothing but marks before it on its line, or in its table cell.
-_OPENS_ROW_RE = re.compile(r"(?:^|[\n|\t])[^\w\n|\t]*$")
 #: The letters strength classes are written with (C30/37, M20, B500B above).
 _CLASS_LETTERS = "BCM"
 _HALF_CLASS_RE = re.compile(r"[A-Z]\d{1,2}\.5")
@@ -47,6 +45,10 @@ _HALF_CLASS_RE = re.compile(r"[A-Z]\d{1,2}\.5")
 _STRENGTH = (r"(?:grades?|class(?:es)?|strengths?|mortars?|concretes?|grouts?|screeds?|cements?|blinding|"
              r"(?:block|brick)(?:s|work)?|masonry|render|plaster)")
 _LABEL = r"(?:items?|refs?|references?|nos?|numbers?|clauses?|sections?|bills?|codes?)"
+# A code opens its line, or its table cell, when nothing stands before it but
+# marks and the row's own number or letter: "3 B2.5", "(a) B2.5", "Item 3: B2.5".
+_OPENS_ROW_RE = re.compile(
+    rf"(?:^|[\n|\t])[^\w\n|\t]*(?:(?:{_LABEL}[\s.:]*)?\d+(?:\.\d+)*[a-z]?[^\w\n|\t]+|[a-z][.):]\s*)?$", re.IGNORECASE)
 _STRENGTH_BEFORE_RE = re.compile(rf"\b{_STRENGTH}(?:\s+(?:of|is|to|type))?[\s:(=-]*$", re.IGNORECASE)
 _STRENGTH_AFTER_RE = re.compile(rf"[\s)-]*{_STRENGTH}\b", re.IGNORECASE)
 _STRENGTH_RE = re.compile(rf"\b{_STRENGTH}\b", re.IGNORECASE)
@@ -97,8 +99,7 @@ def _ref_matches(text: str) -> list[re.Match[str]]:
 
 def is_ref_code(token: str) -> bool:
     """True when ``token`` is a BOQ item reference in its entirety."""
-    token = (token or "").strip()
-    return any(m.group(0) == token for m in _ref_matches(token))
+    return bool(BOQ_REF_CODE_RE.fullmatch((token or "").strip()))
 
 
 def find_ref_codes(text: str) -> list[str]:
@@ -119,8 +120,4 @@ def strip_ref_codes(text: str) -> str:
     A space replaces each code so neighbouring words never fuse ("D529.2 m" ->
     " m"). Everything else, including the row's real figures, is untouched.
     """
-    out, at = [], 0
-    for m in _ref_matches(text):
-        out += [text[at:m.start()], " "]
-        at = m.end()
-    return "".join(out) + (text or "")[at:]
+    return BOQ_REF_CODE_RE.sub(" ", text or "")

@@ -933,7 +933,8 @@ def _bill_reading_notes(parsed: Dict[str, Any], summary: Dict[str, Any]) -> List
     """What the workbook says of the bill's lines that were not read whole."""
     notes = list(parsed.get("warnings") or [])
     if summary["no_quantity"]:
-        notes.append(f"{summary['no_quantity']} lines hold no readable quantity and add nothing to the total.")
+        notes.append(f"{summary['no_quantity']} lines hold no readable quantity and add nothing to the total."
+                     + "".join(f" {note}." for note in summary.get("quantity_notes", [])))
     if summary["no_unit"]:
         notes.append(f"{summary['no_unit']} lines state no unit and are not priced: a rate is per a unit.")
     return notes

@@ -86,16 +86,19 @@ _LENGTHS = {
 }
 _POWERS = {"": ("linear", "lin", "running"), "2": ("square", "sq"), "3": ("cubic", "cu")}
 _SPELLINGS = {
-    "m": "lm rm ml", "m2": "mq", "m3": "mc cbm",
+    "m": "lm rm ml rmt lmt mrun", "m2": "mq", "m3": "mc cbm",
     "ft": "lf lft rft", "ft2": "sf sft", "ft3": "cf cft", "yd2": "sy", "yd3": "cy",
+    "ha": "ha hectare hectares", "acre": "acre acres",
     "nr": "nr no nos number ea each pcs pce pc piece pieces",
     "t": "t tonne tonnes mt metricton metrictons metrictonne metrictonnes ton tons",
     "kg": "kg kgs kilogram kilograms kilogramme kilogrammes",
     "g": "g gram grams", "lb": "lb lbs pound pounds",
     "l": "l litre litres liter liters ltr",
-    "months": "month months", "week": "week weeks", "day": "day days", "hour": "hour hours hr hrs",
-    "sum": "sum ls lumpsum item lot",
+    "months": "month months mth mths", "week": "week weeks wk wks", "day": "day days", "hour": "hour hours hr hrs",
+    "manday": "manday mandays", "manhour": "manhour manhours manhr manhrs",
+    "sum": "sum ls l/s lumpsum item items lot provsum provisionalsum pcsum primecostsum",
     "set": "set sets", "pair": "pair pairs", "bay": "bay bays", "%": "% percent",
+    "bag": "bag bags", "job": "job jobs", "trip": "trip trips", "visit": "visit visits", "point": "point points",
 }
 
 
@@ -111,19 +114,19 @@ def _unit_table() -> Dict[str, str]:
 
 
 _CANON = _unit_table()
-_PER_RE = re.compile(r"^\s*(?:per\b[\s/-]*|/\s*)", re.I)
+PER_RE = re.compile(r"^\s*(?:per\b[\s/-]*|/\s*)", re.I)
 
 
 def unit_key(u: str) -> str:
     """A unit as the table spells it: "Per Sq. M" is "sqm"."""
     u = (u or "").lower().replace("\u00b2", "2").replace("\u00b3", "3")
-    whole, bare = (re.sub(r"[\s.^-]", "", text) for text in (u, _PER_RE.sub("", u)))
+    whole, bare = (re.sub(r"[\s.^-]", "", text) for text in (u, PER_RE.sub("", u)))
     return whole if whole in _CANON else bare
 
 
 def canon_unit(u: str) -> str:
     """Normalise a unit token (mq->m2, cum->m3, nos->nr, tonne->t, ls->sum ...)."""
-    return _CANON.get(unit_key(u)) or _PER_RE.sub("", (u or "").lower()).replace(
+    return _CANON.get(unit_key(u)) or PER_RE.sub("", (u or "").lower()).replace(
         "\u00b2", "2").replace("\u00b3", "3").replace(" ", "")
 
 
@@ -132,14 +135,39 @@ def is_unit(u: str) -> bool:
     return unit_key(u) in _CANON
 
 
+#: One word for two weights, a metric and a short ton: never turned into another unit.
+TON_WORDS = ("ton", "tons")
+
+
+def in_one_unit(quantity: Optional[float], written: str, stated: str) -> Tuple[Optional[float], str, str]:
+    """A quantity whose own unit is ``written``, in the unit ``stated`` for its
+    line: ``(quantity, unit, why)``. With one of them blank the other is the
+    unit. Two that do not turn into each other give no quantity, and ``why``
+    names both."""
+    from app.agents.base.formulas.construction_formulas_planning import convert_units
+
+    if quantity is None or not written or not stated or canon_unit(written) == canon_unit(stated):
+        return quantity, stated or written, ""
+    known = [u if unit_key(u) in TON_WORDS else canon_unit(u) for u in (written, stated)]
+    turned = convert_units(quantity, *known).get("value_out")
+    if turned is None:
+        return None, stated, (f"the quantity is in {written} and the unit stated is {stated}: one does not turn into "
+                              "the other, so say which is meant")
+    return turned, stated, ""
+
+
+_FIGURE_WORD_RE = re.compile(r"\d+(?:[.,]\d+)?")
+
+
 def split_unit_suffix(key: str) -> Tuple[str, str]:
     """A quantity key's name and the unit it ends with: "steel_kg" is
-    ("steel", "kg"), "site_concrete" is ("site_concrete", "")."""
+    ("steel", "kg"), "site_concrete" is ("site_concrete", ""). After a figure
+    the unit is a size in the name ("blockwork_200_mm"), not the quantity's."""
     words = str(key).split("_")
     for n in range(min(3, len(words) - 1), 0, -1):
         unit = " ".join(words[-n:])
         if is_unit(unit) and any(words[:-n]):
-            return "_".join(words[:-n]), unit
+            return (str(key), "") if _FIGURE_WORD_RE.fullmatch(words[-n - 1]) else ("_".join(words[:-n]), unit)
     return str(key), ""
 
 

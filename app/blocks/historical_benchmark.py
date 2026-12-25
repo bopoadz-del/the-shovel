@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from app.core.universal_base import UniversalBlock
-from app.lib.boq_units import _PER_RE, canon_unit, is_unit, plain_name, split_unit_suffix
+from app.lib.boq_units import PER_RE, canon_unit, is_unit, plain_name, split_unit_suffix
 
 
 # Base rates for frequently-estimated construction items, in the currency their
@@ -361,17 +361,10 @@ class HistoricalBenchmarkBlock(UniversalBlock):
         location = params.get("location") or (input_data.get("location") if isinstance(input_data, dict) else None)
         project_type = params.get("project_type") or (input_data.get("project_type") if isinstance(input_data, dict) else "general_building")
 
-        # A name may be a quantity key that ends with its unit ("steel_kg").
+        # A name may be a quantity key that ends with its unit ("steel_kg"):
+        # read when no unit is given beside it.
         name, key_unit = split_unit_suffix(item or "")
         unit = unit or key_unit
-        if key_unit and canon_unit(unit) != canon_unit(key_unit):
-            return {
-                "status": "error",
-                "action": "lookup",
-                "item": item,
-                "unit": unit,
-                "error": f"'{item}' names the unit {key_unit} and the unit given is {unit}. Say which one is meant.",
-            }
         rows = _match_item(name)
         if not rows:
             near = [row for row in _BASE_RATES if _normalize(row) in _normalize(name)]
@@ -398,7 +391,7 @@ class HistoricalBenchmarkBlock(UniversalBlock):
                 "item": item,
                 "unit": unit,
                 "held_units": held,
-                "error": (f"The benchmark holds {held_words}; a rate per {_PER_RE.sub('', unit)} cannot be worked "
+                "error": (f"The benchmark holds {held_words}; a rate per {PER_RE.sub('', unit)} cannot be worked "
                           "from that. Ask for the rate in the unit held."),
             }
         if len(priced) > 1:

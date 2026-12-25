@@ -7,22 +7,23 @@ Benchmark block (app/blocks/historical_benchmark.py): _normalize, _same_word,
 _holds_words, _match_item, _held_units_per, _project_factor, _project_note and
 HistoricalBenchmarkBlock.process; its caller generate_cost_estimate.
 Units (app/lib/boq_units.py): plural_too, infer_unit, reconcile_unit, canon_unit,
-_unit_table, unit_key, is_unit, split_unit_suffix, plain_name.
+_unit_table, unit_key, is_unit, split_unit_suffix, in_one_unit, plain_name.
 Rate card pricing (app/lib/boq_pricing.py): norm_unit, _build_lookup,
-_unit_class, _rate_factor, _lookup (and its _pool), price_line_items; the
+_unit_class, _rate_factor, _lookup (and its _pool), _quantity, price_line_items; the
 priced workbook's line in app/routers/exports.py price_boq.
 Rate catalogue (app/lib/construction_catalog.py): UnifiedCatalog _build_index,
-_says, _score_groups, _words_named, lookup, estimate_cost, add_group; the
+_says, _keyword_pattern, _score_groups, _words_named, lookup, estimate_cost, add_group; the
 groups' unit and basis; to_knowledge_markdown.
 Figures (app/lib/written_number.py): _groups_thousands, _bare, reads_two_ways,
 point_use, _one_figure, lone_point_reading, read_number, _figure_among_words,
-_scale, figure_in_words, scale_reading; read through by _safe_float,
+_scale, figure_in_words, unit_written, scale_reading; read through by _safe_float,
 _parse_money_str and _stated_quantity (construction helpers), _to_float
 (boq_processor, boq_validation), _num (boq_pricing), _coerce_boq_number and
-_coerce_measure (procurement tools).
+_coerce_measure (procurement tools), _vo_line_read (variation lines).
 Bill columns and rows (app/blocks/boq_processor.py): _numbers_its_rows,
-_resolve_columns, _bill_columns, _counts_rows, _is_blank, _process_dataframe;
-PDF tables: _reads_as_bill_row, _parse_pdf_pages.
+_resolve_columns, _bill_columns, _header_unit, _item_number, _follows, _numbers_rows,
+_is_blank, _quantity_cell, _row_figures, _process_dataframe; PDF tables:
+_reads_as_bill_row, _goes_on, _are_totals, _pages_and_rows, _parse_pdf_pages.
 Dates (construction helpers): numeric_date_order, _safe_iso_date; read by
 _value_by_month. Working and calendar days (app/agents/evidence_conflicts.py):
 _day_basis, extract, same. Item references (app/lib/boq_ref_codes.py):
@@ -327,14 +328,25 @@ def test_a_quantity_key_gives_its_unit_and_its_name(key, quantity, total):
     assert _lookup(item=key)["status"] == "success"
 
 
-@pytest.mark.parametrize("key, unit", [("rebar_kg", "t"), ("concrete_m3", "m2")])
-def test_a_key_and_a_unit_that_disagree_are_asked_about(key, unit):
+@pytest.mark.parametrize("key, unit, total, note", [
+    ("rebar_kg", "t", 5000.0, None), ("rebar_t", "kg", 5.0, None), ("concrete_m3", "m2", 0, "'concrete' per m3")])
+def test_a_unit_given_beside_the_quantity_is_the_unit_not_the_one_in_the_key(key, unit, total, note):
     out = _estimate({key: {"quantity": 5, "unit": unit}})
-    assert out["summary"]["subtotal"] == 0
-    assert f"names the unit {key.split('_')[1]} and the unit given is {unit}" in out["line_items"][0]["note"]
+    assert out["summary"]["subtotal"] == total
+    assert (note or "") in (out["line_items"][0].get("note") or "")
+
+
+@pytest.mark.parametrize("key, unit, total", [
+    ("blockwork_200_mm", "m2", 4500.0), ("concrete_slab_200_mm", "m3", 15000.0), ("plaster_2_coats_12_mm", "m2", 1800.0),
+    ("tiles_600_mm", "m2", 6000.0), ("excavation_depth_2_m", "m3", 1500.0), ("concrete_wall_0.5_m", "m3", 15000.0)])
+def test_a_size_that_closes_a_key_is_not_the_quantitys_unit(key, unit, total):
+    assert _estimate({key: {"quantity": 100, "unit": unit}})["summary"]["subtotal"] == total
+    assert _estimate({key: f"100 {unit}"})["summary"]["subtotal"] == total
+    assert "no unit is stated" in _estimate({key: 100})["line_items"][0]["note"]
 
 
 @pytest.mark.parametrize("key, name, unit", [
+    ("blockwork_200_mm", "blockwork_200_mm", ""), ("wall_12.5_sq_m", "wall_12.5_sq_m", ""), ("wall_200mm_m2", "wall_200mm", "m2"),
     ("steel_kg", "steel", "kg"), ("rebar_metric_tonnes", "rebar", "metric tonnes"), ("site_concrete", "site_concrete", ""),
     ("kg", "kg", ""), ("_kg", "_kg", ""), ("wall_sq_m", "wall", "sq m")])
 def test_split_unit_suffix(key, name, unit):
@@ -865,9 +877,9 @@ def test_two_documents_counting_different_days_are_a_conflict(n):
 def test_ref_matches_leaves_a_half_class_a_figure(text, codes):
     assert [m.group(0) for m in boq_ref_codes._ref_matches(text)] == codes
     assert boq_ref_codes.find_ref_codes(text) == codes
+    # Only the older engine strips codes: every code goes, as it did before.
     stripped = boq_ref_codes.strip_ref_codes(text)
-    assert [c for c in codes if c in stripped] == []
-    assert ("12.5" in stripped) == ("12.5" in text)
+    assert [m for m in boq_ref_codes.BOQ_REF_CODE_RE.finditer(stripped)] == []
 
 
 @pytest.mark.parametrize("token, is_ref", [("M12.5", True), ("B7.5", True), ("M12.4", True), ("D529.5", True), ("4.5", False)])
@@ -1062,13 +1074,16 @@ def test_figure_among_words(text, held):
     assert (found and found[1].group(3)) == held
 
 
-@pytest.mark.parametrize("given, read", [
-    ({"quantity": "2,5"}, 2.5), ("40 cu m", 40.0), ("1.250", 1.25), (0, 0.0), (None, None), ({"unit": "m3"}, None),
-    ("as drawn", None)])
-def test_stated_quantity(given, read):
-    number, why = helpers._stated_quantity(given)
-    assert number == read
+@pytest.mark.parametrize("given, read, unit", [
+    ({"quantity": "2,5"}, 2.5, ""), ("40 cu m", 40.0, "cu m"), ("1.250", 1.25, ""), (0, 0.0, ""), (None, None, ""),
+    ({"unit": "m3"}, None, "m3"), ("as drawn", None, ""), ({"quantity": "5 t", "unit": "kg"}, 5000.0, "kg"),
+    ({"quantity": "40 m2", "unit": "m3"}, None, "m3")])
+def test_stated_quantity(given, read, unit):
+    number, stated, why = helpers._stated_quantity(given)
+    assert (number, stated) == (read, unit)
     assert bool(why) is (read is None)
+    if not isinstance(given, dict) and read is not None and not unit:
+        assert helpers._stated_quantity(given, None, "kg")[1] == "kg"
     if isinstance(given, str) and written_number.reads_two_ways(given):
         assert helpers._stated_quantity(given, True)[0] == read * 1000
 
@@ -1116,23 +1131,35 @@ def test_carbon_names_a_quantity_it_cannot_read(read, kg, unread):
     assert repr(unread) in alone["error"]
 
 
-@pytest.mark.parametrize("message, kg, said", [
-    ("carbon of 12.375 t of rebar", 23512.5, "rebar_t quantity '12.375' is 12.375"),
-    ("carbon of 1.250 kg of rebar and 2.500,00 kg structural steel", None, "rebar_kg quantity '1.250' is 1250")])
-def test_carbon_says_how_it_read_a_lone_point(message, kg, said):
-    out = asyncio.run(_container().carbon_footprint_calculator({"message": message}, {}))
+@pytest.mark.parametrize("quantities, kg, said", [
+    ({"rebar_t": "12.375"}, 23512.5, "rebar_t quantity '12.375' is 12.375"),
+    ({"rebar_kg": "1.250", "steel_kg": "2.500,00"}, 8125.0, "rebar_kg quantity '1.250' is 1250")])
+def test_carbon_says_how_it_read_a_lone_point(quantities, kg, said):
+    out = asyncio.run(_container().carbon_footprint_calculator({"quantities": quantities}, {}))
     assert said in out["note"]
-    assert kg is None or out["total_embodied_carbon_kg"] == kg
+    assert out["total_embodied_carbon_kg"] == kg
 
 
-@pytest.mark.parametrize("text, read", [
-    ("carbon of 2,5 m3 of concrete and 3 t of rebar", {"concrete_m3": 2.5, "rebar_kg": 3000.0}),
-    ("carbon of 1.250 m3 concrete", {"concrete_m3": "1.250"}), ("carbon of 12.375 t rebar", {"rebar_t": "12.375"}),
-    ("1,200 kg of rebar and 2,500 kg structural steel", {"rebar_kg": 1200.0, "steel_kg": 2500.0}),
-    ("12,000 m3 of C40 concrete, 9 t of 16 mm rebar and 4 t steel", {"concrete_m3": 12000.0, "rebar_kg": 9000.0, "steel_kg": 4000.0}),
-    (None, {}), ("", {})])
-def test_carbon_quantities_from_message_keeps_what_reads_two_ways_as_written(text, read):
-    assert construction_boq._carbon_quantities_from_message(text) == read
+@pytest.mark.parametrize("text", [
+    "rebar 1200 kg and steel 2500 kg", "carbon of 1,200 kg of rebar and 2,500 kg structural steel", ""])
+def test_carbon_reads_no_mass_out_of_the_prose(text):
+    out = asyncio.run(_container().generate_carbon_report({"message": text}, {}))
+    assert out["status"] == "error"
+    assert "give the quantity of each material" in out["error"]
+
+
+@pytest.mark.parametrize("quantities, kg, note", [
+    ({"rebar_kg": "5 t"}, 9500.0, None), ({"rebar_kg": {"quantity": 5, "unit": "t"}}, 9500.0, None),
+    ({"rebar": "5 t"}, 9500.0, None), ({"Rebar": {"quantity": 5000, "unit": "kg"}}, 9500.0, None),
+    ({"rebar_ton": 5}, 9500.0, None), ({"concrete": "m3 12"}, 3000.0, None), ({"concrete_m3": "40 cu yd"}, 7645.55, None),
+    ({"rebar": "5 t", "concrete_m3": "40 m2"}, 9500.0, "the quantity is in m2 and the unit stated is m3"),
+    ({"rebar": "5 t", "concrete": 40}, 9500.0, "no unit is stated; the factor held is per m3"),
+    ({"rebar": "5 t", "marble_m3": 4}, 9500.0, "no embodied-carbon factor held")])
+def test_carbon_takes_each_quantity_in_the_unit_it_states(quantities, kg, note):
+    out = asyncio.run(_container().generate_carbon_report({"quantities": quantities}, {}))
+    assert out["total_embodied_carbon_kg"] == kg
+    assert note is None or note in out["breakdown"][1]["note"]
+    assert out["partial"] is (note is not None)
 
 
 # ---- variation lines: a credit is taken off, an unread line is named ---------
@@ -1359,8 +1386,8 @@ def test_reads_as_bill_row(row, reads):
 @pytest.mark.parametrize("figures, counts", [
     ([1.0, 2.0, 3.0], True), ([1.0, None, 2.0, 1.0, 2.0], True), ([1.0], True), ([1.0, 1.0], False), ([120.0, 80.0], False),
     ([2.0, 3.0], False), ([], False)])
-def test_counts_rows(figures, counts):
-    assert boq_processor._counts_rows(figures) is counts
+def test_numbers_rows_reads_figures(figures, counts):
+    assert boq_processor._numbers_rows([f for f in figures if f is not None]) is counts
 
 
 _TWO = [("120", "25"), ("80", "30")]
@@ -1785,10 +1812,16 @@ def test_an_estimate_from_measurements_keeps_its_units(volume, total):
 
 @pytest.mark.parametrize("row, quantity, unit", [
     ({"item": "Kerb", "qty": "40 m"}, 40, "m"), ({"item": "Bars", "qty": "12.375 t", "unit": ""}, 12.375, "t"),
-    ({"item": "Kerb", "qty": "40 m", "unit": "nr"}, 40, "nr"), ({"item": "Kerb", "qty": "40"}, 40, None)])
+    ({"item": "Kerb", "qty": "40 m", "unit": "nr"}, None, "nr"), ({"item": "Kerb", "qty": "40"}, 40, None),
+    ({"item": "Panels", "qty": "40 panels", "unit": "nr"}, 40, "nr"), ({"item": "Slab", "qty": "40 cu m"}, 40, "cu m"),
+    ({"item": "Bars", "qty": "5 t", "unit": "kg"}, 5000, "kg"), ({"item": "Bars", "qty": "5 t", "rate": "3.5 per kg"}, 5000, "kg"),
+    ({"item": "Bars", "qty": 5000, "unit": "kg", "rate": "3,500 per t"}, 5, "t")])
 def test_a_unit_written_with_the_quantity_is_the_unit_of_a_blank_one(row, quantity, unit):
     (read,), _ = procurement.normalise_boq_rows([row])
     assert (read["quantity"], read.get("unit") or None) == (quantity, unit)
+    assert ("the quantity is in m and the unit stated is nr" in read.get("quantity_note", "")) is (quantity is None)
+    out = asyncio.run(_container().procurement_list_generator({"boq": [{"unit_price": 2, **row}]}, {}))
+    assert isinstance(out["total_procurement_cost"], (int, float)) is (quantity is not None)
 
 
 @pytest.mark.parametrize("pages", [[[[_PDF_HEADER, _PDF_ROWS[0]]]], [[], [[_PDF_HEADER, _PDF_ROWS[1]]]]])
@@ -1797,3 +1830,291 @@ def test_a_pdf_read_past_its_time_stops(monkeypatch, pages):
     with pytest.raises(boq_processor._ParseBudgetExceeded, match="stopped at page 1"):
         _BLOCK._parse_pdf_pages("bill.pdf", {}, float("-inf"))
     assert _BLOCK._parse_pdf_pages("bill.pdf", {}, float("inf"))["item_count"] == 1
+
+
+# ---- a bare "No.": the count, or the number of the row ------------------------
+
+_COUNTED = [("12", "1200"), ("7", "900"), ("9", "1500")]
+
+
+@pytest.mark.parametrize("headers, row, unread", [
+    (["S.No", "Description", "Unit", "No.", "Width mm", "Rate"], lambda i, n, x: [str(i), "Aluminium windows", "nr", n, x, ""], "Width mm"),
+    (["S.No", "Description", "Unit", "No.", "Drawing", "Rate"], lambda i, n, x: [str(i), "Aluminium windows", "nr", n, "101", ""], "Drawing"),
+    (["S.No", "Description", "Unit", "No.", "Floor", "Rate"], lambda i, n, x: [str(i), "Aluminium windows", "nr", n, str(i + 2), ""], "Floor"),
+    (["Ref", "Description", "No.", "Weight (kg)", "Unit"], lambda i, n, x: [f"D{i}", "Aluminium windows", n, x, "nr"], "Weight (kg)"),
+    (["Description", "Page", "No.", "Unit"], lambda i, n, x: ["Aluminium windows", "4", n, "nr"], "Page")])
+def test_a_no_column_that_does_not_number_the_rows_is_the_count(headers, row, unread, tmp_path):
+    bill = tmp_path / "windows.csv"
+    rows = [row(i, n, x) for i, (n, x) in enumerate(_COUNTED, 1)]
+    bill.write_text("\n".join(",".join(r) for r in [headers, *rows]) + "\n", encoding="utf-8")
+    out = asyncio.run(_container().benchmark_lookup({}, {"file_path": str(bill), "asset_type": "Buildings/Towers",
+                                                         "currency": "AED"}))
+    assert ([p["qty"] for p in out["priced_items"]], out["summary"]["grand_total"]) == ([12.0, 7.0, 9.0], 84000.0)
+    assert not [w for w in out.get("warnings", []) if unread in w]
+
+
+@pytest.mark.parametrize("item, counts, total", [(["1", "2", "3"], ["10", "5", "4"], 12700.0),
+                                                 (["1.1", "1.2", "2.1"], ["1", "2", "3"], 4700.0)])
+def test_no_is_the_count_when_another_column_numbers_the_rows(item, counts, total):
+    rows = [[i, "door", n, w, r] for i, n, w, r in zip(item, counts, ["35", "40", "45"], ["500", "900", "800"])]
+    out = _frame(["Item", "Description", "No.", "Weight (kg)", "Rate"], *rows)
+    assert (out["total_cost"], out["columns_detected"]["quantity"]) == (total, "No.")
+
+
+@pytest.mark.parametrize("numbers, more, quantities, said", [
+    (["1.1", "1.2", "2.1"], None, [0.0] * 3, "no other column holds quantities"),
+    (["1", "2", "1"], None, [0.0] * 3, "no other column holds quantities"),
+    (["1.1", "1.2", "2.1"], ("Tonnage", ["10", "20", "30"]), [10.0, 20.0, 30.0], "'Tonnage' as the quantity"),
+    (["1", "2", "1"], ("Tonnage", ["10", "20", "30"]), [10.0, 20.0, 30.0], "'Tonnage' as the quantity"),
+    (["A1", "A2", "A3"], ("Tonnage", ["10", "20", "30"]), [10.0, 20.0, 30.0], "'Tonnage' as the quantity"),
+    (["1", "2", "3"], ("Width mm", ["1200", "900", "1500"]), [0.0] * 3, "no other column holds quantities")])
+def test_a_no_column_that_alone_numbers_the_rows_is_the_item_number(numbers, more, quantities, said):
+    name, cells = more or ("Remarks", ["as drawn"] * 3)
+    out = _frame(["No.", "Description", "Unit", name, "Rate"],
+                 *[[n, "work", "t", c, "100"] for n, c in zip(numbers, cells)])
+    assert [i["quantity"] for i in out["line_items"]] == quantities
+    assert [w for w in out["warnings"] if said in w]
+
+
+@pytest.mark.parametrize("header, unit", [("Width mm", "mm"), ("Weight (kg)", "kg"), ("Area", ""), ("Nos", ""), ("Net sq m", "sq m")])
+def test_header_unit(header, unit):
+    assert boq_processor._header_unit(header) == unit
+
+
+@pytest.mark.parametrize("cell, parts", [
+    ("3", (3,)), (3.0, (3,)), ("1.2", (1, 2)), ("(4)", (4,)), ("4b", (4, 2)), ("2.", (2,)), ("12 m", ()), ("A1", ())])
+def test_item_number(cell, parts):
+    assert boq_processor._item_number(cell) == parts
+
+
+@pytest.mark.parametrize("a, b, after", [
+    ((2,), (3,), True), ((1, 4), (2, 1), True), ((2,), (2, 1), True), ((1, 2), (1, 3), True), ((3,), (1,), False),
+    ((3,), (5,), False), ((), (1,), False), ((1, 2), (2,), True)])
+def test_follows(a, b, after):
+    assert boq_processor._follows(a, b) is after
+
+
+# ---- a later PDF table with no header -------------------------------------------
+
+_HELD = [["1", "Excavation", "m3", "10", "10", "100"], ["2", "Filling", "m3", "10", "20", "200"], ["", "ROOFS", "", "", "", ""],
+         ["3", "Tiles", "m2", "10", "30", "300"], ["4", "Paint", "m2", "10", "45", "450"]]
+
+
+@pytest.mark.parametrize("held, later", [
+    (_HELD, [["1", "All works", "sum", "1", "1,050", "1,050"]]),
+    (_HELD, [["1", "Ground", "sum", "1", "300", "300"], ["2", "Roofs", "sum", "1", "750", "750"], ["", "Total", "", "", "", "1,050"]]),
+    (_HELD, [["1", "Ground", "sum", "1", "300", "300"], ["2", "Preliminaries", "sum", "1", "999", "999"]]),
+    (_HELD, [["", "Ground", "sum", "1", "300", "300"], ["", "Roofs", "", "", "", "750"]]),
+    ([_HELD[0], _HELD[1], _HELD[3], _HELD[4]], [["1", "To slab", "sum", "1", "600", "600"], ["2", "Finishes", "sum", "1", "450", "450"]]),
+    (_HELD[:1], [["1", "Substructure", "sum", "1", "100", "100"]]),
+    (_HELD, [["1", "Crane", "nr", "1", "", ""], ["2", "Mixer", "nr", "2", "", ""]])])
+def test_a_later_table_of_totals_or_of_other_things_is_named_not_added(monkeypatch, held, later):
+    out = _pdf(monkeypatch, [[_PDF_HEADER, *held]], [later])
+    assert out["total_cost"] == sum(float(r[5] or 0) for r in held)
+    assert [(t["page"], t["rows"]) for t in out["tables_not_read"]] == [(2, len(later))]
+    assert "tables_read_without_header" not in out
+
+
+@pytest.mark.parametrize("held, later, total", [
+    (_HELD, [["5", "Doors", "nr", "10", "30", "300"]], 1350.0),
+    (_HELD, [["1", "Kerb", "m", "10", "7", "70"], ["2", "Pipe", "m", "10", "8", "80"]], 1200.0),
+    (_HELD, [["1", "Lorry", "trip", "40", "25", "1,000"], ["2", "Works", "wk", "2", "50", "100"]], 2150.0),
+    (_HELD, [["5", "Bars", "kg", "5 t", "2", "10,000"]], 11050.0),
+    ([["", *r[1:]] for r in _HELD], [["", "Excavation", "m3", "10", "10", "100"]], 1150.0),
+    ([[*r[:4], "", ""] for r in _HELD], [["5", "Doors", "nr", "10", "", ""]], 0.0),
+    ([["", *r[1:4], "", ""] for r in _HELD], [["", "Doors", "nr", "10", "", ""]], 0.0)])
+def test_a_later_table_that_goes_on_is_added_and_its_page_said(monkeypatch, held, later, total):
+    out = _pdf(monkeypatch, [[_PDF_HEADER, *held]], [later])
+    assert (out["total_cost"], out["item_count"]) == (total, 4 + len(later))
+    assert out["tables_read_without_header"] == [{"page": 2, "rows": len(later)}]
+    assert [w for w in out["warnings"] if "no header of their own: page 2" in w]
+    assert boq_processor._pages_and_rows([{"page": 2, "rows": 1}] * 21).endswith("page 2, 1 row; ...")
+
+
+def test_a_real_pdf_summary_without_a_header_is_not_added(tmp_path):
+    fitz = pytest.importorskip("fitz")
+
+    def page(doc, rows):
+        sheet = doc.new_page(width=600, height=800)
+        for y, row in enumerate(rows):
+            for x, text in enumerate(row):
+                box = fitz.Rect(20 + 92 * x, 40 + 24 * y, 112 + 92 * x, 64 + 24 * y)
+                sheet.draw_rect(box)
+                sheet.insert_text((box.x0 + 3, box.y1 - 8), text, fontsize=8)
+
+    for more, total, named in (("403,312.50", 403312.5, True), ("500.00", 403812.5, False)):
+        doc = fitz.open()
+        page(doc, [_PDF_HEADER, ["1", "Bars", "t", "12.375", "3,500", "43,312.50"], ["2", "Slab", "m3", "120", "3,000", "360,000"]])
+        page(doc, [["1", "Substructure", "sum", "1", more, more]])
+        path = tmp_path / f"bill_{named}.pdf"
+        doc.save(str(path))
+        doc.close()
+        out = _BLOCK._parse_pdf_pages(str(path), {}, float("inf"))
+        assert (out["total_cost"], "tables_not_read" in out) == (total, named)
+
+
+@pytest.mark.parametrize("amounts, sections, restarts, totals", [
+    ([300.0], [[100.0, 200.0]], False, True), ([100.0], [[100.0]], False, False), ([100.0], [[100.0]], True, True),
+    ([70.0], [[100.0, 200.0]], True, False), ([300.0, 5.0, 6.0], [[100.0, 200.0], [50.0, 60.0]], True, False),
+    ([300.0, 110.0, 6.0], [[100.0, 200.0, 50.0, 60.0]], False, True), ([5.0], [[]], True, False)])
+def test_are_totals(amounts, sections, restarts, totals):
+    assert boq_processor._are_totals(amounts, sections, restarts) is totals
+
+
+@pytest.mark.parametrize("later, goes_on", [([_PDF_ROWS[2]], True), ([["1", "All", "sum", "1", "5,400", "5,400"]], False)])
+def test_goes_on(later, goes_on):
+    assert _BLOCK._goes_on(_PDF_HEADER, _PDF_ROWS[:2], later) is goes_on
+
+
+# ---- a unit written with the figure is stated ------------------------------------
+
+@pytest.mark.parametrize("text, unit", [
+    ("40 cu yd", "cu yd"), ("5t", "t"), ("12,000 kg", "kg"), ("m3 40", "m3"), ("40 m2 of wall", "m2"), ("(40 sq. m)", "sq. m"),
+    ("40 in total", ""), ("40 in", "in"), ("40 kg per m3", ""), ("approx 40", ""), ("40", ""), ("12-14 m", ""), ("40 panels", ""), (40, "")])
+def test_unit_written(text, unit):
+    assert written_number.unit_written(text) == unit
+    assert written_number.unit_written(text, rate=True) == ""
+
+
+@pytest.mark.parametrize("text, unit", [("45 AED/m2", "m2"), ("SAR 1,200 per cu m", "cu m"), ("per t 3,500", "t"), ("45 m2", "")])
+def test_the_unit_a_rate_is_per(text, unit):
+    assert written_number.unit_written(text, rate=True) == unit
+
+
+@pytest.mark.parametrize("quantity, written, stated, read", [
+    (5, "t", "kg", (5000.0, "kg")), (12000.0, "kg", "MT", (12.0, "MT")), (5, "t", "", (5, "t")), (5, "", "kg", (5, "kg")),
+    (5, "tonnes", "t", (5, "t")), (5, "ton", "kg", (None, "kg")), (40, "m2", "m3", (None, "m3")), (None, "t", "kg", (None, "kg"))])
+def test_in_one_unit(quantity, written, stated, read):
+    number, unit, why = boq_units.in_one_unit(quantity, written, stated)
+    assert (number, unit) == read
+    assert (written in why and stated in why and bool(why)) is (number is None and quantity is not None)
+
+
+@pytest.mark.parametrize("quantities, total, note", [
+    ({"rebar_kg": "5 t"}, 5000.0, None), ({"rebar": {"quantity": "5 t", "unit": "kg"}}, 5000.0, None), ({"rebar": "5 t"}, 5000.0, None),
+    ({"concrete_m3": "40 cu yd"}, 4587.33, None), ({"concrete": "40 m3"}, 6000.0, None),
+    ({"concrete": {"quantity": "40 in total", "unit": "m3"}}, 6000.0, None),
+    ({"concrete_m3": "40 m2"}, 0, "the quantity is in m2 and the unit stated is m3"), ({"rebar_kg": "5 ton"}, 0, "in ton")])
+def test_an_estimate_reads_the_unit_written_with_the_quantity(quantities, total, note):
+    out = _estimate(quantities)
+    assert out["summary"]["subtotal"] == total
+    assert note is None or note in out["line_items"][0]["note"]
+
+
+@pytest.mark.parametrize("description, quantity, unit, qty, total", [
+    ("Rebar", "12,000 kg", "t", 12.0, 39888.0), ("Rebar", "5 t", "", 5.0, 16620.0), ("Excavation", "40 cu yd", "m3", 30.5821943194, 948.05),
+    ("Excavation", "40 m2", "m3", None, 0.0)])
+def test_the_rate_card_prices_a_quantity_in_the_lines_unit(description, quantity, unit, qty, total):
+    out = asyncio.run(_container().benchmark_lookup({}, {
+        "line_items": [{"description": description, "unit": unit, "quantity": quantity}],
+        "asset_type": "Buildings/Towers", "currency": "AED"}))
+    line = out["priced_items"][0]
+    assert (line["qty"], out["summary"]["grand_total"]) == (qty, total)
+    assert line["unit_source"] == ("parsed" if unit else "with the quantity")
+    assert ("quantity_as_written" in line) is bool(unit)
+    assert bool([w for w in out.get("warnings", []) if "the quantity is in m2 and the unit stated is m3" in w]) is (qty is None)
+    assert boq_pricing._quantity({"quantity": quantity, "unit": unit}, None)[0] == qty
+
+
+@pytest.mark.parametrize("cell, unit, quantity, stated", [
+    ("12,000 kg", "t", 12.0, "t"), ("40 cu yd", "", 40.0, "cu yd"), ("5 t", "t", 5.0, "t"), ("40 nr", "m", None, "m")])
+def test_a_bill_cell_reads_the_unit_written_with_the_quantity(cell, unit, quantity, stated):
+    out = _frame(["Description", "Unit", "Qty", "Rate"], ["work", unit, cell, "10"], ["more", "m", "2", "5"])
+    if quantity is None:
+        assert "the quantity is in nr and the unit stated is m" in out["skipped_items"][0]["why"]
+        assert out["total_cost"] == 10.0
+    else:
+        line = out["line_items"][0]
+        assert (line["quantity"], line["unit"], line["total_cost"]) == (quantity, stated, quantity * 10)
+
+
+@pytest.mark.parametrize("cell, read", [("5 t", (5.0, "t")), ("1,200", (1200.0, "")), ("", (0.0, ""))])
+def test_quantity_cell(cell, read):
+    assert boq_processor._quantity_cell(cell) == read
+
+
+@pytest.mark.parametrize("row, read", [
+    (["5 t", "kg", "2", "10,000"], {"quantity": 5000.0, "rate": 2.0, "total": 10000.0}), (["", "kg", "2"], {"rate": 2.0}),
+    (["Lot", "", "", "7"], {"quantity": None, "total": 7.0}), (["5 t", "m", "", ""], {"quantity": None})])
+def test_row_figures(row, read):
+    assert boq_processor._row_figures(row, {"quantity": 0, "unit": 1, "rate": 2, "total": 3}) == read
+
+
+@pytest.mark.parametrize("line, net, said", [
+    ({"quantity": "5 t", "unit": "kg", "rate": 3.5}, 17500.0, None), ({"quantity": "5 t", "rate": "3.5/kg"}, 17500.0, None),
+    ({"quantity": 10, "unit": "m3", "rate": "1,200 AED/m3"}, 12000.0, None), ({"quantity": "10", "unit": "nr", "rate": "SAR 45 M"}, 450.0, None),
+    ({"quantity": "40 m2", "unit": "m3", "rate": 3.5}, None, "the quantity is in m2 and the unit stated is m3"),
+    ({"quantity": 10, "unit": "m2", "rate": "1,200 per m3"}, None, "the quantity is in m2 and the unit stated is m3"),
+    ({"quantity": "40", "rate": "1.2K"}, None, "its rate '1.2K' could not be read"), ({"amount": "2.5m"}, None, "its amount '2.5m' could not be read"),
+    ({"quantity": "12-14", "rate": "3"}, None, "its quantity '12-14' could not be read"), ({}, None, "no scope and no cost")])
+def test_a_variation_line_is_priced_in_its_unit_or_says_which_figure_it_wants(line, net, said):
+    out = _variation(variation_data={"description": "Extra works", "lines": [{"description": "kerb", **line}]})
+    assert out.get("net") == net
+    assert (said is None) or said in out["error"]
+    assert construction_boq._vo_line_read({"description": "kerb", **line})["amount"] == net
+
+
+@pytest.mark.parametrize("text, net", [("ADD 5 t rebar @ AED 3.5/kg", 17500.0), ("OMIT 2,000 kg rebar @ 3,500/t", -7000.0),
+                                       ("ADD drainage 45 m @ AED 180/m", 8100.0), ("ADD drainage 45 m @ AED 180/m2", None),
+                                       ("ADD 12 fittings pipe @ AED 25/each", 300.0)])
+def test_an_asked_line_is_priced_in_the_unit_its_rate_is_per(text, net):
+    out = _variation(message=f"Draft a variation order. {text}")
+    assert out.get("net") == net
+    assert net is not None or "the quantity is in m and the unit stated is m2" in out["error"]
+
+
+# ---- a lone comma, the unit table, row numbers before a code, the catalogue --------
+
+@pytest.mark.parametrize("cells, quantity, said", [
+    (("12,375", "3.500,00", "43.312,50"), 12.375, "the comma is read as the decimal mark"),
+    (("1,250", "2,5", "3,125"), 1.25, "2 figures written with one comma"),
+    (("12,375", "3.50", "43,312.50"), 12375.0, None), (("1,200", "1,234,567", ""), 1200.0, None)])
+def test_a_lone_comma_is_read_as_the_other_figures_show(cells, quantity, said):
+    out = _frame(["Description", "Unit", "Qty", "Rate", "Amount"], ["Bars", "t", *cells])
+    assert out["line_items"][0]["quantity"] == quantity
+    assert bool([w for w in out.get("warnings", []) if (said or "one comma") in w]) is (said is not None)
+
+
+@pytest.mark.parametrize("quantities, total", [({"rebar_t": "12,375", "paint_m2": "2,5"}, 12405.0), ({"rebar_t": "12,375"}, 12375000.0)])
+def test_an_estimate_reads_a_lone_comma_as_the_other_quantities_show(quantities, total):
+    assert _estimate(quantities)["summary"]["subtotal"] == total
+
+
+@pytest.mark.parametrize("values, said", [
+    ([("a", "1.250"), ("b", "12,375")], "2 figures written with one point or comma"), ([("b", "12,375")], "1 figure written with one comma")])
+def test_lone_point_reading_names_a_lone_comma(values, said):
+    found, note = written_number.lone_point_reading(values, True)
+    assert (len(found), note.startswith(said)) == (len(values), True)
+    assert [f["read_as"] for f in found][-1] == 12.375
+
+
+@pytest.mark.parametrize("written, name", [
+    ("ha", "ha"), ("wk", "week"), ("mth", "months"), ("L/S", "sum"), ("RMT", "m"), ("m.run", "m"), ("bag", "bag"), ("jobs", "job"),
+    ("points", "point"), ("trip", "trip"), ("visits", "visit"), ("man-day", "manday"), ("man-hours", "manhour"), ("Prov. Sum", "sum"),
+    ("items", "sum"), ("acres", "acre")])
+def test_bill_units_the_table_holds(written, name):
+    assert boq_units.is_unit(written)
+    assert boq_units.canon_unit(written) == name
+
+
+@pytest.mark.parametrize("before", ["3 ", "2. ", "1) ", "(4) ", "[4] ", "Item 3: ", "1.2 ", "(a) ", "b) ", "- ", "3a. "])
+@pytest.mark.parametrize("row, codes", [("B2.5 Concrete footing 12 m3", ["B2.5"]), ("C4.5, C5.5 Blockwork 200 mm", ["C4.5", "C5.5"])])
+def test_a_code_after_the_rows_number_is_its_label(before, row, codes):
+    assert boq_ref_codes.find_ref_codes(before + row) == codes
+    assert boq_ref_codes.find_ref_codes(f"Walls\n{before}{row}") == codes
+
+
+@pytest.mark.parametrize("text", ["75 mm M12.5 blinding", "200 mm of M7.5 mortar", "Bed 3 courses in M12.5 mortar"])
+def test_a_strength_after_a_size_stays_a_figure(text):
+    assert boq_ref_codes.find_ref_codes(text) == []
+
+
+@pytest.mark.parametrize("keyword", ["pipe", "roof tile"])
+def test_a_catalogue_word_is_compiled_once(keyword):
+    assert catalogue._keyword_pattern(keyword) is catalogue._keyword_pattern(keyword)
+    before = catalogue._keyword_pattern.cache_info().misses
+    _CAT.lookup("pipes and roof tiles"), _CAT.lookup("painted walls")
+    size = catalogue._keyword_pattern.cache_info().misses
+    _CAT.classify_items(["doors", "windows", "kerbs"])
+    assert size - before <= len(_CAT._keyword_index)
+    assert catalogue._keyword_pattern.cache_info().misses == size

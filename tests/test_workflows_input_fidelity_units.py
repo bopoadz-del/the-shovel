@@ -187,7 +187,8 @@ async def test_carbon_total(c, quantities, total):
 
 @pytest.mark.parametrize("payload,status", [
     ({"quantities": {}}, "error"),                  # nothing supplied
-    ({"message": "900 t of rebar on site"}, "success"),  # parsed from the message
+    ({"message": "900 t of rebar on site"}, "error"),    # the masses are inputs, not read out of prose
+    ({"quantities": {"rebar": "900 t"}, "message": "rebar on site"}, "success"),
 ])
 @pytest.mark.asyncio
 async def test_carbon_status(c, payload, status):
