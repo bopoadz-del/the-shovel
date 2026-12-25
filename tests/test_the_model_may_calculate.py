@@ -266,3 +266,25 @@ def test_only_a_computed_tool_declares_own_working(kind):
     with pytest.raises(ValueError, match="own working"):
         tool_registry.tool("syn_not_computed", owner="base", display_name="x", stores=False,
                            kind=kind, own_working=True)
+
+
+@pytest.mark.parametrize("value, held", [(16.5, SOURCE_OWN), ("16.5 m3", SOURCE_OWN), (77.0, ""), ("poured by crane", "")])
+def test_an_input_only_own_working_holds_is_marked_and_a_word_is_not(value, held):
+    assert cp._worked_by_itself(value, [(SOURCE_OWN, [(16.5, "m3")])]) == held
+
+
+@pytest.mark.parametrize("own, credited", [(True, 0), (False, 1)])
+@pytest.mark.parametrize("figure", [42.0, 16.5])
+def test_a_statement_of_own_working_credits_no_calculator(monkeypatch, own, credited, figure):
+    said = tool_registry.Statement(figure=figure, what="total", rows=("r1",), row_figures=(3.0,))
+    spec = tool_registry.ToolSpec(name="a_tool", owner="test", handler=None, display_name="A tool", kind="computed",
+                                  statement=lambda _result: [said], own_working=own)
+    monkeypatch.setattr(tool_registry, "result_spec", lambda _name: spec)
+    assert len(cp._statement_credits("a_tool", {}, SOURCE_CALCULATOR)) == credited
+
+
+@pytest.mark.parametrize("last, under", [("s1", ["g1", "g2"]), ("s2", ["g1", "g2", "g3"])])
+def test_the_givens_a_step_rests_on_are_its_own_and_those_before_it(last, under):
+    s = _sheet([_g("1", 4, "m"), _g("2", 6, "m"), _g("3", 9, "m"), _g("4", 11, "m")],
+               [_times("s1", "g1", "g2"), _times("s2", "s1", "g3")])
+    assert [g["id"] for g in ws.givens_under(s, last)] == under
