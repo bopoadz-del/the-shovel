@@ -924,3 +924,9 @@ def test_a_missing_date_is_not_logged_as_a_bad_one(caplog, value, logged):
     with caplog.at_level("WARNING", logger="app.containers.construction.helpers"):
         assert helpers._safe_iso_date(value) is None
     assert bool(caplog.records) is logged
+
+
+@pytest.mark.parametrize("value", [123.125, 500.375])
+def test_a_value_that_is_a_number_is_never_read_as_grouped_text(value):
+    assert written_number.read_number(value, point_groups=True) == value
+    assert written_number.read_number(str(value), point_groups=True) == value * 1000
