@@ -214,3 +214,12 @@ def test_a_turn_does_not_tell_what_another_turn_lost(monkeypatch, held):
 def test_the_calculator_label_is_what_a_source_line_starts_with():
     assert sources._credited(calculator_label("concrete_volume", {}), "Source: " + calculator_label(
         "concrete_volume", VOLUME))
+
+
+@pytest.mark.parametrize("name, read", [
+    ("variation_order_manager", "Variation order manager"), ("generate_wbs", "Generate wbs"),
+])
+def test_a_workflow_is_named_as_people_read_it(name, read):
+    from app.agents.driver import routes
+
+    assert routes.display_name(name) == read
