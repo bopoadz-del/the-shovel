@@ -502,7 +502,8 @@ def test_a_passage_is_shown_with_its_document_page_and_layer(layer, source):
 def test_a_step_rests_on_what_was_given_or_it_does_not(told, rests):
     messages = _turn(told)
     work = _sheet(messages, [_given(640, "m", "user")], {"operator": "add", "a": "g1", "b": "g1"})
-    assert cp._rested(cp.build_evidence(None, messages, tool_passages=True), work)("s1") is rests
+    rested = cp._rested(cp.build_evidence(None, messages, tool_passages=True), work)
+    assert rested("s1") is rests
     traced = cp.figure_marks(["It comes to 1,280 m."], messages, work)[0]
     assert (traced["source"] == pt.SOURCE_CALCULATOR) is rests
 
@@ -550,6 +551,7 @@ def test_the_lines_of_a_sheet_are_its_givens_and_its_steps(rests):
 @pytest.mark.parametrize("line, first, second", [
     ("640 mm as Harbour Specification.pdf has it", SPEC, PLAN), ("640 mm as Quay Lifting Plan.pdf has it", PLAN, SPEC)])
 def test_of_two_lines_that_hold_a_figure_the_one_the_answer_names_comes_first(line, first, second):
+    """The sort ``key`` of ``_from_rows``: the row whose document the line names goes first."""
     held = [_passage(SPEC, "640 mm"), _passage(PLAN, "640 mm")]
     rows = [fs.Row(f"g{i}", 640.0, ("mm",), h.entry) for i, h in enumerate(held, 1)]
     got = fs._from_rows(fs._figure_given(640, "mm"), rows, line, fs.Turn(held, rows, "", False))
