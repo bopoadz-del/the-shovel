@@ -113,6 +113,28 @@ def test_no_project_wide_read_returns_a_candidate_when_the_scope_is_unknown(
     }
 
 
+@pytest.mark.parametrize("texts", [["the first piece", "the second"], ["caf\u00e9 \u2014 m\u00b3", "end"]])
+def test_where_a_piece_starts_is_said_only_of_a_file_in_scope(chunked, texts):
+    """A session's file: to that session by its uploader, and to nobody else.
+    A project's file: to every session."""
+    st, emb, pid, own_doc, did = chunked
+    for doc in (own_doc, did):
+        st.upsert_chunks(pid, doc, texts, emb.encode(texts))
+    second = len(texts[0]) + 2
+    for scope, session_file in ((OWN, [0, second]), (None, [None, None]), ((OWN[0], "u-other"), [None, None])):
+        with _scope(scope):
+            assert [st.chars_before_chunk(pid, did, i) for i in (0, 1)] == session_file
+            assert [st.chars_before_chunk(pid, own_doc, i) for i in (0, 1)] == [0, second]
+
+
+@pytest.mark.parametrize("cause", CAUSES)
+def test_where_a_piece_starts_is_not_said_when_the_scope_is_unknown(chunked, monkeypatch, cause):
+    st, _emb, pid, own_doc, did = chunked
+    _break_scope(monkeypatch, st, cause)
+    with _scope(OWN):
+        assert [st.chars_before_chunk(pid, doc, 0) for doc in (own_doc, did)] == [None, None]
+
+
 @pytest.mark.parametrize("cause", CAUSES)
 def test_the_hidden_sql_clause_and_id_sets_hide_everything_when_the_scope_is_unknown(
         chunked, monkeypatch, cause):
