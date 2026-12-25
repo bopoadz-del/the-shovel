@@ -723,13 +723,28 @@ def _stored_entries(which: str, build) -> List[Dict[str, Any]]:
     return copy.deepcopy(_CACHE[key])
 
 
+def with_practice(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """A workflow's entry as it is opened: with ``practice``, every approved
+    chain and note whose own text names the workflow, each whole and by its
+    id. Derived from the packs' text, never listed. Any other entry, and a
+    workflow no approved text names, is returned as it is."""
+    kind, _, name = str(entry.get("id") or "").partition(":")
+    if kind != "workflow" or not name:
+        return entry
+    named = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
+    practice = [{"id": item["id"], "text": item["text"]} for item in taught_item_entries()
+                if named.search(item["text"])]
+    return dict(entry, practice=practice) if practice else entry
+
+
 def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict[str, Any]:
     """The full entries for ``ids`` (entry ids from the index, kernel ids or
     sheet ids), in the order asked: at most ``MAX_LOOKUP`` entries and
     ``LOOKUP_CHARS`` characters of them; the rest are named under
     ``not_returned`` and ids the catalogue does not hold under ``unknown``.
     Never the whole catalogue. An encoded rule comes with its own full text
-    (``catalogue_knowledge.with_own_text``).
+    (``catalogue_knowledge.with_own_text``), a workflow with the approved
+    practice that names it (``with_practice``).
 
     A kernel's or a sheet's teaching is never cut: it comes in whole items,
     as many as fit, with ``parts_from``, ``parts_returned`` and
@@ -763,7 +778,7 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     returned: List[Dict[str, Any]] = []
     following: Optional[Dict[str, Any]] = None
     size = 0
-    for n, entry in enumerate(with_own_text(e) for e in found[:MAX_LOOKUP]):
+    for n, entry in enumerate(with_practice(with_own_text(e)) for e in found[:MAX_LOOKUP]):
         if entry.get("kind") in PAGED_KINDS and entry.get("teaching"):
             room = max(limit - LOOKUP_MARGIN - size, 0)
             if returned and room < len(json.dumps(dict(entry, teaching=[]), default=str)) + 200:
