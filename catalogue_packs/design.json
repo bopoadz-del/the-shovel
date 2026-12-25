@@ -183,9 +183,9 @@
     },
     {
       "id": "formula:beam_governing_moment",
-      "fingerprint": "sha256:2701b58db6c4c47b",
+      "fingerprint": "sha256:6e8a533833f0b729",
       "approved": true,
-      "purpose": "Largest bending moment along a beam and where it is, solved from the boundary conditions for the same load list and the same four support words as beam_reactions (simply_supported when none is passed; cantilever and propped_cantilever fixed at the left end). Hogging is negative and named hogging. On 6 m, 20 kN/m gives 90.0 kN.m sagging at 3.0 m when simply supported, -360.0 at 0.0 m as a cantilever, -90.0 at 0.0 m propped (the hogging at the fixed end is larger than the span's sagging) and -60.0 at 0.0 m when fixed; 50 kN at 2 m gives 66.667 sagging at 2.0 m simply supported and -55.556 at 0.0 m propped; 20 kN/m and 50 kN at 2 m together give 146.667 at 2.0 m. The same refusals as beam_reactions apply: an unknown or written-out support word, overhang, a span of 0, an unknown load kind.",
+      "purpose": "Largest bending moment along a beam and where it is, solved from the boundary conditions for the same load list and the same four support words as beam_reactions (simply_supported when none is passed; cantilever and propped_cantilever fixed at the left end). Hogging is negative and named hogging. On 6 m, 20 kN/m gives 90.0 kN.m sagging at 3.0 m when simply supported, -360.0 at 0.0 m as a cantilever, -90.0 at 0.0 m propped (the hogging at the fixed end is larger than the span's sagging) and -60.0 at 0.0 m when fixed; 50 kN at 2 m gives 66.667 sagging at 2.0 m simply supported and -55.556 at 0.0 m propped; 20 kN/m and 50 kN at 2 m together give 146.944 at 2.167 m. The same refusals as beam_reactions apply: an unknown or written-out support word, overhang, a span of 0, an unknown load kind.",
       "not_to_be_confused_with": [
         {
           "id": "formula:beam_moment_simple",
@@ -196,7 +196,7 @@
       "when_not": "When only the reactions are wanted (beam_reactions). When the beam has an overhang or a support word other than the four it knows: they are refused. When the section is to be checked: it gives the moment, not a capacity.",
       "example": {
         "given": "span_m 6, support simply_supported, loads [{\"kind\":\"udl\",\"w\":20},{\"kind\":\"point\",\"P\":50,\"a\":2}]",
-        "result": "moment_kn_m 146.667, position_m 2.0, sense sagging, support simply_supported (calculator run)"
+        "result": "moment_kn_m 146.944, position_m 2.167, sense sagging, support simply_supported (calculator run)"
       },
       "verified_by": "run"
     },

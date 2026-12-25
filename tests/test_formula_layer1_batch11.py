@@ -257,7 +257,7 @@ _H = "recommended_hours"
 def test_f71_t(fc, req, ciria, bs, prop, hours, basis):
     r = _ok(F71, {"concrete_strength_7h": fc, "design_required_strength": req,
                   "ciria_surface_strength": ciria, "bs8110_minimum_hours": bs,
-                  "proposed_hours": prop})
+                  "proposed_hours": prop, "engineer_special_approval": True})
     assert r[_H] == pytest.approx(hours, rel=_REL)
     assert r["based_on"] == basis
 
@@ -269,17 +269,16 @@ def test_f71_t(fc, req, ciria, bs, prop, hours, basis):
 def test_f71_b_ciria_limit(fc, hours):
     r = _ok(F71, {"concrete_strength_7h": fc, "design_required_strength": 0.332,
                   "ciria_surface_strength": 3.0, "bs8110_minimum_hours": 12,
-                  "proposed_hours": 8})
+                  "proposed_hours": 8, "engineer_special_approval": True})
     assert r[_H] == pytest.approx(hours, rel=_REL)
 
 
-# F71 declares five inputs, all optional (each has a declared default:
-# strength 7.0, design required 0.332, CIRIA 3.0, minimum 12 h, proposed 8 h),
-# so there is no required input to withhold. The M case is the omitted input:
-# every omitted one must be listed in ``defaults_used`` and the hours worked
-# from its declared default; a given input must not be listed.
-_F71_ALL = {"concrete_strength_7h", "design_required_strength",
-            "ciria_surface_strength", "bs8110_minimum_hours", "proposed_hours"}
+# F71's inputs are all optional. Three have a declared default (design
+# required 0.332, CIRIA 3.0, minimum 12 h): every one omitted must be listed in
+# ``defaults_used`` and the hours worked from it; a given input must not be
+# listed. The strength, the proposed time and the Engineer's approval have no
+# figure to fall back on: omitted, they are not given, and nothing is assumed.
+_F71_ALL = {"design_required_strength", "ciria_surface_strength", "bs8110_minimum_hours"}
 
 
 @pytest.mark.parametrize("params, hours", [
@@ -288,8 +287,8 @@ _F71_ALL = {"concrete_strength_7h", "design_required_strength",
     # only CIRIA omitted (3.0): 5 >= 3 and 5 >= 0.332 -> proposed 16
     ({"concrete_strength_7h": 5.0, "design_required_strength": 0.332,
       "bs8110_minimum_hours": 12, "proposed_hours": 16}, 16.0),
-    # nothing given: 7.0 >= 3.0 and >= 0.332 -> proposed default 8
-    ({}, 8.0),
+    # nothing given: no strength result, no approval -> the minimum 12
+    ({}, 12.0),
 ])
 def test_f71_m_omitted_inputs_defaults_disclosed(params, hours):
     r = _ok(F71, params)

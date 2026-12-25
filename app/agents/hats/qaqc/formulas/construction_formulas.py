@@ -10,7 +10,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from app.agents.base.formulas.construction_formulas_shared import (  # noqa: F401
     _is_aci_code,
 )
@@ -58,10 +58,17 @@ class FormworkStrikingResult:
     bs8110_minimum_hours: float
     ciria_minimum_strength_n_mm2: float
     design_required_strength_n_mm2: float
-    actual_early_strength_n_mm2: float
+    actual_early_strength_n_mm2: Optional[float]
     based_on: str
     notes: List[str] = field(default_factory=list)
     verdict: str = ""
+
+#: Declared constants of formwork_striking_time (D1 rule C). Owner, 26 Dec 2026:
+#: 12 h is the minimum; 8 h only after special approval from the Engineer.
+_STRIKING_K = Constants(
+    minimum_hours_with_approval=Constant(8.0, "h", "shortest striking time with the Engineer's special approval"),
+)
+
 
 @formula(
     owner='qaqc',
@@ -73,25 +80,41 @@ class FormworkStrikingResult:
         'ciria_surface_strength': Param('N/mm2', 0, 150, label='CIRIA surface strength'),
         'bs8110_minimum_hours': Param('h', 0, 1000, label='minimum striking time'),
         'proposed_hours': Param('h', 0, 1000, label='proposed striking time'),
+        'engineer_special_approval': Param(label="the Engineer's (site supervision consultant's) special approval of a shorter time, true only when the user or a document states it"),
     },
     outputs={'recommended_hours': 'h', 'bs8110_minimum_hours': 'h', 'ciria_minimum_strength_n_mm2': 'N/mm2', 'design_required_strength_n_mm2': 'N/mm2', 'actual_early_strength_n_mm2': 'N/mm2'},
 )
 @qaqc_calculator
 def formwork_striking_time(
-    concrete_strength_7h: float = 7.0,
+    concrete_strength_7h: Optional[float] = None,
     design_required_strength: float = 0.332,
     ciria_surface_strength: float = 3.0,
     bs8110_minimum_hours: float = 12.0,
-    proposed_hours: float = 8.0,
+    proposed_hours: Optional[float] = None,
+    engineer_special_approval: bool = False,
 ) -> FormworkStrikingResult:
-    """Safe formwork striking per BS 8110 + CIRIA + cube test data."""
+    """Safe formwork striking per BS 8110 + CIRIA + cube test data.
+
+    The minimum time stands unless the Engineer (the site supervision
+    consultant) has given special approval, which lowers it to 8 h. A strength
+    result never lowers it by itself, and one below either minimum keeps it.
+    A strength that was not given is said to be missing, never assumed.
+    """
+    tested = concrete_strength_7h is not None
+    strength_ok = tested and (
+        concrete_strength_7h >= ciria_surface_strength
+        and concrete_strength_7h >= design_required_strength
+    )
     notes = [
         f"BS 8110 asks for at least {bs8110_minimum_hours} hours for wall formwork.",
         f"CIRIA asks for a surface strength of at least {ciria_surface_strength} N/mm².",
         f"The design required strength is {design_required_strength} N/mm².",
-        f"The concrete strength at striking is {concrete_strength_7h} N/mm².",
+        (f"The concrete strength at striking is {concrete_strength_7h} N/mm²." if tested
+         else "No concrete strength result at striking was given."),
     ]
-    if concrete_strength_7h >= ciria_surface_strength:
+    if not tested:
+        pass
+    elif concrete_strength_7h >= ciria_surface_strength:
         notes.append(
             f"The concrete strength at striking {concrete_strength_7h} N/mm² meets the CIRIA "
             f"surface minimum of {ciria_surface_strength} N/mm²."
@@ -101,25 +124,32 @@ def formwork_striking_time(
             f"The concrete strength at striking {concrete_strength_7h} N/mm² is below the CIRIA "
             f"surface minimum of {ciria_surface_strength} N/mm²."
         )
-    strength_ok = (
-        concrete_strength_7h >= ciria_surface_strength
-        and concrete_strength_7h >= design_required_strength
+    based_on = "no_test_data" if not tested else "test_data" if strength_ok else "insufficient"
+    approved_minimum = min(_STRIKING_K.minimum_hours_with_approval, bs8110_minimum_hours)
+    approved = engineer_special_approval and (strength_ok or not tested)
+    minimum = approved_minimum if approved else bs8110_minimum_hours
+    recommended_hours = minimum if proposed_hours is None else max(proposed_hours, minimum)
+    strength_words = {
+        "test_data": "the concrete strength at striking meets both minima",
+        "insufficient": "the concrete strength at striking does not yet meet both minima",
+        "no_test_data": "no concrete strength result was given",
+    }[based_on]
+    may = strength_ok or approved
+    verdict = (
+        f"Formwork {'may be struck after' if may else 'should stay in place for'} "
+        f"{recommended_hours} hours; {strength_words}."
     )
-    based_on = "test_data" if strength_ok else "insufficient"
-    recommended_hours = (
-        proposed_hours if strength_ok else max(proposed_hours, bs8110_minimum_hours)
-    )
-    if strength_ok:
-        verdict = (
-            f"Formwork may be struck after {recommended_hours} hours; "
-            "the concrete strength at striking meets both minima."
-        )
-    else:
-        verdict = (
-            f"Formwork should stay in place for {recommended_hours} hours; "
-            "the concrete strength at striking does not yet meet both minima."
-        )
     notes.append(verdict)
+    if approved:
+        notes.append(
+            f"Any time under {bs8110_minimum_hours} hours rests on the special approval of the "
+            "Engineer (the site supervision consultant)."
+        )
+    elif not tested or strength_ok:
+        notes.append(
+            f"A time under {bs8110_minimum_hours} hours, down to {approved_minimum} hours, needs the "
+            "special approval of the Engineer (the site supervision consultant)."
+        )
     return FormworkStrikingResult(
         recommended_hours=recommended_hours,
         bs8110_minimum_hours=bs8110_minimum_hours,
