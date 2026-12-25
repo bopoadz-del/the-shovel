@@ -21,7 +21,7 @@ _parse_money_str and _stated_quantity (construction helpers), _to_float
 (boq_processor, boq_validation), _num (boq_pricing), _coerce_boq_number and
 _coerce_measure (procurement tools), _vo_line_read (variation lines).
 Bill columns and rows (app/blocks/boq_processor.py): _numbers_its_rows,
-_resolve_columns, _bill_columns, _header_unit, _item_number, _follows, _numbers_rows,
+_resolve_columns, _bill_columns, _header_unit, _item_number, _follows, _row_numbers,
 _is_blank, _quantity_cell, _row_figures, _process_dataframe; PDF tables:
 _reads_as_bill_row, _goes_on, _are_totals, _pages_and_rows, _parse_pdf_pages.
 Dates (construction helpers): numeric_date_order, _safe_iso_date; read by
@@ -1387,7 +1387,14 @@ def test_reads_as_bill_row(row, reads):
     ([1.0, 2.0, 3.0], True), ([1.0, None, 2.0, 1.0, 2.0], True), ([1.0], True), ([1.0, 1.0], False), ([120.0, 80.0], False),
     ([2.0, 3.0], False), ([], False)])
 def test_numbers_rows_reads_figures(figures, counts):
-    assert boq_processor._numbers_rows([f for f in figures if f is not None]) is counts
+    assert bool(boq_processor._row_numbers([f for f in figures if f is not None])) is counts
+
+
+@pytest.mark.parametrize("cells, numbers", [
+    (["A", "1", "2", "Bill B", "1"], [(1,), (2,), (1,)]), (["1.1", "1.2", "2.1"], [(1, 1), (1, 2), (2, 1)]), (["1", "2 m"], []),
+    (["12", "7", "9"], []), (["as drawn"], [])])
+def test_row_numbers(cells, numbers):
+    assert boq_processor._row_numbers(cells) == numbers
 
 
 _TWO = [("120", "25"), ("80", "30")]
@@ -1850,7 +1857,8 @@ def test_a_no_column_that_does_not_number_the_rows_is_the_count(headers, row, un
     out = asyncio.run(_container().benchmark_lookup({}, {"file_path": str(bill), "asset_type": "Buildings/Towers",
                                                          "currency": "AED"}))
     assert ([p["qty"] for p in out["priced_items"]], out["summary"]["grand_total"]) == ([12.0, 7.0, 9.0], 84000.0)
-    assert not [w for w in out.get("warnings", []) if unread in w]
+    # Nothing else numbers the rows of the last one: what was not read is said.
+    assert bool([w for w in out.get("warnings", []) if f"Not read as one: '{unread}'" in w]) is (headers[0] == "Description")
 
 
 @pytest.mark.parametrize("item, counts, total", [(["1", "2", "3"], ["10", "5", "4"], 12700.0),
@@ -1867,6 +1875,8 @@ def test_no_is_the_count_when_another_column_numbers_the_rows(item, counts, tota
     (["1.1", "1.2", "2.1"], ("Tonnage", ["10", "20", "30"]), [10.0, 20.0, 30.0], "'Tonnage' as the quantity"),
     (["1", "2", "1"], ("Tonnage", ["10", "20", "30"]), [10.0, 20.0, 30.0], "'Tonnage' as the quantity"),
     (["A1", "A2", "A3"], ("Tonnage", ["10", "20", "30"]), [10.0, 20.0, 30.0], "'Tonnage' as the quantity"),
+    (["A", "1", "2"], ("Tonnage", ["", "20", "30"]), [20.0, 30.0], "'Tonnage' as the quantity"),
+    (["1", "2", "4"], ("Tonnage", ["10", "20", "30"]), [1.0, 2.0, 4.0], "Not read as one: 'Tonnage'"),
     (["1", "2", "3"], ("Width mm", ["1200", "900", "1500"]), [0.0] * 3, "no other column holds quantities")])
 def test_a_no_column_that_alone_numbers_the_rows_is_the_item_number(numbers, more, quantities, said):
     name, cells = more or ("Remarks", ["as drawn"] * 3)

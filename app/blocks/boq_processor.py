@@ -707,11 +707,11 @@ class BOQProcessorBlock(UniversalBlock):
         measured = {at[f] for f in ("quantity", "rate", "total", "unit") if f in at}
         restarts = False
         for i in range(len(header)):
-            numbers = [r[i] for r in held_rows if not _is_blank(r[i])]
-            later = [r[i] for r in rows if i < len(r) and not _is_blank(r[i])]
-            if i in measured or not later or not _numbers_rows(numbers):
+            numbers = _row_numbers([r[i] for r in held_rows if not _is_blank(r[i])])
+            later = [n for r in rows if i < len(r) and (n := _item_number(r[i]))]
+            if i in measured or not later or not numbers:
                 continue
-            if _follows(_item_number(numbers[-1]), _item_number(later[0])):
+            if _follows(numbers[-1], later[0]):
                 return True
             restarts = True
         point_groups = point_use(r[i] for r in held_rows for i in measured)
@@ -890,11 +890,14 @@ class BOQProcessorBlock(UniversalBlock):
         found = [c for c in others if agrees(c)]
         if not found:
             is_label = not any(f is not None for f in figures(cells(bare)))
-            numbers_rows = is_label or (_numbers_rows(written(bare)) and not any(
-                _numbers_rows(written(c)) for c in columns
-                if c != bare and c not in (*by_field.get("rate", ()), *by_field.get("total", ()))))
-            if agrees(bare) or not numbers_rows:
-                return by_field, ""
+            numbers = _row_numbers(written(bare))
+            numbered_apart = any(
+                len(_row_numbers(written(c))) >= max(len(numbers), 1) for c in columns
+                if c != bare and c not in (*by_field.get("rate", ()), *by_field.get("total", ())))
+            if agrees(bare) or not (is_label or (numbers and not numbered_apart)):
+                unsettled = others if not numbered_apart and not agrees(bare) else []
+                return by_field, (f"'{bare}' is read as the quantity: its figures do not number the rows. Not read as "
+                                  f"one: {', '.join(repr(c) for c in unsettled)}." if unsettled else "")
             found = others
         if len(found) == 1:
             return {**by_field, "quantity": found}, (
@@ -1096,12 +1099,14 @@ def _follows(a: Tuple[int, ...], b: Tuple[int, ...]) -> bool:
         b[:k] == a[:k] and len(b) > k and b[k] == a[k] + 1 and opens(b[k + 1:]) for k in range(len(a)))
 
 
-def _numbers_rows(cells: List[Any]) -> bool:
-    """True when the cells number the rows: 1, 2, 3 or 1.1, 1.2, 2.1 in order,
-    over the whole table or again from 1 in each section of it."""
-    read = [_item_number(c) for c in cells]
-    return bool(read) and () not in read and read[0][-1] in (0, 1) and all(
+def _row_numbers(cells: List[Any]) -> List[Tuple[int, ...]]:
+    """The item numbers of cells that number the rows: 1, 2, 3 or 1.1, 1.2, 2.1
+    in order, over the whole table or again from 1 in each section of it. []
+    when they do not. A cell that opens with a letter heads a section."""
+    read = [_item_number(c) for c in cells if not str(c).strip()[:1].isalpha()]
+    in_order = bool(read) and () not in read and read[0][-1] in (0, 1) and all(
         _follows(a, b) or (a != b and b[-1] == 1) for a, b in zip(read, read[1:]))
+    return read if in_order else []
 
 
 def _are_totals(amounts: List[float], sections: List[List[float]], restarts: bool) -> bool:

@@ -12,7 +12,7 @@ from app.core import project_identity as pi
 
 @pytest.mark.parametrize("given, read", [
     ("4", 4), ("8%", 8), ("1,200", 1200), ("0.5%", 0.5), (7, 7), (2.5, 2.5),
-    (True, None), (None, None), ("8,5", None), ("about ten", None), (float("inf"), None),
+    (True, None), (None, None), ("8,5", 8.5), ("about ten", None), (float("inf"), None),
 ])
 def test_a_stated_number_is_read_and_anything_else_is_not(given, read):
     assert boq._stated_number(given) == read
