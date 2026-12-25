@@ -233,7 +233,8 @@ def _by_layer(lines: list, shapes: list) -> list:
 
 
 #: What the drawing reader says about its own reading, passed on as it is.
-_READING_FACTS = ("source_format", "drawing_units", "to_metres_factor", "entity_count",
+_READING_FACTS = ("source_format", "drawing_units", "drawing_unit_name", "units_note", "to_metres_factor",
+                  "entity_count",
                   "total_length_m", "total_area_m2", "entities_skipped", "hatches_skipped",
                   "pages_inspected", "pages_geometry_skipped", "rooms_count", "net_room_area_m2",
                   "measurements_count", "areas_count")
@@ -249,7 +250,7 @@ _READING_FACTS = ("source_format", "drawing_units", "to_metres_factor", "entity_
                "fetch the document. For a volume: a calculator, with the thickness given.")
 async def handle_drawing_measures_read(call: ToolCall) -> dict:
     """``{document_id, filename, reading, layers, lines, closed_shapes, rooms,
-    page, pages}`` for one drawing document of the caller's project."""
+    dimensions_stated, page, pages}`` for one drawing document of the caller's project."""
     got = await _read(call, DRAWING, "drawing_qto", (".dxf", ".pdf"))
     if "reply" in got:
         return got["reply"]
@@ -257,10 +258,12 @@ async def handle_drawing_measures_read(call: ToolCall) -> dict:
     lines = [m for m in out.get("measurements") or [] if isinstance(m, dict)]
     shapes = [a for a in out.get("areas") or [] if isinstance(a, dict)]
     rooms = [r for r in out.get("rooms") or [] if isinstance(r, dict)]
+    stated = [d for d in out.get("dimension_annotations") or [] if isinstance(d, dict)]
     line_rows, line_pages = _paged(lines, page)
     shape_rows, shape_pages = _paged(shapes, page)
     room_rows, room_pages = _paged(rooms, page)
-    pages = max(line_pages, shape_pages, room_pages)
+    stated_rows, stated_pages = _paged(stated, page)
+    pages = max(line_pages, shape_pages, room_pages, stated_pages)
     if page > pages:
         return _error(DRAWING, f"page {page} is past the last page ({pages})")
     result = {
@@ -269,6 +272,9 @@ async def handle_drawing_measures_read(call: ToolCall) -> dict:
         "layers": _by_layer(lines, shapes),
         "lines": line_rows, "closed_shapes": shape_rows,
         **({"rooms": room_rows} if rooms else {}),
+        # lengths (length_m) and angles (angle_deg) written on the drawing for what is listed
+        # above: not in any total
+        **({"dimensions_stated": stated_rows} if stated else {}),
         "page": page, "pages": pages,
     }
     return {"name": DRAWING, "ok": True, "result": result}

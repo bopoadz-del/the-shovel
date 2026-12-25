@@ -49,6 +49,6 @@ def test_report_keyword_no_longer_swallows_ncr():
 
 
 def test_unmatched_stays_unrecognised_not_guessed():
-    out = classify("holiday_photos_batch7.zip")
+    out = classify("holiday_batch7.zip")
     assert out["name"] == "unrecognised"
     assert out["needs_user_confirmation"] is True

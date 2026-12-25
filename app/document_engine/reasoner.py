@@ -3,6 +3,8 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
 
+from app.core.word_match import has_any_word
+
 
 @dataclass
 class ReasonedOutput:
@@ -89,16 +91,17 @@ class DocumentReasoner:
         return reqs
 
     def _categorize_requirement(self, text: str) -> str:
-        text_lower = text.lower()
-        if any(k in text_lower for k in ["electrical", "power", "voltage", "mw", "kw", "generator", "switchgear"]):
+        """The subject of a requirement, by whole words. "IT" is read in
+        capitals only: in small letters it is the pronoun."""
+        if has_any_word(["electric*", "power", "powered", "voltage", "mw", "kw", "mwh", "kwh", "generator", "switchgear"], text):
             return "electrical"
-        elif any(k in text_lower for k in ["mechanical", "chiller", "cooling", "pcw", "tcs", "cfm", "crac"]):
+        elif has_any_word(["mechanic*", "chiller", "cooling", "pcw", "tcs", "cfm", "crac"], text):
             return "mechanical"
-        elif any(k in text_lower for k in ["security", "access", "badge", "layer", "cctv"]):
+        elif has_any_word(["security", "access", "badge", "badged", "layer", "cctv"], text):
             return "security"
-        elif any(k in text_lower for k in ["it", "network", "fiber", "cable", "anr", "rack"]):
+        elif re.search(r"\bIT\b", text) or has_any_word(["network*", "fiber", "fibre", "cable", "cabling", "anr", "rack"], text):
             return "it"
-        elif any(k in text_lower for k in ["schedule", "milestone", "date", "completion", "rfs"]):
+        elif has_any_word(["schedul*", "milestone", "date", "completion", "rfs"], text):
             return "schedule"
         else:
             return "general"
@@ -169,13 +172,14 @@ class DocumentReasoner:
                     "context": text[max(0, match.start() - 50) : match.end() + 50].strip(),
                 })
 
-        # Augment with ontology defaults for missing equipment
+        # Augment with the lead times the ontology states, for equipment the
+        # text gives none for. An entry that states none adds nothing.
         found_names = {s["equipment"].lower() for s in specs}
         for term, meta in self.ontology.items():
-            if meta.get("type") == "equipment" and term.lower() not in found_names:
+            if meta.get("type") == "equipment" and meta.get("lead_time") and term.lower() not in found_names:
                 specs.append({
                     "equipment": term.capitalize(),
-                    "lead_time_days": meta.get("lead_time", 0),
+                    "lead_time_days": meta["lead_time"],
                     "source": "ontology_default",
                 })
         return specs
@@ -274,7 +278,9 @@ class DocumentReasoner:
             "electrical": "7.0",
             "mechanical": "7.0",
             "it": "8.0",
-            "security": "9.0",
+            # the dictionary has no heading for security, so it stands with the
+            # general requirements
+            "security": "2.0",
             "schedule": "1.0",
             "general": "2.0",
         }
@@ -311,7 +317,7 @@ class DocumentReasoner:
                     "context": target["context"],
                 })
 
-        # Risk from tight constraints (≤3% blast radius → high risk)
+        # Risk from tight constraints (a limit of 5% or less → high risk)
         for con in constraints:
             op = con.get("operator", "")
             val = con.get("value", "")

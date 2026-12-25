@@ -656,7 +656,8 @@
     "JR": "JR-{:04d}",
     "PDN": "PDN-{year}-{:03d}",
     "DD": "DD-{:03d}",
-    "PR": "PR-{:04d}"
+    "PR": "PR-{:04d}",
+    "WP": "WP-{:04d}"
   },
   "forbidden_terms": {
     "design_approval": {

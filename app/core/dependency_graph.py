@@ -120,9 +120,11 @@ DEFAULT_RULES: List[DependencyRule] = [
             SuggestedAction.HOLD_WORK,
             SuggestedAction.ISSUE_NCR,
             SuggestedAction.UPDATE_SCHEDULE,
-            SuggestedAction.CALCULATE_PROLONGATION_COST,
         ],
-        description="Failed QA inspection creates a hold point; schedule activities blocked until rectified.",
+        description=(
+            "Failed QA inspection creates a hold point; schedule activities "
+            "blocked until rectified — do not assume prolongation or a claim."
+        ),
     ),
     # Safety → Schedule
     DependencyRule(
@@ -452,6 +454,11 @@ def _domain_to_trigger(domain: Domain) -> TriggerCondition:
     return mapping.get(domain, TriggerCondition.DETECTED)
 
 
+def _score_band(score: float) -> str:
+    """The status a health score of 0 to 100 stands for."""
+    return "healthy" if score >= 80 else "warning" if score >= 60 else "critical"
+
+
 class ProjectHealthAggregator:
     """Aggregates cross-domain health signals into a unified project view.
 
@@ -515,13 +522,15 @@ class ProjectHealthAggregator:
                     })
                     health["suggested_actions"].extend([a.value for a in actions])
 
-        # Overall score is weighted average; any critical domain pulls it down
+        # The score is the plain average of the domains' scores. The status is
+        # read from it, but a domain that is itself critical is not averaged
+        # away: the project is then not called healthy.
         if scores:
             avg = sum(scores) / len(scores)
             health["overall_score"] = round(avg, 1)
-            health["overall_status"] = (
-                "healthy" if avg >= 80 else "warning" if avg >= 60 else "critical"
-            )
+            health["overall_status"] = _score_band(avg)
+            if health["overall_status"] == "healthy" and _score_band(min(scores)) == "critical":
+                health["overall_status"] = "warning"
         else:
             health["overall_score"] = 0
             health["overall_status"] = "unknown"

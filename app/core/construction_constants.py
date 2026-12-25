@@ -18,7 +18,6 @@ from typing import Dict, Optional
 # ─────────────────────────────────────────────────────────────────────────
 
 # Quantity heuristics — used as fallbacks when real geometric data is absent.
-DEFAULT_CEILING_HEIGHT_M = 3.0          # ceiling height assumption for vol = area * h
 DEFAULT_SLAB_THICKNESS_M = 0.15         # concrete slab thickness fallback
 DEFAULT_REBAR_RATIO_KG_PER_M3 = 120     # rebar-per-concrete-volume rule of thumb
 

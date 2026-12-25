@@ -54,8 +54,9 @@ def panels_to_domain_status(
     """Map validated auto_pipeline panels → domain_status for health_check.
 
     Status vocabulary matches ProjectHealthAggregator / dependency_graph:
-    healthy | warning | failed | planned (and related). Empty panels omit
-    the domain rather than inventing synthetic content.
+    healthy | warning | failed. A panel that is empty and reports no error says
+    nothing about its domain, so it is left out: a domain with only such panels
+    has no status and no part in the project's score.
     """
     domain_status: Dict[str, Dict[str, Any]] = {}
     warned_panels = {
@@ -72,10 +73,15 @@ def panels_to_domain_status(
         if not domain:
             continue
 
+        has_error = bool(panel.get("error")) or ptype in warned_panels
+        has_payload = _panel_has_payload(panel)
+        if not has_error and not has_payload:
+            continue
+
         entry = domain_status.setdefault(
             domain,
             {
-                "status": "planned",
+                "status": "healthy",
                 "count": 0,
                 "blocked": 0,
                 "overdue": 0,
@@ -86,9 +92,6 @@ def panels_to_domain_status(
         entry["count"] += 1
         entry["panels"].append(ptype)
 
-        has_error = bool(panel.get("error")) or ptype in warned_panels
-        has_payload = _panel_has_payload(panel)
-
         if has_error:
             # Prefer failed for cost/quality-ish; warning otherwise
             if domain in ("cost", "quality", "safety"):
@@ -97,14 +100,11 @@ def panels_to_domain_status(
                 if entry["status"] not in ("failed", "critical"):
                     entry["status"] = "warning"
             entry["blocked"] += 1
-        elif has_payload:
-            if entry["status"] in ("planned",):
-                entry["status"] = "healthy"
-            if ptype == "risks":
-                risks = panel.get("data") or []
-                if isinstance(risks, list) and len(risks) >= 3:
-                    entry["high_risk"] = max(entry["high_risk"], min(len(risks), 5))
-                    if entry["status"] == "healthy":
-                        entry["status"] = "warning"
+        elif ptype == "risks":
+            risks = panel.get("data") or []
+            if isinstance(risks, list) and len(risks) >= 3:
+                entry["high_risk"] = max(entry["high_risk"], min(len(risks), 5))
+                if entry["status"] == "healthy":
+                    entry["status"] = "warning"
 
     return domain_status

@@ -17,7 +17,23 @@ from .qto import ConstructionQtoMixin
 from .schedule import ConstructionScheduleMixin
 
 from app.core.currencies import CODE_PATTERN
+from app.core.word_match import kind_by_name
 logger = logging.getLogger(__name__)
+
+#: The kinds a file's name is read for, in order, each with its words and file
+#: extensions. "CO" is also the short form of "company", so it counts only with
+#: a number after it ("CO-014").
+_KINDS_BY_NAME = {
+    "bim": (".ifc", ".bim", "model", "modelling", "modeling"),
+    "schedule": (".xer", ".xml", "schedule", "primavera", "p6"),
+    "contract": ("contract", "subcontract", "agreement", "terms", "conditions", "legal"),
+    "specification": ("spec", "specification", "masterformat", "csi"),
+    "bom": ("bom", "bill", "materials", "takeoff", "quantity"),
+    "report": ("report", "inspection", "test", "testing", "certificate"),
+    "image": (".jpg", ".png", ".jpeg", "photo", "photograph", "site", "image"),
+    "change_order": ("change order", "variation", "vo", "co-", "claim"),
+    "safety_audit": ("safety", "audit", "hazard"),
+}
 
 
 def _predecessor_ids(raw: Any) -> Optional[List[Dict[str, Any]]]:
@@ -113,26 +129,9 @@ class ConstructionContainer(
         path_hash = hashlib.md5(str(file_path).encode(), usedforsecurity=False).hexdigest()
         return f"construction:doc:{doc_type}:missing:{path_hash}"
     async def _classify_document(self, file_path: str) -> str:
-        name = Path(file_path).name.lower()
-        if any(x in name for x in [".ifc", ".bim", "model"]):
-            return "bim"
-        if any(x in name for x in [".xer", ".xml", "schedule", "primavera", "p6"]):
-            return "schedule"
-        if any(x in name for x in ["contract", "agreement", "terms", "conditions", "legal"]):
-            return "contract"
-        if any(x in name for x in ["spec", "specification", "masterformat", "csi"]):
-            return "specification"
-        if any(x in name for x in ["bom", "bill", "materials", "takeoff", "quantity"]):
-            return "bom"
-        if any(x in name for x in ["report", "inspection", "test", "certificate"]):
-            return "report"
-        if any(x in name for x in [".jpg", ".png", ".jpeg", "photo", "site", "image"]):
-            return "image"
-        if any(x in name for x in ["change order", "variation", "vo", "co", "claim"]):
-            return "change_order"
-        if any(x in name for x in ["safety", "audit", "inspection", "hazard"]):
-            return "safety_audit"
-        return "drawing"
+        """The kind of document the file's name states (``kind_by_name``). A file
+        whose name states none is read as a drawing."""
+        return kind_by_name(_KINDS_BY_NAME, Path(file_path).name) or "drawing"
     def _process_drawing_page(self, page, page_num: int, pre_extracted_text: str = "") -> Dict:
         # Use pre-extracted text if available, otherwise extract from page
         if pre_extracted_text:
@@ -1882,10 +1881,13 @@ class ConstructionContainer(
                 f"{len(doc_result['compliance_flags'])} compliance flag(s) raised "
                 "— resolve before submittal approval."
             )
-        if doc_result.get("cost_estimate"):
+        estimate = doc_result.get("cost_estimate") or {}
+        if estimate.get("total") is not None:
+            left_out = "; ".join(estimate.get("not_priced") or [])
             recs.append(
                 "A cost estimate was derived from this document — treat it as "
                 "indicative until the rates are confirmed against the contract."
+                + (f" Not in it: {left_out}." if left_out else "")
             )
 
         if not recs:
@@ -2077,8 +2079,7 @@ class ConstructionContainer(
             return "building"
         if any(k in text for k in (
             "road", "bridge", "highway", "rail", "tunnel", "utility corridor",
-            "community", "gated", "boulevard", "reservoir", "access-gated",
-            "milestone 1", "pwps",
+            "boulevard", "reservoir",
         )):
             return "infrastructure"
         # Unrecognised brief: the GENERIC building template, never the

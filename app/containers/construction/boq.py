@@ -14,8 +14,17 @@ from app.lib.written_number import lone_point_reading, point_use, read_number, s
 from .given import NOT_GIVEN, first_given, printed, the_rest
 from .helpers import (_parse_money_str, _safe_float, _quantity_points, _safe_iso_date, _stated_quantity, as_rows,
                       numeric_date_order)
+from .stated_quantities import QUANTITIES_ASKED, not_from_words
 
 logger = logging.getLogger(__name__)
+
+#: The answer when every measurement handed over was read out of a document's words.
+_ONLY_WORDS = {
+    "status": "error",
+    "error": ("These figures were read out of a document's words, which do not say which of them are quantities of "
+              f"work. Nothing was worked from them. For a drawing, give process_document {QUANTITIES_ASKED}."),
+    "needs_input": ["quantities"],
+}
 
 # A money/quantity token: digits with optional thousands/decimal separators.
 _FIG_NUM = r"([0-9][0-9,.]*[0-9]|[0-9])"
@@ -826,9 +835,15 @@ class ConstructionBoqMixin:
                 "quantities": {},
                 "measurements": [],
             }
-        measurements = self._normalize_measurements(measurements)
+        measurements, left_out = not_from_words(self._normalize_measurements(measurements))
+        if not measurements:
+            # A drawing already processed with its quantities given hands them on.
+            handed = data.get("quantities") or p.get("quantities")
+            if isinstance(handed, dict) and handed and (data.get("measurements") or p.get("measurements")):
+                return {"status": "success", "quantities": handed, "measurements": [], **left_out}
+            return {**_ONLY_WORDS, "quantities": {}, "measurements": []}
         quantities = self._calculate_quantities(measurements)
-        return {"status": "success", "quantities": quantities, "measurements": measurements}
+        return {"status": "success", "quantities": quantities, "measurements": measurements, **left_out}
     async def estimate_costs(self, input_data: Any, params: Dict) -> Dict:
         """Public action: estimate costs from quantities, BOQ list, or process_document output."""
         data = input_data if isinstance(input_data, dict) else {}
@@ -837,9 +852,12 @@ class ConstructionBoqMixin:
         # Accept quantities from multiple upstream shapes
         quantities = p.get("quantities") or data.get("quantities") or {}
 
+        left_out: Dict[str, Any] = {}
         # process_document output / raw measurements → derive quantities from measurements
         if not quantities and data.get("measurements"):
-            measurements = self._normalize_measurements(data["measurements"])
+            measurements, left_out = not_from_words(self._normalize_measurements(data["measurements"]))
+            if not measurements:
+                return {**_ONLY_WORDS, "summary": {}, "line_items": []}
             raw_q = self._calculate_quantities(measurements)
             quantities = {
                 "Concrete Works": {"quantity": raw_q.get("concrete_volume_m3", 0), "unit": "m3"},
@@ -866,7 +884,7 @@ class ConstructionBoqMixin:
                 "line_items": [],
             }
 
-        return await self.generate_cost_estimate(
+        estimate = await self.generate_cost_estimate(
             {"quantities": quantities},
             {
                 "quantities": quantities,
@@ -874,6 +892,7 @@ class ConstructionBoqMixin:
                 "project_type": p.get("project_type", data.get("project_type", "general_building")),
             },
         )
+        return {**estimate, **left_out}
     async def payment_certificate(self, input_data: Any, params: Dict) -> Dict:
         """Generate Interim Payment Certificate (IPC) for contractor billing."""
         data = input_data if isinstance(input_data, dict) else {}
@@ -1725,47 +1744,69 @@ class ConstructionBoqMixin:
             result[key] = int(count)
         return result
     def _estimate_costs(self, quantities: Dict, rates: Optional[Dict] = None) -> Dict:
-        """Quick cost estimate from a quantities dict.
+        """A cost estimate of the concrete and steel quantities given, at the
+        caller's rates.
 
-        Rates ($/m³ concrete, $/kg steel, etc.) MUST be supplied by the
-        caller — this method has no hardcoded $150/m³ default and does not
-        consult the benchmark. (For an INDICATIVE benchmark-priced estimate,
-        use `cost_estimate`, which delegates to the historical_benchmark block
-        and clearly flags the rates as indicative fallbacks.) Returns an error
-        dict when no rates are provided.
-
-        Note: the previous version also tried to read a `rebar_length_m`
-        quantity key that `_calculate_quantities` never emits — the rebar
-        cost line was always 0. Rebar weight is rolled into `steel_weight_kg`
-        by `_calculate_quantities`, so there's no separate rebar line here.
+        No rate and no quantity is assumed. A quantity that is absent is left
+        out of the total and named in ``not_priced``; with neither, there is no
+        estimate. The caller may give ``rebar_kg_per_m3`` among the rates to
+        have the steel worked from the concrete volume. (For an INDICATIVE
+        benchmark-priced estimate, use `cost_estimate`.)
         """
         rates = rates or {}
-        required = ("concrete_usd_per_m3", "steel_usd_per_kg")
-        missing = [k for k in required if not rates.get(k)]
+        asked = ("Pass `rates={'concrete_usd_per_m3': X, 'steel_usd_per_kg': Y, ...}` from supplier quotes, the "
+                 "BOQ, or learning_engine; optional: 'overhead_percent' (15 means 15%) and 'rebar_kg_per_m3' "
+                 "(the reinforcement in one m3 of concrete).")
+        concrete, steel = quantities.get("concrete_volume_m3"), quantities.get("steel_weight_kg")
+        rate_names = {"concrete": "concrete_usd_per_m3", "steel": "steel_usd_per_kg"}
+        if not rates:
+            return {"status": "error",
+                    "error": f"No rates supplied. {asked} Missing: {', '.join(rate_names.values())}"}
+        overheads = {rates[k] for k in ("overhead_percent", "overhead_pct") if rates.get(k) is not None}
+        if len(overheads) > 1:
+            return {"status": "error", "error": "overhead_percent and overhead_pct are given and differ; give one."}
+        if not concrete and not steel:
+            return {"status": "error",
+                    "error": "No cost was worked out: no concrete volume (m3) and no steel weight is given. "
+                             "An area or a length is not turned into a volume without the thickness."}
+
+        used = {}
+        ratio = rates.get("rebar_kg_per_m3")
+        if not steel and concrete and ratio:
+            steel, used["rebar_kg_per_m3"] = concrete * ratio, ratio
+        amounts, not_priced, missing = {}, [], []
+        for thing, quantity, wanted in (("concrete", concrete, "no concrete volume in m3 is given"),
+                                        ("steel", steel, "no steel weight is given; give it, or rebar_kg_per_m3")):
+            rate = rates.get(rate_names[thing])
+            if not quantity:
+                amounts[thing] = None
+                not_priced.append(f"{thing}: {wanted}")
+            elif rate is None:
+                missing.append(rate_names[thing])
+            else:
+                amounts[thing], used[rate_names[thing]] = quantity * rate, rate
         if missing:
-            return {
-                "status": "error",
-                "error": (
-                    "No rates supplied. Pass `rates={'concrete_usd_per_m3': X, "
-                    "'steel_usd_per_kg': Y, ...}` from supplier quotes, the BOQ, "
-                    "or learning_engine. Missing: " + ", ".join(missing)
-                ),
-            }
-        # Optional overhead pct; default 0 so the breakdown stays additive
-        # and the caller decides whether to apply OH/P/contingency.
-        overhead_pct = float(rates.get("overhead_pct", 0))
-        concrete_cost = quantities.get("concrete_volume_m3", 0) * rates["concrete_usd_per_m3"]
-        steel_cost = quantities.get("steel_weight_kg", 0) * rates["steel_usd_per_kg"]
-        subtotal = concrete_cost + steel_cost
-        overhead = subtotal * overhead_pct
+            return {"status": "error", "error": f"No rate for a given quantity. {asked} Missing: {', '.join(missing)}"}
+
+        subtotal = sum(a for a in amounts.values() if a is not None)
+        percent = float(overheads.pop()) if overheads else 0.0
+        if percent:
+            used["overhead_percent"] = percent
+        overhead = subtotal * percent / 100
+        shown = {thing: None if a is None else round(a, 2) for thing, a in amounts.items()}
         return {
-            "concrete_cost": round(concrete_cost, 2),
-            "steel_cost": round(steel_cost, 2),
+            "concrete_volume_m3": concrete or None,
+            "steel_weight_kg": round(steel, 2) if steel else None,
+            "concrete_cost": shown["concrete"],
+            "steel_cost": shown["steel"],
             "subtotal": round(subtotal, 2),
-            "overhead_pct": overhead_pct,
+            "overhead_percent": percent,
             "overhead": round(overhead, 2),
             "total": round(subtotal + overhead, 2),
-            "rates_used": rates,
+            "rates_used": used,
+            "rates_not_used": sorted(set(rates) - set(used) - {"overhead_pct", "overhead_percent"}),
+            "not_priced": not_priced,
+            "priced_from": list(quantities.get("rows") or []),
         }
     def _estimate_carbon(self, quantities: Dict) -> Dict:
         # Default kgCO2e factors live in the central construction_constants

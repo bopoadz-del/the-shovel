@@ -41,12 +41,6 @@ class ProjectDashboardBlock(UniversalBlock):
     tags = ["domain", "construction", "dashboard", "reporting", "analytics"]
     requires = []
 
-    default_config = {
-        "variance_threshold_days": 7,
-        "variance_threshold_percent": 10.0,
-        "risk_score_threshold": 60,
-    }
-
     ui_schema = {
         "input": {
             "type": "json",

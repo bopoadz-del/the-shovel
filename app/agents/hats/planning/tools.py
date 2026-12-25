@@ -92,6 +92,9 @@ async def handle_generate_wbs(call: ToolCall) -> dict:
         "brief": args.get("brief") or user_message or "",
         "target_count": tc,
         "project_type": args.get("project_type"),
+        # The model states the type, as in the workflow of this name: none is
+        # read out of the brief's wording for it.
+        "read_by_model": True,
         "start_date": args.get("start_date"),
         "work_weekdays": args.get("work_weekdays"),
         "holidays": args.get("holidays"),

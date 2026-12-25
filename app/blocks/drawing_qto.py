@@ -350,25 +350,85 @@ def _note_near_duplicate(
     return False
 
 
-def _to_metres_factor(doc_units: int) -> float:
-    """Map ezdxf unit codes (INSUNITS) to a multiplier that converts to metres.
+def _dxf_length_unit(doc_units: Any) -> dict:
+    """What one drawing unit of a DXF is, from the unit code the file states.
 
-    Reference ezdxf.units constants:
-        0 = Unitless, 1 = Inches, 2 = Feet, 4 = Millimeters,
-        5 = Centimeters, 6 = Meters
-    Anything else falls back to 0.001 (assume mm), preserving prior behaviour.
+    ``{"factor": metres in one drawing unit, "name": the unit, "stated": bool}``
+    or ``{"error": why}``. The factors are the DXF library's own table
+    (``ezdxf.units.METER_FACTOR``, drawing units in one metre, written to
+    eight figures or more), so every length unit the format names is
+    converted. A file that states no unit is read as millimetres with
+    ``stated`` False, for the caller to say so in its result. A code that
+    names a unit the table has no factor for is refused: it is never measured
+    as something else.
     """
-    mapping = {
-        1: 0.0254,   # inches  -> m
-        2: 0.3048,   # feet    -> m
-        4: 0.001,    # mm      -> m
-        5: 0.01,     # cm      -> m
-        6: 1.0,      # m       -> m
-    }
+    from ezdxf import units as dxf_units
+
     try:
-        return mapping.get(int(doc_units), 0.001)
+        code = int(doc_units)
     except (TypeError, ValueError):
-        return 0.001
+        return {"error": f"The drawing's unit code {doc_units!r} is not a number, so its lengths cannot be "
+                         "converted to metres."}
+    if code == 0:
+        return {"factor": 0.001, "name": "millimetres", "stated": False}
+    table = dxf_units.METER_FACTOR
+    per_metre = table[code] if 0 < code < len(table) else None
+    if not per_metre:
+        accepted = ", ".join(dxf_units.unit_name(i).lower() for i, f in enumerate(table) if f)
+        return {"error": f"The drawing states its unit as code {code} ({dxf_units.unit_name(code).lower()}), "
+                         "which cannot be converted to metres, so nothing was measured. "
+                         f"Units read: {accepted}."}
+    metres = 1.0 / per_metre
+    # The table holds eight figures, so eight are kept: a yard is 0.9144 m.
+    factor = round(metres, 7 - math.floor(math.log10(metres)))
+    return {"factor": factor, "name": dxf_units.unit_name(code).lower(), "stated": True}
+
+
+#: DIMENSION kinds (the low bits of the DXF group code 70) that hold an angle in
+#: degrees: angular and three-point angular.
+_ANGULAR_DIMENSIONS = (2, 5)
+_ORDINATE_DIMENSION = 6
+
+
+def _stated_dimension(entity: Any, unit_factor: float) -> dict | None:
+    """What a DIMENSION states: a length in ``length_m``, or for an angular
+    dimension the angle in ``angle_deg``. None when the file stores no
+    measurement. An ordinate dimension is a position measured from the
+    drawing's datum, so its kind is given as "ordinate"."""
+    if not entity.dxf.hasattr("actual_measurement"):
+        return None
+    measured, kind = entity.dxf.actual_measurement, entity.dimtype
+    row = {"type": "dimension", "layer": entity.dxf.layer, "text": entity.dxf.get("text", "")}
+    if kind in _ANGULAR_DIMENSIONS:
+        # Programs store an angle in degrees or in radians, so it is taken from the points.
+        return {**row, "kind": "angular", "angle_deg": round(entity.get_measurement(), 4)}
+    if kind == _ORDINATE_DIMENSION:
+        row["kind"] = "ordinate"
+    return {**row, "length_m": round(measured * unit_factor, 4)}
+
+
+def _split_dimension_annotations(measurements: list[dict]) -> tuple[list[dict], list[dict]]:
+    """``(drawn, stated)``. A DIMENSION states the length of something already
+    drawn, so it is listed apart and never added to a length total."""
+    drawn = [m for m in measurements if m.get("type") != "dimension"]
+    stated = [m for m in measurements if m.get("type") == "dimension"]
+    return drawn, stated
+
+
+def _height_given_m(params: dict) -> tuple[float | None, str]:
+    """``(height, "")`` when ``height_m`` was given, ``(None, "")`` when it was
+    not, ``(None, reason)`` when it is not a number above 0. A height is the
+    project's figure: it is never assumed."""
+    raw = (params or {}).get("height_m")
+    if raw is None or raw == "":
+        return None, ""
+    try:
+        height = float(raw)
+    except (TypeError, ValueError):
+        height = math.nan
+    if not (math.isfinite(height) and height > 0):
+        return None, f"height_m must be a number above 0, in metres; got {raw!r}."
+    return height, ""
 
 
 class DrawingQTOBlock(UniversalBlock):
@@ -396,7 +456,7 @@ class DrawingQTOBlock(UniversalBlock):
             "fields": [
                 {"name": "measurements", "type": "list", "label": "Linear Measurements"},
                 {"name": "areas", "type": "list", "unit": "m²", "label": "Areas"},
-                {"name": "estimated_volumes", "type": "list", "unit": "m³", "label": "Estimated Volumes (area × assumed height)"},
+                {"name": "estimated_volumes", "type": "list", "unit": "m³", "label": "Volumes (area × the height given)"},
                 {"name": "total_area_m2", "type": "number", "unit": "m²", "label": "Total Area"},
             ],
         },
@@ -478,9 +538,15 @@ class DrawingQTOBlock(UniversalBlock):
         scale = float(params.get("unit_scale", self.config.get("unit_scale", 1.0)))
         layer_filter = params.get("area_layer_filter", self.config.get("area_layer_filter", []))
         min_area = float(params.get("min_area_m2", self.config.get("min_area_m2", 0.01)))
+        height, height_error = _height_given_m(params)
+        if height_error:
+            return {"status": "error", "error": height_error}
 
-        # Honour the DXF's declared units instead of assuming millimetres.
-        to_metres_factor = _to_metres_factor(doc.units)
+        # The unit the DXF states, never an assumed one without saying so.
+        unit = _dxf_length_unit(doc.units)
+        if "error" in unit:
+            return {"status": "error", "error": unit["error"]}
+        to_metres_factor = unit["factor"]
         unit_factor = scale * to_metres_factor
 
         msp = doc.modelspace()
@@ -492,6 +558,8 @@ class DrawingQTOBlock(UniversalBlock):
         )
         volumes = self._estimate_volumes(areas, params)
         layers = list({e.dxf.layer for e in msp if hasattr(e.dxf, "layer")})
+        # What is drawn is measured; a dimension only states a length again.
+        measurements, dimension_annotations = _split_dimension_annotations(measurements)
 
         total_area = sum(a["area_m2"] for a in areas)
         total_length = sum(m["length_m"] for m in measurements)
@@ -499,6 +567,7 @@ class DrawingQTOBlock(UniversalBlock):
         response = {
             "status": "success",
             "measurements": measurements,
+            "dimension_annotations": dimension_annotations,
             "areas": areas,
             "estimated_volumes": volumes,
             "total_area_m2": round(total_area, 3),
@@ -507,6 +576,7 @@ class DrawingQTOBlock(UniversalBlock):
             "layers": layers[:50],
             "drawing_units": str(doc.units),
             "input_units": doc.units,
+            "drawing_unit_name": unit["name"],
             "to_metres_factor": to_metres_factor,
             "bulge_segments_count": bulge_segments_count,
             "geometry_engine": area_diag.get("geometry_engine", "shapely"),
@@ -529,6 +599,14 @@ class DrawingQTOBlock(UniversalBlock):
         }
         if hatch_hole_fallback:
             response["hatch_hole_handling"] = "may include holes as positive area"
+        if not unit["stated"]:
+            response["units_note"] = (
+                "The file states no drawing unit, so one drawing unit was read as one millimetre. "
+                "If the drawing is in another unit, give unit_scale: the millimetres in one drawing unit.")
+        if height is None:
+            response["volumes_note"] = (
+                "No volume was worked out: height_m, the height in metres each area is multiplied by, "
+                "was not given. A height is never assumed.")
         return response
 
     def _extract_from_pdf(self, file_path: str, params: dict) -> dict:
@@ -540,8 +618,8 @@ class DrawingQTOBlock(UniversalBlock):
         the same shape ``drawing_qto`` produces for DXF (measurements +
         areas + estimated_volumes), with coordinates in **PDF points** by
         default. Pass ``pdf_scale_factor`` to convert to metres (e.g.
-        ``0.000352778`` to go from 1pt to mm-of-paper, then multiply by the
-        drawing's plot scale).
+        ``0.000352778`` to go from 1pt to metres of paper, 1 pt being 1/72
+        inch, then multiply by the drawing's plot scale).
         """
         try:
             import fitz
@@ -703,8 +781,8 @@ class DrawingQTOBlock(UniversalBlock):
             "scale_note": (
                 "PDF drawings carry no intrinsic scale — coordinates are in "
                 "PDF points (1pt = 1/72\"). Pass `pdf_scale_factor` to convert "
-                "to your target unit (e.g. for a 1:100 plotted drawing in mm, "
-                "use 0.000352778 * 100 = 0.0352778 pt → m)."
+                "to your target unit (e.g. for a drawing plotted at 1:100, 1 pt is "
+                "0.000352778 m of paper, so use 0.000352778 * 100 = 0.0352778 for metres)."
             ),
         }
 
@@ -1373,10 +1451,9 @@ class DrawingQTOBlock(UniversalBlock):
                 # ``[A-Z]{2,}`` head accepts that as a valid prefix. The
                 # strip is pattern-aware so legitimate prefixes survive.
                 dn = _strip_doubled_letter_prefix(m.group(0))
-                # Last hyphenated token of the long pattern is the revision
-                tail = dn.rsplit("-", 1)[-1]
-                if 1 <= len(tail) <= 3 and re.fullmatch(r"[A-Z0-9]+", tail):
-                    result["revision"] = tail
+                # One rule reads the tail: a pure number is a sheet sequence
+                # and a three-letter word a code token, never a revision.
+                result["revision"] = _revision_from_number_tail(dn)
         if dn:
             result["drawing_number"] = dn
         if not result["revision"] and fields.get("revision"):
@@ -1842,14 +1919,9 @@ class DrawingQTOBlock(UniversalBlock):
                         "layer": entity.dxf.layer,
                     })
                 elif etype == "DIMENSION":
-                    if hasattr(entity.dxf, "actual_measurement"):
-                        val = entity.dxf.actual_measurement * unit_factor
-                        results.append({
-                            "type": "dimension",
-                            "length_m": round(val, 4),
-                            "layer": entity.dxf.layer,
-                            "text": getattr(entity.dxf, "text", ""),
-                        })
+                    stated = _stated_dimension(entity, unit_factor)
+                    if stated:
+                        results.append(stated)
             except Exception as exc:
                 layer = getattr(getattr(entity, "dxf", None), "layer", "?")
                 _logger.warning(
@@ -2026,11 +2098,11 @@ class DrawingQTOBlock(UniversalBlock):
         )
 
     def _estimate_volumes(self, areas: list[dict], params: dict) -> list[dict]:
-        # Default ceiling height comes from app.core.construction_constants
-        # so all blocks share the same domain assumption. Caller overrides
-        # via params["height_m"] for project-specific data.
-        from app.core.construction_constants import DEFAULT_CEILING_HEIGHT_M
-        height = float(params.get("height_m", DEFAULT_CEILING_HEIGHT_M))
+        """Each area times the height the caller gives in ``height_m``. With
+        no height there is no volume: the height is never assumed."""
+        height, _ = _height_given_m(params)
+        if height is None:
+            return []
         volumes = []
         for a in areas:
             if a["area_m2"] > 1.0:
@@ -2038,8 +2110,7 @@ class DrawingQTOBlock(UniversalBlock):
                     "type": f"{a['type']}_volume",
                     "area_m2": a["area_m2"],
                     "height_m": height,
-                    "assumed_height_m": height,
-                    "method": "area_x_height_assumption",
+                    "method": "area_x_given_height",
                     "volume_m3": round(a["area_m2"] * height, 4),
                     "layer": a.get("layer", ""),
                 })

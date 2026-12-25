@@ -19,9 +19,9 @@ class TestProjectDashboardBlockBasics:
         assert "construction" in block.tags
 
     def test_block_config(self):
+        # The block sets no threshold: none was ever applied to a status.
         block = ProjectDashboardBlock()
-        assert "variance_threshold_days" in block.default_config
-        assert "variance_threshold_percent" in block.default_config
+        assert block.default_config == {}
 
 
 class TestHealthCheckAction:

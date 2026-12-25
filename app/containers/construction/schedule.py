@@ -727,6 +727,16 @@ _HELD_COMMISSIONING_TESTS = {
 }
 
 
+def _project_note(stated_type: Any) -> str:
+    """What the caller states of the project's type, or that it is asked for.
+    No figure of the schedule is worked from the type, so a schedule is still
+    built without it."""
+    if stated_type:
+        return f"Project type, as given: {stated_type}."
+    return ("Project type (project_type): not given, and not read out of the brief. A figure in MW there may be a "
+            "plant's output, a building's load or standby power, so state the type.")
+
+
 class ConstructionScheduleMixin:
     async def parse_primavera_schedule(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
@@ -2491,12 +2501,18 @@ class ConstructionScheduleMixin:
             target_count = max(1, min(1000, target_count))
 
         stated_type = p.get("project_type") or data.get("project_type")
-        project_type = stated_type or self._detect_project_type_from_brief(brief)
+        project_note = ""
+        if p.get("read_by_model"):
+            # The model that asked states the type; none is read out of the
+            # brief's wording for it.
+            project_type, project_note = stated_type or None, _project_note(stated_type)
+        else:
+            project_type = stated_type or self._detect_project_type_from_brief(brief)
         # Whether the caller SAID the type or the brief was sniffed for it is
         # the difference between a fact and a guess, and the answer has to say
         # which one it is (R3). Recorded before the fallback below, because
         # falling back to "building" is itself an inference.
-        type_inferred = not stated_type
+        type_inferred = bool(project_type) and not stated_type
         # project_type is a LABEL only now — no activity template is selected
         # from it (ORDERS_28OCT_0345Z #1 removed the per-type scaffold). The
         # activity set is derived from real structured input below.
@@ -2569,6 +2585,7 @@ class ConstructionScheduleMixin:
                 ),
                 "project_type": project_type,
                 "project_type_inferred": type_inferred,
+                **({"project_note": project_note} if project_note else {}),
                 "activities": [],
             }
 
@@ -2807,6 +2824,8 @@ class ConstructionScheduleMixin:
                     "added; every activity traces to an extracted lead time."
                 ),
             }
+        if project_note and not boq_derived:  # a bill's rows name their own trades
+            result["project_note"] = project_note
         if operator_ms:
             result["operator_milestones"] = operator_ms
             result["assumptions"].append(

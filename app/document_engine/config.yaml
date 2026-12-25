@@ -37,12 +37,14 @@ document_engine:
     "3.0": "Procurement"
     "4.0": "Site Development"
     "5.0": "Building Construction"
-    "6.0": "Building 1"
     "7.0": "MEP Systems"
     "8.0": "IT Infrastructure"
     "9.0": "Commissioning"
     "10.0": "Closeout"
 
+  # An equipment entry may state lead_time (days) when the deployment has a
+  # sourced one; none is shipped, so a lead time is only ever read from the
+  # documents.
   ontology:
     PCW:
       wbs: "7.0"
@@ -68,32 +70,26 @@ document_engine:
       wbs: "3.0"
       category: "procurement"
       type: "equipment"
-      lead_time: 120
     chiller:
       wbs: "3.0"
       category: "procurement"
       type: "equipment"
-      lead_time: 90
     switchgear:
       wbs: "3.0"
       category: "procurement"
       type: "equipment"
-      lead_time: 75
     transformer:
       wbs: "3.0"
       category: "procurement"
       type: "equipment"
-      lead_time: 80
     UPS:
       wbs: "3.0"
       category: "procurement"
       type: "equipment"
-      lead_time: 60
     CRAH:
       wbs: "3.0"
       category: "procurement"
       type: "equipment"
-      lead_time: 70
 
   output_schema:
     - project_metadata

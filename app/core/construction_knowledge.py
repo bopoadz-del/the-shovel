@@ -147,13 +147,60 @@ _FORBIDDEN_STATUS_RES = [
         re.IGNORECASE,
     ),
 ]
+_NUMBER_WORDS = {w: n for n, w in enumerate(
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen".split(), start=1)}
+_TENS_WORDS = {w: n * 10 for n, w in enumerate(
+    "twenty thirty forty fifty sixty seventy eighty ninety".split(), start=2)}
+_ANY_NUMBER_WORD = "(?:" + "|".join([*_NUMBER_WORDS, *_TENS_WORDS, "hundred"]) + ")"
+#: The number of days is in figures, or in number words that reach the whole
+#: way from "at least" to "days": "twenty five", never only its last word.
 _REVIEW_PERIOD_RE = re.compile(
     r"(?:distribut|circulat|issu|submit)\w*[^.\n]{0,80}?"
     r"(?:at\s+least|a\s+minimum\s+of|no\s+less\s+than|minimum\s+of|minimum)\s*"
-    r"(\d+)\s*(calendar|working|business)?\s*days?\s+"
+    rf"(\d+|(?<=\s)(?:a\s+)?{_ANY_NUMBER_WORD}(?:[\s-]+(?:and[\s-]+)?{_ANY_NUMBER_WORD})*(?![a-z]))"
+    r"\s*(calendar|working|business)?\s*days?\s+"
     r"(?:before|prior\s+to|ahead\s+of)\b",
     re.IGNORECASE,
 )
+
+
+def _whole_number(written: str) -> Optional[int]:
+    """A whole number below a thousand, in figures or in words ("25", "twenty
+    five", "one hundred and five"), or None when any word of it is not part of
+    one."""
+    if written.isdigit():
+        return int(written)
+    words = re.split(r"[\s-]+", written.lower().strip())
+    hundreds = 0
+    if words[1:2] == ["hundred"]:
+        hundreds = 1 if words[0] == "a" else _NUMBER_WORDS.get(words[0], 0)
+        words = words[2:]
+        if not 0 < hundreds < 10:
+            return None
+        if not words:
+            return hundreds * 100
+        words = words[1:] if words[0] == "and" else words
+    if len(words) == 1:
+        rest = _NUMBER_WORDS.get(words[0]) or _TENS_WORDS.get(words[0])
+    elif len(words) == 2 and words[0] in _TENS_WORDS and 0 < _NUMBER_WORDS.get(words[1], 0) < 10:
+        rest = _TENS_WORDS[words[0]] + _NUMBER_WORDS[words[1]]
+    else:
+        rest = None
+    return None if rest is None else hundreds * 100 + rest
+
+
+def _review_period_from_text(text: str) -> Optional[Tuple[int, str]]:
+    """The first distribution period the text states, as ``(days, "calendar" |
+    "working" | "business")``, or None. A number of days that is not read whole
+    is not read."""
+    for m in _REVIEW_PERIOD_RE.finditer(text or ""):
+        days = _whole_number(m.group(1))
+        if days is not None:
+            return days, (m.group(2) or "calendar").lower()
+    return None
+
+
 # "The review statuses are FOR COMMENT, ACCEPTANCE and BUY-OFF": the list a
 # procedure gives of the statuses a design document may carry.
 _ALLOWED_STATUSES_RE = re.compile(
@@ -210,17 +257,16 @@ def design_review_rule_from_text(procedure_text: str) -> Dict[str, Any]:
                     a.lower() for a in allowed
                 ):
                     allowed.append(tok)
-    period = None
-    pm = _REVIEW_PERIOD_RE.search(t)
-    if pm:
-        period = (int(pm.group(1)), (pm.group(2) or "calendar").lower())
     return {"forbidden_statuses": forbidden, "allowed_statuses": allowed,
-            "review_period": period}
+            "review_period": _review_period_from_text(t)}
 
 
 def generate_doc_number(doc_type: str, sequence: int, year: Optional[int] = None) -> str:
     """
-    Generate a correctly formatted document number.
+    Generate a correctly formatted document number, by the ``document_numbering``
+    templates of the procedures catalogue (the one list of them). A template's
+    year is left out when no year is given; a type the list does not name is
+    numbered with 4 digits.
 
     Examples:
         generate_doc_number("RFI", 42)       -> "RFI-0042"
@@ -228,19 +274,13 @@ def generate_doc_number(doc_type: str, sequence: int, year: Optional[int] = None
         generate_doc_number("VO", 15)        -> "VO-015"
         generate_doc_number("DD", 23)        -> "DD-023"
     """
-    templates = {
-        "RFI": f"RFI-{sequence:04d}",
-        "NCR": f"NCR-{year}-{sequence:03d}" if year else f"NCR-{sequence:03d}",
-        "IR":  f"IR-{sequence:04d}",
-        "VO":  f"VO-{sequence:03d}",
-        "RFM": f"RFM-{sequence:03d}",
-        "JR":  f"JR-{sequence:04d}",
-        "PDN": f"PDN-{year}-{sequence:03d}" if year else f"PDN-{sequence:03d}",
-        "DD":  f"DD-{sequence:03d}",
-        "PR":  f"PR-{sequence:04d}",
-        "WP":  f"WP-{sequence:04d}",
-    }
-    return templates.get(doc_type.upper(), f"{doc_type.upper()}-{sequence:04d}")
+    kind = doc_type.upper()
+    template = _load_db().get("document_numbering", {}).get(kind)
+    if template is None:
+        return f"{kind}-{sequence:04d}"
+    if not year:
+        template = template.replace("{year}-", "")
+    return template.format(sequence, year=year)
 
 def _status_key(word: str) -> str:
     """A status compared the way it is written in any of its forms:

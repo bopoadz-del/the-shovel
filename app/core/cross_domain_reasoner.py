@@ -386,6 +386,25 @@ _POST_TOOL_DOMAIN_TRIGGERS: Dict[str, List[Domain]] = {
 }
 
 
+#: The tools that serve each domain, by names the platform runs. One table for
+#: both readers: the tools suggested for a message and the ones that may follow
+#: a tool that has run.
+_DOMAIN_TOOLS: Dict[Domain, List[str]] = {
+    Domain.SCHEDULE: ["generate_wbs", "parse_primavera_schedule", "progress_tracker"],
+    Domain.COST: ["boq_processor", "cash_flow_forecast", "cost_estimate"],
+    Domain.QUALITY: ["qa_qc_inspection"],
+    Domain.SAFETY: ["safety_compliance_audit"],
+    Domain.PROCUREMENT: ["procurement_list_generator"],
+    Domain.CONTRACT: ["process_contract", "claims_builder"],
+    Domain.DOCUMENT: ["cde_post_rfi", "search_project_documents"],
+    Domain.RISK: ["risk_register_auto_populate"],
+    Domain.COMMISSIONING: ["commissioning_checklist"],
+    Domain.HANDOVER: ["om_manual_generator", "warranty_maintenance_schedule"],
+    Domain.BIM: ["bim_analysis"],
+    Domain.RESOURCE: ["resource_histogram"],
+}
+
+
 class TemplateMatcher:
     """Match user messages to multi-domain workflow templates."""
 
@@ -574,25 +593,9 @@ class CrossDomainIntentDetector:
         if not triggered_domains:
             return []
 
-        # Map domains to common tool names
-        domain_tools: Dict[Domain, List[str]] = {
-            Domain.SCHEDULE: ["generate_wbs", "parse_primavera_schedule", "progress_tracker"],
-            Domain.COST: ["boq_processor", "cash_flow_forecast", "cost_estimate"],
-            Domain.QUALITY: ["qa_qc_inspection"],
-            Domain.SAFETY: ["safety_compliance_audit"],
-            Domain.PROCUREMENT: ["procurement_list_generator"],
-            Domain.CONTRACT: ["process_contract", "claims_builder"],
-            Domain.DOCUMENT: ["cde_post_rfi", "search_project_documents"],
-            Domain.RISK: ["risk_register"],
-            Domain.COMMISSIONING: ["commissioning_checklist"],
-            Domain.HANDOVER: ["handover_checklist"],
-            Domain.BIM: ["bim_analysis"],
-            Domain.RESOURCE: ["resource_histogram"],
-        }
-
         suggestions: List[str] = []
         for domain in triggered_domains:
-            suggestions.extend(domain_tools.get(domain, []))
+            suggestions.extend(_DOMAIN_TOOLS.get(domain, []))
         from app.core.delay_advice import claims_builder_permitted
 
         if not claims_builder_permitted(user_message):
@@ -845,29 +848,15 @@ class CrossDomainReasoner:
             _bump_template_match(outcome, best_score, user_message)
 
         # Build suggested tools from additional domains
-        domain_tools = {
-            Domain.SCHEDULE: ["generate_wbs", "parse_primavera_schedule"],
-            Domain.COST: ["boq_processor", "cash_flow_forecast"],
-            Domain.QUALITY: ["qa_qc_inspection"],
-            Domain.SAFETY: ["safety_compliance_audit"],
-            Domain.PROCUREMENT: ["procurement_list_generator"],
-            Domain.CONTRACT: ["process_contract", "claims_builder"],
-            Domain.RISK: ["risk_register"],
-            Domain.BIM: ["bim_analysis"],
-            Domain.COMMISSIONING: ["commissioning_checklist"],
-            Domain.HANDOVER: ["handover_checklist"],
-            Domain.DOCUMENT: ["cde_post_rfi", "search_project_documents"],
-            Domain.RESOURCE: ["resource_histogram"],
-        }
         # Tools for the domain the message is ABOUT come first, then tools for
         # the domains it implicates. Drawing only from the implicated set meant
         # a procurement question never suggested the procurement tool — the
         # source domain is the one most likely to have the right tool.
         suggested_tools: List[str] = []
         for domain in sorted(source_domains, key=lambda d: d.value):
-            suggested_tools.extend(domain_tools.get(domain, []))
+            suggested_tools.extend(_DOMAIN_TOOLS.get(domain, []))
         for domain in sorted(additional_domains, key=lambda d: d.value):
-            suggested_tools.extend(domain_tools.get(domain, []))
+            suggested_tools.extend(_DOMAIN_TOOLS.get(domain, []))
         suggested_tools = list(dict.fromkeys(suggested_tools))[:6]
         if not claims_builder_permitted(user_message):
             suggested_tools = [t for t in suggested_tools if t != "claims_builder"]

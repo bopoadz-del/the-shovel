@@ -881,7 +881,7 @@ class MonitoringBlock(LegoBlock):
         uptime_rate = statistics.mean(self.uptime_history[provider]) if self.uptime_history[provider] else 1
         
         # Composite score
-        reliability = (uptime_rate * 50) + (latency_score * 0.30) + ((1 - error_rate) * 20)
+        reliability = ((1 - error_rate) * 50) + (latency_score * 0.30) + (uptime_rate * 20)
         self.reliability_scores[provider] = round(reliability, 2)
         
         # Invalidate leaderboard cache

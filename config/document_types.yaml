@@ -12,7 +12,8 @@
 # Every kind carries English and Arabic words; Arabic spelling variants
 # (hamza on alef, ta marbuta, alef maqsura, short vowels) are folded on
 # both sides before matching. A top score shared by two kinds is
-# 'unrecognised': the order of this list is never a precedence.
+# 'unrecognised' ("Contract drawing 01", "Inspection report"): the user is
+# asked, and the order of this list is never a precedence.
 
 # Arabic clitics that may stand glued before a keyword (one at most):
 # the article, the one-letter conjunctions / prepositions, and a
@@ -37,6 +38,7 @@ document_types:
     holds: ["dimensions, levels and details of the works", "drawing number, revision and scale"]
     match:
       filename: ["drawing", "dwg", "sheet", "sht", "detail", "مخطط", "مخططات", "رسومات"]
+      # a DWG is a drawing by kind; take-off does not read one (app/core/cad_formats.py)
       extensions: [".dwg", ".dxf"]
       content: ["scale 1:", "drawing no", "drawing number", "rev.", "مقياس الرسم", "رقم المخطط", "رقم اللوحة"]
     expected_fields: ["drawing_number", "revision", "scale", "title_block"]
@@ -68,13 +70,16 @@ document_types:
       content: ["liquidated damages", "the employer", "the contractor", "defects liability", "غرامات التأخير", "صاحب العمل", "فترة الصيانة"]
     expected_fields: ["contract_value", "contract_type", "employer", "contractor"]
 
-  # QA/QC controlled documents (QMS), with acronym keywords so an NCR beats
-  # 'report' on score: acronym + full phrase both match -> 4 vs report's 2.
+  # QA/QC controlled documents (QMS), by acronym and by full phrase.
+  # is_a: the wider kind this one is. An NCR is itself a report, so the word
+  # "report" directly beside it states no second kind ("NCR-012 Report", "Report
+  # NCR 12"). Elsewhere in a name it does ("Monthly report NCR status").
   # Position in this list decides nothing; a tie is 'unrecognised'.
   - name: ncr
+    is_a: report
     description: Non-conformance report (QA/QC)
     match:
-      filename: ["ncr", "non-conformance", "non conformance", "nonconformance", "عدم مطابقة", "عدم المطابقة", "تقرير عدم مطابقة", "تقرير عدم المطابقة"]
+      filename: ["ncr", "non-conformance report", "non conformance report", "nonconformance report", "non-conformance", "non conformance", "nonconformance", "عدم مطابقة", "عدم المطابقة", "تقرير عدم مطابقة", "تقرير عدم المطابقة"]
   - name: inspection_request
     description: Work / material inspection request (WIR, MIR, RFI-inspection)
     match:
@@ -87,6 +92,8 @@ document_types:
     description: Material approval / submittal (MAR, TSF, AMS, SAF)
     match:
       filename: ["mar", "material approval", "material submittal", "tsf", "اعتماد مواد", "اعتماد المواد"]
+      # read only in a name that states no other kind ("AMS specification" is a specification)
+      filename_second: ["ams", "saf"]
   - name: method_statement
     description: Method statements / RAMS (how a package of work is carried out)
     holds: ["the sequence, plant and crew for a package of work"]
