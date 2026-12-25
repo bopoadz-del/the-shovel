@@ -87,14 +87,14 @@ def test_a_passage_the_answer_names_is_the_source_and_one_it_does_not_name_is_no
     assert _one(f"It is {said}.", messages)["source"] is None
 
 
-LONG = ("spec7c", "HB-77_Harbour Works Package 1_Vol 2 - Specification (6 of 9).pdf")
-TWIN = ("spec8d", "HB-77_Harbour Works Package 1_Vol 2 - Specification (8 of 9).pdf")
+LONG = ("spec7c", "HB-77_Harbour Works Package 1_Part C - Dredging Method (3 of 4).pdf")
+TWIN = ("spec8d", "HB-77_Harbour Works Package 1_Part C - Dredging Method (4 of 4).pdf")
 
 
 @pytest.mark.parametrize("mark,document", [
-    ("HB-77 Vol 2 Specification (6 of 9), p. 41", LONG[0]),
-    ("HB-77 Vol 2 Specification (8 of 9), p. 41", TWIN[0]),
-    ("HB-77 Vol 2 Specification", None),  # either of the two: not known which
+    ("HB-77 Part C Dredging Method (3 of 4), p. 41", LONG[0]),
+    ("HB-77 Part C Dredging Method (4 of 4), p. 41", TWIN[0]),
+    ("HB-77 Part C Dredging Method", None),  # either of the two: not known which
     ("p. 41", None),
     ("the quay plan, sheet 12", None),
 ])

@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import cached_property
@@ -483,7 +484,7 @@ def origin_of(given: dict[str, Any], sheet: dict[str, Any], held_by: list[Holder
     if not any(h.kind == "passage" for h in named):
         documents = [h for h in held_by if h.kind in ("passage", "entry")]
         holding = [h for h in documents if h.holds(figure, signed=True)]
-        words = set(_WORDS.findall(low))
+        words = Counter(_WORDS.findall(low))
         meant = max((_shared(words, h) for h in documents), default=0)
         if meant >= MIN_WORDS and meant > max((_shared(words, h) for h in holding), default=0):
             return {"source": None, "stated": claim}  # it names one that does not hold the figure
@@ -519,7 +520,7 @@ def _best_document(claim: str, holding: list[Holder], figure: Figure, signed: bo
     by_document: dict[str, list[Holder]] = {}
     for holder in holding:
         by_document.setdefault(holder.identity, []).append(holder)
-    words = set(_WORDS.findall(claim))
+    words = Counter(_WORDS.findall(claim))
     shared = {key: _shared(words, group[0]) for key, group in by_document.items()}
     top = max(shared.values(), default=0)
     best = [key for key, n in shared.items() if n == top]
@@ -549,9 +550,11 @@ def source_of_input(value: Any, unit: str, texts: list[Holder]) -> str:
     return name if index is None else f"{name}#{index}"
 
 
-def _shared(words: set[str], holder: Holder) -> int:
+def _shared(words: Counter[str], holder: Holder) -> int:
+    """How many words the document's name has in common with ``words``, a word
+    written twice counting twice: "(4 of 4)" is part 4, "(3 of 4)" is not."""
     name = re.sub(r"\.[a-z0-9]{1,5}$", "", str(holder.entry.get("doc_name") or "").lower())
-    return len(words & set(_WORDS.findall(name)))
+    return sum((words & Counter(_WORDS.findall(name))).values())
 
 
 # -- a figure of the answer ---------------------------------------------------
@@ -643,11 +646,11 @@ def _off_sheet(figure: Figure, line: str, text: str, turn: Turn, used: list[Hold
 
 def _cited_short(line: str, passages: list[Holder], figure: Figure) -> Holder | None:
     """The document a source mark of the line points at by a shortened title
-    ("Vol 2 Specification (6 of 9)"): of those that hold the figure, the single
+    ("Part C Dredging Method (3 of 4)"): of those that hold the figure, the single
     one whose own name shares the most words with the mark."""
     holding = [h for h in passages if h.holds(figure)]
     for claim in _SOURCE_MARK.findall(line):
-        words = set(_WORDS.findall(claim.lower()))
+        words = Counter(_WORDS.findall(claim.lower()))
         named = [h for h in holding if _shared(words, h) >= MIN_WORDS]
         if (own := _best_document(claim.lower(), named, figure, signed=False)) is not None:
             return own
