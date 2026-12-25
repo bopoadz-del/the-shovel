@@ -90,7 +90,9 @@ _VO_LINE_RE = re.compile(
     + _VO_LINE_UNIT + r")"
     r")"
     r"\s+(?:@|at)\s*(?:(?:sar|aed|usd|qar|omr|bhd|kwd|\$)\s*)?"
-    r"(?P<rate>" + _VO_LINE_NUM + r")"
+    r"(?P<rate>" + _VO_LINE_NUM + r")(?![0-9]|[.,][0-9])"
+    # A size is not a rate: "at 2.5 to 3 m deep", "at 4 m depth".
+    r"(?!\s*(?:to|-|\u2013)\s*[0-9])(?!\s*(?:mm|cm|m|km)\b)"
     r"(?:\s*/\s*(?:" + _VO_LINE_UNIT + r"))?",
     re.I,
 )
@@ -149,7 +151,8 @@ def _vo_line_amount(line: Any) -> Optional[float]:
     ``quantity`` and a ``rate`` to be multiplied. The card names those exact
     fields, so a line given as {quantity, rate} (no amount) is priced here as
     quantity x rate rather than refused as "no cost". OMIT/DELETE/DEDUCT lines
-    are negative. Returns None when neither an amount nor a usable
+    are negative; a line that names no kind keeps the sign its own quantity and
+    rate give it. Returns None when neither an amount nor a usable
     quantity x rate pair is present.
     """
     if not isinstance(line, dict):
@@ -169,7 +172,7 @@ def _vo_line_amount(line: Any) -> Optional[float]:
         q = _parse_money_str(qty) if isinstance(qty, str) else _safe_float(qty, None)
         r = _parse_money_str(rate) if isinstance(rate, str) else _safe_float(rate, None)
         if q is not None and r is not None and q != 0 and r != 0:
-            return round(sign * abs(q) * abs(r), 2)
+            return round(sign * abs(q) * abs(r), 2) if kind else round(q * r, 2)
     return None
 
 
@@ -2044,6 +2047,12 @@ class ConstructionBoqMixin:
         # so a qty x rate line is not refused as "no cost".
         priced_lines = [
             {**l, "amount": _vo_line_amount(l)} if isinstance(l, dict) else l
+            for l in priced_lines
+        ]
+        # A line that names no kind is an omission when its cost is taken off.
+        priced_lines = [
+            {"kind": "OMIT" if l["amount"] < 0 else "ADD", **{k: v for k, v in l.items() if k != "kind"}}
+            if isinstance(l, dict) and l["amount"] is not None and not l.get("kind") else l
             for l in priced_lines
         ]
         priced_lines = [
