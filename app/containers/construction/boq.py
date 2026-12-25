@@ -1128,10 +1128,11 @@ class ConstructionBoqMixin:
         priced = [i for i in items if isinstance(i["total_cost"], (int, float))]
         by_category: Dict[str, Dict] = {}
         for i in items:
-            group = by_category.setdefault(str(i["category"]), {"items": [], "total": 0.0})
+            group = by_category.setdefault(str(i["category"]), {"items": [], "total": "not priced"})
             group["items"].append(i["item"])
             if i in priced:
-                group["total"] = round(group["total"] + i["total_cost"], 2)
+                so_far = 0 if group["total"] == "not priced" else group["total"]
+                group["total"] = round(so_far + i["total_cost"], 2)
         total = round(sum(i["total_cost"] for i in priced), 2) if priced else NOT_GIVEN
         return {
             "status": "success",
@@ -1146,6 +1147,7 @@ class ConstructionBoqMixin:
             "procurement_list": items,
             "by_category": by_category,
         }
+
     def _procurement_item(self, row: Dict, schedule_start: Optional[str]) -> Dict:
         names = {
             "item": ("description", "item", "name"), "unit": ("unit",),
