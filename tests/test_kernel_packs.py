@@ -1845,8 +1845,11 @@ def test_qaqc_lines_other_than_formulas_are_switched_on_with_how_they_were_verif
     assert all(line.get("verified_by") in ("run", "read") for line in qaqc[part])
     # a chain is on when every step is on: only one with a step that is off is off
     formulas_off = {line["id"] for line in qaqc["formulas"] if not line["approved"]}
+    # off since 26 Dec: the figures behind these two were repaired, their words wait for the owner
+    repaired = {"knowledge:concrete.modulus_of_rupture_beam", "knowledge:concrete.split_cylinder_tensile"}
     for line in qaqc[part]:
-        waits = part == "chains" and any(step.get("formula") in formulas_off for step in line["steps"])
+        waits = line["id"] in repaired or (
+            part == "chains" and any(step.get("formula") in formulas_off for step in line["steps"]))
         assert line["approved"] is not waits, line["id"]
 
 
