@@ -17,8 +17,24 @@ from .qto import ConstructionQtoMixin
 from .schedule import ConstructionScheduleMixin
 
 from app.core.currencies import CODE_PATTERN
-from app.core.word_match import name_has_any
+from app.core.word_match import kind_by_name
 logger = logging.getLogger(__name__)
+
+#: The kinds a file's name is read for, in order, each with its words and file
+#: extensions. "CO" is also the short form of "company", so it counts only with
+#: a number after it ("CO-014").
+_KINDS_BY_NAME = {
+    "bim": (".ifc", ".bim", "model", "modelling", "modeling"),
+    "schedule": (".xer", ".xml", "schedule", "primavera", "p6"),
+    "contract": ("contract", "subcontract", "agreement", "terms", "conditions", "legal"),
+    "specification": ("spec", "specification", "masterformat", "csi"),
+    "bom": ("bom", "bill", "materials", "takeoff", "quantity"),
+    "report": ("report", "inspection", "test", "testing", "certificate"),
+    "image": (".jpg", ".png", ".jpeg", "photo", "photograph", "site", "image"),
+    "change_order": ("change order", "variation", "vo", "co-", "claim"),
+    "safety_audit": ("safety", "audit", "hazard"),
+}
+
 
 def _predecessor_ids(raw: Any) -> Optional[List[Dict[str, Any]]]:
     """An activity's stated predecessors as dependency dicts, or None when
@@ -113,29 +129,9 @@ class ConstructionContainer(
         path_hash = hashlib.md5(str(file_path).encode(), usedforsecurity=False).hexdigest()
         return f"construction:doc:{doc_type}:missing:{path_hash}"
     async def _classify_document(self, file_path: str) -> str:
-        """The kind of document its name states, read by whole words. "CO" is
-        also the short form of "company", so it counts only with a number."""
-        path = Path(file_path)
-        ext, name = path.suffix.lower(), path.stem
-        if ext in (".ifc", ".bim") or name_has_any(["model", "modelling", "modeling"], name):
-            return "bim"
-        if ext in (".xer", ".xml") or name_has_any(["schedule", "primavera", "p6"], name):
-            return "schedule"
-        if name_has_any(["contract", "subcontract", "agreement", "terms", "conditions", "legal"], name):
-            return "contract"
-        if name_has_any(["spec", "specification", "masterformat", "csi"], name):
-            return "specification"
-        if name_has_any(["bom", "bill", "materials", "takeoff", "quantity"], name):
-            return "bom"
-        if name_has_any(["report", "inspection", "test", "testing", "certificate"], name):
-            return "report"
-        if ext in (".jpg", ".png", ".jpeg") or name_has_any(["photo", "photograph", "site", "image"], name):
-            return "image"
-        if name_has_any(["change order", "variation", "vo", "co-", "claim"], name):
-            return "change_order"
-        if name_has_any(["safety", "audit", "hazard"], name):
-            return "safety_audit"
-        return "drawing"
+        """The kind of document the file's name states (``kind_by_name``). A file
+        whose name states none is read as a drawing."""
+        return kind_by_name(_KINDS_BY_NAME, Path(file_path).name) or "drawing"
     def _process_drawing_page(self, page, page_num: int, pre_extracted_text: str = "") -> Dict:
         # Use pre-extracted text if available, otherwise extract from page
         if pre_extracted_text:

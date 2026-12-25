@@ -26,9 +26,14 @@ _DIGITS = r"\d(?:[\d.,/]*\d)?"
 #: of "1 250", the ends of "10 to 12" and "40 x 3.2", the letters of "C40".
 _FIGURE_AT_END = re.compile(
     rf"(?<![^\s(=:])((?:{_DIGITS}\s*(?:[-\u2013+x\u00d7*]|to\b)?\s+)*)([^\s(=:]*\d)[.,]?$", re.IGNORECASE)
-_FIGURE_AT_START = re.compile(r"[\s).:=|]*(\d[^\s|]*(?:[ \u00a0\u202f]\d[\d.,/]*)*)")
+_FIGURE_AT_START = re.compile(r"[\s)\].:=|]*(\d[^\s|]*(?:[ \u00a0\u202f]\d[\d.,/]*)*)")
 _PLAIN_FIGURE = re.compile(r"(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?")
 _CELL = " | "
+#: What joins a figure to a count beside it, so that it may be one of many: "12 @"
+#: "2 No. x" or "per pile" before it, "x 40", "4 No", "per pile" or "/pile" after it.
+_JOINED_BEFORE = re.compile(r"(?:(?<![^\W\d_])[x\u00d7*@]|\d\s*\|?\s*nos?\b\.?)[\s|(]*$|(?<!as )\bper\b[^\d|.,;]*$", re.IGNORECASE)
+_JOINED_AFTER = re.compile(r"[\s|),]*(?:[x\u00d7*@](?![^\W\d_]|-)|per\b|\(?\d[\d.,]*\s*\|?\s*(?:[x\u00d7*@]|nos?\b))|/[^\W\d_]",
+                           re.IGNORECASE)
 #: How far from its unit, in characters, a figure is looked for.
 _REACH = 200
 
@@ -86,12 +91,12 @@ def _figure_beside(line: str, unit: "re.Match[str]") -> Optional[Tuple[str, Opti
     the figure beside a unit, or None when none stands there. The number is None
     whenever there is another way to read it."""
     lead, tail = line[max(0, unit.start() - _REACH):unit.start()], line[unit.end():unit.end() + _REACH]
-    left = lead.rstrip(" (")
+    left = lead.rstrip(" ([")
     next_cell = left.endswith("|")
     cell = left.rstrip("| ").rsplit("|", 1)[-1].strip()
     before = _FIGURE_AT_END.search(cell)
     after = _FIGURE_AT_START.match(tail)
-    alone = lead.rstrip().endswith("|") and tail.lstrip(" )").startswith("|")
+    alone = lead.rstrip().endswith("|") and tail.lstrip(" )]").startswith("|")
     if after and not before and _unit_kind(unit) == "t" and not alone:
         after = None  # "T 16" is a bar, not a weight
     if before and after:
@@ -102,7 +107,7 @@ def _figure_beside(line: str, unit: "re.Match[str]") -> Optional[Tuple[str, Opti
     if not before and not after:
         return None
     if not before:
-        bracket = "(" if lead.endswith("(") else ""
+        bracket = lead[-1] if lead.endswith(("(", "[")) else ""
         return f"{bracket}{unit.group(0)}{after.group(0)}".strip(), None, "the unit stands before the figure"
     figure = before.group(0).strip()
     written = f"{figure} {unit.group(0)}"
@@ -114,23 +119,75 @@ def _figure_beside(line: str, unit: "re.Match[str]") -> Optional[Tuple[str, Opti
         return written, None, "the figure is not written as one plain number"
     if next_cell and cell != figure:
         return f"{figure}{_CELL}{unit.group(0)}", None, "the figure may be the end of the description"
+    if _JOINED_BEFORE.search(left[:left.rindex(figure)]) or _JOINED_AFTER.match(tail):
+        return written, None, "the figure is joined to another by x, @, No or per, so it may be one of several"
+    if _in_brackets(line, unit) and not next_cell and cell != figure:
+        return f"{figure} ({unit.group(0)})", None, "the figure may be part of the name before the unit"
     return written, number, ""
+
+
+def _in_brackets(line: str, unit: "re.Match[str]") -> bool:
+    return line[:unit.start()].rstrip().endswith(("(", "[")) and line[unit.end():].lstrip().startswith((")", "]"))
+
+
+def _rows_under_heading(lines: List[str], at: int) -> List[str]:
+    """The heading line and the rows under it, when the line holds a unit and
+    not its figure: "Item | Volume (m3)" over "Raft | 120". Empty when the line
+    is no such heading. The rows end at a line with a unit of its own, or at two
+    lines with no figure."""
+    line = lines[at]
+    units = [u for u in _UNIT.finditer(line)
+             # "T" inside a text is as well a grid line, a bar or a thickness
+             if u.group(0).lower() != "t" or _in_brackets(line, u) or line[:u.start()].rstrip().endswith("|")]
+    beside = [(u, _figure_beside(line, u)) for u in units]
+    if not any(figure is None or (figure[1] is None and _in_brackets(line, u)) for u, figure in beside):
+        return []
+    rows: List[str] = []
+    last = 0
+    for under in lines[at + 1:]:
+        if not under.strip():
+            continue
+        if _UNIT.search(under) or len(rows) - last > 1:
+            break
+        rows.append(under)
+        if re.search(r"\d", under) and (_CELL in under or _CELL not in line):  # a table's row has its cells
+            last = len(rows)
+    if not last:
+        return []
+    beside_cells = _with_neighbours(lines, at)
+    if beside_cells != " ".join(line.split()) and any(
+            _figure_beside(beside_cells, u) for u in _UNIT.finditer(beside_cells)) and not (
+            last > 1 and not re.search(r"\d", lines[at - 1] if at else "")
+            and not re.search(r"[^\W\d_]", " ".join(rows[:2]))):
+        return []  # one cell to a line: the unit of the figure above or below it
+    named = [lines[at - 1]] if at and not re.search(r"[^\W\d_]", _UNIT.sub("", line)) else []
+    return [*named, line, *rows[:last]]
 
 
 def figures_read(pages: List[List[str]]) -> List[Dict[str, Any]]:
     """Every volume and weight written on the pages (each a list of lines), in
     order: ``written``, ``unit`` as written, ``places`` (page and line of each
     place the same figure and unit stand in), and either ``number`` or
-    ``more_than_one_way``, the reason it is not read as one."""
+    ``more_than_one_way``, the reason it is not read as one. A table with the
+    unit in its heading is one entry: the heading and the rows under it."""
     found: Dict[Tuple[Any, str], Dict[str, Any]] = {}
     for number_of_page, lines in enumerate(pages, start=1):
         for at in range(len(lines)):
+            table = _rows_under_heading(lines, at)
+            if table:
+                whole = "\n".join(" ".join(row.split()) for row in table)
+                item = found.setdefault((whole.lower(), "table"), {
+                    "written": whole, "unit": ", ".join(dict.fromkeys(u.group(0) for u in _UNIT.finditer(lines[at]))),
+                    "more_than_one_way": "the unit stands in the heading", "places": []})
+                item["places"].append({"page": number_of_page, "line": " ".join(lines[at].split())})
             line = _with_neighbours(lines, at)
             for unit in _UNIT.finditer(line):
                 figure = _figure_beside(line, unit)
                 if figure is None:
                     continue
                 written, number, why = figure
+                if table and number is None:
+                    continue  # part of the heading
                 key = (number if number is not None else written.lower(), _unit_kind(unit))
                 item = found.setdefault(key, {
                     "written": written, "unit": unit.group(0),
@@ -143,6 +200,13 @@ def figures_read(pages: List[List[str]]) -> List[Dict[str, Any]]:
 _PRICED_UNITS = {"concrete": ("m3",), "steel": ("kg", "t")}
 QUANTITIES_ASKED = ("quantities: a list of {material: concrete or steel, quantity, unit: m3 for concrete, kg or t for "
                     "steel, read_from: the page and line it was read on}")
+
+
+def not_from_words(measurements: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The measurements less the ones read out of a document's words. A reader
+    gives each of those with the words it was read from (``raw``), which do not
+    say what the figure is of."""
+    return [m for m in measurements if not m.get("raw")]
 
 
 def quantities_given(given: Any) -> Tuple[Dict[str, Any], str]:

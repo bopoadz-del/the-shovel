@@ -91,7 +91,9 @@ document_types:
   - name: material_submittal
     description: Material approval / submittal (MAR, TSF, AMS, SAF)
     match:
-      filename: ["mar", "material approval", "material submittal", "tsf", "ams", "saf", "اعتماد مواد", "اعتماد المواد"]
+      filename: ["mar", "material approval", "material submittal", "tsf", "اعتماد مواد", "اعتماد المواد"]
+      # read only in a name that states no other kind ("AMS specification" is a specification)
+      filename_second: ["ams", "saf"]
   - name: method_statement
     description: Method statements / RAMS (how a package of work is carried out)
     holds: ["the sequence, plant and crew for a package of work"]

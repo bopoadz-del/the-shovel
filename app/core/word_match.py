@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import re
+from typing import Dict, Optional, Sequence
 
 _LETTER = r"[^\W\d_]"
 #: What may stand between two words of a name or a phrase.
@@ -57,64 +58,27 @@ def has_any_word(words, text: str) -> bool:
     return any(has_word(w, text) for w in words)
 
 
-#: A version written straight after a word: "Slabv2", "Slabrev3".
-_VERSION = re.compile(rf"(?<={_LETTER})((?:v|rev)\d+)(?!{_LETTER})", re.IGNORECASE)
-
-
 def name_words(filename: str) -> str:
     """A file name with its joined-up words parted: "ConcreteLayout" reads as
-    "Concrete Layout", "NCRReport" as "NCR Report" and "Slabv2" as "Slab v2", so
-    each word can be found as a word."""
-    return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]{2})", " ", _VERSION.sub(r" \1", filename or ""))
+    "Concrete Layout" and "NCRReport" as "NCR Report", so each word can be
+    found as a word."""
+    return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]{2})", " ", filename or "")
 
 
-def _short_form_words(filename: str) -> str:
-    """A file name parted where small letters follow a short form in capitals,
-    and after a digit and one capital: "IFCmodel" reads as "IFC model", "3Dmodel"
-    as "3D model" and "3DMODEL" as "3D MODEL". "NCRReport" can
-    only be parted one capital earlier (``name_words``), so both are read."""
-    return re.sub(r"(?<=[A-Z0-9][A-Z])(?=[a-z])|(?<=\d[A-Z])(?=[A-Z]{3})", " ", _VERSION.sub(r" \1", filename or ""))
+def kind_by_name(kinds: Dict[str, Sequence[str]], filename: str) -> Optional[str]:
+    """The first of ``kinds`` (kind: its words and file extensions) that a file
+    name states. The name is read by whole words first. Only where that finds
+    nothing is a word taken from inside a longer run of letters ("MEPspecR2",
+    "masterschedule"). One of two letters is met by chance inside any other word
+    ("co" in "concrete"), so there it counts only as a short form in capitals
+    with small letters after it ("VOregister")."""
+    whole, folded = name_words(filename), (filename or "").lower()
 
+    def stated(word: str) -> bool:
+        return folded.endswith(word) if word.startswith(".") else has_word(word, whole)
 
-#: A word this long is not met by chance at the edge of another word, so it is
-#: also read in a name written without a break ("masterschedule").
-_LONG_WORD = 6
-#: A shorter one of at least three letters is read there only when what it is
-#: joined to can be a word of its own. Before it: four letters or more (three
-#: before a five-letter word), not ending in a bare vowel, so "concretetest" and
-#: "IFCMODEL" but not "contest" or "composite". After it: five or six, beginning
-#: with a consonant, so "specsheet" but not "specimen" or "photovoltaic".
-_SHORT_WORD = 3
-_WORD_AFTER = rf"(?![aeiou]){_LETTER}{{5,6}}(?!{_LETTER})"
-#: An ending that names a person, not the thing: a contractor is not a contract.
-_OTHER_WORD = r"(?!or|er)"
+    def inside(word: str) -> bool:
+        word = word.rstrip("-")
+        return bool(re.search(f"{word.upper()}(?=[a-z])", filename or "")) if len(word) == 2 else word in folded
 
-
-@functools.lru_cache(maxsize=512)
-def _joined_pattern(word: str) -> "re.Pattern[str]":
-    """A listed word at the start or the end of a run of letters."""
-    w = re.escape(word.lower())
-    if len(word) < _LONG_WORD:
-        least = 3 if len(word) == _LONG_WORD - 1 else 4
-        before = rf"(?<!{_LETTER}){_LETTER}{{{least - 1},}}[^\W\d_aiou]{w}s?(?!{_LETTER})"
-        after = rf"|(?<!{_LETTER}){w}{_WORD_AFTER}" if len(word) > _SHORT_WORD else ""
-        return re.compile(before + after, re.IGNORECASE)
-    if w.endswith("y"):
-        w = f"{w[:-1]}(?:y|ies)"
-    return re.compile(rf"{w}s?(?!{_LETTER})|(?<!{_LETTER}){w}{_OTHER_WORD}", re.IGNORECASE)
-
-
-def name_has_any(words, filename: str) -> bool:
-    """True when a file name holds any of ``words``: as a word, joined to
-    another of them ("sitephotos"), or joined to a neighbour without a break
-    (``_joined_pattern``)."""
-    return _parted_name_has_any(words, name_words(filename)) or _parted_name_has_any(
-        words, _short_form_words(filename))
-
-
-def _parted_name_has_any(words, name: str) -> bool:
-    listed = "|".join(re.escape(w.lower()) + "s?" for w in words if w.isalpha())
-    if listed and re.search(f"(?<!{_LETTER})(?:{listed}){{2,}}(?!{_LETTER})", name, re.IGNORECASE):
-        return True
-    return has_any_word(words, name) or any(
-        _joined_pattern(w).search(name) for w in words if len(w) >= _SHORT_WORD and w.isalpha())
+    return next((kind for reads in (stated, inside) for kind, words in kinds.items() if any(map(reads, words))), None)

@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.construction_types import Measurement, SpecItem, RiskItem
-from app.core.word_match import name_has_any
+from app.core.data_transformer import cost_words
+from app.core.word_match import kind_by_name
 from app.lib.formula_registry import written_in_full
 
 from .given import NOT_GIVEN, as_list, first_given, printed, the_rest
@@ -25,11 +26,11 @@ logger = logging.getLogger(__name__)
 #: found in "should", "pay" in "company", "end" in "amend" or "rate" in
 #: "separate"; ``\w*`` marks a stem that is meant to take endings.
 _CLAUSE_PATTERNS = {
-    "payment_terms": (r"(?:pre|re|non)?pay(?:ments?|able|ing|s)?|invoic\w*", 50,
+    "payment_terms": (r"\w*payments?|(?:pre|re)?pay(?:able|ing|s)?|invoic\w*", 50,
                       r"terms?|schedul\w*|milestones?|certif\w*"),
     "liquidated_damages": (r"liquidated\s+damages|delay\s+damages|lds?", 100, r"rates?|amount\w*|per\s+day"),
-    "retention": (r"retention|retainage", 50, r"percent|percentages?|amount\w*|releas\w*"),
-    "insurance": (r"insurances?|indemni\w*", 100, r"required|shall|must|coverages?"),
+    "retention": (r"retentions?|retainages?", 50, r"percent|percentages?|amount\w*|releas\w*"),
+    "insurance": (r"\w*insurances?|indemni\w*", 100, r"required|shall|must|coverages?"),
     "termination": (r"terminat\w*|cancel\w*|end(?:s|ed|ing)?", 100, r"notices?|for\s+cause|convenience"),
     "force_majeure": (r"force\s+majeure|unforeseen|beyond\s+control|delay\s+events?", 100,
                       r"excus\w*|reliev\w*|not\s+liable"),
@@ -51,6 +52,13 @@ def _clause_matches(clause: str, text: str) -> List["re.Match[str]"]:
         rf"\b(?:{head})\b[\s\w]{{0,{reach}}}\b(?:{tail})\b"
         rf"|\b(?:{before})\s+(?:of|to)\s+(?:(?:the|an?|any|such)\s+)?{_FORWARD_ONLY}(?:{head})\b",
         text or "", re.IGNORECASE))
+
+
+def _end_of_a_longer_figure(text: str, match: "re.Match[str]") -> bool:
+    """True for the "250" of "1 250 m3": three digits with one to three more and
+    a space before them. The 250 alone is not what the document says."""
+    return bool(re.match(r"\d{3}(?!\d)", match.group(1)) and re.search(
+        r"(?<![\w.,-])\d{1,3}(?:[ \u00a0\u202f]\d{3})*[ \u00a0\u202f]$", text[:match.start()]))
 
 
 def _as_number(value: Any) -> Optional[float]:
@@ -479,6 +487,23 @@ class ConstructionDocumentsMixin:
         return {"status": "error", "error": refused, "needs_input": needs, "candidates": candidates,
                 "candidates_note": "The volumes and weights written on the drawing with a unit beside them, not what "
                                    "they are of. A figure in more than one place may be the same quantity again."}
+    def _drawing_quantities(self, params: Dict, candidates: List[Dict[str, Any]]) -> Dict:
+        """The quantities, cost and carbon of a drawing, all three from the
+        quantities the caller gives. Without them there are none, and the cost
+        and the carbon name what they need; the cost shows the figures read."""
+        cost = self._drawing_cost(params, candidates)
+        given, refused = quantities_given(params.get("quantities"))
+        quantities = {k: v for k, v in given.items() if k != "rows" and v}
+        if quantities:
+            carbon = self._estimate_carbon(quantities)
+            for name, field in (("concrete_volume_m3", "concrete_co2_kg"), ("steel_weight_kg", "steel_co2_kg")):
+                if name not in quantities:
+                    carbon[field] = None
+                    carbon.setdefault("not_counted", []).append(f"{name.split('_')[0]}: no quantity is given")
+        else:
+            carbon = {"status": "error", "needs_input": ["quantities"],
+                      "error": f"No carbon was worked out. {refused or 'Give ' + QUANTITIES_ASKED + '.'}"}
+        return {"quantities": quantities, "cost_estimate": cost, "carbon_estimate": carbon}
     async def _process_drawing(self, file_path: str, params: Dict) -> Dict:
         # Use pre-extracted text if provided from chain
         pre_extracted_text = params.get("extracted_text", "")
@@ -525,9 +550,7 @@ class ConstructionDocumentsMixin:
             result["title_block"] = self._extract_title_block(result["sheets"][0])
             result["scale"] = self._extract_scale(result["sheets"][0]["raw_text"])
     
-        result["quantities"] = self._calculate_quantities(result["measurements"])
-        result["cost_estimate"] = self._drawing_cost(params, figures_read(pages_read))
-        result["carbon_estimate"] = self._estimate_carbon(result["quantities"])
+        result.update(self._drawing_quantities(params, figures_read(pages_read)))
         result["confidence"] = self._calculate_confidence(result)
         result["auto_risks"] = await self._detect_risks_from_drawing(result)
     
@@ -1142,6 +1165,8 @@ class ConstructionDocumentsMixin:
         # Direct area mentions: "2500 m2", "floor area: 2,500 sqm"
         area_pattern = r'\b(\d[\d,]*(?:\.\d+)?)\s*(?:m2|m²|sqm|sq\.?\s*m|square\s+met(?:re|er)s?)\b'
         for match in re.finditer(area_pattern, text, re.IGNORECASE):
+            if _end_of_a_longer_figure(text, match):
+                continue
             try:
                 val = float(match.group(1).replace(',', ''))
                 if val > 0:
@@ -1161,6 +1186,8 @@ class ConstructionDocumentsMixin:
         # Direct volume mentions: "450 m3", "concrete: 450 m³"
         volume_pattern = r'\b(\d[\d,]*(?:\.\d+)?)\s*(?:m3|m³|cubic\s+met(?:re|er)s?)\b'
         for match in re.finditer(volume_pattern, text, re.IGNORECASE):
+            if _end_of_a_longer_figure(text, match):
+                continue
             try:
                 val = float(match.group(1).replace(',', ''))
                 if val > 0:
@@ -1852,19 +1879,12 @@ class ConstructionDocumentsMixin:
                     boq_extract_error = f"BOQ extraction failed: {exc}"
 
         # Heuristic doc_type: schedule/contract/specification/drawing based on
-        # filename and parsed content, by whole words of the file's own name
-        # (consistent with _classify_document).
-        name = Path(file_path).stem
-        if name_has_any(("schedule", "primavera", "p6"), name):
-            doc_type = "schedule"
-        elif name_has_any(("contract", "subcontract", "agreement", "rfp", "request for proposal"), name):
-            doc_type = "contract"
-        elif name_has_any(("spec", "specification", "basis of design", "performance basis"), name):
-            doc_type = "specification"
-        elif boq_items:
-            doc_type = "bom"
-        else:
-            doc_type = "specification" if is_docx else "schedule"
+        # the file's own name (read as _classify_document reads it) and parsed content.
+        doc_type = kind_by_name({
+            "schedule": ("schedule", "primavera", "p6"),
+            "contract": ("contract", "subcontract", "agreement", "rfp", "request for proposal"),
+            "specification": ("spec", "specification", "basis of design", "performance basis"),
+        }, Path(file_path).name) or ("bom" if boq_items else "specification" if is_docx else "schedule")
 
         # Build a quantities dict from BOQ line items if we have them
         quantities: Dict[str, Any] = {}
@@ -1926,6 +1946,8 @@ class ConstructionDocumentsMixin:
         if not file_path and not extracted_text:
             return {"status": "error", "error": "Provide file_path or extracted_text"}
 
+        given = {k: p.get(k) or data.get(k) for k in ("rates", "quantities")}
+
         # ── Step 1: domain analysis ──────────────────────────────────────────
         # Detect docx/xlsx up front and route through document_engine, since
         # process_document → _process_drawing uses fitz which only handles PDFs.
@@ -1935,13 +1957,17 @@ class ConstructionDocumentsMixin:
         elif file_path:
             doc_result = await self.process_document(
                 {"file_path": file_path, "extracted_text": extracted_text},
-                {"doc_type": p.get("doc_type", "auto"), "file_path": file_path}
+                {"doc_type": p.get("doc_type", "auto"), "file_path": file_path, **given}
             )
         else:
             # Text-only path — classify from content, skip file IO
             doc_type_hint = p.get("doc_type", "auto")
             doc_result = await self._analyse_text_only(extracted_text, doc_type_hint)
+            if doc_result.get("doc_type") == "drawing":
+                doc_result.update(self._drawing_quantities(given, figures_read([extracted_text.splitlines()])))
 
+        # A drawing's result carries its cost, or what the cost needs.
+        drawing_cost = doc_result.get("cost_estimate") or {}
         doc_type = doc_result.get("doc_type", "unknown")
         panels = []
         downstream = {}
@@ -1987,7 +2013,26 @@ class ConstructionDocumentsMixin:
         if has_quantities:
             panels.append({"type": "quantities", "title": "Quantities", "data": quantities})
         cost_result = {}
-        if has_quantities:
+        if drawing_cost and (given["rates"] or not has_quantities):
+            downstream["cost_estimate"] = drawing_cost
+            priced = drawing_cost.get("total") is not None
+            panels.append({
+                "type": "cost_estimate",
+                "title": "Cost Estimate",
+                # An input nobody gave yet is asked for; it is no fault of the project's cost.
+                "error": not priced and any(given.values()),
+                "error_message": None if priced else drawing_cost.get("error"),
+                "data": {"subtotal": drawing_cost["subtotal"], "overhead": drawing_cost["overhead"],
+                         "total_estimate": drawing_cost["total"], "currency": "USD"} if priced else {},
+                "line_items": [{"item": thing, "quantity": drawing_cost[quantity], "unit": unit,
+                                "total": drawing_cost[f"{thing}_cost"]}
+                               for thing, quantity, unit in (("concrete", "concrete_volume_m3", "m3"),
+                                                             ("steel", "steel_weight_kg", "kg"))
+                               if drawing_cost[quantity] is not None] if priced else [],
+                **{k: drawing_cost[k] for k in ("needs_input", "candidates", "candidates_note", "not_priced",
+                                                "rates_used") if drawing_cost.get(k)},
+            })
+        elif has_quantities:
             try:
                 # Real cost estimate — delegates per-item unit rates to the
                 # historical_benchmark block. No fabricated composite $/m² rate.
@@ -2199,6 +2244,8 @@ class ConstructionDocumentsMixin:
         chat_context_parts = [f"Document: {file_path.split('/')[-1]} (type: {doc_type})"]
         if quantities:
             chat_context_parts.append(f"Quantities found: {list(quantities.keys())[:10]}")
+        if drawing_cost and downstream.get("cost_estimate") is drawing_cost:
+            chat_context_parts += cost_words(drawing_cost)
         if risks:
             chat_context_parts.append(f"Risks identified: {len(risks)}")
         if specs:
@@ -2235,6 +2282,8 @@ class ConstructionDocumentsMixin:
             "pipeline_warnings": pipeline_warnings,
             "chat_context": "\n".join(chat_context_parts),
             "raw_doc_result": doc_result,
+            **{k: drawing_cost[k] for k in ("needs_input", "candidates")
+               if downstream.get("cost_estimate") is drawing_cost and k in drawing_cost},
         }
 
     async def wir_form(self, input_data: Any, params: Dict) -> Dict:

@@ -10,8 +10,17 @@ from app.core.construction_types import Measurement, SpecItem, RiskItem
 
 from .given import NOT_GIVEN, first_given, printed, the_rest
 from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
+from .stated_quantities import QUANTITIES_ASKED, not_from_words
 
 logger = logging.getLogger(__name__)
+
+#: The answer when every measurement handed over was read out of a document's words.
+_ONLY_WORDS = {
+    "status": "error",
+    "error": ("These figures were read out of a document's words, which do not say which of them are quantities of "
+              f"work. Nothing was worked from them. For a drawing, give process_document {QUANTITIES_ASKED}."),
+    "needs_input": ["quantities"],
+}
 
 # A money/quantity token: digits with optional thousands/decimal separators.
 _FIG_NUM = r"([0-9][0-9,.]*[0-9]|[0-9])"
@@ -802,7 +811,9 @@ class ConstructionBoqMixin:
                 "quantities": {},
                 "measurements": [],
             }
-        measurements = self._normalize_measurements(measurements)
+        measurements = not_from_words(self._normalize_measurements(measurements))
+        if not measurements:
+            return {**_ONLY_WORDS, "quantities": {}, "measurements": []}
         quantities = self._calculate_quantities(measurements)
         return {"status": "success", "quantities": quantities, "measurements": measurements}
     async def estimate_costs(self, input_data: Any, params: Dict) -> Dict:
@@ -815,7 +826,9 @@ class ConstructionBoqMixin:
 
         # process_document output / raw measurements → derive quantities from measurements
         if not quantities and data.get("measurements"):
-            measurements = self._normalize_measurements(data["measurements"])
+            measurements = not_from_words(self._normalize_measurements(data["measurements"]))
+            if not measurements:
+                return {**_ONLY_WORDS, "summary": {}, "line_items": []}
             raw_q = self._calculate_quantities(measurements)
             quantities = {
                 "Concrete Works": {"quantity": raw_q.get("concrete_volume_m3", 0), "unit": "m3"},

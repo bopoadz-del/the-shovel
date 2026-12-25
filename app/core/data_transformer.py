@@ -23,6 +23,21 @@ from .schema_registry import (
 )
 
 
+def cost_words(cost: Dict) -> List[str]:
+    """A cost estimate in words: its total, or why there is none with the
+    figures read and not priced."""
+    total = cost.get("total", cost.get("total_with_overhead"))
+    said = [f"Estimated cost: {total}" if total is not None
+            else f"No cost estimate: {cost.get('error', 'no total was worked out')}"]
+    for read in cost.get("candidates") or []:
+        places = "; ".join(f"page {at['page']}: {at['line']}" for at in read["places"])
+        why = read.get("more_than_one_way")
+        said.append(f"Figure read, not priced: {read['written']} ({places})" + (f"; {why}" if why else ""))
+    if cost.get("not_priced"):
+        said.append(f"Not in that cost: {'; '.join(cost['not_priced'])}")
+    return said
+
+
 class DataTransformer:
     """
     DataTransformer - Converts block output formats to standard types.
@@ -133,20 +148,16 @@ class DataTransformer:
         # Add cost estimate
         if "cost_estimate" in data and data["cost_estimate"]:
             ce = data["cost_estimate"]
-            total = ce.get("total", ce.get("total_with_overhead"))
-            text_parts.append(f"Estimated cost: {total}" if total is not None
-                              else f"No cost estimate: {ce.get('error', 'no total was worked out')}")
-            for read in ce.get("candidates") or []:
-                places = "; ".join(f"page {at['page']}: {at['line']}" for at in read["places"])
-                why = read.get("more_than_one_way")
-                text_parts.append(f"Figure read, not priced: {read['written']} ({places})" + (f"; {why}" if why else ""))
-            if ce.get("not_priced"):
-                text_parts.append(f"Not in that cost: {'; '.join(ce['not_priced'])}")
+            text_parts += cost_words(ce)
         
         # Add carbon estimate
         if "carbon_estimate" in data and data["carbon_estimate"]:
             ce = data["carbon_estimate"]
-            text_parts.append(f"Embodied carbon: {ce.get('total_embodied_carbon_kg', 'N/A')} kg CO2")
+            total = ce.get("total_embodied_carbon_kg")
+            text_parts.append(f"Embodied carbon: {total} kg CO2" if total is not None
+                              else f"No carbon estimate: {ce.get('error', 'no total was worked out')}")
+            if ce.get("not_counted"):
+                text_parts.append(f"Not in that carbon: {'; '.join(ce['not_counted'])}")
         
         # Add raw text if nothing else
         if not text_parts and "raw_text" in data:

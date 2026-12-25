@@ -210,10 +210,10 @@ _YEAR4 = r"(?:19|20)\d{2}(?!\d)"
 _DAY = r"\d{1,2}(?:st|nd|rd|th)?"
 #: A whole date, with day, month and four-figure year: "14 Mar 2025",
 #: "Mar 14, 2025", "2025 Mar 14". The month is part of the date there, not a
-#: word of the name.
+#: word of the name. "MAR-01-2025" in capitals can also be form 01 of 2025.
 _WHOLE_DATE = re.compile(
     rf"(?<![a-z0-9])(?:{_YEAR4}{_DATE_GAP}{_MONTH}(?![a-z]){_DATE_GAP}\d{{1,2}}(?!\d)"
-    rf"|{_DAY}{_DATE_GAP}{_MONTH}(?![a-z]){_DATE_GAP}{_YEAR4}|{_MONTH}{_DATE_GAP}{_DAY}{_DATE_GAP}{_YEAR4})",
+    rf"|{_DAY}{_DATE_GAP}{_MONTH}(?![a-z]){_DATE_GAP}{_YEAR4}|{_MONTH_NOT_CAPITALS}{_DATE_GAP}{_DAY}{_DATE_GAP}{_YEAR4})",
     re.IGNORECASE)
 #: Part of a date: "Mar 2025", "14 Mar", "14-Mar-25", "Mar-25", "Mar", read as a
 #: date only in a name that states a kind of its own. In capitals it can as well
@@ -223,6 +223,7 @@ _WHOLE_DATE = re.compile(
 #: ("MAR-014", "MAR-2025-014").
 _PART_DATE = re.compile(
     rf"(?<![a-z0-9]){_YEAR4}{_DATE_GAP}(?:\d{{1,2}}{_DATE_GAP})?{_MONTH}(?![a-z])(?!{_DATE_GAP}\d)"
+    rf"|(?<![a-z0-9]){_MONTH}{_DATE_GAP}{_DAY}{_DATE_GAP}{_YEAR4}"
     rf"|(?<![a-z0-9]){_DAY}{_DATE_GAP}{_MONTH_NOT_CAPITALS}(?:{_DATE_GAP}\d{{2}}(?!\d)|(?!{_DATE_GAP}\d))"
     rf"|(?<![a-z0-9]){_MONTH}{_DATE_GAP}{_YEAR4}(?!{_DATE_GAP}\d)"
     rf"|(?<![a-z0-9]){_MONTH_NOT_CAPITALS}(?:{_DATE_GAP}\d{{1,2}}(?!\d)(?!{_DATE_GAP}\d)|(?!{_DATE_GAP}\d))",
@@ -265,10 +266,11 @@ def _belongs_to(narrower: List[str], wider: List[str], name: str) -> bool:
                      rf"(?![{_WORD_CHARS}])|{other} {one} ?\d)", stem) is not None
 
 
-def _scored(name: str, ext: str, content: str) -> List[Dict[str, Any]]:
+def _scored(name: str, ext: str, content: str, second: bool = False) -> List[Dict[str, Any]]:
     """Each kind with what it scores on a file name (without its extension), an
-    extension and a folded content sample. ``several`` says that the name holds
-    the kind's words in the plural only ("NCRs")."""
+    extension and a folded content sample. ``second`` is the second reading of
+    a name: the kinds' words in the plural and the short names of
+    ``filename_second``, which state a kind once however many are found."""
     fn = _norm(name)
     stem = _fold_name(name)
     prefixes = _ar_prefixes()
@@ -276,22 +278,17 @@ def _scored(name: str, ext: str, content: str) -> List[Dict[str, Any]]:
     for t in list_types():
         m = t.get("match", {}) or {}
         ext_score = content_score = 0
-        matched: List[str] = []
-        in_plural: List[str] = []
-        for kw in m.get("filename", []) or []:
-            # Word-boundary match, not substring: "spec" must not fire inside
-            # "Inspection" (a live Work Inspection Request classified as a
-            # specification). Controlled-document names are full of hyphens,
-            # underscores and parentheses, so those count as separators, and
-            # a multi-word keyword matches across any of them.
-            # Arabic words are matched the same way (see ``_has_word``).
-            for plural in (False, True):
-                if (_has_word(_norm(kw), fn, prefixes, plural)
-                        or _has_word(_fold_name(kw), stem, prefixes, plural)):
-                    (in_plural if plural else matched).append(f"filename:{kw}")
-                    break
-        # A plural states the kind once; it adds nothing to one already stated.
-        matched = matched or in_plural[:1]
+        # Word-boundary match, not substring: "spec" must not fire inside
+        # "Inspection" (a live Work Inspection Request classified as a
+        # specification because of exactly that). File names use hyphens,
+        # underscores and parentheses, so those count as separators, and
+        # a multi-word keyword matches across any of them.
+        # Arabic words are matched the same way (see ``_has_word``).
+        words = (m.get("filename", []) or []) + ((m.get("filename_second", []) or []) if second else [])
+        matched = [f"filename:{kw}" for kw in words
+                   if _has_word(_norm(kw), fn, prefixes, second) or _has_word(_fold_name(kw), stem, prefixes, second)]
+        if second:
+            matched = matched[:1]
         name_score = 2 * len(matched)
         if ext and ext in [e.lower() for e in (m.get("extensions", []) or [])]:
             ext_score = 3
@@ -302,8 +299,7 @@ def _scored(name: str, ext: str, content: str) -> List[Dict[str, Any]]:
                 content_score += 1
                 matched.append(f"content:{kw}")
         rows.append({"type": t, "score": name_score + ext_score + content_score, "matched": matched,
-                     "name_score": name_score, "ext_score": ext_score,
-                     "several": bool(in_plural) and matched[:1] == in_plural[:1]})
+                     "name_score": name_score, "ext_score": ext_score})
     return rows
 
 
@@ -323,8 +319,10 @@ def classify(filename: str = "", content_sample: str = "") -> Dict[str, Any]:
     name, extension, content or any mix), the document is `unrecognised`
     rather than given to whichever kind the table lists first. A kind whose
     entry says it ``is_a`` wider kind is not tied by that kind's own word where
-    the word belongs to it: an "NCR report" is an NCR, and a "Monthly report -
-    NCRs" is a report.
+    the word belongs to it: an "NCR report" is an NCR.
+
+    A plural states a kind only when nothing else does: "Drawings.pdf" is a
+    drawing, "BOQ details.pdf" a bill and "Monthly report - NCRs" a report.
     """
     ext = os.path.splitext(_norm(filename))[1]
     content = _norm(content_sample)
@@ -333,16 +331,21 @@ def classify(filename: str = "", content_sample: str = "") -> Dict[str, Any]:
     if sum(1 for r in rows if r["name_score"]) > 1:
         # The name states more than one kind; a month in it is not one of them.
         rows = _scored(_without_dates(named, parts_too=True), ext, content)
+    verdict = _decided(rows, named)
+    if verdict["needs_user_confirmation"] and not any(r["name_score"] for r in rows):
+        verdict = _decided(_scored(_without_dates(named), ext, content, second=True), named)
+    return verdict
 
+
+def _decided(rows: List[Dict[str, Any]], named: str) -> Dict[str, Any]:
+    """The kind the scores give, or `unrecognised`."""
     by_name = {r["type"]["name"]: r for r in rows}
     for r in rows:
         wider = by_name.get(r["type"].get("is_a"))
         if not wider or not wider["name_score"] or not r["name_score"]:
             continue
         own, its = (x["type"]["match"]["filename"] for x in (r, wider))
-        if r["several"]:  # a report about NCRs is not one of them
-            r["score"] = 0
-        elif wider["name_score"] <= r["name_score"] and _belongs_to(own, its, named):
+        if wider["name_score"] <= r["name_score"] and _belongs_to(own, its, named):
             wider["score"] = 0
 
     scores = [r["score"] for r in rows]
