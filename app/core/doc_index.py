@@ -1317,6 +1317,12 @@ def _extract_pptx(file_path: str) -> str:
     return text
 
 
+def _letter_failed(name: str, detail: str) -> tuple[str, dict[str, Any]]:
+    """What the ledger is told of a letter that could not be read."""
+    logger.warning("an Outlook message was not read: %s: %s", name, detail)
+    return "", {"extract_failed": name, "extract_failed_detail": detail[:300]}
+
+
 def _extract_msg_with_meta(file_path: str) -> tuple[str, dict[str, Any]]:
     """Extract text from an Outlook .msg file (OLE compound document).
 
@@ -1326,14 +1332,10 @@ def _extract_msg_with_meta(file_path: str) -> tuple[str, dict[str, Any]]:
     Never raises: a letter that cannot be read is named as failed, never
     given back as an empty letter.
     """
-    def _failed(name: str, detail: str) -> tuple[str, dict[str, Any]]:
-        logger.warning("an Outlook message was not read: %s: %s", name, detail)
-        return "", {"extract_failed": name, "extract_failed_detail": detail[:300]}
-
     try:
         import olefile
     except Exception as exc:  # noqa: BLE001
-        return _failed(type(exc).__name__, str(exc))
+        return _letter_failed(type(exc).__name__, str(exc))
 
     def _read_stream(ole, stream_name):
         if not ole.exists(stream_name):
@@ -1346,7 +1348,7 @@ def _extract_msg_with_meta(file_path: str) -> tuple[str, dict[str, Any]]:
     try:
         with file_crypto.open_plaintext(file_path) as readable_path:
             if not olefile.isOleFile(readable_path):
-                return _failed("NotAnOutlookMessage", "the file is not an Outlook message, whatever its name says")
+                return _letter_failed("NotAnOutlookMessage", "the file is not an Outlook message, whatever its name says")
             ole = olefile.OleFileIO(readable_path)
             try:
                 subject = _read_stream(ole, "__substg1.0_0E04001F") or _read_stream(ole, "__substg1.0_0E04001E") or ""
@@ -1355,7 +1357,7 @@ def _extract_msg_with_meta(file_path: str) -> tuple[str, dict[str, Any]]:
             finally:
                 ole.close()
     except Exception as exc:  # noqa: BLE001
-        return _failed(type(exc).__name__, str(exc))
+        return _letter_failed(type(exc).__name__, str(exc))
 
     parts = []
     if sender:

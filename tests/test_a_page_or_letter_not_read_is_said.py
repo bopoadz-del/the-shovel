@@ -122,3 +122,64 @@ def test_a_drawing_page_that_could_not_be_read_is_given_to_the_reader_of_the_res
     out = asyncio.run(DrawingQTOBlock().process({"file_path": path}, {}))
     assert out["rooms_count"] == 0 and out["pages_not_read"] == list(range(1, pages + 1))
     assert "pages_not_read" in _READING_FACTS
+
+
+@pytest.mark.parametrize("words, fails", [("BEAM SCHEDULE", False), ("", True)])
+def test_the_picture_made_to_read_a_page_is_deleted(tmp_path, monkeypatch, words, fails):
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    if fails:
+        _reader_fails(monkeypatch, "engine stopped")
+    else:
+        monkeypatch.setitem(sys.modules, "pytesseract", types.SimpleNamespace(image_to_string=lambda *a, **k: words))
+    assert doc_index._ocr_pdf_page(fitz.open().new_page()) == words
+    assert list(tmp_path.iterdir()) == []
+
+
+class _Letter:
+    """An Outlook file's streams: the wide ones, or the old narrow ones."""
+
+    def __init__(self, streams):
+        self.streams, self.closed = streams, False
+
+    def exists(self, name):
+        return name in self.streams
+
+    def openstream(self, name):
+        return types.SimpleNamespace(read=lambda: self.streams[name])
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("streams, text", [
+    ({"__substg1.0_0E04001F": "Pour 12".encode("utf-16-le"), "__substg1.0_0C1A001F": "Site office".encode("utf-16-le"),
+      "__substg1.0_1000001F": "Raft poured.".encode("utf-16-le")}, "From: Site office\n\nSubject: Pour 12\n\nRaft poured."),
+    ({"__substg1.0_1000001E": b"Cubes tested."}, "Cubes tested."), ({}, "")])
+def test_a_letter_that_opens_is_read_and_an_empty_one_is_empty(tmp_path, monkeypatch, streams, text):
+    letter = _Letter(streams)
+    monkeypatch.setitem(sys.modules, "olefile", types.SimpleNamespace(isOleFile=lambda p: True, OleFileIO=lambda p: letter))
+    path = tmp_path / "a.msg"
+    path.write_bytes(b"x")
+    assert doc_index._extract_msg_with_meta(str(path)) == (text, {}) and letter.closed
+    assert text_extractors._outlook_msg(str(path), "a.msg", False) == (text, {})
+
+
+@pytest.mark.parametrize("name, detail", [("OSError", "locked"), ("NotAnOutlookMessage", "x" * 500)])
+def test_a_letter_not_read_is_named_with_its_reason(name, detail):
+    assert doc_index._letter_failed(name, detail) == ("", {"extract_failed": name, "extract_failed_detail": detail[:300]})
+
+
+@pytest.mark.parametrize("content", [b"not a letter", b""])
+def test_a_file_that_is_no_letter_is_said_to_be_none(tmp_path, content):
+    path = tmp_path / "a.msg"
+    path.write_bytes(content)
+    text, meta = doc_index._extract_msg_with_meta(str(path))
+    assert text == "" and meta["extract_failed"] == "NotAnOutlookMessage"
+
+
+@pytest.mark.parametrize("read", [("Clause 4", {}), ("", {"extract_failed": "NoConverterReadTheFile"})])
+def test_the_old_word_reader_gives_the_text_and_what_failed(monkeypatch, read):
+    monkeypatch.setattr(doc_index, "_extract_doc_with_meta", lambda path: read)
+    assert text_extractors._word_97("a.doc", "a.doc", False) == read
