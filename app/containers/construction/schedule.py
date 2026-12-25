@@ -3,7 +3,7 @@
 import logging
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -662,14 +662,19 @@ def _whole_months(value: Any) -> Optional[int]:
     try:
         return None if isinstance(value, bool) else int(float(value))
     except (TypeError, ValueError, OverflowError):
+        logger.info("a period in months is no number: %s given", type(value).__name__)
         return None
 
 
 def _date_of(value: Any) -> Optional[Any]:
-    try:
-        return datetime.strptime(str(value)[:10], "%Y-%m-%d").date()
-    except ValueError:
+    """The ISO day a given value starts with; None when it starts with none."""
+    found = re.match(r"\d{4}-(?:0[1-9]|1[0-2])-\d{2}", str(value))
+    if found is None:
         return None
+    year, month, day = map(int, found.group(0).split("-"))
+    import calendar
+
+    return date(year, month, day) if year and 1 <= day <= calendar.monthrange(year, month)[1] else None
 
 
 def _months_after(start: Any, months: Optional[int]) -> Optional[Any]:

@@ -680,14 +680,14 @@
   "rag": [
     {
       "id": "tool:commissioning_checklist",
-      "fingerprint": "sha256:6b394960e389b28f",
+      "fingerprint": "sha256:ddb72e0a1db57ae2",
       "stage": 100,
       "approved": true,
-      "purpose": "A commissioning checklist, called directly: the project's own tests as given (tests), or for the systems named a general list of test names with their standards. It holds no pass limits, witness points or signatories, which come from the project's specification or its inspection and test plan. With no system named it asks for one.",
+      "purpose": "Builds commissioning checklists through the construction container for the building systems named in the user's message, or else those passed in systems (a list, or one comma- or 'and'-separated string), or else a default set (hvac, electrical, fire). Returns the checklists organised per system with a summary of systems covered and tests; a system with no list of its own gets the standard tests, and a name with none on file is noted.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:commissioning_checklist",
-          "difference": "That workflow is run through run_workflow and also takes the equipment list, who signs off and the completion date."
+          "difference": "That workflow also takes an equipment list, a specification file and a substantial completion date and returns a checklist and test plan as a deliverable; this tool is called directly with the systems."
         }
       ]
     },
@@ -700,23 +700,23 @@
     },
     {
       "id": "workflow:commissioning_checklist",
-      "fingerprint": "sha256:7140a4fe5f233d2f",
+      "fingerprint": "sha256:0e162d5d37729f74",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a commissioning checklist, the project's own tests as given, or the usual tests by name for each system type held, run through run_workflow. For when the user asks for commissioning steps, tests or witness points before handover. Needs the project's own tests read from its specification or its inspection and test plan, or the system(s) to commission, named from the held test types. Inputs (run_workflow params): systems, tests, sign_off_parties, substantial_completion_date, equipment_list.",
+      "purpose": "Produces a commissioning checklist and test plan for building systems and equipment, run through run_workflow. For when the user asks for commissioning steps, tests or witness points before handover. Needs the systems or equipment list, or the specification. Inputs (run_workflow params): Systems (systems), Equipment list (equipment_list), Specification file (spec_file), Substantial completion date (substantial_completion_date).",
       "not_to_be_confused_with": [
         {
           "id": "tool:commissioning_checklist",
-          "difference": "That tool is called directly with the systems or the project's own tests; this workflow also takes the equipment list, who signs off and the completion date."
+          "difference": "That tool is called directly with the systems only; this workflow also takes an equipment list, a specification file and a completion date."
         }
       ]
     },
     {
       "id": "workflow:om_manual_generator",
-      "fingerprint": "sha256:dac8addc691bc198",
+      "fingerprint": "sha256:4a10154978df02c2",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces an operation and maintenance manual for installed equipment, item by item, with every part nobody gave named for each item, run through run_workflow. For when the user asks for an O&M manual or handover documentation for equipment. Needs the equipment list; what each item needs to operate and be maintained comes from the maker's documents. Inputs (run_workflow params): equipment_list, project_name, document_number, revision, prepared_by, approved_by, completion_date, contractor, emergency_contacts, test_results, certificates, spec_file.",
+      "purpose": "Produces an operation and maintenance manual for installed equipment, run through run_workflow. For when the user asks for an O&M manual or handover documentation for equipment. Needs the equipment list (tag, description, system for each item). Inputs (run_workflow params): Equipment list (equipment_list), Specification file (spec_file), Completion date (completion_date), Contractor (contractor).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:warranty_maintenance_schedule",
@@ -726,17 +726,17 @@
     },
     {
       "id": "workflow:submittal_log_generator",
-      "fingerprint": "sha256:a10d7381d34e9d51",
+      "fingerprint": "sha256:e4e767221f64e908",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a submittal register, one row for each document, sample or certificate the contractor must submit for approval, run through run_workflow. For when the user asks for a submittal log or register from the specification or BOQ. Needs specification sections or BOQ items, one row for each thing the documents ask to be submitted. Inputs (run_workflow params): spec_sections, line_items, project_name, contract_start_date, review_days."
+      "purpose": "Produces a submittal register of the documents and samples the contractor must submit for approval, run through run_workflow. For when the user asks for a submittal log or register from the specification or BOQ. Needs specification sections or BOQ items. Inputs (run_workflow params): Specification sections (spec_sections), BOQ items (line_items), Contract start date (contract_start_date), Engineer review period in days (review_days)."
     },
     {
       "id": "workflow:warranty_maintenance_schedule",
-      "fingerprint": "sha256:e62e63b3edc51c40",
+      "fingerprint": "sha256:25671b71bceb0de7",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a warranty register saying which warranties still run, and the planned maintenance tasks given for each system, run through run_workflow. For when the user asks when warranties expire or what maintenance falls due after handover. Needs the installed systems or equipment, with the handover date; maintenance tasks come from the maker's documents. Inputs (run_workflow params): systems, equipment, handover_date, defects_liability_months.",
+      "purpose": "Produces a warranty register and planned maintenance schedule for installed systems, run through run_workflow. For when the user asks when warranties expire or what maintenance falls due after handover. Needs the installed systems or equipment. Inputs (run_workflow params): Systems (systems), Equipment (equipment), Handover date (handover_date), Defects liability period (months) (defects_liability_months).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:om_manual_generator",
@@ -746,10 +746,10 @@
     },
     {
       "id": "workflow:wir_form",
-      "fingerprint": "sha256:d75b50bde7636274",
+      "fingerprint": "sha256:f5bbcdb8ad02bb15",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a work inspection request form for a stated activity and location, run through run_workflow. For when the user asks to raise an inspection request for completed work to be inspected. Needs the activity, location and scope; the checks, hold points, notice and signatures come from the project's inspection and test plan. Inputs (run_workflow params): activity, location, scope, wir_number, inspection_date, checklist, hold_points, witness_points, acceptance_criteria, notice, signatories."
+      "purpose": "Produces a work inspection request form for a stated activity and location, run through run_workflow. For when the user asks to raise an inspection request for completed work to be inspected. Needs the activity, location and scope in the message. Inputs (run_workflow params): Activity (activity), Location (location), WIR number (wir_number)."
     }
   ],
   "craft": [

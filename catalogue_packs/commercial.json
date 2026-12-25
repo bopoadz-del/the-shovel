@@ -710,14 +710,14 @@
   "rag": [
     {
       "id": "tool:cash_flow_forecast",
-      "fingerprint": "sha256:36cdf07fef5e12eb",
+      "fingerprint": "sha256:4d9f04d5ac92ced5",
       "stage": 100,
       "approved": true,
-      "purpose": "Month-by-month cash flow of a contract value, called directly. It takes how the value falls (monthly_values, cumulative_progress_percent, or activities with their dates), a start date and the contract's payment terms; a contract value and a number of months alone are refused, and a term nobody gave is not applied and is named.",
+      "purpose": "Runs the construction container's cash flow forecast on the contract value and the duration in months it is given (each optional); the user's message is passed too, and figures read from it fill only what the call leaves out. Returns the container's result.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:cash_flow_forecast",
-          "difference": "That workflow is run through run_workflow, also reads a programme file, and returns the forecast as a deliverable."
+          "difference": "That workflow is run through run_workflow and also takes a start date, payment terms, a programme file and a bill of quantities to shape the month-by-month S-curve; this tool takes only the contract value and the duration in months."
         }
       ]
     },
@@ -753,23 +753,23 @@
     },
     {
       "id": "workflow:cash_flow_forecast",
-      "fingerprint": "sha256:03071f063f9ed6d3",
+      "fingerprint": "sha256:f5372255cf10f4b7",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a month-by-month cash flow (S-curve) of a contract value, with the retention, the advance and its recovery where their terms are given, run through run_workflow. For when the user asks how a contract's value will be spent or paid over time. Needs the contract value, and how it falls month by month (the monthly values, the progress at each month end, or the programme's activities with their dates); a contract value and a number of months alone are refused. Inputs (run_workflow params): contract_value, monthly_values, cumulative_progress_percent, activities, schedule_file, project_start_date, payment_terms.",
+      "purpose": "Produces a month-by-month cash flow forecast (S-curve) for a contract, run through run_workflow. For when the user asks how a contract's value will be spent or paid over time. Needs the contract value; a duration, programme or BOQ shapes the curve. Inputs (run_workflow params): Contract value (contract_value), Duration (months) (duration_months), Start date (project_start_date), Payment terms (payment_terms), Programme file (schedule_file), Bill of quantities (boq).",
       "not_to_be_confused_with": [
         {
           "id": "tool:cash_flow_forecast",
-          "difference": "That tool is called directly and takes the same figures, without a programme file; this workflow returns the forecast as a deliverable."
+          "difference": "That tool is called directly with the contract value and the duration in months only; this workflow also takes a start date, payment terms, a programme file and a bill of quantities."
         }
       ]
     },
     {
       "id": "workflow:change_order_impact",
-      "fingerprint": "sha256:748458d7e57549b5",
+      "fingerprint": "sha256:6cad17822e849e1b",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces the cost of one proposed change with the percentages given for it, and its time effect and approvers where given, run through run_workflow. For when the user asks what a change or variation will do to cost and time, before any order is drafted. Needs the change's type or description, and its direct cost if known; the days from the programme and the approvers from the contract. Inputs (run_workflow params): change_type, description, direct_cost, trade_involved, overhead_percent, profit_percent, risk_percent, schedule_impact_days, approvals_required.",
+      "purpose": "Produces a cost and schedule impact assessment of one proposed change, run through run_workflow. For when the user asks what a change or variation will do to cost and time, before any order is drafted. Needs the change's type or description, and its direct cost if known. Inputs (run_workflow params): Change type (change_type), Change description (description), Direct cost (direct_cost), Trade involved (trade_involved), Overhead percent (overhead_percent), Profit percent (profit_percent), Risk allowance percent (risk_percent). The percents are the contract's or the user's, 12 for 12 percent; one left out runs on the platform's own figure, which the result names and the answer passes on as one to confirm.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:variation_order_manager",
@@ -809,10 +809,10 @@
     },
     {
       "id": "workflow:value_engineering",
-      "fingerprint": "sha256:e4a6ae4f7d752dde",
+      "fingerprint": "sha256:ade61d9150daefb9",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces alternatives held for the priced materials, each with its indicative cost and carbon change, and the items with none held, run through run_workflow. For when the user asks how to reduce the cost of priced work without losing function. Needs a priced BOQ. Inputs (run_workflow params): boq, target_reduction."
+      "purpose": "Produces value-engineering alternatives with savings and their quality and schedule impact, run through run_workflow. For when the user asks how to reduce the cost of priced work without losing function. Needs a priced BOQ. Inputs (run_workflow params): Priced bill of quantities (boq), Target reduction as a fraction of the project cost (target_reduction)."
     }
   ]
 }

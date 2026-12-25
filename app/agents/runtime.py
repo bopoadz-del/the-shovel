@@ -6151,7 +6151,10 @@ def _format_commissioning_tool(payload: dict[str, Any]) -> str:
         lines.append(f"## {system.replace('_', ' ').title()}")
         for t in rows:
             lines.append(f"- **{t.get('test')}**; standard: {t.get('standard')}; "
-                         f"limit: {t.get('acceptance_criteria')}; witness: {t.get('witness')}")
+                         f"limit: {t.get('acceptance_criteria')}; witness: {t.get('witness')}" + "".join(
+                             f"; {str(k).replace('_', ' ')}: {'yes' if v is True else 'no' if v is False else v}"
+                             for k, v in t.items() if k not in (
+                                 "system", "test", "standard", "acceptance_criteria", "witness")))
         lines.append("")
     if payload.get("limits_to_find"):
         lines.append(str(payload["limits_to_find"]))

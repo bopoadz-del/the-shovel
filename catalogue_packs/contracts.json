@@ -471,10 +471,10 @@
   "rag": [
     {
       "id": "tool:rfi_generator",
-      "fingerprint": "sha256:1e89c5ecf8aa9402",
+      "fingerprint": "sha256:ba91d2809463bdbb",
       "stage": 100,
       "approved": true,
-      "purpose": "Drafts Requests for Information from the issues given, with the drawing, the project, contractor and engineer names and the register's next number (start_number) where given, or from a question in the user's own words. Every fact of an issue's row is printed; a field nobody gives reads not given.",
+      "purpose": "Drafts Requests for Information from drawing or specification issues through the construction container's RFI generator, from the issues to raise, the drawing, the project, contractor and engineer names and a start number, or from a question in the user's own words.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:rfi_generator",
@@ -531,10 +531,10 @@
     },
     {
       "id": "workflow:rfi_generator",
-      "fingerprint": "sha256:7611e9545a6f9fc7",
+      "fingerprint": "sha256:76156671668d2cac",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces requests for information drafted from drawing or specification issues, run through run_workflow. For when the user asks to write RFIs about unclear, conflicting or missing design information. Needs the issues, or a question in the message; a field nobody gives is printed as not given. Inputs (run_workflow params): issues, project_name, drawing_ref, contractor_name, engineer_name, start_number, date_issued, response_required_by.",
+      "purpose": "Produces requests for information drafted from drawing or specification issues, run through run_workflow. For when the user asks to write RFIs about unclear, conflicting or missing design information. Needs the issues, or a question in the message. Inputs (run_workflow params): Issues (issues), Drawing reference (drawing_ref), Contractor (contractor_name), Engineer (engineer_name).",
       "not_to_be_confused_with": [
         {
           "id": "tool:rfi_generator",
@@ -548,10 +548,10 @@
     },
     {
       "id": "workflow:risk_register_auto_populate",
-      "fingerprint": "sha256:c21656347d64d0e0",
+      "fingerprint": "sha256:53a1df97a1d9e725",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a risk register, each risk with its category, score, owner, response and status as given, run through run_workflow. For when the user asks for a risk register from risks found in documents, specifications or the programme. Needs the risks identified from the documents. Inputs (run_workflow params): risks, auto_risks, default_owner."
+      "purpose": "Produces a risk register with owners, severity and mitigations, run through run_workflow. For when the user asks for a risk register from risks found in documents, specifications or the programme. Needs the risks identified from the documents. Each risk keeps the likelihood, impact, score and owner it is given, on the project's own scale; a risk given none of them is listed unscored. Inputs (run_workflow params): Risks (risks), a list of rows with description, severity, likelihood, impact, score, owner, mitigation; Risks found in documents (auto_risks), Default risk owner (default_owner)."
     },
     {
       "id": "workflow:variation_order_manager",

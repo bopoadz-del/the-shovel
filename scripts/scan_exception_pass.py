@@ -123,7 +123,6 @@ RETURN_ALLOWLIST: dict[str, Allowance] = {
     "app/containers/construction/__init__.py::ConstructionContainer._calculate_duration_days": _baseline(),
     "app/containers/construction/__init__.py::ConstructionContainer._calculate_date_diff": _baseline(),
     "app/containers/construction/__init__.py::ConstructionContainer._compare_as_built_to_design": _baseline(),
-    "app/containers/construction/__init__.py::ConstructionContainer._add_weeks": _baseline(),
     "app/containers/construction/__init__.py::ConstructionContainer._days_between": _baseline(),
     "app/containers/construction/__init__.py::ConstructionContainer._parse_event_date": _baseline(),
     "app/containers/construction/boq.py::ConstructionBoqMixin._calculate_order_date": _baseline(),

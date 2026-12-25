@@ -1228,10 +1228,6 @@ class ConstructionContainer(
                     "Exception", exc_info=True,
                 )
         return analysis
-    def _extract_location_from_context(self, position: int, text: str) -> str:
-        before = text[max(0, position-50):position]
-        m = re.search(r'(?:at|in|near)\s+([A-Za-z0-9\s]+)', before, re.IGNORECASE)
-        return m.group(1).strip() if m else "site"
     def _extract_equipment_from_photos(self, photo_analysis: List[Dict]) -> List[Dict]:
         """Plant and temporary works seen in the photo set.
 
@@ -1273,12 +1269,6 @@ class ConstructionContainer(
         return quality_observations(photo_analysis)
 
 
-    def _add_weeks(self, date_str: str, weeks: int) -> Optional[str]:
-        try:
-            d = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
-            return (d + timedelta(weeks=weeks)).isoformat()
-        except Exception:
-            return None
     # NOTE: the former _calculate_labor_histogram / _identify_resource_peaks /
     # _identify_resource_conflicts / _suggest_resource_leveling / _breakdown_by_trade /
     # _calculate_cost_histogram cluster was deleted (V1). It fabricated an all-zero

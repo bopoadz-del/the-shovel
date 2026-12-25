@@ -211,10 +211,10 @@
   "rag": [
     {
       "id": "tool:procurement_list_generator",
-      "fingerprint": "sha256:20afcab2de89e8a3",
+      "fingerprint": "sha256:f32ec121d12b1b50",
       "stage": 100,
       "approved": true,
-      "purpose": "A procurement list from a bill of quantities or measured quantities, longest lead time first, called directly. Prices, lead times and dates are the ones each row carries; items without a price or a lead time are named.",
+      "purpose": "Generates a prioritised procurement list through the construction container from a bill of quantities or measured quantities, with the project budget, site location, project type and schedule start when given; each BOQ row is first mapped onto quantity, unit, unit price and total.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:procurement_list_generator",
@@ -228,10 +228,10 @@
     },
     {
       "id": "workflow:job_requisition",
-      "fingerprint": "sha256:b0f76820bb454f15",
+      "fingerprint": "sha256:676a133377d6febf",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a job requisition, the internal request that a stated piece of work be carried out, run through run_workflow. For when the user asks to raise a job requisition inside the organisation, not to invite outside bids. Needs the works scope, in your own words from what the user and the documents state. Inputs (run_workflow params): scope, procedure_title, requested_by, required_by, budget, noc, noc_expiry, prequalification, evaluation_criteria.",
+      "purpose": "Produces a job requisition, the internal request that a stated piece of work be carried out, run through run_workflow. For when the user asks to raise a job requisition inside the organisation, not to invite outside bids. Needs the works scope, passed in the call as it is to be written in the document; what is not given comes back as not stated. Inputs (run_workflow params): Works scope (scope), Procedure title (procedure_title).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:rfp_draft",
@@ -241,14 +241,14 @@
     },
     {
       "id": "workflow:procurement_list_generator",
-      "fingerprint": "sha256:69986c8cdddafb8a",
+      "fingerprint": "sha256:467f8f6d6c446449",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a procurement list of the materials to buy, longest lead time first, with quantities, prices and order dates where they are given, and the items with no price or lead time named, run through run_workflow. For when the user asks what to buy or order, and when, from a BOQ or quantities. Needs BOQ line items or discrete quantities; an order date needs each item's lead time and the date it is needed. Inputs (run_workflow params): line_items, quantities, schedule_start_date, budget.",
+      "purpose": "Produces a prioritised procurement list of the materials to buy, with quantities, values and order dates, run through run_workflow. For when the user asks what to buy or order, and when, from a BOQ or quantities. Needs bOQ line items or discrete quantities. Inputs (run_workflow params): BOQ line items (line_items), Quantities (quantities), Programme start date (schedule_start_date), Budget (budget).",
       "not_to_be_confused_with": [
         {
           "id": "tool:procurement_list_generator",
-          "difference": "That tool is called directly; this workflow returns the list as a deliverable with any export offers, or what is still missing."
+          "difference": "That tool is called directly and also takes a site location and project type; this workflow returns the list as a deliverable."
         },
         {
           "id": "workflow:procurement_optimizer",
@@ -258,10 +258,10 @@
     },
     {
       "id": "workflow:procurement_optimizer",
-      "fingerprint": "sha256:a7a69ebaf0a26a43",
+      "fingerprint": "sha256:121273ab893ab006",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces each material with the suppliers who can supply it, ranked on the scores given, and the latest date to order, run through run_workflow. For when the user asks which supplier to buy from or how to source materials, given supplier offers. Needs the materials required and the suppliers' offers, each with its lead time in weeks. Inputs (run_workflow params): boq, suppliers, weights, required_date.",
+      "purpose": "Produces a supplier selection ranked on price, lead time and quality for each material, run through run_workflow. For when the user asks which supplier to buy from or how to source materials, given supplier offers. Needs the materials required and the suppliers' offers. Inputs (run_workflow params): Materials required (boq), Supplier offers (suppliers), Required date (required_date), Constraints (constraints).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:procurement_list_generator",
@@ -271,10 +271,10 @@
     },
     {
       "id": "workflow:rfp_draft",
-      "fingerprint": "sha256:a8c33397a6238fa1",
+      "fingerprint": "sha256:0d2707d102886fab",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a request for proposal or tender invitation to outside bidders for a package of work, run through run_workflow. For when the user asks to invite bids or proposals, before any bids are received. Needs the works scope, in your own words from what the user and the documents state. Inputs (run_workflow params): scope, procedure_title, prequalification, evaluation_method, conditions, key_dates, submission, references.",
+      "purpose": "Produces a request for proposal or tender invitation to outside bidders for a package of work, run through run_workflow. For when the user asks to invite bids or proposals, before any bids are received. Needs the works scope, passed in the call as it is to be written in the document. Inputs (run_workflow params): Works scope (scope), Procedure title (procedure_title).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:job_requisition",
@@ -288,10 +288,10 @@
     },
     {
       "id": "workflow:tender_bid_analysis",
-      "fingerprint": "sha256:bf34656b18605de1",
+      "fingerprint": "sha256:e985ffd347da1fb2",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces the bids side by side, ranked on the weights given, or on price alone where none are given, run through run_workflow. For when the user asks to compare, evaluate or rank bids received from contractors. Needs at least two bids, each naming a contractor_name and a total_price; the criteria weights come from the tender documents. Inputs (run_workflow params): bids, weights.",
+      "purpose": "Produces a weighted comparison of tender bids with a recommended bidder, run through run_workflow. For when the user asks to compare, evaluate or rank bids received from contractors. Needs at least two bids, each naming a contractor_name and, to be scored, a total_price. Inputs (run_workflow params): Bids (bids), Criteria weights (weights).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:rfp_draft",
