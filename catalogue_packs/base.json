@@ -673,10 +673,10 @@
     },
     {
       "id": "tool:programme_file_read",
-      "fingerprint": "sha256:864bfb14cc958bbb",
+      "fingerprint": "sha256:c86e822f945cdffc",
       "stage": 100,
       "approved": true,
-      "purpose": "Reads a Primavera programme file (.xer), one the project holds or one the user attached to the message, named by the document id given for it or its file name: the project's dates, the counts of activities, milestones and work-breakdown nodes, and each activity with its code, name, dates, durations, float and logic, a page at a time with the page count stated. It reads what the file holds and judges nothing; a file of another kind is refused by name.",
+      "purpose": "Reads a Primavera programme file (.xer), one the project holds or one the user attached to the message, named by the document id given for it or its file name: the project's dates, the counts of activities, milestones and work-breakdown nodes, and each activity with its code, name, dates, durations, float, calendar and the activities it follows (link type and lag), a page at a time with the page count stated. Days are counted on each activity's own calendar; where the file states no hours a day it says that 8 were used. A float or a status date the file does not state is empty: say it is not in the file. The first page also gives the critical path worked from the file's links; the rows and their links can be sent to formula:cpm_network to test a change; a file of another kind is refused by name.",
       "not_to_be_confused_with": [
         {
           "id": "tool:fetch_document",

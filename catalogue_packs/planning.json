@@ -1349,7 +1349,7 @@
   "rag": [
     {
       "id": "tool:generate_wbs",
-      "fingerprint": "sha256:94fcf81a7a0bf5b7",
+      "fingerprint": "sha256:e61312b3df8a0ded",
       "stage": 100,
       "approved": true,
       "purpose": "Schedules the activities it is given as rows: it works each duration from the figures in the row, runs the critical path over the links and keeps the programme in the chat for later changes and export. A brief can be given instead. It uses no template, and a row it cannot build comes back by its id with the reason. Calendar dates come only on the project's declared working week (work_weekdays and holidays, on the call or the project profile); with a start date and no week the activities stay in working days and the answer asks for the week. It returns the counts, the summary and a sample of the activities.",
@@ -1362,10 +1362,10 @@
     },
     {
       "id": "tool:look_ahead",
-      "fingerprint": "sha256:93cba34b4b5257b3",
+      "fingerprint": "sha256:a4bad4d7de5d46c6",
       "stage": 100,
       "approved": true,
-      "purpose": "Lists, from activities listed in the call (rows read first from whichever document holds the programme, for a .xer by programme_file_read) or from a Primavera programme file (.xer) passed as a file, not as a document id, the activities whose dates overlap a look-ahead window (weeks or days from an as-of or data date), each with remaining duration, total float, critical flag, WBS and name. With no .xer resolved and no activities listed it returns an error asking for one; it never makes up rows.",
+      "purpose": "Lists, from activities listed in the call (rows read first from whichever document holds the programme, for a .xer by programme_file_read) or from a Primavera programme file (.xer) passed as a file, not as a document id, the activities whose dates overlap a look-ahead window (weeks or days from an as-of or data date), each with remaining duration, total float, critical flag, WBS and name; a float or a critical flag nobody gave comes back as not known. With no .xer resolved and no activities listed it returns an error asking for one; it never makes up rows.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:look_ahead",
@@ -1395,7 +1395,7 @@
     },
     {
       "id": "workflow:generate_wbs",
-      "fingerprint": "sha256:a465ddcff36527df",
+      "fingerprint": "sha256:8e8d6f94acaab39a",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable, run through run_workflow. For when the user asks for a WBS, baseline programme or schedule for a project, or to change a figure in one built in this chat. Needs the activities as rows, each with its duration or the figures it is worked from; or bill items; or a project brief. Inputs (run_workflow params): Activities (rows), Changes (changes), New durations by activity name, not for rows (duration_overrides), Project type (project_type), Start date (start_date), BOQ items (boq_items), Currency (currency).",
@@ -1408,7 +1408,7 @@
     },
     {
       "id": "workflow:look_ahead",
-      "fingerprint": "sha256:07a81a6bb29a939e",
+      "fingerprint": "sha256:f1995f554fd6deb1",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a three-to-four-week look-ahead of the activities due in the window, with float and critical flags, run through run_workflow. For when the user asks what work is coming up in the next weeks from the programme. Needs the activities passed as rows read from the programme, whichever document holds it (for a .xer, programme_file_read reads it by its document id), or a Primavera programme file (.xer) passed as a file; a document id given as the programme file is not opened (each with its name, start and finish dates), and the data date. Inputs (run_workflow params): Programme file (schedule_file), Activities (activities), Window (weeks) (weeks), Data date (data_date).",

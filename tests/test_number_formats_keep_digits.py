@@ -73,7 +73,6 @@ DISPLAY_ONLY = [
     ('app/lib/formula_registry.py', 'span = f"more than {lo:g}" if above_lo else f"at least {lo:g}"'),
     ('app/lib/formula_registry.py', 'span = f"more than {lo:g}, up to {hi:g}" if above_lo else f"{lo:g} to {hi:g}"'),
     ('app/lib/formula_registry.py', 'text = f"{number:.6g}"'),
-    ('app/lib/pm_excel.py', 'cols += ["Planned man-hours", f"Man-hours @ {_hours_per_day:g}h (=Man-days x shift)"]'),
     # Refusal messages and notes of the owner's 12 Dec 2026 policy (percent,
     # factor and margin refusals, working notes): read, none is read back.
     ('app/agents/hats/planning/formulas/project_control.py', 'f"percent: write {float(value) * 100:g} for {float(value) * 100:g} percent.")}'),

@@ -425,11 +425,13 @@ class ConstructionContainer(
         network = _network_pass(activities)
         if network is not None:
             activities, network_duration = network
-        critical_activities = [a for a in activities if a.get("total_float", 999) <= 0.1]
+        # An activity whose float nobody stated is neither critical nor clear of it.
+        stated = [a for a in activities if a.get("total_float") is not None]
+        critical_activities = [a for a in stated if a["total_float"] <= 0.1]
     
         if not critical_activities:
-            min_float = min((a.get("total_float", 999) for a in activities), default=0)
-            critical_activities = [a for a in activities if a.get("total_float", 999) <= min_float + 0.1]
+            min_float = min((a["total_float"] for a in stated), default=0)
+            critical_activities = [a for a in stated if a["total_float"] <= min_float + 0.1]
     
         duration = 0
         if network is not None:
@@ -443,13 +445,12 @@ class ConstructionContainer(
             except Exception:
                 duration = sum(a.get("duration", 0) for a in critical_activities) / 8
     
-        floats = [a.get("total_float", 0) for a in activities if a.get("total_float", 999) < 999]
-        avg_float = sum(floats) / len(floats) if floats else 0
+        avg_float = sum(a["total_float"] for a in stated) / len(stated) if stated else None
         # Near-critical needs a band the caller chose; none is assumed.
         from app.lib.pm_computations import near_critical_ids
-        sched_acts = activities
+        sched_acts = stated
         near_ids = near_critical_ids(
-            [(i, a.get("total_float", 999)) for i, a in enumerate(sched_acts)],
+            [(i, a["total_float"]) for i, a in enumerate(sched_acts)],
             near_critical_band_days,
         )
         near_critical = (None if near_ids is None
@@ -478,7 +479,7 @@ class ConstructionContainer(
         return milestones
     def _generate_schedule_recommendations(self, cpm: Dict, delay_analysis: Optional[Dict]) -> List[str]:
         recs = []
-        if cpm.get("average_float", 999) < 2:
+        if cpm.get("average_float") is not None and cpm["average_float"] < 2:
             recs.append("Schedule is tightly constrained - consider adding buffers")
         if delay_analysis and delay_analysis.get("total_delay_days", 0) > 7:
             recs.append("Significant delays detected - implement recovery plan immediately")

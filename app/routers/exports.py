@@ -1053,6 +1053,7 @@ def _workbook_from_wbs_activities(
     wbs_tree: Optional[Dict[str, Any]] = None,
     working_week: Optional[Dict[str, Any]] = None,
     project_profile: Optional[Dict[str, Any]] = None,
+    not_built: Optional[Dict[str, List[str]]] = None,
 ) -> Any:
     """Bridge generate_wbs-style rows and write the cost-loaded workbook.
 
@@ -1076,6 +1077,8 @@ def _workbook_from_wbs_activities(
         meta["cost_basis"] = "Indicative Labor"
     if target_milestones:
         meta["target_milestones"] = target_milestones
+    if not_built:
+        meta["not_built"] = not_built
     wb = generate_cost_loaded_schedule(meta, bridged)
     note = calendar_changed_note(working_week, project_profile)
     if note:
@@ -1143,6 +1146,7 @@ async def export_schedule_from_brief(
             crew_per_trade=req.crew_per_trade,
             target_milestones=staged.get("target_milestones") or None,
             wbs_tree=staged.get("wbs_tree"),
+            not_built=staged.get("refused"),
             working_week=working_week or staged.get("working_week"),
         )
         fd, path = tempfile.mkstemp(prefix="sched_conv_", suffix=".xlsx"); os.close(fd)
@@ -1773,6 +1777,7 @@ async def export_conversation_schedule(
         start_date=staged.get("start_date"),
         target_milestones=staged.get("target_milestones") or None,
         wbs_tree=staged.get("wbs_tree"),
+        not_built=staged.get("refused"),
         # the week the staged dates were made on, else the project profile's
         working_week=staged.get("working_week") or _working_week(_ProjectWorkingWeek(), proj),
         project_profile=proj.get("profile"),
@@ -1949,6 +1954,7 @@ async def export_conversation_message(
                 start_date=staged.get("start_date"),
                 target_milestones=staged.get("target_milestones") or None,
                 wbs_tree=staged.get("wbs_tree"),
+                not_built=staged.get("refused"),
                 # the week the staged dates were made on, else the project profile's
                 working_week=(staged.get("working_week")
                               or _working_week(_ProjectWorkingWeek(), proj)),

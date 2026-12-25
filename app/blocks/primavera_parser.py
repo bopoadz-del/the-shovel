@@ -94,7 +94,7 @@ class PrimaveraParserBlock(UniversalBlock):
         # forward+backward pass via app.lib.pm_computations.
         low_float_activities = [
             a for a in activities
-            if a.get("total_float_days", 999) <= float_threshold
+            if a["total_float_days"] is not None and a["total_float_days"] <= float_threshold
         ]
         milestones = [
             a for a in activities
@@ -262,15 +262,33 @@ class PrimaveraParserBlock(UniversalBlock):
         return tables
 
     def _extract_activities(self, tables: Dict) -> List[Dict]:
+        """Each activity as the file states it. Its hours become days on its
+        own calendar's working day; ``hours_per_day`` is None where the file
+        gives none, and 8 is then used. A float the file does not state is
+        None. ``predecessors`` are the file's own links."""
         rows = tables.get("TASK", [])
+        calendars = {r.get("clndr_id"): r for r in tables.get("CALENDAR", [])}
+        by_id = {r.get("task_id"): r for r in rows}
+
+        def stated_hours(task: Dict) -> Optional[float]:
+            hours = _to_float((calendars.get(task.get("clndr_id")) or {}).get("day_hr_cnt", ""))
+            return hours if hours > 0 else None
+
+        links: Dict[str, List[Dict]] = {}
+        for link in tables.get("TASKPRED", []):
+            before = by_id.get(link.get("pred_task_id"))
+            if before is not None:
+                links.setdefault(link.get("task_id", ""), []).append({
+                    "code": before.get("task_code") or before.get("task_id", ""),
+                    "type": str(link.get("pred_type") or "").replace("PR_", ""),
+                    "lag_days": round(_to_float(link.get("lag_hr_cnt", ""))
+                                      / (stated_hours(before) or _ASSUMED_HOURS), 1),
+                })
+
         activities = []
         for r in rows:
-            tf = r.get("total_float_hr_cnt", "")
-            try:
-                float_days = float(tf) / 8.0 if tf else 999
-            except ValueError:
-                float_days = 999
-
+            stated = stated_hours(r)
+            hours = stated or _ASSUMED_HOURS
             activities.append({
                 "id": r.get("task_id", ""),
                 "code": r.get("task_code", ""),
@@ -279,9 +297,13 @@ class PrimaveraParserBlock(UniversalBlock):
                 "status": r.get("status_code", ""),
                 "start": _parse_date(r.get("act_start_date") or r.get("early_start_date", "")),
                 "finish": _parse_date(r.get("act_end_date") or r.get("early_end_date", "")),
-                "original_duration_days": _orig_dur_days(r),
-                "remaining_duration_days": _to_float(r.get("remain_drtn_hr_cnt", "0")) / 8,
-                "total_float_days": round(float_days, 1),
+                "original_duration_days": _orig_dur_days(r, hours),
+                "remaining_duration_days": _to_float(r.get("remain_drtn_hr_cnt", "0")) / hours,
+                "total_float_days": _stated_days(r.get("total_float_hr_cnt"), hours),
+                "free_float_days": _stated_days(r.get("free_float_hr_cnt"), hours),
+                "calendar": (calendars.get(r.get("clndr_id")) or {}).get("clndr_name", ""),
+                "hours_per_day": stated,
+                "predecessors": links.get(r.get("task_id", ""), []),
                 "percent_complete": _to_float(r.get("phys_complete_pct", "0")),
                 "wbs_id": r.get("wbs_id", ""),
             })
@@ -318,17 +340,12 @@ class PrimaveraParserBlock(UniversalBlock):
         if not rows:
             return {}
         r = rows[0]
-        # P6 data date is last_recalc_date when present; plan_start is only a
-        # fallback for look-ahead / as-of defaults.
-        data_date = (
-            _parse_date(r.get("last_recalc_date", ""))
-            or _parse_date(r.get("plan_start_date", ""))
-        )
         return {
             "id": r.get("proj_id", ""),
             "name": r.get("proj_short_name", ""),
             "planned_start": _parse_date(r.get("plan_start_date", "")),
-            "data_date": data_date,
+            # The status date the file was last scheduled to; None when it states none.
+            "data_date": _parse_date(r.get("last_recalc_date", "")),
             "must_finish": _parse_date(r.get("scd_end_date", "")),
             "status": r.get("status_code", ""),
         }
@@ -345,6 +362,18 @@ def _parse_date(val: str) -> Optional[str]:
     return val.strip() or None
 
 
+#: The working day used, and said to be used, for a calendar that states no hours.
+_ASSUMED_HOURS = 8.0
+
+
+def _stated_days(hours: Any, hours_per_day: float) -> Optional[float]:
+    """A count of hours the file states, in days; None when it states none."""
+    try:
+        return round(float(str(hours).replace(",", "").strip()) / hours_per_day, 1)
+    except ValueError:
+        return None
+
+
 def _to_float(val: str) -> float:
     try:
         return float(str(val).replace(",", "").strip())
@@ -352,7 +381,7 @@ def _to_float(val: str) -> float:
         return 0.0
 
 
-def _orig_dur_days(row: Dict) -> float:
+def _orig_dur_days(row: Dict, hours_per_day: float) -> float:
     """Original duration in days from P6 row.
 
     Real P6 column is ``target_drtn_hr_cnt`` (hours). Fall back to legacy ``orig_dur``
@@ -362,6 +391,6 @@ def _orig_dur_days(row: Dict) -> float:
     if raw is None or str(raw).strip() == "":
         raw = row.get("orig_dur", "0")
     try:
-        return float(str(raw).replace(",", "").strip()) / 8.0
+        return float(str(raw).replace(",", "").strip()) / hours_per_day
     except (ValueError, TypeError):
         return 0.0

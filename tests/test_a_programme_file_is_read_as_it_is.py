@@ -1,0 +1,134 @@
+"""A programme file is read as it is: its own working hours, its links, and what it
+does not state left out (25 Dec 2026: a blank float came back as 999 days, the
+planned start as the status date, a 10 hour day as 8, and no link at all)."""
+import asyncio
+
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    not __import__("os").environ.get("CEREBRUM_DOMAIN_KITS"), reason="requires CEREBRUM_DOMAIN_KITS=construction")
+
+
+def _xer(tasks, links=(), hours="10", recalc="", labour=()):
+    """``tasks``: code, hours, float hours or "". One calendar of ``hours``."""
+    lines = ["ERMHDR\t20.12", "%T\tPROJECT", "%F\tproj_id\tproj_short_name\tplan_start_date\tlast_recalc_date",
+             f"%R\t1\tP\t2041-02-01 08:00\t{recalc}",
+             "%T\tCALENDAR", "%F\tclndr_id\tclndr_name\tday_hr_cnt", f"%R\tC1\tSite\t{hours}",
+             "%T\tTASK", "%F\ttask_id\ttask_code\ttask_name\tclndr_id\ttarget_drtn_hr_cnt\ttotal_float_hr_cnt"
+             "\tearly_start_date\tearly_end_date"]
+    ids = {}
+    for n, (code, hrs, tf) in enumerate(tasks):
+        ids[code] = str(100 + n)
+        lines.append(f"%R\t{100 + n}\t{code}\tWork {code}\tC1\t{hrs}\t{tf}\t2041-02-0{n + 1} 08:00\t2041-02-0{n + 2} 17:00")
+    lines += ["%T\tTASKPRED", "%F\ttask_id\tpred_task_id\tpred_type\tlag_hr_cnt"]
+    lines += [f"%R\t{ids[after]}\t{ids[before]}\t{kind}\t{lag}" for after, before, kind, lag in links]
+    if labour:
+        lines += ["%T\tRSRC", "%F\trsrc_id\trsrc_name\trsrc_short_name\trsrc_type", "%R\tL\tLabour\tLab\tRT_Labor",
+                  "%T\tTASKRSRC", "%F\ttask_id\trsrc_id\ttarget_qty"]
+        lines += [f"%R\t{ids[code]}\tL\t{qty}" for code, qty in labour]
+    return "\n".join(lines + ["%E", ""])
+
+
+TASKS = [("A", 100, ""), ("B", 50, ""), ("C", 20, "")]
+LINKS = [("B", "A", "PR_FS", 20), ("C", "A", "PR_SS", 0)]
+
+
+def _run(tmp_path, text, **params):
+    from app.blocks.primavera_parser import PrimaveraParserBlock
+
+    path = tmp_path / "p.xer"
+    path.write_text(text, encoding="cp1252")
+    return asyncio.run(PrimaveraParserBlock().process({"file_path": str(path)}, params))
+
+
+def _by_code(out):
+    return {a["code"]: a for a in out["activities"]}
+
+
+@pytest.mark.parametrize("hours, days", [("10", 10.0), ("8", 12.5), ("12.5", 8.0)])
+def test_days_are_the_files_own_working_days(tmp_path, hours, days):
+    a = _by_code(_run(tmp_path, _xer([("A", 100, 50)], hours=hours)))["A"]
+    assert a["original_duration_days"] == days and a["total_float_days"] == pytest.approx(days / 2, abs=0.06)
+    assert a["hours_per_day"] == float(hours) and a["calendar"] == "Site"
+
+
+def test_a_calendar_with_no_hours_is_not_given_any(tmp_path):
+    a = _by_code(_run(tmp_path, _xer([("A", 80, 8)], hours="")))["A"]
+    assert a["hours_per_day"] is None and a["original_duration_days"] == 10 and a["total_float_days"] == 1
+
+
+def test_a_blank_float_is_not_known_and_never_low(tmp_path):
+    out = _run(tmp_path, _xer([("A", 100, ""), ("B", 50, 0), ("C", 50, 30)]))
+    assert [_by_code(out)[c]["total_float_days"] for c in "ABC"] == [None, 0, 3]
+    assert [a["code"] for a in out["low_float_activities"]] == ["B"]
+
+
+def test_each_link_comes_with_its_type_and_lag(tmp_path):
+    rows = _by_code(_run(tmp_path, _xer(TASKS, LINKS)))
+    assert rows["A"]["predecessors"] == []
+    assert rows["B"]["predecessors"] == [{"code": "A", "type": "FS", "lag_days": 2.0}]
+    assert rows["C"]["predecessors"] == [{"code": "A", "type": "SS", "lag_days": 0.0}]
+
+
+def test_the_network_counts_the_lag_on_the_same_day(tmp_path):
+    cpm = _run(tmp_path, _xer(TASKS, LINKS))["cpm"]
+    assert cpm["total_duration_days"] == 10 + 2 + 5 and cpm["critical_path_activity_ids"] == ["A", "B"]
+
+
+@pytest.mark.parametrize("recalc, stated", [("", None), ("2041-03-01 00:00", "2041-03-01")])
+def test_the_status_date_is_the_files_or_nothing(tmp_path, recalc, stated):
+    project = _run(tmp_path, _xer(TASKS, recalc=recalc))["schedule_data"]["project"]
+    assert project["data_date"] == stated and project["planned_start"] == "2041-02-01"
+
+
+def _container(tmp_path, text, action, **params):
+    from app.containers.construction import ConstructionContainer
+
+    path = tmp_path / "p.xer"
+    path.write_text(text, encoding="cp1252")
+    box = ConstructionContainer()
+    return asyncio.run(getattr(box, action)({"schedule_file": str(path)}, params))
+
+
+def test_a_look_ahead_says_not_known_and_counts_from_today_out_loud(tmp_path):
+    mixed = _container(tmp_path, _xer([("A", 100, ""), ("B", 50, 0)]), "look_ahead", as_of="2041-02-01")
+    got = {a["code"]: (a["total_float_days"], a["is_critical"]) for a in mixed["activities"]}
+    assert got == {"A": (None, None), "B": (0, True)} and "today" not in mixed["note"]
+    assert "counted from today" in _container(tmp_path, _xer(TASKS), "look_ahead")["note"]
+
+
+def test_a_file_with_links_and_no_float_has_the_float_of_its_links(tmp_path):
+    got = _container(tmp_path, _xer(TASKS, LINKS), "look_ahead", as_of="2041-02-01")["activities"]
+    assert {a["code"]: a["is_critical"] for a in got} == {"A": True, "B": True, "C": False}
+
+
+@pytest.mark.parametrize("hours, people, said", [("10", 2, "Site 10 h a day"), ("", 2.5, "8 hours a day where the file")])
+def test_people_are_the_hours_over_the_activitys_own_day(tmp_path, hours, people, said):
+    # 200 man-hours on 100 hours of work: 10 days of 10 h, or 12 (rounded) of 8 h.
+    out = _container(tmp_path, _xer([("A", 100, "")], hours=hours, labour=[("A", 200)]), "resource_histogram",
+                     work_weekdays=[0, 1, 2, 3, 4])
+    assert out["total_manhours"] == 200 and said in out["note"]
+    days = {"10": 10, "": 12}[hours]
+    assert out["peak_total"] == pytest.approx(200 / days / (float(hours) if hours else 8), abs=0.01)
+
+
+def test_critical_as_given_in_the_message_is_kept():
+    from app.containers.construction import ConstructionContainer
+
+    row = {"start": "2041-02-01", "finish": "2041-02-05"}
+    out = asyncio.run(ConstructionContainer().look_ahead({"activities": [
+        {**row, "name": "Pour", "critical": True}, {**row, "name": "Cure"}, {**row, "name": "Strip", "total_float": 4}]},
+        {"as_of": "2041-02-01"}))
+    assert {a["name"]: a["is_critical"] for a in out["activities"]} == {"Pour": True, "Cure": None, "Strip": False}
+
+
+def test_no_stated_float_is_no_critical_path_and_no_risk():
+    from app.containers.construction import ConstructionContainer
+
+    box = ConstructionContainer()
+    got = box._calculate_cpm({"activities": [{"id": "A", "total_float": None}, {"id": "B"}]})
+    assert got["critical_path"] == [] and got["average_float"] is None
+    assert box._analyze_schedule_risks(got) == [] and box._generate_schedule_recommendations(got, None) == []
+    one = box._calculate_cpm({"activities": [{"id": "A", "total_float": None}, {"id": "B", "total_float": 3}]}, 5)
+    assert one["critical_path"] == ["B"] and one["average_float"] == 3
+    assert [a["id"] for a in one["near_critical_activities"]] == ["B"]

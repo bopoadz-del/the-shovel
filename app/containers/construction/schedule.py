@@ -531,6 +531,17 @@ def _coerce_date_safe(token: str) -> str | None:
     return value.isoformat() if hasattr(value, "isoformat") else (str(value) if value else None)
 
 
+def _hours_said(calendars: Dict[str, Dict[str, Any]]) -> str:
+    """The working day the head counts were worked on: each calendar's own,
+    and 8 hours named as an assumption where the file states none."""
+    given = "; ".join(f"{c['name'] or cid} {c['hours_per_day']:g} h a day"
+                      for cid, c in calendars.items() if c["hours_given"])
+    if calendars and all(c["hours_given"] for c in calendars.values()):
+        return f"People are the man-hours over each activity's own calendar day ({given})."
+    return ("People are worked on 8 hours a day where the file states no working day"
+            + (f"; the file states {given}." if given else "."))
+
+
 def _inline_look_ahead_activities(data: Dict, p: Dict) -> List[Dict[str, Any]]:
     """Activities given in the request, normalised for ``select_look_ahead``.
 
@@ -772,8 +783,20 @@ class ConstructionScheduleMixin:
         #   total_float_days -> total_float (already in days)
         #   percent_complete -> percent_complete
         #   remaining_duration_days / code kept for look_ahead consumers
+        # A file that states no float at all but does state its links: the float
+        # is the one worked from those links. Where some state one, a blank is
+        # not known.
+        rows = result.get("activities", [])
+        worked = ((result.get("cpm") or {}).get("per_activity_float") or {}
+                  if any(a.get("predecessors") for a in rows)
+                  and all(a.get("total_float_days") is None for a in rows) else {})
+
+        def float_of(a: Dict) -> Any:
+            stated = a.get("total_float_days")
+            return worked.get(a.get("code")) if stated is None else stated
+
         flat_activities = []
-        for a in result.get("activities", []):
+        for a in rows:
             flat_activities.append({
                 "id": a.get("code") or a.get("id", ""),
                 "code": a.get("code") or a.get("id", ""),
@@ -782,19 +805,15 @@ class ConstructionScheduleMixin:
                 "finish": a.get("finish") or "",
                 "duration": (a.get("original_duration_days") or 0) * 8,
                 "remaining_duration_days": a.get("remaining_duration_days"),
-                "total_float": a.get("total_float_days", 999),
-                "total_float_days": a.get("total_float_days", 999),
-                "free_float": a.get("total_float_days", 0),
+                "total_float": float_of(a),
+                "total_float_days": float_of(a),
+                "free_float": a.get("free_float_days"),
                 "percent_complete": a.get("percent_complete", 0),
                 "wbs": a.get("wbs_id", ""),
                 "wbs_id": a.get("wbs_id", ""),
                 "type": a.get("type", ""),
                 "status": a.get("status", ""),
-                "is_critical": (
-                    float(a["total_float_days"]) <= 0
-                    if a.get("total_float_days") is not None
-                    else False
-                ),
+                "is_critical": None if float_of(a) is None else float(float_of(a)) <= 0,
             })
 
         schedule_meta = result.get("schedule_data", {}) or {}
@@ -805,13 +824,8 @@ class ConstructionScheduleMixin:
             "file_type": "xer",
             "project_id": project_meta.get("id", ""),
             "project_name": project_meta.get("name", ""),
-            # Prefer P6 data date (last_recalc) when the parser exposes it;
-            # otherwise fall back to planned start.
-            "data_date": (
-                project_meta.get("data_date")
-                or project_meta.get("planned_start")
-                or ""
-            ),
+            # The status date the file states; "" when it states none.
+            "data_date": project_meta.get("data_date") or "",
             "activities": flat_activities,
         }
     def _analyze_delays(self, current: Dict, baseline: Dict) -> Dict:
@@ -874,7 +888,7 @@ class ConstructionScheduleMixin:
         }
     def _analyze_schedule_risks(self, cpm_results: Dict) -> List[Dict]:
         risks = []
-        if cpm_results.get("average_float", 999) < 2:
+        if cpm_results.get("average_float") is not None and cpm_results["average_float"] < 2:
             risks.append(self._create_risk_item("schedule", "Schedule has minimal overall float", "high", "high", "Negotiate extensions, reduce scope, or add resources", "Float analysis"))
         return risks
     def _generate_recovery_options(self, delay_analysis: Optional[Dict], cpm_results: Dict) -> List[Dict]:
@@ -1665,7 +1679,8 @@ class ConstructionScheduleMixin:
             "note": (
                 "Time-phased man-hours from the schedule's real P6 TASKRSRC "
                 "RT_Labor assignments only (material/cost/equipment excluded); "
-                "trades are the P6 resource short names."
+                "trades are the P6 resource short names. "
+                + _hours_said(bundle.get("calendars_parsed") or {})
             ),
         }
 
@@ -1823,7 +1838,8 @@ class ConstructionScheduleMixin:
                     "action": "look_ahead",
                     "error": f"Invalid as_of / data_date: {as_of_raw!r}",
                 }
-        if as_of_date is None:
+        from_today = as_of_date is None
+        if from_today:
             from app.lib.pm_computations import _clock_today
             as_of_date = _clock_today()
 
@@ -1855,6 +1871,8 @@ class ConstructionScheduleMixin:
                 f"{window['window_end']} ({window_days} calendar days) from "
                 "uploaded .xer ES/EF (or start/finish). Empty overlap is a "
                 "valid result — no fabricated activities."
+                + (" No start date for the window was given and the file states no "
+                   "status date, so it is counted from today." if from_today else "")
             ),
         }
 
