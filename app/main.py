@@ -3,22 +3,8 @@
 import asyncio
 import logging
 import os
-import sys
-import shutil
 
 logger = logging.getLogger(__name__)
-
-# Force fresh bytecode on deployments (clear stale __pycache__)
-for root, dirs, files in os.walk(os.path.dirname(os.path.abspath(__file__))):
-    for d in dirs:
-        if d == "__pycache__":
-            try:
-                shutil.rmtree(os.path.join(root, d))
-            except Exception:
-                logger.warning(
-                    "swallowed %s in <module>() — continuing",
-                    "Exception", exc_info=True,
-                )
 
 from contextlib import asynccontextmanager
 
