@@ -124,6 +124,18 @@
   "hints": {
     "approved": false,
     "purpose": "",
-    "not_to_be_confused_with": []
+    "not_to_be_confused_with": [],
+    "example": {
+      "inputs": {
+        "anchor_height_above_lower_level_m": 8,
+        "lanyard_length_m": 1.5,
+        "deceleration_distance_m": 1.0,
+        "harness_ring_height_above_feet_m": 1.5
+      },
+      "outputs": {
+        "distance_needed_below_anchor_m": 4.0,
+        "clearance_left_m": 4.0
+      }
+    }
   }
 }

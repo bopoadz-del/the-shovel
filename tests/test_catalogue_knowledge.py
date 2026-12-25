@@ -575,13 +575,27 @@ def test_a_text_is_split_at_its_headings_and_nothing_is_left_out(text, want):
 
 @pytest.mark.parametrize("ids", [["knowledge:cost_buildup_norms", "knowledge:osha_1926_excavations", "knowledge:us_nfpa_101",
                                   "knowledge:uae_al_safat"], ["knowledge:uae_al_safat", "knowledge:ksa_saudi_building_code"]])
-def test_files_asked_together_come_whole_or_are_named_as_still_to_ask(ids):
+def test_files_asked_together_all_come_each_with_its_share_of_the_text(ids):
     got = catalogue.lookup(ids)
-    assert len(json.dumps(got, default=str)) <= catalogue._result_limit()
-    came = [e["id"] for e in got["entries"]]
-    assert came + got.get("not_returned", []) == ids
-    cut = [e["id"] for e in got["entries"] if e["parts_from"] + e["parts_returned"] - 1 < e["parts_total"]]
-    assert cut == (got["next"]["ids"] if "next" in got else [])
+    assert len(json.dumps(got, default=str)) <= catalogue.LOOKUP_CHARS
+    assert [e["id"] for e in got["entries"]] == ids and "not_returned" not in got
+    cut = [(e["id"], e["parts_returned"] + 1) for e in got["entries"] if e["parts_returned"] < e["parts_total"]]
+    assert cut and got["next"] == {"ids": [cut[0][0]], "from_part": cut[0][1]}   # the first one cut goes on
+    for e in got["entries"]:
+        whole = catalogue.lookup([e["id"]])["entries"][0]["states"]
+        assert e["states"] == whole[:e["parts_returned"]]                        # whole parts, from its start
+    assert got["entries"][-1]["parts_returned"]
+
+
+@pytest.mark.parametrize("room, parts", [(60, 0), (2000, 2)])
+def test_a_file_whose_share_holds_no_part_comes_without_text_and_says_how_many(room, parts):
+    entry = {"id": "knowledge:zz", "kind": "knowledge", "source": {"file": "docs/knowledge/zz.md"},
+             "states": [{"section": "a", "text": "x" * 500}, {"section": "b", "text": "y" * 500}]}
+    later = [{"id": "formula:zz", "kind": "formula", "teaching": "z" * 100}]
+    assert catalogue._bare_size(later[0]) > 100                                  # only a paged text is left out
+    free = catalogue._bare_size(entry) + catalogue._bare_size(later[0]) + room
+    part, at = catalogue._document_part(entry, later, 0, free)
+    assert (len(part["states"]), part["parts_returned"], part["parts_total"], at) == (parts, parts, 2, parts)
 
 
 @pytest.mark.parametrize("entry_id, figure, name", [

@@ -723,6 +723,33 @@ def _stored_entries(which: str, build) -> List[Dict[str, Any]]:
     return copy.deepcopy(_CACHE[key])
 
 
+def _bare_size(entry: Dict[str, Any]) -> int:
+    """The characters of ``entry`` as JSON without the text that is paged."""
+    import json
+
+    paged = "states" if is_file(entry) else "teaching" if entry.get("kind") in PAGED_KINDS else ""
+    return len(json.dumps({k: v for k, v in entry.items() if k != paged}, default=str))
+
+
+def _document_part(entry: Dict[str, Any], later: List[Dict[str, Any]], start: int,
+                   free: int) -> Tuple[Dict[str, Any], int]:
+    """The knowledge file ``entry`` with as much of its text as its share of
+    ``free`` characters holds: the entries asked for after it (``later``) keep
+    their place, and the files among them an equal share. One whose share holds
+    no part of it comes without text, its ``parts_total`` stated, so no entry
+    asked for is lost to another one's text."""
+    import json
+
+    files = 1 + sum(1 for e in later if is_file(e))
+    spare = free - _bare_size(entry) - sum(map(_bare_size, later))
+    room = _bare_size(entry) + max(spare, 0) // files
+    part, at = _fit_teaching(entry, start, room, "states")
+    if later and len(json.dumps(part, default=str)) > room:
+        part.update(states=[], parts_returned=0)
+        at = part["parts_from"] - 1
+    return part, at
+
+
 def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict[str, Any]:
     """The full entries for ``ids`` (entry ids from the index, kernel ids or
     sheet ids), in the order asked: at most ``MAX_LOOKUP`` entries and
@@ -730,7 +757,8 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     ``not_returned`` and ids the catalogue does not hold under ``unknown``.
     Never the whole catalogue. An encoded rule comes with its own full text
     (``catalogue_knowledge.with_own_text``), a knowledge file with its text,
-    in whole parts like a kernel's teaching but within ``LOOKUP_CHARS``.
+    in whole parts like a kernel's teaching but within ``LOOKUP_CHARS``: the
+    text takes the room the other entries asked for leave (``_document_part``).
 
     A kernel's or a sheet's teaching is never cut: it comes in whole items,
     as many as fit, with ``parts_from``, ``parts_returned`` and
@@ -764,14 +792,23 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     returned: List[Dict[str, Any]] = []
     following: Optional[Dict[str, Any]] = None
     size = 0
-    for n, entry in enumerate(with_own_text(e) for e in found[:MAX_LOOKUP]):
-        key = "states" if is_file(entry) else "teaching"
-        if (key == "states" or entry.get("kind") in PAGED_KINDS) and entry.get(key):
-            most = min(limit, LOOKUP_CHARS) if key == "states" else limit
-            room = max(most - LOOKUP_MARGIN - size, 0)
-            if returned and room < len(json.dumps(dict(entry, **{key: []}), default=str)) + 200:
+    opened = [with_own_text(e) for e in found[:MAX_LOOKUP]]
+    for n, entry in enumerate(opened):
+        if is_file(entry) and entry.get("states"):
+            free = min(limit, LOOKUP_CHARS) - LOOKUP_MARGIN - size
+            if returned and _bare_size(entry) > free:
                 break
-            part, at = _fit_teaching(entry, first_part if n == 0 else 0, room, key)
+            part, at = _document_part(entry, opened[n + 1:], first_part if n == 0 else 0, free)
+            returned.append(part)
+            size += len(json.dumps(part, default=str))
+            if at < part["parts_total"] and following is None:
+                following = {"ids": [entry["id"]], "from_part": at + 1}
+            continue
+        if entry.get("kind") in PAGED_KINDS and entry.get("teaching"):
+            room = max(limit - LOOKUP_MARGIN - size, 0)
+            if returned and room < len(json.dumps(dict(entry, teaching=[]), default=str)) + 200:
+                break
+            part, at = _fit_teaching(entry, first_part if n == 0 else 0, room)
             returned.append(part)
             size += len(json.dumps(part, default=str))
             if at < part["parts_total"]:
