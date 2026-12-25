@@ -34,42 +34,49 @@ def test_man_hours_are_checked_on_the_rows_own_shift(shift):
     assert [sheet.cell(5, c).value for c in (7, 8)] == [None, None]
 
 
-def test_an_unknown_duration_is_blank_and_nothing_rests_on_it():
-    book = _book([{"id": "A", "name": "Dig", "duration_days": 4}, {"id": "B", "name": "Pour", "duration_days": None,
-                                                                 "predecessors": ["A"]}])
+@pytest.mark.parametrize("known", [4, 7])
+def test_an_unknown_duration_is_blank_and_nothing_rests_on_it(known):
+    book = _book([{"id": "A", "name": "Dig", "duration_days": known},
+                  {"id": "B", "name": "Pour", "duration_days": None, "predecessors": ["A"]}])
     sheet = book["L2 Schedule"]
-    assert [sheet.cell(r, 4).value for r in (4, 5)] == [4, None]
+    assert [sheet.cell(r, 4).value for r in (4, 5)] == [known, None]
     assert [sheet.cell(r, c).value for r in (4, 5) for c in range(6, 12)] == [None] * 12
     assert sheet.cell(8, 4).value == "not known" and book["Summary"]["C6"].value == "not known"
     assert _said(book) == ["No duration given: B Pour"]
     assert "PROJECT COMPLETION" not in [c.value for c in book["Milestones"]["A"]]
 
 
-def test_a_known_programme_is_dated_as_before():
-    book = _book([{"id": "A", "duration_days": 4}, {"id": "B", "duration_days": 0, "predecessors": ["A"]}])
+@pytest.mark.parametrize("days", [4, 9])
+def test_a_known_programme_is_dated_as_before(days):
+    book = _book([{"id": "A", "duration_days": days}, {"id": "B", "duration_days": 0, "predecessors": ["A"]}])
     sheet = book["L2 Schedule"]
-    assert [sheet.cell(r, c).value for r in (4, 5) for c in (4, 6, 7, 11)] == [4, 0, 4, "YES", 0, 4, 4, "YES"]
-    assert sheet.cell(8, 4).value == 4 and _said(book) == []
+    assert [sheet.cell(r, c).value for r in (4, 5) for c in (4, 6, 7, 11)] == [
+        days, 0, days, "YES", 0, days, days, "YES"]
+    assert sheet.cell(8, 4).value == days and _said(book) == []
 
 
-def test_rows_that_were_not_built_are_named():
-    assert _said(_book([{"id": "A", "duration_days": 4}], not_built={"C": ["no norm"], "D": []})) == [
-        "Not in this programme: C (no norm)", "Not in this programme: D (not built)"]
+@pytest.mark.parametrize("why, said", [(["no norm"], "no norm"), ([], "not built")])
+def test_rows_that_were_not_built_are_named(why, said):
+    assert _said(_book([{"id": "A", "duration_days": 4}], not_built={"C": why})) == [f"Not in this programme: C ({said})"]
 
 
-def test_each_link_says_where_it_comes_from():
-    rows = [_row("A"), _row("B", predecessors=[{"id": "A", "basis": {"label": "method statement p4"}}]),
-            _row("C", predecessors=[{"id": "A", "basis": {"assumed": True, "reason": "usual order"}}, {"id": "B"}])]
+@pytest.mark.parametrize("basis, said", [
+    ({"label": "method statement p4"}, "method statement p4"),
+    ({"assumed": True, "reason": "usual order"}, "assumed: usual order"),
+    (None, "assumed: no source was given for this order"),
+])
+def test_each_link_says_where_it_comes_from(basis, said):
+    rows = [_row("A"), _row("B", predecessors=[{"id": "A", **({"basis": basis} if basis else {})}]),
+            _row("C", predecessors=[{"id": "A", "basis": {"label": "sketch"}}, {"id": "B", "basis": {"label": "memo"}}])]
     assert _said(_book(build_from_rows(rows)["activities"])) == [
-        "Order of work, B after A (method statement p4)",
-        "Order of work, C after A (assumed: usual order); B (assumed: no source was given for this order)"]
+        f"Order of work, B after A ({said})", "Order of work, C after A (sketch); B (memo)"]
 
 
-def test_the_bills_own_order_is_called_assumed():
+@pytest.mark.parametrize("work", [("Break out slab", "Cart away"), ("Strip topsoil", "Form level", "Lay kerb")])
+def test_the_bills_own_order_is_called_assumed(work):
     acts = activities_from_boq_scope_outline([
-        {"item_key": "D1", "description": "Break out slab", "quantity": 10, "unit": "m3"},
-        {"item_key": "D2", "description": "Cart away", "quantity": 10, "unit": "m3"}])
-    assert len(acts) == 2 and all(a["order_basis"] == BILL_ORDER for a in acts)
+        {"item_key": f"D{n}", "description": words, "quantity": 10, "unit": "m3"} for n, words in enumerate(work, 1)])
+    assert len(acts) == len(work) and all(a["order_basis"] == BILL_ORDER for a in acts)
     assert _said(_book(acts))[0] == BILL_ORDER
 
 

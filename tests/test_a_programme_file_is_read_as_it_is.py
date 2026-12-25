@@ -57,16 +57,18 @@ def test_a_calendar_with_no_hours_is_not_given_any(tmp_path):
     assert a["hours_per_day"] is None and a["original_duration_days"] == 10 and a["total_float_days"] == 1
 
 
-def test_a_blank_float_is_not_known_and_never_low(tmp_path):
-    out = _run(tmp_path, _xer([("A", 100, ""), ("B", 50, 0), ("C", 50, 30)]))
-    assert [_by_code(out)[c]["total_float_days"] for c in "ABC"] == [None, 0, 3]
+@pytest.mark.parametrize("hours, days", [(30, 3), (45, 4.5)])
+def test_a_blank_float_is_not_known_and_never_low(tmp_path, hours, days):
+    out = _run(tmp_path, _xer([("A", 100, ""), ("B", 50, 0), ("C", 50, hours)]))
+    assert [_by_code(out)[c]["total_float_days"] for c in "ABC"] == [None, 0, days]
     assert [a["code"] for a in out["low_float_activities"]] == ["B"]
 
 
-def test_each_link_comes_with_its_type_and_lag(tmp_path):
-    rows = _by_code(_run(tmp_path, _xer(TASKS, LINKS)))
+@pytest.mark.parametrize("kind, lag, days", [("FS", 20, 2.0), ("FF", 35, 3.5)])
+def test_each_link_comes_with_its_type_and_lag(tmp_path, kind, lag, days):
+    rows = _by_code(_run(tmp_path, _xer(TASKS, [("B", "A", f"PR_{kind}", lag), LINKS[1]])))
     assert rows["A"]["predecessors"] == []
-    assert rows["B"]["predecessors"] == [{"code": "A", "type": "FS", "lag_days": 2.0}]
+    assert rows["B"]["predecessors"] == [{"code": "A", "type": kind, "lag_days": days}]
     assert rows["C"]["predecessors"] == [{"code": "A", "type": "SS", "lag_days": 0.0}]
 
 
@@ -97,9 +99,12 @@ def test_a_look_ahead_says_not_known_and_counts_from_today_out_loud(tmp_path):
     assert "counted from today" in _container(tmp_path, _xer(TASKS), "look_ahead")["note"]
 
 
-def test_a_file_with_links_and_no_float_has_the_float_of_its_links(tmp_path):
-    got = _container(tmp_path, _xer(TASKS, LINKS), "look_ahead", as_of="2041-02-01")["activities"]
-    assert {a["code"]: a["is_critical"] for a in got} == {"A": True, "B": True, "C": False}
+@pytest.mark.parametrize("last, critical", [(20, {"A": True, "B": True, "C": False}),
+                                            (200, {"A": True, "B": False, "C": True})])
+def test_a_file_with_links_and_no_float_has_the_float_of_its_links(tmp_path, last, critical):
+    text = _xer([*TASKS[:2], ("C", last, "")], LINKS)     # C starts with A: 2 days ends early, 20 days ends last
+    got = _container(tmp_path, text, "look_ahead", as_of="2041-02-01")["activities"]
+    assert {a["code"]: a["is_critical"] for a in got} == critical
 
 
 @pytest.mark.parametrize("hours, people, said", [("10", 2, "Site 10 h a day"), ("", 2.5, "8 hours a day where the file")])
@@ -112,23 +117,24 @@ def test_people_are_the_hours_over_the_activitys_own_day(tmp_path, hours, people
     assert out["peak_total"] == pytest.approx(200 / days / (float(hours) if hours else 8), abs=0.01)
 
 
-def test_critical_as_given_in_the_message_is_kept():
+@pytest.mark.parametrize("given, kept", [({"critical": True}, True), ({"critical": False}, False), ({}, None),
+                                         ({"total_float": 4}, False), ({"total_float": 0}, True)])
+def test_critical_as_given_in_the_message_is_kept(given, kept):
     from app.containers.construction import ConstructionContainer
 
-    row = {"start": "2041-02-01", "finish": "2041-02-05"}
     out = asyncio.run(ConstructionContainer().look_ahead({"activities": [
-        {**row, "name": "Pour", "critical": True}, {**row, "name": "Cure"}, {**row, "name": "Strip", "total_float": 4}]},
-        {"as_of": "2041-02-01"}))
-    assert {a["name"]: a["is_critical"] for a in out["activities"]} == {"Pour": True, "Cure": None, "Strip": False}
+        {"start": "2041-02-01", "finish": "2041-02-05", "name": "Pour", **given}]}, {"as_of": "2041-02-01"}))
+    assert [a["is_critical"] for a in out["activities"]] == [kept]
 
 
-def test_no_stated_float_is_no_critical_path_and_no_risk():
+@pytest.mark.parametrize("stated", [3, 4])
+def test_no_stated_float_is_no_critical_path_and_no_risk(stated):
     from app.containers.construction import ConstructionContainer
 
     box = ConstructionContainer()
     got = box._calculate_cpm({"activities": [{"id": "A", "total_float": None}, {"id": "B"}]})
     assert got["critical_path"] == [] and got["average_float"] is None
     assert box._analyze_schedule_risks(got) == [] and box._generate_schedule_recommendations(got, None) == []
-    one = box._calculate_cpm({"activities": [{"id": "A", "total_float": None}, {"id": "B", "total_float": 3}]}, 5)
-    assert one["critical_path"] == ["B"] and one["average_float"] == 3
+    one = box._calculate_cpm({"activities": [{"id": "A", "total_float": None}, {"id": "B", "total_float": stated}]}, 5)
+    assert one["critical_path"] == ["B"] and one["average_float"] == stated
     assert [a["id"] for a in one["near_critical_activities"]] == ["B"]
