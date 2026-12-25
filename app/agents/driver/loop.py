@@ -433,7 +433,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                  project_id: Optional[str] = None, conversation_id: Optional[str] = None,
                  user_id: Optional[str] = None, api_key: Optional[str] = None,
                  sheet_mode: bool = False, attached_documents: Optional[list] = None,
-                 **_ignored: Any) -> AsyncIterator[Dict[str, Any]]:
+                 _depth: int = 0, _call_stack: Optional[List[str]] = None, **_ignored: Any) -> AsyncIterator[Dict[str, Any]]:
     """One driver turn. ``sheet_mode`` (the project's ``answer_path`` is
     ``catalogue``): the turn carries a working sheet, handed back to the model
     every round; the tools stay offered every round and no code ends the turn
@@ -767,16 +767,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             if unreadable:
                 result_of_call: Dict[str, Any] = {"ok": False, "error": unreadable}
             elif unsupported:
-                # Plan-time rejection, fail-closed: the registry holds no
-                # formula by this name, so nothing runs and nothing is
-                # improvised; the model is told to say so and ask. The
-                # refusal is shaped like the calculator's own error envelope
-                # (the reason nested under "result"), so every reader of a
-                # failed run -- the trace verdict, the exit's failure
-                # rendering, the localized stand-in -- treats it exactly as
-                # a refusal the calculator itself returned.
-                result_of_call = {"ok": False, "result": {
-                    "status": "error", "unsupported": True, "error": unsupported}}
+                # The registry holds no formula by this name, so nothing runs;
+                # the model is told what it can call instead. The reason is
+                # nested under "result", as in the calculator's own error
+                # envelope, for every reader of a failed run.
+                result_of_call = unsupported
             elif name == tools.SELECT_HAT:
                 chosen = str(args.get("hat") or "")
                 if chosen in disciplines:
@@ -805,6 +800,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 result_of_call = {"ok": entry.get("status") == "done", "step": entry}
                 if entry.get("status") == "waiting_input":
                     result_of_call["needs_input"] = True
+                elif entry.get("use"):  # no calculator by that name: what can be called instead
+                    result_of_call["result"] = tools.no_such_calculator(sheet.entry_name(entry.get("entry")))
                 elif entry.get("status") != "done":
                     result_of_call["error"] = entry.get("error") or "the step did not run"
             elif name == catalogue.LOOKUP:
@@ -841,6 +838,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             else:
                 used.append(name)
                 result_of_call = await agent._run_tool_call(call, api_key, project_id, conversation_id,
+                                                            _depth=_depth, _call_stack=_call_stack,
                                                             user_message=user_message, history=history)
                 if result_of_call.get("ok", True):
                     # A failed run is credited with nothing; a rule that was
@@ -1182,8 +1180,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # session shows this turn, and the session list has its name.
         from app.core import agent_memory
 
+        # Stored with where each figure came from, the record the end event
+        # carries: a reopened chat shows "Why this answer" as the live one did.
         await off_loop(agent_memory.append_message, conversation_id, "assistant",
-                       "".join(sent) + (notes if notes.strip() else ""))
+                       "".join(sent) + (notes if notes.strip() else ""), provenance)
     yield {"type": "end", "complete": complete, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
            # Which documents the answer used: read without the assumption

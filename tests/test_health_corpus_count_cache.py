@@ -72,19 +72,19 @@ def test_stale_call_returns_immediately_and_refreshes_once(monkeypatch):
         if len(calls) == 1:
             return _ok(4, "estimate")
         started.set()
-        release.wait(2)
+        release.wait(30)
+        finished.append(True)
         return _ok(8, "exact")
 
+    finished = []
     monkeypatch.setattr(health_probes, "_refresh_corpus_count", refresher)
     primed = probe_corpus_chunks()
     assert primed["chunks"] == 4
     with health_probes._corpus_cache_lock:
         health_probes._corpus_cache_at = time.monotonic() - (health_probes._corpus_ttl_s() + 5)
 
-    began = time.monotonic()
     stale = probe_corpus_chunks()
-    elapsed = time.monotonic() - began
-    assert elapsed < 0.3
+    assert finished == []  # it answered while the refresh was still held
     assert stale["stale"] is True
     assert stale["chunks"] == 4
     assert stale["source"] == "estimate"

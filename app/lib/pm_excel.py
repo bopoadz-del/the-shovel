@@ -19,6 +19,7 @@ from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from app.lib.formula_registry import written_in_full
+from app.lib.xlsx_cell_text import as_text
 
 _HDR_FILL = PatternFill("solid", fgColor="122B49")
 _HDR_FONT = Font(bold=True, color="FFFFFF")
@@ -206,12 +207,14 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     first = r
     for i in order:
         a, c = acts[i], cpm[i]
-        s.cell(r, 1, i); s.cell(r, 2, a.get("wbs", "")); s.cell(r, 3, a.get("name", ""))
-        s.cell(r, 4, a.get("duration")); s.cell(r, 5, _links_label(activity_links(a)))
+        # What the programme was given is written as words (as_text): an
+        # activity name that starts with "=" is not a formula.
+        as_text(s.cell(r, 1), i); as_text(s.cell(r, 2), a.get("wbs", "")); as_text(s.cell(r, 3), a.get("name", ""))
+        as_text(s.cell(r, 4), a.get("duration")); as_text(s.cell(r, 5), _links_label(activity_links(a)))
         if not unknown:
             s.cell(r, 6, c["es"]); s.cell(r, 7, c["ef"]); s.cell(r, 8, c["ls"]); s.cell(r, 9, c["lf"])
             s.cell(r, 10, c["tf"]); s.cell(r, 11, "YES" if c["critical"] else "")
-        cc = s.cell(r, 12, (a.get("cost", 0) if has_cost else None)); cc.font = _INPUT; cc.number_format = _MONEY
+        cc = as_text(s.cell(r, 12), (a.get("cost", 0) if has_cost else None)); cc.font = _INPUT; cc.number_format = _MONEY
         r += 1
     s.cell(r, 3, "TOTAL").font = _BOLD
     tc = s.cell(r, 12, f"=SUM(L{first}:L{r - 1})"); tc.font = _BOLD; tc.number_format = _MONEY
@@ -261,7 +264,7 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         cfirst = chrow + 1
         cr = cfirst
         for idx, i in enumerate(order):
-            cl.cell(cr, 1, i); cl.cell(cr, 2, acts[i].get("name", ""))
+            as_text(cl.cell(cr, 1), i); as_text(cl.cell(cr, 2), acts[i].get("name", ""))
             lk = cl.cell(cr, 3, f"='L2 Schedule'!L{first + idx}"); lk.font = _XREF; lk.number_format = _MONEY
             cum = f"=C{cfirst}" if cr == cfirst else f"=D{cr - 1}+C{cr}"   # live cumulative
             cl.cell(cr, 4, cum).number_format = _MONEY
@@ -286,12 +289,12 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     rr = 4
     for i in order:
         a = acts[i]
-        mp.cell(rr, 1, i); mp.cell(rr, 2, a.get("name", ""))
-        mp.cell(rr, 3, a.get("duration")).font = _INPUT
-        mp.cell(rr, 4, a.get("manpower", 0)).font = _INPUT
+        as_text(mp.cell(rr, 1), i); as_text(mp.cell(rr, 2), a.get("name", ""))
+        as_text(mp.cell(rr, 3), a.get("duration")).font = _INPUT
+        as_text(mp.cell(rr, 4), a.get("manpower", 0)).font = _INPUT
         mp.cell(rr, 5, f"=C{rr}*D{rr}").number_format = "#,##0"   # man-days = Dur*Manpower
         if _has_mh:
-            mp.cell(rr, 6, a.get("manhours", 0)).number_format = "#,##0"
+            as_text(mp.cell(rr, 6), a.get("manhours", 0)).number_format = "#,##0"
             # The shift the activity was planned on, else the programme's; with
             # neither the cell stays empty and so does the check beside it.
             shift = a.get("shift_hours") or meta.get("hours_per_day")
@@ -369,7 +372,7 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     milestones.sort(key=lambda m: m[2])
     mrow = 4
     for label, w, ef, crit in milestones:
-        ms.cell(mrow, 1, label); ms.cell(mrow, 2, w); ms.cell(mrow, 3, ef)
+        as_text(ms.cell(mrow, 1), label); as_text(ms.cell(mrow, 2), w); ms.cell(mrow, 3, ef)
         col = 4
         if dated:
             # ef counts the worked days, so the date a reader works until is
@@ -389,7 +392,7 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         for t in targets:
             nm = t.get("name") or t.get("context") or "Target"
             dt = t.get("target_date") or t.get("date") or t.get("year") or ""
-            ms.cell(tr, 1, str(nm)[:80]); ms.cell(tr, 2, str(dt))
+            as_text(ms.cell(tr, 1), str(nm)[:80]); as_text(ms.cell(tr, 2), str(dt))
             tr += 1
     ms.sheet_view.showGridLines = False
 
@@ -414,7 +417,7 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     if said:
         summ["B10"] = "WHAT THIS RESTS ON"; summ["B10"].font = _BOLD
         for n, line in enumerate(said):
-            summ.cell(11 + n, 2, line)
+            as_text(summ.cell(11 + n, 2), line)
     summ.sheet_view.showGridLines = False
     return wb
 
@@ -428,16 +431,16 @@ def generate_evm_workbook(meta: Dict[str, Any], periods: List[Dict[str, Any]]):
     e = wb.active; e.title = "EVM"
     e["A1"] = f"EARNED VALUE MANAGEMENT — {meta.get('project', '')}"; e["A1"].font = _TITLE
     e["A2"] = "BAC (Budget at Completion):"
-    bc = e["B2"]; bc.value = bac; bc.font = _INPUT; bc.number_format = _MONEY
+    bc = as_text(e["B2"], bac); bc.font = _INPUT; bc.number_format = _MONEY
     _header(e, 4, ["Period", f"PV ({ccy})", f"EV ({ccy})", f"AC ({ccy})",
                    "CV (EV-AC)", "SV (EV-PV)", "CPI (EV/AC)", "SPI (EV/PV)",
                    f"EAC ({ccy})", f"ETC ({ccy})", f"VAC ({ccy})"])
     r = 5
     for p in periods:
-        e.cell(r, 1, p.get("period", ""))
-        e.cell(r, 2, p.get("pv", 0)).font = _INPUT
-        e.cell(r, 3, p.get("ev", 0)).font = _INPUT
-        e.cell(r, 4, p.get("ac", 0)).font = _INPUT
+        as_text(e.cell(r, 1), p.get("period", ""))
+        as_text(e.cell(r, 2), p.get("pv", 0)).font = _INPUT
+        as_text(e.cell(r, 3), p.get("ev", 0)).font = _INPUT
+        as_text(e.cell(r, 4), p.get("ac", 0)).font = _INPUT
         e.cell(r, 5, f"=C{r}-D{r}").number_format = _MONEY          # CV = EV - AC
         e.cell(r, 6, f"=C{r}-B{r}").number_format = _MONEY          # SV = EV - PV
         e.cell(r, 7, f"=C{r}/D{r}").number_format = "0.000"        # CPI = EV / AC

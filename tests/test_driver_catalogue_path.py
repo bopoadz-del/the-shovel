@@ -349,8 +349,11 @@ def test_off_the_sheet_a_refusing_workflow_does_not_end_the_turn_with_its_reques
     ("request", {"x-fork-driver": "sheet", "x-fork-question-set": "frozen"}, True, True, "frozen"),
     ("request", {"x-fork-driver": " Sheet ", "x-fork-question-set": "Held-Back"}, True, True, "held_back"),
     ("request", {"x-fork-driver": "on", "x-fork-question-set": "frozen"}, True, None, ""),
-    ("request", {"x-fork-question-set": "teaching"}, False, None, ""),
-    ("request", {"x-fork-driver": "sheets"}, False, None, ""),
+    ("request", {"x-fork-question-set": "teaching"}, True, True, "teaching"),
+    ("request", {}, True, True, ""),
+    ("request", {"x-fork-driver": "off", "x-fork-question-set": "teaching"}, False, None, ""),
+    ("request", {"x-fork-driver": " OFF "}, False, None, ""),
+    ("request", {"x-fork-driver": "sheets", "x-fork-question-set": "frozen"}, True, True, "frozen"),
     ("", {"x-fork-driver": "sheet", "x-fork-question-set": "teaching"}, False, None, ""),
     ("on", {"x-fork-driver": "sheet"}, True, None, ""),
 ])

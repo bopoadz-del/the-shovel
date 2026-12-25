@@ -498,14 +498,18 @@ def test_a_passage_is_shown_with_its_document_page_and_layer(layer, source):
     assert cp._entry_for_record(rec) == {"source": source, "doc_id": "d7", "doc_name": "Kerbs.pdf", "page": 4, "chunk_index": 2}
 
 
-@pytest.mark.parametrize("told, rests", [("the kerb is 640 m, twice", True), ("lay the kerb", False)])
-def test_a_step_rests_on_what_was_given_or_it_does_not(told, rests):
+@pytest.mark.parametrize("told, worked, assumed, rests", [
+    ("the kerb is 640 m, twice", [], [], pt.SOURCE_CALCULATOR), ("lay the kerb", [], [], ""),
+    ("lay the kerb", [(640.0, "m")], [], pt.SOURCE_OWN), ("lay the kerb", [], [(640.0, "m")], ws.ASSUMPTION)])
+def test_a_step_rests_on_what_was_given_or_on_the_weakest_that_gave_it(told, worked, assumed, rests):
     messages = _turn(told)
     work = _sheet(messages, [_given(640, "m", "user")], {"operator": "add", "a": "g1", "b": "g1"})
-    rested = cp._rested(cp.build_evidence(None, messages, tool_passages=True), work)
-    assert rested("s1") is rests
-    traced = cp.figure_marks(["It comes to 1,280 m."], messages, work)[0]
-    assert (traced["source"] == pt.SOURCE_CALCULATOR) is rests
+    evidence = cp.build_evidence(None, messages, tool_passages=True)
+    rested = cp._rested(evidence, work, (worked, assumed, {}))
+    assert rested("s1") == rests
+    assert cp._rested(evidence, work, (worked, assumed, {"s1": pt.SOURCE_OWN}))("s1") == (pt.SOURCE_OWN if rests else "")
+    if not worked and not assumed:
+        assert (cp.figure_marks(["It comes to 1,280 m."], messages, work)[0]["source"] or "") == rests
 
 
 @pytest.mark.parametrize("value, marked", [("soon", {}), (640, {"checked": "user", "origin": {"kind": "user", "source": pt.SOURCE_USER}})])
@@ -538,13 +542,13 @@ def test_the_passages_used_are_those_named_or_put_in_front_of_the_model(handed, 
     assert [h.entry["doc_id"] for h in fs.used_by("", fs.Turn(held, [], PLAN[1], False))] == [PLAN[0]]
 
 
-@pytest.mark.parametrize("rests", [True, False])
+@pytest.mark.parametrize("rests", [pt.SOURCE_CALCULATOR, pt.SOURCE_OWN, ""])
 def test_the_lines_of_a_sheet_are_its_givens_and_its_steps(rests):
     messages = _turn("the kerb is 640 m")
     work = _sheet(messages, [_given(640, "m", "user")], {"operator": "add", "a": "g1", "b": "g1"})
     rows = fs.rows_of(work, [], lambda _step: rests)
     assert [(r.id, r.value, r.source["source"]) for r in rows] == [
-        ("g1", 640, pt.SOURCE_USER), ("s1", 1280, pt.SOURCE_CALCULATOR if rests else None)]
+        ("g1", 640, pt.SOURCE_USER), ("s1", 1280, rests or None)]
     assert fs.rows_of(None, [], lambda _step: rests) == [] == fs.rows_of({}, [], lambda _step: rests)
 
 

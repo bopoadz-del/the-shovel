@@ -58,10 +58,10 @@ def _boq_context(rows_per_chunk, chunks=5, seed=7):
 def test_a_retrieved_bill_of_thousands_of_numbers_costs_megabytes_not_gigabytes():
     ctx, _ = _boq_context(250)                      # ~3,750 numbers: the 2 GB case
     tracemalloc.start()
-    started = time.perf_counter()
+    started = time.thread_time()
     grounded = _cg_grounded_numbers(ctx, [USER, TOOL])
     ok = _cg_is_grounded(390.0, grounded)
-    elapsed = time.perf_counter() - started
+    elapsed = time.thread_time() - started
     _cur, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     assert ok

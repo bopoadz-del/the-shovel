@@ -352,14 +352,159 @@ def test_a_driver_answer_passes_the_exit_check_before_it_streams(monkeypatch):
 
 
 @pytest.mark.parametrize("mode,header,expected", [
-    ("", "on", False), ("request", "", False), ("request", "on", True),
-    ("1", "", True), ("request", "nope", False),
+    ("", "on", False), ("", "", False), ("request", "", True), ("request", "on", True),
+    ("1", "", True), ("request", "nope", True), ("request", "off", False), ("request", " OFF ", False),
 ])
 def test_driver_mode_can_be_asked_for_per_request(monkeypatch, mode, header, expected):
     monkeypatch.setenv("DRIVER_MODE", mode)
     driver.mark_request({driver.REQUEST_HEADER: header} if header else {})
     assert driver.enabled() is expected
+    monkeypatch.setenv("DRIVER_MODE", "")
     driver.mark_request({})
+
+
+@pytest.fixture
+def _unmarked():
+    """No door has marked this turn."""
+    marks = [(m, m.set(None)) for m in (driver._REQUESTED, driver._SHEET_REQUESTED, driver._ON_SHEET)]
+    yield
+    for mark, token in marks:
+        mark.reset(token)
+
+
+@pytest.mark.parametrize("mode,expected", [("request", True), ("", False)])
+def test_a_turn_no_door_marked_is_read_as_one_with_no_header(monkeypatch, _unmarked, mode, expected):
+    monkeypatch.setenv("DRIVER_MODE", mode)
+    assert driver.enabled() is expected and bool(driver.on_sheet()) is expected
+    assert driver._asked(driver._REQUESTED) is expected
+    assert driver.mark_project(False) is expected and driver.enabled() is expected
+    driver.mark_request({driver.REQUEST_HEADER: "off"})
+    assert driver.enabled() is False and not driver.on_sheet()
+
+
+def _drives(monkeypatch, *events):
+    """The driver answers with ``events``; what it was given is returned."""
+    given = []
+
+    async def driven(agent, **kwargs):
+        given.append(kwargs)
+        for event in events:
+            yield event
+
+    monkeypatch.setattr(loop, "stream", driven)
+    return given
+
+
+@pytest.mark.parametrize("words", [["The slab is ", "42 m3."], ["Nine days."]])
+@pytest.mark.parametrize("mode", ["request", "on"])
+def test_a_turn_read_whole_takes_the_same_route(monkeypatch, _unmarked, words, mode):
+    from app.agents.core.loop import _driven_chat
+
+    monkeypatch.setenv("DRIVER_MODE", mode)
+    given = _drives(monkeypatch, {"type": "tool_call", "name": "bill_rows_read"},
+                    {"type": "tool_result", "name": "bill_rows_read", "ok": True},
+                    *({"type": "token", "content": w} for w in words),
+                    {"type": "end", "steps": 2, "exports": [{"label": "Bill"}]})
+    heard, specialist = [], _agent()
+
+    async def old(*a, **k):
+        raise AssertionError("the old loop ran")
+
+    monkeypatch.setattr(type(specialist), "_chat_impl", old)
+    out = asyncio.run(specialist.chat("how much?", on_event=lambda name, event: heard.append(name),
+                                      _depth=1, _call_stack=["a", "driver-probe"]))
+    assert (out["status"], out["answer"], out["iterations"]) == ("success", "".join(words), 2)
+    assert [c["name"] for c in out["tool_calls"]] == ["bill_rows_read"]
+    assert out["exports"] == [{"label": "Bill"}]
+    assert heard == ["tool_call", "tool_result"]
+    assert given[0]["user_message"] == "how much?"
+    # a hand-off's depth and chain go with it, so the limit on hand-offs holds
+    assert (given[0]["_depth"], given[0]["_call_stack"]) == (1, ["a", "driver-probe"])
+    assert asyncio.run(_driven_chat(specialist, "again"))["answer"] == "".join(words)
+
+
+@pytest.mark.parametrize("message", ["Response timeout", "The language model did not answer."])
+def test_a_turn_that_failed_is_not_told_as_an_answer(monkeypatch, _unmarked, message):
+    monkeypatch.setenv("DRIVER_MODE", "request")
+    _drives(monkeypatch, {"type": "token", "content": "Half of "}, {"type": "error", "message": message},
+            {"type": "end"})
+    out = asyncio.run(_agent().chat("how much?"))
+    assert (out["status"], out["error"]) == ("error", message)
+
+
+@pytest.mark.parametrize("depth,chain", [(1, ["a", "b"]), (2, ["a", "b", "c"])])
+def test_the_driver_hands_its_depth_to_the_tools_it_runs(monkeypatch, depth, chain):
+    seen, ran = [], []
+    _no_retrieval(monkeypatch)
+    monkeypatch.setattr(llm, "call", _scripted([
+        {"role": "assistant", "content": "", "tool_calls": [_call("delegate_to_agent", {"agent_name": "a", "message": "?"}, "c1")]},
+        {"role": "assistant", "content": "Nine days."}], seen))
+    specialist = _agent()
+
+    async def tool(self, call, *a, **k):
+        ran.append((k.get("_depth"), k.get("_call_stack")))
+        return {"name": "delegate_to_agent", "ok": False, "result": {"status": "error", "error": "answer directly"}}
+
+    monkeypatch.setattr(type(specialist), "_run_tool_call", tool)
+
+    async def turn():
+        return [e async for e in loop.stream(specialist, "how long?", _depth=depth, _call_stack=chain)]
+
+    assert asyncio.run(turn())[-1]["type"] == "end"
+    assert ran == [(depth, chain)]
+
+
+@pytest.mark.parametrize("user,conv", [("u-1", "c-1"), ("u-2", "c-2")])
+def test_a_turn_the_old_loop_answers_leaves_one_line(monkeypatch, _unmarked, user, conv):
+    import logging
+
+    from app.agents.core import loop as turns
+
+    monkeypatch.setenv("DRIVER_MODE", "request")
+    driver.mark_request({driver.REQUEST_HEADER: "off"})
+    specialist, lines = _agent(), []
+
+    async def whole(self, *a, **k):
+        return {"status": "success", "answer": "old"}
+
+    async def streamed(self, **k):
+        yield {"type": "token", "content": "old"}
+        yield {"type": "end"}
+
+    monkeypatch.setattr(type(specialist), "_chat_impl", whole)
+    monkeypatch.setattr(type(specialist), "_chat_stream_impl", streamed)
+    monkeypatch.setattr(logging.getLogger("app.agents.core.loop"), "info", lambda text, *a, **k: lines.append(text % a if a else text))
+
+    async def both():
+        await specialist.chat("one", user_id=user, conversation_id=conv)
+        async for _ in specialist.chat_stream("two", user_id=user, conversation_id=conv):
+            pass
+
+    asyncio.run(both())
+    told = [line for line in lines if line.startswith("old loop:")]
+    assert told == [f"old loop: agent={specialist.name} user={user} conv={conv}"] * 2
+    turns._log_old_loop(specialist, None, None)
+    assert lines[-1] == f"old loop: agent={specialist.name} user=- conv=-"
+
+
+@pytest.mark.parametrize("header,answer", [(None, "driven"), ("sheet", "driven"), ("anything", "driven"), ("off", "old")])
+def test_the_door_that_answers_whole_takes_the_same_route(monkeypatch, header, answer):
+    from fastapi.testclient import TestClient
+
+    from app.agents.runtime import Agent
+    from app.main import app
+
+    monkeypatch.setenv("DRIVER_MODE", "request")
+    _drives(monkeypatch, {"type": "token", "content": "driven"}, {"type": "end"})
+
+    async def old(self, *a, **k):
+        return {"status": "success", "answer": "old", "tool_calls": []}
+
+    monkeypatch.setattr(Agent, "_chat_impl", old)
+    with TestClient(app) as client:
+        reply = client.post("/v1/agents/project-assistant/chat", json={"message": "hello"}, headers={
+            "Authorization": "Bearer " + DEV_KEY, **({"X-Fork-Driver": header} if header else {})})
+    assert reply.status_code == 200 and reply.json()["answer"].startswith(answer), reply.text
 
 
 def test_only_the_request_that_asks_takes_the_driver(monkeypatch):
@@ -381,7 +526,7 @@ def test_only_the_request_that_asks_takes_the_driver(monkeypatch):
     assert len(seen) == 1
 
 
-def test_a_request_that_does_not_ask_keeps_the_old_path(monkeypatch):
+def test_a_request_that_says_off_keeps_the_old_path(monkeypatch):
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -389,13 +534,13 @@ def test_a_request_that_does_not_ask_keeps_the_old_path(monkeypatch):
     monkeypatch.setenv("DRIVER_MODE", "request")
 
     async def no_driver(*a, **k):
-        raise AssertionError("the driver ran for a request that did not ask")
+        raise AssertionError("the driver ran for a request that said off")
         yield  # pragma: no cover
 
     monkeypatch.setattr(loop, "stream", no_driver)
     with TestClient(app) as client:
         text = client.post("/v1/chat/stream", json={"message": "hello", "history": []},
-                           headers={"Authorization": "Bearer " + DEV_KEY}).text
+                           headers={"Authorization": "Bearer " + DEV_KEY, "X-Fork-Driver": "off"}).text
     assert '"mode": "driver"' not in text
 
 

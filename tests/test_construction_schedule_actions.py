@@ -651,8 +651,7 @@ class TestResourceHistogramRealOrHonest:
     @pytest.mark.asyncio
     async def test_real_taskrsrc_produces_nonzero_histogram(self, container):
         import os
-        if not os.path.exists(_RESLOADED_XER):
-            pytest.skip("resource-loaded fixture missing")
+        assert os.path.exists(_RESLOADED_XER)
         r = await container.resource_histogram({}, {"schedule_file": _RESLOADED_XER, "work_weekdays": SUN_THU})
         assert r["status"] == "success"
         # Real man-hours from TASKRSRC target_qty (200+400+100), not zero.
@@ -672,8 +671,7 @@ class TestResourceHistogramRealOrHonest:
         # count man-hours from labor ONLY — never sum the material quantity.
         import os
         fx = "tests/fixtures/resource_loaded_mixed.xer"
-        if not os.path.exists(fx):
-            pytest.skip("mixed-resource fixture missing")
+        assert os.path.exists(fx)
         r = await container.resource_histogram({}, {"schedule_file": fx, "work_weekdays": SUN_THU})
         assert r["status"] == "success"
         assert r["resource_types_included"] == "RT_Labor"
@@ -687,8 +685,7 @@ class TestResourceHistogramRealOrHonest:
     @pytest.mark.asyncio
     async def test_xer_without_resources_activity_count_histogram(self, container):
         import os
-        if not os.path.exists(_NORSRC_XER):
-            pytest.skip("no-resource fixture missing")
+        assert os.path.exists(_NORSRC_XER)
         r = await container.resource_histogram({}, {"schedule_file": _NORSRC_XER, "work_weekdays": SUN_THU})
         assert r["status"] == "success"
         assert r["histogram_kind"] == "activity_count"
@@ -705,8 +702,7 @@ class TestResourceHistogramRealOrHonest:
     @pytest.mark.asyncio
     async def test_no_declared_week_asks_for_it(self, container, unit):
         import os
-        if not os.path.exists(_RESLOADED_XER):
-            pytest.skip("resource-loaded fixture missing")
+        assert os.path.exists(_RESLOADED_XER)
         r = await container.resource_histogram(
             {}, {"schedule_file": _RESLOADED_XER, "period_unit": unit})
         assert r["status"] == "error"

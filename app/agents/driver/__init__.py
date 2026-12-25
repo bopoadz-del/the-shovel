@@ -19,33 +19,38 @@ REQUEST_HEADER = "x-fork-driver"
 #: The REQUEST_HEADER value that asks for the catalogue path (the working
 #: sheet and a trace record) for this one turn, whatever the project's setting.
 SHEET = "sheet"
+#: The REQUEST_HEADER value that keeps the old loop for this one turn.
+OFF = "off"
 #: The header that names the question set a sheet turn is recorded under.
 QUESTION_SET_HEADER = "x-fork-question-set"
-_REQUESTED: "contextvars.ContextVar[bool]" = contextvars.ContextVar("driver_requested", default=False)
-_SHEET_REQUESTED: "contextvars.ContextVar[bool]" = contextvars.ContextVar("driver_sheet_requested", default=False)
+#: What this turn's request asked for; None until a door marks the turn. A turn
+#: no door marked is read as a request with no header.
+_REQUESTED: "contextvars.ContextVar[Optional[bool]]" = contextvars.ContextVar("driver_requested", default=None)
+_SHEET_REQUESTED: "contextvars.ContextVar[Optional[bool]]" = contextvars.ContextVar("driver_sheet_requested", default=None)
 _QUESTION_SET: "contextvars.ContextVar[str]" = contextvars.ContextVar("driver_question_set", default="")
 
 
 def mode() -> str:
-    """``off`` (default), ``on`` (every turn) or ``request`` (only turns that
-    ask with the ``X-Fork-Driver: on`` header -- driver mode measured on live
-    without changing anyone else's turn)."""
+    """``off`` (default), ``on`` (every turn) or ``request`` (every turn, with
+    the working sheet as the screen asks for it, except one that says
+    ``X-Fork-Driver: off`` -- the old loop, kept for comparison runs)."""
     raw = (os.getenv("DRIVER_MODE") or "").strip().lower()
     if raw in _TRUTHY:
         return "on"
     return "request" if raw == "request" else "off"
 
 
-def mark_request(headers: Mapping[str, Any], user_switched_on: bool = False) -> None:
-    """Call at a turn's arrival: remember whether this turn takes driver mode
-    -- the request asked for it, or an admin switched it on for the user --
-    and whether it asked for the catalogue path (``X-Fork-Driver: sheet``),
-    with the question set its trace record is filed under. Honoured only
-    when DRIVER_MODE=request."""
-    honoured = mode() == "request"
+def mark_request(headers: Mapping[str, Any]) -> None:
+    """Call at a turn's arrival. Every turn takes driver mode on the catalogue
+    path, with the question set its trace record is filed under, as the screen
+    asks for it with ``X-Fork-Driver: sheet``: a request with no header, or
+    with a value nobody defined, is read as that. ``on`` asks for driver mode
+    without the sheet; only an explicit ``off`` keeps the old loop. Honoured
+    only when DRIVER_MODE=request."""
     value = str(headers.get(REQUEST_HEADER) or "").strip().lower()
-    sheet = honoured and value == SHEET
-    _REQUESTED.set(honoured and (value in _TRUTHY or sheet or bool(user_switched_on)))
+    honoured = mode() == "request" and value != OFF
+    sheet = honoured and value not in _TRUTHY
+    _REQUESTED.set(honoured)
     _SHEET_REQUESTED.set(sheet)
     named = str(headers.get(QUESTION_SET_HEADER) or "").strip().lower().replace("-", "_")
     _QUESTION_SET.set(named if sheet else "")
@@ -57,11 +62,18 @@ def requested_question_set() -> str:
     return _QUESTION_SET.get()
 
 
+def _asked(mark: "contextvars.ContextVar[Optional[bool]]") -> bool:
+    """The turn's mark, or what a request with no header is read as when no
+    door marked the turn."""
+    marked = mark.get()
+    return mode() == "request" if marked is None else marked
+
+
 def enabled() -> bool:
     """Driver mode for this turn: on for every turn, asked for by the
     request, or the turn's project is on the catalogue path."""
     m = mode()
-    return m == "on" or (m == "request" and _REQUESTED.get()) or _ON_SHEET.get() is True
+    return m == "on" or (m == "request" and _asked(_REQUESTED)) or _ON_SHEET.get() is True
 
 
 def model() -> str:
@@ -116,13 +128,13 @@ def mark_project(on: Any) -> bool:
     context -- a mark set inside the thread would not reach the turn. Every
     later check of this turn (``enabled``, ``on_sheet``) reads the mark."""
     _ON_SHEET.set(bool(on))
-    return bool(on) or _SHEET_REQUESTED.get()
+    return bool(on) or _asked(_SHEET_REQUESTED)
 
 
 def on_sheet() -> Optional[bool]:
     """The turn's mark: True when its request asked for the sheet; else
     True / False once a door marked it, None when no door marked it."""
-    return True if _SHEET_REQUESTED.get() else _ON_SHEET.get()
+    return True if _asked(_SHEET_REQUESTED) else _ON_SHEET.get()
 
 
 # A turn ends when the model gives its answer: a reply that calls no tool. The

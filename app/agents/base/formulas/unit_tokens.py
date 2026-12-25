@@ -5,9 +5,11 @@ A unit is carried as its token: the names the unit table reads, those above
 the line and those under it ("m3/week", "day", "-" for a pure number). A
 product joins two tokens and a quotient turns the second over; what stands
 above and under the line then cancels through the table, so a day over a day is
-a pure number and a volume over a volume per day is a day. No unit is ever made
-by writing two names next to each other. The number is never changed here: two
-units of one kind at two scales (days over weeks) stay as they are.
+a pure number and a volume over a volume per day is a day. Two units of one kind
+at two scales cancel too, and so do lengths, areas and volumes: the number the
+scales leave is returned beside the unit (days over weeks is 1/7), and the
+caller multiplies by it. An hour against a day does not cancel: whether the day
+is 24 hours or a working day is asked for.
 """
 from __future__ import annotations
 
@@ -48,14 +50,28 @@ def name(token: Token) -> str:
     return "/".join((above, *token.per))
 
 
-def _cancels(a: str, b: str) -> bool:
-    """True when one unit over the other is a pure number: the same name, or
-    one kind at one scale in the table (two currencies never are)."""
+class DayOrHours(ValueError):
+    """An hour set against a day: 24 hours or a working day, nobody said."""
+
+
+#: Hours in a calendar day: from here up a time is counted in days.
+_DAY = 24.0
+
+
+def _over_scale(a: str, b: str) -> Optional[float]:
+    """How many of ``b`` one ``a`` is, when one over the other is a pure
+    number: the same name, or one kind in the table (two currencies never are,
+    nor two units that need a value nobody gave)."""
     if unit_key(a) == unit_key(b):
-        return True
+        return 1.0
     x, y = _known(a), _known(b)
-    return (x is not None and y is not None and x.dimension == y.dimension != "currency"
-            and (x.scale, x.offset, x.needs) == (y.scale, y.offset, y.needs))
+    if x is None or y is None or x.dimension != y.dimension or x.dimension == "currency":
+        return None
+    if (x.offset, x.needs) != (y.offset, y.needs) or (x.offset and x.scale != y.scale):
+        return None
+    if x.dimension == "time" and (x.scale < _DAY) != (y.scale < _DAY):
+        raise DayOrHours(f"{a} and {b}")
+    return x.scale / y.scale
 
 
 def length_power(unit: str) -> Optional[Tuple[str, int]]:
@@ -68,74 +84,120 @@ def length_power(unit: str) -> Optional[Tuple[str, int]]:
     return match.group(1), int(match.group(2) or 1)
 
 
-def _lengths_joined(of: List[str], per: List[str]) -> Tuple[List[str], List[str]]:
-    """Powers of one length written as one ("m3" over "m" is "m2"), where the
-    table names the power; otherwise left as they stand."""
-    for base in {p[0].lower(): p[0] for n in (*per, *of)[::-1] if (p := length_power(n))}.values():
-        ours = [n for n in (*of, *per) if (p := length_power(n)) and p[0].lower() == base.lower()]
-        net = sum(length_power(n)[1] * (1 if side is of else -1)
-                  for side in (of, per) for n in side if n in ours)
-        joined = base if abs(net) == 1 else f"{base}{abs(net)}"
-        if len(ours) < 2 or (net and length_power(joined) is None):
-            continue
-        place = next(i for i, n in enumerate(of if net > 0 else per) if n in ours) if net else 0
-        rest_of, rest_per = [n for n in of if n not in ours], [n for n in per if n not in ours]
-        if net:
-            (rest_of if net > 0 else rest_per).insert(place, joined)
-        of, per = rest_of, rest_per
-    return of, per
+#: The kinds a length makes when it is multiplied by itself, and the powers.
+_LENGTH_KINDS = {"length": 1, "area": 2, "volume": 3, "second moment of area": 4}
 
 
-def _struck(of: List[str], per: List[str]) -> Tuple[List[str], List[str]]:
+def _lengths_joined(of: List[str], per: List[str]) -> Tuple[float, List[str], List[str]]:
+    """The lengths, areas and volumes written as one power of one length ("m3"
+    over "m" is "m2", "m" times "mm" is "m2"), where the table names it;
+    otherwise left as they stand. The length kept is that of the highest power,
+    then of the longest unit. A unit that is no length's power (a litre, a
+    hectare) is joined in a product only: a litre per m2 is a rate."""
+    named = {n: p for n in (*of, *per) if (p := length_power(n))}
+    other = {n: ("m", _LENGTH_KINDS[u.dimension]) for n in (*of, *per)
+             if n not in named and (u := _known(n)) is not None and u.dimension in _LENGTH_KINDS}
+    ours = {**named, **other}
+    if other and any(n in ours for n in of) and any(n in ours for n in per):
+        ours = named
+    if sum(n in ours for n in (*of, *per)) < 2:
+        return 1.0, of, per
+    net = sum(ours[n][1] for n in of if n in ours) - sum(ours[n][1] for n in per if n in ours)
+    ranked = sorted(ours.values(), key=lambda p: (-p[1], -_known(p[0]).scale))
+    base = next((b for b, _ in ranked if not net or length_power(_power_name(b, abs(net)))), None)
+    if base is None:
+        return 1.0, of, per
+    factor = 1.0
+    for side, sign in ((of, 1), (per, -1)):
+        for n in side:
+            if n in ours:
+                factor = factor * _known(n).scale if sign > 0 else factor / _known(n).scale
+    factor /= _known(base).scale ** net
+    place = next(i for i, n in enumerate(of if net > 0 else per) if n in ours) if net else 0
+    rest_of, rest_per = [n for n in of if n not in ours], [n for n in per if n not in ours]
+    if net:
+        (rest_of if net > 0 else rest_per).insert(place, _power_name(base, abs(net)))
+    return float(f"{factor:.15g}"), rest_of, rest_per
+
+
+def _power_name(base: str, power: int) -> str:
+    return base if power == 1 else f"{base}{power}"
+
+
+def _struck(of: List[str], per: List[str]) -> Tuple[float, List[str], List[str]]:
     """What is left once each name above the line is struck out against one
-    under it that is the same unit."""
-    left = list(per)
-    kept = []
-    for n in of:
-        match = next((m for m in left if _cancels(n, m)), None)
-        if match is None:
-            kept.append(n)
-        else:
-            left.remove(match)
-    return kept, left
+    under it of the same kind, and the number the two scales leave. A name
+    goes against its own unit before it goes against another scale."""
+    kept, left, factor = list(of), list(per), 1.0
+    for same in (True, False):
+        for n in list(kept):
+            for m in left:
+                if same and unit_key(n) != unit_key(m):
+                    continue
+                scale = _over_scale(n, m)
+                if scale is not None:
+                    factor *= scale
+                    kept.remove(n)
+                    left.remove(m)
+                    break
+    return factor, kept, left
 
 
-def _pressures_opened(of: List[str], per: List[str]) -> Tuple[List[str], List[str]]:
-    """Each pressure written as its force over its area."""
+def _pressures_opened(of: List[str], per: List[str]) -> Tuple[float, List[str], List[str]]:
+    """Each pressure written as its force over its area; one the table names by
+    its size alone (a bar, a psi) as that many kN over m2."""
+    factor = 1.0
     out: Tuple[List[str], List[str]] = ([], [])
     for side, names in enumerate((of, per)):
         for n in names:
+            known = _known(n)
             force, area = _PRESSURE_IS.get(unit_key(n), (n, ""))
+            if not area and known is not None and known.dimension == "pressure":
+                force, area = _PRESSURE_IS["kpa"]
+                factor = factor / known.scale if side else factor * known.scale
             out[side].append(force)
             if area:
                 out[1 - side].append(area)
-    return out
+    return factor, out[0], out[1]
 
 
-def reduced(token: Token) -> Token:
-    """``token`` with everything that cancels cancelled."""
-    plain = _lengths_joined(*_struck(list(token.of), list(token.per)))
-    opened = _lengths_joined(*_struck(*_pressures_opened(*plain)))
+def _cancelled(of: List[str], per: List[str]) -> Tuple[float, List[str], List[str]]:
+    struck, of, per = _struck(of, per)
+    joined, of, per = _lengths_joined(of, per)
+    return struck * joined, of, per
+
+
+def reduced(token: Token) -> Tuple[float, Token]:
+    """``token`` with everything that cancels cancelled, and the number the
+    scales leave: one ``token`` is that many of the unit returned."""
+    plain, of, per = _cancelled(list(token.of), list(token.per))
+    opening, o_of, o_per = _pressures_opened(of, per)
+    opened, o_of, o_per = _cancelled(o_of, o_per)
     # A pressure is opened only where that leaves less to say.
-    best = opened if sum(map(len, opened)) < sum(map(len, plain)) else plain
-    return Token(tuple(best[0]), tuple(best[1]))
+    if len(o_of) + len(o_per) < len(of) + len(per):
+        return plain * opening * opened, Token(tuple(o_of), tuple(o_per))
+    return plain, Token(tuple(of), tuple(per))
 
 
-def times(a: str, b: str) -> str:
-    """The unit of a value in ``a`` times one in ``b``."""
+def times(a: str, b: str) -> Tuple[float, str]:
+    """A value in ``a`` times one in ``b``: the number to multiply the bare
+    product by, and its unit."""
     x, y = read(a), read(b)
     if not (x.per or y.per) and x.of and y.of:
         # A count of things each measured in a unit is that unit.
         counts = [all((u := _known(n)) is not None and u.dimension == "count" for n in t.of) for t in (x, y)]
         if any(counts):
-            return PURE if all(counts) else name(y if counts[0] else x)
-    return name(reduced(Token(x.of + y.of, x.per + y.per)))
+            return 1.0, PURE if all(counts) else name(y if counts[0] else x)
+    factor, token = reduced(Token(x.of + y.of, x.per + y.per))
+    return factor, name(token)
 
 
-def over(a: str, b: str) -> str:
-    """The unit of a value in ``a`` divided by one in ``b``."""
+def over(a: str, b: str) -> Tuple[float, str]:
+    """A value in ``a`` divided by one in ``b``: the number to multiply the
+    bare quotient by, and its unit."""
     x, y = read(a), read(b)
-    return name(reduced(Token(x.of + y.per, x.per + y.of)))
+    factor, token = reduced(Token(x.of + y.per, x.per + y.of))
+    return factor, name(token)
 
 
 # -- the panel ------------------------------------------------------------------------

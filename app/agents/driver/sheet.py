@@ -51,10 +51,16 @@ import re
 from collections.abc import Sequence
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.agents.provenance_trail import SOURCE_OWN
+
 #: Fields of the sheet the model may write. ``steps`` and ``done`` are code's.
 MODEL_FIELDS = ("givens", "plan", "missing")
 
 STEP_STATUSES = ("done", "failed", "waiting_input")
+
+#: The ``source`` of a given that is the model's own assumption (a general
+#: factor neither the project nor the platform gives; its reason is in ``what``).
+ASSUMPTION = "assumption"
 
 _GIVEN_ID = re.compile(r"^g\d+$")
 _STEP_ID = re.compile(r"^s\d+$")
@@ -531,11 +537,13 @@ def mark_given(sheet: Dict[str, Any], is_given: Any, origin_of: Any = None) -> D
     against what the turn holds: a document and its page, the user, a tool, a
     step; or the words written, when nothing named by them holds the figure.
     ``checked`` says who gave it (``"user"``, ``"calculator"``, ``"passage"``,
-    ``"tool"``): the kind of a source that was confirmed, else what
-    ``is_given`` finds. Both are code's: an update from the model cannot set
-    them, a given whose value or unit changes loses them (``apply_update``
-    writes the given anew), and one that stays the same keeps them into the
-    next turn."""
+    ``"tool"``, and ``SOURCE_OWN`` for the model's own working): the kind of a
+    source that was confirmed, else what ``is_given`` finds. Both are code's: an
+    update from the model cannot set them, a given whose value or unit changes
+    loses them (``apply_update`` writes the given anew), and one that stays the
+    same keeps them into the next turn. Own working and an assumption are the
+    weakest: whoever else gives the same quantity takes their place, and own
+    working never turns an assumption into a given."""
     from app.agents.figure_sources import CHECKED
 
     out = copy.deepcopy(sheet)
@@ -544,17 +552,35 @@ def mark_given(sheet: Dict[str, Any], is_given: Any, origin_of: Any = None) -> D
         if number is None:
             continue
         origin = given.get("origin") or {}
-        if origin_of is not None and not origin.get("source"):
-            origin = origin_of(given, out) or {}
-            if origin:
-                given["origin"] = origin
-        if given.get("checked"):
+        weak = origin.get("source") in (SOURCE_OWN, ASSUMPTION)
+        if origin_of is not None and (weak or not origin.get("source")):
+            found = origin_of(given, out) or {}
+            if found and (found.get("source") or not weak):
+                origin = given["origin"] = found
+        if given.get("checked") not in (None, "", SOURCE_OWN) or origin.get("source") == ASSUMPTION:
             continue
         by = (CHECKED[origin["kind"]] if origin.get("source") and not origin.get("in_words")
               else is_given(number, str(given.get("unit") or "")))
-        if by:
+        if by and not (by == SOURCE_OWN and is_assumption(given)):
             given["checked"] = by if isinstance(by, str) else True
     return out
+
+
+def is_assumption(given: Any) -> bool:
+    """True for a given the model wrote as its assumption and that nobody
+    else gave: the user, a passage or a checked tool that gives the same
+    quantity makes it theirs (``mark_given``)."""
+    return (isinstance(given, dict) and str(given.get("source") or "").strip().lower() == ASSUMPTION
+            and given.get("checked") in (None, "", SOURCE_OWN))
+
+
+def givens_under(sheet: Dict[str, Any], step_id: str) -> List[Dict[str, Any]]:
+    """Every given ``step_id`` rests on, its own and those of the steps it is
+    worked from, each once."""
+    plan = {p.get("id"): p for p in sheet.get("plan") or [] if isinstance(p, dict)}
+    read = {ref for sid in [step_id, *_upstream(sheet, step_id)]
+            for value in ((plan.get(sid) or {}).get("inputs") or {}).values() for ref in _refs(value)}
+    return [g for g in sheet.get("givens") or [] if isinstance(g, dict) and g.get("id") in read]
 
 
 def rests_on(sheet: Dict[str, Any], step_id: str) -> List[float]:
@@ -579,7 +605,7 @@ def for_panel(sheet: Dict[str, Any]) -> Dict[str, Any]:
 def input_units(sheet: Dict[str, Any], step_id: str) -> List[str]:
     """The units written on every quantity a step's result rests on, checked
     or not, followed back as ``rests_quantities`` follows them."""
-    unchecked = [{k: v for k, v in g.items() if k != "checked"}
+    unchecked = [{k: v for k, v in g.items() if k not in ("checked", "source")}
                  for g in sheet.get("givens") or [] if isinstance(g, dict)]
     return list(dict.fromkeys(unit for _n, unit in rests_quantities({**sheet, "givens": unchecked}, step_id) if unit))
 
@@ -587,7 +613,8 @@ def input_units(sheet: Dict[str, Any], step_id: str) -> List[str]:
 def rests_quantities(sheet: Dict[str, Any], step_id: str) -> List[Tuple[float, str]]:
     """The quantities a step's result rests on that nothing has checked yet,
     each as (number, unit): every given it reads that code has not marked
-    ``checked`` (``mark_given``), with the unit the model wrote on it, and
+    ``checked`` (``mark_given``) and that is not written as an assumption
+    (``is_assumption``: known for what it is), with the unit the model wrote on it, and
     every quantity written in the plan itself, followed back through the
     earlier steps it reads. The model wrote each of them, so a result is
     only as sourced as these are; who reads this list checks each one --
@@ -614,7 +641,7 @@ def rests_quantities(sheet: Dict[str, Any], step_id: str) -> List[Tuple[float, s
                     elif isinstance(item, str) and _GIVEN_ID.match(item):
                         given = givens.get(item) or {}
                         number = _figure(given)
-                        if number is not None and not given.get("checked"):
+                        if number is not None and not given.get("checked") and not is_assumption(given):
                             found.append((number, str(given.get("unit") or "")))
                     else:
                         found.extend(written_quantities(item) if written_numbers(item) else [])
@@ -624,7 +651,7 @@ def rests_quantities(sheet: Dict[str, Any], step_id: str) -> List[Tuple[float, s
             elif isinstance(ref, str) and _GIVEN_ID.match(ref):
                 given = givens.get(ref) or {}
                 number = _figure(given)
-                if number is not None and not given.get("checked"):
+                if number is not None and not given.get("checked") and not is_assumption(given):
                     found.append((number, str(given.get("unit") or "")))
             else:
                 # A literal the reader below finds no number in, while the
@@ -719,6 +746,13 @@ def render(sheet: Dict[str, Any]) -> str:
 
 #: The kind of catalogue entry a plan step runs through ``run_step``.
 FORMULA_ENTRY = "formula"
+
+
+def entry_name(entry: Any) -> str:
+    """The calculation an entry names: "pile_volume" for "formula:pile_volume",
+    and the entry itself when it is written with no kind."""
+    text = str(entry or "").strip()
+    return text.partition(":")[2].strip() or text
 
 
 def open_steps(sheet: Dict[str, Any]) -> List[str]:
@@ -957,9 +991,14 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "",
         closed["done"] = is_done(closed)
         return closed
 
+    if spec is None and formula_registry.get(entry_name(plan.get("entry"))) is not None:
+        return _end(status="failed", error=(f"{plan.get('entry')!r} is not written as a step runs it: "
+                                            f"write the entry as {FORMULA_ENTRY}:<name>"))
     if spec is None:
-        return _end(status="failed", error=(f"{plan.get('entry')!r} is not a registered formula; "
-                                            f"a step runs an entry written as {FORMULA_ENTRY}:<name>"))
+        from app.agents.driver.tools import no_such_calculator
+
+        told = no_such_calculator(entry_name(plan.get("entry")))
+        return _end(status="failed", error=told["error"], use=told["use"])
     values, problems = resolve_inputs(out, step_id)
     if problems:
         return _end(status="failed", error="; ".join(problems))
@@ -1032,6 +1071,13 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "",
     taken = defaults_taken(spec, name, supplied, result)
     if taken:
         done["defaults_used"] = taken
+    # A given it reads that is the model's own assumption is recorded as a
+    # default is: the step runs, and the answer says what was assumed.
+    own_refs = {ref for value in (plan.get("inputs") or {}).values() for ref in _refs(value)}
+    assumed = [{k: g.get(k) for k in ("id", "what", "value", "unit")}
+               for g in out.get("givens") or [] if g.get("id") in own_refs and is_assumption(g)]
+    if assumed:
+        done["assumptions_used"] = assumed
     upstream = rests_on_defaults(out, step_id)
     if upstream:
         done["rests_on_defaults"] = upstream
@@ -1070,14 +1116,15 @@ def _upstream(sheet: Dict[str, Any], step_id: str) -> List[str]:
 
 
 def rests_on_defaults(sheet: Dict[str, Any], step_id: str) -> List[Dict[str, Any]]:
-    """The done steps ``step_id`` rests on that took a default: each with
-    what it keeps (``result`` or ``results``) and the defaults it took."""
+    """The done steps ``step_id`` rests on that took a default or read an
+    assumption: each with what it keeps (``result`` or ``results``) and the
+    defaults and assumptions it took."""
     out = []
     for sid in _upstream(sheet, step_id):
         st = _step(sheet, sid) or {}
-        if _kept(st) and st.get("defaults_used"):
-            out.append({"step": sid, **{k: copy.deepcopy(st[k]) for k in ("result", "results", "defaults_used")
-                                        if k in st}})
+        if _kept(st) and (st.get("defaults_used") or st.get("assumptions_used")):
+            out.append({"step": sid, **{k: copy.deepcopy(st[k]) for k in (
+                "result", "results", "defaults_used", "assumptions_used") if k in st}})
     return out
 
 
@@ -1097,9 +1144,26 @@ def _figure_label(step: Dict[str, Any]) -> str:
     return render._label_without_unit(str(kept[0].get("name") or ""), str(kept[0].get("unit") or "").strip())
 
 
+def _assumption_words(sheet: Dict[str, Any], step: Dict[str, Any]) -> List[str]:
+    """The assumptions a step read, each as "<what, with its reason>: <value>".
+    One that somebody has given since is theirs and is not said."""
+    from app.agents.base.formulas import unit_tokens
+    from app.agents.driver import render
+
+    still = {g.get("id") for g in sheet.get("givens") or [] if is_assumption(g)}
+    out = []
+    for row in step.get("assumptions_used") or []:
+        if row.get("id") in still:
+            unit = unit_tokens.shown(str(row.get("unit") or ""), row.get("value"))
+            what = str(row.get("what") or "").strip().rstrip(".:;") or "a general figure"
+            out.append(f"{what}: {render._value(row.get('value')) or row.get('value')} {unit}".strip())
+    return out
+
+
 def assumed_lines(sheet: Any) -> List[str]:
     """What the turn assumed, for the user: each assumption (an input and the
-    value taken for it) is said once, with every figure it touches named once
+    value taken for it, or a given the model wrote as its assumption, with its
+    reason) is said once, with every figure it touches named once
     -- the figures of the steps that took it, then those carried from them.
     Assumptions that touch the same figures share one line. An assumption is
     said because a step took the default, a fact the sheet holds; nothing
@@ -1115,8 +1179,9 @@ def assumed_lines(sheet: Any) -> List[str]:
         later = [_figure_label(s) for s in done
                  if any(r.get("step") == st.get("id") for r in s.get("rests_on_defaults") or [])]
         entry = str(st.get("entry") or "").partition(":")[2]
-        for row in render.assumed_defaults(entry, st.get("defaults_used")):
-            figures, carried = touched.setdefault(render.assumed_words([row]), ([], []))
+        taken = [render.assumed_words([row]) for row in render.assumed_defaults(entry, st.get("defaults_used"))]
+        for words in taken + _assumption_words(sheet, st):
+            figures, carried = touched.setdefault(words, ([], []))
             figures.append(_figure_label(st))
             carried.extend(later)
     lines: Dict[Tuple[Tuple[str, ...], Tuple[str, ...]], List[str]] = {}

@@ -26,6 +26,8 @@ from openpyxl.chart import BarChart, PieChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter, range_boundaries
 
+from app.lib.xlsx_cell_text import as_text
+
 # Professional-finance palette (dark blue header, per the style spec).
 _HDR_FILL = PatternFill("solid", fgColor="122B49")
 _HDR_FONT = Font(bold=True, color="FFFFFF")
@@ -54,7 +56,7 @@ def generate_cost_boq(
     det.title = "BOQ_Detail"
     det["B2"] = "DETAILED BILL OF QUANTITIES"
     det["B2"].font = _TITLE
-    det["B3"] = meta.get("project", "")
+    as_text(det["B3"], meta.get("project", ""))
     hdr = 5
     for j, h in enumerate(
         ["Item No", "Description", "Unit", "Quantity", f"Rate ({ccy})",
@@ -67,15 +69,18 @@ def generate_cost_boq(
     r = hdr + 1
     subtotal_rows: List[tuple] = []  # (category_name, subtotal_row)
     for cat in categories:
-        det.cell(row=r, column=2, value=cat["name"]).font = _CAT
+        as_text(det.cell(row=r, column=2), cat["name"]).font = _CAT
         r += 1
         start = r
         for it in cat.get("items", []):
-            det.cell(row=r, column=2, value=it.get("item_no", ""))
-            det.cell(row=r, column=3, value=it.get("description", ""))
-            det.cell(row=r, column=4, value=it.get("unit", ""))
-            qc = det.cell(row=r, column=5, value=it.get("qty", 0)); qc.font = _INPUT
-            rc = det.cell(row=r, column=6, value=it.get("rate", 0)); rc.font = _INPUT; rc.number_format = _MONEY
+            # What a bill says is written as words (as_text): a description
+            # that starts with "=" is not a formula. Only the cells this
+            # generator builds below are live.
+            as_text(det.cell(row=r, column=2), it.get("item_no", ""))
+            as_text(det.cell(row=r, column=3), it.get("description", ""))
+            as_text(det.cell(row=r, column=4), it.get("unit", ""))
+            qc = as_text(det.cell(row=r, column=5), it.get("qty", 0)); qc.font = _INPUT
+            rc = as_text(det.cell(row=r, column=6), it.get("rate", 0)); rc.font = _INPUT; rc.number_format = _MONEY
             ac = det.cell(row=r, column=7, value=f"=E{r}*F{r}"); ac.number_format = _MONEY  # LIVE
             # Rate provenance -- which rates are backed by data and which are
             # fallback guesses. A real MEP bill priced a 9,971 sump pump at a
@@ -88,13 +93,13 @@ def generate_cost_boq(
                 n = it.get("n")
                 if n:
                     basis += f" n={n}"
-                bc = det.cell(row=r, column=8, value=basis)
+                bc = as_text(det.cell(row=r, column=8), basis)
                 low = basis.lower()
                 if "no rate" in low or "weak" in low or "fallback" in low:
                     bc.font = Font(color="B45309", italic=True)  # amber: check me
             r += 1
         end = r - 1
-        det.cell(row=r, column=2, value=f"Subtotal - {cat['name']}").font = _BOLD
+        as_text(det.cell(row=r, column=2), f"Subtotal - {cat['name']}").font = _BOLD
         st = det.cell(row=r, column=7, value=f"=SUM(G{start}:G{end})")
         st.font, st.number_format = _BOLD, _MONEY
         subtotal_rows.append((cat["name"], r))
@@ -112,7 +117,7 @@ def generate_cost_boq(
     sr = first
     for i, (name, det_row) in enumerate(subtotal_rows, start=1):
         summ.cell(row=sr, column=2, value=i)
-        summ.cell(row=sr, column=3, value=name)
+        as_text(summ.cell(row=sr, column=3), name)
         ac = summ.cell(row=sr, column=4, value=f"=BOQ_Detail!G{det_row}")
         ac.font, ac.number_format = _XREF, _MONEY  # green cross-sheet link
         sr += 1
@@ -129,11 +134,11 @@ def generate_cost_boq(
 
     # ── Cover (first sheet) ─────────────────────────────────────────────────
     cov = wb.create_sheet("Cover", 0)
-    cov["B2"] = meta.get("title", "Bill of Quantities"); cov["B2"].font = Font(bold=True, size=18)
-    cov["B4"] = "Project:"; cov["C4"] = meta.get("project", "")
-    cov["B5"] = "Location:"; cov["C5"] = meta.get("location", "")
-    cov["B6"] = "Currency:"; cov["C6"] = ccy
-    cov["B7"] = "Date:"; cov["C7"] = meta.get("date", "")
+    as_text(cov["B2"], meta.get("title", "Bill of Quantities")).font = Font(bold=True, size=18)
+    cov["B4"] = "Project:"; as_text(cov["C4"], meta.get("project", ""))
+    cov["B5"] = "Location:"; as_text(cov["C5"], meta.get("location", ""))
+    cov["B6"] = "Currency:"; as_text(cov["C6"], ccy)
+    cov["B7"] = "Date:"; as_text(cov["C7"], meta.get("date", ""))
     cov["B9"] = "Contractor Cost Summary"; cov["B9"].font = _BOLD
     cov["B10"] = "Construction Cost"
     cc = cov["C10"]; cc.value = f"=IFERROR(BOQ_Summary!D{total_row},0)"; cc.font = _XREF; cc.number_format = _MONEY
@@ -148,7 +153,7 @@ def generate_cost_boq(
     ch.cell(row=5, column=2, value="Category"); ch.cell(row=5, column=3, value=f"Amount ({ccy})")
     cr = 6
     for i, (name, _det_row) in enumerate(subtotal_rows):
-        ch.cell(row=cr, column=2, value=name)
+        as_text(ch.cell(row=cr, column=2), name)
         ch.cell(row=cr, column=3, value=f"=BOQ_Summary!D{first + i}").number_format = _MONEY
         cr += 1
     last_chart = cr - 1

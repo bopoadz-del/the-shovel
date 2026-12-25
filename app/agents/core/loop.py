@@ -42,9 +42,16 @@ def _log_turn_timing(marks: dict, conversation_id: str | None, steps: dict | Non
 
 # ── Public chat API ───────────────────────────────────────────────────
 async def chat(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-    """One turn. Identical retrievals within it are answered once
-    (vector_store turn memo); see ``_chat_impl``."""
+    """One turn, on the route ``chat_stream`` takes. On the old loop,
+    identical retrievals within it are answered once (vector_store turn memo);
+    see ``_chat_impl``."""
     import importlib
+
+    from app.agents import driver
+
+    if driver.enabled():
+        return await _driven_chat(self, *args, **kwargs)
+    _log_old_loop(self, kwargs.get("user_id"), kwargs.get("conversation_id"))
 
     from app.core.offload import off_loop
 
@@ -70,6 +77,64 @@ async def chat(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         _calc_words._CURRENT_ASK.reset(ask_token)
         answer_exit.reset_turn(turn_token)
         end_turn_memo(token)
+
+
+async def _driven_chat(
+    self,
+    user_message: str,
+    history: list[dict[str, str]] | None = None,
+    api_key: str | None = None,
+    project_id: str | None = None,
+    conversation_id: str | None = None,
+    on_event: Callable[[str, dict[str, Any]], None | Awaitable[None]] | None = None,
+    user_id: str | None = None,
+    _depth: int = 0,
+    _call_stack: list[str] | None = None,
+) -> dict[str, Any]:
+    """The driver's turn for a caller that reads no stream: its words, its
+    tool calls and what its end event says, in ``_chat_impl``'s shape."""
+    import inspect
+
+    words: list[str] = []
+    calls: list[dict[str, Any]] = []
+    end: dict[str, Any] = {}
+    failure = ""
+    async for event in self.chat_stream(
+        user_message, history=history, api_key=api_key, user_id=user_id, project_id=project_id,
+        conversation_id=conversation_id, _depth=_depth, _call_stack=_call_stack,
+    ):
+        kind = event.get("type")
+        if kind == "token":
+            words.append(str(event.get("content") or ""))
+        elif kind == "tool_call":
+            calls.append({"name": event.get("name") or event.get("tool")})
+        elif kind == "error":
+            failure = str(event.get("message") or "The turn did not complete.")
+        elif kind == "end":
+            end = event
+        if on_event is not None and kind in ("tool_call", "tool_result"):
+            heard = on_event(kind, event)
+            if inspect.isawaitable(heard):
+                await heard
+    return {
+        "status": "error" if failure else "success",
+        **({"error": failure} if failure else {}),
+        "answer": "".join(words),
+        "tool_calls": calls,
+        "iterations": end.get("steps", 0),
+        "sources": end.get("sources") or [],
+        "provenance": end.get("provenance") or [],
+        "exports": end.get("exports") or [],
+    }
+
+
+def _log_old_loop(agent: Any, user_id: str | None, conversation_id: str | None) -> None:
+    """One line for every turn the old loop answers, so they can be counted
+    and traced to who sent them."""
+    import logging
+
+    logging.getLogger("app.agents.core.loop").info(
+        "old loop: agent=%s user=%s conv=%s", getattr(agent, "name", ""), user_id or "-", conversation_id or "-")
 
 
 def _user_message_of(agent: Any, args: tuple, kwargs: dict) -> str:
@@ -911,11 +976,12 @@ async def chat_stream(
                 # the driver with the working sheet (DESIGN V2); the profile
                 # is read in a thread, never on the event loop.
                 on_sheet = driver.on_sheet()
-                if on_sheet is None and not _depth and project_id:
+                if on_sheet is None and project_id:
                     # A door that did not mark the turn: read the setting here.
                     on_sheet = driver.mark_project(await off_loop(driver.catalogue_path, project_id, user_id))
-                on_sheet = bool(on_sheet) and not _depth
-                if (driver.enabled() or on_sheet) and not _depth:
+                # A turn another turn started (delegate_to_agent) takes the
+                # same route as the one that started it.
+                if driver.enabled() or on_sheet:
                     # Driver mode (F-DRIVER Phase B, DRIVER_MODE): the model
                     # drives the turn; same deadline, heartbeat and guarantee.
                     from app.agents.driver import loop as driver_loop
@@ -928,9 +994,10 @@ async def chat_stream(
                         self, user_message=user_message, history=history,
                         project_id=project_id, conversation_id=conversation_id,
                         user_id=user_id, api_key=api_key, sheet_mode=bool(on_sheet),
-                        attached_documents=attached_documents,
+                        attached_documents=attached_documents, _depth=_depth, _call_stack=_call_stack,
                     )
                 else:
+                    _log_old_loop(self, user_id, conversation_id)
                     events = self._chat_stream_impl(
                         user_message=user_message,
                         history=history,

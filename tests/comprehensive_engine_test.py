@@ -39,6 +39,7 @@ def test_group(name):
             print(f"  {name}: {RESULTS['groups'][name]['passed']} passed, {RESULTS['groups'][name]['failed']} failed")
             for err in errs:
                 print(f"    ERROR: {err}")
+            assert not errs, f"{name}: " + "; ".join(errs)
         return wrapper
     return decorator
 
@@ -267,22 +268,14 @@ if __name__ == "__main__":
     print("=" * 70)
     print()
 
-    test_activity_types()
-    test_status_risk()
-    test_all_activity_types()
-    test_blocking_overdue()
-    test_activity_graph()
-    test_dependency_rules()
-    test_trigger_analysis()
-    test_cascade()
-    test_health_aggregator()
-    test_workflow_templates()
-    test_cross_domain_reasoner()
-    test_learning_duration()
-    test_learning_procurement()
-    test_learning_defects()
-    test_learning_templates()
-    test_e2e()
+    for group in (test_activity_types, test_status_risk, test_all_activity_types, test_blocking_overdue,
+                  test_activity_graph, test_dependency_rules, test_trigger_analysis, test_cascade,
+                  test_health_aggregator, test_workflow_templates, test_cross_domain_reasoner, test_learning_duration,
+                  test_learning_procurement, test_learning_defects, test_learning_templates, test_e2e):
+        try:
+            group()
+        except AssertionError:
+            pass  # counted and printed; the exit code below says it
 
     total = RESULTS["passed"] + RESULTS["failed"]
     score = (RESULTS["passed"] / total * 100) if total > 0 else 0

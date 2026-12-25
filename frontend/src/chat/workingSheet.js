@@ -68,6 +68,7 @@ export function checkedWord(checked) {
   if (checked === 'calculator') return 'a calculation'
   if (checked === 'passage') return 'a retrieved passage'
   if (checked === 'tool') return 'a platform look-up'
+  if (checked === 'own_working') return 'own working'
   if (checked === true || (typeof checked === 'string' && checked.trim())) return 'a checked value'
   return ''
 }
@@ -80,6 +81,8 @@ export function originWords(origin) {
   if (origin.source === 'user_input') {
     return origin.in_words ? 'your words (not written in these digits)' : 'your words'
   }
+  if (origin.source === 'own_working') return 'own working'
+  if (origin.source === 'assumption') return 'an assumption'
   if (origin.source === 'calculator') return origin.kind === 'tool' ? 'a platform look-up' : 'a calculation'
   const page = Number.isInteger(origin.page) ? `p. ${origin.page}` : ''
   return [String(origin.doc_name ?? '').trim() || 'a retrieved passage', page].filter(Boolean).join(', ')
