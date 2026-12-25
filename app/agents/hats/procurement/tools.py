@@ -10,15 +10,11 @@ from typing import Any
 
 from app.agents.core.tool_registry import ToolCall, tool
 from app.lib.formula_registry import Param
+from app.lib.written_number import read_number
 
-# A plain number, after thousands separators are removed. Rejects anything
-# float() would also reject, without catching the exception.
-_PLAIN_NUMBER = re.compile(
-    r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$"
-)
 # A leading number and whatever unit words follow it ("40 m", "1,500 per m").
 _LEADING_MEASURE = re.compile(
-    r"^(?P<num>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(?P<rest>.*)$"
+    r"^(?P<num>[+-]?(?:\d[\d.,]*|\.\d+)(?:[eE][+-]?\d+)?)\s*(?P<rest>.*)$"
 )
 
 # Row lists the generator reads. Field names come from the BOQ column map
@@ -38,11 +34,8 @@ def _coerce_boq_number(value: Any) -> Any:
     if isinstance(value, (int, float)):
         return value
     if isinstance(value, str):
-        text = value.strip().replace(",", "")
-        if not _PLAIN_NUMBER.match(text):
-            return None
-        number = float(text)
-        if "." not in text and "e" not in text.lower() and number.is_integer():
+        number = read_number(value)
+        if number is not None and number.is_integer() and not re.search(r"[.eE]", value):
             return int(number)
         return number
     return None
@@ -54,7 +47,7 @@ def _coerce_measure(value: Any) -> tuple[Any, str | None]:
     number = _coerce_boq_number(value)
     if number is not None or not isinstance(value, str):
         return number, None
-    text = value.strip().replace(",", "")
+    text = value.strip()
     match = _LEADING_MEASURE.match(text)
     if not match:
         return None, None

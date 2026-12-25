@@ -15,6 +15,7 @@ from app.core import doc_index as _doc_index  # noqa: F401
 from app.core import file_crypto as _file_crypto  # noqa: F401
 from app.core.universal_base import UniversalBlock
 from app.lib.boq_units import reconcile_unit
+from app.lib.written_number import read_number
 
 _logger = logging.getLogger(__name__)
 
@@ -652,38 +653,52 @@ class BOQProcessorBlock(UniversalBlock):
         )
         # Drop trailing punctuation ("Qty.", "Item No.").
         n = n.rstrip(" .,:;")
-        n = n.lower().replace(" ", "_").replace("/", "_").replace("-", "_")
+        n = n.lower().replace(".", "").replace(" ", "_").replace("/", "_").replace("-", "_")
         # Collapse repeats of underscore so 'item__no' becomes 'item_no'.
         n = re.sub(r"_+", "_", n).strip("_")
         return n
 
+    @staticmethod
+    def _numbers_its_rows(ncol: str) -> bool:
+        """True for a header with a numbering word after the word it numbers
+        ('item_no', 'drawing_number_ref'): it labels rows. Alone ('no'), leading
+        ('no_of_units') or totalled ('total_no'), the same word is a count."""
+        first, *rest = ncol.split("_")
+        return first != "total" and any(w in ("no", "number") for w in rest)
+
     def _resolve_columns(self, columns: List[str]) -> Dict[str, str]:
         """Map alias-set field names to actual DataFrame column names.
 
-        Two-pass: exact normalized match first (cheap, deterministic), then
-        substring match against the same alias set as a fallback so columns
-        like 'unit_rate_in_sar' still resolve when the prefix is recognised.
+        Two passes: an exact normalized match first, then an alias inside a
+        longer header ('unit_rate_in_sar'), the longest alias first whatever
+        its field, so 'unit_rate' beats 'unit'. A column answers one field
+        only: a rate column is never also the unit or the total.
         """
         resolved: Dict[str, str] = {}
         normalized = [self._normalize_col(c) for c in columns]
-        for field, candidates in self._COL_MAP.items():
-            chosen_idx = None
-            # Pass 1: exact normalized match.
-            for c in candidates:
-                if c in normalized:
-                    chosen_idx = normalized.index(c)
-                    break
-            # Pass 2: substring match (longest alias first so "unit_rate" beats "unit").
-            if chosen_idx is None:
-                for c in sorted(candidates, key=len, reverse=True):
-                    for i, ncol in enumerate(normalized):
-                        if c in ncol.split("_") or ncol.startswith(c + "_") or ncol.endswith("_" + c):
-                            chosen_idx = i
-                            break
-                    if chosen_idx is not None:
-                        break
-            if chosen_idx is not None:
-                resolved[field] = columns[chosen_idx]
+        taken: set = set()
+        aliases = {field: [self._normalize_col(c) for c in names] for field, names in self._COL_MAP.items()}
+        for field, names in aliases.items():
+            idx = next((normalized.index(c) for c in names if c in normalized), None)
+            if idx is not None and idx not in taken:
+                resolved[field] = columns[idx]
+                taken.add(idx)
+        found = []
+        for order, (field, names) in enumerate(aliases.items()):
+            for c in names:
+                for i, ncol in enumerate(normalized):
+                    if not (c in ncol.split("_") or ncol.startswith(c + "_") or ncol.endswith("_" + c)):
+                        continue
+                    labels = self._numbers_its_rows(ncol)
+                    if labels and field == "quantity":
+                        continue
+                    # A row-number column describes the row only when no other can.
+                    last = labels and field == "description"
+                    found.append((last, -len(c), ncol.find(c), i, order, field))
+        for *_, i, _order, field in sorted(found):
+            if field not in resolved and i not in taken:
+                resolved[field] = columns[i]
+                taken.add(i)
         return resolved
 
     def _process_dataframe(self, df, params: Dict) -> Dict:
@@ -697,6 +712,8 @@ class BOQProcessorBlock(UniversalBlock):
         section_totals: Dict[str, float] = {}
         warnings: List[str] = []
         skipped_items: List[Dict] = []
+        unread_cells: List[Dict] = []
+        left_out: List[Dict] = []
 
         quantity_col_resolved = "quantity" in resolved
         if not quantity_col_resolved:
@@ -715,11 +732,22 @@ class BOQProcessorBlock(UniversalBlock):
             except ValueError:
                 skipped_items.append({"description": description, "raw_value": raw_qty})
                 continue
+            figures = {}
+            for field in ("rate", "total"):
+                cell = row.get(resolved.get(field, ""), 0)
+                try:
+                    figures[field] = _to_float(cell)
+                except ValueError:
+                    figures[field] = 0.0
+                    unread_cells.append({"description": description, "column": field, "raw_value": str(cell)})
+            rate, total = figures["rate"], figures["total"]
             if quantity_col_resolved and not include_zero and qty == 0:
+                # A heading prints no figure at all; a line that does is reported.
+                if rate or total or not _is_blank(raw_qty):
+                    left_out.append({"description": description, "quantity": str(raw_qty).strip(),
+                                     "rate": rate, "amount": total})
                 continue
 
-            rate = _to_float_safe(row.get(resolved.get("rate", ""), 0))
-            total = _to_float_safe(row.get(resolved.get("total", ""), 0))
             if total == 0 and qty > 0 and rate > 0:
                 total = qty * rate
 
@@ -772,6 +800,19 @@ class BOQProcessorBlock(UniversalBlock):
             "sections": list(section_totals.keys()),
             "columns_detected": resolved,
         }
+        if unread_cells:
+            warnings.append(
+                f"{_plural(len(unread_cells), 'rate or amount cell')} could not be read as a number; "
+                "each reads as 0 in its line and is listed in unread_cells."
+            )
+            result["unread_cells"] = unread_cells
+        if left_out:
+            warnings.append(
+                f"{_plural(len(left_out), 'row')} with a blank or zero quantity left out of the lines and the "
+                f"total; their own printed amounts add up to {round(sum(r['amount'] for r in left_out), 2):,.2f}. "
+                "See rows_left_out."
+            )
+            result["rows_left_out"] = left_out
         if warnings:
             result["warnings"] = warnings
         if skipped_items:
@@ -779,24 +820,18 @@ class BOQProcessorBlock(UniversalBlock):
         return result
 
 
+def _is_blank(val) -> bool:
+    """An empty bill cell: nothing, the 'nan' pandas makes of nothing, or a dash."""
+    return val is None or str(val).strip().lower() in ("", "nan", "none", "nat", "-", "\u2013", "\u2014")
+
+
 def _to_float(val) -> float:
-    """Coerce ``val`` to float. Raises ``ValueError`` for non-empty non-numeric
-    strings so callers can distinguish a true zero from an unparseable value
-    like ``"Lot"`` or ``"Provisional Sum"``."""
-    if val is None:
+    """The figure in a bill cell; a blank cell is 0.0. Raises ``ValueError``
+    for a cell that holds something else ("Lot", "Provisional Sum"), so a
+    caller can tell an unreadable cell from a true zero."""
+    if _is_blank(val):
         return 0.0
-    s = str(val).replace(",", "").strip()
-    if s == "" or s.lower() == "nan":
-        return 0.0
-    try:
-        return float(s)
-    except TypeError:
-        return 0.0
-
-
-def _to_float_safe(val) -> float:
-    """Best-effort coercion to float; returns 0.0 on any failure."""
-    try:
-        return _to_float(val)
-    except (ValueError, TypeError):
-        return 0.0
+    number = read_number(val)
+    if number is None:
+        raise ValueError(f"not a number: {val!r}")
+    return number

@@ -15,6 +15,10 @@ class; M20, B500B likewise), as are plain decimals and clause numbers:
                     three or more numeric groups           A.1.2.3, 1.2.3
     still numeric   letters + digits, no dot group         T12, C30, C30/37,
                                                            M20, B500B
+    still numeric   one letter + a strength that stops at   M12.5, M2.5, B7.5
+                    the half (classes step by halves)
+                    -- unless the text numbers other items
+                    under the same letter (A1.4 beside A1.5)
     still numeric   one or two plain groups                4.2, 18.75, 142.00
 """
 from __future__ import annotations
@@ -30,9 +34,21 @@ BOQ_REF_CODE_RE = re.compile(
 )
 
 
+_HALF_CLASS_RE = re.compile(r"[A-Z]\d{1,2}\.5")
+
+
+def _ref_matches(text: str) -> list[re.Match[str]]:
+    """The item references in ``text``. A code that could be a strength class
+    ("M12.5") counts as one only beside another reference of its letter."""
+    found = list(BOQ_REF_CODE_RE.finditer(text or ""))
+    numbered = {m.group(0)[0] for m in found if not _HALF_CLASS_RE.fullmatch(m.group(0))}
+    return [m for m in found if m.group(0)[0] in numbered or not _HALF_CLASS_RE.fullmatch(m.group(0))]
+
+
 def is_ref_code(token: str) -> bool:
     """True when ``token`` is a BOQ item reference in its entirety."""
-    return bool(BOQ_REF_CODE_RE.fullmatch((token or "").strip()))
+    token = (token or "").strip()
+    return any(m.group(0) == token for m in _ref_matches(token))
 
 
 def find_ref_codes(text: str) -> list[str]:
@@ -42,7 +58,7 @@ def find_ref_codes(text: str) -> list[str]:
     identifier from a figure without re-deriving the taxonomy.
     """
     seen: dict[str, None] = {}
-    for m in BOQ_REF_CODE_RE.finditer(text or ""):
+    for m in _ref_matches(text):
         seen.setdefault(m.group(0), None)
     return list(seen)
 
@@ -53,4 +69,8 @@ def strip_ref_codes(text: str) -> str:
     A space replaces each code so neighbouring words never fuse ("D529.2 m" ->
     " m"). Everything else, including the row's real figures, is untouched.
     """
-    return BOQ_REF_CODE_RE.sub(" ", text or "")
+    out, at = [], 0
+    for m in _ref_matches(text):
+        out += [text[at:m.start()], " "]
+        at = m.end()
+    return "".join(out) + (text or "")[at:]

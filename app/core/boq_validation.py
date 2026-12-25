@@ -34,6 +34,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from app.lib.written_number import read_number
+
 logger = logging.getLogger(__name__)
 
 
@@ -67,20 +69,12 @@ class ValidationReport:
 
 
 def _to_float(value: Any) -> Optional[float]:
-    """Best-effort float parse. Returns None on failure (so callers can flag)."""
-    if value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    try:
-        # Strip common currency / thousand separators before parsing.
-        s = str(value).strip().replace(",", "").replace("$", "").replace(" ", "")
-        if not s:
-            return None
-        return float(s)
-    except (TypeError, ValueError):
-        logger.warning("could not parse BOQ numeric value %r", value, exc_info=True)
-        return None
+    """The figure in a bill cell (app.lib.written_number), or None when it holds
+    no one number (so callers can flag)."""
+    number = read_number(value)
+    if number is None and str(value or "").strip():
+        logger.warning("could not parse BOQ numeric value %r", value)
+    return number
 
 
 def _math_mismatch(line_total: float, qty: float, rate: float, tol_rel: float, tol_abs: float) -> bool:

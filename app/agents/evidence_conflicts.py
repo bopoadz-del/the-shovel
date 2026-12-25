@@ -270,7 +270,7 @@ _DATE_RES = [
 ]
 
 _GRADE_RES = [
-    re.compile(r"\b(?:grade|class)\s+(?P<g>[A-Z]{1,3}\s?\d{1,3}(?:/\d{1,3})?[A-Z]?)(?![\w/])", re.IGNORECASE),
+    re.compile(r"\b(?:grade|class)\s+(?P<g>[A-Z]{1,3}\s?\d{1,3}(?:\.\d+)?(?:/\d{1,3}(?:\.\d+)?)?[A-Z]?)(?![\w/])", re.IGNORECASE),
     re.compile(r"\b(?P<g>[A-Z]{1,2}\d{2,3}/\d{2,3})(?![\w/])"),
 ]
 
@@ -285,6 +285,14 @@ class Value:
     norm: Any         # normalised: (low, high) | iso date | canonical text
     start: int
     end: int
+    basis: str = ""   # "working" or "calendar" days, when the text says which
+
+
+def _day_basis(unit: str) -> str:
+    """Which days a stated time counts: a working day is not a calendar day.
+    "" for a plain "days", which may be either."""
+    word = unit.split()[0].lower()
+    return word if word in ("working", "calendar") else ""
 
 
 def _unit(unit: str) -> tuple[str, float, float] | None:
@@ -368,13 +376,13 @@ def extract(sentence: str) -> list[Value]:
         if hit and first and first[0] == hit[0]:
             a, b = _num(m.group("a")), _num(m.group("b"))
             ends = (a * first[1], a * first[2], b * hit[1], b * hit[2])
-            add(Value(m.group(0), hit[0], (min(ends), max(ends)), m.start(), m.end()))
+            add(Value(m.group(0), hit[0], (min(ends), max(ends)), m.start(), m.end(), _day_basis(m.group("unit"))))
     for m in _QTY_RE.finditer(sentence):
         unit = m.group("unit")
         for urx, kind, lo, hi in _UNIT_RES:
             if urx.match(unit):
                 n = _num(m.group("num"))
-                add(Value(m.group(0), kind, (n * lo, n * hi), m.start(), m.end()))
+                add(Value(m.group(0), kind, (n * lo, n * hi), m.start(), m.end(), _day_basis(unit)))
                 break
     found.sort(key=lambda v: v.start)
     if not found:
@@ -387,6 +395,8 @@ def extract(sentence: str) -> list[Value]:
 
 def same(a: Value, b: Value) -> bool:
     if a.kind != b.kind:
+        return False
+    if a.basis and b.basis and a.basis != b.basis:
         return False
     if isinstance(a.norm, tuple):
         (alo, ahi), (blo, bhi) = a.norm, b.norm

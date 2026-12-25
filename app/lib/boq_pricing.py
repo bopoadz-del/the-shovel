@@ -27,6 +27,7 @@ import statistics as st
 from typing import Any
 
 from app.lib.boq_units import canon_unit, infer_unit, plural_too
+from app.lib.written_number import read_number
 
 # ── rate-card data (loaded once, path relative to this module) ───────────────
 _CARD_PATH = os.path.join(os.path.dirname(__file__), "data", "boq_rate_card.json")
@@ -121,17 +122,15 @@ def categorize(desc: Any) -> str:
 
 
 def _num(x: Any) -> float | None:
-    """Coerce a possibly-dirty numeric cell to float, or None."""
-    if x is None:
-        return None
-    if isinstance(x, (int, float)):
-        return float(x) if x == x else None  # reject NaN
-    s = re.sub(r"[,\sA-Za-z$]", "", str(x))
-    try:
-        v = float(s)
-        return v if v == v else None
-    except Exception:
-        return None
+    """A numeric cell as a float, or None: a unit written after the figure
+    ("40 m2") is not part of it."""
+    number = read_number(x)
+    if number is None and isinstance(x, str):
+        number = read_number(_UNIT_AFTER_RE.sub("", x.strip()))
+    return number
+
+
+_UNIT_AFTER_RE = re.compile(r"(?<=[\d.,])\s*(?![eE][+-]?\d)[A-Za-z][A-Za-z0-9²³./]*$")
 
 
 # ── rate-card lookup (ported logic: exact -> category -> asset -> NO RATE) ────
@@ -296,8 +295,9 @@ def price_line_items(
       - ``priced_items``: [{item_no, description, unit, qty, rate, rate_source,
         n, work_category, section}]. Lines with no comparable rate are kept with
         rate 0 and rate_source 'NO RATE' (flagged, never dropped, never invented).
-      - ``summary``: {total, exact, published, fallback, no_rate, grand_total,
-        asset_type, currency}. ``exact`` and ``published`` lines matched the card's
+      - ``summary``: {total, exact, published, fallback, no_rate, no_quantity,
+        grand_total, asset_type, currency}. ``no_quantity`` lines hold no readable
+        quantity and add nothing to the total. ``exact`` and ``published`` lines matched the card's
         own row (observed rates, or a published reference); ``fallback`` lines took
         a pooled median. ``grand_total`` is the estimated qty*rate sum over priced
         lines.
@@ -312,7 +312,7 @@ def price_line_items(
     exact, bycat, byasset = _build_lookup(asset_type, currency)
 
     priced: list[dict[str, Any]] = []
-    n_exact = n_published = n_fallback = n_norate = 0
+    n_exact = n_published = n_fallback = n_norate = n_no_quantity = 0
     grand_total = 0.0
 
     for i, it in enumerate(line_items, 1):
@@ -320,6 +320,7 @@ def price_line_items(
         qty = _num(it.get("quantity"))
         if qty is None:
             qty = 0.0
+            n_no_quantity += 1
         unit = norm_unit(it.get("unit"))
         unit_source = it.get("unit_source") or "parsed"
         if unit == "?":
@@ -362,6 +363,7 @@ def price_line_items(
         "published": n_published,
         "fallback": n_fallback,
         "no_rate": n_norate,
+        "no_quantity": n_no_quantity,
         "grand_total": round(grand_total, 2),
         "asset_type": asset_type,
         "currency": currency,

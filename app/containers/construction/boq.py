@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core.construction_types import Measurement, SpecItem, RiskItem
 
 from .given import NOT_GIVEN, first_given, printed, the_rest
-from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
+from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows, numeric_date_order
 
 logger = logging.getLogger(__name__)
 
@@ -496,10 +496,12 @@ def _value_by_month(activities: List[Dict], value: float) -> Tuple[List[str], Li
     each activity's own value where every one has it, else in proportion to its
     days, spread evenly from its start to its finish. Nothing without dates."""
     spans = []
-    for row in activities:
-        start, finish = (_safe_iso_date(first_given(names, row)) for names in (
-            ("start", "planned_start", "early_start", "start_date"),
-            ("finish", "planned_finish", "early_finish", "end_date", "end")))
+    dates = [[first_given(names, row) for names in (
+        ("start", "planned_start", "early_start", "start_date"),
+        ("finish", "planned_finish", "early_finish", "end_date", "end"))] for row in activities]
+    month_first, two_ways = numeric_date_order(d for pair in dates for d in pair)
+    for row, pair in zip(activities, dates):
+        start, finish = (_safe_iso_date(d, month_first) for d in pair)
         if start and finish:
             first, last = (datetime.strptime(str(d)[:10], "%Y-%m-%d") for d in (start, finish))
             if last >= first:
@@ -521,6 +523,8 @@ def _value_by_month(activities: List[Dict], value: float) -> Tuple[List[str], Li
     left_out = len(activities) - len(spans)
     if left_out:
         basis += f"; {left_out} activities have no start and finish and are left out"
+    if two_ways:
+        basis += (f"; dates written like {two_ways} are read {'month' if month_first else 'day'} first")
     return ([f"{k // 12}-{k % 12 + 1:02d}" for k in keys], [placed.get(k, 0.0) for k in keys],
             basis + ", spread evenly over its calendar days")
 

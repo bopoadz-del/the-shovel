@@ -13,6 +13,16 @@ priced workbook's line in app/routers/exports.py price_boq.
 Rate catalogue (app/lib/construction_catalog.py): UnifiedCatalog _build_index,
 _says, _score_groups, _words_named, lookup, estimate_cost, add_group; the
 groups' unit and basis; to_knowledge_markdown.
+Figures (app/lib/written_number.py): _groups_thousands, read_number; read
+through by _safe_float and _parse_money_str (construction helpers), _to_float
+(boq_processor, boq_validation), _num (boq_pricing), _coerce_boq_number and
+_coerce_measure (procurement tools).
+Bill columns and rows (app/blocks/boq_processor.py): _numbers_its_rows,
+_resolve_columns, _is_blank, _process_dataframe.
+Dates (construction helpers): numeric_date_order, _safe_iso_date; read by
+_value_by_month. Working and calendar days (app/agents/evidence_conflicts.py):
+_day_basis, extract, same. Item references (app/lib/boq_ref_codes.py):
+_ref_matches, is_ref_code, find_ref_codes, strip_ref_codes.
 """
 
 from __future__ import annotations
@@ -21,6 +31,9 @@ import asyncio
 
 import pytest
 
+from app.agents import evidence_conflicts as conflicts
+from app.agents.hats.procurement import tools as procurement
+from app.blocks import boq_processor
 from app.blocks import historical_benchmark as hb
 from app.blocks.historical_benchmark import (
     HistoricalBenchmarkBlock,
@@ -35,7 +48,10 @@ from app.blocks.historical_benchmark import (
     _same_word,
 )
 from app.containers.construction import ConstructionContainer
-from app.lib import boq_pricing, boq_units
+from app.containers.construction import boq as construction_boq
+from app.containers.construction import helpers
+from app.core import boq_validation
+from app.lib import boq_pricing, boq_ref_codes, boq_units, written_number
 from app.lib import construction_catalog as catalogue
 
 
@@ -450,6 +466,14 @@ def test_no_deployed_pool_holds_a_rate_with_no_unit(asset, currency):
     assert "?" not in units
 
 
+@pytest.mark.parametrize("quantity, n_unread, total", [("as per drawing", 1, 0.0), (None, 1, 0.0), ("2,5", 0, 87.5)])
+def test_a_priced_line_with_no_readable_quantity_is_counted(monkeypatch, quantity, n_unread, total):
+    _card(monkeypatch, [("Demolition", "m2", 35.0, 2)])
+    priced, summary = _price([{"description": "demolition of walls", "quantity": quantity, "unit": "m2"}])
+    assert (summary["no_quantity"], summary["grand_total"]) == (n_unread, total)
+    assert priced[0]["rate"] == 35.0
+
+
 # ---- rate catalogue: words shared by two groups, whole words, hire basis ----
 
 _CAT = catalogue.UnifiedCatalog()
@@ -552,3 +576,253 @@ def test_the_knowledge_note_explains_every_marked_unit(mark):
     assert f"- {mark}: " in note
     assert "- scaffolding system: " in note
     assert "without an operator" in note
+
+
+@pytest.mark.parametrize("unit, kind", [
+    ("lm", "linear"), ("sqm", "area"), ("mc", "volume"), ("tonne", "mass"), ("nos", "count"), ("item", "lump"),
+    ("months", None)])
+def test_unit_class_reads_any_spelling(unit, kind):
+    assert boq_pricing._unit_class(unit) == kind
+
+
+# ---- one reader for written figures -----------------------------------------
+
+_WRITTEN = [
+    ("1,234.50", 1234.5), ("1.250,00", 1250.0), ("2,5", 2.5), ("0,125", 0.125), ("1,234", 1234.0),
+    ("12,34,567.00", 1234567.0), ("1000,000.50", 1000000.5), ("1.234.567", 1234567.0), ("12.375", 12.375),
+    ("(1,200.00)", -1200.0), ("-3,5", -3.5), ("1 200", 1200.0), ("AED 1,200.00", 1200.0),
+    ("1,200.00 SAR", 1200.0), ("$ 75.25", 75.25), ("1.5e3", 1500.0), (" 40 ", 40.0), (7, 7.0),
+]
+_UNREADABLE = ["Lot", "Provisional Sum", "1,2,3", "1.2.3", "1,234.5.6", "12-14", "nan", "inf", "", "1e999"]
+
+
+@pytest.mark.parametrize("text, number", _WRITTEN)
+def test_a_written_figure_is_one_number_in_every_reader(text, number):
+    assert written_number.read_number(text) == number
+    assert helpers._safe_float(text) == number
+    assert boq_processor._to_float(text) == number
+    assert boq_validation._to_float(text) == number
+    assert boq_pricing._num(text) == number
+    assert procurement._coerce_boq_number(text) == number
+
+
+@pytest.mark.parametrize("text", _UNREADABLE)
+def test_what_is_not_one_number_is_never_a_zero(text):
+    assert written_number.read_number(text) is None
+    assert helpers._safe_float(text, None) is None
+    assert boq_validation._to_float(text) is None
+    assert boq_pricing._num(text) is None
+    assert procurement._coerce_boq_number(text) is None
+
+
+@pytest.mark.parametrize("value", [None, float("nan"), float("inf")])
+def test_no_finite_number_is_none(value):
+    assert written_number.read_number(value) is None
+    assert helpers._safe_float(value, 3.0) == 3.0
+    assert helpers._parse_money_str(value) is None
+
+
+@pytest.mark.parametrize("text, mark, grouped", [
+    ("1,234", ",", True), ("12,34,567", ",", True), ("0,500", ",", False), ("1234,567", ",", False),
+    ("1.234.567", ".", True), ("12,5", ",", False)])
+def test_groups_thousands(text, mark, grouped):
+    assert written_number._groups_thousands(text, mark) is grouped
+
+
+@pytest.mark.parametrize("text, amount", [
+    ("1,5", 1.5), ("500.000", 500000.0), ("0.500", 0.5), ("1234.567", 1234.567), ("SAR 1.250,00 only", 1250.0),
+    ("Rs.500.50", 500.5), (1234.125, 1234.125), (0.375, 0.375), ("1.234.567", 1234567.0)])
+def test_a_money_string_keeps_its_size(text, amount):
+    assert helpers._parse_money_str(text) == amount
+
+
+@pytest.mark.parametrize("text, number", [("10%", 10.0), ("2,5 %", 2.5)])
+def test_a_percentage_reads_as_its_figure(text, number):
+    assert helpers._safe_float(text) == number
+
+
+@pytest.mark.parametrize("text, number, unit", [
+    ("2,5 m", 2.5, "m"), ("1,500 per m", 1500, "m"), ("1.250,00 kg", 1250.0, "kg"), ("40", 40, None)])
+def test_a_measure_keeps_its_number_and_unit(text, number, unit):
+    assert procurement._coerce_measure(text) == (number, unit)
+
+
+@pytest.mark.parametrize("cell, number", [("40 m2", 40.0), ("2,5 m3", 2.5), ("1,200 nos.", 1200.0)])
+def test_a_unit_after_a_quantity_is_not_part_of_it(cell, number):
+    assert boq_pricing._num(cell) == number
+
+
+# ---- bill columns: each column answers one field ----------------------------
+
+_BLOCK = boq_processor.BOQProcessorBlock()
+
+
+@pytest.mark.parametrize("headers, fields", [
+    (["Item No.", "Description", "U/M", "Qty", "Cost/Unit", "Amount"],
+     {"description": "Description", "unit": "U/M", "quantity": "Qty", "rate": "Cost/Unit", "total": "Amount"}),
+    (["Item No.", "Description", "Cost/Unit"], {"description": "Description", "rate": "Cost/Unit"}),
+    (["Ref Number", "Description", "Unit Rate SAR", "Unit"],
+     {"description": "Description", "rate": "Unit Rate SAR", "unit": "Unit"}),
+    (["Description", "No.", "Rate per unit"], {"description": "Description", "quantity": "No.", "rate": "Rate per unit"}),
+    (["Item Description Text", "No. of units", "Total value"],
+     {"description": "Item Description Text", "quantity": "No. of units", "total": "Total value"}),
+    (["Item No.", "Particulars", "Qty"], {"description": "Item No.", "quantity": "Qty"}),
+])
+def test_each_column_answers_one_field(headers, fields):
+    assert _BLOCK._resolve_columns(headers) == fields
+
+
+@pytest.mark.parametrize("token, numbers", [
+    ("item_no", True), ("drawing_number", True), ("item_no_ref", True), ("total_no", False), ("no", False), ("no_of_units", False), ("item_count", False)])
+def test_numbers_its_rows(token, numbers):
+    assert _BLOCK._numbers_its_rows(token) is numbers
+
+
+def _bill(rows, **params):
+    import pandas as pd
+
+    return _BLOCK._process_dataframe(pd.DataFrame(rows, columns=["Description", "U/M", "Qty", "Cost/Unit", "Amount"]),
+                                     params)
+
+
+@pytest.mark.parametrize("qty, rate, amount, line", [
+    ("2,5", "1.250,00", "", (2.5, 1250.0, 3125.0)),
+    ("(1,200.00)", "2", "(2,400.00)", (-1200.0, 2.0, -2400.0)),
+    ("10", "SAR 1,200.50", None, (10.0, 1200.5, 12005.0)),
+])
+def test_a_bill_cell_is_read_as_written(qty, rate, amount, line):
+    item = _bill([["Concrete to walls", "m3", qty, rate, amount]])["line_items"][0]
+    assert (item["quantity"], item["unit_cost"], item["total_cost"], item["unit"]) == (*line, "m3")
+
+
+@pytest.mark.parametrize("cell, column, at", [("as agreed", "rate", 3), ("to follow", "total", 4)])
+def test_an_unreadable_rate_or_amount_is_reported(cell, column, at):
+    row = ["Concrete to walls", "m3", "3", "10", "30"]
+    row[at] = cell
+    out = _bill([row, ["Formwork", "m2", "2", "5", "10"]])
+    assert out["unread_cells"] == [{"description": "Concrete to walls", "column": column, "raw_value": cell}]
+    assert "1 rate or amount cell could not be read" in out["warnings"][0]
+    assert out["item_count"] == 2
+
+
+@pytest.mark.parametrize("qty, amount, said", [("0", "500", "500.00"), ("", "1,250.50", "1,250.50"), ("-", "9", "9.00")])
+def test_a_row_left_out_for_its_quantity_is_counted_with_its_amount(qty, amount, said):
+    out = _bill([["EARTHWORKS", None, None, None, None], ["Site hoarding", "sum", qty, "", amount],
+                 ["Formwork", "m2", "2", "5", "10"]])
+    assert (out["item_count"], out["total_cost"]) == (1, 10.0)
+    assert [r["description"] for r in out["rows_left_out"]] == ["Site hoarding"]
+    assert "1 row with a blank or zero quantity" in out["warnings"][0]
+    assert said in out["warnings"][0]
+    kept = _bill([["Site hoarding", "sum", qty, "", amount]], include_zero_qty=True)
+    assert kept["item_count"] == 1
+    assert "rows_left_out" not in kept
+
+
+@pytest.mark.parametrize("cell, blank", [
+    (None, True), ("", True), ("nan", True), (" - ", True), ("0", False), ("Lot", False)])
+def test_is_blank(cell, blank):
+    assert boq_processor._is_blank(cell) is blank
+    if blank:
+        assert boq_processor._to_float(cell) == 0.0
+
+
+@pytest.mark.parametrize("cell", ["Lot", "as agreed"])
+def test_a_cell_with_no_number_raises(cell):
+    with pytest.raises(ValueError, match=cell):
+        boq_processor._to_float(cell)
+
+
+# ---- dates in figures: one order for one list, and the answer says which ----
+
+@pytest.mark.parametrize("dates, month_first, example", [
+    (["03/04/2027", "20/05/2027"], False, "03/04/2027"),
+    (["03/04/2027", "04/13/2027"], True, "03/04/2027"),
+    (["04-13-2027"], True, None),
+    (["13/04/2027", "04/13/2027", "05/06/2027"], False, "05/06/2027"),
+    (["2027-04-03", None, "07/07/2027"], False, None),
+])
+def test_numeric_date_order(dates, month_first, example):
+    assert helpers.numeric_date_order(dates) == (month_first, example)
+
+
+@pytest.mark.parametrize("text, month_first, iso", [
+    ("03/04/2027", False, "2027-04-03"), ("03/04/2027", True, "2027-03-04"),
+    ("03-04-2027", True, "2027-03-04"), ("20/05/2027", True, "2027-05-20"), ("2027-05-06", True, "2027-05-06")])
+def test_safe_iso_date_reads_the_order_given(text, month_first, iso):
+    assert helpers._safe_iso_date(text, month_first).strftime("%Y-%m-%d") == iso
+
+
+@pytest.mark.parametrize("value", ["", None, "soon"])
+def test_safe_iso_date_of_no_date_is_none(value):
+    assert helpers._safe_iso_date(value) is None
+
+
+@pytest.mark.parametrize("start, finish, months, order", [
+    ("01/02/2027", "28/02/2027", ["2027-02"], "day"),
+    ("01/02/2027", "01/31/2027", ["2027-01"], "month"),
+])
+def test_the_cash_flow_says_how_it_read_its_dates(start, finish, months, order):
+    keys, placed, basis = construction_boq._value_by_month([{"start": start, "finish": finish}], 280.0)
+    assert keys == months
+    assert sum(placed) == pytest.approx(280.0)
+    assert f"dates written like 01/02/2027 are read {order} first" in basis
+
+
+@pytest.mark.parametrize("start, finish", [("2027-02-01", "2027-02-28"), ("15/02/2027", "20/02/2027")])
+def test_dates_read_one_way_only_need_no_note(start, finish):
+    assert "are read" not in construction_boq._value_by_month([{"start": start, "finish": finish}], 100.0)[2]
+
+
+# ---- working days are not calendar days --------------------------------------
+
+@pytest.mark.parametrize("a, b, equal", [
+    ("Reply within 10 working days.", "Reply within 10 calendar days.", False),
+    ("Reply within 5 to 7 working days.", "Reply within 6 calendar days.", False),
+    ("Reply within 10 working days.", "Reply within 10 days.", True),
+    ("Reply within 21 calendar days.", "Reply within 3 weeks.", True),
+    ("Reply within 14 working days.", "Reply within 14 working days.", True),
+])
+def test_same_keeps_working_days_from_calendar_days(a, b, equal):
+    (va,), (vb,) = conflicts.extract(a), conflicts.extract(b)
+    assert conflicts.same(va, vb) is equal
+
+
+@pytest.mark.parametrize("unit, basis", [("working days", "working"), ("calendar  day", "calendar"), ("days", ""), ("mm", "")])
+def test_day_basis(unit, basis):
+    assert conflicts._day_basis(unit) == basis
+
+
+@pytest.mark.parametrize("n", [10, 21])
+def test_two_documents_counting_different_days_are_a_conflict(n):
+    rows = [{"doc_name": "Conditions.pdf", "page_or_section": "p. 1", "snippet": f"Submittal review period {n} working days."},
+            {"doc_name": "Specification.pdf", "page_or_section": "p. 2", "snippet": f"Submittal review period {n} calendar days."}]
+    found = conflicts.detect(f"The submittal review period is {n} working days.", rows)
+    assert [v["value"] for v in found[0]["values"]] == [f"{n} working days", f"{n} calendar days"]
+
+
+# ---- a strength class with a half is a figure, an item number is not ---------
+
+@pytest.mark.parametrize("text, codes", [
+    ("Blinding grade M12.5, 75 mm thick", []),
+    ("Bedding mortar M2.5 and B7.5 blocks", []),
+    ("Item D529.2 with M12.5 mortar", ["D529.2"]),
+    ("A1.4 doors, A1.5 windows", ["A1.4", "A1.5"]),
+    ("A.1.2.3 and 1.2.3", ["A.1.2.3", "1.2.3"]),
+])
+def test_ref_matches_leaves_a_half_class_a_figure(text, codes):
+    assert [m.group(0) for m in boq_ref_codes._ref_matches(text)] == codes
+    assert boq_ref_codes.find_ref_codes(text) == codes
+    stripped = boq_ref_codes.strip_ref_codes(text)
+    assert [c for c in codes if c in stripped] == []
+    assert ("12.5" in stripped) == ("12.5" in text)
+
+
+@pytest.mark.parametrize("token, is_ref", [("M12.5", False), ("B7.5", False), ("M12.4", True), ("D529.5", True), ("4.5", False)])
+def test_is_ref_code(token, is_ref):
+    assert boq_ref_codes.is_ref_code(token) is is_ref
+
+
+@pytest.mark.parametrize("a, b, equal", [("grade M12.5", "grade M12", False), ("grade M7.5", "grade M7.5", True)])
+def test_a_grade_keeps_its_half_when_documents_are_compared(a, b, equal):
+    (va,), (vb,) = conflicts.extract(f"Mortar {a}"), conflicts.extract(f"Mortar {b}")
+    assert conflicts.same(va, vb) is equal

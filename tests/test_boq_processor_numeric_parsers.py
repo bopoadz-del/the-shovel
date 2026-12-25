@@ -1,25 +1,10 @@
-"""Known-answer regression tests for boq_processor's numeric parsers.
+"""Known-answer regression tests for boq_processor's numeric reader.
 
-These tests pin the documented contract of ``_to_float`` and
-``_to_float_safe`` — the two functions on the BOQ money path that turn a
-spreadsheet cell into a number the procurement pipeline trusts.
-
-Two distinct behaviours are pinned here:
-
-* ``_to_float`` (quantity column): MUST raise ``ValueError`` on any
-  non-empty non-numeric string. Callers (``_process_dataframe``) rely
-  on that to route the bad row into ``skipped_items`` instead of
-  silently counting it as quantity-zero. A regression that returns
-  0.0 here would cause those rows to be DROPPED via the
-  ``include_zero_qty=False`` filter — silent data loss.
-
-* ``_to_float_safe`` (rate / total columns): silently returns 0.0 on
-  any parse failure. This is the *documented* behaviour, but it is
-  also the source of the silent-zero failure mode the audit flagged:
-  a row with rate=``"1,200.00 AED"`` (currency suffix) will report
-  rate=0, total=0, and contribute nothing to ``total_cost``. The
-  end-to-end test below pins exactly that behaviour AND records the
-  count for the follow-up work in P1.3.
+``_to_float`` turns a bill cell into the number the money path trusts. It MUST
+raise ``ValueError`` on a cell that is not blank and not a number, so the
+reader can report the cell: a bad quantity goes to ``skipped_items``, a bad
+rate or amount to ``unread_cells``. A 0.0 here would drop the row, or its
+money, with no word.
 """
 
 import tempfile
@@ -66,31 +51,26 @@ class TestToFloat:
 
 
 # ──────────────────────────────────────────────────────────────────────
-# _to_float_safe — rate / total parser
+# _to_float — rate / total cells
 # ──────────────────────────────────────────────────────────────────────
 
 class TestToFloatSafe:
     def test_thousands_separator(self):
-        from app.blocks.boq_processor import _to_float_safe
-        assert _to_float_safe("3,500.00") == 3500.0
+        from app.blocks.boq_processor import _to_float
+        assert _to_float("3,500.00") == 3500.0
 
     def test_currency_suffix_returns_zero(self):
-        """SILENT-FAILURE PIN: '1,200.00 AED' parses to 0.0 today.
-
-        This is the documented behaviour but it is also why a row with
-        a currency-suffixed rate contributes a zero total. The follow-up
-        work in P1.3 is to either strip currency suffixes inside the
-        parser OR surface a per-row parse warning so the operator knows
-        the total is under-counted. Until then, this test pins the
-        current behaviour so a fix-attempt that changes it FAILS LOUDLY
-        rather than silently changing every BOQ total.
-        """
-        from app.blocks.boq_processor import _to_float_safe
-        assert _to_float_safe("1,200.00 AED") == 0.0
+        """Corrected: '1,200.00 AED' used to read as 0.0 and the line vanished
+        from the total. The currency mark is not part of the figure."""
+        from app.blocks.boq_processor import _to_float
+        assert _to_float("1,200.00 AED") == 1200.0
 
     def test_bad_value_returns_zero(self):
-        from app.blocks.boq_processor import _to_float_safe
-        assert _to_float_safe("not a number") == 0.0
+        """Corrected: an unreadable rate used to become 0.0 with no word. It
+        raises now, and the reader lists the cell in ``unread_cells``."""
+        from app.blocks.boq_processor import _to_float
+        with pytest.raises(ValueError):
+            _to_float("not a number")
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -98,66 +78,39 @@ class TestToFloatSafe:
 # ──────────────────────────────────────────────────────────────────────
 
 class TestProcessDataframeSilentZero:
-    """5-row BOQ where row 2 has a malformed rate. The expected behaviour:
+    """5-row BOQ where row 2 has a rate cell that is not a plain number.
 
-    * row 2 gets `rate=0`, `total=0` (silent zero — documented)
-    * total_cost reflects the missing row's zero contribution
-    * the row is still counted in `item_count` (it was kept, not skipped)
-    * a `skipped_items` field is present only if `_to_float` raised on the
-      quantity (it doesn't here — quantity is valid)
-
-    This pins the current behaviour while making the silent-zero loss
-    visible in test output. P1.3 follow-up: surface a per-row parse
-    warning so the operator sees the under-count.
-    """
+    Corrected: the row used to be zeroed with no word, and the test pinned that
+    gap. A rate with a currency mark is read; one that is no number at all still
+    reads as 0 in its line, and the cell and a warning are returned."""
 
     @pytest.mark.asyncio
-    async def test_silent_zero_in_total(self):
+    @pytest.mark.parametrize("cell, rate, total, unread", [
+        ("920 AED", 920.0, 89100.0, 0),
+        ("as agreed", 0.0, 43100.0, 1),
+    ])
+    async def test_silent_zero_in_total(self, cell, rate, total, unread):
         import pandas as pd
         from app.blocks.boq_processor import BOQProcessorBlock
 
         block = BOQProcessorBlock()
-        # Row 2's rate has a currency suffix → _to_float_safe returns 0.0
-        # → line total is 0.0. The total_cost reflects the silent zero.
         rows = [
             {"description": "Concrete C35",   "quantity": 100, "unit": "m3", "rate": 240},
-            {"description": "Rebar 500 MPa",  "quantity": 50,  "unit": "t",  "rate": "920 AED"},   # malformed
+            {"description": "Rebar 500 MPa",  "quantity": 50,  "unit": "t",  "rate": cell},
             {"description": "Formwork Slab",  "quantity": 200, "unit": "m2", "rate": 55},
             {"description": "Blockwork",      "quantity": 150, "unit": "m2", "rate": 30},
             {"description": "Plaster",        "quantity": 300, "unit": "m2", "rate": 12},
         ]
-        df = pd.DataFrame(rows)
-        result = block._process_dataframe(df, {})
+        result = block._process_dataframe(pd.DataFrame(rows), {})
 
         assert result["status"] == "success"
-        # All 5 rows kept — row 2 is silently zeroed, not dropped.
-        assert result["item_count"] == 5
-
-        # Expected total: 100*240 + 0 (silent) + 200*55 + 150*30 + 300*12
-        # = 24000 + 0 + 11000 + 4500 + 3600 = 43100
-        # If row 2 had parsed correctly the total would be 89100 — a
-        # 46k difference invisible to the operator. That gap is the
-        # bug this test exists to surface.
-        assert abs(result["total_cost"] - 43100) < 0.01, result["total_cost"]
-
-        # Confirm row 2 is the silent-zero row.
-        items_by_desc = {li["description"]: li for li in result["line_items"]}
-        rebar = items_by_desc["Rebar 500 MPa"]
-        assert rebar["unit_cost"] == 0.0
-        assert rebar["total_cost"] == 0.0
-        assert rebar["quantity"] == 50  # quantity still valid
-
-        # TODO(p1.3-followup): the audit recorded that _to_float_safe
-        # silently zeros 1 row in this 5-row fixture (rebar rate "920
-        # AED"). _process_dataframe does NOT currently expose a
-        # parse_warnings field, so the operator has no signal that the
-        # total is 46k AED under-counted. Follow-up work: add
-        # parse_warnings: List[{row, column, raw_value, parsed_to}]
-        # to the return shape and wire it through to the UI. Until then
-        # the silent zero count for this fixture is exactly 1 (row 2's
-        # rate); the difference between reported and true total is
-        # 50 * 920 = 46_000 AED.
-        assert "parse_warnings" not in result  # pin current shape
+        assert result["item_count"] == 5  # the row is kept either way
+        # 100*240 + 50*rate + 200*55 + 150*30 + 300*12
+        assert abs(result["total_cost"] - total) < 0.01, result["total_cost"]
+        rebar = {li["description"]: li for li in result["line_items"]}["Rebar 500 MPa"]
+        assert (rebar["unit_cost"], rebar["quantity"]) == (rate, 50)
+        assert [c["raw_value"] for c in result.get("unread_cells", [])] == [cell] * unread
+        assert len(result.get("warnings", [])) == unread
 
 
 # ──────────────────────────────────────────────────────────────────────

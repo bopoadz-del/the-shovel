@@ -5,69 +5,28 @@ from datetime import datetime
 from typing import Any, Optional
 import logging
 
+from app.lib.written_number import read_number
+
 logger = logging.getLogger(__name__)
 
 
 def _safe_float(value: Any, default: float = 0.0) -> float:
-    """Convert anything to a float without crashing on bad input.
-
-    The audit flagged several _safe_float(p.get(...)) sites that crash with
-    ValueError when the user passes a string like "10%" or "1,200" or None.
-    This swallows those cases and returns `default` instead.
-    """
-    if value is None or value == "":
-        return default
-    try:
-        if isinstance(value, str):
-            value = value.replace(",", "").replace("%", "").strip()
-            if not value:
-                return default
-        return float(value)
-    except (ValueError, TypeError):
-        return default
+    """``value`` as a float, or ``default`` when it is not one number ("10%"
+    is 10, "1,200" is 1200, "1,5" is 1.5; text and None give the default)."""
+    if isinstance(value, str):
+        value = value.replace("%", "")
+    number = read_number(value)
+    return default if number is None else number
 
 
 def _parse_money_str(value: Any) -> Optional[float]:
-    """Parse a money string handling US (1,234,567.89) and EU (1.234.567,89)
-    thousands/decimal conventions. Returns None if unparseable.
-
-    Heuristics for ambiguous cases (single separator, no other):
-    - followed by exactly 3 digits → thousands separator ("500.000" → 500000)
-    - followed by 1-2 or 4+ digits → decimal separator ("1.5", "1.2345")
-    Multiple occurrences of one separator → all thousands ("1.234.567" → 1234567).
-    """
-    if value is None:
-        return None
-    s = re.sub(r"[^0-9,.\-]", "", str(value))
-    if not s or s in ("-", ".", ","):
-        return None
-
-    has_comma = "," in s
-    has_period = "." in s
-
-    if has_comma and has_period:
-        if s.rfind(",") > s.rfind("."):
-            s = s.replace(".", "").replace(",", ".")
-        else:
-            s = s.replace(",", "")
-    elif has_comma:
-        if s.count(",") > 1:
-            s = s.replace(",", "")
-        else:
-            after = s.split(",")[-1]
-            s = s.replace(",", "") if len(after) == 3 else s.replace(",", ".")
-    elif has_period:
-        if s.count(".") > 1:
-            s = s.replace(".", "")
-        else:
-            after = s.split(".")[-1]
-            if len(after) == 3:
-                s = s.replace(".", "")
-
-    try:
-        return float(s)
-    except ValueError:
-        return None
+    """The amount in a money string, or None: read_number's rules, with words
+    around the figure ignored and a point that can group thousands read as
+    grouping them ("500.000" is 500000; "1234.567", "0.500" and "1.5" are
+    not grouped). A value that is already a number is returned as it is."""
+    if value is None or isinstance(value, (int, float)):
+        return read_number(value)
+    return read_number(re.sub(r"[^0-9,.\-]", "", str(value)).strip(".,"), point_groups=True)
 
 
 def as_rows(value: Any, text_key: str = "description") -> list:
@@ -101,11 +60,36 @@ def as_rows(value: Any, text_key: str = "description") -> list:
     return [{text_key: str(value)}]
 
 
-def _safe_iso_date(value: Any) -> Optional[datetime]:
+_NUMERIC_DATE_RE = re.compile(r"(\d{1,2})([/-])(\d{1,2})\2\d{4}")
+
+
+def numeric_date_order(values: Any) -> "tuple[bool, Optional[str]]":
+    """How the all-figure dates of one list are read: ``(month_first, example)``.
+
+    The dates of one list share one order. It is day first, unless a date in
+    the list can only be month first ("04/13/2027") and none can only be day
+    first. ``example`` is the first date both orders would read ("03/04/2027"),
+    for the answer to say which was used; None when there is none."""
+    day_only = month_only = False
+    example = None
+    for value in values:
+        m = _NUMERIC_DATE_RE.fullmatch(str(value or "").strip())
+        if not m:
+            continue
+        first, second = int(m.group(1)), int(m.group(3))
+        day_only |= first > 12
+        month_only |= second > 12
+        if example is None and first <= 12 and second <= 12 and first != second:
+            example = m.group(0)
+    return month_only and not day_only, example
+
+
+def _safe_iso_date(value: Any, month_first: bool = False) -> Optional[datetime]:
     """Parse a date string tolerating common AEC formats.
 
     Handles: ISO 8601 (with/without Z), `YYYY-MM-DD`, `DD/MM/YYYY`,
-    `MM/DD/YYYY`, Primavera's date strings. Returns None on failure
+    `MM/DD/YYYY`, Primavera's date strings. A date both orders would read is
+    day first unless ``month_first`` (see numeric_date_order). Returns None on failure
     instead of crashing — the audit flagged datetime.fromisoformat()
     blowing up on legitimate non-ISO inputs.
     """
@@ -123,7 +107,9 @@ def _safe_iso_date(value: Any) -> Optional[datetime]:
             "ValueError", exc_info=True,
         )
     # Common alternates
-    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y", "%Y-%m-%d %H:%M:%S"):
+    day_order, month_order = ("%d/%m/%Y", "%d-%m-%Y"), ("%m/%d/%Y", "%m-%d-%Y")
+    ordered = month_order + day_order if month_first else day_order + month_order
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", *ordered, "%Y-%m-%d %H:%M:%S"):
         try:
             return datetime.strptime(s, fmt)
         except ValueError:

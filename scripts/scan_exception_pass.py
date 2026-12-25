@@ -138,7 +138,6 @@ RETURN_ALLOWLIST: dict[str, Allowance] = {
     "app/core/rag/vector_store.py::VectorStore.bm25_search_photos": _baseline(),
     "app/infra/monitoring.py::_bump_prometheus_request_counter": _baseline(),
     "app/lib/boq_excel.py::evaluate_workbook_total._eval": _baseline(),
-    "app/lib/boq_pricing.py::_num": _baseline(),
     "app/lib/pm_computations.py::_xer_hours": _baseline(),
     "app/lib/wbs_duration_overrides.py::_clamp_days": _baseline(),
     "app/main.py::_drain_request_body": _baseline(),
