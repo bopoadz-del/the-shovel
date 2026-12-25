@@ -78,7 +78,7 @@ def test_percent_of_contract_path_through_the_tool(pct, base, days, daily, total
 def test_percent_path_without_days_has_no_total(pct, base):
     out = delay_damages_daily(rate_percent=pct, contract_amount=base)
     assert out["daily_amount"] == round(base * pct / 100, 2)
-    assert "total_amount" not in out and "days" not in out
+    assert "total_amount" not in out and out["days"] is None
 
 
 @pytest.mark.parametrize("pct", [0.1, 0.25])

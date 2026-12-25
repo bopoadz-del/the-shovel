@@ -908,7 +908,7 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     # the rule the calculator path uses, so the model reading the step back
     # can re-plan with the value the user meant; and every step this one
     # rests on that took one, so the assumption travels with the figure.
-    taken = defaults_taken(spec, name, supplied)
+    taken = defaults_taken(spec, name, supplied, result)
     if taken:
         done["defaults_used"] = taken
     upstream = rests_on_defaults(out, step_id)
@@ -917,16 +917,19 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
     return _end(**done)
 
 
-def defaults_taken(spec: Any, name: str, supplied: Dict[str, Any]) -> List[Dict[str, Any]]:
+def defaults_taken(spec: Any, name: str, supplied: Dict[str, Any], result: Any = None) -> List[Dict[str, Any]]:
     """The declared optional inputs a run with ``supplied`` takes from the
     formula's defaults, as the calculator path finds them and the answer
     states them. An input supplied, even at the default's own value, is not
     taken; nor is a None default, a bool, or an input the formula does not
-    declare to its users."""
+    declare to its users, or one ``result`` says ran on another value."""
     from app.agents.driver import render
     from app.lib.construction_formulas import _defaults_taken
 
-    rows = render.assumed_defaults(name, _defaults_taken(spec.fn, supplied, name))
+    returned = result if isinstance(result, dict) else {}
+    rows = render.assumed_defaults(name, [
+        r for r in _defaults_taken(spec.fn, supplied, name)
+        if returned.get(r["parameter"], r["value"]) == r["value"]])
     return [{k: r[k] for k in ("parameter", "value", "label")} for r in rows]
 
 
@@ -967,29 +970,32 @@ def _figure_label(result: Dict[str, Any]) -> str:
 
 
 def assumed_lines(sheet: Any) -> List[str]:
-    """One line for each done step that took a default: it tells the user
-    what was assumed, naming the step's figure and every later figure
-    carried from it. A step gets its line because it took the default, a
-    fact the sheet holds; nothing about the answer's wording decides it.
-    Anything not shaped like a sheet gives []."""
+    """What the turn assumed, for the user: each assumption (an input and the
+    value taken for it) is said once, with every figure it touches named once
+    -- the figures of the steps that took it, then those carried from them.
+    Assumptions that touch the same figures share one line. An assumption is
+    said because a step took the default, a fact the sheet holds; nothing
+    about the answer's wording decides it. Anything not shaped like a sheet
+    gives []."""
     from app.agents.driver import render
 
     if not isinstance(sheet, dict):
         return []
-    lines = []
-    for st in sheet.get("steps") or []:
-        if not isinstance(st, dict) or st.get("status") != "done" or not st.get("defaults_used"):
-            continue
-        sid = str(st.get("id") or "")
-        later = [s["result"] for s in sheet.get("steps") or []
-                 if isinstance(s, dict) and s.get("status") == "done" and isinstance(s.get("result"), dict)
-                 and any(r.get("step") == sid for r in s.get("rests_on_defaults") or [])]
-        words = render.assumed_words(render.assumed_defaults(str(st.get("entry") or "").partition(":")[2],
-                                                             st["defaults_used"]))
-        if not words:
-            continue
-        line = f"Assumed, not given, for the {_figure_label(st['result'])}: {words}"
-        if later:
-            line += "; carried into the " + ", the ".join(_figure_label(r) for r in later)
-        lines.append(line + ".")
-    return lines
+    done = [st for st in sheet.get("steps") or []
+            if isinstance(st, dict) and st.get("status") == "done" and isinstance(st.get("result"), dict)]
+    touched: Dict[str, Tuple[List[str], List[str]]] = {}  # assumption -> its figures, those carried from them
+    for st in done:
+        later = [_figure_label(s["result"]) for s in done
+                 if any(r.get("step") == st.get("id") for r in s.get("rests_on_defaults") or [])]
+        entry = str(st.get("entry") or "").partition(":")[2]
+        for row in render.assumed_defaults(entry, st.get("defaults_used")):
+            figures, carried = touched.setdefault(render.assumed_words([row]), ([], []))
+            figures.append(_figure_label(st["result"]))
+            carried.extend(later)
+    lines: Dict[Tuple[Tuple[str, ...], Tuple[str, ...]], List[str]] = {}
+    for words, (figures, carried) in touched.items():
+        own = tuple(dict.fromkeys(figures))
+        lines.setdefault((own, tuple(c for c in dict.fromkeys(carried) if c not in own)), []).append(words)
+    return [f"Assumed, not given, for the {', the '.join(own)}: {'; '.join(words)}"
+            + (f"; carried into the {', the '.join(carried)}" if carried else "") + "."
+            for (own, carried), words in lines.items()]

@@ -265,7 +265,8 @@ def bolt_shear_capacity(
         "capacity_kn": round(cap_kn, 2),
         "n_shear_planes": n,
         "standard": std,
-        **({"bolt_class": bolt_class, "alpha_v": alpha} if cc == _EC else {}),
+        # What the run used for the two inputs a property class stands in for.
+        **({"bolt_class": bolt_class, "alpha_v": alpha, "shear_strength_mpa": fub} if cc == _EC else {}),
         "note": (f"{expr} = {cap_n:.0f} N = {cap_kn:.2f} kN (one bolt)."
                  + (f" Property class {bolt_class}, alpha_v {alpha} (EN 1993-1-8 Table 3.4)." if cc == _EC and bolt_class
                     else (" The property class was not given; alpha_v 0.6 is used." if cc == _EC else ""))),
