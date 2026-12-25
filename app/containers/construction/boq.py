@@ -811,11 +811,11 @@ class ConstructionBoqMixin:
                 "quantities": {},
                 "measurements": [],
             }
-        measurements = not_from_words(self._normalize_measurements(measurements))
+        measurements, left_out = not_from_words(self._normalize_measurements(measurements))
         if not measurements:
             return {**_ONLY_WORDS, "quantities": {}, "measurements": []}
         quantities = self._calculate_quantities(measurements)
-        return {"status": "success", "quantities": quantities, "measurements": measurements}
+        return {"status": "success", "quantities": quantities, "measurements": measurements, **left_out}
     async def estimate_costs(self, input_data: Any, params: Dict) -> Dict:
         """Public action: estimate costs from quantities, BOQ list, or process_document output."""
         data = input_data if isinstance(input_data, dict) else {}
@@ -824,9 +824,10 @@ class ConstructionBoqMixin:
         # Accept quantities from multiple upstream shapes
         quantities = p.get("quantities") or data.get("quantities") or {}
 
+        left_out: Dict[str, Any] = {}
         # process_document output / raw measurements → derive quantities from measurements
         if not quantities and data.get("measurements"):
-            measurements = not_from_words(self._normalize_measurements(data["measurements"]))
+            measurements, left_out = not_from_words(self._normalize_measurements(data["measurements"]))
             if not measurements:
                 return {**_ONLY_WORDS, "summary": {}, "line_items": []}
             raw_q = self._calculate_quantities(measurements)
@@ -855,7 +856,7 @@ class ConstructionBoqMixin:
                 "line_items": [],
             }
 
-        return await self.generate_cost_estimate(
+        estimate = await self.generate_cost_estimate(
             {"quantities": quantities},
             {
                 "quantities": quantities,
@@ -863,6 +864,7 @@ class ConstructionBoqMixin:
                 "project_type": p.get("project_type", data.get("project_type", "general_building")),
             },
         )
+        return {**estimate, **left_out}
     async def payment_certificate(self, input_data: Any, params: Dict) -> Dict:
         """Generate Interim Payment Certificate (IPC) for contractor billing."""
         data = input_data if isinstance(input_data, dict) else {}

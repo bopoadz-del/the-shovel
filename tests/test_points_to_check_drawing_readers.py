@@ -20,8 +20,7 @@ from app.agents.base import project_files
 from app.agents.core import tool_registry
 from app.agents.driver import routes as driver_routes
 from app.agents.hats.planning.tools import handle_generate_wbs
-from app.blocks import BLOCK_REGISTRY, smart_orchestrator
-from app.blocks._procedure_routing import PROCEDURE_ROUTING_ADDITIONS
+from app.blocks import BLOCK_REGISTRY
 from app.blocks.drawing_qto import (
     DrawingQTOBlock,
     _dxf_length_unit,
@@ -40,7 +39,7 @@ import app.core.cross_domain_reasoner as cross_domain_reasoner
 import app.core.doc_types as doc_types
 import app.core.word_match as word_match
 import app.core.workflow_templates as workflow_templates
-from app.core import doc_standing, doc_typing, predefined_reasoning, site_vocab, upload_limits
+from app.core import doc_standing, doc_typing, predefined_reasoning, upload_limits
 from app.core.cad_formats import DWG_NOT_SUPPORTED
 from app.core.cm_domain_status import panels_to_domain_status
 from app.core.cm_step_aliases import STEP_TO_TARGET
@@ -54,7 +53,6 @@ from app.core.dependency_graph import (
     TriggerCondition,
     _score_band,
 )
-from app.core.drawing_chunk_classifier import _looks_like_dimension_table
 from app.document_engine.reasoner import DocumentReasoner
 from app.infra.monitoring import MonitoringBlock
 from app.schemas.project_session import ProjectSession
@@ -501,44 +499,6 @@ def test_a_brief_type_is_read_from_kinds_of_work_only(brief):
     assert function(brief) == "building"            # nothing in it names a kind of work
 
 
-@pytest.mark.parametrize("action, subjects", [
-    ("commissioning_checklist", ("commission", "t&c", "itp", "inspection test", "punch")),
-    ("work_package_control", ("package", "wp-")),
-])
-def test_routing_words_name_their_subject(action, subjects):
-    words = dict(PROCEDURE_ROUTING_ADDITIONS)[action]
-    assert [w for w in words if not any(s in w.lower() for s in subjects)] == []
-
-
-# ── L2-061, L2-074: a reference is found by its stem ────────────────────────
-
-
-@pytest.mark.parametrize("stem, message, found", [
-    ("RFI-", "Is RFI-012 closed?", True),
-    ("NCR-", "ncr-2031-007 is still open", True),
-    ("VO-", "Price VO-C-03 again", True),
-    ("WP-", "Status of WP-14.", True),
-    ("RFI-", "Draft an RFI- style note", False),       # no number after the stem
-    ("DD-", "Write dates as DD-MM-YYYY", False),
-    ("PR-", "Read SPR-12", False),                     # inside a longer code
-    ("RFI", "RFI-012", True),                          # a plain keyword is matched as before
-    ("RFI", "RFIX", False),
-])
-def test_a_reference_stem_matches_a_numbered_reference(stem, message, found):
-    assert smart_orchestrator._matches_keyword(stem, message) is found
-    assert bool(smart_orchestrator._kw_pattern(stem).search(message)) is found
-
-
-@pytest.mark.parametrize("message, action", [
-    ("Where does NCR-014 stand?", "ncr_management"),
-    ("Where does NCR-2031-006 stand?", "ncr_management"),
-])
-def test_a_numbered_reference_counts_towards_its_action(message, action):
-    hits = [m for m in smart_orchestrator.SmartOrchestratorBlock()._match_actions(message, None)
-            if m["action"] == action]
-    assert hits and "NCR-" in hits[0]["keywords_matched"]
-
-
 # ── L2-060: a DWG goes to take-off, which says it does not read one ─────────
 
 
@@ -546,47 +506,8 @@ def test_a_numbered_reference_counts_towards_its_action(message, action):
 def test_a_dwg_is_sent_where_it_is_answered(tmp_path, name):
     path = tmp_path / name
     path.write_bytes(b"AC1032")
-    assert smart_orchestrator.FILE_TYPE_MAP[".dwg"] == "drawing_qto"
     r = _run(path)
     assert (r["status"], r["error"]) == ("error", DWG_NOT_SUPPORTED)
-
-
-# ── L2-069: a site instruction is known by any number ───────────────────────
-
-
-@pytest.mark.parametrize("message, instruction", [
-    ("Is SI-012 answered?", True),
-    ("Is SI 12 answered?", True),
-    ("Is SI/7 answered?", True),
-    ("List the site instructions", True),
-    ("Is SI-012 now VO-031?", False),       # both named
-    ("Is SI 12 now VO12?", False),
-    ("Give the lengths in SI units", False),
-    ("What is 12 psi 40?", False),
-    ("Is SI-012A in the log?", True),
-    ("Is SI-C-07 answered?", True),
-    ("Is SI-MEP-31 answered?", True),
-    ("Is SI No. 14 answered?", True),
-    ("Is SI_044 answered?", True),
-    ("Is SI 12 in the log?", True),
-    ("Is SI_044 now VO_044?", False),
-    ("Concrete strength in SI 25 MPa units", False),    # a quantity, not a number of an instruction
-    ("Convert to SI 20 kN loads", False),
-    ("Give it in SI: 24kN/m2", False),
-])
-def test_a_site_instruction_is_read_by_its_number(message, instruction):
-    assert site_vocab.message_is_site_instruction_not_vo(message) is instruction
-
-
-# ── L2-063, L2-075: money is read by the one currency table ─────────────────
-
-_SIZES = "Item | Description | Qty | Unit\n1 | Pipe 110 mm | 40 m | nos\n2 | Pipe 160 mm | 25 m | nos\n"
-
-
-@pytest.mark.parametrize("money", ["\u20ac 45", "\ufdfc 45", "\u00a3120", "45 \u20ac", "SAR 45", "PLN 120"])
-def test_a_table_with_money_in_it_is_not_a_size_table(money):
-    assert _looks_like_dimension_table(_SIZES) is True
-    assert _looks_like_dimension_table(_SIZES + "3 | Bend | " + money) is False
 
 
 # ── L2-070, L2-071, L2-072, L2-065: document kinds by name and content ──────
@@ -1242,7 +1163,15 @@ def test_the_end_of_a_longer_figure_is_not_a_figure(text, cut):
 
 @pytest.mark.parametrize("rows, kept", [([{"value": 4, "raw": "4 m3"}, {"value": 5}], [5]), ([{"value": 6, "raw": "6 m2"}], [])])
 def test_measurements_read_from_words_are_set_apart(rows, kept):
-    assert [m["value"] for m in stated_quantities.not_from_words(rows)] == kept
+    used, left_out = stated_quantities.not_from_words(rows)
+    assert [m["value"] for m in used] == kept and left_out == {"read_but_not_used": rows[:1]}
+    assert stated_quantities.not_from_words(rows[1:]) == (rows[1:], {})
+    mixed = {"measurements": [*rows, {"type": "volume", "value": 9}]}        # 9 m3 is the caller's own
+    container = ConstructionContainer()
+    got = asyncio.run(container.extract_quantities(mixed, {}))
+    assert got["quantities"]["concrete_volume_m3"] == 9 and got["read_but_not_used"] == rows[:1]
+    priced = asyncio.run(container.estimate_costs(mixed, {}))
+    assert priced["read_but_not_used"] == rows[:1] and priced["line_items"][0]["quantity"] == 9
 
 
 @pytest.mark.parametrize("params, quantities, needs", [

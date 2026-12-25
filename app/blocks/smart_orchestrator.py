@@ -39,12 +39,8 @@ def _kw_pattern(kw: str) -> "re.Pattern[str]":
     if pat is None:
         # `(?<![a-z0-9])` / `(?![a-z0-9])` reject neighbours that are letters
         # or digits but allow punctuation (so ".xlsx" still matches in ".xlsx file").
-        # A keyword ending in a hyphen ("RFI-") is the stem of a reference: it
-        # matches with the rest of the reference after it, which holds a number
-        # ("RFI-012", "VO-C-07"), so "DD-MM-YYYY" is not one.
-        after = r"(?=[a-z0-9/_.\-]*\d)" if kw.endswith("-") else r"(?![a-z0-9])"
         pat = re.compile(
-            r"(?<![a-z0-9])" + re.escape(kw) + after,
+            r"(?<![a-z0-9])" + re.escape(kw) + r"(?![a-z0-9])",
             flags=re.IGNORECASE,
         )
         _KW_REGEX_CACHE[kw] = pat
@@ -213,7 +209,7 @@ FILE_TYPE_MAP: Dict[str, str] = {
     ".xer":  "parse_primavera_schedule",
     ".ifc":  "bim_analysis",
     ".dxf":  "drawing_qto",
-    ".dwg":  "drawing_qto",  # answers that DWG is not supported (app/core/cad_formats.py)
+    ".dwg":  "drawing_qto",
     ".pdf":  "process_document",
     ".jpg":  "qa_qc_inspection",
     ".jpeg": "qa_qc_inspection",

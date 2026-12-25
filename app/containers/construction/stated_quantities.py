@@ -202,11 +202,13 @@ QUANTITIES_ASKED = ("quantities: a list of {material: concrete or steel, quantit
                     "steel, read_from: the page and line it was read on}")
 
 
-def not_from_words(measurements: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The measurements less the ones read out of a document's words. A reader
-    gives each of those with the words it was read from (``raw``), which do not
-    say what the figure is of."""
-    return [m for m in measurements if not m.get("raw")]
+def not_from_words(measurements: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """The measurements less the ones read out of a document's words, and those
+    under ``read_but_not_used`` when there are any. A reader gives each of them
+    with the words it was read from (``raw``), which do not say what the figure
+    is of."""
+    read = [m for m in measurements if m.get("raw")]
+    return [m for m in measurements if not m.get("raw")], {"read_but_not_used": read} if read else {}
 
 
 def quantities_given(given: Any) -> Tuple[Dict[str, Any], str]:

@@ -23,13 +23,6 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Set
 
-from app.core.currencies import (
-    AFTER_BOUNDARY,
-    BEFORE_BOUNDARY,
-    MONEY_CODE_AFTER_NUMBER,
-    MONEY_CODE_BEFORE_NUMBER,
-)
-
 _ENV_FLAG = os.environ.get("DRAWING_TABLE_CHUNK_TAGGING", "").strip()
 TAGGING_ENABLED = _ENV_FLAG in ("1", "true", "True", "TRUE", "yes")
 
@@ -62,10 +55,10 @@ _DIMENSION_NUMBER_RE = re.compile(
     re.IGNORECASE,
 )
 
-# A money figure, by the one currency table: it indicates a cost table
+# Currency patterns that indicate a cost table
 _CURRENCY_RE = re.compile(
-    rf"{BEFORE_BOUNDARY}{MONEY_CODE_BEFORE_NUMBER}\s*\d"
-    rf"|\d\s*{MONEY_CODE_AFTER_NUMBER}{AFTER_BOUNDARY}"
+    r"(?:SAR|USD|EUR|AED|QAR|BHD|OMR|KWD|\$|\xe2\x82\x91|\xd9\x81\xd9\x90)\s*\d+",
+    re.IGNORECASE,
 )
 
 _HEADER_RE_PATTERNS = [re.compile(p, re.IGNORECASE) for p in _DIMENSION_HEADERS]
