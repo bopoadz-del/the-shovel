@@ -462,3 +462,23 @@ def test_a_tool_owns_what_it_returned_and_not_the_numbers_of_its_text(returned, 
     tool = fs.Holder("tool", {}, text="340 mm of kerb", returned=returned)
     assert tool.loose == held and tool.written == held
     assert fs.Holder("passage", {}, text="340 mm of kerb").loose == [(340.0, "mm")]
+
+
+@pytest.mark.parametrize("length, bands", [(640, [1, 2, 3]), (75, [4, 5])])
+def test_each_input_of_a_calculator_run_says_where_it_was_read(length, bands):
+    texts = [fs.Holder("user", {}, text=f"the kerb is {length} mm")]
+    rows = cp._input_rows("x", {"length": length, "depth": 81, "loads": bands, "rate": 7}, texts, {"rate": "project_data"})
+    assert [(r["name"], r["value"], r["source"]) for r in rows] == [
+        ("length", length, "user_text"), ("depth", 81, "unresolved"),
+        ("loads", f"{len(bands)} bands", "unresolved"), ("rate", 7, "project_data")]
+
+
+@pytest.mark.parametrize("envelope, badge", [
+    ({"provenance": "kernel", "standard": "ACI 318", "certified": True}, ("kernel", "ACI 318", True)), ({}, None)])
+def test_a_calculator_run_is_shown_with_its_method_and_what_it_had_to_assume(envelope, badge):
+    credit = cp._CalculatorCredit("construction_calc", "crew_sizing", [], {"hours": 8}, [12.0],
+                                  default_lines=["hours a day 8"], envelope=envelope)
+    entry = cp._credit_entry(credit, [])
+    assert (entry["source"], entry["formula"], entry["defaults"]) == (pt.SOURCE_CALCULATOR, "crew_sizing", ["hours a day 8"])
+    assert (tuple(entry[k] for k in ("provenance", "standard", "certified")) if badge else None) == badge
+    assert ("certified" in entry) is bool(badge)
