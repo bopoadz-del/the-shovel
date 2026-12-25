@@ -12,11 +12,14 @@ import sys
 import uuid
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[1]
 
 
-def test_a_cache_folder_is_still_there_after_the_app_is_imported():
-    folder = REPO / "app" / "__pycache__"
+@pytest.mark.parametrize("package", ["app", "app/core"])
+def test_a_cache_folder_is_still_there_after_the_app_is_imported(package):
+    folder = REPO / package / "__pycache__"
     folder.mkdir(exist_ok=True)
     marker = folder / f"kept-{uuid.uuid4().hex}.txt"
     marker.write_text("kept", encoding="utf-8")
