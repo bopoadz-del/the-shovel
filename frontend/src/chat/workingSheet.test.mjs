@@ -69,6 +69,7 @@ test("each check code records is shown as what code recorded, two givens each", 
     ['calculator', 'a calculation'],
     ['passage', 'a retrieved passage'],
     ['tool', 'a platform look-up'],
+    ['own_working', 'own working'],
     [true, 'a checked value'],
     ['a_kind_added_later', 'a checked value'],
   ]
@@ -107,6 +108,8 @@ test('a given whose source was confirmed is shown with that source, by name and 
     [{ source: 'user_input', kind: 'user', in_words: true }, 'your words (not written in these digits)'],
     [{ source: 'calculator', kind: 'step', step: 's2' }, 'a calculation'],
     [{ source: 'calculator', kind: 'tool', formula: 'Bill rows' }, 'a platform look-up'],
+    [{ source: 'own_working', kind: 'own' }, 'own working'],
+    [{ source: 'assumption', kind: 'assumption' }, 'an assumption'],
   ]
   for (const [origin, words] of cases) {
     assert.equal(originWords(origin), words, JSON.stringify(origin))
@@ -127,6 +130,7 @@ test('checkedWord on its own, two inputs per word', () => {
   assert.equal(checkedWord('calculator'), 'a calculation')
   assert.equal(checkedWord('passage'), 'a retrieved passage')
   assert.equal(checkedWord('tool'), 'a platform look-up')
+  assert.equal(checkedWord('own_working'), 'own working')
   assert.equal(checkedWord(true), 'a checked value')
   assert.equal(checkedWord('later'), 'a checked value')
   assert.equal(checkedWord(undefined), '')

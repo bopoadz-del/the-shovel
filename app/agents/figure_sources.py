@@ -16,7 +16,8 @@ One rule for every place that shows a source, in this order (``mark``):
 5. a document named on the figure's own line that holds the number bare (a
    table cell whose unit is in the heading);
 6. the user's number or a tool's, written bare, at two or more digits;
-7. nothing. The line says that no source was found.
+7. what the model worked out itself, or a figure that rests on its assumption;
+8. nothing. The line says that no source was found.
 
 ``Holder`` is one thing that can own a figure; ``holders`` lists them for a
 turn; ``origin_of`` settles a given; ``mark`` settles a figure of the answer.
@@ -49,7 +50,8 @@ SAME_UNIT, SAME_HEAD, BARE, NUMBER_ONLY = 4, 3, 2, 1
 
 #: The marks sheet.mark_given writes, by who holds the given.
 CHECKED = {"user": "user", "note": "user", "passage": "passage", "entry": "tool",
-           "run": "calculator", "tool": "tool", "step": "calculator"}
+           "run": "calculator", "tool": "tool", "step": "calculator",
+           "own": pt.SOURCE_OWN}
 
 
 class Figure(NamedTuple):
@@ -326,9 +328,20 @@ def _calculator_quantities(calculation: str, result: dict[str, Any], inputs: str
         (n, u) for n, u in _not_given(held, inputs) if any(cp._same_figure(n, r, 12) for r in numbers))
 
 
-def holders(ev: Any) -> list[Holder]:
+def _own_holders(own: Any) -> list[Holder]:
+    """What the model worked out itself, and what of it rests on an assumption
+    (``citation_provenance._own_marks``): two holders, the weakest there are."""
+    from app.agents.driver.sheet import ASSUMPTION
+
+    worked, assumed, _steps = own
+    return [Holder("own", {"source": source, "tool_result": True}, returned=tuple((n, u or "") for n, u in figures))
+            for source, figures in ((pt.SOURCE_OWN, worked), (ASSUMPTION, assumed)) if figures]
+
+
+def holders(ev: Any, own: Any = None) -> list[Holder]:
     """Everything of the turn that can own a figure: its texts, its calculator
-    runs, then what its other tools returned."""
+    runs, what its other tools returned, then the model's own working (``own``,
+    read from the turn when it is not handed in)."""
     from app.agents.core import tool_registry
     from app.agents.runtime import _unwrap_rag_folded_operator_text
     from app.core import llm_memory
@@ -357,11 +370,12 @@ def holders(ev: Any) -> list[Holder]:
             texts.extend(_entry_holder(entry) for entry in _entries(payload))
             if isinstance(payload, dict):
                 runs.extend(_run_holders(rec, payload))
+    mine = _own_holders(own or cp._own_marks(cp._own_runs(ev), None))
     calculated = [
-        Holder("run", cp._credit_entry(credit, texts), _run_names(credit.calculation),
+        Holder("run", cp._credit_entry(credit, texts + mine), _run_names(credit.calculation),
                returned=_calculator_quantities(credit.calculation, credit.result, credit.raw_inputs))
         for credit in cp._calculator_credits(ev)]
-    return texts + calculated + runs + _tool_holders(ev)
+    return texts + calculated + runs + _tool_holders(ev) + mine
 
 
 def _run_holders(rec: Any, payload: dict[str, Any]) -> list[Holder]:
@@ -428,6 +442,8 @@ def origin_of(given: dict[str, Any], sheet: dict[str, Any], held_by: list[Holder
     * the user: theirs, and ``in_words`` when their messages do not hold it in
       those digits ("half a metre");
     * a step: that step, when its result is the given;
+    * its own working or an assumption, the weakest there are: whoever else
+      states the quantity, else that (``_weakest``);
     * a named document, entry or run that holds the number: that one;
     * no name the turn knows: the one document, of those that hold the number,
       whose own name shares the most words with the source written, else the
@@ -445,14 +461,19 @@ def origin_of(given: dict[str, Any], sheet: dict[str, Any], held_by: list[Holder
     claim = str(given.get("source") or "").strip()
     low = claim.lower()
     users = [h for h in held_by if h.kind in ("user", "note")]
+    worked = _first([h for h in held_by if h.kind == "own"], figure)
+    if low in (pt.SOURCE_OWN, pt.OWN_LABEL, working_sheet.ASSUMPTION):
+        return _weakest(low, figure, held_by, worked)
     if not low or re.match(r"user\b", low):
         theirs = _first(users, figure)
         if theirs is not None:
             return {"kind": theirs.kind, **theirs.entry}
-        if low and _first(users, figure, signed=False) is None:
+        if low and worked is None and _first(users, figure, signed=False) is None:
             return {"kind": "user", "source": pt.SOURCE_USER, "in_words": True}
-        if low:
+        if low and worked is None:
             return {"source": None, "stated": claim}
+        if low:
+            return {"kind": worked.kind, **worked.entry}
     for step, result, units in cp._step_results([sheet]):
         if step in _STEP_NAMED.findall(low) and any(_fit(figure, result, u) for u in units):
             return {"kind": "step", "source": pt.SOURCE_CALCULATOR, "step": step}
@@ -470,8 +491,27 @@ def origin_of(given: dict[str, Any], sheet: dict[str, Any], held_by: list[Holder
         own = _best_document(low, holding, figure)
         if own is not None:
             return {"kind": own.kind, **own.entry, "by_words": True}
+        if worked is not None:
+            return {"kind": worked.kind, **worked.entry, "by_words": True}
         return {"source": None, "stated": claim, "by_words": True} if claim else None
     return {"source": None, "stated": claim}
+
+
+def _weakest(claim: str, figure: Figure, held_by: list[Holder], worked: Holder | None) -> dict[str, Any]:
+    """The source of a given written as the model's own working or as its
+    assumption: the user, a run, a tool or the single document that states the
+    same quantity makes it theirs. A bare number in a passage does not: it may
+    be a clause number."""
+    from app.agents.driver.sheet import ASSUMPTION
+
+    theirs = (_first([h for h in held_by if h.kind in ("user", "note")], figure)
+              or _first([h for h in held_by if h.kind in ("run", "tool", "entry")], figure)
+              or _best_document("", [h for h in held_by if h.kind == "passage" and h.states(figure, True)], figure))
+    if theirs is not None:
+        return {"kind": theirs.kind, **theirs.entry}
+    if claim == ASSUMPTION:
+        return {"kind": "assumption", "source": ASSUMPTION}
+    return {"source": None, "stated": claim} if worked is None else {"kind": worked.kind, **worked.entry}
 
 
 def _best_document(claim: str, holding: list[Holder], figure: Figure, signed: bool = True) -> Holder | None:
@@ -491,18 +531,21 @@ def _best_document(claim: str, holding: list[Holder], figure: Figure, signed: bo
 
 def source_of_input(value: Any, unit: str, texts: list[Holder]) -> str:
     """Where a direct calculator's input was read, as its row says it: the
-    user's words, or the one document that holds it; "" when neither."""
-    from app.lib.formula_registry import figure_value
+    user's words, or the one document that holds it, or the model's own working
+    or assumption; "" when none does."""
+    from app.lib.formula_registry import figure_value, value_and_unit
 
     number = figure_value(value)
-    if number is None:
+    read = value_and_unit(str(value)) if number is None else (number, "")
+    if read is None:
         return ""
-    figure = _figure_given(number, unit)
+    figure = _figure_given(float(read[0]), read[1] or unit)
     if _first([h for h in texts if h.kind == "user"], figure) is not None:
         return "user_text"
     own = _best_document("", [h for h in texts if h.kind == "passage" and h.holds(figure, signed=True)], figure)
     if own is None:
-        return ""
+        worked = _first([h for h in texts if h.kind == "own"], figure)
+        return "" if worked is None else str(worked.entry["source"])
     name = f"document:{own.entry.get('doc_id') or own.entry.get('doc_name') or 'chunk'}"
     index = own.entry.get("chunk_index")
     return name if index is None else f"{name}#{index}"
@@ -535,9 +578,11 @@ class Turn(NamedTuple):
     handed: bool  # the passages were put in front of the model, not searched by it
 
 
-def rows_of(sheet: dict[str, Any] | None, held_by: list[Holder], rested: Callable[[str], bool]) -> list[Row]:
-    """The sheet's figures. A step's result is code's own only when all it
-    rests on was given (``rested``); else it is traced and not credited."""
+def rows_of(sheet: dict[str, Any] | None, held_by: list[Holder], rested: Callable[[str], str]) -> list[Row]:
+    """The sheet's figures. A step's result has the weakest source of what it
+    rests on (``rested``): the calculator when all of it was given, the model's
+    own working or its assumption when that is under it; a step with a number
+    nobody gave is traced and not credited."""
     from app.agents.driver import sheet as working_sheet
 
     if not sheet:
@@ -553,8 +598,8 @@ def rows_of(sheet: dict[str, Any] | None, held_by: list[Holder], rested: Callabl
     entries = {row["step"]: row for row in working_sheet.code_results(sheet)}
     for step, value, units in cp._step_results([sheet]):
         source: dict[str, Any] = {"source": None, "traces_to": step}
-        if rested(step):
-            source = {"source": pt.SOURCE_CALCULATOR, "formula": entries[step]["entry"], "inputs": {},
+        if rests := rested(step):
+            source = {"source": rests, "formula": entries[step]["entry"], "inputs": {},
                       "step": step, "unit": units[0]}
         rows.append(Row(step, value, tuple(units), source))
     return rows
@@ -595,7 +640,9 @@ def _off_sheet(figure: Figure, line: str, text: str, turn: Turn, used: list[Hold
         found = next((h for h in pool if test(h, figure)), None)
         if found is not None:
             return found
-    return _cited_short(line, passages, figure)
+    own = kinds("own")
+    return (_cited_short(line, passages, figure) or next((h for h in own if h.states(figure)), None)
+            or next((h for h in own if long_enough and h.holds(figure)), None))
 
 
 def _cited_short(line: str, passages: list[Holder], figure: Figure) -> Holder | None:
@@ -713,9 +760,13 @@ def _from_rows(figure: Figure, rows: list[Row], line: str, turn: Turn) -> dict[s
 
 def _worded(entry: dict[str, Any]) -> dict[str, Any]:
     """``entry`` with what it traces to and the words shown beside the figure."""
+    from app.agents.driver.sheet import ASSUMPTION
+
     traces_to = entry.get("traces_to") or entry.get("step")
     if not traces_to and entry.get("source") == pt.SOURCE_CALCULATOR:
         traces_to = entry.get("formula") or "a tool result"
+    if not traces_to and entry.get("source") in (pt.SOURCE_OWN, ASSUMPTION):
+        traces_to = entry.get("formula") or (pt.OWN_LABEL if entry["source"] == pt.SOURCE_OWN else ASSUMPTION)
     held, stated, in_words = entry.pop("held", ""), entry.pop("stated", ""), entry.pop("in_words", False)
     if held:
         flag = pt.FLAG_OTHER_SIGN.format(traces_to, held)

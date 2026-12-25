@@ -65,7 +65,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, NamedTuple
 
 _LOG = logging.getLogger(__name__)
 
@@ -812,6 +812,8 @@ def _statement_credits(tool: str | None, payload: dict,
     from app.agents.core import tool_registry
 
     spec = tool_registry.result_spec(str(tool or ""))
+    if getattr(spec, "own_working", False):
+        return []  # the model's own working: marked as that (``_own_runs``), never as a calculator's
     stater = getattr(spec, "statement", None) or (lambda _result: ())
     try:
         statements = list(stater(payload) or [])
@@ -1621,7 +1623,8 @@ def _input_rows(calculation: str, inputs: dict[str, Any] | None, texts: list[Any
     the declared registry Param. The source is, in order: the origin STAMPED at
     compose time (project_data / user_text / document:<chunk_id>); else
     user_text when the operator stated the value; else document:<chunk_id> when
-    one document of the turn holds it, and only one; else "unresolved". An
+    one document of the turn holds it, and only one; else the model's own
+    working or its assumption, when that gave it; else "unresolved". An
     unstamped operand is never guessed as "derived" -- that would invent a fact
     (ruling A). ``texts`` are the turn's own texts (``figure_sources``)."""
     from app.agents import figure_sources
@@ -1643,14 +1646,90 @@ def _input_rows(calculation: str, inputs: dict[str, Any] | None, texts: list[Any
     return rows
 
 
+class _OwnRun(NamedTuple):
+    """One run of a tool registered ``own_working``: what the call was given
+    and the quantities it returned."""
+    given: list[float]
+    figures: list[tuple[float, str | None]]
+
+
+def _own_runs(ev: Evidence) -> list[_OwnRun]:
+    """Every run of the model's own working in the turn, by the tool's own
+    declaration. A number the call was GIVEN is not the run's figure where the
+    run only repeats it; a run that failed returned nothing."""
+    from app.agents.core import tool_registry
+
+    runs: list[_OwnRun] = []
+    for rec in ev.records:
+        spec = tool_registry.result_spec(str(rec.tool or "")) if rec.kind == "tool_run" else None
+        payload = _parse_dict(rec.text) if getattr(spec, "own_working", False) else None
+        if payload is None or payload.get("ok") is False:
+            continue
+        held: list[tuple[float, str | None]] = []
+        _json_quantities(payload, held)
+        given = _call_given_figures(rec.inputs)
+        runs.append(_OwnRun(given, [(n, u) for n, u in held if u is not None
+                                    and not any(_same_figure(abs(n), a, 12) for a in given)]))
+    return runs
+
+
+def _own_marks(runs: list[_OwnRun], sheet: dict[str, Any] | None
+               ) -> tuple[list[tuple[float, str | None]], list[tuple[float, str | None]], dict[str, str]]:
+    """The weakest source of each chain: (the runs' figures that rest on no
+    assumption, those that rest on one, and per sheet step its mark --
+    ``SOURCE_OWN``, ``ASSUMPTION``, or absent for a step that rests on
+    neither). An assumption is followed through a run that was given it and a
+    step that reads that run's figure, however many times."""
+    from app.agents import provenance_trail as pt
+    from app.agents.driver import sheet as working_sheet
+
+    results = working_sheet.code_results(sheet)
+    under = {row["step"]: working_sheet.givens_under(sheet, row["step"]) for row in results}
+    givens = (sheet or {}).get("givens") or []
+    guessed = [(float(g["value"]), str(g.get("unit") or "")) for g in givens
+               if working_sheet.is_assumption(g) and _finite_number(g.get("value"))]
+    assumed = {abs(n) for n, _u in guessed}
+    resting: set[int] = set()
+    marks: dict[str, str] = {}
+    grew = True
+    while grew:
+        grew = False
+        for i, run in enumerate(runs):
+            if i not in resting and any(_match(n, _rescaled(assumed)) for n in run.given):
+                resting.add(i)
+                assumed |= {abs(n) for n, _u in run.figures}
+                grew = True
+        for row in results:
+            own = [g for g in under[row["step"]] if g.get("checked") == pt.SOURCE_OWN]
+            if marks.get(row["step"]) != working_sheet.ASSUMPTION and (
+                    any(working_sheet.is_assumption(g) for g in under[row["step"]])
+                    or any(_finite_number(g.get("value")) and _match(abs(float(g["value"])), assumed)
+                           for g in own)):
+                marks[row["step"]] = working_sheet.ASSUMPTION
+                assumed |= {abs(r["value"]) for r in results if r["step"] == row["step"]}
+                grew = True
+            elif own:
+                marks.setdefault(row["step"], pt.SOURCE_OWN)
+    own_figures = [q for i, run in enumerate(runs) if i not in resting for q in run.figures]
+    return own_figures, guessed + [q for i in sorted(resting) for q in runs[i].figures], marks
+
+
+def _finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _credit_entry(credit: _CalculatorCredit, texts: list[Any]) -> dict[str, Any]:
     """The panel entry of a calculator run: its formula, its inputs each with
-    its own source, and the badge of the method it used."""
+    its own source, and the badge of the method it used. The weakest source
+    among its inputs is its own."""
     from app.agents import provenance_trail as pt
+    from app.agents.driver.sheet import ASSUMPTION
 
     entry: dict[str, Any] = {
         "source": pt.SOURCE_CALCULATOR, "formula": credit.calculation,
         "inputs": _input_rows(credit.calculation, credit.inputs, texts, credit.input_sources)}
+    given_by = {row["source"] for row in entry["inputs"]}
+    entry["source"] = next((s for s in (ASSUMPTION, pt.SOURCE_OWN) if s in given_by), entry["source"])
     # Thread the envelope_provenance badge + the default lines onto the
     # entry so "Why this answer" can state WHERE the figure came from
     # (kernel / reference_table / improvised, the standard, certified)
@@ -1682,28 +1761,41 @@ def _turn_figures(rag_sys_msg: dict[str, Any] | None, messages: list[dict[str, A
             payload = _parse_dict(rec.text) if rec.kind == "tool_run" else None
             if isinstance(payload, dict) and isinstance(payload.get("sheet"), dict):
                 sheet = payload["sheet"]  # each hands the whole sheet back: the newest holds every result
-    held_by = figure_sources.holders(ev)
+    # What the model worked out itself, and what of it rests on an assumption.
+    own = _own_marks(_own_runs(ev), sheet)
+    held_by = figure_sources.holders(ev, own)
     return figure_sources.Turn(
-        held_by, figure_sources.rows_of(sheet, held_by, _rested(ev, sheet)),
+        held_by, figure_sources.rows_of(sheet, held_by, _rested(ev, sheet, own)),
         "\n".join(str(g.get("source") or "") for g in (sheet or {}).get("givens") or [] if isinstance(g, dict)),
         handed=rag_sys_msg is not None)
 
 
-def _rested(ev: Any, sheet: dict[str, Any] | None) -> Callable[[str], bool]:
-    """Does a step's result rest only on what was given? The step is code's
-    arithmetic, but on numbers the model put on the sheet: it is a figure from
-    code only when every number it rests on was given by the user (any turn),
-    read from a retrieved passage, or produced by a calculator, a workflow or
-    a tool. Otherwise it is the model's own number passed through a formula."""
+def _rested(ev: Any, sheet: dict[str, Any] | None, own: Any) -> Callable[[str], str]:
+    """What a step's result rests on, "" when a number under it was given by
+    nobody. The step is code's arithmetic, but on numbers the model put on the
+    sheet: it is a figure from code only when every number it rests on was
+    given by the user (any turn), read from a retrieved passage, or produced by
+    a calculator, a workflow or a tool. One that came from the model's own
+    working or its assumption (``own``: ``_own_marks``) makes the result that."""
+    from app.agents import provenance_trail as pt
     from app.agents.driver import sheet as working_sheet
 
     users, tools, passages = _given_sources(
         ev, [set(c.result_numbers) for c in _calculator_credits(ev)], _workflow_answers(ev))
     tools = tools + [(n, u) for n, u in tool_quantities(ev) if u is not None]
+    worked, assumed, chain = own
 
-    def rested(step: str) -> bool:
-        return all(_quantity_given(n, unit, users, tools, passages)
-                   for n, unit in working_sheet.rests_quantities(sheet or {}, step))
+    def rested(step: str) -> str:
+        loose = [(n, unit) for n, unit in working_sheet.rests_quantities(sheet or {}, step)
+                 if not _quantity_given(n, unit, users, tools, passages)]
+        if not all(_quantity_given(n, unit, [], worked + assumed, []) for n, unit in loose):
+            return ""
+        if chain.get(step) or not loose:
+            return chain.get(step) or pt.SOURCE_CALCULATOR
+        # A number written in the plan that only the model's own working gave
+        # makes the step own working too.
+        mine = all(_quantity_given(n, unit, [], worked, []) for n, unit in loose)
+        return pt.SOURCE_OWN if mine else working_sheet.ASSUMPTION
 
     return rested
 
@@ -2145,13 +2237,16 @@ def given_check(messages: list[dict[str, Any]] | None, *, tool_passages: bool = 
     this quantity given at all, and by whom -- ``"user"`` (a user message),
     ``"calculator"`` (a calculator's result or a workflow's answer),
     ``"passage"`` (a retrieved passage), ``"tool"`` (another tool result of the
-    turn, ``tool_quantities``) -- or ``""`` when nobody gave it
-    (``_quantity_given``). It answers whether a step may be credited; where a
+    turn, ``tool_quantities``), ``SOURCE_OWN`` (the model's own working,
+    ``_own_runs``) -- or ``""`` when nobody gave it (``_quantity_given``). It answers whether a step may be credited; where a
     given comes from is ``origin_check``'s."""
+    from app.agents.provenance_trail import SOURCE_OWN
+
     ev = build_evidence(None, messages, tool_passages=tool_passages)
     users, tools, passages = _given_sources(
         ev, [set(c.result_numbers) for c in _calculator_credits(ev)], _workflow_answers(ev))
     held = [(n, u) for n, u in tool_quantities(ev) if u is not None]
+    own = [q for run in _own_runs(ev) for q in run.figures]
 
     def check(number: float, unit: str = "") -> str:
         if _quantity_given(number, unit, users, [], []):
@@ -2160,7 +2255,9 @@ def given_check(messages: list[dict[str, Any]] | None, *, tool_passages: bool = 
             return "calculator"
         if _quantity_given(number, unit, [], [], passages):
             return "passage"  # a passage a search read is the passage's, cited as one
-        return "tool" if _quantity_given(number, unit, [], held, []) else ""
+        if _quantity_given(number, unit, [], held, []):
+            return "tool"
+        return SOURCE_OWN if _quantity_given(number, unit, [], own, []) else ""
 
     return check
 
