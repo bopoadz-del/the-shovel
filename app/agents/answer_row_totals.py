@@ -73,7 +73,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.lib.boq_units import canon_unit
+from app.lib.boq_units import canon_unit, sentence_unit
 
 _LOG = logging.getLogger(__name__)
 
@@ -408,19 +408,19 @@ _UNIT_TOKEN = r"[A-Za-z]+(?:\.[A-Za-z]+)?[23²³]?\.?"
 
 
 def _unit_key(token: str) -> str:
-    """The unit ``token`` names, however the answer spells it.
+    """The unit ``token`` names after a figure of the answer's own sentence.
 
     ``No``, ``Nr``, ``Nr.`` and ``nos`` are one count; ``m``, ``lm`` and
     ``m.`` are one length. The spellings are read through the bill reader's
-    own unit vocabulary (``canon_unit``), not a second table; a sentence's
-    full stop after the token is not part of the unit.
+    own unit table, not a second one; "pieces" and "metres" are words in a
+    sentence, and its full stop is not part of the unit.
     """
-    return canon_unit(canon_unit(token).rstrip("."))
+    return sentence_unit(token)
 
 
 def _same_unit(token: str, unit: str) -> bool:
     """True when ``token`` names the same unit as the column's ``unit``."""
-    return _unit_key(token) == _unit_key(unit)
+    return _unit_key(token) == canon_unit(unit)
 
 
 def _claim_figure(line: str, unit: str) -> tuple[str, float] | None:

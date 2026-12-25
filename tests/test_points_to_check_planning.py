@@ -771,8 +771,8 @@ def test_the_tool_text_claims_no_template(field, false_word):
 
 
 @pytest.mark.parametrize("lines, noted", [
-    ([(5, "m"), (7, "mts")], "mts"), ([(5, "m2"), (3, "m2"), (4, "bays")], "bays"),
-    ([(5, "m2"), (7, "m")], ""), ([(5, "bays"), (7, "bays")], "")])
+    ([(5, "m"), (7, "mts")], "mts"), ([(5, "m2"), (3, "m2"), (4, "frames")], "frames"),
+    ([(5, "m2"), (7, "m")], ""), ([(5, "frames"), (7, "frames")], "")])
 def test_a_unit_word_nobody_knows_beside_another_is_never_split_silently(lines, noted):
     out = bs.aggregate_lines(_paint(*lines))
     notes = [i["unit_note"] for i in out if i.get("unit_note")]
@@ -791,6 +791,13 @@ def test_a_word_of_the_sentence_is_not_read_as_the_columns_unit(unit, rows, pros
     assert sum(rows) == total
     out = reconcile(table)
     assert prose in (out if isinstance(out, str) else out[0])
+
+
+@pytest.mark.parametrize("token, unit", [("Nos.", "nr"), ("sq.m", "m2"), ("l.m.", "m"), ("tonne", "t"),
+                                         ("pieces", "pieces"), ("metres", "metres")])
+def test_a_token_in_a_sentence_is_a_unit_or_stays_a_word(token, unit):
+    from app.lib.boq_units import sentence_unit
+    assert sentence_unit(token) == unit
 
 
 @pytest.mark.parametrize("calculation, measured, unit", [("cash_flow", "advance_percent", "%"),

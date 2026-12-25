@@ -136,6 +136,19 @@ def is_unit(u: str) -> bool:
     return unit_key(u) in _CANON
 
 
+#: The spellings that are a unit after a figure in a sentence too. The others
+#: are a unit only in a cell: in "the 2 pieces above" and "laid 2 metres deep"
+#: they are words.
+_IN_A_SENTENCE = frozenset("lm rm mq sqm cum mc nos no ea each pcs tonne ton ls item lot".split())
+
+
+def sentence_unit(token: str) -> str:
+    """The unit a token after a figure in a sentence names; the token itself
+    when it is a word there, or no unit."""
+    key = unit_key(token)
+    return _CANON.get(key, key) if key in _IN_A_SENTENCE else key
+
+
 #: The units themselves, as the table names them.
 BILL_UNITS = frozenset(_CANON.values())
 
