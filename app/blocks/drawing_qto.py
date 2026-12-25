@@ -562,6 +562,7 @@ class DrawingQTOBlock(UniversalBlock):
         page_dims: list[dict] = []
         pages_ocr_attempted = 0
         pages_ocr_yielded = 0
+        pages_ocr_failed = []
         pages_geometry_skipped = 0
 
         try:
@@ -595,8 +596,10 @@ class DrawingQTOBlock(UniversalBlock):
                         and len(page_text.strip()) < _OCR_TEXT_THRESHOLD
                     ):
                         pages_ocr_attempted += 1
-                        from app.core.doc_index import _ocr_pdf_page
+                        from app.core.doc_index import UnreadPage, _ocr_pdf_page
                         ocr_text = _ocr_pdf_page(page)
+                        if isinstance(ocr_text, UnreadPage):
+                            pages_ocr_failed.append(pi + 1)
                         if ocr_text:
                             page_rooms = self._extract_rooms(ocr_text)
                             if page_rooms:
@@ -687,9 +690,14 @@ class DrawingQTOBlock(UniversalBlock):
                 "enabled": ocr_fallback,
                 "pages_attempted": pages_ocr_attempted,
                 "pages_yielded": pages_ocr_yielded,
-                "note": ("rooms marked source=ocr were read from a rendered "
-                         "page; verify dimensions against the sheet")
-                        if pages_ocr_yielded else "",
+                "pages_failed": pages_ocr_failed,
+                "note": " ".join(filter(None, (
+                    ("rooms marked source=ocr were read from a rendered "
+                     "page; verify dimensions against the sheet")
+                    if pages_ocr_yielded else "",
+                    (f"page(s) {', '.join(map(str, pages_ocr_failed))} are pictures that could not be read: "
+                     "a room on them is missing here, not absent from the sheet")
+                    if pages_ocr_failed else ""))),
             },
             "net_room_area_m2": round(sum(r["area_m2"] for r in rooms), 2),
             "room_perimeter_m": round(sum(r["perimeter_m"] for r in rooms), 2),

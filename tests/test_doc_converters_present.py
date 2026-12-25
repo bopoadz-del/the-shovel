@@ -66,7 +66,7 @@ def test_extract_doc_warns_when_no_converter_available(monkeypatch, tmp_path, ca
     sample.write_bytes(b"\xd0\xcf\x11\xe0dummy-ole-header")
 
     with caplog.at_level(logging.WARNING, logger=doc_index.logger.name):
-        doc_index._extract_doc(str(sample))
+        doc_index._extract_doc_with_meta(str(sample))
 
     # The RETURN VALUE is deliberately not asserted: it is host-dependent.
     # On the Linux runtime image both remaining fallbacks are unavailable and

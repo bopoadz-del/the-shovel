@@ -81,7 +81,7 @@ def _pdf(file_path: str, filename: str, force_ocr: bool):
 def _word_97(file_path: str, filename: str, force_ocr: bool):
     from app.core import doc_index
 
-    return doc_index._extract_doc(file_path), {}
+    return doc_index._extract_doc_with_meta(file_path)
 
 
 @reads(".docx", office_package=True)
@@ -231,7 +231,7 @@ def _html(file_path: str, filename: str, force_ocr: bool):
 def _outlook_msg(file_path: str, filename: str, force_ocr: bool):
     from app.core import doc_index
 
-    return doc_index._extract_msg(file_path), {}
+    return doc_index._extract_msg_with_meta(file_path)
 
 
 @reads(".ifc")

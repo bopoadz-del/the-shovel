@@ -1899,7 +1899,7 @@ def test_extract_doc_uses_antiword_when_on_path(monkeypatch, tmp_path, stdout, e
     monkeypatch.setattr(di.file_crypto, "open_plaintext", lambda p: _Plaintext(p))
     monkeypatch.setattr("shutil.which", lambda name: "/fake/antiword" if name == "antiword" else None)
     monkeypatch.setattr("subprocess.run", lambda *a, **k: SimpleNamespace(stdout=stdout, returncode=0))
-    assert di._extract_doc(str(tmp_path / "sample.doc")) == expected
+    assert di._extract_doc_with_meta(str(tmp_path / "sample.doc"))[0] == expected
 
 
 def test_search_project_documents_uses_retrieval_worker_when_enabled(monkeypatch):
