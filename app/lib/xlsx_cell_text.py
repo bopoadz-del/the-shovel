@@ -51,8 +51,8 @@ def cell_text(value, encoding: str = "utf-8"):
 def as_text(cell, value):
     """Write ``value`` into ``cell`` and return the cell.
 
-    A string is stored as text whatever it starts with: "=SUM(A1:A9)" in a
-    description is those eleven characters, never a formula, and "#REF!" is
+    A string is stored as text whatever it starts with: "=1+1" in a
+    description is those four characters, never a formula, and "#REF!" is
     not an error value. Anything that is not a string (a number, a date,
     ``None``) is written as stock openpyxl writes it.
     """
