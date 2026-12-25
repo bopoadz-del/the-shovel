@@ -218,6 +218,7 @@ def slab_thickness_min(
         "support_condition": sc,
         "standard": std,
         "note": note,
+        "not_read": ["fy_mpa"] if cc == _EC else ["cover_mm", "bar_diameter_mm"],
     }
 
 # Plain-engineer ACI slab asks ("minimum thickness of a one-way solid slab

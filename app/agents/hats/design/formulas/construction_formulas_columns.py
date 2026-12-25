@@ -101,6 +101,9 @@ def column_axial_capacity(
                 out["is_slender"] = slenderness > slenderness_limit
                 note += (f", against the limit {slenderness_limit}; the code's own lambda_lim needs applied_load_kn")
         out["note"] = note + "." + unreduced
+        # the code's own limit stands in for a given one once the load is known
+        out["not_read"] = ["tie_type", "cm"] + (
+            [] if assess and applied_load_kn is None else ["slenderness_limit"]) + ([] if assess else ["k_factor"])
         return out
 
     # ACI
@@ -131,6 +134,8 @@ def column_axial_capacity(
             out["moment_magnifier_delta_ns"] = round(delta, 3)
             note += f"; delta_ns = Cm/(1 - Pu/(0.75*Pc)) = {free:.3f}" + (", held at 1.0" if free < 1.0 else "")
     out["note"] = note + "." + unreduced
+    out["not_read"] = ([] if assess else ["k_factor", "slenderness_limit"]) + (
+        [] if assess and applied_load_kn is not None else ["cm"])
     return out
 
 ADDITIONAL_CALCULATORS = {

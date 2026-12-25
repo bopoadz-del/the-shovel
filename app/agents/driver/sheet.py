@@ -1083,6 +1083,11 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "",
     taken = defaults_taken(spec, name, supplied, result)
     if taken:
         done["defaults_used"] = taken
+    # A value the plan gave and this run never read (its other design code's)
+    # is named, as the calculator path names it.
+    unread = [k for k in result.get("not_read") or () if supplied.get(k) not in (None, "")]
+    if unread:
+        done["not_applied"] = unread
     # A given it reads that is the model's own assumption is recorded as a
     # default is: the step runs, and the answer says what was assumed.
     own_refs = {ref for value in (plan.get("inputs") or {}).values() for ref in _refs(value)}

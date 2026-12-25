@@ -81,6 +81,8 @@ def masonry_wall_capacity(
             "capacity_kn": round(nrd / 1000.0, 1),
             "phi_reduction": round(phi_m, 4),
             "slenderness_lambda_c": round(lam_c, 4),
+            "not_read": ["radius_gyration_mm", "steel_area_mm2", "steel_stress_mpa"],
+            **({"assumed_inputs": {"eccentricity_mm": e}} if eccentricity_mm is None else {}),
             "standard": "EN 1996-1-1 §6.1 / Annex G",
             "note": (f"fd=fk/gM={fd:.3f}; lam_c=(hef/tef)*sqrt(fk/E)={lam_c:.3f}; "
                      f"A1=1-2emk/t={A1:.3f}; u={u:.3f}; Phi_m=A1*exp(-u^2/2)={phi_m:.4f}; "
@@ -102,6 +104,7 @@ def masonry_wall_capacity(
         "capacity_kn": round(pa / 1000.0, 1),
         "slenderness_reduction_R": round(R, 4),
         "h_over_r": round(h_over_r, 2),
+        "not_read": ["gamma_m", "eccentricity_mm", "ke", "eff_height_mm", "eff_thickness_mm"],
         "standard": "TMS 402 §8.2/§8.3",
         "note": (f"Axial = 0.25*f'm*An + 0.65*Ast*Fs = {axial/1000.0:.1f} kN; "
                  f"R = {r_expr} = {R:.4f}; Pa = axial*R = {pa/1000.0:.1f} kN "

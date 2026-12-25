@@ -721,3 +721,100 @@ def test_the_masonry_slenderness_is_a_plain_ratio(height, thickness):
 def test_direct_calls_keep_their_shape(size, planes):
     assert bolt_shear_capacity(size, n_shear_planes=planes)["n_shear_planes"] == planes
     assert steel_tension_capacity(2000 * planes)["governing_limit_state"] == "yield"
+
+
+# An input the run never read is not one it assumed -----------------------------
+_SLAB_ASK = {"span_mm": 4000, "support_condition": "simply_supported"}
+_COLUMN_ASK = {"gross_area_mm2": 160000, "steel_area_mm2": 3200, "fc_mpa": 30, "fy_mpa": 420}
+_WALL_ASK = {"masonry_strength_mpa": 10, "net_area_mm2": 190000, "height_mm": 3000, "thickness_mm": 190}
+_LIVE_ASK = {"base_live_load_kn_m2": 2.5, "tributary_area_m2": 40}
+_NEVER_READ = [
+    ("slab_thickness_min", _SLAB_ASK, {"cover_mm": 40, "bar_diameter_mm": 12}, {"fy_mpa": 500}),
+    ("wind_pressure", {"wind_speed_m_s": 40}, {"air_density_kg_m3": 1.2}, {"kz": 1.1, "kzt": 1.2, "kd": 0.85}),
+    ("live_load_reduction", _LIVE_ASK, {"psi0": 0.6}, {"kll": 2, "min_factor": 0.5, "floors_supported": 3}),
+    ("masonry_wall_capacity", _WALL_ASK, {"gamma_m": 2.5, "ke": 900, "eff_height_mm": 2500},
+     {"steel_area_mm2": 400, "steel_stress_mpa": 165}),
+    ("column_axial_capacity", _COLUMN_ASK, {"k_factor": 0.9, "slenderness_limit": 30, "cm": 0.6},
+     {"k_factor": 0.9, "slenderness_limit": 30, "cm": 0.6, "tie_type": "spiral"}),
+]
+
+
+def _said_as_assumed(got):
+    return {row["parameter"] for row in got["result"].get("defaults_used", [])}
+
+
+@pytest.mark.parametrize("name, given, only_eurocode, only_us", _NEVER_READ, ids=[r[0] for r in _NEVER_READ])
+@pytest.mark.parametrize("code", ["aci", "eurocode"])
+def test_an_input_the_code_never_reads_is_not_assumed_and_is_said_when_given(name, given, only_eurocode, only_us, code):
+    unread = only_us if code == "eurocode" else only_eurocode
+    plain = run_calculation(name, {**given, "code": code})
+    assert plain["status"] == "success", plain
+    assert not _said_as_assumed(plain) & set(unread)
+    assert "not_applied" not in plain["result"] and "not_read" not in plain["result"]
+
+    more = run_calculation(name, {**given, "code": code, **unread})
+    assert set(more["result"]["not_applied"]) == set(unread)
+    assert "Given but not used in this result: " in more["result"]["note"]
+    figures = {k: v for k, v in more["result"].items() if k not in ("not_applied", "note")}
+    assert figures == {k: v for k, v in plain["result"].items() if k != "note"}
+
+
+@pytest.mark.parametrize("load, delta_reads_cm", [(None, False), (900, True)])
+def test_a_column_with_its_length_reads_the_slenderness_inputs(load, delta_reads_cm):
+    given = {**_COLUMN_ASK, "unsupported_length_mm": 4000, "radius_gyration_mm": 120, "cm": 0.6, "k_factor": 0.9}
+    if load:
+        given["applied_load_kn"] = load
+    got = run_calculation("column_axial_capacity", given)["result"]
+    assert got.get("not_applied", []) == ([] if delta_reads_cm else ["cm"])
+    assert "slenderness_limit" in _said_as_assumed({"result": got})
+
+
+@pytest.mark.parametrize("load, own_limit", [(None, True), (900, False)])
+def test_a_eurocode_column_says_when_its_own_limit_replaced_the_given_one(load, own_limit):
+    given = {**_COLUMN_ASK, "unsupported_length_mm": 4000, "radius_gyration_mm": 120, "code": "eurocode",
+             "slenderness_limit": 31}
+    if load:
+        given["applied_load_kn"] = load
+    got = run_calculation("column_axial_capacity", given)["result"]
+    assert ("slenderness_limit" in got.get("not_applied", [])) is not own_limit
+    assert ("limit 31" in got["note"]) is own_limit
+
+
+@pytest.mark.parametrize("given, unread", [
+    ({"seismic_coefficient": 0.1, "ie": 1.25}, ["ie"]),
+    ({"seismic_coefficient": 0.2, "code": "eurocode", "lambda_factor": 1.0, "ag_g": 0.2}, ["ag_g", "lambda_factor"]),
+    ({"sds": 1.0, "r": 8, "lambda_factor": 1.0}, ["lambda_factor"]),
+    ({"code": "eurocode", "ag_g": 0.2, "soil_factor_s": 1.2, "behaviour_factor_q": 3, "r": 8}, ["r"]),
+])
+def test_the_base_shear_names_the_factors_it_did_not_use(given, unread):
+    got = run_calculation("seismic_base_shear", {"seismic_weight_kn": 5000, **given})["result"]
+    assert got["not_applied"] == unread
+    assert not _said_as_assumed({"result": got}) & {"sds", "r", "ag_g"}
+
+
+@pytest.mark.parametrize("thickness, taken", [(190, 9.5), (240, 12.0)])
+def test_a_eurocode_wall_says_the_eccentricity_it_took(thickness, taken):
+    got = run_calculation("masonry_wall_capacity", {**_WALL_ASK, "thickness_mm": thickness, "code": "eurocode"})["result"]
+    row = [r for r in got["defaults_used"] if r["parameter"] == "eccentricity_mm"]
+    assert len(row) == 1 and row[0]["value"] == pytest.approx(taken)
+    given = run_calculation("masonry_wall_capacity", {
+        **_WALL_ASK, "thickness_mm": thickness, "code": "eurocode", "eccentricity_mm": taken})["result"]
+    assert "eccentricity_mm" not in _said_as_assumed({"result": given})
+    assert given["capacity_kn"] == got["capacity_kn"]
+
+
+@pytest.mark.parametrize("span, cover", [(4000, 40), (6200, 30)])
+def test_a_sheet_step_says_which_input_its_code_did_not_read(span, cover):
+    book = {"givens": [{"id": "g1", "what": "span", "value": span, "unit": "mm", "source": "user"},
+                       {"id": "g2", "what": "cover", "value": cover, "unit": "mm", "source": "user"},
+                       {"id": "g3", "what": "support", "value": "simply_supported", "source": "user"},
+                       {"id": "g4", "what": "code", "value": "aci", "source": "user"}], "missing": [], "steps": [],
+            "plan": [{"id": "s1", "entry": "formula:slab_thickness_min", "why": "the size", "inputs": {
+                "span_mm": "g1", "cover_mm": "g2", "support_condition": "g3", "code": "g4"}}]}
+    step = sheet.run_step(book, "s1")["steps"][0]
+    assert step["status"] == "done", step
+    assert step["not_applied"] == ["cover_mm"]
+    assert {r["parameter"] for r in step["defaults_used"]} == {"fy_mpa"}
+    book["givens"][3]["value"] = "eurocode"
+    other = sheet.run_step(book, "s1")["steps"][-1]
+    assert "not_applied" not in other and "fy_mpa" not in {r["parameter"] for r in other.get("defaults_used") or []}

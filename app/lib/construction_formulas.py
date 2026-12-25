@@ -3273,7 +3273,9 @@ def _defaults_taken(fn: Any, params: Dict[str, Any], name: str, result: Any = No
 
     A value the formula's body assumed, because it depends on another input
     (a US strength that no Eurocode run may take), is in ``result`` under
-    ``assumed_inputs`` and is a default taken like any other."""
+    ``assumed_inputs`` and is a default taken like any other. An input this
+    run never read (its other design code's, a slenderness factor with no
+    length) is in ``result`` under ``not_read`` and is no default taken."""
     import inspect
 
     from app.lib import formula_registry
@@ -3287,8 +3289,9 @@ def _defaults_taken(fn: Any, params: Dict[str, Any], name: str, result: Any = No
         logger.debug("defaults: no signature for %s; nothing to disclose", name, exc_info=True)
         return []
     rows = []
+    unread = (result.get("not_read") if isinstance(result, dict) else None) or ()
     for key, p in signature.parameters.items():
-        if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD) or key in params or key == "unit":
+        if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD) or key in params or key == "unit" or key in unread:
             continue
         if p.default is inspect.Parameter.empty or p.default is None or p.default == "":
             continue
@@ -3880,6 +3883,14 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         # the result's own field for that input says what was.
         defaulted = [row for row in defaulted
                      if row["parameter"] not in result or result[row["parameter"]] == row["value"]]
+        # One the caller gave and this run never read is named, not dropped.
+        ignored = [key for key in result.get("not_read") or () if not _is_blank(params.get(key))]
+        if ignored:
+            from app.lib.source_labels import parameter_label
+
+            named = ", ".join(parameter_label(str(name), key) for key in ignored)
+            result = {**result, "not_applied": ignored,
+                      "note": f"{str(result.get('note') or '').rstrip()} Given but not used in this result: {named}.".strip()}
         if defaulted:
             result = {**result, "defaults_used": defaulted}
             said = " ".join(row["said"] for row in defaulted if row.get("said"))
@@ -3888,6 +3899,7 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
                 before = str(result.get(key) or "").rstrip()
                 result[key] = f"{before}{'' if not before or before.endswith('.') else '.'} {said}".strip()
     result.pop("assumed_inputs", None)  # said in defaults_used
+    result.pop("not_read", None)  # said in not_applied
     if not _result_is_failure(result) and constants_read.rows:
         # Every declared constant this run applied, with its unit and the
         # source that states it -- or flagged as still needing one (D1 rule C).

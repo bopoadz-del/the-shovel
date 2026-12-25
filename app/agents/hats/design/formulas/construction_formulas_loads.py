@@ -79,8 +79,12 @@ def wind_pressure(
         "velocity_pressure_pa": round(q, 1),
         "velocity_pressure_kn_m2": round(q / 1000.0, 4),
         "standard": std,
+        "not_read": ["kz", "kzt", "kd"] if cc == _EC else ["air_density_kg_m3"],
         "note": f"{expr} = {q:.1f} Pa = {q/1000.0:.3f} kN/m2.",
     }
+
+# The inputs only the Eurocode's seismic equation reads.
+_EC_SEISMIC = frozenset({"ag_g", "soil_factor_s", "behaviour_factor_q", "lambda_factor"})
 
 @formula(
     owner='design',
@@ -130,6 +134,7 @@ def seismic_base_shear(
         return refused
     w = float(seismic_weight_kn)
     if seismic_coefficient is not None:
+        read = set()
         cs = float(seismic_coefficient)
         std = "supplied seismic coefficient"
         expr = f"Cs = {cs}"
@@ -138,6 +143,7 @@ def seismic_base_shear(
                                   ("behaviour_factor_q", behaviour_factor_q)) if v is None]
         if missing:
             return _site_values_refusal(cc, "EN 1998-1", missing)
+        read = _EC_SEISMIC
         cs = (ag_g * soil_factor_s * 2.5 / behaviour_factor_q) * lambda_factor
         std = "EN 1998-1 §4.3.3.2 (plateau Sd, lambda)"
         expr = (f"Cs = (ag/g*S*2.5/q)*lambda = ({ag_g}*{soil_factor_s}*2.5/"
@@ -146,6 +152,7 @@ def seismic_base_shear(
         missing = [n for n, v in (("sds", sds), ("r", r)) if v is None]
         if missing:
             return _site_values_refusal(cc, "ASCE 7-16", missing)
+        read = {"sds", "r", "ie"}
         cs = sds * ie / r
         std = "ASCE 7-16 §12.8.1.1"
         expr = f"Cs = SDS*Ie/R = {sds}*{ie}/{r}"
@@ -155,6 +162,7 @@ def seismic_base_shear(
         "base_shear_kn": round(v, 2),
         "seismic_response_coefficient_cs": round(cs, 4),
         "standard": std,
+        "not_read": sorted({"sds", "r", "ie", *_EC_SEISMIC} - read),
         "note": f"{expr} = {cs:.4f}. V = Cs*W = {cs:.4f}*{w} = {v:.1f} kN.",
     }
 
@@ -247,6 +255,7 @@ def live_load_reduction(
         "reduced_live_load_kn_m2": round(reduced, 3),
         "reduction_factor": round(factor, 3),
         "standard": std,
+        "not_read": ["kll", "min_factor", "floors_supported"] if cc == _EC else ["psi0"],
         "note": note,
     }
 
