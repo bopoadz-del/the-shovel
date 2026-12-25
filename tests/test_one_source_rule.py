@@ -505,7 +505,8 @@ def test_a_step_rests_on_what_was_given_or_on_the_weakest_that_gave_it(told, wor
     messages = _turn(told)
     work = _sheet(messages, [_given(640, "m", "user")], {"operator": "add", "a": "g1", "b": "g1"})
     evidence = cp.build_evidence(None, messages, tool_passages=True)
-    assert cp._rested(evidence, work, (worked, assumed, {}))("s1") == rests
+    rested = cp._rested(evidence, work, (worked, assumed, {}))
+    assert rested("s1") == rests
     assert cp._rested(evidence, work, (worked, assumed, {"s1": pt.SOURCE_OWN}))("s1") == (pt.SOURCE_OWN if rests else "")
     if not worked and not assumed:
         assert (cp.figure_marks(["It comes to 1,280 m."], messages, work)[0]["source"] or "") == rests
@@ -554,6 +555,7 @@ def test_the_lines_of_a_sheet_are_its_givens_and_its_steps(rests):
 @pytest.mark.parametrize("line, first, second", [
     ("640 mm as Harbour Specification.pdf has it", SPEC, PLAN), ("640 mm as Quay Lifting Plan.pdf has it", PLAN, SPEC)])
 def test_of_two_lines_that_hold_a_figure_the_one_the_answer_names_comes_first(line, first, second):
+    """The sort ``key`` of ``_from_rows``: the row whose document the line names goes first."""
     held = [_passage(SPEC, "640 mm"), _passage(PLAN, "640 mm")]
     rows = [fs.Row(f"g{i}", 640.0, ("mm",), h.entry) for i, h in enumerate(held, 1)]
     got = fs._from_rows(fs._figure_given(640, "mm"), rows, line, fs.Turn(held, rows, "", False))
