@@ -1010,7 +1010,7 @@ async def price_boq(
         "currency": currency,
         "date": (
             f"Rates ESTIMATED from rate-card medians ({req.asset_type}/{currency}) "
-            f"-- NOT tendered prices. Priced {summary['exact'] + summary['fallback']}"
+            f"-- NOT tendered prices. Priced {summary['total'] - summary['no_rate']}"
             f"/{summary['total']} lines ({summary['no_rate']} flagged NO RATE)."
         ),
     }

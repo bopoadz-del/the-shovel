@@ -61,13 +61,33 @@ _RULES = [
              r"\bday ?work", r"contingency", r"allow for", r"general item"]),
 ]
 
-_COMPILED = [(u, [re.compile(k, re.I) for k in ks]) for u, ks in _RULES]
+# The end of a pattern's word: a letter, then a closing \\b, a bracket or the end.
+_WORD_END_RE = re.compile(r"([a-z])\\b(?=$|[|)])")
+_WORD_Y_RE = re.compile(r"y(?:\\b)?(?=$|[|)])")
 
+
+def plural_too(pattern: str) -> str:
+    """``pattern`` made to match the plural of each word it closes: 'pump' and
+    'pumps', 'branch' and 'branches', 'gully' and 'gullies'. A pattern that
+    closes no word, or closes on a figure, is unchanged."""
+    if "y" in pattern:
+        pattern = _WORD_Y_RE.sub(lambda m: "(?:ys?|ies)" + m.group(0)[1:], pattern)
+    return _WORD_END_RE.sub(lambda m: m.group(1) + r"(?:e?s)?\b", pattern)
+
+
+_COMPILED = [(u, [re.compile(plural_too(k), re.I) for k in ks]) for u, ks in _RULES]
+
+# The one table of unit spellings for bills: the reader, the rate card pricing
+# (boq_pricing.norm_unit) and the answer checks all name a unit through it.
 _CANON = {
-    "lm": "m", "l.m": "m", "rm": "m", "r.m": "m", "m.": "m", "mq": "m2", "sqm": "m2",
-    "sq.m": "m2", "cum": "m3", "cu.m": "m3", "mc": "m3", "nos": "nr", "no": "nr",
-    "no.": "nr", "ea": "nr", "each": "nr", "pcs": "nr", "tonne": "t", "ton": "t",
-    "ls": "sum", "item": "sum", "lot": "sum",
+    "lm": "m", "l.m": "m", "rm": "m", "r.m": "m", "m.": "m", "ml": "m", "ml.": "m",
+    "lin.m": "m", "linearmeter": "m", "linearmetre": "m",
+    "mq": "m2", "mq.": "m2", "sqm": "m2", "sq.m": "m2", "sq.m.": "m2", "m^2": "m2",
+    "cum": "m3", "cu.m": "m3", "cu.m.": "m3", "mc": "m3", "m^3": "m3",
+    "nos": "nr", "nos.": "nr", "no": "nr", "no.": "nr", "ea": "nr", "each": "nr",
+    "pcs": "nr", "pce": "nr", "pc": "nr",
+    "tonne": "t", "tonnes": "t", "mt": "t", "ton": "t", "tons": "t",
+    "ls": "sum", "l.s": "sum", "l.s.": "sum", "lumpsum": "sum", "item": "sum", "lot": "sum",
 }
 
 

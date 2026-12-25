@@ -120,13 +120,14 @@ rl = ["# BOQ rate card — observed unit rates by asset type (median and interqu
       "The platform's rate card: observed unit rates by trade category, asset type and currency. ",
       f"Source: {d['_meta'].get('source', '')}.", "",
       "n = number of observed BOQ lines; p25/p75 = interquartile range. Rates are indicative ",
-      "for estimating; always prefer a project's own priced BOQ.", ""]
+      "for estimating; always prefer a project's own priced BOQ. A rate whose unit was not recorded ",
+      "prices nothing: it is listed for the record only.", ""]
 for asset, by_cur in d["cards"].items():
     for cur, rows in by_cur.items():
         rl += [f"## {asset} — {cur}", "", "| Category | Unit | n | Median | p25 | p75 | Source |",
                "|---|---|---|---|---|---|---|"]
         for r in rows:
-            rl.append(f"| {r.get('cat', '')} | {r.get('unit', '')} | {r.get('n', '')} | "
+            rl.append(f"| {r.get('cat', '')} | {r.get('unit') or 'not recorded'} | {r.get('n', '')} | "
                       f"{r.get('median', '')} | {r.get('p25', '')} | {r.get('p75', '')} | {r.get('source', '')} |")
         rl.append("")
 (OUT / "boq_rate_card_reference.md").write_text("\n".join(rl) + "\n", encoding="utf-8")

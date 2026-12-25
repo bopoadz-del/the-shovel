@@ -52,6 +52,15 @@ RATE_CARD_CURRENCY = json.loads(
     (Path(__file__).resolve().parents[2] / "config" / "rate_card.json").read_text(encoding="utf-8")
 )["currency"]
 
+#: What the hire figures hold, said with every hire rate.
+DRY_HIRE_BASIS = "dry hire of one machine, without an operator (add the operator as a labour day)"
+
+_AREA_NOT_DEFINED = ("an m2 on a basis that was not recorded with the rate; confirm which area is "
+                     "meant before multiplying by a quantity")
+#: Unit marks that do not say by themselves what is measured.
+UNIT_BASIS = {"m2_sa": _AREA_NOT_DEFINED, "m2_ba": _AREA_NOT_DEFINED, "m2_kitchen": _AREA_NOT_DEFINED}
+
+
 @dataclass
 class MaterialGroup:
     """A material category with keyword patterns and rate tiers."""
@@ -66,6 +75,10 @@ class MaterialGroup:
     @property
     def group_type(self) -> str:
         return "material"
+
+    @property
+    def basis(self) -> str:
+        return UNIT_BASIS.get(self.unit, "")
 
 
 @dataclass
@@ -82,6 +95,7 @@ class LabourGroup:
     rate_master: float   # Specialist / master / certified
     source: str = ""
     unit: str = "day"    # Daily rate unit
+    basis: str = ""
 
     @property
     def group_type(self) -> str:
@@ -105,7 +119,8 @@ class EquipmentGroup:
     """A construction equipment category with rental rate tiers.
 
     Rates are SAR per day / week / month for dry hire (without operator).
-    Add ~15% for wet hire (with operator) — roughly one labour rate.
+    An operator is a separate labour day at the trade's own rate; no share of
+    the hire rate stands for it.
     """
     name: str
     keywords: List[str]
@@ -113,6 +128,7 @@ class EquipmentGroup:
     rate_week: float
     rate_month: float
     source: str = ""
+    basis: str = DRY_HIRE_BASIS
 
     @property
     def group_type(self) -> str:
@@ -132,7 +148,7 @@ class EquipmentGroup:
 
     @property
     def unit(self) -> str:
-        return "day"  # default display unit; week/month available on group
+        return "day / week / month"  # the low, mid and high figures, in that order
 
 
 # Union type for all group kinds
@@ -514,7 +530,7 @@ DEFAULT_EQUIPMENT: List[EquipmentGroup] = [
 
     EquipmentGroup("bulldozer",
         ["bulldozer", "dozer", "crawler dozer", "wheel dozer",
-         "track dozer", "角度 blade dozer"],
+         "track dozer", "angle blade dozer"],
         950, 4750, 14250,
         "Saudi Equipment Rental Market 2025"),
 
@@ -553,8 +569,7 @@ DEFAULT_EQUIPMENT: List[EquipmentGroup] = [
 
     EquipmentGroup("generator",
         ["generator", "genset", "diesel generator", "power generator",
-         "portable generator", "silent generator", "standby generator",
-         "transformer", "distribution board", "switchgear"],
+         "portable generator", "silent generator", "standby generator"],
         400, 2000, 6000,
         "Saudi Equipment Rental Market 2025"),
 
@@ -602,7 +617,10 @@ DEFAULT_EQUIPMENT: List[EquipmentGroup] = [
          "aluminium scaffold", "mobile scaffold", "shoring tower",
          "falsework", "formwork system"],
         15, 75, 220,
-        "Saudi Equipment Rental Market 2025"),  # per m2/month
+        "Saudi Equipment Rental Market 2025",
+        basis="dry hire per m2 of scaffold; the rate was recorded as per m2 per month "
+              "while its three figures stand under day, week and month, so confirm the "
+              "period before pricing from it"),
 ]
 
 
@@ -647,6 +665,10 @@ class LookupResult:
     confidence: str              # high | medium | low
     matched_keywords: Tuple[str, ...] = ()
     group_type: str = "material"  # material | labour | equipment
+    basis: str = ""               # what the rate is measured on, when the unit alone does not say
+    # Other groups the same words name equally ("waterproofing" is a roof
+    # finish and an insulation item): the words alone do not choose a rate.
+    also_named: Tuple[str, ...] = ()
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -684,7 +706,14 @@ class UnifiedCatalog:
         self._keyword_index.clear()
         for group in self._all_groups:
             for kw in group.keywords:
-                self._keyword_index.setdefault(kw.lower(), []).append(group)
+                self._keyword_index.setdefault(kw.strip().lower(), []).append(group)
+
+    @staticmethod
+    def _says(text: str, keyword: str) -> bool:
+        """True when ``keyword`` stands in ``text`` as whole words, in the
+        singular, the plural or the -ing form: 'waterproofing' does not say
+        'roofing'."""
+        return re.search(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|ing)?(?![a-z0-9])", text) is not None
 
     def _score_groups(self, text: str) -> Tuple[Dict[str, int], Dict[str, List[str]], Dict[str, Group]]:
         """Score every group against the input text. Returns (scores, matched_kws, group_map)."""
@@ -699,7 +728,7 @@ class UnifiedCatalog:
             for g in groups:
                 key = f"{g.group_type}:{g.name}"
                 group_map[key] = g
-                if kw in text:
+                if self._says(text, kw):
                     # Multi-word exact matches score much higher than single-word
                     bonus = 6 if " " in kw else 2
                     scores[key] = scores.get(key, 0) + bonus
@@ -748,6 +777,14 @@ class UnifiedCatalog:
             "low"
         )
 
+        named = self._words_named(matched_kws.get(best_key, []))
+        also = tuple(
+            group_map[k].name for k in scores
+            if k != best_key and named and named <= self._words_named(matched_kws.get(k, []))
+        )
+        if also:
+            confidence = "low"
+
         return LookupResult(
             input_text=description,
             matched_group=best.name,
@@ -759,7 +796,15 @@ class UnifiedCatalog:
             confidence=confidence,
             matched_keywords=tuple(set(matched_kws.get(best_key, []))),
             group_type=best.group_type,
+            basis=best.basis,
+            also_named=also,
         )
+
+    @staticmethod
+    def _words_named(matched: List[str]) -> set:
+        """The keywords that stand in the text itself; one marked with '~' only
+        resembles a word of it."""
+        return {kw for kw in matched if "~" not in kw}
 
     def classify_items(self, descriptions: List[str]) -> List[LookupResult]:
         """Classify a list of mixed descriptions (materials, labour, equipment)."""
@@ -795,16 +840,29 @@ class UnifiedCatalog:
             quantity: Number of units (m2, m3, days, weeks, etc.)
             spec_level: "low" | "mid" | "high"
             period: For equipment — "day" | "week" | "month"
+
+        Nothing is priced when the words name more than one group equally, or
+        only resemble a group's words: the result then names the groups.
         """
         r = self.lookup(description)
         if not r:
             return {"rate": 0, "total": 0, "confidence": "none", "group": "UNKNOWN", "type": "unknown"}
+        if r.also_named or not self._words_named(list(r.matched_keywords)):
+            groups = [r.matched_group, *r.also_named]
+            return {
+                "rate": None, "total": None, "confidence": "low", "group": "UNKNOWN", "type": "unknown",
+                "candidates": groups,
+                "note": f"'{description}' does not say which rate is meant: {', '.join(groups)}. "
+                        "Name the item more fully.",
+            }
 
-        # For equipment, allow period override
         if r.group_type == "equipment":
-            rate = {"day": r.rate_low, "week": r.rate_mid, "month": r.rate_high}.get(period, r.rate_low)
+            tiers, chosen, asked = {"day": r.rate_low, "week": r.rate_mid, "month": r.rate_high}, period, "period"
         else:
-            rate = {"low": r.rate_low, "mid": r.rate_mid, "high": r.rate_high}.get(spec_level, r.rate_mid)
+            tiers, chosen, asked = {"low": r.rate_low, "mid": r.rate_mid, "high": r.rate_high}, spec_level, "spec_level"
+        if chosen not in tiers:
+            raise ValueError(f"{asked} is one of {', '.join(tiers)}, not {chosen!r}")
+        rate = tiers[chosen]
 
         return {
             "rate": rate,
@@ -813,7 +871,8 @@ class UnifiedCatalog:
             "total": round(rate * quantity, 2),
             "group": r.matched_group,
             "type": r.group_type,
-            "unit": r.unit,
+            "unit": period if r.group_type == "equipment" else r.unit,
+            "basis": r.basis,
             "confidence": r.confidence,
             "source": r.source,
         }
@@ -844,7 +903,7 @@ class UnifiedCatalog:
 
         self._all_groups.append(group)
         for kw in group.keywords:
-            self._keyword_index.setdefault(kw.lower(), []).append(group)
+            self._keyword_index.setdefault(kw.strip().lower(), []).append(group)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1008,6 +1067,9 @@ def to_knowledge_markdown() -> str:
             f"{m.rate_mid:,.0f} | {m.rate_high:,.0f} | {m.source} |"
         )
     lines.append("")
+    for unit in sorted({m.unit for m in DEFAULT_MATERIALS} & set(UNIT_BASIS)):
+        lines.append(f"- {unit}: {UNIT_BASIS[unit]}.")
+    lines.append("")
     lines.append(f"## Labour rates ({RATE_CARD_CURRENCY} per day, 9.5-hour KSA shift)")
     lines.append("")
     lines.append("| Trade | Helper | Skilled | Master/specialist | Source |")
@@ -1027,6 +1089,11 @@ def to_knowledge_markdown() -> str:
             f"| {eq.name.replace('_', ' ')} | {eq.rate_day:,.0f} | "
             f"{eq.rate_week:,.0f} | {eq.rate_month:,.0f} | {eq.source} |"
         )
+    lines.append("")
+    lines.append(f"- Unless a row is noted below, a rate is {DRY_HIRE_BASIS}.")
+    for eq in DEFAULT_EQUIPMENT:
+        if eq.basis != DRY_HIRE_BASIS:
+            lines.append(f"- {eq.name.replace('_', ' ')}: {eq.basis}.")
     lines.append("")
     lines.append("## How to use")
     lines.append("")

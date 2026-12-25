@@ -3,10 +3,11 @@
 Generated from `app/lib/data/boq_rate_card.json` by scripts/kb_from_code.py; edit the source, not this copy.
 
 The platform's rate card: observed unit rates by trade category, asset type and currency. 
-Source: session 2026-07-01; incl medieval_modern GCC building rate book; + 2012 dubai clinic fit-out BOQ (observed AED MEP lump sums); + published SAR MEP reference cells (AECOM 2024 / T&T KSAMI 2025), cell-level source field.
+Source: session 2026-07-01; incl a general building rate book; + a 2012 clinic fit-out BOQ (observed AED MEP lump sums); + published SAR MEP reference cells (AECOM 2024 / T&T KSAMI 2025), cell-level source field.
 
 n = number of observed BOQ lines; p25/p75 = interquartile range. Rates are indicative 
-for estimating; always prefer a project's own priced BOQ.
+for estimating; always prefer a project's own priced BOQ. A rate whose unit was not recorded 
+prices nothing: it is listed for the record only.
 
 ## Buildings/Towers — AED
 
@@ -105,16 +106,16 @@ for estimating; always prefer a project's own priced BOQ.
 | Demolition | no | 5 | 1185.0 | 1185.0 | 1275.0 |  |
 | Demolition | m2 | 2 | 35.5 | 31.0 | 40.0 |  |
 | Earthworks/Excavation | m | 43 | 1550.0 | 1144.0 | 1989.0 |  |
-| Earthworks/Excavation | nan | 3 | 21.75 | 18.25 | 27.85 |  |
-| Landscape/Softscape | nan | 2 | 160000.0 | 160000.0 | 160000.0 |  |
+| Earthworks/Excavation | not recorded | 3 | 21.75 | 18.25 | 27.85 |  |
+| Landscape/Softscape | not recorded | 2 | 160000.0 | 160000.0 | 160000.0 |  |
 | Other/Uncategorized | no | 61 | 20618.81 | 12251.75 | 43628.19 |  |
-| Other/Uncategorized | nan | 32 | 32871.13 | 11056.46 | 105005.02 |  |
+| Other/Uncategorized | not recorded | 32 | 32871.13 | 11056.46 | 105005.02 |  |
 | Other/Uncategorized | m | 24 | 1107.5 | 819.0 | 1399.0 |  |
 | Other/Uncategorized | months | 2 | 20500.0 | 18000.0 | 23000.0 |  |
 | Pipework/Drainage | m | 41 | 3390.0 | 2050.0 | 4150.0 |  |
 | Pipework/Drainage | no | 3 | 32350.0 | 18215.0 | 42295.0 |  |
 | Preliminaries/General | ls | 5 | 250000.0 | 90000.0 | 400000.0 |  |
-| Preliminaries/General | nan | 2 | 0.15 | 0.15 | 0.15 |  |
+| Preliminaries/General | not recorded | 2 | 0.15 | 0.15 | 0.15 |  |
 
 ## Villas — SAR
 

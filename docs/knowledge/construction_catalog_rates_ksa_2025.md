@@ -36,6 +36,10 @@ INDICATIVE KSA construction rates (materials, labour, equipment) for use as the 
 | security access control | m2 | 85 | 180 | 450 | AECOM Middle East Handbook 2024 |
 | insulation waterproofing | m2 | 65 | 120 | 280 | Turner & Townsend KSAMI 2025 |
 
+- m2_ba: an m2 on a basis that was not recorded with the rate; confirm which area is meant before multiplying by a quantity.
+- m2_kitchen: an m2 on a basis that was not recorded with the rate; confirm which area is meant before multiplying by a quantity.
+- m2_sa: an m2 on a basis that was not recorded with the rate; confirm which area is meant before multiplying by a quantity.
+
 ## Labour rates (SAR per day, 9.5-hour KSA shift)
 
 | Trade | Helper | Skilled | Master/specialist | Source |
@@ -78,6 +82,9 @@ INDICATIVE KSA construction rates (materials, labour, equipment) for use as the 
 | concrete pump | 1,200 | 6,000 | 18,000 | Saudi Equipment Rental Market 2025 |
 | welding machine | 120 | 600 | 1,800 | Saudi Equipment Rental Market 2025 |
 | scaffolding system | 15 | 75 | 220 | Saudi Equipment Rental Market 2025 |
+
+- Unless a row is noted below, a rate is dry hire of one machine, without an operator (add the operator as a labour day).
+- scaffolding system: dry hire per m2 of scaffold; the rate was recorded as per m2 per month while its three figures stand under day, week and month, so confirm the period before pricing from it.
 
 ## How to use
 

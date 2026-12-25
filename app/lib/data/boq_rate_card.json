@@ -647,7 +647,7 @@
     },
     {
      "cat": "Earthworks/Excavation",
-     "unit": NaN,
+     "unit": null,
      "n": 3,
      "median": 21.75,
      "p25": 18.25,
@@ -655,7 +655,7 @@
     },
     {
      "cat": "Landscape/Softscape",
-     "unit": NaN,
+     "unit": null,
      "n": 2,
      "median": 160000.0,
      "p25": 160000.0,
@@ -671,7 +671,7 @@
     },
     {
      "cat": "Other/Uncategorized",
-     "unit": NaN,
+     "unit": null,
      "n": 32,
      "median": 32871.13,
      "p25": 11056.46,
@@ -719,7 +719,7 @@
     },
     {
      "cat": "Preliminaries/General",
-     "unit": NaN,
+     "unit": null,
      "n": 2,
      "median": 0.15,
      "p25": 0.15,

@@ -26,6 +26,8 @@ import re
 import statistics as st
 from typing import Any
 
+from app.lib.boq_units import canon_unit, infer_unit, plural_too
+
 # ── rate-card data (loaded once, path relative to this module) ───────────────
 _CARD_PATH = os.path.join(os.path.dirname(__file__), "data", "boq_rate_card.json")
 
@@ -77,17 +79,20 @@ CATS = [
 
 
 def norm_unit(u: Any) -> str:
-    """Canonicalise a unit token (handles Italian mq/mc/ml, sqm, cum, nos, etc)."""
-    u = str(u).strip().lower().replace("²", "2").replace("³", "3").replace(" ", "")
-    m = {"sqm": "m2", "sq.m": "m2", "m^2": "m2", "mq": "m2", "mq.": "m2", "mc": "m3",
-         "cum": "m3", "cu.m": "m3", "m^3": "m3",
-         "l.m": "m", "lm": "m", "ml": "m", "ml.": "m", "rm": "m", "r.m": "m", "lin.m": "m", "linearmeter": "m",
-         "nos": "no", "nr": "no", "no.": "no", "each": "no", "ea": "no", "pcs": "no", "pce": "no", "pc": "no",
-         "l.s": "ls", "lumpsum": "ls", "sum": "ls", "item": "ls", "lot": "ls"}
-    return m.get(u, u) or "?"
+    """The unit's one name, from the bill reader's own table (boq_units), or
+    '?' when there is none: a blank cell, or the 'nan' a blank cell reads as.
+
+    'ton' keeps its own name: a rate card does not say whether it is a metric
+    or a short ton, so its rate is not restated per tonne (see _UNIT_SCALE)."""
+    token = "" if u is None or u != u else str(u).strip().lower()
+    if token in _TON_WORDS:
+        return "ton"
+    return "?" if token in ("", "nan", "?") else canon_unit(token)
 
 
-_CATS_RX = [(name, re.compile(pat)) for name, pat in CATS]
+_TON_WORDS = ("ton", "tons")
+
+_CATS_RX = [(name, re.compile(plural_too(pat))) for name, pat in CATS]
 
 
 def categorize(desc: Any) -> str:
@@ -176,14 +181,17 @@ def _build_lookup(asset: str, ccy: str) -> tuple[dict[tuple[str, str], tuple[flo
     bycat: dict[str, list[tuple[float, int, str]]] = {}
     byasset: list[tuple[float, int, str]] = []
     for r in rows:
+        unit = norm_unit(r["unit"])
+        if unit == "?":
+            continue  # a rate held with no unit cannot price anything
         median = float(r["median"])
         n = int(r["n"])
         # cell-level provenance: observed cells have no source field; cells
         # transcribed from published references carry it, and the label
         # surfaces all the way into the priced workbook's Rate Basis column.
-        exact[(r["cat"], r["unit"])] = (median, n, r.get("source"))
-        bycat.setdefault(r["cat"], []).append((median, n, r["unit"]))
-        byasset.append((median, n, r["unit"]))
+        exact[(r["cat"], unit)] = (median, n, r.get("source"))
+        bycat.setdefault(r["cat"], []).append((median, n, unit))
+        byasset.append((median, n, unit))
     return exact, bycat, byasset
 
 
@@ -191,20 +199,20 @@ def _build_lookup(asset: str, ccy: str) -> tuple[dict[tuple[str, str], tuple[flo
 # meaningful when it is built from rates measured the same WAY as the line
 # being priced: an AED 37,250 lump-sum "plumbing works" rate must never price
 # a per-metre pipe run just because both classify as Pipework/Drainage. Units
-# outside this map (%, months, '?') have no class -- lines carrying them keep
-# the legacy any-unit pools, because commensurability cannot be judged.
+# outside this map (%, months) have no class: they pool only with rates held
+# in the very same unit, because nothing else can be compared with them.
 _UNIT_CLASS: dict[str, str] = {
     "m": "linear",
     "m2": "area",
     "m3": "volume",
-    "kg": "mass", "t": "mass", "mt": "mass", "ton": "mass", "tonne": "mass",
-    "no": "count", "set": "count", "pair": "count", "bay": "count",
-    "ls": "lump",
+    "kg": "mass", "t": "mass", "ton": "mass",
+    "nr": "count", "set": "count", "pair": "count", "bay": "count",
+    "sum": "lump",
 }
 
 
 def _unit_class(unit: str) -> str | None:
-    return _UNIT_CLASS.get(unit)
+    return _UNIT_CLASS.get(norm_unit(unit))
 
 
 # Units of one class are not one unit: a mass rate per tonne is 1,000 times a
@@ -212,17 +220,15 @@ def _unit_class(unit: str) -> str | None:
 # unit, so a pooled rate can be restated per the line's unit before the median.
 # A unit with no listed size (e.g. 'ton', metric or short) is never converted:
 # it pools only with itself, and with no other scaled unit of its class.
-_UNIT_SCALE: dict[str, float] = {
-    "kg": 1.0, "t": 1000.0, "mt": 1000.0, "tonne": 1000.0,
-}
+_UNIT_SCALE: dict[str, float] = {"kg": 1.0, "t": 1000.0}
 
 
 def _rate_factor(line_unit: str, pooled_unit: str) -> float | None:
     """Multiplier restating a rate per ``pooled_unit`` as a rate per
     ``line_unit`` (same class assumed). None when the two cannot be compared
     because exactly one of them has a known size."""
-    line_size = _UNIT_SCALE.get(line_unit)
-    pooled_size = _UNIT_SCALE.get(pooled_unit)
+    line_size = _UNIT_SCALE.get(norm_unit(line_unit))
+    pooled_size = _UNIT_SCALE.get(norm_unit(pooled_unit))
     if line_size is None and pooled_size is None:
         return 1.0  # no sizes known in this class: legacy same-class pooling
     if line_size is None or pooled_size is None:
@@ -239,9 +245,10 @@ def _lookup(cat, unit, exact, bycat, byasset):
 
     Fallback tiers are unit-commensurable: the category and asset medians are
     computed only over rates whose unit belongs to the same class (linear /
-    area / volume / mass / count / lump) as the line being priced. A tier with
-    no commensurable rates is skipped -- NO RATE is more honest than a number
-    with the wrong dimensions."""
+    area / volume / mass / count / lump) as the line being priced; a unit of no
+    class pools only with itself, and a line with no unit with nothing. A tier
+    with no commensurable rates is skipped -- NO RATE is more honest than a
+    number with the wrong dimensions."""
     if (cat, unit) in exact:
         m, n, src = exact[(cat, unit)]
         if src:
@@ -251,7 +258,7 @@ def _lookup(cat, unit, exact, bycat, byasset):
 
     def _pool(vals):
         if cls is None:
-            return vals
+            return [v for v in vals if norm_unit(unit) != "?" and norm_unit(v[2]) == norm_unit(unit)]
         pooled = []
         for rate, n, pooled_unit in vals:
             if _unit_class(pooled_unit) != cls:
@@ -289,8 +296,15 @@ def price_line_items(
       - ``priced_items``: [{item_no, description, unit, qty, rate, rate_source,
         n, work_category, section}]. Lines with no comparable rate are kept with
         rate 0 and rate_source 'NO RATE' (flagged, never dropped, never invented).
-      - ``summary``: {total, exact, fallback, no_rate, grand_total, asset_type,
-        currency}. ``grand_total`` is the estimated qty*rate sum over priced lines.
+      - ``summary``: {total, exact, published, fallback, no_rate, grand_total,
+        asset_type, currency}. ``exact`` and ``published`` lines matched the card's
+        own row (observed rates, or a published reference); ``fallback`` lines took
+        a pooled median. ``grand_total`` is the estimated qty*rate sum over priced
+        lines.
+
+    A line with no unit is priced in the unit its work is measured in
+    (``boq_units.infer_unit``, the reader's own rule) and says so in
+    ``unit_source``; when the work does not say one either, it is NO RATE.
 
     This never raises on an unknown/empty (asset_type, currency): the lookup is
     empty and every line comes back NO RATE. Request-level validation of the
@@ -298,7 +312,7 @@ def price_line_items(
     exact, bycat, byasset = _build_lookup(asset_type, currency)
 
     priced: list[dict[str, Any]] = []
-    n_exact = n_fallback = n_norate = 0
+    n_exact = n_published = n_fallback = n_norate = 0
     grand_total = 0.0
 
     for i, it in enumerate(line_items, 1):
@@ -306,7 +320,10 @@ def price_line_items(
         qty = _num(it.get("quantity"))
         if qty is None:
             qty = 0.0
-        unit = norm_unit(it.get("unit")) if it.get("unit") else "?"
+        unit = norm_unit(it.get("unit"))
+        unit_source = it.get("unit_source") or "parsed"
+        if unit == "?":
+            unit, unit_source = norm_unit(infer_unit(desc)), "inferred"
         cat = categorize(desc)
         rate, n, source = _lookup(cat, unit, exact, bycat, byasset)
 
@@ -320,6 +337,8 @@ def price_line_items(
             rate_source = source
             if source.startswith("exact"):
                 n_exact += 1
+            elif source.startswith("published reference"):
+                n_published += 1
             else:
                 n_fallback += 1
             grand_total += qty * item_rate
@@ -327,7 +346,8 @@ def price_line_items(
         priced.append({
             "item_no": it.get("item_key") or str(i),
             "description": desc,
-            "unit": it.get("unit") or unit,
+            "unit": unit if unit_source == "inferred" else it["unit"],
+            "unit_source": unit_source,
             "qty": qty,
             "rate": round(item_rate, 2),
             "rate_source": rate_source,
@@ -339,6 +359,7 @@ def price_line_items(
     summary = {
         "total": len(priced),
         "exact": n_exact,
+        "published": n_published,
         "fallback": n_fallback,
         "no_rate": n_norate,
         "grand_total": round(grand_total, 2),
