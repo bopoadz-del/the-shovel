@@ -48,6 +48,7 @@ EXEMPT = {
     # one named document, already resolved and access-checked by the caller
     "app/core/rag/vector_store.py::doc_chunk_texts": "reads the doc ids the caller named",
     "app/core/rag/vector_store.py::doc_chunk_pages": "reads the doc id the caller named",
+    "app/core/rag/vector_store.py::chars_before_chunk": "a count, for a passage the scoped search returned",
     "app/core/chunk_bounds_plan.py::document_chunk_bounds": "one named document's chunk lengths",
     "app/core/projects.py::_project_chunk_total": "exclusion plan of one named document (maintenance)",
     # tables that hold no chat-session file
