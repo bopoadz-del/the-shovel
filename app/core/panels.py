@@ -73,21 +73,19 @@ class ProcurementItem(BaseModel):
     item: str
     quantity: float
     unit: str = "ea"
-    unit_cost: float = 0.0
-    total_cost: float = 0.0
+    unit_cost: Union[float, str] = "not priced"
+    total_cost: Union[float, str] = "not priced"
     category: Optional[str] = None
-    lead_time_weeks: int = 0
-    priority: Literal["critical", "high", "normal"] = "normal"
-    supplier_type: Optional[str] = None
-    order_date: Optional[str] = None
+    lead_time_weeks: Union[float, str] = "not given"
+    supplier: Optional[str] = None
+    order_by: Optional[str] = None
 
 
 class ProcurementData(BaseModel):
     procurement_list: List[ProcurementItem] = Field(default_factory=list)
     total_items: int = 0
-    total_procurement_cost: float = 0.0
-    critical_long_lead_items: int = 0
-    action_required: List[str] = Field(default_factory=list)
+    total_procurement_cost: Union[float, str] = "not given"
+    items_not_priced: List[str] = Field(default_factory=list)
 
 
 class ProcurementPanel(_PanelBase):

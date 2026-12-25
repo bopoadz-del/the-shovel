@@ -211,7 +211,7 @@
   "rag": [
     {
       "id": "tool:procurement_list_generator",
-      "fingerprint": "sha256:8dcd36906170490e",
+      "fingerprint": "sha256:e7e9ce0a02f3c745",
       "stage": 100,
       "approved": true,
       "purpose": "Generates a prioritised procurement list through the construction container from a bill of quantities or measured quantities, with the project budget, site location, project type and schedule start when given; each BOQ row is first mapped onto quantity, unit, unit price and total.",
@@ -228,7 +228,7 @@
     },
     {
       "id": "workflow:job_requisition",
-      "fingerprint": "sha256:2b524579a2eb92da",
+      "fingerprint": "sha256:676a133377d6febf",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a job requisition, the internal request that a stated piece of work be carried out, run through run_workflow. For when the user asks to raise a job requisition inside the organisation, not to invite outside bids. Needs the works scope, passed in the call as it is to be written in the document; what is not given comes back as not stated. Inputs (run_workflow params): Works scope (scope), Procedure title (procedure_title).",
@@ -241,7 +241,7 @@
     },
     {
       "id": "workflow:procurement_list_generator",
-      "fingerprint": "sha256:818d6c730faab953",
+      "fingerprint": "sha256:7e25460f3c802b73",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a prioritised procurement list of the materials to buy, with quantities, values and order dates, run through run_workflow. For when the user asks what to buy or order, and when, from a BOQ or quantities. Needs bOQ line items or discrete quantities. Inputs (run_workflow params): BOQ line items (line_items), Quantities (quantities), Programme start date (schedule_start_date), Budget (budget).",
@@ -258,7 +258,7 @@
     },
     {
       "id": "workflow:procurement_optimizer",
-      "fingerprint": "sha256:e42b578562a8e68f",
+      "fingerprint": "sha256:5cdf30db4fca8190",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a supplier selection ranked on price, lead time and quality for each material, run through run_workflow. For when the user asks which supplier to buy from or how to source materials, given supplier offers. Needs the materials required and the suppliers' offers. Inputs (run_workflow params): Materials required (boq), Supplier offers (suppliers), Required date (required_date), Constraints (constraints).",
@@ -271,7 +271,7 @@
     },
     {
       "id": "workflow:rfp_draft",
-      "fingerprint": "sha256:431ecd31feb0e1cb",
+      "fingerprint": "sha256:0d2707d102886fab",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a request for proposal or tender invitation to outside bidders for a package of work, run through run_workflow. For when the user asks to invite bids or proposals, before any bids are received. Needs the works scope, passed in the call as it is to be written in the document. Inputs (run_workflow params): Works scope (scope), Procedure title (procedure_title).",
@@ -288,7 +288,7 @@
     },
     {
       "id": "workflow:tender_bid_analysis",
-      "fingerprint": "sha256:090046f3f8e4a0b2",
+      "fingerprint": "sha256:e985ffd347da1fb2",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a weighted comparison of tender bids with a recommended bidder, run through run_workflow. For when the user asks to compare, evaluate or rank bids received from contractors. Needs at least two bids, each naming a contractor_name and, to be scored, a total_price. Inputs (run_workflow params): Bids (bids), Criteria weights (weights).",

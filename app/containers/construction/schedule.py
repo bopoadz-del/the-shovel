@@ -3,10 +3,11 @@
 import logging
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .given import NOT_GIVEN, as_list, first_given, printed, the_rest
 from .helpers import _safe_float, _safe_iso_date, as_rows
 from app.lib.pm_computations import duration_badge, duration_days_from_rate
 
@@ -656,6 +657,63 @@ def _look_ahead_as_of(data: Dict, p: Dict):
         return None
 
 
+def _whole_months(value: Any) -> Optional[int]:
+    """A period in months as given ("12" too); None when it is not a number."""
+    try:
+        return None if isinstance(value, bool) else int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        logger.info("a period in months is no number: %s given", type(value).__name__)
+        return None
+
+
+def _date_of(value: Any) -> Optional[Any]:
+    """The ISO day a given value starts with; None when it starts with none."""
+    found = re.match(r"\d{4}-(?:0[1-9]|1[0-2])-\d{2}", str(value))
+    if found is None:
+        return None
+    year, month, day = map(int, found.group(0).split("-"))
+    import calendar
+
+    return date(year, month, day) if year and 1 <= day <= calendar.monthrange(year, month)[1] else None
+
+
+def _months_after(start: Any, months: Optional[int]) -> Optional[Any]:
+    """The same day ``months`` later, or the last day of a shorter month."""
+    first = _date_of(start)
+    if first is None or months is None:
+        return None
+    import calendar
+
+    year, month = divmod(first.year * 12 + first.month - 1 + months, 12)
+    return first.replace(year=year, month=month + 1, day=min(first.day, calendar.monthrange(year, month + 1)[1]))
+
+
+# The tests usually run on each kind of system, with the standard each is known
+# by. Names only: a pass limit, a witness and a signatory are the project's.
+_HELD_COMMISSIONING_TESTS = {
+    "electrical": [("Insulation Resistance", "IEEE 43"), ("Continuity Testing", "BS 7671"),
+                   ("Earth Fault Loop", "BS 7671"), ("RCD Testing", "BS 7671"), ("Load Bank Test", "IEEE 450"),
+                   ("Power Quality", "IEEE 519"), ("Generator Auto-Start", "NFPA 110")],
+    "hvac": [("Air Balancing", "ASHRAE 111"), ("Chiller Performance", "AHRI 550/590"),
+             ("Pump Performance", "HI 40.6"), ("Controls Sequence", "ASHRAE Guideline 13"),
+             ("Acoustic Testing", "AHRI 260"), ("Leak Testing", "SMACNA"), ("Energy Metering Verification", "IPMVP")],
+    "fire_protection": [("Sprinkler Flow Test", "NFPA 13"), ("Fire Pump Performance", "NFPA 20"),
+                        ("Alarm Device Function", "NFPA 72"), ("Smoke Detector Sensitivity", "NFPA 72"),
+                        ("Door Holder Release", "NFPA 80"), ("Stair Pressurization", "NFPA 92")],
+    "plumbing": [("Water Pressure Test", "IPC"), ("Drainage Flow Test", "IPC")],
+    "elevators": [("Safety Gear Test", "EN 81"), ("Load Test", "EN 81")],
+    "building_envelope": [("Water Tightness", "ASTM E331"), ("Air Infiltration", "ASTM E283")],
+    "waterproofing": [("Substrate condition", None), ("Primer application", None),
+                      ("Membrane type and thickness", None), ("Lap width and torching", None),
+                      ("Holiday / spark test", "ASTM D4787"), ("Protection before backfill", None),
+                      ("Backfill release", None)],
+    "reservoir": [("Pre-fill cleanliness", None), ("Concrete strength", None), ("Inlet and outlet isolation", None),
+                  ("Watertightness test", "BS 8007"), ("Fill and drawdown cycle", None),
+                  ("Level gauges and instrumentation", None)],
+    "bms": [("Point-to-Point Checkout", "ASHRAE Guideline 13"), ("Sequence Verification", "ASHRAE Guideline 13")],
+}
+
+
 class ConstructionScheduleMixin:
     async def parse_primavera_schedule(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
@@ -1072,22 +1130,13 @@ class ConstructionScheduleMixin:
             ),
         }
     async def warranty_maintenance_schedule(self, input_data: Any, params: Dict) -> Dict:
-        """Generate warranty and planned maintenance schedule for installed systems."""
+        """The warranty register and the maintenance tasks given for each system."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
         # A system may be given as a plain name; read it as the system's name
         # rather than crashing on it.
-        systems = as_rows(p.get("systems") or data.get("systems")
-                          or data.get("equipment") or [], text_key="name")
-        project_name = p.get("project_name", data.get("project_name", "Project"))
-        handover_date = p.get("handover_date") or data.get("handover_date", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-        # The DLP is a contract figure — the caller's. Not invented when absent.
-        _dlp = p.get("defects_liability_months")
-        if _dlp is None:
-            _dlp = data.get("defects_liability_months")
-        defects_liability_months = int(_dlp) if _dlp is not None else None
-
+        systems = as_rows(first_given(("systems", "equipment"), p, data) or [], text_key="name")
         if not systems:
             return {
                 "status": "error",
@@ -1097,258 +1146,159 @@ class ConstructionScheduleMixin:
                     "register"
                 ),
             }
-
-        warranty_register = []
-        maintenance_tasks = []
-        unknown_types = []
+        handover = first_given(("handover_date",), p, data)
+        # The DLP is a contract figure — the caller's. Not invented when absent.
+        dlp = _whole_months(first_given(("defects_liability_months",), p, data))
+        as_of = _date_of(first_given(("as_of", "report_date"), p, data)) or datetime.now(timezone.utc).date()
 
         from app.core.construction_constants import (
             WARRANTY_PERIOD_MONTHS,
             WARRANTY_PERIOD_SOURCE,
         )
 
-        from datetime import timedelta
-        try:
-            ho_date = datetime.strptime(handover_date[:10], "%Y-%m-%d")
-        except Exception:
-            ho_date = datetime.now(timezone.utc)
-
-        dlp_expiry = (
-            (ho_date + timedelta(days=defects_liability_months * 30)).strftime("%Y-%m-%d")
-            if defects_liability_months is not None else None
-        )
-
+        fields = {"system": ("name", "system", "description"), "type": ("type", "category"),
+                  "supplier": ("supplier",)}
+        used = {"": ("warranty_months", "warranty_start", "warranty_expiry", "handover_date", "maintenance_tasks",
+                     "maintenance")}
+        register, tasks, no_tasks = [], [], []
         for system in systems:
-            sys_type = system.get("type", "general")
-            # Caller-stated warranty wins; else the general-knowledge duration
-            # for this system family; else we do not know it — name it, never
-            # assume a silent 12 months.
-            stated = system.get("warranty_months")
-            if stated is not None:
-                warranty_months = int(stated)
-                basis = "caller"
-            elif sys_type in WARRANTY_PERIOD_MONTHS:
-                warranty_months = WARRANTY_PERIOD_MONTHS[sys_type]
-                basis = "knowledge"
-            else:
-                warranty_months = None
-                basis = "unknown"
-                unknown_types.append(sys_type)
-
-            expiry = (
-                (ho_date + timedelta(days=warranty_months * 30)).strftime("%Y-%m-%d")
-                if warranty_months is not None else None
-            )
-
-            warranty_register.append({
-                "system": system.get("name", system.get("description", "Unknown")),
-                "type": sys_type,
-                "supplier": system.get("supplier", "TBD"),
-                "handover_date": handover_date,
-                "warranty_months": warranty_months,
-                "warranty_basis": basis,
-                "warranty_expiry": expiry,
-                "dlp_expiry": dlp_expiry,
-                "status": "Active",
-                **({"note": "warranty period not known for this system type — provide warranty_months"}
-                   if warranty_months is None else {}),
+            # The warranty stated for the item wins; else the general-knowledge
+            # duration for this system family, named as such; else not known.
+            months = _whole_months(system.get("warranty_months"))
+            basis = "given"
+            if months is None and system.get("type") in WARRANTY_PERIOD_MONTHS:
+                months, basis = WARRANTY_PERIOD_MONTHS[system["type"]], "assumed, not given: " + WARRANTY_PERIOD_SOURCE
+            start = first_given(("warranty_start", "handover_date"), system) or handover
+            expiry = _date_of(system.get("warranty_expiry")) or _months_after(start, months)
+            register.append({
+                **printed(fields, system),
+                "warranty_start": start or NOT_GIVEN,
+                "warranty_months": NOT_GIVEN if months is None else months,
+                **({"warranty_months_basis": basis} if months is not None else {}),
+                "warranty_expiry": expiry.isoformat() if expiry else NOT_GIVEN,
+                "defects_liability_ends": (e.isoformat() if (e := _months_after(start, dlp)) else NOT_GIVEN),
+                "running": NOT_GIVEN if expiry is None else (
+                    f"yes, on {as_of.isoformat()}" if expiry >= as_of else f"ended before {as_of.isoformat()}"),
+                **the_rest(system, fields, used),
             })
-
-            for freq, task in self._get_maintenance_tasks(sys_type):
-                maintenance_tasks.append({
-                    "system": system.get("name", "Unknown"),
-                    "task": task,
-                    "frequency": freq,
-                    "next_due": (ho_date + timedelta(days=30)).strftime("%Y-%m-%d"),
-                })
-
+            own = as_rows(first_given(("maintenance_tasks", "maintenance"), system) or [], text_key="task")
+            tasks += [{"system": register[-1]["system"],
+                       **printed({"task": ("task", "description"), "frequency": ("frequency", "interval"),
+                                  "next_due": ("next_due",), "source": ("source",)}, task)} for task in own]
+            if not own:
+                no_tasks.append(register[-1]["system"])
         return {
             "status": "success",
             "action": "warranty_maintenance_schedule",
-            "project": project_name,
-            "handover_date": handover_date,
-            "defects_liability_period_months": defects_liability_months,
-            "total_systems": len(warranty_register),
-            "warranty_register": warranty_register,
-            "maintenance_schedule": maintenance_tasks[:50],
-            "early_expiries": [
-                w for w in warranty_register
-                if w["warranty_months"] is not None and w["warranty_months"] <= 12
-            ],
-            "warranty_period_source": WARRANTY_PERIOD_SOURCE,
-            "unknown_warranty_types": unknown_types,
-            "recommendations": [
-                "Register all warranties with suppliers within 30 days of handover",
-                "Set calendar reminders 60 days before warranty expiry for inspection",
-                f"Defects liability period expires {(warranty_register[0]['dlp_expiry'] if warranty_register else None) or 'not set — provide defects_liability_months'} — conduct final inspection 30 days prior",
-            ],
+            **printed({"project": ("project_name", "project")}, p, data),
+            "handover_date": handover or NOT_GIVEN,
+            "defects_liability_period_months": NOT_GIVEN if dlp is None else dlp,
+            "total_systems": len(register),
+            "warranty_register": register,
+            "maintenance_schedule": tasks,
+            "no_maintenance_tasks_given_for": no_tasks,
         }
     async def daily_site_report(self, input_data: Any, params: Dict) -> Dict:
+        """The day's report from what was given: the facts the caller states, the
+        voice notes as written down, and what the photo reader saw."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        voice_notes = data.get("voice_files") or p.get("voice_files", [])
-        photos = data.get("photos") or p.get("photos", [])
+        voice_notes = as_list(first_given(("voice_files",), p, data))
+        photos = as_list(first_given(("photos",), p, data))
         # Read from BOTH input_data and params: the generic predefined dispatcher
-        # (_run_container_action) merges resolved params into the envelope and
-        # passes it as input_data, so a params-only read would miss the project
-        # location resolved by chat.py. (Same convention as every other action.)
-        site_location = p.get("location") or data.get("location")
-        # Read the card's inputs from either channel (see the note above): a
-        # params-only read missed the date given on the workflow path, so the
-        # report was dated today instead of the day it covers.
-        date = p.get("date") or data.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        supervisor = p.get("supervisor") or data.get("supervisor") or "Site Manager"
-        project_name = p.get("project_name") or data.get("project_name") or "Project"
-    
+        # merges resolved params into the envelope and passes it as input_data.
+        site_location = first_given(("location",), p, data)
+        date = first_given(("date",), p, data)
+
         transcriptions = []
         for voice_file in voice_notes:
+            name = Path(voice_file).name
             voice_block = self.get_dep("voice")
             if not voice_block:
                 logger.warning("voice block unavailable — skipping voice note %s", voice_file)
-                transcriptions.append({"file": Path(voice_file).name, "text": "", "timestamp": 0,
-                                       "error": "voice block unavailable"})
+                transcriptions.append({"file": name, "error": "voice block unavailable"})
                 continue
             try:
                 # Pass the audio location under `text` per the operator
                 # contract: voice 2.1+ treats `text` as a file path on STT
-                # when it exists on disk (this also covers the platform's
-                # InputAdapter, which wraps a positional string into
-                # {"text": "<path>"} for blocks that don't have a typed
-                # file_path schema field). Pre-2.1 the caller sent
-                # `audio_path` which voice silently dropped, producing
-                # empty transcripts in daily site reports — this is the
-                # regression-guard call site.
+                # when it exists on disk.
                 envelope = await voice_block.execute(
                     {"text": voice_file}, {"action": "transcribe"}
                 )
                 # `execute()` wraps the block's process() return under
-                # `result`; unwrap to read status / text. Tolerate the
-                # legacy shape where the block returned the dict directly.
+                # `result`; tolerate the shape where it returned the dict.
                 inner = envelope.get("result", envelope) if isinstance(envelope, dict) else {}
                 if inner.get("status") == "error":
                     err = inner.get("error", "transcription failed")
                     logger.warning("voice transcription failed for %s: %s", voice_file, err)
-                    transcriptions.append({"file": Path(voice_file).name, "text": "",
-                                           "timestamp": 0, "error": err})
+                    transcriptions.append({"file": name, "error": err})
                     continue
-                transcriptions.append({
-                    "file": Path(voice_file).name,
-                    "text": inner.get("text", ""),
-                    "timestamp": inner.get("segments", [{}])[0].get("start", 0)
-                                if inner.get("segments") else 0,
-                })
+                transcriptions.append({"file": name, "text": inner.get("text", "")})
             except Exception as exc:
                 logger.exception("voice block raised on %s", voice_file)
-                transcriptions.append({"file": Path(voice_file).name, "text": "",
-                                       "timestamp": 0, "error": str(exc)})
-    
-        weather = await self._fetch_weather(site_location, date) if site_location else {}
-    
-        photo_analysis = []
-        for photo in photos:
-            analysis = await self._analyze_site_photo(photo)
-            photo_analysis.append(analysis)
-    
-        activities = self._extract_activities_from_voice(transcriptions)
-        issues = self._extract_issues_from_voice(transcriptions)
-        rfis_generated = [i for i in issues if i.get("type") == "clarification_needed"]
-        manpower = self._extract_manpower_from_voice(transcriptions)
-        equipment = self._extract_equipment_from_photos(photo_analysis)
-        narrative = self._generate_daily_narrative(date, activities, issues, weather, manpower)
+                transcriptions.append({"file": name, "error": str(exc)})
 
-        # Name every section that is empty because its input was never
-        # supplied (no voice notes / no photos): the report is still useful
-        # partial output, but it must not read as a complete DSR.
-        sections_incomplete = []
-        if not voice_notes:
-            sections_incomplete += ["manpower", "work_completed", "issues_encountered",
-                                    "materials_delivered"]
-        if not photos:
-            sections_incomplete += ["equipment", "quality_observations"]
+        weather = first_given(("weather",), p, data)
+        if weather is None and site_location and date:
+            weather = await self._fetch_weather(site_location, date)
+        photo_analysis = [await self._analyze_site_photo(photo) for photo in photos]
+        # Photos supplied but the detector could not run is a THIRD state,
+        # distinct from both "no photos" and "photos analysed, nothing found":
+        # an empty section must not read as "nothing on site" when nothing looked.
+        looked = [a for a in photo_analysis if a.get("detector") != "unavailable"]
 
-        # Photos supplied but the detector could not run (SAFETY_WORLD_WEIGHTS
-        # unset, or the model failed to load) is a THIRD state, distinct from
-        # both "no photos" and "photos analysed, nothing found". Without this,
-        # an empty equipment/quality section would read as "nothing on site"
-        # when in truth nothing looked. The reader must be able to tell those
-        # apart before acting on the report.
-        detector_unavailable = bool(photos) and all(
-            p.get("detector") == "unavailable" for p in photo_analysis
-        )
-        if detector_unavailable:
-            sections_incomplete += ["equipment", "quality_observations"]
-        photo_intelligence = {
-            "photos_analysed": len(photo_analysis),
-            "detector": "unavailable" if detector_unavailable else (
-                "safety_world_v2" if photos else "not_run"),
-            "status": (
-                "unavailable — photo observations could not be produced"
-                if detector_unavailable else
-                "ok" if photos else "no photos supplied"
-            ),
-        }
-
+        sections = printed({
+            "manpower": ("manpower",),
+            "equipment": ("equipment",),
+            "work_completed": ("work_completed", "activities"),
+            "issues_encountered": ("issues", "issues_encountered"),
+            "materials_delivered": ("materials_delivered", "deliveries"),
+            "safety_observations": ("safety_observations",),
+            "quality_observations": ("quality_observations",),
+            "next_day_plan": ("next_day_plan",),
+        }, p, data)
+        for label, seen in (("equipment", self._extract_equipment_from_photos),
+                            ("safety_observations", self._extract_safety_observations),
+                            ("quality_observations", self._extract_quality_observations)):
+            if looked and sections[label] == NOT_GIVEN:
+                sections[label] = seen(looked) or "nothing seen in the photos by the photo reader"
+        heard = [t for t in transcriptions if t.get("text")]
+        incomplete = [label for label, value in sections.items() if value == NOT_GIVEN]
         return {
             "status": "success",
             "action": "daily_report_generated",
-            "sections_incomplete": sections_incomplete,
             "report_metadata": {
-                "date": date,
-                "project": project_name,
-                "supervisor": supervisor,
-                "report_number": f"DSR-{date.replace('-', '')}",
-                "weather_conditions": weather
+                **printed({
+                    "date": ("date",), "project": ("project_name", "project"), "location": ("location",),
+                    "supervisor": ("supervisor",), "report_number": ("report_number",),
+                    "distribution": ("distribution", "distribution_list"),
+                }, p, data),
+                "weather": weather or NOT_GIVEN,
             },
-            "manpower": {
-                "total_present": manpower.get("total", 0),
-                "by_trade": manpower.get("by_trade", {}),
-                "absentees": manpower.get("absent", 0)
-            },
-            "equipment": equipment,
-            "work_completed": activities,
-            "issues_encountered": issues,
-            "rfis_generated": len(rfis_generated),
-            "rfi_details": rfis_generated,
-            "safety_observations": self._extract_safety_observations(photo_analysis, transcriptions),
-            "quality_observations": self._extract_quality_observations(photo_analysis),
-            "materials_delivered": self._extract_material_deliveries(transcriptions),
+            **sections,
+            "sections_incomplete": incomplete,
+            **({"how_to_complete_them": "The voice notes below are written down word for word: take the counts, "
+                "the work and the issues from their text and give them to this report."} if heard and incomplete else {}),
+            "voice_notes": transcriptions,
             "photos_attached": len(photos),
-            "photo_intelligence": photo_intelligence,
+            "photo_reader": "no photos supplied" if not photos else (
+                f"looked at {len(looked)} of {len(photos)} photos" if looked
+                else "unavailable: nothing looked at the photos"),
             "photo_analysis": photo_analysis,
-            "transcriptions": transcriptions,
-            "full_narrative": narrative,
-            "next_day_plan": self._generate_next_day_plan(activities, issues),
-            "distribution_list": ["Project Manager", "Site Engineer", "QS", "HSE Officer"]
         }
     async def commissioning_checklist(self, input_data: Any, params: Dict) -> Dict:
+        """The commissioning tests given for each system, and the held list of
+        test names for the system types it knows."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        spec_file = data.get("spec_file") or p.get("spec_file")
-        equipment_list = data.get("equipment_list") or p.get("equipment_list", [])
-        raw_systems = p.get("systems") or data.get("systems") or []
-        if isinstance(raw_systems, str):
-            raw_systems = [raw_systems]
-        substantial_completion = p.get("substantial_completion_date") or data.get("substantial_completion_date")
+        equipment_list = as_rows(first_given(("equipment_list",), p, data) or [])
+        raw_systems = as_list(first_given(("systems",), p, data))
+        given_tests = as_rows(first_given(("tests",), p, data) or [], text_key="test")
 
-        # Canonical registry of the system types this handler actually holds a
-        # standard test list for — an exact-name lookup, NOT word/synonym
-        # matching. A requested name that is not a held type is reported by name,
-        # never silently mapped to a neighbour. (Prose→system inference, if any,
-        # happens upstream in the orchestrator, not here.)
-        generators = {
-            "electrical": self._generate_electrical_commissioning,
-            "hvac": self._generate_hvac_commissioning,
-            "fire_protection": self._generate_fire_commissioning,
-            "plumbing": self._generate_plumbing_commissioning,
-            "elevators": self._generate_elevator_commissioning,
-            "building_envelope": self._generate_facade_commissioning,
-            "waterproofing": self._generate_waterproofing_commissioning,
-            "reservoir": self._generate_reservoir_commissioning,
-            "bms": self._generate_bms_commissioning,
-        }
-        held_types = sorted(generators)
-
-        if not raw_systems:
+        # An exact-name lookup, NOT word/synonym matching. A requested name that
+        # is not a held type is reported by name, never mapped to a neighbour.
+        held = _HELD_COMMISSIONING_TESTS
+        if not raw_systems and not given_tests:
             # No system named — do not invent a default pack of systems.
             return {
                 "status": "error",
@@ -1357,30 +1307,30 @@ class ConstructionScheduleMixin:
                     "Name the system(s) to commission — a commissioning checklist "
                     "is not invented for an unnamed scope."
                 ),
-                "held_test_types": held_types,
+                "held_test_types": sorted(held),
             }
 
-        checklists = {}
-        recognized = []
-        unrecognized = []
+        fields = {
+            "system": ("system",), "test": ("test", "name", "description"), "standard": ("standard",),
+            "acceptance_criteria": ("acceptance_criteria", "limit"), "witness": ("witness", "witness_required"),
+            "status": ("status", "result"), "source": ("source",),
+        }
+        tests = [{**printed(fields, row), **the_rest(row, fields)} for row in given_tests]
+        recognized, unrecognized = [], []
+        covered = {str(row["system"]).strip().lower() for row in tests}
         for system in raw_systems:
             key = str(system).strip().lower()
-            gen = generators.get(key)
-            if gen is None:
+            if key in covered:
+                continue  # the project's own tests for it were given
+            if key not in held:
                 unrecognized.append(str(system))
                 continue
-            checklists[key] = gen()
             recognized.append(key)
+            tests += [{**printed(fields, {"system": key, "test": test, "standard": standard,
+                                          "source": "general list of tests, not this project's"})}
+                      for test, standard in held[key]]
 
-        all_tests = []
-        for system, checklist in checklists.items():
-            for test in checklist:
-                test["system"] = system
-                test["overall_status"] = "pending"
-                all_tests.append(test)
-    
-        total_tests = len(all_tests)
-        if total_tests == 0:
+        if not tests:
             # Every named system was an unheld type — do not return an empty
             # checklist as a success.
             return {
@@ -1391,48 +1341,24 @@ class ConstructionScheduleMixin:
                     + ", ".join(unrecognized)
                 ),
                 "unrecognized_systems": unrecognized,
-                "held_test_types": held_types,
+                "held_test_types": sorted(held),
             }
-        passed = 0
-        failed = 0
-        pending = total_tests
-        commissioning_duration = self._estimate_commissioning_duration(recognized, len(equipment_list))
-
         return {
             "status": "success",
             "action": "commissioning_checklist_generated",
-            "project_phase": "pre_handover",
-            "substantial_completion_target": substantial_completion,
-            "commissioning_period_weeks": commissioning_duration,
-            "completion_target": self._add_weeks(substantial_completion, commissioning_duration) if substantial_completion else None,
-            # Say which held types were used and name any requested type we do
-            # not hold a test list for — never silently drop it.
-            "systems_requested": [str(s) for s in raw_systems],
-            "systems_covered_list": recognized,
+            **printed({
+                "substantial_completion_date": ("substantial_completion_date",),
+                "sign_off_parties": ("sign_off_parties", "signatories"),
+            }, p, data),
+            "total_tests": len(tests),
+            "tests": tests,
+            "systems_from_the_general_list": recognized,
             "unrecognized_systems": unrecognized,
-            "held_test_types": held_types,
-            "summary": {
-                "total_tests": total_tests,
-                "systems_covered": len(recognized),
-                "passed": passed,
-                "failed": failed,
-                "pending": pending,
-                "percent_complete": (passed / total_tests * 100) if total_tests else 0
-            },
-            "checklists_by_system": checklists,
-            "master_test_schedule": all_tests,
-            "witness_required": [t for t in all_tests if t.get("witness_required")],
-            "third_party_testing": [t for t in all_tests if t.get("third_party_required")],
-            "documentation_required": self._list_commissioning_docs(recognized),
-            "training_requirements": self._generate_training_requirements(recognized),
-            "deficiency_tracking": [],
-            "final_sign_off": {
-                "mechanical_contractor": "pending",
-                "electrical_contractor": "pending",
-                "fire_contractor": "pending",
-                "commissioning_authority": "pending",
-                "client_representative": "pending"
-            }
+            "held_test_types": sorted(held),
+            "equipment": equipment_list or NOT_GIVEN,
+            **({"limits_to_find": "The general list names the test and its standard only. Take each pass limit, "
+                "witness point and signatory from the project's specification or its inspection and test plan."}
+               if recognized else {}),
         }
     async def resource_histogram(self, input_data: Any, params: Dict) -> Dict:
         """Time-phased manpower histogram from a real Primavera P6 ``.xer``.

@@ -183,7 +183,7 @@ async def test_esg_no_data_is_honest_not_a_fabricated_rating():
     a = _answer(await _run("esg_sustainability_report", {"period": "May"}))
     # Ran, named the period, but asserts no pillar it has no data for.
     assert "May" in a
-    assert "partial" in a.lower() or "none" in a.lower() or "missing" in a.lower()
+    assert "not given" in a.lower() and "rating:** " not in a.lower()
 
 
 # ─────────────────────────────────────────────────────────────────────────

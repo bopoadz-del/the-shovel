@@ -119,3 +119,45 @@ def test_the_workflow_the_model_runs_hands_it_the_same(given, said):
         assert words in out["answer"]
     assert "vo_number:** None" not in out["answer"]
     assert set(GIVEN[0]) <= set(routes.card_inputs("variation_order_manager"))
+
+
+# -- a size in the description is not a rate; a line keeps the sign it was given ---------
+
+@pytest.mark.parametrize("words", ["at 2.5 to 3 m deep", "at 4 m depth", "at 3.5-4 m deep", "at 12.75 m", "at 1.5 \u2013 2 m"])
+def test_a_size_in_the_description_is_not_a_rate(words):
+    from app.containers.construction.boq import _parse_vo_priced_lines
+
+    assert _parse_vo_priced_lines(f"Omit 90 m of pipe {words}") == []
+    line, = _parse_vo_priced_lines(f"Omit 90 m of pipe {words} at 410")   # the rate after the size is read
+    assert (line["rate"], line["amount"]) == (410.0, -36900.0)
+
+
+@pytest.mark.parametrize("rate, read", [("85", 85.0), ("1,250.50", 1250.5), ("SAR 85/m", 85.0), ("85 SAR", 85.0)])
+def test_a_rate_is_still_read(rate, read):
+    from app.containers.construction.boq import _parse_vo_priced_lines
+
+    line, = _parse_vo_priced_lines(f"ADD 40 m drain @ {rate}")
+    assert line["rate"] == read and line["amount"] == 40 * read
+
+
+@pytest.mark.parametrize("off, on, net", [((-30, 700), (30, 948), 7440.0), ((-12, 55.5), (20, 10), -466.0)])
+def test_lines_that_name_no_kind_keep_their_own_sign(off, on, net):
+    out = _draft({"variation_data": {"description": "Swap one size for another", "lines": [
+        {"description": "old", "quantity": off[0], "unit": "m", "rate": off[1]},
+        {"description": "new", "quantity": on[0], "unit": "m", "rate": on[1]}]}})
+    assert out["pricing"]["total_value"] == net
+    assert [line["kind"] for line in out["lines"]] == ["OMIT", "ADD"] and out["vo_type"] == "mixed"
+
+
+@pytest.mark.parametrize("key, amount", [("line_items", 5000), ("priced_rows", 72.5)])
+def test_a_workflow_names_the_params_that_are_not_its_inputs(key, amount):
+    from app.agents.driver import routes
+
+    def ran(params):
+        return asyncio.run(routes.run({"workflow": "variation_order_manager", "params": params}, "x", None, None, None))
+
+    given = {"description": "Move the gate", "amount": amount}
+    out = ran({**given, key: [{"rate": 1}]})
+    assert out["ok"] and out["not_its_inputs"] == [key]
+    assert "variation_data" in out["inputs"] and "listed in inputs" in out["next"]
+    assert set(ran(given)) == {"ok", "workflow", "answer", "exports"}

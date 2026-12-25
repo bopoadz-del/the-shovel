@@ -1388,7 +1388,7 @@
     },
     {
       "id": "workflow:daily_site_report",
-      "fingerprint": "sha256:6758a5946e0a6fe8",
+      "fingerprint": "sha256:ea0692a43b78bc52",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a daily site report of the day's work, manpower, observations and photos, run through run_workflow. For when the user asks to write up a day on site from notes, voice recordings or photos. Needs the day's notes, voice recordings or site photos. Inputs (run_workflow params): Voice notes (voice_files), Site photos (photos), Report date (date), Site location (location), Supervisor (supervisor)."

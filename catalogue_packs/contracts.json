@@ -471,7 +471,7 @@
   "rag": [
     {
       "id": "tool:rfi_generator",
-      "fingerprint": "sha256:43226578837634f6",
+      "fingerprint": "sha256:ba91d2809463bdbb",
       "stage": 100,
       "approved": true,
       "purpose": "Drafts Requests for Information from drawing or specification issues through the construction container's RFI generator, from the issues to raise, the drawing, the project, contractor and engineer names and a start number, or from a question in the user's own words.",
@@ -488,7 +488,7 @@
     },
     {
       "id": "workflow:cde_post_rfi",
-      "fingerprint": "sha256:3adfbd543db7be00",
+      "fingerprint": "sha256:bdadf9a3c99c70a4",
       "stage": 100,
       "approved": false,
       "purpose": "Produces an RFI already drafted, posted to the project's common data environment (CDE), which numbers it, run through run_workflow. For when the user asks to submit or post an existing RFI draft to the CDE, not to write one. Needs the CDE project id and the RFI draft. Inputs (run_workflow params): CDE project id (cde_project_id).",
@@ -531,7 +531,7 @@
     },
     {
       "id": "workflow:rfi_generator",
-      "fingerprint": "sha256:2cdd1e2c60ecd59c",
+      "fingerprint": "sha256:76156671668d2cac",
       "stage": 100,
       "approved": true,
       "purpose": "Produces requests for information drafted from drawing or specification issues, run through run_workflow. For when the user asks to write RFIs about unclear, conflicting or missing design information. Needs the issues, or a question in the message. Inputs (run_workflow params): Issues (issues), Drawing reference (drawing_ref), Contractor (contractor_name), Engineer (engineer_name).",
@@ -548,14 +548,14 @@
     },
     {
       "id": "workflow:risk_register_auto_populate",
-      "fingerprint": "sha256:6e6a5045e92254b1",
+      "fingerprint": "sha256:53a1df97a1d9e725",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a risk register with owners, severity and mitigations, run through run_workflow. For when the user asks for a risk register from risks found in documents, specifications or the programme. Needs the risks identified from the documents. Each risk keeps the likelihood, impact, score and owner it is given, on the project's own scale; a risk given none of them is listed unscored. Inputs (run_workflow params): Risks (risks), a list of rows with description, severity, likelihood, impact, score, owner, mitigation; Risks found in documents (auto_risks), Default risk owner (default_owner)."
     },
     {
       "id": "workflow:variation_order_manager",
-      "fingerprint": "sha256:e3512bf581a80aeb",
+      "fingerprint": "sha256:714f0775b1561fad",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days), Order number (vo_number), Who approves it (required_approvers), Days for approval (estimated_approval_days). The number, the approvers and the approval days are only what the contract, the register or the user gives; the draft writes one not given as not given. Inside variation_data, prelim_percent, overhead_percent and profit_percent are the contract's or the user's own (0.10 for 10 percent); one not given is not the contract's figure, and the answer names it as one to confirm.",

@@ -710,7 +710,7 @@
   "rag": [
     {
       "id": "tool:cash_flow_forecast",
-      "fingerprint": "sha256:f674aef622031bf6",
+      "fingerprint": "sha256:4d9f04d5ac92ced5",
       "stage": 100,
       "approved": true,
       "purpose": "Runs the construction container's cash flow forecast on the contract value and the duration in months it is given (each optional); the user's message is passed too, and figures read from it fill only what the call leaves out. Returns the container's result.",
@@ -753,7 +753,7 @@
     },
     {
       "id": "workflow:cash_flow_forecast",
-      "fingerprint": "sha256:5d38c5285c3722d9",
+      "fingerprint": "sha256:f5372255cf10f4b7",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a month-by-month cash flow forecast (S-curve) for a contract, run through run_workflow. For when the user asks how a contract's value will be spent or paid over time. Needs the contract value; a duration, programme or BOQ shapes the curve. Inputs (run_workflow params): Contract value (contract_value), Duration (months) (duration_months), Start date (project_start_date), Payment terms (payment_terms), Programme file (schedule_file), Bill of quantities (boq).",
@@ -766,7 +766,7 @@
     },
     {
       "id": "workflow:change_order_impact",
-      "fingerprint": "sha256:d421d83af542ef9c",
+      "fingerprint": "sha256:6cad17822e849e1b",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a cost and schedule impact assessment of one proposed change, run through run_workflow. For when the user asks what a change or variation will do to cost and time, before any order is drafted. Needs the change's type or description, and its direct cost if known. Inputs (run_workflow params): Change type (change_type), Change description (description), Direct cost (direct_cost), Trade involved (trade_involved), Overhead percent (overhead_percent), Profit percent (profit_percent), Risk allowance percent (risk_percent). The percents are the contract's or the user's, 12 for 12 percent; one left out runs on the platform's own figure, which the result names and the answer passes on as one to confirm.",
@@ -809,7 +809,7 @@
     },
     {
       "id": "workflow:value_engineering",
-      "fingerprint": "sha256:c2a9f097a77a73ca",
+      "fingerprint": "sha256:ade61d9150daefb9",
       "stage": 100,
       "approved": true,
       "purpose": "Produces value-engineering alternatives with savings and their quality and schedule impact, run through run_workflow. For when the user asks how to reduce the cost of priced work without losing function. Needs a priced BOQ. Inputs (run_workflow params): Priced bill of quantities (boq), Target reduction as a fraction of the project cost (target_reduction)."

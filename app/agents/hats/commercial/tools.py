@@ -21,6 +21,11 @@ _PERCENT = dict(unit="%", lo=0, hi=100, kind="number", required=False)
         "duration_months": Param(
             unit="months", lo=0, hi=1200, label="duration", kind="integer", required=False,
         ),
+        "monthly_values": Param(label="value of each month", kind="list", required=False),
+        "cumulative_progress_percent": Param(label="progress at each month end", kind="list", required=False),
+        "activities": Param(label="activities with their dates", kind="list", required=False),
+        "project_start_date": Param(label="start date", kind="text", required=False),
+        "payment_terms": Param(label="payment terms", kind="object", required=False),
     },
 )
 async def handle_cash_flow_forecast(call: ToolCall) -> dict:
@@ -65,6 +70,9 @@ async def handle_cash_flow_forecast(call: ToolCall) -> dict:
         params["contract_value"] = cv
     if dm is not None:
         params["duration_months"] = dm
+    for key in ("monthly_values", "cumulative_progress_percent", "activities", "project_start_date", "payment_terms"):
+        if args.get(key) not in (None, ""):
+            params[key] = args[key]
     try:
         result = await container.cash_flow_forecast(
             {"message": args.get("message") or user_message or ""},

@@ -285,13 +285,12 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
             "function": {
                 "name": "commissioning_checklist",
                 "description": (
-                    "Generate a systems commissioning / testing & commissioning "
-                    "checklist with the REAL test standards and acceptance "
-                    "criteria per system (HVAC: ASHRAE/AHRI; electrical: "
-                    "IEEE/BS 7671; fire: NFPA; plumbing/lift/facade/BMS too). "
-                    "Call this whenever the user asks to produce/generate a "
-                    "commissioning or T&C checklist — do NOT invent test "
-                    "standards yourself; this tool returns the authoritative ones."
+                    "Commissioning checklist: the project's own tests as "
+                    "given in tests, or a general list of test names with "
+                    "their standard for each system named. Pass limits, "
+                    "witness points and signatories come from the project's "
+                    "specification or its inspection and test plan; read them "
+                    "there and give them in tests."
                 ),
                 "parameters": {
                     "type": "object",
@@ -305,6 +304,14 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                                 "plumbing, elevator, facade, bms. For torch-applied "
                                 "membrane / pre-backfill waterproofing use "
                                 "waterproofing — do not default to HVAC."
+                            ),
+                        },
+                        "tests": {
+                            "type": "array",
+                            "items": {"type": "object"},
+                            "description": (
+                                "The project's own tests: {system, test, "
+                                "standard, acceptance_criteria, witness, source}."
                             ),
                         },
                     },
@@ -325,14 +332,12 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
             "function": {
                 "name": "cash_flow_forecast",
                 "description": (
-                    "Build a monthly S-curve / cash-flow forecast from a "
-                    "contract value and duration. CALL THIS immediately "
-                    "when the user asks for an S-curve, cash flow, spend "
-                    "curve, or monthly drawdown. Do not invent monthly "
-                    "percents in prose — this tool is deterministic. It "
-                    "draws a template curve; when the user wrote out their "
-                    "own figures period by period, work from those figures "
-                    "with construction_calc instead."
+                    "Month-by-month cash flow (S-curve) of a contract value, "
+                    "with the retention and the advance where their terms are "
+                    "given. It needs how the value falls: monthly_values, or "
+                    "cumulative_progress_percent, or the programme's "
+                    "activities with their dates. A contract value and a "
+                    "number of months alone are refused."
                 ),
                 "parameters": {
                     "type": "object",
@@ -343,7 +348,35 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                         },
                         "duration_months": {
                             "type": ["integer", "string"],
-                            "description": "Forecast horizon in months (e.g. 12).",
+                            "description": "Duration in months (e.g. 12).",
+                        },
+                        "monthly_values": {
+                            "type": "array",
+                            "items": {"type": "number"},
+                            "description": "One amount for each month.",
+                        },
+                        "cumulative_progress_percent": {
+                            "type": "array",
+                            "items": {"type": "number"},
+                            "description": "Progress to date at each month end.",
+                        },
+                        "activities": {
+                            "type": "array",
+                            "items": {"type": "object"},
+                            "description": "{name, start, finish, value}, dates YYYY-MM-DD.",
+                        },
+                        "project_start_date": {
+                            "type": "string",
+                            "description": "Start date (YYYY-MM-DD).",
+                        },
+                        "payment_terms": {
+                            "type": "object",
+                            "description": (
+                                "The contract's terms: retention, "
+                                "advance_payment and advance_recovery "
+                                "(percent), advance_month, retention_release "
+                                "({month number: percent of what is held})."
+                            ),
                         },
                         "message": {
                             "type": "string",
@@ -576,8 +609,9 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
             "function": {
                 "name": "procurement_list_generator",
                 "description": (
-                    "Build a prioritised procurement / buy list from BOQ "
-                    "line items or discrete quantities. CALL THIS when "
+                    "Build a procurement / buy list from BOQ line items "
+                    "or discrete quantities, longest lead time first; items "
+                    "with no price or lead time are named. CALL THIS when "
                     "the user asks for a procurement list, material list, "
                     "purchase list, or what materials to buy. Do not "
                     "invent line items in prose and do not use "
@@ -598,19 +632,20 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                         "boq": {
                             "type": "array",
                             "items": {"type": "object"},
-                            "description": "BOQ / estimate line items.",
+                            "description": (
+                                "BOQ / estimate line items: description, "
+                                "quantity, unit, unit_price, "
+                                "lead_time_weeks (or lead_time_days), approval_days, "
+                                "factory_test_days, delivery_days, required_date, category."
+                            ),
                         },
                         "budget": {
                             "type": ["number", "string"],
-                            "description": "Optional budget for variance.",
+                            "description": "Budget, where one is given.",
                         },
-                        "location": {
+                        "schedule_start_date": {
                             "type": "string",
-                            "description": "Rate-lookup location.",
-                        },
-                        "project_type": {
-                            "type": "string",
-                            "description": "Project type for rate lookup.",
+                            "description": "Date the items are needed (YYYY-MM-DD).",
                         },
                         "message": {
                             "type": "string",
@@ -648,8 +683,10 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                             "type": "array",
                             "items": {"type": "object"},
                             "description": (
-                                "Runnable issues to turn into RFIs "
-                                "({description, type, severity})."
+                                "Issues to turn into RFIs ({question, "
+                                "subject, discipline, priority, "
+                                "drawing_reference, response_required_by}); "
+                                "every other fact of a row is printed too."
                             ),
                         },
                         "drawing_ref": {

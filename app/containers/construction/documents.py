@@ -10,7 +10,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core.construction_types import Measurement, SpecItem, RiskItem
 from app.lib.formula_registry import written_in_full
 
-from .helpers import _parse_money_str, _safe_float, _safe_iso_date
+from .given import NOT_GIVEN, as_list, first_given, printed, the_rest
+from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
 
 logger = logging.getLogger(__name__)
 
@@ -1241,7 +1242,6 @@ class ConstructionDocumentsMixin:
         spec_file = data.get("spec_file") or p.get("spec_file")
         as_built_drawings = data.get("drawings") or p.get("drawings", [])
         commissioning_data = data.get("commissioning") or p.get("commissioning", {})
-        project_name = p.get("project_name", "Project")
     
         if not equipment_list:
             outline = _om_outline_from_text(
@@ -1273,150 +1273,67 @@ class ConstructionDocumentsMixin:
                 ),
             }
     
-        sections = []
-        sections.append({
-            "section": "A. Project Information",
-            "content": {
-                "project_name": project_name,
-                "completion_date": commissioning_data.get("completion_date", "TBD"),
-                "contractor": commissioning_data.get("contractor", "TBD"),
-                "consultants": commissioning_data.get("consultants", []),
-                "warranty_periods": commissioning_data.get("warranties", {}),
-                "emergency_contacts": commissioning_data.get("emergency_contacts", [])
-            }
-        })
-    
-        systems = self._group_equipment_by_system(equipment_list)
-        sections.append({
-            "section": "B. Systems Overview",
-            "content": {
-                "system_descriptions": [{"name": s["name"], "description": s["description"], "components": len(s["equipment"])} for s in systems],
-                "system_interdependencies": self._map_system_dependencies(systems)
-            }
-        })
-    
-        equipment_data = []
-        for equip in equipment_list:
-            equipment_data.append({
-                "tag_number": equip.get("tag", "TBD"),
-                "description": equip.get("description"),
-                "manufacturer": equip.get("manufacturer"),
-                "model": equip.get("model"),
-                "serial_number": equip.get("serial", "To be field verified"),
-                "location": equip.get("location"),
-                "installation_date": equip.get("install_date"),
-                "warranty_expiry": self._add_years_str(equip.get("install_date"), equip.get("warranty_years", 1)),
-                "performance_data": equip.get("performance", {}),
-                "rated_capacity": equip.get("capacity"),
-                "electrical_requirements": equip.get("electrical", {}),
-                "maintenance_schedule": self._generate_equipment_maintenance(equip)
-            })
-    
-        sections.append({"section": "C. Equipment Schedules & Technical Data", "content": equipment_data})
-        sections.append({"section": "D. Operating Procedures", "content": {"startup_procedures": self._generate_startup_procedures(systems), "normal_operation": self._generate_normal_operation(systems), "shutdown_procedures": self._generate_shutdown_procedures(systems), "emergency_procedures": self._generate_emergency_procedures(systems), "seasonal_operation": self._generate_seasonal_operation(systems)}})
-        sections.append({"section": "E. Preventive Maintenance", "content": {"daily_tasks": self._generate_daily_tasks(equipment_list), "weekly_tasks": self._generate_weekly_tasks(equipment_list), "monthly_tasks": self._generate_monthly_tasks(equipment_list), "quarterly_tasks": self._generate_quarterly_tasks(equipment_list), "annual_tasks": self._generate_annual_tasks(equipment_list), "maintenance_matrix": self._create_maintenance_matrix(equipment_list)}})
-        sections.append({"section": "F. Troubleshooting Guide", "content": self._generate_troubleshooting_guide(equipment_list)})
-        sections.append({"section": "G. As-Built Documentation", "content": {"drawings_list": [Path(d).name for d in as_built_drawings], "specifications_reference": spec_file if spec_file else "Refer to contract documents", "test_results": commissioning_data.get("test_results", []), "certificates": commissioning_data.get("certificates", [])}})
-        sections.append({"section": "H. Warranties & Spare Parts", "content": {"warranty_register": [{"equipment": e.get("description") or e.get("name", "TBD"), "expiry": e.get("warranty_expiry"), "contact": e.get("supplier_contact")} for e in equipment_list], "recommended_spare_parts": self._generate_spare_parts_list(equipment_list), "supplier_contacts": list(set([e.get("supplier_contact") for e in equipment_list if e.get("supplier_contact")]))}})
-    
-        # Sections E, F and H and the training list are filled by helpers that
-        # are registered as roadmap in docs/KNOWN_INCOMPLETE.md: they return nothing
-        # until real manufacturer maintenance data is wired in. Say so ON THE
-        # MANUAL rather than shipping an empty section that reads as complete,
-        # and count only what was actually produced.
-        #
-        # The old count was `len(daily_tasks) + len(monthly_tasks)`, which with
-        # a hollow daily-task generator and a one-string monthly one reported
-        # "1 maintenance task generated" for a whole plant. That is a false
-        # claim on a client deliverable, not a cosmetic bug.
-        def _section(letter: str):
-            """Look sections up by their letter, not by list position — a
-            future section inserted above E would otherwise silently make
-            these gap checks describe the wrong part of the manual."""
-            for s in sections:
-                if s["section"].startswith(f"{letter}."):
-                    return s["content"]
-            return {}
-
-        preventive = _section("E")
-        _task_keys = ("daily_tasks", "weekly_tasks", "monthly_tasks",
-                      "quarterly_tasks", "annual_tasks")
-        maintenance_tasks_generated = sum(
-            len(preventive.get(k) or []) for k in _task_keys
-        )
-        data_gaps = []
-        if not any(preventive.get(k) for k in ("daily_tasks", "weekly_tasks",
-                                               "quarterly_tasks")):
-            data_gaps.append(
-                "Section E (Preventive Maintenance): daily, weekly and quarterly "
-                "task schedules are not generated — they require per-equipment "
-                "manufacturer maintenance data, which this manual does not have."
-            )
-        if not preventive.get("maintenance_matrix"):
-            data_gaps.append(
-                "Section E: the maintenance responsibility matrix is not generated."
-            )
-        if not _section("F"):
-            data_gaps.append(
-                "Section F (Troubleshooting Guide): not generated — requires "
-                "manufacturer fault codes and remedies per equipment item."
-            )
-        if not _section("H").get("recommended_spare_parts"):
-            data_gaps.append(
-                "Section H: the recommended spare-parts list is not generated — "
-                "requires supplier part numbers and consumable intervals."
-            )
-        training_materials = self._extract_training_needs(equipment_list)
-        if not training_materials:
-            data_gaps.append(
-                "Training materials: not derived — requires the operator "
-                "competency requirements for the installed systems."
-            )
-
-        manual_metadata = {
-            "document_number": f"OM-{project_name.replace(' ', '-')}-{datetime.now(timezone.utc).year}",
-            "revision": "00 - First Issue",
-            "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-            "total_pages_estimate": len(equipment_list) * 3 + 50,
-            "prepared_by": commissioning_data.get("contractor", "Contractor"),
-            "approved_by": "Consultant/Client",
-            "distribution": ["Client", "Facilities Management", "Building Operator"]
+        # Everything a manual states about an item is the maker's or the
+        # project's: it is printed as given, and named where it was not.
+        by_system: Dict[str, List[str]] = {}
+        equipment, gaps = [], {}
+        fields = {
+            "tag_number": ("tag", "tag_number"), "description": ("description", "name"),
+            "system": ("system_type", "system"), "manufacturer": ("manufacturer",), "model": ("model",),
+            "serial_number": ("serial", "serial_number"), "location": ("location",),
+            "installation_date": ("install_date", "installation_date"),
+            "rated_capacity": ("capacity", "rated_capacity"), "performance_data": ("performance",),
+            "electrical_requirements": ("electrical",),
         }
-    
+        asked = {
+            "warranty_expiry": ("warranty_expiry",), "warranty_years": ("warranty_years",),
+            "operating_procedures": ("operating_procedures", "procedures"),
+            "maintenance_tasks": ("maintenance_tasks", "maintenance", "maintenance_schedule"),
+            "troubleshooting": ("troubleshooting",), "spare_parts": ("spare_parts",),
+            "supplier_contact": ("supplier_contact",), "training": ("training",),
+        }
+        from .schedule import _months_after
+
+        for equip in as_rows(equipment_list):
+            row = {**printed(fields, equip), **printed(asked, equip), **the_rest(equip, fields, asked)}
+            years = first_given(("warranty_years",), equip)
+            if row["warranty_expiry"] == NOT_GIVEN and isinstance(years, (int, float)) and not isinstance(years, bool):
+                ends = _months_after(first_given(fields["installation_date"], equip), round(years * 12))
+                row["warranty_expiry"] = ends.isoformat() if ends else NOT_GIVEN
+            equipment.append(row)
+            name = next(str(row[k]) for k in ("tag_number", "description", "system") if row[k] != NOT_GIVEN or k == "system")
+            by_system.setdefault(str(row["system"]), []).append(name)
+            for label in asked:
+                if label != "warranty_years" and row[label] == NOT_GIVEN:
+                    gaps.setdefault(label.replace("_", " "), []).append(name)
+
+        facts = (p, data, commissioning_data)
         return {
-            # Stays "success" even with gaps, matching the convention its
-            # siblings already establish and are tested on: `daily_site_report`
-            # returns success + `sections_incomplete`, `tender_bid_analysis`
-            # returns success + `analysis_gaps`. The manual WAS generated; the
-            # gaps are declared in `data_gaps` below.
-            #
-            # An earlier revision of this returned "partial" here. That was
-            # wrong twice over: 25 call sites in the app gate on
-            # `status == "success"`, so it would have turned a working
-            # deliverable into an apparent failure, and it invented a status
-            # word the rest of the container does not use.
             "status": "success",
             "action": "om_manual_generated",
-            "manual_metadata": manual_metadata,
-            "sections": sections,
-            "data_gaps": data_gaps,
-            "summary": {
-                "total_equipment": len(equipment_list),
-                "systems_covered": len(systems),
-                "warranty_items": len(equipment_list),
-                "maintenance_tasks_generated": maintenance_tasks_generated,
-                "sections_not_populated": len(data_gaps),
-                "estimated_manual_pages": manual_metadata["total_pages_estimate"]
+            "title_block": {
+                **printed({
+                    "project": ("project_name", "project"), "document_number": ("document_number",),
+                    "revision": ("revision",), "prepared_by": ("prepared_by",), "approved_by": ("approved_by",),
+                    "distribution": ("distribution",),
+                }, *facts),
+                "issue": "draft, not issued",
             },
-            "digital_format": {
-                "recommended_software": "PDF with hyperlinks, or CAFM system integration",
-                "hyperlink_structure": "Section-based navigation with equipment tags linked to data sheets",
-                "update_procedure": "Annual review or upon equipment replacement"
+            "project_information": printed({
+                "completion_date": ("completion_date",), "contractor": ("contractor",),
+                "consultants": ("consultants",), "emergency_contacts": ("emergency_contacts",),
+            }, *facts),
+            "systems": by_system,
+            "equipment": equipment,
+            "records": {
+                "drawings": [Path(str(d)).name for d in as_list(as_built_drawings)] or NOT_GIVEN,
+                "specification": spec_file or NOT_GIVEN,
+                **printed({"test_results": ("test_results",), "certificates": ("certificates",)}, *facts),
             },
-            "training_materials": training_materials,
-            "appendices": [
-                "Equipment Data Sheets", "Test Reports", "Certificates", "Spare Parts Lists", "Supplier Contacts"
-            ]
+            # The sections nobody gave a source for, with the items they miss.
+            "data_gaps": [f"{what}: not given for {', '.join(names)}" for what, names in gaps.items()],
+            "how_to_complete_it": "Take each missing part from the maker's documents or the project's records for that "
+                                  "item, and give it on the item's own row.",
         }
     async def digital_twin_sync(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
@@ -2061,8 +1978,7 @@ class ConstructionDocumentsMixin:
                             "procurement_list": items,
                             "total_items": proc_result.get("total_items"),
                             "total_procurement_cost": proc_result.get("total_procurement_cost"),
-                            "critical_long_lead_items": proc_result.get("critical_long_lead_items"),
-                            "action_required": proc_result.get("action_required", []),
+                            "items_not_priced": proc_result.get("items_not_priced"),
                         },
                     })
             except Exception as exc:
@@ -2086,7 +2002,7 @@ class ConstructionDocumentsMixin:
                 panels.append({
                     "type": "risks",
                     "title": "Risk Register",
-                    "data": risk_result.get("risks", []),
+                    "data": risk_result.get("risk_register", []),
                     "total": risk_result.get("total_risks", 0)
                 })
             except Exception as exc:
@@ -2105,7 +2021,7 @@ class ConstructionDocumentsMixin:
                 panels.append({
                     "type": "submittals",
                     "title": "Submittal Log",
-                    "data": submittal_result.get("submittals", []),
+                    "data": submittal_result.get("submittal_register", []),
                     "total": submittal_result.get("total_submittals", 0)
                 })
             except Exception as exc:
@@ -2292,34 +2208,28 @@ class ConstructionDocumentsMixin:
             elif data.get(key) not in (None, "") and not facts.get(key):
                 facts[key] = data[key]
 
-        hold_points = self._wir_hold_points(text, facts)
-        witness_points = self._wir_witness_points(text, facts)
-        checklist = self._wir_pre_pour_checklist(facts)
+        # The checks, hold and witness points, notice and signatures are the
+        # project's own (its inspection and test plan); none is written here.
+        plan = printed({
+            "checklist": ("checklist", "checks"), "hold_points": ("hold_points",),
+            "witness_points": ("witness_points",), "acceptance_criteria": ("acceptance_criteria",),
+            "notice": ("notice", "notice_period"), "signatories": ("signatories",),
+            "inspection_date": ("inspection_date", "date"),
+        }, p, data)
         template = facts.get("template") or ""
         wir_number = facts.get("wir_number") or "DRAFT-WIR"
-        location = facts.get("location") or "as stated by the operator"
-        activity = facts.get("activity") or "not stated"
+        location = facts.get("location") or NOT_GIVEN
+        activity = facts.get("activity") or NOT_GIVEN
         mix = facts.get("mix") or ""
         volume = facts.get("volume_m3")
-        volume_s = f"{volume} m³" if volume not in (None, "") else ""
         week = facts.get("week")
-        mh = facts.get("manhole_range") or (
-            f"{facts['manhole_count']} manholes" if facts.get("manhole_count") else ""
-        )
         supplier = facts.get("supplier") or ""
-
-        scope_bits = [activity]
-        if week:
-            scope_bits.append(f"Week {week}")
-        if mh:
-            scope_bits.append(mh)
-        if mix:
-            scope_bits.append(mix)
-        if volume_s:
-            scope_bits.append(volume_s)
-        if supplier:
-            scope_bits.append(f"supplier {supplier}")
-        scope = " — ".join(scope_bits)
+        bits = [activity, f"Week {week}" if week else "",
+                facts.get("manhole_range") or (
+                    f"{facts['manhole_count']} manholes" if facts.get("manhole_count") else ""),
+                mix, f"{volume} m³" if volume not in (None, "") else "",
+                f"supplier {supplier}" if supplier else ""]
+        scope = first_given(("scope",), p, data) or " — ".join(str(b) for b in bits if b)
 
         from app.core.procedure_actions import procedure_metadata
         meta = procedure_metadata("inspection_request", project_id=_project_id_of(input_data, params))
@@ -2341,17 +2251,7 @@ class ConstructionDocumentsMixin:
             "manhole_range": facts.get("manhole_range"),
             "supplier": supplier,
             "scope": scope,
-            "hold_points": hold_points,
-            "witness_points": witness_points,
-            "checklist": checklist,
-            "signatories": [
-                {"party": "Contractor QC", "status": "pending"},
-                {"party": "Engineer / Inspector", "status": "pending"},
-            ],
-            "notice": (
-                "24-hour minimum notice to the Engineer / Inspector before pour. "
-                "No concrete shall be placed until this inspection request is signed off."
-            ),
+            **plan,
             "note": (
                 "Draft WIR from operator-supplied facts — not an issued inspection. "
                 "Missing fields are left blank rather than invented."
@@ -2488,48 +2388,8 @@ class ConstructionDocumentsMixin:
             facts["wir_number"] = num.group(1)
         return facts
 
-    def _wir_hold_points(self, text: str, facts: Dict[str, Any]) -> List[str]:
-        holds = [
-            "Formation / setting-out accepted against approved drawings",
-            "Formwork / collar dimensions and alignment checked",
-            "Reinforcement fixed; cover spacers in place (hold before pour)",
-            "Concrete mix design and delivery tickets available for the stated class",
-            "24-hour notice given to the Engineer / Inspector; no pour until sign-off",
-        ]
-        if facts.get("mix"):
-            holds[3] = (
-                f"Concrete mix design and delivery tickets available for {facts['mix']}"
-            )
-        return holds
 
-    def _wir_witness_points(self, text: str, facts: Dict[str, Any]) -> List[str]:
-        low = (text or "").lower()
-        points = []
-        if "slump" in low or facts.get("mix"):
-            points.append("Slump test at discharge (witness)")
-        if "cube" in low or facts.get("mix"):
-            points.append("Cube sampling and identification (witness)")
-        if "cover" in low or facts.get("mix"):
-            points.append("Cover to reinforcement immediately before pour (witness)")
-        if not points:
-            points = [
-                "Hold / witness attendance as required by the ITP for this activity",
-            ]
-        return points
 
-    def _wir_pre_pour_checklist(self, facts: Dict[str, Any]) -> List[Dict[str, str]]:
-        rows = [
-            {"item": "Subgrade / formation clean, levels checked", "status": ""},
-            {"item": "Lines, levels, and collar / edge formwork", "status": ""},
-            {"item": "Reinforcement type, laps, and cover", "status": ""},
-            {"item": "Mix class, slump, and cube moulds ready", "status": ""},
-            {"item": "Safe access, curing, and weather protection", "status": ""},
-        ]
-        if facts.get("mix"):
-            rows[3]["item"] = (
-                f"Mix {facts['mix']}, slump equipment, and cube moulds ready"
-            )
-        return rows
 
     def _joined_operator_text(self, input_data: Any, params: Dict) -> str:
         data = input_data if isinstance(input_data, dict) else {}
@@ -2599,24 +2459,17 @@ class ConstructionDocumentsMixin:
             "issued": False,
             "title": f"Job requisition — {headline[:80]}" if headline else "Job requisition",
             "scope": scope,
-            # Commercial references not supplied as inputs are named, not invented.
-            "noc": "not stated",
-            "noc_expiry": "not stated",
-            "prequalification": [
-                "Relevant experience in works of this type and scale",
-                "Method statement and inspection-and-test plan for the works",
-                "Health, safety and environment record and resources",
-            ],
-            "shortlist_rubric": [
-                {"criterion": "Technical compliance with the stated scope", "weight": "40%"},
-                {"criterion": "Programme and mobilisation", "weight": "20%"},
-                {"criterion": "HSE / method", "weight": "20%"},
-                {"criterion": "Commercial offer (when priced)", "weight": "20%"},
-            ],
+            # What was not given is named, not invented.
+            **printed({
+                "noc": ("noc",), "noc_expiry": ("noc_expiry",), "required_by": ("required_by", "required_date"),
+                "requested_by": ("requested_by",), "budget": ("budget",),
+                "prequalification": ("prequalification",),
+                "evaluation_criteria": ("evaluation_criteria", "weights"),
+            }, p, data),
             "note": (
                 "Draft job requisition from the operator-supplied scope — not an "
                 "issued purchase order. A NOC or commercial term not supplied is "
-                "left as 'not stated', never invented."
+                "left as 'not given', never invented."
             ),
             "procedure_context": {
                 "orchestrator_action": "job_requisition",
@@ -2669,25 +2522,18 @@ class ConstructionDocumentsMixin:
             "title": f"RFP — {headline[:80]}" if headline else "RFP (draft)",
             "invitation": invitation,
             "scope_of_works": scope,
-            "references": [],
-            "prequalification": [
-                "Relevant experience in works of this type and scale",
-                "Method statement and inspection-and-test plan for the works",
-                "Health, safety and environment record and resources",
-            ],
-            "evaluation_method": (
-                "Technical compliance with the scope, programme, HSE, then "
-                "commercial. Award recommendation follows the tender analysis "
-                "procedure."
-            ),
-            "key_dates_note": (
-                "Key dates are to be confirmed against the approved programme. "
-                "No dates are invented."
-            ),
+            **printed({
+                "references": ("references",),
+                "prequalification": ("prequalification",),
+                "evaluation_method": ("evaluation_method", "evaluation_criteria", "weights"),
+                "conditions": ("conditions", "contract_conditions"),
+                "key_dates": ("key_dates",),
+                "submission": ("submission", "submission_requirements"),
+            }, p, data),
             "note": (
                 "Draft RFP from the operator-supplied scope — not an issued "
-                "invitation. Write the invitation, scope, prequalification, "
-                "evaluation method, and key-date note in full paragraphs."
+                "invitation. What reads 'not given' has to come from the "
+                "project's documents or the user before it is issued."
             ),
             "procedure_context": {
                 "orchestrator_action": "rfp_management",

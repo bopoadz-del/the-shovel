@@ -660,7 +660,7 @@
     },
     {
       "id": "workflow:esg_sustainability_report",
-      "fingerprint": "sha256:5f4a7ac54da65850",
+      "fingerprint": "sha256:b12665fd10421359",
       "stage": 100,
       "approved": true,
       "purpose": "Produces an ESG report covering environment, social and governance indicators for a reporting period, run through run_workflow. For when the user asks for an ESG or sustainability report across carbon, waste, water, safety, workforce and governance. Needs the project's ESG data for the period (carbon, waste, water, safety records, manpower). Inputs (run_workflow params): ESG data (project_data), Reporting period (period), Bill of quantities (boq), Safety records (safety_records), Manpower records (manpower).",

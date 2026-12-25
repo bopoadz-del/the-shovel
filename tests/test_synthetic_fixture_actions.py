@@ -140,7 +140,8 @@ async def test_value_engineering_on_boq_items():
     result = await ConstructionContainer().value_engineering({"boq": boq}, {})
     assert result.get("status") == "success", result
     assert result["current_project_cost"] == pytest.approx(EXPECTED_BOQ_TOTAL, rel=0.01)
-    assert "scenarios" in result and "recommended_scenario" in result
+    assert len(result["alternatives"]) + len(result["items_with_no_alternative_held"]) >= len(boq)
+    assert "scenarios" not in result
 
 
 # ── variation_order_manager (previously untested) ────────────────────────────

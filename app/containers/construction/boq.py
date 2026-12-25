@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.construction_types import Measurement, SpecItem, RiskItem
 
+from .given import NOT_GIVEN, first_given, printed, the_rest
 from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,9 @@ _VO_LINE_RE = re.compile(
     + _VO_LINE_UNIT + r")"
     r")"
     r"\s+(?:@|at)\s*(?:(?:sar|aed|usd|qar|omr|bhd|kwd|\$)\s*)?"
-    r"(?P<rate>" + _VO_LINE_NUM + r")"
+    r"(?P<rate>" + _VO_LINE_NUM + r")(?![0-9]|[.,][0-9])"
+    # A size is not a rate: "at 2.5 to 3 m deep", "at 4 m depth".
+    r"(?!\s*(?:to|-|\u2013)\s*[0-9])(?!\s*(?:mm|cm|m|km)\b)"
     r"(?:\s*/\s*(?:" + _VO_LINE_UNIT + r"))?",
     re.I,
 )
@@ -148,7 +151,8 @@ def _vo_line_amount(line: Any) -> Optional[float]:
     ``quantity`` and a ``rate`` to be multiplied. The card names those exact
     fields, so a line given as {quantity, rate} (no amount) is priced here as
     quantity x rate rather than refused as "no cost". OMIT/DELETE/DEDUCT lines
-    are negative. Returns None when neither an amount nor a usable
+    are negative; a line that names no kind keeps the sign its own quantity and
+    rate give it. Returns None when neither an amount nor a usable
     quantity x rate pair is present.
     """
     if not isinstance(line, dict):
@@ -168,7 +172,7 @@ def _vo_line_amount(line: Any) -> Optional[float]:
         q = _parse_money_str(qty) if isinstance(qty, str) else _safe_float(qty, None)
         r = _parse_money_str(rate) if isinstance(rate, str) else _safe_float(rate, None)
         if q is not None and r is not None and q != 0 and r != 0:
-            return round(sign * abs(q) * abs(r), 2)
+            return round(sign * abs(q) * abs(r), 2) if kind else round(q * r, 2)
     return None
 
 
@@ -222,8 +226,6 @@ def _follow_on_rfi_from_text(text: str) -> Optional[Dict[str, Any]]:
             "rfi_number": "DRAFT-RFI",
             "subject": f"Follow-on to {prior_s}",
             "question": question,
-            "status": "Open",
-            "priority": "high",
         }],
         "total_rfis": 1,
         "note": (
@@ -459,6 +461,12 @@ def ipc_args_from_ask(text: str, existing: Optional[Dict] = None) -> Dict[str, A
 
 
 
+#: What a bought item still needs before it is on site, beside its lead time:
+#: the row's field, in calendar days, and its name in words.
+_BEFORE_NEED = {"approval_days": "approval of the submittal", "factory_test_days": "factory test",
+                "delivery_days": "delivery"}
+
+
 def _stated_number(value: Any) -> Optional[float]:
     """A figure as given, or written as text with or without its percent sign
     or thousands commas ("15", "8%", "1,200"); None when it is not a number."""
@@ -473,6 +481,48 @@ def _stated_number(value: Any) -> Optional[float]:
     if not math.isfinite(number):
         return None
     return int(number) if number.is_integer() else number
+
+
+def _as_share(value: Any) -> Optional[float]:
+    """A payment term as a share: "10%", 10 and 0.1 are the same tenth."""
+    number = _stated_number(value)
+    if number is None or number < 0:
+        return None
+    return number / 100 if "%" in str(value) or number >= 1 else float(number)
+
+
+def _value_by_month(activities: List[Dict], value: float) -> Tuple[List[str], List[float], str]:
+    """The contract value placed in calendar months by the activities' dates:
+    each activity's own value where every one has it, else in proportion to its
+    days, spread evenly from its start to its finish. Nothing without dates."""
+    spans = []
+    for row in activities:
+        start, finish = (_safe_iso_date(first_given(names, row)) for names in (
+            ("start", "planned_start", "early_start", "start_date"),
+            ("finish", "planned_finish", "early_finish", "end_date", "end")))
+        if start and finish:
+            first, last = (datetime.strptime(str(d)[:10], "%Y-%m-%d") for d in (start, finish))
+            if last >= first:
+                spans.append((first, (last - first).days + 1, _stated_number(row.get("value"))))
+    if not spans:
+        return [], [], ""
+    own = all(worth is not None for _, _, worth in spans)
+    all_days = sum(days for _, days, _ in spans)
+    placed: Dict[int, float] = {}
+    for first, days, worth in spans:
+        daily = worth / days if own else value / all_days
+        for n in range(days):
+            day = first + timedelta(days=n)
+            key = day.year * 12 + day.month - 1
+            placed[key] = placed.get(key, 0.0) + daily
+    keys = range(min(placed), max(placed) + 1)
+    basis = "each activity's own value" if own else (
+        "the activities' dates; assumed: each activity is worth its share of the days, as no value was given for each")
+    left_out = len(activities) - len(spans)
+    if left_out:
+        basis += f"; {left_out} activities have no start and finish and are left out"
+    return ([f"{k // 12}-{k % 12 + 1:02d}" for k in keys], [placed.get(k, 0.0) for k in keys],
+            basis + ", spread evenly over its calendar days")
 
 
 class ConstructionBoqMixin:
@@ -1035,7 +1085,9 @@ class ConstructionBoqMixin:
             ),
         }
     async def procurement_list_generator(self, input_data: Any, params: Dict) -> Dict:
-        """Generate a prioritised procurement list from quantities or estimate_costs output."""
+        """What is to be bought, from bill rows or quantities, the first to be
+        ordered on top, then what has no order date, longest lead time first. A
+        price, lead time or trade nobody gave is named, never filled in."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
@@ -1045,101 +1097,31 @@ class ConstructionBoqMixin:
         # row's description rather than crashing on it.
         boq = as_rows(p.get("boq") or data.get("boq")
                       or p.get("line_items") or data.get("line_items") or [])
-        budget = _safe_float(p.get("budget") or data.get("summary", {}).get("total_estimate", 0))
+        budget = _safe_float(p.get("budget") or data.get("budget") or 0)
         schedule_start = p.get("schedule_start_date") or data.get("schedule_start_date")
-        location = p.get("location") or data.get("location")
-        project_type = p.get("project_type") or data.get("project_type") or "general_building"
 
-        procurement_items: List[Dict] = []
-
-        # From estimate_costs line_items
-        if isinstance(boq, list) and boq and isinstance(boq[0], dict) and "adjusted_rate" in boq[0]:
-            for item in boq:
-                name = item.get("item", item.get("description", "Unknown"))
-                qty = item.get("quantity", 0)
-                unit = item.get("unit", "ea")
-                unit_cost_raw = item.get("adjusted_rate") or item.get("base_rate") or 0
-                unit_cost = (
-                    _parse_money_str(unit_cost_raw)
-                    if isinstance(unit_cost_raw, str)
-                    else _safe_float(unit_cost_raw)
-                )
-                total = item.get("total") or (qty * unit_cost)
-                cat, lead, supplier = self._procurement_item_fields(item)
-                procurement_items.append(self._build_procurement_item(
-                    name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
-                    currency=item.get("currency"),
-                ))
-
-        # From BOQ list. Rows arrive under the names the sheet, the ingest
-        # and the indexed line use; read them through one alias table.
-        elif isinstance(boq, list) and boq:
+        rows: List[Dict] = []
+        if boq:
+            # Rows arrive under the names the sheet, the ingest and the indexed
+            # line use; read them through one alias table.
             from app.agents.hats.procurement.tools import _normalise_boq_row
 
             for item in boq:
-                if isinstance(item, dict):
-                    item = _normalise_boq_row(item)
-                name = item.get("description", item.get("item", "Unknown"))
-                qty = item.get("quantity", 0)
-                if isinstance(qty, bool) or not isinstance(qty, (int, float)):
-                    qty = 0
-                unit = item.get("unit") or "ea"
-                unit_cost = item.get("unit_price")
-                if isinstance(unit_cost, bool) or not isinstance(unit_cost, (int, float)):
-                    unit_cost = None
-                stated_total = item.get("total")
-                if isinstance(stated_total, bool) or not isinstance(stated_total, (int, float)):
-                    stated_total = None
-                item_currency = None  # a user-stated price is in the user's own currency
-                if unit_cost is None and stated_total is not None and qty:
-                    unit_cost = stated_total / qty
-                if unit_cost is None:
-                    unit_cost, item_currency = await self._lookup_unit_cost_with_currency(name, unit, location, project_type)
-                if unit_cost is None and stated_total is not None:
-                    total = stated_total
-                else:
-                    total = qty * (unit_cost or 0)
-                cat, lead, supplier = self._procurement_item_fields(item)
-                procurement_items.append(self._build_procurement_item(
-                    name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
-                    currency=item_currency,
-                ))
+                row = _normalise_boq_row(item)
+                priced = row.get("unit_price")
+                if priced is None:
+                    priced = row.get("adjusted_rate") or row.get("base_rate")
+                rows.append({**row, "unit_price": priced})
+        else:
+            # Totals of the whole job are no items to buy.
+            totals = {"floor_area_m2", "concrete_volume_m3", "steel_weight_kg", "rebar_length_m"}
+            for name, value in quantities.items():
+                if name not in totals:
+                    row = value if isinstance(value, dict) else {"quantity": value}
+                    rows.append({**row, "description": " ".join(str(name).split())})
 
-        # From quantities dict
-        elif quantities:
-            # Aggregate metrics already covered by the cost panel — skip them as
-            # individual procurement items so the list reflects discrete trades.
-            aggregate_keys = {"floor_area_m2", "concrete_volume_m3", "steel_weight_kg", "rebar_length_m"}
-            for item_name, qty_data in quantities.items():
-                if item_name in aggregate_keys:
-                    continue
-                if isinstance(qty_data, dict):
-                    qty = _safe_float(qty_data.get("quantity", 0))
-                    unit = qty_data.get("unit", "ea")
-                else:
-                    qty = _safe_float(qty_data)
-                    unit = "ea"
-                if qty <= 0:
-                    continue
-                clean_name = " ".join(str(item_name).split())  # collapse whitespace + newlines
-                unit_cost, item_currency = await self._lookup_unit_cost_with_currency(clean_name, unit, location, project_type)
-                total = qty * (unit_cost or 0)
-                cat, lead, supplier = self._procurement_item_fields(
-                    qty_data if isinstance(qty_data, dict) else {})
-                procurement_items.append(self._build_procurement_item(
-                    clean_name, qty, unit, unit_cost, total, cat, lead, supplier, schedule_start,
-                    currency=item_currency,
-                ))
-
-        # Items with no stated lead time sort last (their lead is unknown, not 0).
-        procurement_items.sort(
-            key=lambda x: (x["lead_time_weeks"] is not None, x["lead_time_weeks"] or 0),
-            reverse=True,
-        )
-        critical = [i for i in procurement_items if i["priority"] == "critical"]
-        total_cost = round(sum(i["total_cost"] for i in procurement_items), 2)
-
-        if not procurement_items:
+        items = [self._procurement_item(row, schedule_start) for row in rows]
+        if not items:
             return {
                 "status": "error",
                 "action": "procurement_list",
@@ -1150,112 +1132,70 @@ class ConstructionBoqMixin:
                 "total_items": 0,
                 "procurement_list": [],
             }
-
+        # The first to be ordered on top; then those with no order date, the
+        # longest lead time first; an item with neither stated comes last.
+        items.sort(key=lambda x: (x["order_by"] == NOT_GIVEN, str(x["order_by"]),
+                                  -x["lead_time_weeks"] if isinstance(x["lead_time_weeks"], (int, float)) else 1))
+        priced = [i for i in items if isinstance(i["total_cost"], (int, float))]
+        by_category: Dict[str, Dict] = {}
+        for i in items:
+            group = by_category.setdefault(str(i["category"]), {"items": [], "total": "not priced"})
+            group["items"].append(i["item"])
+            if i in priced:
+                so_far = 0 if group["total"] == "not priced" else group["total"]
+                group["total"] = round(so_far + i["total_cost"], 2)
+        total = round(sum(i["total_cost"] for i in priced), 2) if priced else NOT_GIVEN
         return {
             "status": "success",
             "action": "procurement_list",
-            "total_items": len(procurement_items),
-            "total_procurement_cost": total_cost,
-            "budget": budget or None,
-            "budget_variance": round(budget - total_cost, 2) if budget else None,
-            "critical_long_lead_items": len(critical),
-            "procurement_list": procurement_items,
-            "by_category": self._group_by_category(procurement_items),
-            "action_required": [
-                f"Issue RFQ for '{i['item']}' immediately — lead time {i['lead_time_weeks']} weeks"
-                for i in critical[:5]
-            ],
-            "recommendations": self._generate_procurement_recommendations(procurement_items),
+            "total_items": len(items),
+            "total_procurement_cost": total,
+            "items_not_priced": [i["item"] for i in items if i not in priced],
+            "items_without_a_lead_time": [i["item"] for i in items if i["lead_time_weeks"] == NOT_GIVEN],
+            **({"budget": budget,
+                "budget_left_after_the_priced_items": round(budget - total, 2) if priced else NOT_GIVEN}
+               if budget else {}),
+            "procurement_list": items,
+            "by_category": by_category,
         }
-    def _build_procurement_item(
-        self, name: str, qty: float, unit: str, unit_cost: float,
-        total: float, category: Optional[str], lead: Optional[int], supplier: Optional[str],
-        schedule_start: Optional[str], currency: Optional[str] = None,
-    ) -> Dict:
-        # Priority and order date follow a stated lead time; with none, they are
-        # not known (not assumed urgent or non-urgent).
-        if isinstance(lead, (int, float)) and not isinstance(lead, bool):
-            priority = "critical" if lead >= 12 else "high" if lead >= 6 else "normal"
-            order_by = self._calculate_order_date(schedule_start, lead)
-        else:
-            lead = None
-            priority = "not stated"
-            order_by = None
-        return {
-            "item": name,
-            "quantity": qty,
-            "unit": unit,
-            "unit_cost": round(unit_cost or 0, 2),
-            # The currency a benchmark-priced item is in (the benchmark table's
-            # own currency), so it is not read beside a price the user stated in
-            # another currency; None when the price's currency is not known.
-            "unit_cost_currency": currency,
-            "total_cost": round(total or 0, 2),
-            "category": category or "not stated",
-            "lead_time_weeks": lead,
-            "supplier_type": supplier or "not stated",
-            "order_by": order_by,
-            "priority": priority,
+
+    def _procurement_item(self, row: Dict, schedule_start: Optional[str]) -> Dict:
+        names = {
+            "item": ("description", "item", "name"), "unit": ("unit",),
+            "category": ("category", "trade"), "supplier": ("supplier_type", "supplier"),
         }
-    @staticmethod
-    def _procurement_item_fields(src: Dict):
-        """Category, lead time and supplier are the caller's — read from the
-        item, never guessed from words in its name. Absent → None."""
-        if not isinstance(src, dict):
-            return None, None, None
-        category = src.get("category")
-        lead = src.get("lead_time_weeks", src.get("lead_time"))
-        if isinstance(lead, bool) or not isinstance(lead, (int, float)):
-            lead = None
-        supplier = src.get("supplier_type") or src.get("supplier")
-        return category, lead, supplier
-    def _calculate_order_date(self, schedule_start: Optional[str], lead_time_weeks: int) -> Optional[str]:
-        if not schedule_start:
-            return None
+        qty, price, stated_total = (_stated_number(row.get(k)) for k in ("quantity", "unit_price", "total"))
+        lead = _stated_number(first_given(("lead_time_weeks", "lead_time"), row))
+        in_days = _stated_number(row.get("lead_time_days")) if lead is None else None
+        # What else stands between the order and the need: each is taken off
+        # when it is given, and named when it is not.
+        parts = {words: _stated_number(row.get(key)) for key, words in _BEFORE_NEED.items()}
+        days = sum(v for v in (in_days, *parts.values()) if v is not None)
+        lead_known = lead is not None or in_days is not None
+        if price is None and stated_total is not None and qty:
+            price = round(stated_total / qty, 2)
+        total = stated_total if stated_total is not None else (
+            round(qty * price, 2) if qty is not None and price is not None else None)
+        needed = first_given(("required_date", "needed_by"), row) or schedule_start
+        order_by = self._calculate_order_date(needed, lead or 0, days) if needed and lead_known else None
+        given = {"quantity": qty, "unit_cost": price, "total_cost": total,
+                 "lead_time_weeks": round(in_days / 7, 2) if in_days is not None else lead, "order_by": order_by}
+        covers = {} if order_by is None else {
+            "order_by_takes_off": ", ".join(["lead time", *(w for w, v in parts.items() if v is not None)]),
+            **({"order_by_leaves_out": ", ".join(w for w, v in parts.items() if v is None) + ": not given"}
+               if None in parts.values() else {})}
+        words = {"unit_cost": "not priced", "total_cost": "not priced"}
+        read = {**names, "": ("quantity", "unit_price", "total", "adjusted_rate", "base_rate",
+                              "lead_time_weeks", "lead_time")}
+        return {**printed(names, row),
+                **{k: words.get(k, NOT_GIVEN) if v is None else v for k, v in given.items()},
+                **covers, **the_rest(row, read)}
+    def _calculate_order_date(self, needed: Optional[str], lead_time_weeks: float, days: float = 0) -> Optional[str]:
         try:
-            from datetime import timedelta
-            start = datetime.strptime(str(schedule_start)[:10], "%Y-%m-%d")
-            return (start - timedelta(weeks=lead_time_weeks)).strftime("%Y-%m-%d")
-        except Exception:
+            start = datetime.strptime(str(needed)[:10], "%Y-%m-%d")
+            return (start - timedelta(weeks=lead_time_weeks, days=days)).strftime("%Y-%m-%d")
+        except (ValueError, OverflowError):
             return None
-    def _group_by_category(self, items: List[Dict]) -> Dict:
-        grouped: Dict = {}
-        for item in items:
-            cat = item.get("category", "General")
-            if cat not in grouped:
-                grouped[cat] = {"items": [], "total": 0.0}
-            grouped[cat]["items"].append(item["item"])
-            grouped[cat]["total"] = round(grouped[cat]["total"] + item["total_cost"], 2)
-        return grouped
-    def _generate_procurement_recommendations(self, items: List[Dict]) -> List[str]:
-        recs = []
-        critical = [i for i in items if i["priority"] == "critical"]
-        if critical:
-            recs.append(
-                f"Immediate action: {len(critical)} items have lead times ≥ 12 weeks — "
-                "issue RFQs and appoint suppliers now"
-            )
-        categories = {i["category"] for i in items}
-        if "Mechanical / HVAC" in categories and "Electrical" in categories:
-            recs.append(
-                "Consider combined MEP package tender to reduce procurement cost and interface risk"
-            )
-        total = sum(i["total_cost"] for i in items)
-        if total > 5_000_000:
-            recs.append(
-                "Spend > $5M — pre-qualify all major suppliers and consider framework agreements"
-            )
-        elif total > 1_000_000:
-            recs.append(
-                "Spend > $1M — obtain minimum 3 quotes per major category"
-            )
-        long_lead = [i for i in items if i["lead_time_weeks"] is not None and i["lead_time_weeks"] >= 20]
-        if long_lead:
-            recs.append(
-                f"{len(long_lead)} items have lead times ≥ 20 weeks — "
-                "consider early letters of intent to secure slots"
-            )
-        return recs
     async def generate_carbon_report(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
@@ -1362,39 +1302,23 @@ class ConstructionBoqMixin:
             ],
         }
     async def submittal_log_generator(self, input_data: Any, params: Dict) -> Dict:
-        """Generate a submittal register from specification or BOQ data."""
+        """The submittal register: one row for each thing the specification or
+        the bill rows given ask for, with what each row was given."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-
-        # The card declares spec_sections and line_items; read either, from
-        # whichever channel, and read a plain-string item as its own text.
-        spec_sections = as_rows(p.get("spec_sections") or data.get("specifications")
-                                or data.get("spec_sections") or [])
-        boq = as_rows(p.get("boq") or data.get("boq")
-                      or p.get("line_items") or data.get("line_items") or [])
-        project_name = p.get("project_name", data.get("project_name", "Project"))
-        contract_start = p.get("contract_start_date") or data.get("contract_start_date")
-        # The Engineer review period is the caller's when supplied, else a held
-        # standard value, shown in the result as changeable. Arithmetic unchanged.
-        _rd = p.get("review_days") if p.get("review_days") is not None else data.get("review_days")
-        review_days = int(_rd) if isinstance(_rd, (int, float)) and not isinstance(_rd, bool) else 14
-        review_days_basis = "caller" if _rd is not None else "held_default"
-
-        submittals = []
-
-        # From spec sections
-        for section in spec_sections[:40]:
-            item = section.get("value") or section.get("description") or str(section)
-            submittals.append(self._create_submittal_item(item, "Material Submittal", contract_start, review_days))
-
-        # From BOQ
-        for i, item in enumerate(boq[:30]):
-            name = item.get("description") or item.get("item") or f"Item {i+1}"
-            submittals.append(self._create_submittal_item(name, "Shop Drawing", contract_start, review_days))
-            if any(k in name.lower() for k in ["steel", "concrete", "pipe", "cable"]):
-                submittals.append(self._create_submittal_item(name + " — Test Certificate", "Inspection & Test Plan", contract_start, review_days))
-
-        if not submittals:
+        spec = as_rows(p.get("spec_sections") or data.get("specifications") or data.get("spec_sections") or [])
+        boq = as_rows(p.get("boq") or data.get("boq") or p.get("line_items") or data.get("line_items") or [])
+        fields = {
+            "ref": ("ref", "reference", "submittal_number", "number"),
+            "description": ("description", "value", "item", "name", "title"),
+            "type": ("submittal_type", "type", "kind"),
+            "status": ("status",),
+            "due_date": ("due_date",),
+        }
+        review = {"review_days": ("review_days",)}
+        register = [{**printed(fields, row), **printed(review, row, p, data), **the_rest(row, fields, review)}
+                    for row in spec + boq]
+        if not register:
             return {
                 "status": "error",
                 "action": "submittal_log",
@@ -1404,79 +1328,30 @@ class ConstructionBoqMixin:
                 ),
                 "submittal_register": [],
             }
-
+        missing = {label: n for label in (*fields, *review)
+                   if (n := sum(1 for row in register if row[label] == NOT_GIVEN))}
         return {
             "status": "success",
             "action": "submittal_log",
-            "project": project_name,
-            "total_submittals": len(submittals),
-            "by_type": self._group_submittals_by_type(submittals),
-            "submittal_register": submittals,
-            "review_days": review_days,
-            "review_days_basis": review_days_basis,
-            "review_days_source": (
-                "Engineer review period: the caller's review_days when supplied, "
-                f"else a held standard of 14 days — changeable."
-            ),
-            "recommendations": [
-                f"Submit all pre-construction documents within 21 days of contract award",
-                f"Allow minimum {review_days} days for Engineer review (per contract; changeable via review_days)",
-                f"{len([s for s in submittals if s['type'] == 'Shop Drawing'])} shop drawings required — appoint drafting resource immediately",
-            ],
-        }
-    def _create_submittal_item(self, name: str, sub_type: str, contract_start: Optional[str], review_days: int = 14) -> Dict:
-        from datetime import timedelta
-        import hashlib
-        # Python's built-in `hash()` is PYTHONHASHSEED-randomized, so the same
-        # submittal name produced a different ref number on every process
-        # restart, making submittal registers unreproducible. Use md5 over the
-        # canonical (lowercased) name for stable IDs across runs.
-        seed = hashlib.md5(name.lower().encode("utf-8"), usedforsecurity=False).hexdigest()
-        ref_num = f"SUB-{int(seed[:8], 16) % 9000 + 1000:04d}"
-        due_offset = {"Method Statement": 14, "Material Submittal": 28, "Shop Drawing": 42,
-                      "Inspection & Test Plan": 35, "Quality Document": 7, "Safety Document": 7,
-                      "Logistics Document": 14}.get(sub_type, 21)
-        due_date = None
-        if contract_start:
-            try:
-                due_date = (
-                    datetime.strptime(contract_start[:10], "%Y-%m-%d") + timedelta(days=due_offset)
-                ).strftime("%Y-%m-%d")
-            except Exception:
-                logger.warning(
-                    "swallowed %s in _create_submittal_item() — continuing",
-                    "Exception", exc_info=True,
-                )
-        return {
-            "ref": ref_num,
-            "description": name,
-            "type": sub_type,
-            "status": "Not Submitted",
-            "due_date": due_date,
-            "review_days": review_days,
+            **printed({"project": ("project_name", "project"), "contract_start_date": ("contract_start_date",)}, p, data),
+            "total_submittals": len(register),
+            "by_type": self._group_submittals_by_type(register),
+            "submittal_register": register,
+            "rows_missing": missing,
         }
     async def risk_register_auto_populate(self, input_data: Any, params: Dict) -> Dict:
-        """Auto-populate a risk register from document content, specs, or schedule."""
+        """A risk register of the risks given, each with what was given for it."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
-        source_risks = (
-            data.get("auto_risks")
-            or data.get("risks")
-            or p.get("risks")
-            or []
-        )
+        source_risks = as_rows(data.get("auto_risks") or data.get("risks") or p.get("risks") or p.get("auto_risks") or [])
         # Also pull from document_engine downstream feed
-        doc_risks = data.get("downstream", {}).get("risk_engine", {}).get("identified_risks", [])
-
-        risks: List[Dict] = []
-
-        def _given(row: Dict, *names: str) -> Any:
-            return next((row[n] for n in names if row.get(n) not in (None, "")), None)
+        doc_risks = as_rows(data.get("downstream", {}).get("risk_engine", {}).get("identified_risks", []))
+        rows = source_risks + doc_risks
 
         def _figure(row: Dict, *names: str) -> Any:
             """The value as a number when it is one ("4" too), else as given."""
-            value = _given(row, *names)
+            value = first_given(names, row)
             number = _stated_number(value)
             return value if number is None else number
 
@@ -1487,8 +1362,6 @@ class ConstructionBoqMixin:
         # the project's own scale and is kept as given. A register in which no
         # risk carries a scored figure is scored from the severity word, and
         # says so; an impact told in words ("3 weeks late") is no scale.
-        rows = source_risks + doc_risks
-
         def _own_score(row: Dict) -> Any:
             score = _figure(row, "risk_score", "score")
             prob, impact = _figure(row, "probability", "likelihood"), _figure(row, "impact", "consequence")
@@ -1496,37 +1369,40 @@ class ConstructionBoqMixin:
                 return score
             return round(prob * impact, 4) if _is_number(prob) and _is_number(impact) else None
 
+        words = {"high": (0.7, 0.8), "medium": (0.4, 0.5), "low": (0.2, 0.3)}
+        fields = {
+            "category": ("category", "type"), "description": ("description", "context", "risk"),
+            "severity": ("severity",), "mitigation": ("mitigation", "response"), "status": ("status",),
+        }
+        scored = {"id": ("id",), "owner": ("owner",),
+                  "": ("probability", "likelihood", "impact", "consequence", "risk_score", "score")}
         scored_by_caller = any(_own_score(r) is not None for r in rows)
-        for r in rows:
-            severity = _given(r, "severity")
+        risks: List[Dict] = []
+        for n, r in enumerate(rows, 1):
+            severity = str(first_given(("severity",), r) or "").strip().lower()
             prob = _figure(r, "probability", "likelihood")
             impact = _figure(r, "impact", "consequence")
             if scored_by_caller:
                 score = _own_score(r)
                 basis = "given" if score is not None else "not scored: no figure for both likelihood and impact"
-            elif severity is None:
+            elif severity not in words:
                 score = None
-                basis = "not scored: no figure for likelihood and impact, and no severity given"
+                basis = "not scored: no figure for likelihood and impact, and no severity of high, medium or low"
             else:
-                p_own = {"high": 0.7, "medium": 0.4, "low": 0.2}.get(severity, 0.4)
-                i_own = {"high": 0.8, "medium": 0.5, "low": 0.3}.get(severity, 0.5)
+                p_own, i_own = words[severity]
                 score = round(p_own * i_own * 100, 1)
                 prob = p_own if prob is None else prob
                 impact = i_own if impact is None else impact
                 basis = "platform's own figures for the severity word; replace with the project's scale"
             risks.append({
-                "id": f"RISK-{len(risks)+1:03d}",
-                "category": r.get("category", r.get("type", "General")),
-                "description": r.get("description", r.get("context", ""))[:200],
-                "probability": prob,
-                "impact": impact,
+                "id": first_given(("id",), r) or n,
+                **printed(fields, r),
+                "probability": NOT_GIVEN if prob is None else prob,
+                "impact": NOT_GIVEN if impact is None else impact,
                 "risk_score": score,
                 "score_basis": basis,
-                "severity": severity,
-                "mitigation": r.get("mitigation", "Review and action as required"),
-                "owner": r.get("owner") or p.get("default_owner"),
-                "status": "Open",
-                "source": "auto",
+                "owner": first_given(("owner",), r) or first_given(("default_owner",), p, data) or NOT_GIVEN,
+                **the_rest(r, fields, scored),
             })
 
         if not risks:
@@ -1543,24 +1419,23 @@ class ConstructionBoqMixin:
         risks.sort(key=lambda x: x["risk_score"] if _is_number(x["risk_score"]) else float("-inf"),
                    reverse=True)
         unscored = sum(1 for r in risks if not _is_number(r["risk_score"]))
-
+        levels = [str(r["severity"]).strip().lower() for r in risks]
         return {
             "status": "success",
             "action": "risk_register",
             "total_risks": len(risks),
-            "high_risks": len([r for r in risks if r["severity"] == "high"]),
-            "medium_risks": len([r for r in risks if r["severity"] == "medium"]),
-            "low_risks": len([r for r in risks if r["severity"] == "low"]),
-            "top_risks": risks[:5],
+            "high_risks": levels.count("high"),
+            "medium_risks": levels.count("medium"),
+            "low_risks": levels.count("low"),
             "risk_register": risks,
             # A top risk is named among scored risks only, and the ones left
             # out of the ranking are counted beside it.
-            "recommendations": [
-                f"Top risk: {risks[0]['description'][:80]} — assign owner and review weekly"
+            "ranking": (
+                f"Highest score: {risks[0]['description']}"
                 + (f" ({unscored} of {len(risks)} risks are not scored and not ranked)" if unscored else "")
-            ] if unscored < len(risks) else [
+                if unscored < len(risks) else
                 "No risk is scored, so none is ranked: give a likelihood and an impact as figures, or a severity"
-            ],
+            ),
         }
     async def rfi_generator(self, input_data: Any, params: Dict) -> Dict:
         """Generate Request for Information (RFI) documents from drawing or spec issues."""
@@ -1591,35 +1466,32 @@ class ConstructionBoqMixin:
             or data.get("auto_risks")
             or []
         )
-        project_name = p.get("project_name", data.get("project_name", "Project"))
-        contractor = p.get("contractor_name", "Contractor")
-        engineer = p.get("engineer_name", "Engineer of Record")
-        drawing_ref = p.get("drawing_ref") or data.get("file_name") or data.get("drawing_number", "")
-
+        fields = {
+            "project": ("project_name", "project"),
+            "drawing_reference": ("drawing_ref", "drawing_reference", "drawing_number", "file_name"),
+            "discipline": ("discipline",),
+            "priority": ("priority", "severity"),
+            "date_issued": ("date_issued", "date"),
+            "response_required_by": ("response_required_by", "required_by"),
+            "issued_by": ("issued_by", "contractor_name"),
+            "addressed_to": ("addressed_to", "engineer_name"),
+        }
+        own = {"rfi_number": ("rfi_number", "number"), "subject": ("subject", "title"),
+               "question": ("question", "description", "context")}
+        start = _stated_number(first_given(("start_number",), p, data))
         rfis = []
-        rfi_num = p.get("start_number", 1)
-
-        for issue in as_rows(issues)[:20]:
-            desc = issue.get("description", issue.get("context", str(issue)))[:300]
-            category = issue.get("type", issue.get("category", "Design Clarification"))
+        for n, issue in enumerate(as_rows(issues)):
+            question = str(first_given(own["question"], issue) or "")
+            number = first_given(own["rfi_number"], issue)
+            if number is None:
+                number = "DRAFT-RFI" if start is None else f"RFI-{int(start) + n:04d}"
             rfis.append({
-                "rfi_number": f"RFI-{rfi_num:04d}",
-                "project": project_name,
-                "subject": f"{category} — {desc[:60]}",
-                "question": desc,
-                "drawing_reference": drawing_ref,
-                "discipline": self._map_rfi_discipline(category),
-                "priority": issue.get("severity", "medium"),
-                "date_issued": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-                "response_required_by": self._add_days(
-                    datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-                    14 if issue.get("severity") == "high" else 21,
-                ),
-                "issued_by": contractor,
-                "addressed_to": engineer,
-                "status": "Open",
+                "rfi_number": number,
+                "subject": first_given(own["subject"], issue) or question.split("\n")[0],
+                "question": question or NOT_GIVEN,
+                **printed(fields, issue, p, data),
+                **the_rest(issue, own, fields),
             })
-            rfi_num += 1
 
         if not rfis:
             return {
@@ -1635,26 +1507,9 @@ class ConstructionBoqMixin:
         return {
             "status": "success",
             "action": "rfi_generator",
-            "project": project_name,
             "total_rfis": len(rfis),
-            "open_rfis": len(rfis),
             "rfis": rfis,
-            "recommendations": [
-                f"{len([r for r in rfis if r['priority'] == 'high'])} high-priority RFIs — expedite responses to protect programme",
-                "Log all RFIs in contract admin system and track response times",
-            ],
         }
-    def _map_rfi_discipline(self, category: str) -> str:
-        mapping = {
-            "structural": "Structural",
-            "specification": "Architecture",
-            "data_quality": "Architecture",
-            "coordination": "MEP Coordination",
-            "procurement": "Procurement",
-            "safety": "Health & Safety",
-            "design": "Architecture",
-        }
-        return mapping.get(category.lower(), "Architecture")
     async def procurement_analysis(self, input_data: Any, params: Dict) -> Dict:
         """Procurement analysis = generate the procurement list + run the
         supplier optimiser on top. Both methods exist on this container — wire
@@ -1692,9 +1547,10 @@ class ConstructionBoqMixin:
     async def change_order_impact(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-    
-        co_type = p.get("change_type", data.get("change_type"))
-        direct_cost = p.get("direct_cost", data.get("direct_cost", 0))
+
+        given = {**data, **p}
+        co_type = first_given(("change_type", "description"), p, data)
+        direct_cost = given.get("direct_cost") or 0
         if not co_type and not direct_cost:
             return {
                 "status": "error",
@@ -1704,9 +1560,6 @@ class ConstructionBoqMixin:
                     "cannot analyse a variation with no scope and no cost"
                 ),
             }
-        if not co_type:
-            co_type = "general"
-        given = {**data, **p}
         fractions, unread = [], []
         for k in ("overhead_percent", "profit_percent", "risk_percent"):
             value = given.get(k)
@@ -1727,81 +1580,37 @@ class ConstructionBoqMixin:
                       " (under one percent, with its sign: 0.5%)"] if fractions else [])
                     + ([", ".join(unread) + ": not a number; give the percent as a figure"] if unread else [])),
             }
-
-        analysis = self._analyze_change_type(co_type, params)
-        cost_impact = self._calculate_co_cost_impact(direct_cost, analysis, given)
-    
         return {
             "status": "success",
             "action": "change_order_analysis",
-            "change_type": co_type,
-            "category": analysis.get("category"),
-            "complexity": analysis.get("complexity"),
-            "cost_impact": cost_impact,
-            "schedule_impact_days": analysis.get("typical_delay_days", 0),
-            "trade_involved": analysis.get("trade_involved"),
-            "risk_level": analysis.get("risk_level"),
-            "approvals_required": analysis.get("approvals", ["PM", "QS"]),
-            "recommendation": "Approve with conditions" if analysis.get("category") != "major" else "Escalate to senior management"
+            "change_type": co_type or NOT_GIVEN,
+            "cost_impact": self._calculate_co_cost_impact(direct_cost, given),
+            **printed({
+                "schedule_impact_days": ("schedule_impact_days",),
+                "trade_involved": ("trade_involved",),
+                "approvals_required": ("approvals_required", "required_approvers"),
+            }, given),
         }
-    def _analyze_change_type(self, co_type: str, params: Dict) -> Dict:
-        categories = {
-            "scope_addition": ["add", "extra", "additional", "new work", "extra work"],
-            "scope_omission": ["delete", "remove", "omit", "deduct"],
-            "design_change": ["redesign", "change spec", "substitution"],
-            "site_condition": [" differing site", "unforeseen", "latent", "ground condition"],
-            "delay_claim": ["delay", "acceleration", "time extension", "EOT"]
-        }
-        text_lower = co_type.lower()
-        detected_category = "general"
-        confidence = 0
-        for cat, keywords in categories.items():
-            matches = sum(1 for kw in keywords if kw in text_lower)
-            if matches > confidence:
-                detected_category = cat
-                confidence = matches
-        return {
-            "category": detected_category,
-            "confidence": min(confidence / 3, 1.0),
-            "complexity": "high" if len(co_type) > 500 else "medium" if len(co_type) > 200 else "low",
-            "trade_involved": self._detect_trade_from_text(co_type)
-        }
-    def _calculate_co_cost_impact(self, direct_cost: float, analysis: Dict,
-                                  given: Optional[Dict] = None) -> Dict:
+    def _calculate_co_cost_impact(self, direct_cost: float, given: Optional[Dict] = None) -> Dict:
+        """The direct cost with the percentages given for it, zero included. One
+        nobody gave is not added, and is named."""
         direct = float(direct_cost) if direct_cost else 0
         given = given or {}
-        complexity = analysis.get("complexity", "medium")
-        own = {
-            "overhead_percent": 0.20,
-            "profit_percent": 0.10 if analysis.get("category") == "scope_addition" else 0,
-            "risk_percent": {"low": 0.05, "medium": 0.10, "high": 0.20}.get(complexity, 0.10),
-        }
-        # A percentage the caller gives (10 for 10 percent) is used as given,
-        # zero included; the platform's own stands in only for one not given,
-        # and rates_basis names it.
-        rates, basis = {}, {}
-        for name, figure in own.items():
+        rates, missing, amounts = {}, [], {}
+        for name in ("overhead_percent", "profit_percent", "risk_percent"):
             value = given.get(name)
-            stated = isinstance(value, (int, float)) and not isinstance(value, bool)
-            rates[name] = round(float(value) if stated else figure * 100, 6)
-            basis[name] = "given" if stated else "platform's own figure; confirm against the contract"
-        overhead = direct * rates["overhead_percent"] / 100
-        profit = direct * rates["profit_percent"] / 100
-        risk_allowance = direct * rates["risk_percent"] / 100
-        total = direct + overhead + profit + risk_allowance
+            label = {"risk_percent": "risk_allowance"}.get(name, name.removesuffix("_percent"))
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                rates[name] = float(value)
+                amounts[label] = round(direct * rates[name] / 100, 2)
+            else:
+                missing.append(name)
         return {
             "direct_cost": direct,
-            "overhead": overhead,
-            "profit": profit,
-            "risk_allowance": risk_allowance,
-            "total": total,
+            **amounts,
+            "total": round(direct + sum(amounts.values()), 2),
             "rates_applied": rates,
-            "rates_basis": basis,
-            "breakdown_percentages": {
-                "direct": f"{(direct/total*100):.1f}%" if total else "0%",
-                "overhead": f"{(overhead/total*100):.1f}%" if total else "0%",
-                "risk": f"{(risk_allowance/total*100):.1f}%" if total else "0%"
-            }
+            "not_added_because_not_given": missing,
         }
     def _create_risk_item(self, category: str, description: str, probability: str, impact: str, mitigation: str, source: str) -> Dict:
         return {
@@ -1943,11 +1752,8 @@ class ConstructionBoqMixin:
         # A priced item may arrive as a plain string; normalise so the cost
         # sums below cannot crash on it.
         current_boq = as_rows(data.get("boq") or p.get("boq") or [])
-        # Thresholds are the caller's variable — not invented. Left unset when
-        # not supplied, and named as such; they only label the scenarios.
-        cost_overrun_threshold = p.get("overrun_threshold", data.get("overrun_threshold"))
+        # The target is the caller's variable: shown as read, never invented.
         target_reduction = p.get("target_reduction", data.get("target_reduction"))
-        carbon_priority = bool(p.get("carbon_priority", data.get("carbon_priority", False)))
 
         if not current_boq:
             return {
@@ -1959,14 +1765,12 @@ class ConstructionBoqMixin:
                 ),
             }
 
-        alternatives = []
+        alternatives, without = [], []
         for item in current_boq:
-            item_alts = self._find_value_engineering_alternatives(item, carbon_priority)
-            alternatives.extend(item_alts)
-    
-        viable_alternatives = [a for a in alternatives if a.get("viability_score", 0) > 0.7]
-        scenarios = self._build_ve_scenarios(viable_alternatives, target_reduction)
-        recommended = self._select_optimal_scenario(scenarios, cost_priority=not carbon_priority)
+            found = self._find_value_engineering_alternatives(item)
+            alternatives.extend(found)
+            if not found:
+                without.append(first_given(("description", "material_type", "material", "id"), item) or NOT_GIVEN)
 
         def _as_read(v, unit="a fraction of project cost"):
             # Show the caller's figure as it was read, naming the unit the card
@@ -1992,33 +1796,17 @@ class ConstructionBoqMixin:
             "status": "success",
             "action": "value_engineering_analysis",
             "current_project_cost": sum(self._boq_line_cost(i) for i in current_boq),
-            "analysis_parameters": {
-                "cost_overrun_threshold": _as_read(cost_overrun_threshold),
-                "target_reduction": _as_read(target_reduction),
-                "carbon_priority": carbon_priority
-            },
+            "target_reduction": _as_read(target_reduction),
             # The substitution options below are indicative general-knowledge VE
             # moves (e.g. GGBS/fly-ash cement replacement, EAF steel); their cost
             # and carbon deltas must be confirmed against project rates / EPDs.
             "catalogue_basis": (
                 "Indicative general-knowledge value-engineering substitutions; "
-                "confirm cost and carbon deltas against project rates and EPDs."
+                "confirm cost and carbon deltas against project rates and EPDs. "
+                "Alternatives for the same item replace each other: their savings are not added up."
             ),
-            "alternatives_identified": len(alternatives),
-            "viable_alternatives": len(viable_alternatives),
-            "by_category": self._group_ve_by_category(viable_alternatives),
-            "scenarios": scenarios,
-            "recommended_scenario": recommended,
-            "impact_summary": {
-                "cost_savings": recommended.get("cost_savings", 0),
-                "cost_savings_percent": recommended.get("savings_percent", 0),
-                "carbon_impact": recommended.get("carbon_delta", 0),
-                "schedule_impact_days": recommended.get("schedule_impact", 0),
-                "quality_impact": recommended.get("quality_impact", "neutral"),
-                "risk_level": recommended.get("risk_level", "low")
-            },
-            "implementation_roadmap": self._generate_ve_roadmap(recommended),
-            "approvals_required": self._identify_ve_approvals(recommended)
+            "alternatives": alternatives,
+            "items_with_no_alternative_held": without,
         }
     @staticmethod
     def _boq_line_cost(item: Dict) -> float:
@@ -2038,7 +1826,7 @@ class ConstructionBoqMixin:
                     and isinstance(rate, (int, float)) and not isinstance(rate, bool)):
                 return float(qty) * float(rate)
         return 0.0
-    def _find_value_engineering_alternatives(self, boq_item: Dict, carbon_priority: bool) -> List[Dict]:
+    def _find_value_engineering_alternatives(self, boq_item: Dict) -> List[Dict]:
         # Read the material the caller actually gave; do NOT assume concrete for
         # an item with no material — an unknown material yields no alternatives.
         material = str(
@@ -2047,44 +1835,35 @@ class ConstructionBoqMixin:
             or boq_item.get("description")
             or ""
         ).lower()
-        quantity = boq_item.get("quantity", 0)
-        current_cost = self._boq_line_cost(boq_item)
-        alternatives = []
-    
-        if "concrete" in material:
-            alternatives.append({"original": material, "alternative": "concrete_with_ggbs", "description": "Replace 40% cement with GGBS", "cost_delta_percent": -5, "carbon_delta_percent": -35, "performance_impact": "minimal", "approval_required": ["engineer", "client"], "viability_score": 0.9})
-            alternatives.append({"original": material, "alternative": "concrete_with_fly_ash", "description": "Replace 30% cement with fly ash", "cost_delta_percent": -8, "carbon_delta_percent": -25, "performance_impact": "minimal", "approval_required": ["engineer"], "viability_score": 0.85})
-        elif "steel" in material:
-            alternatives.append({"original": material, "alternative": "high_recycled_steel", "description": "Specify EAF steel with 95% recycled content", "cost_delta_percent": 0, "carbon_delta_percent": -40, "performance_impact": "none", "approval_required": [], "viability_score": 0.95})
-        elif "block" in material:
-            alternatives.append({"original": material, "alternative": "aac_blocks", "description": "Replace concrete blocks with AAC", "cost_delta_percent": 15, "carbon_delta_percent": -30, "performance_impact": "improved_insulation", "approval_required": ["architect", "engineer"], "viability_score": 0.8})
-        elif "formwork" in material:
-            alternatives.append({"original": material, "alternative": "plastic_formwork", "description": "Reusable plastic formwork system", "cost_delta_percent": -20, "carbon_delta_percent": -60, "performance_impact": "faster_stripping", "approval_required": [], "viability_score": 0.75, "note": "Requires minimum 10 reuses to break even"})
-    
-        for alt in alternatives:
-            alt["cost_delta_amount"] = current_cost * alt["cost_delta_percent"] / 100
-            alt["carbon_delta_amount"] = (boq_item.get("carbon_impact", 0) * alt["carbon_delta_percent"] / 100)
-            alt["applies_to_boq_item"] = boq_item.get("id")
-        return alternatives
-    def _build_ve_scenarios(self, alternatives: List[Dict], target_reduction: float) -> Dict:
-        total_savings = sum(a.get("cost_delta_amount", 0) for a in alternatives if a.get("cost_delta_amount", 0) < 0)
-        total_carbon_savings = sum(a.get("carbon_delta_amount", 0) for a in alternatives if a.get("carbon_delta_amount", 0) < 0)
-        return {
-            "conservative": {"name": "conservative", "cost_savings": abs(total_savings) * 0.5, "savings_percent": 5, "carbon_delta": abs(total_carbon_savings) * 0.5, "schedule_impact": 0, "quality_impact": "neutral", "risk_level": "low"},
-            "aggressive": {"name": "aggressive", "cost_savings": abs(total_savings), "savings_percent": min(abs(total_savings) / 100000 * 100, 20), "carbon_delta": abs(total_carbon_savings), "schedule_impact": 7, "quality_impact": "neutral", "risk_level": "medium"},
-            "carbon_optimized": {"name": "carbon_optimized", "cost_savings": 0, "savings_percent": 0, "carbon_delta": abs(total_carbon_savings), "schedule_impact": 0, "quality_impact": "neutral", "risk_level": "low"}
+        # material -> (alternative, what it is, cost change %, carbon change %, effect)
+        held = {
+            "concrete": [("concrete_with_ggbs", "Replace 40% cement with GGBS", -5, -35, "minimal"),
+                         ("concrete_with_fly_ash", "Replace 30% cement with fly ash", -8, -25, "minimal")],
+            "steel": [("high_recycled_steel", "Specify EAF steel with 95% recycled content", 0, -40, "none")],
+            "block": [("aac_blocks", "Replace concrete blocks with AAC", 15, -30, "improved_insulation")],
+            "formwork": [("plastic_formwork", "Reusable plastic formwork system; needs at least 10 reuses to break even",
+                          -20, -60, "faster_stripping")],
         }
+        moves = next((rows for name, rows in held.items() if name in material), [])
+        cost, carbon = self._boq_line_cost(boq_item), _stated_number(boq_item.get("carbon_impact"))
+        return [{
+            "applies_to_boq_item": first_given(("id", "item_key", "description"), boq_item) or material,
+            "original": material, "alternative": name, "description": words,
+            "cost_delta_percent": d_cost, "carbon_delta_percent": d_carbon, "performance_impact": effect,
+            "cost_delta_amount": round(cost * d_cost / 100, 2) if cost else "not priced",
+            **({"carbon_delta_amount": round(carbon * d_carbon / 100, 2)} if carbon is not None else {}),
+        } for name, words, d_cost, d_carbon, effect in moves]
     async def tender_bid_analysis(self, input_data: Any, params: Dict) -> Dict:
+        """The bids side by side. They are scored only on the weights given, and
+        ranked on price where none are."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
         # A bid may arrive as a bare contractor name; normalise so the dict
-        # reads below cannot crash on a string. A name-only bid carries no
-        # figures and is simply scored on nothing until they are supplied.
+        # reads below cannot crash on a string.
         bids = as_rows(data.get("bids") or p.get("bids") or [], text_key="contractor_name")
-        evaluation_criteria = p.get("criteria", ["price", "schedule", "experience", "financial", "safety", "quality", "innovation"])
-        project_type = p.get("project_type", "general_construction")
-        weights = p.get("weights", {"price": 0.30, "schedule": 0.20, "experience": 0.15, "financial": 0.15, "safety": 0.10, "quality": 0.10})
-    
+        weights = {str(k): n for k, v in (p.get("weights") or data.get("weights") or {}).items()
+                   if (n := _stated_number(v)) is not None and n > 0}
+
         if not bids or len(bids) < 2:
             # Honest gate — NEVER fabricate bidders. A tender analysis that
             # invents contractors and prices could drive a real award decision.
@@ -2099,20 +1878,11 @@ class ConstructionBoqMixin:
                 "bids_supplied": len(bids),
             }
 
-        # Read ONLY the field names the card declares (contractor_name,
-        # total_price, duration_days, the score fields). A figure that was not
-        # given stays None — never 0 — so it is not scored and is left out of
-        # the price statistics. A bid with neither a readable name nor a price
-        # cannot be analysed, and is refused by the names the workflow reads.
-        def _num(v):
-            return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-
         read_fields = ("contractor_name, total_price, duration_days, experience_score, "
                        "financial_stability, safety_rating, quality_score, innovation_score")
-        unreadable = [
-            b for b in bids
-            if not (b.get("contractor_name") or _num(b.get("total_price")) is not None)
-        ]
+        prices = [_stated_number(b.get("total_price")) for b in bids]
+        durations = [_stated_number(b.get("duration_days")) for b in bids]
+        unreadable = [b for b, price in zip(bids, prices) if not (b.get("contractor_name") or price is not None)]
         if unreadable:
             return {
                 "status": "error",
@@ -2124,183 +1894,79 @@ class ConstructionBoqMixin:
                 ),
             }
 
-        all_prices = [pr for b in bids if (pr := _num(b.get("total_price"))) is not None]
-        all_durations = [d for b in bids if (d := _num(b.get("duration_days"))) is not None]
+        def _against_lowest(value: Optional[float], every: List[Optional[float]]) -> Optional[float]:
+            """100 for the lowest, the others in proportion to it."""
+            stated = [v for v in every if v is not None and v > 0]
+            return round(min(stated) / value * 100, 2) if value and value > 0 and stated else None
 
-        analyzed_bids = []
-        for bid in bids:
-            bidder_name = bid.get("contractor_name") or "Unnamed bidder"
-            bid_price = _num(bid.get("total_price"))
-            bid_duration = _num(bid.get("duration_days"))
-
-            # Score only what was given. Price/schedule are scored relative to
-            # the priced/dated field; a missing figure is simply not scored (not
-            # 0), and the weighting is renormalised over the covered criteria.
+        own_name = {"financial": "financial_stability", "safety": "safety_rating"}
+        rows = []
+        for bid, price, days in zip(bids, prices, durations):
             scores = {}
-            if bid_price is not None:
-                scores["price"] = self._score_price(bid_price, all_prices)
-            if bid_duration is not None:
-                scores["schedule"] = self._score_schedule(bid_duration, all_durations)
-            for crit, field in (
-                ("experience", "experience_score"),
-                ("financial", "financial_stability"),
-                ("safety", "safety_rating"),
-                ("quality", "quality_score"),
-                ("innovation", "innovation_score"),
-            ):
-                v = _num(bid.get(field))
-                if v is not None:
-                    scores[crit] = v
-            covered_weight = sum(weights.get(k, 0.1) for k in scores) or 1.0
-            weighted_score = (
-                sum(scores[k] * weights.get(k, 0.1) for k in scores) / covered_weight
-                if scores else 0
-            )
-            missing_criteria = [
-                c for c in ("price", "schedule", "experience", "financial",
-                            "safety", "quality", "innovation")
-                if c not in scores
-            ]
-            risks = self._assess_bidder_risk(bid, scores)
-
-            analyzed_bids.append({
-                "contractor": bidder_name,
-                "bid_amount": bid_price,          # None when no price was given
-                "duration_days": bid_duration,    # None when no duration was given
-                "unit_price_analysis": self._analyze_unit_prices(bid.get("boq", [])),
-                "scores": scores,
-                "scored_criteria": sorted(scores),
-                "unscored_criteria": missing_criteria,
-                "weighted_score": round(weighted_score, 2),
-                "rank": 0,
-                "risk_level": risks["level"],
-                "risk_factors": risks["factors"],
-                "qualification_gaps": self._identify_qualification_gaps(bid),
-                "alternatives_proposed": bid.get("alternatives", []),
-                "clarifications_required": self._identify_bid_clarifications(bid)
+            for criterion in weights:
+                stated = _stated_number(first_given(
+                    (f"{criterion}_score", own_name.get(criterion, criterion), criterion), bid,
+                    bid.get("scores")))
+                if stated is None and criterion in ("price", "schedule"):
+                    stated = _against_lowest(price, prices) if criterion == "price" else _against_lowest(days, durations)
+                if stated is not None:
+                    scores[criterion] = stated
+            whole = bool(weights) and len(scores) == len(weights)
+            used = {"": ("contractor_name", "total_price", "duration_days")}
+            rows.append({
+                "contractor": bid.get("contractor_name") or "Unnamed bidder",
+                "bid_amount": NOT_GIVEN if price is None else price,
+                "duration_days": NOT_GIVEN if days is None else days,
+                **({"scores": scores, "unscored_criteria": [c for c in weights if c not in scores],
+                    "weighted_score": round(sum(scores[c] * w for c, w in weights.items()) / sum(weights.values()), 2)
+                    if whole else NOT_GIVEN} if weights else {}),
+                **the_rest(bid, used),
             })
 
-        analyzed_bids.sort(key=lambda x: x["weighted_score"], reverse=True)
-        for i, bid in enumerate(analyzed_bids):
-            bid["rank"] = i + 1
-
-        priced = [b for b in analyzed_bids if b["bid_amount"] is not None]
-        missing_price = [b["contractor"] for b in analyzed_bids if b["bid_amount"] is None]
-        # No award unless every bid carries a price — an award at a missing
-        # price would be an invented figure driving a real decision.
-        award_possible = bool(analyzed_bids) and not missing_price
-        best_value = analyzed_bids[0] if award_possible else None
-        lowest_price = min(priced, key=lambda x: x["bid_amount"]) if priced else None
-        highest_price = max(priced, key=lambda x: x["bid_amount"]) if priced else None
-        negotiation = self._generate_negotiation_strategy(analyzed_bids)
-
+        priced = sorted((r for r in rows if r["bid_amount"] != NOT_GIVEN), key=lambda r: r["bid_amount"])
+        no_price = [r["contractor"] for r in rows if r["bid_amount"] == NOT_GIVEN]
+        scored = sorted((r for r in rows if weights and r["weighted_score"] != NOT_GIVEN),
+                        key=lambda r: r["weighted_score"], reverse=True)
+        ranked, basis = (scored, "weighted score") if weights else (priced, "price alone")
+        for n, row in enumerate(ranked, 1):
+            row["rank"] = n
+        # Nobody is put first while a bid is missing the figure the ranking uses.
+        if len(ranked) == len(rows):
+            missing = None
+        elif weights:
+            missing = "not scored on every criterion given a weight: " + ", ".join(
+                r["contractor"] for r in rows if r not in scored)
+        else:
+            missing = "no price given for: " + ", ".join(no_price)
+        first = ranked[0] if missing is None else None
+        low, high = (priced[0]["bid_amount"], priced[-1]["bid_amount"]) if priced else (None, None)
         return {
             "status": "success",
             "action": "tender_bid_analysis",
-            # Sub-analyses that currently return empty results by construction
-            # (_identify_qualification_gaps / _identify_bid_clarifications are
-            # not implemented). Named here so the deliverable cannot read as a
-            # full qualification review.
-            "analysis_gaps": ["qualification_gaps", "clarifications_required"],
-            "project_type": project_type,
             "bids_received": len(bids),
-            "evaluation_criteria": evaluation_criteria,
-            "weighting_applied": weights,
-            "bid_comparison_matrix": analyzed_bids,
-            "ranking": {
-                "first": analyzed_bids[0] if len(analyzed_bids) > 0 else None,
-                "second": analyzed_bids[1] if len(analyzed_bids) > 1 else None,
-                "third": analyzed_bids[2] if len(analyzed_bids) > 2 else None
-            },
+            "weights": weights or "not given: the bids are not scored, only ranked on price",
+            **({"how_price_and_time_are_scored": "the lowest is 100, the others in proportion to it, "
+                "unless the bid gives its own score"} if set(weights) & {"price", "schedule"} else {}),
+            "bid_comparison_matrix": rows,
             "price_analysis": {
-                # Over the bids that actually carried a price — the rest are
-                # named in bids_missing_price, not counted as 0.
                 "bids_priced": len(priced),
-                "bids_missing_price": missing_price,
-                "lowest_bid": lowest_price["bid_amount"] if lowest_price else None,
-                "highest_bid": highest_price["bid_amount"] if highest_price else None,
-                "average_bid": (sum(b["bid_amount"] for b in priced) / len(priced)) if priced else None,
-                "best_value_bid": best_value["bid_amount"] if best_value else None,
-                "price_spread_percent": (
-                    (highest_price["bid_amount"] / lowest_price["bid_amount"] - 1) * 100
-                    if lowest_price and lowest_price["bid_amount"] > 0 else None
-                ),
+                "bids_missing_price": no_price,
+                "lowest_bid": low,
+                "highest_bid": high,
+                "average_bid": round(sum(r["bid_amount"] for r in priced) / len(priced), 2) if priced else None,
+                "price_spread_percent": round((high / low - 1) * 100, 2) if low and low > 0 else None,
             },
-            "risk_assessment": {
-                "high_risk_bidders": [b["contractor"] for b in analyzed_bids if b["risk_level"] == "high"],
-                "mitigation_required": any(b["risk_level"] == "high" for b in analyzed_bids)
-            },
+            "not_assessed": ["each bidder's risk", "qualification gaps", "clarifications to ask for"],
             "recommendation": {
-                "award_to": best_value["contractor"] if best_value else None,
-                "confidence": ("high" if best_value and best_value["weighted_score"] > 80
-                               else "medium" if best_value else "none"),
-                "no_award_reason": (
-                    f"no price given for: {', '.join(missing_price)}" if missing_price else None
-                ),
-                "negotiation_strategy": negotiation,
-                "clarifications_needed": sum(len(b["clarifications_required"]) for b in analyzed_bids)
+                "ranked_first": first["contractor"] if first else None,
+                "ranked_on": basis,
+                **({"nobody_ranked_first_because": missing} if missing else {}),
             },
             "award_summary": (
-                f"Recommend award to {best_value['contractor']} at {best_value['bid_amount']}"
-                if best_value else
-                ("No award — a price is missing for: " + ", ".join(missing_price)
-                 if missing_price else "No recommendation possible")
+                f"First on {basis}: {first['contractor']} at {first['bid_amount']}"
+                if first else f"No bidder is put first: {missing}"
             ),
         }
-    def _score_price(self, price: float, all_prices: List[float]) -> float:
-        if not all_prices or price <= 0:
-            return 50
-        avg = sum(all_prices) / len(all_prices)
-        min_p = min(all_prices)
-        if price == min_p:
-            return 100
-        elif price <= avg:
-            return 80
-        elif price <= avg * 1.1:
-            return 60
-        return 40
-    def _assess_bidder_risk(self, bid: Dict, scores: Dict) -> Dict:
-        factors = []
-        # A criterion the bid did not state is absent from scores — only flag a
-        # concern on a score that was actually given.
-        if scores.get("financial") is not None and scores["financial"] < 60:
-            factors.append("Financial stability concerns")
-        if scores.get("safety") is not None and scores["safety"] < 70:
-            factors.append("Below average safety record")
-        if scores.get("experience") is not None and scores["experience"] < 50:
-            factors.append("Limited relevant experience")
-        boq = bid.get("boq", [])
-        if boq:
-            unit_prices = [item.get("unit_price", 0) for item in boq if item.get("unit_price", 0) > 0]
-            if unit_prices:
-                avg_price = sum(unit_prices) / len(unit_prices)
-                high_items = [i for i in boq if i.get("unit_price", 0) > avg_price * 3]
-                if len(high_items) > len(boq) * 0.1:
-                    factors.append("Unbalanced bid detected - front loading")
-        level = "high" if len(factors) >= 2 else "medium" if len(factors) == 1 else "low"
-        return {"level": level, "factors": factors}
-    def _analyze_unit_prices(self, boq: List[Dict]) -> Dict:
-        if not boq:
-            return {}
-        prices = [i.get("unit_price", 0) for i in boq]
-        return {
-            "total_items": len(boq),
-            "price_range": {"min": min(prices), "max": max(prices)} if prices else {},
-            "average_unit_price": sum(prices) / len(prices) if prices else 0,
-            "high_value_items": sorted(boq, key=lambda x: x.get("quantity", 0) * x.get("unit_price", 0), reverse=True)[:5]
-        }
-    def _generate_negotiation_strategy(self, bids: List[Dict]) -> List[Dict]:
-        if len(bids) < 2:
-            return []
-        best = bids[0]
-        second = bids[1]
-        strategies = []
-        price_gap = second["weighted_score"] - best["weighted_score"]
-        if price_gap < 10:
-            strategies.append({"tactic": "competitive dialogue", "target": second["contractor"], "approach": "Request best and final offer"})
-        if best["risk_level"] == "medium":
-            strategies.append({"tactic": "risk mitigation", "target": best["contractor"], "approach": "Request parent company guarantee"})
-        return strategies
     async def variation_order_manager(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
@@ -2381,6 +2047,12 @@ class ConstructionBoqMixin:
         # so a qty x rate line is not refused as "no cost".
         priced_lines = [
             {**l, "amount": _vo_line_amount(l)} if isinstance(l, dict) else l
+            for l in priced_lines
+        ]
+        # A line that names no kind is an omission when its cost is taken off.
+        priced_lines = [
+            {"kind": "OMIT" if l["amount"] < 0 else "ADD", **{k: v for k, v in l.items() if k != "kind"}}
+            if isinstance(l, dict) and l["amount"] is not None and not l.get("kind") else l
             for l in priced_lines
         ]
         priced_lines = [
@@ -2514,7 +2186,7 @@ class ConstructionBoqMixin:
             },
             "schedule_impact": {
                 "days": schedule_impact,
-                "critical_path": vo_data.get("critical_path", False),
+                "critical_path": _given(vo_data.get("critical_path")),
                 "justification": vo_data.get("delay_justification", "")
             },
             "contract_compliance": {
@@ -2626,16 +2298,16 @@ class ConstructionBoqMixin:
             "this_vo_value": new_amount,
             "cumulative_value": new_total,
             "percent_of_contract": (new_total / contract_value * 100),
-            "approaching_cap": new_total > contract_value * 0.2
         }
     async def cash_flow_forecast(self, input_data: Any, params: Dict) -> Dict:
+        """The contract value month by month, from the monthly figures given or
+        from the activities' dates, with the payment terms given."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        schedule_file = data.get("schedule_file") or p.get("schedule_file")
-        boq = data.get("boq") or p.get("boq", [])
+        from app.lib.formula_registry import written_in_full
+
         # Predefined dispatch sends the chat envelope with empty params — the
-        # figures ("SAR 60M, 18-month project") then live only in `message`.
-        # Parsed values fill gaps ONLY; explicit params/data always win.
+        # figures then live only in `message`. Parsed values fill gaps ONLY.
         seen: list[str] = []
         for x in (
             data.get("message"),
@@ -2648,201 +2320,120 @@ class ConstructionBoqMixin:
             s = str(x).strip() if x else ""
             if s and s not in seen:
                 seen.append(s)
-        fig = _cashflow_figures_from_message(" ".join(seen))
-        contract_value = (data.get("contract_value") or p.get("contract_value", 0)
-                          or fig.get("contract_value", 0))
-        # Each payment term is the caller's figure when supplied, else a held
-        # standard-commercial default. The arithmetic below is unchanged; the
-        # result states the basis of each term and that the held ones are
-        # changeable (pass payment_terms to override).
-        _PT_HELD = {"advance_payment": 0.10, "retention": 0.10, "payment_delay_days": 30, "mobilization_duration": 2}
-        _caller_pt = p.get("payment_terms") or data.get("payment_terms")
-        _caller_pt = _caller_pt if isinstance(_caller_pt, dict) else {}
-        payment_terms = {
-            k: (_caller_pt[k] if _caller_pt.get(k) is not None else v)
-            for k, v in _PT_HELD.items()
-        }
-        payment_terms_basis = {
-            k: ("caller" if _caller_pt.get(k) is not None else "held_default")
-            for k in _PT_HELD
-        }
-        payment_terms_source = (
-            "Held standard-commercial payment terms (advance 10%, retention 10%, "
-            "net-30, 2-month mobilisation) — changeable: pass payment_terms to override."
-        )
-        project_start = (data.get("project_start_date") or p.get("project_start_date")
-                         or datetime.now(timezone.utc).isoformat())
+        read = _cashflow_figures_from_message(" ".join(seen))
 
-        if not contract_value or contract_value <= 0:
+        def _given(*names: str) -> Any:
+            return first_given(names, p, data)
+
+        value = _stated_number(_given("contract_value")) or read.get("contract_value")
+        if not value or value <= 0:
             return {"status": "error", "error": "contract_value required for cash flow forecast"}
+        duration = _stated_number(_given("duration_months")) or read.get("duration_months")
+        start = _given("project_start_date", "start_date")
+        activities = as_rows(_given("activities") or [])
+        if not activities and _given("schedule_file"):
+            schedule = await self._parse_xer_file(_given("schedule_file"))
+            if schedule.get("status") == "error":
+                return schedule
+            activities = schedule.get("activities", [])
 
-        activities = []
-        if schedule_file:
-            schedule_data = await self._parse_xer_file(schedule_file)
-            if schedule_data.get("status") == "error":
-                return schedule_data
-            activities = schedule_data.get("activities", [])
+        months: List[Optional[str]] = []
+        if _given("monthly_values"):
+            values, basis = [_stated_number(v) for v in _given("monthly_values")], "the monthly values given"
+        elif _given("cumulative_progress_percent"):
+            done = [_stated_number(v) for v in _given("cumulative_progress_percent")]
+            values = [None if v is None else value * (v - (done[n - 1] or 0 if n else 0)) / 100
+                      for n, v in enumerate(done)]
+            basis = "the progress given for each month"
+        else:
+            months, values, basis = _value_by_month(activities, value)
+        if not values or any(v is None for v in values):
+            return {
+                "status": "error",
+                "action": "cash_flow_forecast",
+                "error": (
+                    "A contract value alone cannot be spread over months. Give monthly_values, or "
+                    "cumulative_progress_percent (one figure for each month), or the programme's activities with "
+                    "their start and finish dates and, where known, the value of each."
+                    + (f" The duration given, {written_in_full(duration)} months, says how many months, not how much falls in each."
+                       if duration else "")
+                ),
+            }
 
-        project_duration_months = (
-            max(6, int(len(activities) / 20)) if activities
-            else int(data.get("duration_months") or p.get("duration_months")
-                     or fig.get("duration_months") or 18)
-        )
-        monthly_forecast = []
-        cumulative_percent = 0.0
+        terms = _given("payment_terms") if isinstance(_given("payment_terms"), dict) else {}
+        share = {k: _as_share(terms.get(k)) for k in ("advance_payment", "advance_recovery", "retention")}
+        advance = value * share["advance_payment"] if share["advance_payment"] is not None else None
+        paid_in = _stated_number(terms.get("advance_month"))
+        release = {n: _as_share(v) for k, v in (terms.get("retention_release") or {}).items()
+                   if (n := _stated_number(k)) is not None}
+        rows, total, recovered, held = [], 0.0, 0.0, 0.0
+        for n, amount in enumerate(values, 1):
+            total += amount
+            row: Dict[str, Any] = {"month": n}
+            period = months[n - 1] if months else (self._add_months(str(start), n - 1) if start else None)
+            if period:
+                row["period"] = period
+            row.update(monthly_value=round(amount, 2), cumulative_value=round(total, 2),
+                       planned_progress_percent=round(total / value * 100, 2))
+            net = amount
+            if share["retention"] is not None:
+                kept = amount * share["retention"]
+                held += kept
+                net -= kept
+                row["retention_deduction"] = round(kept, 2)
+            if advance is not None and share["advance_recovery"] is not None:
+                back = min(amount * share["advance_recovery"], advance - recovered)
+                recovered += back
+                net -= back
+                row["advance_recovery"] = round(back, 2)
+            if advance is not None and paid_in == n:
+                net += advance
+                row["advance_paid"] = round(advance, 2)
+            if release.get(n) is not None and share["retention"] is not None:
+                row["retention_release"] = round(held * release[n], 2)
+                net += held * release[n]
+                held -= held * release[n]
+            row["net_cash_in"] = round(net, 2)
+            rows.append(row)
+        for n, row in enumerate(rows):
+            row["cumulative_cash"] = round(sum(r["net_cash_in"] for r in rows[:n + 1]), 2)
 
-        # Total amounts to track properly:
-        # - advance_payment_total: lump sum paid in month 0
-        # - advance_recovered_so_far: running deduction across subsequent
-        #   months until the full advance is recouped
-        # - retention_held_so_far: running balance of retention deducted
-        # - retention_released_total: one-time release at substantial
-        #   completion (progress crosses 0.95 threshold); flagged with a
-        #   boolean to prevent the previous bug where retention was
-        #   re-released every month at >= 95%.
-        advance_payment_total = contract_value * payment_terms["advance_payment"]
-        # Recover the advance over the first 80% of the project duration so
-        # the contractor isn't repaying during early peak cash burn.
-        recovery_window = max(1, int(project_duration_months * 0.8))
-        advance_recovery_per_month = advance_payment_total / recovery_window
-        advance_recovered_so_far = 0.0
-
-        retention_held_so_far = 0.0
-        retention_released_total = 0.0
-        retention_already_released = False
-
-        for month in range(project_duration_months):
-            time_percent = (month + 1) / project_duration_months
-            if time_percent <= 0.25:
-                progress = time_percent * 0.8
-            elif time_percent <= 0.5:
-                progress = 0.2 + (time_percent - 0.25) * 1.2
-            elif time_percent <= 0.75:
-                progress = 0.5 + (time_percent - 0.5) * 1.2
-            else:
-                progress = min(0.95, 0.8 + (time_percent - 0.75) * 0.6)
-
-            monthly_value = (progress - cumulative_percent) * contract_value
-            cumulative_percent = progress
-
-            # Monthly retention deducted from the contractor's payment.
-            retention_deduction = monthly_value * payment_terms["retention"]
-            retention_held_so_far += retention_deduction
-
-            # Retention release fires ONCE when progress crosses 0.95.
-            # The previous code emitted the full release every month >= 0.95,
-            # triple-counting it across multiple qualifying months.
-            if progress >= 0.95 and not retention_already_released:
-                retention_release = round(retention_held_so_far, 2)
-                retention_released_total = retention_release
-                retention_held_so_far = 0.0
-                retention_already_released = True
-            else:
-                retention_release = 0.0
-
-            # Cash in from the certification, BEFORE adjustments.
-            cash_in = monthly_value - retention_deduction
-
-            # Lump-sum advance paid in month 0.
-            if month == 0:
-                cash_in += advance_payment_total
-
-            # Advance recovery: subtract a fixed slice in each month within
-            # the recovery window. Previously this field was computed but
-            # never applied, so the contractor "kept" the full advance forever.
-            if month < recovery_window and advance_recovered_so_far < advance_payment_total:
-                this_month_recovery = min(
-                    advance_recovery_per_month,
-                    advance_payment_total - advance_recovered_so_far,
-                )
-                advance_recovered_so_far += this_month_recovery
-                cash_in -= this_month_recovery
-            else:
-                this_month_recovery = 0.0
-
-            # Add back the retention release in the qualifying month.
-            cash_in += retention_release
-
-            monthly_forecast.append({
-                "month": month + 1,
-                "period": self._add_months(project_start, month),
-                "planned_progress_percent": round(progress * 100, 2),
-                "monthly_value": round(monthly_value, 2),
-                "cumulative_value": round(progress * contract_value, 2),
-                "advance_recovery": round(this_month_recovery, 2),
-                "advance_recovered_to_date": round(advance_recovered_so_far, 2),
-                "retention_deduction": round(retention_deduction, 2),
-                "retention_held_to_date": round(retention_held_so_far + retention_released_total, 2),
-                "retention_release": round(retention_release, 2),
-                "net_cash_in": round(cash_in, 2),
-                "cumulative_cash": round(sum(m["net_cash_in"] for m in monthly_forecast) + cash_in, 2),
-            })
-    
-        total_revenue = sum(m["monthly_value"] for m in monthly_forecast)
-        peak_month = max(monthly_forecast, key=lambda x: x["monthly_value"]) if monthly_forecast else None
-        avg_monthly = total_revenue / project_duration_months if project_duration_months > 0 else 0
-    
+        open_points = []
+        if not start and not months:
+            open_points.append("start date: the months are numbered, not dated")
+        for key, words in (("retention", "retention: none is taken off"),
+                           ("advance_payment", "advance payment: none is shown")):
+            if share[key] is None:
+                open_points.append(words)
+        if advance is not None and paid_in is None:
+            open_points.append(f"month the advance of {round(advance, 2)} is paid (advance_month): it is in no month")
+        if advance is not None and share["advance_recovery"] is None:
+            open_points.append("how the advance is recovered (advance_recovery, percent of each payment): not taken off")
+        if held > 0.005:
+            open_points.append(f"when the retention is released: {round(held, 2)} is still held after the last month")
+        peak = max(rows, key=lambda r: r["monthly_value"])
         return {
             "status": "success",
             "action": "cash_flow_forecast",
-            "project_parameters": {
-                "contract_value": contract_value,
-                "duration_months": project_duration_months,
-                "start_date": project_start,
-                "payment_terms": payment_terms,
-                "payment_terms_basis": payment_terms_basis,
-                "payment_terms_source": payment_terms_source,
-            },
-            "s_curve_data": monthly_forecast,
+            "project_parameters": {"contract_value": value, "months": len(rows),
+                                   "start_date": start or NOT_GIVEN, "payment_terms": terms or NOT_GIVEN},
+            "months_come_from": basis,
+            "s_curve_data": rows,
             "summary_metrics": {
-                "total_planned_revenue": round(total_revenue, 2),
-                "peak_monthly_billing": round(peak_month["monthly_value"], 2) if peak_month else 0,
-                "peak_month": peak_month["month"] if peak_month else None,
-                "average_monthly_billing": round(avg_monthly, 2),
-                # Cumulative retention held minus released. Previously this
-                # reported the last month's single deduction, which is not a
-                # balance figure. Use the latest "retention_held_to_date".
-                "final_retention_balance": round(
-                    monthly_forecast[-1]["retention_held_to_date"]
-                    - retention_released_total
-                    if monthly_forecast else 0, 2
-                ),
-                "advance_recovered_total": round(advance_recovered_so_far, 2),
-                "retention_released_total": round(retention_released_total, 2),
-                "cash_flow_peak_month": peak_month["month"] if peak_month else None
+                "total_planned_revenue": round(total, 2),
+                "contract_value_in_no_month": round(value - total, 2),
+                "peak_month": peak["month"],
+                "peak_monthly_billing": peak["monthly_value"],
+                "average_monthly_billing": round(total / len(rows), 2),
             },
-            "funding_requirements": {
-                "working_capital_peak": round(peak_month["monthly_value"] * 0.3 if peak_month else 0, 2),
-                "mobilization_costs": round(contract_value * 0.05, 2)
-            },
-            "risk_adjusted_scenarios": {
-                "optimistic": [{"month": m["month"], "value": m["monthly_value"] * 1.1} for m in monthly_forecast],
-                "pessimistic": [{"month": m["month"], "value": m["monthly_value"] * 0.85} for m in monthly_forecast],
-                "delayed_start": [{"month": m["month"], "value": m["monthly_value"]} for m in [{"month": 1, "monthly_value": 0}] + monthly_forecast[:-1]]
-            },
-            "chart_data": {
-                "labels": [f"Month {m['month']}" for m in monthly_forecast],
-                "planned_value": [m["cumulative_value"] for m in monthly_forecast],
-                # Earned Value (EV) and Actual Cost (AC) require real progress
-                # measurement data — they cannot be derived from the planned
-                # forecast. Previously this code emitted EV = PV * 0.95 and
-                # AC = PV * 1.02, which are fabricated multipliers, not
-                # measurements. EV/AC are now nulls; callers must supply
-                # actual progress + cost data via a future progress-tracking
-                # endpoint to populate them.
-                "earned_value": [None] * len(monthly_forecast),
-                "actual_cost": [None] * len(monthly_forecast),
-                "_ev_ac_note": (
-                    "Earned Value and Actual Cost require measured progress "
-                    "and incurred-cost data; they are nulled here so the "
-                    "chart does not silently display fabricated curves."
-                ),
-            }
+            "not_given": open_points,
         }
     async def procurement_optimizer(self, input_data: Any, params: Dict) -> Dict:
+        """Each material against the suppliers offered: who can supply it, how
+        each is scored on what was given, and the latest day to order."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        boq = data.get("boq") or p.get("boq", [])
+        boq = as_rows(data.get("boq") or p.get("boq") or [])
         suppliers = as_rows(data.get("suppliers") or p.get("suppliers") or [], text_key="name")
         no_lead = [str(s.get("name") or n) for n, s in enumerate(suppliers, 1)
                    if s.get("lead_time") is None]
@@ -2850,269 +2441,100 @@ class ConstructionBoqMixin:
             return {"status": "error",
                     "error": "each supplier offer needs its lead time in weeks (lead_time); "
                              "not given for: " + ", ".join(no_lead)}
-        constraints = p.get("constraints", {"max_suppliers": 5, "geographic_limit": None, "quality_threshold": 80, "payment_terms_preference": "net_30"})
-    
-        # Score ONLY what the caller supplied.
-        #
-        # These six used to default to 70/75/80/80/60/70. Nothing in the
-        # platform produces `price_score`, `delivery_score`, `quality_score`,
-        # `financial_score`, `esg_score` or `support_score` — grep them — so a
-        # supplier list without them (which is every list the platform can
-        # build itself) gave every supplier the identical invented scorecard
-        # and an identical total of 73.8. The action then sorted that and
-        # presented a ranking and a recommended supplier. The output looked
-        # like an assessment and was an artefact of the defaults; worse, the
-        # visible result was a confident ordering rather than the tie that
-        # would have exposed it.
-        #
-        # Unscored suppliers now carry total_score None and are listed after
-        # the scored ones, with the gap named in `scoring_basis`.
-        _SCORE_FIELDS = {
-            "price_competitiveness": ("price_score", 0.25),
-            "delivery_reliability": ("delivery_score", 0.25),
-            "quality_rating": ("quality_score", 0.20),
-            "financial_stability": ("financial_score", 0.15),
-            "sustainability": ("esg_score", 0.10),
-            "technical_support": ("support_score", 0.05),
-        }
-        scored_suppliers = []
-        unscored_count = 0
-        for supplier in suppliers:
-            scores = {
-                label: supplier[key]
-                for label, (key, _w) in _SCORE_FIELDS.items()
-                if isinstance(supplier.get(key), (int, float))
-                and not isinstance(supplier.get(key), bool)
-            }
-            supplied_weight = sum(
-                w for label, (_k, w) in _SCORE_FIELDS.items() if label in scores
-            )
-            if supplied_weight:
-                # Re-normalise over the criteria actually provided, so a
-                # supplier scored on three criteria is not penalised against
-                # one scored on six.
-                total_score = round(sum(
-                    scores[label] * _SCORE_FIELDS[label][1] for label in scores
-                ) / supplied_weight, 1)
-                basis = (
-                    f"{len(scores)} of {len(_SCORE_FIELDS)} criteria supplied "
-                    f"({', '.join(sorted(scores))})"
-                )
-            else:
-                total_score = None
-                basis = "No supplier scores were supplied — not assessed"
-                unscored_count += 1
-            scored_suppliers.append({
-                "name": supplier.get("name"),
-                "scores": scores,
-                "total_score": total_score,
-                "scoring_basis": basis,
-                # The supplier's own figures — not invented when unstated.
-                "lead_time_weeks": supplier.get("lead_time"),
-                "payment_terms": supplier.get("payment_terms"),
-                "certifications": supplier.get("certifications", []),
-                "geographic_location": supplier.get("location"),
-                "capabilities": supplier.get("capabilities", []),
-                "recommended_for": []
-            })
+        weights = first_given(("weights",), p, data) or {}
+        required = first_given(("required_date",), p, data)
 
-        # Unscored suppliers sort last and keep their None rather than being
-        # coerced to 0 — a 0 would read as "assessed and terrible".
-        scored_suppliers.sort(
-            key=lambda x: (x["total_score"] is not None, x["total_score"] or 0),
-            reverse=True,
-        )
-    
-        procurement_plan = []
+        # Score ONLY what the caller supplied: nothing in the platform produces
+        # these, and a default gave every supplier the same invented scorecard.
+        criteria = {
+            "price": "price_score", "delivery": "delivery_score", "quality": "quality_score",
+            "financial": "financial_score", "sustainability": "esg_score", "support": "support_score",
+        }
+        offers = []
+        for supplier in suppliers:
+            scores = {label: n for label, key in criteria.items()
+                      if (n := _stated_number(supplier.get(key))) is not None}
+            weighed = {label: _stated_number(weights.get(label)) if weights else 1.0 for label in scores}
+            weighed = {label: w for label, w in weighed.items() if w}
+            score = (round(sum(scores[label] * w for label, w in weighed.items()) / sum(weighed.values()), 1)
+                     if weighed else None)
+            used = {"": ("name", "lead_time", *criteria.values())}
+            offers.append({
+                "name": supplier.get("name"), "lead_time_weeks": supplier["lead_time"], "scores": scores,
+                "total_score": NOT_GIVEN if score is None else score,
+                **the_rest(supplier, used),
+            })
+        ranked = sorted(offers, key=lambda o: o["total_score"] if o["total_score"] != NOT_GIVEN else -1, reverse=True)
+
+        fields = {"material": ("material_type", "material", "description"), "boq_item": ("id", "item_key"),
+                  "quantity": ("quantity",), "unit": ("unit",)}
+        plan = []
         for item in boq:
-            material = item.get("material_type", "general")
-            qty = item.get("quantity", 0)
-            required_date = item.get("required_date")
-            capable_suppliers = [s for s in scored_suppliers if material in s.get("capabilities", []) or not s.get("capabilities")]
-            if capable_suppliers:
-                best = capable_suppliers[0]
-                # No order date without a stated lead time — it is not invented.
-                if best["lead_time_weeks"] is None:
-                    order_date = None
-                elif required_date:
-                    order_date = self._subtract_weeks(required_date, best["lead_time_weeks"])
-                else:
-                    order_date = "ASAP"
-                procurement_plan.append({
-                    "material": material,
-                    "boq_item": item.get("id"),
-                    "quantity": qty,
-                    "unit": item.get("unit"),
-                    "required_date": required_date,
-                    "recommended_supplier": best["name"],
-                    "supplier_score": best["total_score"],
-                    "order_date": order_date,
-                    "order_lead_time": best["lead_time_weeks"],
-                    "buffer_weeks": 2,
-                    "packaging_strategy": "bulk" if qty > 100 else "standard",
-                    "inspection_required": item.get("quality_critical", False),
-                    "alternative_suppliers": [s["name"] for s in capable_suppliers[1:3]]
-                })
-    
-        insights = self._generate_procurement_insights(procurement_plan, scored_suppliers)
-        risks = self._identify_procurement_risks(procurement_plan)
-    
+            material = first_given(fields["material"], item)
+            able = [o for o in ranked if not o.get("capabilities") or material in o["capabilities"]]
+            best = able[0] if able and able[0]["total_score"] != NOT_GIVEN else (able[0] if len(able) == 1 else None)
+            needed = item.get("required_date") or required
+            plan.append({
+                **printed(fields, item),
+                "required_date": needed or NOT_GIVEN,
+                "suppliers_who_can_supply_it": [o["name"] for o in able],
+                "first_on_the_scores_given": best["name"] if best else "no scores given to choose by" if able else "none",
+                "order_date": (self._calculate_order_date(needed, best["lead_time_weeks"]) or NOT_GIVEN)
+                if best and needed else NOT_GIVEN,
+                "order_lead_time": best["lead_time_weeks"] if best else NOT_GIVEN,
+                **the_rest(item, fields, {"": ("required_date",)}),
+            })
         return {
             "status": "success",
             "action": "procurement_optimization",
             "suppliers_evaluated": len(suppliers),
-            "top_suppliers": scored_suppliers[:constraints["max_suppliers"]],
-            "procurement_plan": {
-                "total_items": len(procurement_plan),
-                "total_value": sum(item.get("value", 0) for item in boq),
-                "critical_path_items": len([p for p in procurement_plan if p["inspection_required"]]),
-                "plan": procurement_plan
-            },
-            "optimization_insights": insights,
-            "consolidation_opportunities": self._identify_consolidation(procurement_plan),
-            "bundle_recommendations": self._suggest_bundling(procurement_plan, scored_suppliers),
-            "risk_mitigation": risks,
-            "timeline": {
-                "earliest_order": min((p["order_date"] for p in procurement_plan if p["order_date"] and p["order_date"] != "ASAP"), default="N/A"),
-                "latest_order": max((p["order_date"] for p in procurement_plan if p["order_date"] and p["order_date"] != "ASAP"), default="N/A")
-            }
+            "scored_on": "the weights given" if weights else "the scores given, each counted equally (no weights given)",
+            "suppliers": ranked,
+            "procurement_plan": plan,
+            "single_source_items": [r["material"] for r in plan if len(r["suppliers_who_can_supply_it"]) == 1],
         }
-    def _generate_procurement_insights(self, plan: List[Dict], suppliers: List[Dict]) -> List[str]:
-        insights = []
-        long_lead_items = [p for p in plan if p.get("order_lead_time", 0) > 8]
-        if long_lead_items:
-            insights.append(f"Attention: {len(long_lead_items)} long-lead items require immediate ordering")
-        single_source = [p for p in plan if len(p.get("alternative_suppliers", [])) == 0]
-        if single_source:
-            insights.append(f"Risk: {len(single_source)} items have single-source dependency")
-        # `supplier_score` is None for suppliers the caller gave no scores for
-        # (see procurement_optimizer). Averaging over those would have been a
-        # TypeError before; treating them as 0 would be worse — it would drag
-        # the average under 75 and emit a re-tender recommendation caused by
-        # missing data rather than by weak suppliers.
-        scored = [p["supplier_score"] for p in plan
-                  if isinstance(p.get("supplier_score"), (int, float))]
-        if not scored:
-            if plan:
-                insights.append(
-                    "No supplier scores were supplied, so supplier quality was not "
-                    "assessed — this plan ranks on lead time and price only."
-                )
-        else:
-            avg_score = sum(scored) / len(scored)
-            if avg_score < 75:
-                insights.append(
-                    f"Consider re-tendering: average supplier score {avg_score:.0f} "
-                    f"is below 75 (across {len(scored)} of {len(plan)} scored items)"
-                )
-        return insights
     async def esg_sustainability_report(self, input_data: Any, params: Dict) -> Dict:
+        """The sustainability figures given for a period, and the ones that were
+        not. It scores and certifies nothing: a rating needs its own method."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        project_data = data.get("project_data") or p.get("project_data", {})
+        project = first_given(("project_data",), data, p) or {}
         boq = as_rows(data.get("boq") or p.get("boq") or [])
-        manpower_data = data.get("manpower") or p.get("manpower", {})
-        safety_records = data.get("safety_records") or p.get("safety_records", [])
-        # The reporting period is the caller's — not assumed "annual".
-        reporting_period = p.get("period") or data.get("period") or "not specified"
+        people = first_given(("manpower",), data, p) or {}
+        safety = first_given(("safety_records",), data, p) or []
+        governance = project.get("governance") if isinstance(project.get("governance"), dict) else {}
 
-        env_metrics = await self._calculate_environmental_metrics(boq, project_data)
-        social_metrics = self._calculate_social_metrics(manpower_data, safety_records)
-        gov_metrics = self._calculate_governance_metrics(project_data)
-
-        # Each scorer returns None when its pillar has no scorable supplied data,
-        # so a pillar is never scored off invented placeholder numbers — the
-        # metric functions read what the caller gave and leave the rest None.
-        pillar_scores = {
-            "environmental": self._score_environmental(env_metrics),
-            "social": self._score_social(social_metrics),
-            "governance": self._score_governance(gov_metrics),
+        env = await self._calculate_environmental_metrics(boq, project)
+        # An empty list of records is no count of incidents; a given count is.
+        incidents = len(safety) if isinstance(safety, list) and safety else None
+        sections = {
+            "environmental": printed({k: (k,) for k in env}, env),
+            "social": printed({
+                "total_workforce": ("total_workforce", "total_workers"),
+                "local_hire_percent": ("local_hire_percent", "local_percent"),
+                "safety_incidents": ("incidents", "safety_incidents"),
+                "lost_time_injury_rate": ("lost_time_injury_rate", "ltifr"),
+                "training_hours": ("training_hours",),
+                "community_investment": ("community_investment", "community_spend"),
+                "gender_diversity_percent": ("gender_diversity_percent", "gender_diversity"),
+                "local_business_engagement_percent": ("local_business_engagement_percent", "local_procurement"),
+            }, {"incidents": incidents}, people, project),
+            "governance": printed({
+                "ethics_training_compliance": ("ethics_training_compliance", "ethics_training"),
+                "anti_corruption_policies": ("anti_corruption_policies", "anti_corruption"),
+                "supply_chain_audit_percent": ("supply_chain_audit_percent", "supplier_audits"),
+                "transparency_score": ("transparency_score", "transparency"),
+            }, governance, project),
         }
-        assessed = {k: v for k, v in pillar_scores.items() if v is not None}
-        overall = (sum(assessed.values()) / len(assessed)) if assessed else None
-        complete = len(assessed) == 3
-
-        # None-safe view for the eligibility / recommendation / narrative helpers:
-        # a pillar with no data counts as 0 there (never grants false credit).
-        scores = {k: (v if v is not None else 0) for k, v in pillar_scores.items()}
-        scores["overall"] = overall if overall is not None else 0
-
-        # Benchmarks are the caller's referenced figures, if supplied — not
-        # invented industry/best-practice numbers.
-        supplied_benchmarks = (project_data or {}).get("esg_benchmarks") or {}
-        benchmarks = {"your_score": overall, **supplied_benchmarks}
-        if not supplied_benchmarks:
-            benchmarks["note"] = (
-                "Industry-average / best-practice ESG benchmarks require a cited "
-                "source; supply project_data.esg_benchmarks to compare."
-            )
-        certifications = self._check_certification_eligibility(scores, env_metrics)
-        sdg_alignment = self._map_to_sdgs(env_metrics, social_metrics)
-    
         return {
             "status": "success",
             "action": "esg_sustainability_report",
-            "reporting_period": reporting_period,
-            "esg_scores": {
-                "environmental": round(pillar_scores["environmental"], 1) if pillar_scores["environmental"] is not None else None,
-                "social": round(pillar_scores["social"], 1) if pillar_scores["social"] is not None else None,
-                "governance": round(pillar_scores["governance"], 1) if pillar_scores["governance"] is not None else None,
-                "overall": round(overall, 1) if overall is not None else None,
-                "rating": (
-                    None if overall is None
-                    else ("A" if overall >= 80 else "B" if overall >= 65 else "C" if overall >= 50 else "D")
-                    if complete
-                    else f"partial ({len(assessed)}/3 pillars: {', '.join(sorted(assessed))})"
-                ),
-                "data_status": {
-                    "pillars_assessed": sorted(assessed.keys()),
-                    "pillars_missing_data": sorted(k for k, v in pillar_scores.items() if v is None),
-                    "complete": complete,
-                    "note": None if complete else (
-                        "Overall score and rating reflect only pillars with supplied data; "
-                        "pillars without data are excluded, not scored as zero. Provide "
-                        "manpower/safety_records (social) and project_data (governance) for a full ESG rating."
-                    ),
-                },
-            },
-            "environmental": {
-                "carbon_emissions_tons": env_metrics.get("total_carbon", 0),
-                "carbon_intensity": env_metrics.get("carbon_per_value"),
-                "energy_consumption_mwh": env_metrics.get("energy"),
-                "water_usage_m3": env_metrics.get("water"),
-                "waste_generated_tons": env_metrics.get("waste"),
-                "waste_diversion_percent": env_metrics.get("waste_diversion"),
-                "recycled_materials_percent": env_metrics.get("recycled_content"),
-                "local_materials_percent": env_metrics.get("local_content")
-            },
-            "social": {
-                "total_workforce": social_metrics.get("total_workers"),
-                "local_hire_percent": social_metrics.get("local_percent"),
-                "safety_incidents": social_metrics.get("incidents"),
-                "lost_time_injury_rate": social_metrics.get("ltifr"),
-                "training_hours": social_metrics.get("training_hours"),
-                "community_investment": social_metrics.get("community_spend"),
-                "gender_diversity_percent": social_metrics.get("gender_diversity"),
-                "local_business_engagement_percent": social_metrics.get("local_procurement")
-            },
-            "governance": {
-                "ethics_training_compliance": gov_metrics.get("ethics_training"),
-                "anti_corruption_policies": gov_metrics.get("anti_corruption"),
-                "supply_chain_audit_percent": gov_metrics.get("supplier_audits"),
-                "transparency_score": gov_metrics.get("transparency")
-            },
-            "benchmarking": benchmarks,
-            "certification_eligibility": certifications,
-            "sdg_alignment": sdg_alignment,
-            "recommendations": self._generate_esg_recommendations(scores, env_metrics, social_metrics),
-            # Decarbonisation targets are the client's own commitments; carry the
-            # caller's if supplied, otherwise name them as to be provided.
-            "improvement_targets": (
-                (project_data or {}).get("esg_targets")
-                or {"note": "Decarbonisation / net-zero / incident targets are client "
-                            "commitments — supply project_data.esg_targets to state them."}
-            ),
-            "stakeholder_disclosure": self._generate_stakeholder_narrative(scores, env_metrics, social_metrics)
+            "reporting_period": first_given(("period",), p, data) or NOT_GIVEN,
+            **sections,
+            "not_given": [f"{name}: {key.replace('_', ' ')}" for name, section in sections.items()
+                          for key, value in section.items() if value == NOT_GIVEN],
+            **printed({"targets": ("esg_targets",), "benchmarks": ("esg_benchmarks",),
+                       "ratings_and_certificates": ("esg_ratings", "certifications")}, project),
         }
     async def _calculate_environmental_metrics(self, boq: List[Dict], project: Dict) -> Dict:
         project = project or {}
@@ -3122,8 +2544,6 @@ class ConstructionBoqMixin:
         # was supplied — not guessing a figure for a line that lacks them).
         quantities = dict(project.get("quantities") or {})
         for item in (boq or []):
-            if not isinstance(item, dict):
-                continue
             material = (item.get("material_type") or item.get("material")
                         or str(item.get("description") or "").strip().split(" ")[0])
             unit = item.get("unit")
@@ -3132,130 +2552,27 @@ class ConstructionBoqMixin:
                 continue
             key = f"{str(material).strip().lower()}_{str(unit).strip().lower()}"
             quantities.setdefault(key, qty)
-        def _first(*names):
-            for n in names:
-                v = project.get(n)
-                if v is not None:
-                    return v
-            return None
 
         # A caller may give the embodied carbon total directly (tonnes CO2);
         # use it. Otherwise compute it from the material quantities read above.
-        total_carbon = _first("carbon_tonnes", "total_carbon", "carbon")
-        total_carbon = _safe_float(total_carbon) if total_carbon is not None else None
-        if total_carbon is None and quantities:
+        carbon = _stated_number(first_given(("carbon_tonnes", "total_carbon", "carbon"), project))
+        if carbon is None and quantities:
             carbon_data = await self.carbon_footprint_calculator({"quantities": quantities}, {})
             if carbon_data.get("status") == "success":
-                total_carbon = (carbon_data.get("total_embodied_carbon_kg") or 0) / 1000
-        total_value = sum(_safe_float(i.get("total_cost", 0)) for i in boq) if boq else 0
-        carbon_per_value = (
-            total_carbon / total_value
-            if (total_carbon is not None and total_value) else None
-        )
+                carbon = (carbon_data.get("total_embodied_carbon_kg") or 0) / 1000
+        value = sum(_safe_float(i.get("total_cost", 0)) for i in boq) if boq else 0
         # Energy / water / waste / diversion / recycled / local all need measured
         # project environmental data. Read what was supplied; invent nothing.
         return {
-            "total_carbon": total_carbon,
-            "carbon_per_value": carbon_per_value,
-            "energy": _first("energy_mwh", "energy"),
-            "water": _first("water_m3", "water"),
-            "waste": _first("waste_tons", "waste_tonnes", "waste"),
-            "waste_diversion": _first("waste_diversion_percent", "waste_diversion"),
-            "recycled_content": _first("recycled_materials_percent", "recycled_content"),
-            "local_content": _first("local_materials_percent", "local_content"),
+            "carbon_emissions_tons": carbon,
+            "carbon_tons_per_unit_of_cost": carbon / value if carbon is not None and value else None,
+            "energy_consumption_mwh": first_given(("energy_mwh", "energy"), project),
+            "water_usage_m3": first_given(("water_m3", "water"), project),
+            "waste_generated_tons": first_given(("waste_tons", "waste_tonnes", "waste"), project),
+            "waste_diversion_percent": first_given(("waste_diversion_percent", "waste_diversion"), project),
+            "recycled_materials_percent": first_given(("recycled_materials_percent", "recycled_content"), project),
+            "local_materials_percent": first_given(("local_materials_percent", "local_content"), project),
         }
-    def _calculate_social_metrics(self, manpower: Dict, safety: List) -> Dict:
-        # Read the supplied manpower / safety data; a field that was not given
-        # stays None (not a placeholder zero that would read as real).
-        manpower = manpower or {}
-        safety = safety if isinstance(safety, list) else []
-        incidents = len(safety) if safety else manpower.get("incidents")
-
-        def _g(*names):
-            for n in names:
-                if manpower.get(n) is not None:
-                    return manpower.get(n)
-            return None
-
-        return {
-            "total_workers": _g("total_workers", "total_workforce"),
-            "local_percent": _g("local_hire_percent", "local_percent"),
-            "incidents": incidents,
-            "ltifr": _g("ltifr", "lost_time_injury_rate"),
-            "training_hours": _g("training_hours"),
-            "community_spend": _g("community_investment", "community_spend"),
-            "gender_diversity": _g("gender_diversity_percent", "gender_diversity"),
-            "local_procurement": _g("local_business_engagement_percent", "local_procurement"),
-        }
-    def _calculate_governance_metrics(self, project: Dict) -> Dict:
-        # Read governance fields the caller supplied — under a project_data
-        # .governance subdict or flat on project_data, by either the metric name
-        # or the disclosure name. A field not given stays None (never a
-        # placeholder that scores as real).
-        project = project or {}
-        gov = project.get("governance") if isinstance(project.get("governance"), dict) else {}
-
-        def _g(*names):
-            for src in (gov, project):
-                for n in names:
-                    if src.get(n) is not None:
-                        return src.get(n)
-            return None
-
-        return {
-            "ethics_training": _g("ethics_training", "ethics_training_compliance"),
-            "anti_corruption": _g("anti_corruption", "anti_corruption_policies"),
-            "supplier_audits": _g("supplier_audits", "supply_chain_audit_percent"),
-            "transparency": _g("transparency", "transparency_score"),
-        }
-    def _score_environmental(self, metrics: Dict) -> Optional[float]:
-        # No scorable environmental data → not assessed (None), never a floor.
-        ci = metrics.get("carbon_per_value")
-        wd = metrics.get("waste_diversion")
-        rc = metrics.get("recycled_content")
-        if ci is None and wd is None and rc is None:
-            return None
-        score = 50
-        if ci is not None:
-            score += 20 if ci < 0.1 else 10 if ci < 0.2 else 0
-        if wd is not None and wd > 70:
-            score += 10
-        if rc is not None and rc > 20:
-            score += 10
-        return min(100, score)
-    def _score_social(self, metrics: Dict) -> Optional[float]:
-        ltifr = metrics.get("ltifr")
-        lp = metrics.get("local_percent")
-        if ltifr is None and lp is None:
-            return None
-        score = 60
-        if ltifr is not None:
-            score += 20 if ltifr == 0 else 10 if ltifr < 2 else 0
-        if lp is not None and lp > 80:
-            score += 10
-        return min(100, score)
-    def _check_certification_eligibility(self, scores: Dict, env: Dict) -> List[Dict]:
-        certs = []
-        ci = env.get("carbon_per_value")
-        if scores.get("environmental", 0) >= 75:
-            certs.append({"certification": "LEED Gold", "eligible": scores["overall"] >= 70, "next_steps": "Submit for review" if scores["overall"] >= 70 else "Improve energy metrics"})
-        if ci is not None and ci < 0.15:
-            certs.append({"certification": "BREEAM Excellent", "eligible": True, "next_steps": "Engage BREEAM assessor"})
-        if scores.get("overall", 0) >= 80:
-            certs.append({"certification": "WELL Building", "eligible": True, "next_steps": "Focus on occupant wellness features"})
-        return certs
-    def _map_to_sdgs(self, env: Dict, social: Dict) -> List[Dict]:
-        sdgs = []
-        ci = env.get("carbon_per_value")
-        lp = social.get("local_percent")
-        wd = env.get("waste_diversion")
-        if ci is not None and ci < 0.2:
-            sdgs.append({"goal": 13, "name": "Climate Action", "contribution": "Low carbon construction"})
-        if lp is not None and lp > 70:
-            sdgs.append({"goal": 8, "name": "Decent Work", "contribution": "Local employment"})
-        if wd is not None and wd > 50:
-            sdgs.append({"goal": 12, "name": "Responsible Consumption", "contribution": "Waste reduction"})
-        return sdgs
     async def extract_measurements(self, input_data: Any, params: Dict) -> Dict:
         """Extract measurements from construction drawings"""
         if self._looks_like_file(input_data, params):

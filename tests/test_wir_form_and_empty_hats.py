@@ -53,12 +53,12 @@ async def test_wir_form_fills_m15_pour_facts():
     assert "MH-3-2" in (result.get("manhole_range") or "")
     assert result["supplier"] == "XBCC"
     assert "WIR_Work_Insp_Req.docx" in (result.get("template") or "")
-    holds = " ".join(result["hold_points"]).lower()
-    assert "hold" in holds or "notice" in holds
-    witness = " ".join(result["witness_points"]).lower()
-    assert "slump" in witness
-    assert "cube" in witness
-    assert "cover" in witness
+    # The hold and witness points are the inspection plan's: none is written
+    # until it is given, and a given one is printed whole.
+    assert result["hold_points"] == result["witness_points"] == result["signatories"] == "not given"
+    planned = await ConstructionContainer().wir_form(
+        {"text": M15}, {"witness_points": ["Slump at the truck", {"check": "Cubes", "rate": "6 per 30 m3"}]})
+    assert "- check: Cubes; rate: 6 per 30 m3" in _format_wir_form(planned)
     rendered = _format_wir_form(result)
     assert "28 m³" in rendered or "28 m3" in rendered
     assert "Week 53" in rendered
@@ -77,11 +77,11 @@ async def test_inspection_request_routes_to_wir_form_not_photo_qa():
     assert result["status"] == "success"
     assert result.get("action") == "wir_form"
     assert result.get("error") != "No inspection image provided"
-    assert result["hold_points"]
+    assert result["hold_points"] == "not given"
     # The fixed Boulevard / Zone / station-code location vocabulary was removed:
     # an inline location is no longer guessed from the free text, so the form
-    # points back to the operator's message instead of inventing one.
-    assert result.get("location") == "as stated by the operator"
+    # says it was not given instead of inventing one.
+    assert result.get("location") == "not given"
     # A location given as a field still flows through unchanged (the general
     # channel, not a one-project vocabulary).
     with_loc = await ConstructionContainer().route(
@@ -113,15 +113,15 @@ async def test_empty_inspection_request_still_drafts_skeleton():
     "Inspection request raised today. 12 m3, supplier Beta.",
 ])
 @pytest.mark.asyncio
-async def test_wir_activity_reads_not_stated_when_brief_names_none(brief):
+async def test_wir_activity_reads_not_given_when_brief_names_none(brief):
     from app.containers.construction import ConstructionContainer
 
     # Facts are given (week, class, volume, supplier) but the work itself is not
-    # named — the activity reads "not stated", never a sentence guessed from a
+    # named — the activity reads "not given", never a sentence guessed from a
     # keyword.
     result = await ConstructionContainer().wir_form({"text": brief}, {})
     assert result["status"] == "success"
-    assert result["activity"] == "not stated"
+    assert result["activity"] == "not given"
 
 
 def test_message_wants_wir_form_m15_not_definition():

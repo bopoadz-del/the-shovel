@@ -22,7 +22,7 @@ def test_a_given_likelihood_and_impact_score_the_risk_on_the_callers_own_scale(c
     ])
     assert (rows["a"]["risk_score"], rows["b"]["risk_score"]) == (a[0] * a[1], b[0] * b[1])
     assert order == [first, "b" if first == "a" else "a", "no figures"]
-    assert rows["a"]["owner"] == "Site engineer" and rows["b"]["owner"] is None
+    assert rows["a"]["owner"] == "Site engineer" and rows["b"]["owner"] == "not given"
     # A risk with no figures among risks that have them is not given a score.
     assert rows["no figures"]["risk_score"] is None and "not scored" in rows["no figures"]["score_basis"]
 
@@ -30,7 +30,7 @@ def test_a_given_likelihood_and_impact_score_the_risk_on_the_callers_own_scale(c
 @pytest.mark.parametrize("risk", [{"likelihood": 4, "impact": 5}, {}])
 def test_the_register_names_no_severity_and_no_owner_nobody_gave(container, risk):  # noqa: F811
     rows, _ = _register(container, [{"description": "a", **risk}])
-    assert rows["a"]["severity"] is None and rows["a"]["owner"] is None
+    assert rows["a"]["severity"] == rows["a"]["owner"] == "not given"
     assert rows["a"]["risk_score"] == (20 if risk else None)
 
 
@@ -48,10 +48,10 @@ def test_given_percentages_price_the_change_and_a_stated_zero_stays_zero(  # noq
     params = {"change_type": "additional work", "direct_cost": direct, "overhead_percent": overhead,
               "profit_percent": profit, "risk_percent": risk}
     cost = asyncio.run(container.change_order_impact({}, params))["cost_impact"]
-    assert cost["total"] == pytest.approx(total) and set(cost["rates_basis"].values()) == {"given"}
+    assert cost["total"] == pytest.approx(total) and cost["not_added_because_not_given"] == []
     del params["overhead_percent"]
     cost = asyncio.run(container.change_order_impact({}, params))["cost_impact"]
-    assert "platform" in cost["rates_basis"]["overhead_percent"] and cost["rates_basis"]["profit_percent"] == "given"
+    assert cost["not_added_because_not_given"] == ["overhead_percent"] and "overhead" not in cost
 
 
 @pytest.mark.parametrize("name, fraction", [("overhead_percent", 0.12), ("risk_percent", 0.05)])
@@ -68,7 +68,7 @@ def test_an_impact_told_in_words_does_not_stop_the_severity_ranking(container, t
     assert order == ["late steel", "dewatering"] and rows["late steel"]["risk_score"] == 56.0
     assert rows["late steel"]["impact"] == told  # kept as the caller wrote it
     out = asyncio.run(container.risk_register_auto_populate({}, {"risks": risks}))
-    assert out["recommendations"][0].startswith("Top risk: late steel")
+    assert out["ranking"] == "Highest score: late steel"
 
 
 def test_figures_written_as_text_score_the_risk_and_an_unscored_one_is_counted(container):  # noqa: F811
@@ -76,9 +76,9 @@ def test_figures_written_as_text_score_the_risk_and_an_unscored_one_is_counted(c
     rows, _ = _register(container, risks)
     assert rows["a"]["risk_score"] == 20 and rows["b"]["risk_score"] is None
     out = asyncio.run(container.risk_register_auto_populate({}, {"risks": risks}))
-    assert "Top risk: a" in out["recommendations"][0] and "1 of 2 risks are not scored" in out["recommendations"][0]
+    assert "Highest score: a" in out["ranking"] and "1 of 2 risks are not scored" in out["ranking"]
     none = asyncio.run(container.risk_register_auto_populate({}, {"risks": [{"description": "b"}]}))
-    assert "Top risk" not in none["recommendations"][0]
+    assert "Highest" not in none["ranking"]
 
 
 @pytest.mark.parametrize("overhead, profit, risk, total", [
@@ -88,7 +88,7 @@ def test_percentages_written_as_text_are_used(container, overhead, profit, risk,
     cost = asyncio.run(container.change_order_impact({}, {
         "change_type": "additional work", "direct_cost": 100_000, "overhead_percent": overhead,
         "profit_percent": profit, "risk_percent": risk}))["cost_impact"]
-    assert cost["total"] == pytest.approx(total) and set(cost["rates_basis"].values()) == {"given"}
+    assert cost["total"] == pytest.approx(total) and cost["not_added_because_not_given"] == []
 
 
 @pytest.mark.parametrize("written", ["about ten", "8,5"])

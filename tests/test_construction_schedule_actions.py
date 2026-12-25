@@ -248,22 +248,16 @@ async def test_warranty_maintenance_schedule_custom_systems(container):
     assert len(register) == 2
     assert register[0]["system"] == "HVAC System"
     assert register[0]["warranty_months"] == 24
-    assert register[0]["warranty_expiry"] == "2026-12-22"
-    assert register[0]["dlp_expiry"] == "2025-12-27"  # 12 months * 30 days
+    assert register[0]["warranty_expiry"] == "2027-01-01"  # 24 calendar months
+    assert register[0]["defects_liability_ends"] == "2026-01-01"
 
     assert register[1]["system"] == "Electrical Distribution"
     assert register[1]["warranty_months"] == 12
-    assert register[1]["warranty_expiry"] == "2025-12-27"
+    assert register[1]["warranty_expiry"] == "2026-01-01"
 
-    maintenance = result["maintenance_schedule"]
-    assert len(maintenance) == 5  # 3 mechanical + 2 electrical
-    assert all("next_due" in m for m in maintenance)
-
-    early = result["early_expiries"]
-    assert len(early) == 1
-    assert early[0]["system"] == "Electrical Distribution"
-
-    assert any("2025-12-27" in r for r in result["recommendations"])
+    # No task was given, so none is written and both systems are named.
+    assert result["maintenance_schedule"] == []
+    assert result["no_maintenance_tasks_given_for"] == ["HVAC System", "Electrical Distribution"]
 
 
 @requires_construction_kit
@@ -291,7 +285,7 @@ async def test_warranty_maintenance_schedule_respects_input_data(container):
     assert result["project"] == "From Input"
     assert result["handover_date"] == "2025-06-15"
     assert result["defects_liability_period_months"] == 18
-    assert result["warranty_register"][0]["dlp_expiry"] == "2026-12-07"  # 18 months * 30 days
+    assert result["warranty_register"][0]["defects_liability_ends"] == "2026-12-15"  # 18 calendar months
 
 
 @requires_construction_kit
@@ -319,33 +313,13 @@ async def test_commissioning_checklist_default_systems(container):
     )
     assert result["status"] == "success"
     assert result["action"] == "commissioning_checklist_generated"
-    assert result["project_phase"] == "pre_handover"
-    assert result["substantial_completion_target"] == "2025-01-01"
-
-    # 5 systems * 2 weeks + 0 extra equipment (2 // 10 == 0) = 10 weeks
-    assert result["commissioning_period_weeks"] == 10
-    assert result["completion_target"] == "2025-03-12T00:00:00"
-
-    summary = result["summary"]
-    assert summary["systems_covered"] == 5
-    assert summary["total_tests"] > 0
-    assert summary["passed"] == 0
-    assert summary["failed"] == 0
-    assert summary["pending"] == summary["total_tests"]
-    assert summary["percent_complete"] == 0.0
-
-    assert set(result["checklists_by_system"].keys()) == {
+    assert result["substantial_completion_date"] == "2025-01-01"
+    assert {t["system"] for t in result["tests"]} == {
         "electrical", "hvac", "fire_protection", "elevators", "building_envelope"
     }
-    assert len(result["master_test_schedule"]) == summary["total_tests"]
-    assert len(result["witness_required"]) > 0
-    assert len(result["third_party_testing"]) > 0  # fire smoke detector sensitivity
-    assert len(result["documentation_required"]) == 5
-    assert len(result["training_requirements"]) == 5
-
-    sign_off = result["final_sign_off"]
-    assert sign_off["mechanical_contractor"] == "pending"
-    assert sign_off["commissioning_authority"] == "pending"
+    assert len(result["tests"]) == result["total_tests"] == 24
+    assert result["sign_off_parties"] == "not given"
+    assert [e["description"] for e in result["equipment"]] == ["chiller", "ups"]
 
 
 @requires_construction_kit
@@ -361,16 +335,11 @@ async def test_commissioning_checklist_custom_systems(container):
             "substantial_completion_date": "2025-06-01",
         },
     )
-    summary = result["summary"]
-    assert summary["systems_covered"] == 3
-    assert summary["total_tests"] == 20  # 7 electrical + 7 hvac + 6 fire_protection
-
-    # 3 systems * 2 weeks + 15 // 10 = 6 + 1 = 7 weeks
-    assert result["commissioning_period_weeks"] == 7
-    assert result["completion_target"] == "2025-07-20T00:00:00"
-
-    assert len(result["witness_required"]) == 12
-    assert len(result["third_party_testing"]) == 1
+    assert result["systems_from_the_general_list"] == ["electrical", "hvac", "fire_protection"]
+    assert result["total_tests"] == 20  # 7 electrical + 7 hvac + 6 fire_protection
+    # Who witnesses, the limit and how long it takes are the project's.
+    assert {(t["witness"], t["acceptance_criteria"]) for t in result["tests"]} == {("not given", "not given")}
+    assert "commissioning_period_weeks" not in result
 
 
 @requires_construction_kit
@@ -385,10 +354,8 @@ async def test_commissioning_checklist_respects_input_data(container):
         },
         params={},
     )
-    assert result["summary"]["systems_covered"] == 1
-    assert result["substantial_completion_target"] == "2025-09-01"
-    assert result["commissioning_period_weeks"] == 2
-    assert result["completion_target"] == "2025-09-15T00:00:00"
+    assert result["systems_from_the_general_list"] == ["electrical"]
+    assert result["substantial_completion_date"] == "2025-09-01"
 
 
 class TestClaimsBuilderHonestGate:
@@ -663,7 +630,7 @@ class TestDailySiteReportLocation:
         result = await container.daily_site_report(
             {"location": "Riyadh", "date": "2026-07-10"}, {})
         assert seen.get("location") == "Riyadh"
-        w = result["report_metadata"]["weather_conditions"]
+        w = result["report_metadata"]["weather"]
         assert w["status"] == "success"
         assert w["location"] == "Riyadh"
 
@@ -673,7 +640,7 @@ class TestDailySiteReportLocation:
             raise AssertionError("_fetch_weather called without a location")
         monkeypatch.setattr(container, "_fetch_weather", fake_fetch)
         result = await container.daily_site_report({"date": "2026-07-10"}, {})
-        assert result["report_metadata"]["weather_conditions"] == {}
+        assert result["report_metadata"]["weather"] == "not given"
 
 
 class TestResourceHistogramRealOrHonest:
