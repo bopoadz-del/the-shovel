@@ -8,6 +8,7 @@ import json
 import pytest
 
 from app.agents import citation_provenance as cp
+from app.agents import figure_sources
 from app.agents.core import tool_registry
 from app.agents.driver import llm, loop, sheet as ws, sources, tools
 from app.agents.provenance_trail import SOURCE_CALCULATOR, SOURCE_OWN
@@ -317,3 +318,26 @@ def test_a_later_turn_replaces_own_working_when_the_user_gives_the_figure(total)
     user = [{"role": "user", "content": f"it is {total} m3"}]
     told = ws.mark_given(kept, cp.given_check(user), cp.origin_check(user))["givens"][0]
     assert told["origin"]["source"] == "user_input" and told["checked"] == "user"
+
+
+@pytest.mark.parametrize("value, held", [(16.5, SOURCE_OWN), ("16.5 m3", SOURCE_OWN), (77.0, ""), ("poured by crane", "")])
+def test_an_input_only_own_working_holds_is_marked_and_a_word_is_not(value, held):
+    own = figure_sources.Holder("own", {"source": SOURCE_OWN}, returned=((16.5, "m3"),))
+    assert figure_sources.source_of_input(value, "m3", [own]) == held
+
+
+@pytest.mark.parametrize("own, credited", [(True, 0), (False, 1)])
+@pytest.mark.parametrize("figure", [42.0, 16.5])
+def test_a_statement_of_own_working_credits_no_calculator(monkeypatch, own, credited, figure):
+    said = tool_registry.Statement(figure=figure, what="total", rows=("r1",), row_figures=(3.0,))
+    spec = tool_registry.ToolSpec(name="a_tool", owner="test", handler=None, display_name="A tool", kind="computed",
+                                  statement=lambda _result: [said], own_working=own)
+    monkeypatch.setattr(tool_registry, "result_spec", lambda _name: spec)
+    assert len(cp._statement_credits("a_tool", {}, SOURCE_CALCULATOR)) == credited
+
+
+@pytest.mark.parametrize("last, under", [("s1", ["g1", "g2"]), ("s2", ["g1", "g2", "g3"])])
+def test_the_givens_a_step_rests_on_are_its_own_and_those_before_it(last, under):
+    s = _sheet([_g("1", 4, "m"), _g("2", 6, "m"), _g("3", 9, "m"), _g("4", 11, "m")],
+               [_times("s1", "g1", "g2"), _times("s2", "s1", "g3")])
+    assert [g["id"] for g in ws.givens_under(s, last)] == under

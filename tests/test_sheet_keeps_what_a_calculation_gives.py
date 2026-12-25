@@ -229,3 +229,13 @@ def test_only_the_generic_word_is_replaced(unit, code, expected):
 ])
 def test_the_currencies_a_unit_names_are_read_by_the_unit_table(unit, named):
     assert ws._currencies(unit) == named
+
+
+@pytest.mark.parametrize("result, kept", [
+    ({"area": 6.0, "area_unit": "m2", "side": 2, "rows": [[1]]}, ["area"]),
+    ({"other": 4.0, "note": "text", "side": 2}, ["other"]),  # nothing under a declared name: its figures
+    (["area", "perimeter"], []), (None, []), ("area", [])])
+def test_only_single_values_a_run_returned_are_kept(result, kept):
+    from types import SimpleNamespace
+    spec = SimpleNamespace(outputs={"area": "m2", "rows": "-"})
+    assert ws._several_outputs(spec, result, {"side": 2}) == kept
