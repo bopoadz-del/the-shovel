@@ -2,10 +2,10 @@
 
 import logging
 import os
-import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from app.core.universal_base import UniversalBlock
+from app.lib.pm_computations import xer_number
 
 _logger = logging.getLogger(__name__)
 
@@ -84,7 +84,9 @@ class PrimaveraParserBlock(UniversalBlock):
             "include_resources", self.config.get("include_resources", True)
         )
 
-        activities = self._extract_activities(tables)
+        # Cells of the file that are no number: named, never read as 0.
+        not_read: List[Dict[str, str]] = []
+        activities = self._extract_activities(tables, not_read)
         wbs = self._extract_wbs(tables)
         resource_definitions = self._extract_resources(tables) if include_resources else []
         project_meta = self._extract_project(tables)
@@ -159,6 +161,13 @@ class PrimaveraParserBlock(UniversalBlock):
             "resource_definitions": resource_definitions[:max_resources],
             "activity_count": len(activities),
         }
+        if not_read:
+            response["cells_not_read"] = not_read[:200]
+            response["cells_not_read_count"] = len(not_read)
+            response["cells_note"] = (
+                f"{len(not_read)} cell(s) of the file are not numbers and are left as not known: "
+                + "; ".join(f"{c['field']} of {c['of']} reads {c['reads']!r}" for c in not_read[:5])
+                + ("; and more." if len(not_read) > 5 else "."))
         # Say TRUNCATED out loud. activity_count already carried the true
         # total, but detecting the cap required a caller to compare it against
         # len(activities) -- and a live run against an 11,149-task baseline
@@ -186,6 +195,10 @@ class PrimaveraParserBlock(UniversalBlock):
 
             parsed = parse_xer_full(xer_text)
             cpm_activities = parsed.get("activities") or []
+            if parsed.get("network_not_known"):
+                # 0 days in place of a cell that is no number would give a
+                # length that looks right and is not.
+                raise ValueError("; ".join(parsed["network_not_known"][:5]))
             if cpm_activities:
                 cpm_input = CPMInput(activities=cpm_activities,
                                      near_critical_band_days=near_band)
@@ -261,18 +274,32 @@ class PrimaveraParserBlock(UniversalBlock):
                 tables[current_table].append(row)
         return tables
 
-    def _extract_activities(self, tables: Dict) -> List[Dict]:
+    def _extract_activities(self, tables: Dict, not_read: Optional[List[Dict[str, str]]] = None) -> List[Dict]:
         """Each activity as the file states it. Its hours become days on its
         own calendar's working day; ``hours_per_day`` is None where the file
         gives none, and 8 is then used. A float the file does not state is
-        None. ``predecessors`` are the file's own links."""
+        None. ``predecessors`` are the file's own links. A cell that is no
+        number is None too, and is put on ``not_read``."""
+        def number(row: Dict, key: str, of: str) -> Optional[float]:
+            return _stated_number(row.get(key), key, of, not_read)
+
         rows = tables.get("TASK", [])
         calendars = {r.get("clndr_id"): r for r in tables.get("CALENDAR", [])}
         by_id = {r.get("task_id"): r for r in rows}
 
         def stated_hours(task: Dict) -> Optional[float]:
-            hours = _to_float((calendars.get(task.get("clndr_id")) or {}).get("day_hr_cnt", ""))
-            return hours if hours > 0 else None
+            calendar = calendars.get(task.get("clndr_id")) or {}
+            hours = number(calendar, "day_hr_cnt", f"calendar {calendar.get('clndr_name', '')}")
+            return hours if hours and hours > 0 else None
+
+        def lag_of(link: Dict, before: Dict) -> Optional[float]:
+            code = before.get("task_code") or before.get("task_id", "")
+            after = by_id.get(link.get("task_id")) or {}
+            of = f"the link from {code} to {after.get('task_code') or link.get('task_id', '')}"
+            if not str(link.get("lag_hr_cnt") or "").strip():
+                return 0.0  # a link with nothing written on it has no lag
+            lag = number(link, "lag_hr_cnt", of)
+            return None if lag is None else round(lag / (stated_hours(before) or _ASSUMED_HOURS), 1)
 
         links: Dict[str, List[Dict]] = {}
         for link in tables.get("TASKPRED", []):
@@ -281,14 +308,15 @@ class PrimaveraParserBlock(UniversalBlock):
                 links.setdefault(link.get("task_id", ""), []).append({
                     "code": before.get("task_code") or before.get("task_id", ""),
                     "type": str(link.get("pred_type") or "").replace("PR_", ""),
-                    "lag_days": round(_to_float(link.get("lag_hr_cnt", ""))
-                                      / (stated_hours(before) or _ASSUMED_HOURS), 1),
+                    "lag_days": lag_of(link, before),
                 })
 
         activities = []
         for r in rows:
             stated = stated_hours(r)
             hours = stated or _ASSUMED_HOURS
+            of = f"activity {r.get('task_code') or r.get('task_id', '')}"
+            remaining = number(r, "remain_drtn_hr_cnt", of)
             activities.append({
                 "id": r.get("task_id", ""),
                 "code": r.get("task_code", ""),
@@ -297,14 +325,14 @@ class PrimaveraParserBlock(UniversalBlock):
                 "status": r.get("status_code", ""),
                 "start": _parse_date(r.get("act_start_date") or r.get("early_start_date", "")),
                 "finish": _parse_date(r.get("act_end_date") or r.get("early_end_date", "")),
-                "original_duration_days": _orig_dur_days(r, hours),
-                "remaining_duration_days": _to_float(r.get("remain_drtn_hr_cnt", "0")) / hours,
-                "total_float_days": _stated_days(r.get("total_float_hr_cnt"), hours),
-                "free_float_days": _stated_days(r.get("free_float_hr_cnt"), hours),
+                "original_duration_days": _orig_dur_days(r, hours, not_read),
+                "remaining_duration_days": None if remaining is None else remaining / hours,
+                "total_float_days": _stated_days(r.get("total_float_hr_cnt"), hours, "total_float_hr_cnt", of, not_read),
+                "free_float_days": _stated_days(r.get("free_float_hr_cnt"), hours, "free_float_hr_cnt", of, not_read),
                 "calendar": (calendars.get(r.get("clndr_id")) or {}).get("clndr_name", ""),
                 "hours_per_day": stated,
                 "predecessors": links.get(r.get("task_id", ""), []),
-                "percent_complete": _to_float(r.get("phys_complete_pct", "0")),
+                "percent_complete": number(r, "phys_complete_pct", of),
                 "wbs_id": r.get("wbs_id", ""),
             })
         return sorted(activities, key=lambda x: x.get("start") or "9999")
@@ -317,7 +345,7 @@ class PrimaveraParserBlock(UniversalBlock):
                 "code": r.get("wbs_short_name", ""),
                 "name": r.get("wbs_name", ""),
                 "parent_id": r.get("parent_wbs_id", ""),
-                "level": int(_to_float(r.get("seq_num", "0"))),
+                "level": int(_stated_number(r.get("seq_num"), "seq_num", f"WBS {r.get('wbs_short_name', '')}", None) or 0),
             }
             for r in rows
         ]
@@ -366,35 +394,33 @@ def _parse_date(val: str) -> Optional[str]:
 _ASSUMED_HOURS = 8.0
 
 
-def _stated_days(hours: Any, hours_per_day: float) -> Optional[float]:
-    """A count of hours the file states, in days; None when it states none."""
-    written = str(hours if hours is not None else "").replace(",", "").strip()
-    if not written:
-        return None
+def _stated_number(value: Any, field: str, of: str, not_read: Optional[List[Dict[str, str]]]) -> Optional[float]:
+    """The number a cell states; None for a blank one, and for one that is no
+    number, which is logged and put once on ``not_read``."""
     try:
-        return round(float(written) / hours_per_day, 1)
+        return xer_number(value)
     except ValueError:
-        _logger.warning("primavera: %r is not a count of hours; taken as not stated", written)
+        _logger.warning("primavera: %s of %s reads %r, not a number; taken as not known", field, of, value)
+        cell = {"field": field, "of": of, "reads": str(value).strip()}
+        if not_read is not None and cell not in not_read:
+            not_read.append(cell)
         return None
 
 
-def _to_float(val: str) -> float:
-    try:
-        return float(str(val).replace(",", "").strip())
-    except (ValueError, TypeError):
-        return 0.0
+def _stated_days(written: Any, hours_per_day: float, field: str = "hours", of: str = "an activity",
+                 not_read: Optional[List[Dict[str, str]]] = None) -> Optional[float]:
+    """A count of hours the file states, in days; None when it states none."""
+    hours = _stated_number(written, field, of, not_read)
+    return None if hours is None else round(hours / hours_per_day, 1)
 
 
-def _orig_dur_days(row: Dict, hours_per_day: float) -> float:
-    """Original duration in days from P6 row.
+def _orig_dur_days(row: Dict, hours_per_day: float,
+                   not_read: Optional[List[Dict[str, str]]] = None) -> Optional[float]:
+    """Original duration in days from a P6 row, None where it states none.
 
-    Real P6 column is ``target_drtn_hr_cnt`` (hours). Fall back to legacy ``orig_dur``
-    for backward compat.
+    Real P6 column is ``target_drtn_hr_cnt`` (hours); the legacy ``orig_dur``
+    is read where that one is blank.
     """
-    raw = row.get("target_drtn_hr_cnt")
-    if raw is None or str(raw).strip() == "":
-        raw = row.get("orig_dur", "0")
-    try:
-        return float(str(raw).replace(",", "").strip()) / hours_per_day
-    except (ValueError, TypeError):
-        return 0.0
+    key = "target_drtn_hr_cnt" if str(row.get("target_drtn_hr_cnt") or "").strip() else "orig_dur"
+    hours = _stated_number(row.get(key), key, f"activity {row.get('task_code') or row.get('task_id', '')}", not_read)
+    return None if hours is None else hours / hours_per_day

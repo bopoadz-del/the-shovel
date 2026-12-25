@@ -139,7 +139,7 @@
         "basis": ""
       },
       {
-        "name": "staff_per_document_controller",
+        "name": "supervisors_per_document_controller",
         "label": "supervisors per document controller",
         "type": "number",
         "unit": "count",

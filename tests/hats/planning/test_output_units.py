@@ -54,7 +54,7 @@ def test_manhour_productivity_keeps_the_declared_hour_unit():
     params = {"quantity": 80, "productivity": 2}
     env = run_calculation("productivity_manpower_duration", params)
     text = render.render_calculation(env, params)
-    assert "manhours required 40 h" in text
+    assert "manhours required 40 man-hour" in text
 
 
 def _assert_days(env, inputs):
@@ -111,5 +111,5 @@ def test_an_hour_unit_on_the_rate_stays_manhours():
     })
     text = render.render_calculation(env, {"quantity": 80, "productivity_rate": "2 per hour"})
     assert env["status"] == "success", env
-    assert "Result: manhours required 40 h." in text
+    assert "Result: manhours required 40 man-hour." in text
     assert "40 days" not in text

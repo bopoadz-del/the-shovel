@@ -31,7 +31,7 @@ from app.schemas.cpm import (
 class ScheduleScope(BaseModel):
     """Scope extracted from a source document / brief."""
 
-    project_type: str = ""
+    project_type: Optional[str] = None  # the source's own; none is assumed
     summary: str = ""
     requirements: List[str] = Field(default_factory=list)
     constraints: List[str] = Field(default_factory=list)
@@ -74,7 +74,7 @@ class FastTrackScenario(BaseModel):
 
     strategy: str
     description: str
-    potential_savings_days: float
+    potential_savings_days: Optional[float] = None  # None: nobody gave a basis for it
     cost_impact: str
     feasibility: str
 

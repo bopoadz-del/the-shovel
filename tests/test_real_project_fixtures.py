@@ -44,7 +44,7 @@ class TestBaselineXer:
         s = result["summary"]
         assert s["total_activities"] == expected["total_activities"] == 50
         assert s["critical_activities"] == expected["critical_activities"] == 14
-        assert s["project_duration"] == expected["project_duration"] == 160
+        assert s["project_duration"] == expected["project_duration"] == 161
         assert s["data_date"] == expected["data_date"] == "2025-02-24"
         assert len(result["critical_path"]["activities"]) == 14
 

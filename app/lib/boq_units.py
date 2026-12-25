@@ -11,7 +11,7 @@ wording, and no figure changes by it.
 from __future__ import annotations
 
 import re
-from typing import Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 # Ordered rules: (unit, [regex keywords]). FIRST match wins, so more-specific /
 # overriding operations precede the bulk material they act on: formwork before
@@ -86,12 +86,12 @@ _LENGTHS = {
 }
 _POWERS = {"": ("linear", "lin", "running"), "2": ("square", "sq"), "3": ("cubic", "cu")}
 _SPELLINGS = {
-    "m": "lm rm ml rmt lmt mrun m/run", "m2": "mq", "m3": "mc cbm",
+    "m": "lm rm ml rmt rmtr lmt lmtr mrun m/run metrerun meterrun", "m2": "mq smt sqmt", "m3": "mc cbm cumt",
     "ft": "lf lft rft", "ft2": "sf sft", "ft3": "cf cft", "yd2": "sy", "yd3": "cy",
     "ha": "ha hectare hectares", "acre": "acre acres",
     "nr": "nr no nos no's number ea each pcs pce pc piece pieces unit units",
-    "t": "t tonne tonnes mt metricton metrictons metrictonne metrictonnes ton tons",
-    "kg": "kg kgs kilogram kilograms kilogramme kilogrammes",
+    "t": "t tonne tonnes mt metricton metrictons metrictonne metrictonnes mton mtons ton tons",
+    "kg": "kg kgs kilogram kilograms kilogramme kilogrammes kilo kilos",
     "g": "g gram grams", "lb": "lb lbs pound pounds",
     "l": "l litre litres liter liters ltr",
     "months": "month months mth mths", "week": "week weeks wk wks", "day": "day days", "hour": "hour hours hr hrs",
@@ -134,6 +134,21 @@ def canon_unit(u: str) -> str:
 def is_unit(u: str) -> bool:
     """True for a unit the table holds."""
     return unit_key(u) in _CANON
+
+
+#: The units themselves, as the table names them.
+BILL_UNITS = frozenset(_CANON.values())
+
+
+def bill_unit(cell: Any) -> str:
+    """The unit a bill's unit cell states, by the one table ("Sq. Mtrs" and
+    "m2", "No's" and "nr"); the word as it stands when the table does not hold
+    it, "" for a cell that states none."""
+    text = "" if cell is None else str(cell).strip()
+    if text.lower() in ("nan", "none") or not re.search(r"[^\W_]|%", text):  # "-" states no unit
+        return ""
+    plain = re.sub(r"['\u2019]", "", text)
+    return canon_unit(plain if is_unit(plain) else text)
 
 
 #: One word for two weights, a metric and a short ton: never turned into another unit.

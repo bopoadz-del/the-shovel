@@ -81,16 +81,11 @@ async def handle_generate_wbs(call: ToolCall) -> dict:
             "ok": False,
             "result": {"status": "error", "error": f"construction unavailable: {e}"},
         }
-    # Coerce target_count if the provider shipped it as a string ("30" → 30).
-    tc_raw = args.get("target_count", 200)
-    try:
-        tc = int(tc_raw) if tc_raw not in (None, "") else 200
-    except (TypeError, ValueError):
-        tc = 200
     from app.lib.wbs_duration_overrides import collect_overrides
     params = {
         "brief": args.get("brief") or user_message or "",
-        "target_count": tc,
+        # As given (a provider may send "30"); none given is none stated.
+        "target_count": args.get("target_count"),
         "project_type": args.get("project_type"),
         # The model states the type, as in the workflow of this name: none is
         # read out of the brief's wording for it.

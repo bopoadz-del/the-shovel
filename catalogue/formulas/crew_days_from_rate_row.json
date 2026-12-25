@@ -64,6 +64,16 @@
         "main": false
       },
       {
+        "name": "crew_day_hours",
+        "unit": "h",
+        "main": false
+      },
+      {
+        "name": "flag",
+        "unit": "",
+        "main": false
+      },
+      {
         "name": "not_covered",
         "unit": "",
         "main": false

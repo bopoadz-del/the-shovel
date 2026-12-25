@@ -4,7 +4,7 @@ import asyncio
 import logging
 import os
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -52,6 +52,74 @@ def _predecessor_ids(raw: Any) -> Optional[List[Dict[str, Any]]]:
         else:
             return None
     return deps
+
+
+def _stated_number(text: Any) -> Optional[float]:
+    """The number a schedule file states in a cell, None for a blank one. A
+    cell that states something else raises: it is never read as 0."""
+    if text is None or not str(text).strip():
+        return None
+    return float(str(text).strip())
+
+
+def _day_of(stamp: Any) -> Optional[date]:
+    """The calendar day of a date a schedule file states, None without one."""
+    text = str(stamp or "").strip()
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).date() if text else None
+
+
+def _programme_days(activities: List[Dict]) -> Optional[int]:
+    """Calendar days from the earliest start to the latest finish the file
+    states, both end days counted. None when it states no start or no finish,
+    or one that cannot be read as a date."""
+    try:
+        starts = [d for d in (_day_of(a.get("start")) for a in activities) if d]
+        finishes = [d for d in (_day_of(a.get("finish")) for a in activities) if d]
+    except ValueError as exc:
+        logger.warning("programme length not worked, a date is not readable: %s", exc)
+        return None
+    if not starts or not finishes:
+        return None
+    return (max(finishes) - min(starts)).days + 1
+
+
+def _on_critical_path(act: Dict) -> Optional[bool]:
+    """Whether an activity is critical: the mark it carries (``is_critical``
+    from the file readers, ``critical`` from the network pass), else its own
+    stated float. None is not known: the file gives neither, as for work that
+    is finished, and that is never read as "not critical"."""
+    for mark in ("is_critical", "critical"):
+        if act.get(mark) is not None:
+            return bool(act[mark])
+    return None if act.get("total_float") is None else act["total_float"] <= 0
+
+
+#: The three things a file can say of an activity, in words.
+_CRITICAL_WORD = {True: "critical", False: "not critical", None: "not known"}
+
+
+def _event_days(event: Dict) -> float:
+    """The delay days an event states, a part of a day kept; 0 when it states none."""
+    days = float(event.get("delay_days") or 0)
+    return int(days) if days.is_integer() else days
+
+
+#: Names of a contract milestone, whole words, read only for an activity the
+#: file gives neither a type nor a duration.
+_MILESTONE_NAME_RE = re.compile(
+    r"\b(?:milestones?|(?:substantial|practical)\s+completions?|hand[\s-]?overs?)\b", re.IGNORECASE)
+
+
+def _is_milestone(act: Dict) -> bool:
+    """A milestone is an activity the file types as one (P6 ``TT_Mile`` and
+    ``TT_FinMile``, "Start Milestone") or, with no type, one of no duration.
+    Its name decides only when the file states neither."""
+    kind = str(act.get("type") or "").strip()
+    if kind:
+        return "mile" in kind.lower()
+    if act.get("duration") is not None:
+        return act["duration"] == 0
+    return bool(_MILESTONE_NAME_RE.search(str(act.get("name") or "")))
 
 
 def _network_pass(activities: List[Dict]) -> Optional[Tuple[List[Dict], int]]:
@@ -387,20 +455,26 @@ class ConstructionContainer(
         
             activities = []
             for activity in root.findall('.//Activity') if root else []:
+                total_float = _stated_number(activity.findtext('TotalFloat'))
                 act_data = {
                     "id": activity.findtext('ID', ''),
                     "name": activity.findtext('Name', ''),
                     "start": activity.findtext('Start', ''),
                     "finish": activity.findtext('Finish', ''),
-                    "duration": activity.findtext('Duration', 0),
-                    "total_float": activity.findtext('TotalFloat', 0),
-                    "percent_complete": activity.findtext('PercentComplete', 0)
+                    "type": activity.findtext('Type', ''),
+                    "duration": _stated_number(activity.findtext('Duration')),
+                    # A float the file does not state is not known: never 0,
+                    # which would call the activity critical.
+                    "total_float": total_float,
+                    "is_critical": None if total_float is None else total_float <= 0,
+                    "percent_complete": _stated_number(activity.findtext('PercentComplete')) or 0
                 }
                 activities.append(act_data)
         
             return {
                 "status": "success",
                 "file_type": "xml",
+                "project_duration": _programme_days(activities),
                 "activities": activities
             }
         except Exception as e:
@@ -435,14 +509,17 @@ class ConstructionContainer(
         duration = 0
         if network is not None:
             duration = network_duration
-        elif critical_activities:
-            try:
-                start_dates = [datetime.fromisoformat(a.get("start", "").replace('Z', '+00:00')) for a in critical_activities if a.get("start")]
-                finish_dates = [datetime.fromisoformat(a.get("finish", "").replace('Z', '+00:00')) for a in critical_activities if a.get("finish")]
-                if start_dates and finish_dates:
-                    duration = (max(finish_dates) - min(start_dates)).days
-            except Exception:
-                duration = sum(a.get("duration", 0) for a in critical_activities) / 8
+            path_duration = network_duration
+        else:
+            # The length is the whole programme's, by the dates the file states.
+            # The critical activities have their own: finished work, whose float
+            # a file leaves blank, is not among them.
+            path_duration = _programme_days(critical_activities)
+            if path_duration is None:
+                # dates written in a way nobody can read: the critical work's own hours, in days
+                dated = any(a.get("start") or a.get("finish") for a in critical_activities)
+                path_duration = sum(a.get("duration") or 0 for a in critical_activities) / 8 if dated else 0
+            duration = _programme_days(activities) or path_duration
     
         avg_float = sum(a["total_float"] for a in stated) / len(stated) if stated else None
         # Near-critical needs a band the caller chose; none is assumed.
@@ -458,8 +535,10 @@ class ConstructionContainer(
         return {
             "critical_path": [a["id"] for a in critical_activities],
             "critical_path_activities": critical_activities,
-            "critical_path_duration": duration,
+            "critical_path_duration": path_duration,
             "critical_count": len(critical_activities),
+            # neither critical nor clear of it: the file states no float for them
+            "critical_not_known_count": len(activities) - len(stated),
             "near_critical_count": (None if near_critical is None
                                     else len(near_critical)),
             "near_critical_activities": (None if near_critical is None
@@ -471,9 +550,8 @@ class ConstructionContainer(
         }
     def _extract_milestones(self, schedule_data: Dict) -> List[Dict]:
         milestones = []
-        for act in schedule_data.get("activities", [])[:100]:
-            name = act.get("name", "").lower()
-            if any(k in name for k in ["milestone", "substantial completion", "practical completion", "handover", "start", "finish"]):
+        for act in schedule_data.get("activities", []):
+            if _is_milestone(act):
                 milestones.append({"id": act.get("id"), "name": act.get("name"), "date": act.get("start") or act.get("finish")})
         return milestones
     def _generate_schedule_recommendations(self, cpm: Dict, delay_analysis: Optional[Dict]) -> List[str]:
@@ -489,7 +567,8 @@ class ConstructionContainer(
         try:
             s = datetime.fromisoformat(start.replace('Z', '+00:00'))
             f = datetime.fromisoformat(finish.replace('Z', '+00:00'))
-            return max(0, (f - s).days)
+            # both end days counted, as _programme_days counts them
+            return max(0, (f.date() - s.date()).days + 1)
         except Exception:
             return 0
     def _calculate_date_diff(self, date1: str, date2: str) -> int:
@@ -1336,25 +1415,86 @@ class ConstructionContainer(
             risks.append("Notice not given - time bar risk")
         return risks
     def _run_time_impact_analysis(self, baseline: Dict, updated: Dict, events: List[Dict]) -> Dict:
+        by_id = {a.get("id"): a for a in baseline.get("activities", [])}
         impacted_durations = []
         for event in events:
-            activity = next((a for a in baseline.get("activities", []) if a["id"] == event.get("activity_id")), None)
+            mark = self._event_is_critical(event, baseline)
+            activity = by_id.get(event.get("activity_id")) if event.get("activity_id") else None
             if activity:
-                original_duration = activity.get("duration", 0)
-                delay = event.get("delay_days", 0)
-                impacted_durations.append({"activity": activity["id"], "original": original_duration, "delay_added": delay, "new_duration": original_duration + delay, "critical": activity.get("critical", False)})
+                # In days, as the delay is: the reader's ``duration`` is in hours.
+                original_duration = activity.get("duration_days", activity.get("duration")) or 0
+                delay = _event_days(event)
+                impacted_durations.append({"activity": activity["id"], "original": original_duration, "delay_added": delay, "new_duration": original_duration + delay, "critical": mark})
+            elif mark:  # critical by its own word, on work the baseline does not hold
+                impacted_durations.append({"activity": event.get("activity_id"), "original": None, "delay_added": _event_days(event), "new_duration": None, "critical": True})
         critical_delays = [d for d in impacted_durations if d["critical"]]
-        total_delay = sum(d["delay_added"] for d in critical_delays)
-        return {"method": "Time Impact Analysis", "total_delay_days": total_delay, "impacted_activities": len(impacted_durations), "critical_path_impacts": critical_delays, "methodology_notes": "Delays inserted into baseline CPM, network recalculated"}
+        sorted_out = self._sort_events_by_critical(events, baseline, updated)
+        return {"method": "Time Impact Analysis", "total_delay_days": sorted_out["total"], "impacted_activities": len(impacted_durations), "critical_path_impacts": critical_delays, **sorted_out["said"], "methodology_notes": "The delay days of the events on critical baseline activities are added; the network is not recalculated, so a delay longer than an activity's float is not counted"}
+    @staticmethod
+    def _event_is_critical(event: Dict, schedule: Dict) -> Optional[bool]:
+        """Whether a delay event hit the critical path: as the event says, else
+        as the schedule marks the activity the event names. None is not known:
+        the event names no activity of the schedule, or the file states no
+        float for it."""
+        said = event.get("critical")
+        if isinstance(said, str):  # a word in place of true or false
+            said = {"true": True, "yes": True, "false": False, "no": False}.get(said.strip().lower())
+        if said is not None:
+            return bool(said)
+        named = event.get("activity_id")
+        marks = [_on_critical_path(a) for a in schedule.get("activities", [])
+                 if named and a.get("id") == named]
+        return marks[0] if marks else None
+    def _sort_events_by_critical(self, events: List[Dict], schedule: Dict, other: Dict) -> Dict:
+        """The events in three groups, one rule for the four delay methods:
+        ``critical``, those on an activity whose float ``schedule`` does not
+        state (``not_known``), and the rest. ``said`` is what an answer carries
+        of the ones that could not be judged. ``total`` is the critical events'
+        days, and None while an event with days on it is not known: leaving it
+        out would call it not critical. An event tied to no activity of the
+        schedule is named and adds nothing, whatever the method."""
+        ids = {a.get("id") for a in schedule.get("activities", [])}
+        critical, not_known, no_activity = [], [], []
+        for event in events:
+            mark = self._event_is_critical(event, schedule)
+            if mark:
+                critical.append(event)
+            elif mark is None:
+                (not_known if event.get("activity_id") in ids else no_activity).append(event)
+
+        def named(event: Dict) -> Dict:
+            return {"event": event.get("description") or event.get("id", "(unnamed)"),
+                    "activity": event.get("activity_id"), "delay_days": _event_days(event)}
+        known_days = sum(_event_days(e) for e in critical)
+        open_days = sum(_event_days(e) for e in not_known)
+        said: Dict[str, Any] = {}
+        if not_known:
+            said["critical_not_known"] = [
+                {**named(e), "in_the_other_programme": _CRITICAL_WORD[self._event_is_critical(e, other)]}
+                for e in not_known]
+            said["critical_not_known_note"] = (
+                f"The programme states no float for the activities of these events, so whether their {open_days} "
+                f"days hit the critical path is not known; the events known to be critical come to {known_days} "
+                "days. Give critical as true or false on each event to settle it.")
+        if no_activity:
+            said["events_on_no_activity"] = [named(e) for e in no_activity]
+            said["events_on_no_activity_note"] = (
+                f"These events name no activity of the programme, so their {sum(map(_event_days, no_activity))} days "
+                "are not in the total. Give the activity_id as the programme writes it, or critical as true or "
+                "false, on each event to settle it.")
+        return {"critical": critical, "said": said, "open_days": open_days,
+                "total": None if open_days else known_days}
     def _run_windows_analysis(self, baseline: Dict, updated: Dict, events: List[Dict]) -> Dict:
         windows = self._group_events_into_windows(events)
         window_results = []
         cumulative_delay = 0
         for window in windows:
-            window_delay = sum(e.get("delay_days", 0) for e in window["events"] if e.get("critical", False))
-            cumulative_delay += window_delay
-            window_results.append({"period": window["period"], "events_count": len(window["events"]), "this_period_delay": window_delay, "cumulative_delay": cumulative_delay, "float_consumed": window_delay * 0.5})
-        return {"method": "Windows Analysis", "total_delay_days": cumulative_delay, "windows_analyzed": len(window_results), "window_details": window_results, "methodology_notes": "Schedule divided into time windows, delay apportioned per period"}
+            window_delay = self._sort_events_by_critical(window["events"], baseline, updated)["total"]
+            # from the first window that is not known, the running total is not known
+            cumulative_delay = None if window_delay is None or cumulative_delay is None else cumulative_delay + window_delay
+            window_results.append({"period": window["period"], "events_count": len(window["events"]), "this_period_delay": window_delay, "cumulative_delay": cumulative_delay})
+        said = self._sort_events_by_critical(events, baseline, updated)["said"]
+        return {"method": "Windows Analysis", "total_delay_days": cumulative_delay, "windows_analyzed": len(window_results), "window_details": window_results, **said, "methodology_notes": "Schedule divided into time windows, delay apportioned per period"}
     def _group_events_into_windows(self, events: List[Dict]) -> List[Dict]:
         """Bucket events into calendar-month windows by their `date` field.
 
@@ -1363,16 +1503,15 @@ class ConstructionContainer(
         On a real claim with unevenly-distributed events that silently
         mixed calendar months.
         """
-        sorted_events = sorted(events, key=lambda x: str(x.get("date", "")))
+        sorted_events = sorted(events, key=lambda x: str(x.get("date") or x.get("start_date") or "~"))
         buckets: Dict[str, List[Dict]] = {}
         order: List[str] = []
         for event in sorted_events:
-            date_str = str(event.get("date", "")).strip()
-            if not date_str:
-                continue
+            date_str = str(event.get("date") or event.get("start_date") or "").strip()
             # Take the YYYY-MM prefix as the bucket key. Tolerates full ISO
-            # ('2026-03-15T...') or date-only ('2026-03-15') formats.
-            key = date_str[:7]
+            # ('2026-03-15T...') or date-only ('2026-03-15') formats. An event
+            # with no date keeps its days, in a window that says so.
+            key = date_str[:7] or "no date given"
             if key not in buckets:
                 buckets[key] = []
                 order.append(key)
@@ -1389,14 +1528,17 @@ class ConstructionContainer(
         for events affecting critical activities. Compare against the
         as-built duration to identify model bias.
         """
-        baseline_duration = baseline.get("project_duration", 0)
-        as_built_duration = updated.get("project_duration", 0)
+        baseline_duration = baseline.get("project_duration")
+        as_built_duration = updated.get("project_duration")
 
         # Only critical-path events add to the predicted impacted duration.
-        critical_events = [e for e in events if e.get("critical", False)]
-        added_delay = sum(int(e.get("delay_days", 0)) for e in critical_events)
-        predicted_duration = baseline_duration + added_delay
-        model_bias = predicted_duration - as_built_duration
+        sorted_out = self._sort_events_by_critical(events, baseline, updated)
+        critical_events, added_delay = sorted_out["critical"], sorted_out["total"]
+        # A programme whose file states no dates has no duration, never one of 0.
+        predicted_duration = (None if baseline_duration is None or added_delay is None
+                              else baseline_duration + added_delay)
+        model_bias = (None if predicted_duration is None or as_built_duration is None
+                      else predicted_duration - as_built_duration)
 
         return {
             "method": "Impacted As-Planned",
@@ -1406,10 +1548,11 @@ class ConstructionContainer(
                 {
                     "event": e.get("description") or e.get("id", "(unnamed)"),
                     "date": e.get("date"),
-                    "delay_days": int(e.get("delay_days", 0)),
+                    "delay_days": _event_days(e),
                 }
                 for e in critical_events
             ],
+            **sorted_out["said"],
             "baseline_duration": baseline_duration,
             "predicted_impacted_duration": predicted_duration,
             "as_built_duration": as_built_duration,
@@ -1424,18 +1567,30 @@ class ConstructionContainer(
     def _analyze_critical_path_changes(self, baseline: Dict, updated: Dict) -> Dict:
         baseline_acts = baseline.get("activities", [])
         updated_acts = updated.get("activities", [])
-        baseline_critical_ids = {a["id"] for a in baseline_acts if a.get("critical")}
-        updated_critical_ids = {a["id"] for a in updated_acts if a.get("critical")}
-        added = sorted(updated_critical_ids - baseline_critical_ids)
-        removed = sorted(baseline_critical_ids - updated_critical_ids)
+        was = {a["id"]: _on_critical_path(a) for a in baseline_acts}
+        now = {a["id"]: _on_critical_path(a) for a in updated_acts}
+        # An activity one of the files states no float for did not join or leave
+        # the path as far as anybody can tell: it is named as not known. One that
+        # stands in a single file did, by being added or taken out.
+        not_known = {i for i in {*was, *now} if was.get(i, False) is None or now.get(i, False) is None}
+        baseline_critical_ids = {i for i, mark in was.items() if mark}
+        updated_critical_ids = {i for i, mark in now.items() if mark}
+        added = sorted(updated_critical_ids - baseline_critical_ids - not_known)
+        removed = sorted(baseline_critical_ids - updated_critical_ids - not_known)
         unchanged = sorted(baseline_critical_ids & updated_critical_ids)
         return {
             "baseline_critical_count": len(baseline_critical_ids),
             "updated_critical_count": len(updated_critical_ids),
-            "critical_path_unchanged": len(removed) == 0 and len(added) == 0,
+            # None: no change is known, and some activities cannot be compared
+            "critical_path_unchanged": False if removed or added else None if not_known else True,
             "newly_critical": added[:50],
             "no_longer_critical": removed[:50],
             "unchanged_critical": unchanged[:50],
+            "critical_not_known_count": len(not_known),
+            "critical_not_known": [
+                {"activity": i, "baseline": _CRITICAL_WORD[was[i]] if i in was else "not in the programme",
+                 "updated": _CRITICAL_WORD[now[i]] if i in now else "not in the programme"}
+                for i in sorted(not_known, key=str)[:50]],
         }
     def _parse_event_date(self, val):
         """Parse a delay-event date string into a ``date`` object, or None."""

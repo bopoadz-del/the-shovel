@@ -17,7 +17,7 @@ from app.agents.driver.render import _label_without_unit, _outputs, currency_uni
 from app.agents.runtime import _format_deterministic_cost_calc
 from app.lib.construction_formulas import describe_calculation_params
 
-RATIOS = dict(supervisors_per_hse_officer=4, staff_per_document_controller=10)
+RATIOS = dict(supervisors_per_hse_officer=4, supervisors_per_document_controller=10)
 
 
 # --- supervision_ratio --------------------------------------------------
@@ -27,7 +27,7 @@ def test_supervision_blank_quantity_ratio_is_asked_for(blank):
     assert out["needs_input"] == ["concrete_m3_per_supervisor"]
 
 
-@pytest.mark.parametrize("missing", ["supervisors_per_hse_officer", "staff_per_document_controller"])
+@pytest.mark.parametrize("missing", ["supervisors_per_hse_officer", "supervisors_per_document_controller"])
 @pytest.mark.parametrize("blank", [None, ""])
 def test_supervision_staff_ratios_are_asked_for_once_supervisors_result(missing, blank):
     kw = dict(RATIOS, **{missing: blank})
@@ -352,7 +352,7 @@ def test_fallback_headline_carries_the_result_currency(cur):
 @pytest.mark.parametrize("q,ratio,hse_r,dc_r,docs", [(2000, 250, 4, 10, 1), (3000, 250, 4, 3, 4)])
 def test_document_controllers_use_their_own_ratio(q, ratio, hse_r, dc_r, docs):
     out = supervision_ratio(area_m2=q, area_m2_per_supervisor=ratio,
-                            supervisors_per_hse_officer=hse_r, staff_per_document_controller=dc_r)
+                            supervisors_per_hse_officer=hse_r, supervisors_per_document_controller=dc_r)
     assert out["document_controllers"] == docs
     assert out["total_supervision_staff"] == out["total_supervisors"] + out["hse_officers"] + docs
 

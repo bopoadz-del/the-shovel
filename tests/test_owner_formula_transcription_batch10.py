@@ -397,12 +397,12 @@ def test_risk_refuses_a_rating_outside_1_to_5(p, i):
     # ceil(12000/2500)=5 ; 30000/10000=3 ; total 8 ; HSE ceil(8/4)=2 ; DC ceil(8/6)=2 ; 12
     ({"concrete_m3": 12000, "area_m2": 30000, "concrete_m3_per_supervisor": 2500,
       "area_m2_per_supervisor": 10000, "supervisors_per_hse_officer": 4,
-      "staff_per_document_controller": 6},
+      "supervisors_per_document_controller": 6},
      {"civil_supervisors": 5, "general_supervisors": 3, "total_supervisors": 8,
       "hse_officers": 2, "document_controllers": 2, "total_supervision_staff": 12}),
     # ceil(900/400)=3 ; HSE ceil(3/7)=1 ; DC ceil(3/2)=2 ; 6
     ({"structural_steel_t": 900, "steel_t_per_supervisor": 400,
-      "supervisors_per_hse_officer": 7, "staff_per_document_controller": 2},
+      "supervisors_per_hse_officer": 7, "supervisors_per_document_controller": 2},
      {"structural_supervisors": 3, "total_supervisors": 3,
       "hse_officers": 1, "document_controllers": 2, "total_supervision_staff": 6}),
 ])
@@ -417,7 +417,7 @@ def test_supervision_staff(kw, want):
 
 @pytest.mark.parametrize("kw,missing", [
     ({"structural_steel_t": 900, "steel_t_per_supervisor": 400}, "supervisors_per_hse_officer"),
-    ({"concrete_m3": 500, "supervisors_per_hse_officer": 4, "staff_per_document_controller": 6},
+    ({"concrete_m3": 500, "supervisors_per_hse_officer": 4, "supervisors_per_document_controller": 6},
      "concrete_m3_per_supervisor"),
 ])
 def test_supervision_refuses_a_missing_ratio(kw, missing):

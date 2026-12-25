@@ -38,7 +38,7 @@ def _staff(result: dict) -> str:
         {"id": "D", "duration": 4, "predecessors": ["B", "C"]}]}, _network),
     ("supervision_ratio", {"concrete_m3": 6000, "concrete_m3_per_supervisor": 2000,
                            "supervisors_per_hse_officer": 3,
-                           "staff_per_document_controller": 10}, _staff),
+                           "supervisors_per_document_controller": 10}, _staff),
 ])
 def test_calculation_example_is_what_run_calculation_gives(name, params, words):
     ran = run_calculation(name, params)

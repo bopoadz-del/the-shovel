@@ -80,7 +80,9 @@ def _network_links(raw: Any) -> List[Dict[str, Any]]:
     A predecessor is given as an id (``"A"``), a comma-separated string of
     ids (``"A, B"``) or a mapping with ``id`` and, optionally, ``type``
     (FS/SS/FF/SF) and ``lag`` in working days, or a list or tuple of any of
-    those (a sequence is read item by item, never as its printed text).
+    those (a sequence is read item by item, never as its printed text). A
+    mapping that names no activity gives a link with an empty id, which the
+    network refuses by the activity it stands on.
     Nothing is assumed beyond what the CPM convention itself defines: a link
     with no type is FS and a link with no lag has none. A mapping's id is
     kept exactly as written, and so is an id given on its own as text (alone
@@ -94,8 +96,8 @@ def _network_links(raw: Any) -> List[Dict[str, Any]]:
     links: List[Dict[str, Any]] = []
     for item in items:
         if isinstance(item, dict):
-            pid = item.get("id", item.get("predecessor_id"))
-            links.append({"predecessor_id": str(pid),
+            pid = item.get("id") if item.get("id") not in (None, "") else item.get("predecessor_id")
+            links.append({"predecessor_id": "" if pid is None else str(pid),
                           "type": str(item.get("type") or "FS").strip().upper(),
                           "lag": item.get("lag") or 0})
         else:
@@ -197,7 +199,9 @@ def cpm_network(activities: List[Dict], project_start: Optional[str] = None,
     states a ``project_start`` (an ISO date), on the caller's ``calendar``
     (``work_weekdays`` Monday=0, ``holidays``), which is then required: no
     working week is assumed; near-critical activities are named only inside a band the caller
-    chose. A refusal names its kind in ``error_type`` (a loop in the network
+    chose. A finish date is the working day AFTER the last one worked;
+    ``last_worked_day`` and ``project_last_worked_day`` are the days the work
+    ends on. A refusal names its kind in ``error_type`` (a loop in the network
     is ``CircularDependencyError``) so a caller never reads the prose."""
     import json
 
@@ -229,9 +233,11 @@ def cpm_network(activities: List[Dict], project_start: Optional[str] = None,
         if dur_f < 0 or dur_f != int(dur_f):
             return {"error": f"activity {aid} duration {dur} is not a whole number of "
                              f"working days >= 0."}
+        links = _network_links(act.get("predecessors"))
+        if any(not link["predecessor_id"].strip() for link in links):
+            return {"error": f"activity {aid} has a predecessor with no id: say which activity it follows."}
         rows.append({"id": aid, "name": str(act.get("name") or ""),
-                     "duration": int(dur_f),
-                     "predecessors": _network_links(act.get("predecessors"))})
+                     "duration": int(dur_f), "predecessors": links})
     _join_links_to_ids(rows)
 
     settings: Dict[str, Any] = {"activities": rows}
@@ -280,6 +286,8 @@ def cpm_network(activities: List[Dict], project_start: Optional[str] = None,
         row.update({f"{key}_date": getattr(r, key).isoformat()
                     for key in ("early_start", "early_finish", "late_start", "late_finish")
                     if getattr(r, key) is not None})
+        if r.last_worked_day is not None:
+            row["last_worked_day"] = r.last_worked_day.isoformat()
         table.append(row)
         working.append(
             f"{r.id}: EF = ES + d = {r.early_start_day} + {r.duration} = "
@@ -287,7 +295,8 @@ def cpm_network(activities: List[Dict], project_start: Optional[str] = None,
             f"{r.late_start_day}; TF = LS - ES = {r.late_start_day} - "
             f"{r.early_start_day} = {r.total_float}; FF = {r.free_float}"
             + (" (critical)" if r.is_critical else ""))
-    dated = ({"project_finish": out.project_finish.isoformat()}
+    dated = ({"project_finish": out.project_finish.isoformat(),
+              "project_last_worked_day": out.project_last_worked_day.isoformat()}
              if out.project_finish is not None else {})
     banded = ({"near_critical": out.near_critical,
                "near_critical_band_days": out.near_critical_band_days}
@@ -302,7 +311,10 @@ def cpm_network(activities: List[Dict], project_start: Optional[str] = None,
         "working": working,
         "standard": "CPM forward and backward pass",
         "note": (f"Project duration = max EF = {out.project_duration} working days; "
-                 "offsets are working days from the start of the first activity."),
+                 "offsets are working days from the start of the first activity."
+                 + (f" The last day worked is {out.project_last_worked_day.isoformat()}; project_finish "
+                    "and every finish date are the working day after the last one worked."
+                    if dated else "")),
     }
 
 
@@ -534,7 +546,7 @@ def _must_be_positive(field: str, value: float, required: list) -> dict:
     outputs={
         'productivity': '1/man-hour',
         'required_manpower': '-',
-        'manhours_required': 'h',
+        'manhours_required': 'man-hour',
         'mandays_required': 'man-day',
         'daily_required_production': '-',
         'duration': 'days',

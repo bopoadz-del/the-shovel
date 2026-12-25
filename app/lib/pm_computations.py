@@ -9,6 +9,7 @@ offset conventions.
 
 import logging
 import math
+import re
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -250,6 +251,7 @@ def compute_cpm(data: CPMInput) -> CPMOutput:
         results=results,
         project_duration=project_duration,
         project_finish=proj(project_duration),
+        project_last_worked_day=last_worked_day(cal, start, project_duration),
         critical_path=[r.id for r in critical],
         critical_percentage=round(len(critical) / len(results) * 100, 1),
         near_critical=near,
@@ -321,6 +323,7 @@ def run_cpm(data: CPMInput) -> CPMOutput:
         ) for r in rows],
         project_duration=result["project_duration"],
         project_finish=result.get("project_finish"),
+        project_last_worked_day=result.get("project_last_worked_day"),
         critical_path=list(result.get("critical_path") or []),
         critical_percentage=result.get("critical_percentage") or 0.0,
         near_critical=result.get("near_critical"),
@@ -390,7 +393,9 @@ def duration_days_from_rate(
     for key in _DURATION_RESULT_KEYS:
         value = result.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-            return int(math.ceil(value)), None, envelope
+            from app.lib.formula_registry import whole_up
+
+            return whole_up(value), None, envelope
     return None, None, envelope
 
 
@@ -672,12 +677,32 @@ _XER_PRED_TYPE = {
 }
 
 
-def _xer_hours(value) -> float:
-    """Parse an .xer hour-count cell; a malformed cell defaults to 0 rather
-    than aborting the whole import."""
+def xer_number(value: Any) -> Optional[float]:
+    """The number an .xer cell states, None for a blank cell. P6 writes the
+    decimal mark of the machine it runs on, so "8,5" is 8.5; "1,250" and
+    "1,250.5" group their thousands. A cell that states anything else raises:
+    it is never read as 0."""
+    text = str(value if value is not None else "").strip()
+    if not text:
+        return None
+    if re.fullmatch(r"[-+]?\d{1,3}(,\d{3})+(\.\d+)?", text):
+        text = text.replace(",", "")
+    elif re.fullmatch(r"[-+]?\d+,\d+", text):
+        text = text.replace(",", ".")
+    number = float(text)
+    if not math.isfinite(number):
+        raise ValueError(f"{text!r} is not a number")
+    return number
+
+
+def _xer_hours(row: Dict[str, Any], key: str, owner: Any, not_read: List[str]) -> float:
+    """The hours (or quantity) in one cell of a row, 0 where the file leaves
+    it blank. A cell that is no number does not abort the import: it counts 0
+    and is named on ``not_read``, so no caller takes it for a stated 0."""
     try:
-        return float(value or 0)
-    except (TypeError, ValueError):
+        return xer_number(row.get(key)) or 0.0
+    except ValueError:
+        not_read.append(f"{key} of {owner} reads {row.get(key)!r}, which is not a number")
         return 0.0
 
 
@@ -739,10 +764,16 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
       Time-phased loading driven by these reflects what P6 actually planned;
       see :func:`histogram_from_taskrsrc`.
 
+    * ``network_not_known`` / ``work_not_known`` — the cells of the network
+      and of the assignments that are no number, each named. They count 0
+      here, so a caller says so or does not work the network from them.
+
     A lag is counted on the predecessor's calendar, as P6 schedules it unless
     told otherwise.
     """
     tables = _tokenize_xer_tables(text)
+    network: List[str] = []  # durations, lags, working days
+    work: List[str] = []     # quantities of the assignments
 
     # --- CALENDAR: clndr_id -> {name, hours_per_day} --------------------
     calendars: Dict[str, Dict[str, Any]] = {}
@@ -750,7 +781,7 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
         cid = r.get("clndr_id")
         if not cid:
             continue
-        hpd = _xer_hours(r.get("day_hr_cnt"))
+        hpd = _xer_hours(r, "day_hr_cnt", f"calendar {r.get('clndr_name') or cid}", network)
         calendars[cid] = {
             "name": r.get("clndr_name") or "",
             "hours_per_day": hpd if hpd > 0 else float(_HOURS_PER_DAY),
@@ -798,6 +829,8 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
             "calendars_parsed": calendars,
             "task_resources": [],
             "resources": resources,
+            "network_not_known": network,
+            "work_not_known": work,
         }
 
     # task_id -> task_code (human-readable id used as Activity.id)
@@ -814,7 +847,7 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
             continue
         ptype = _XER_PRED_TYPE.get(r.get("pred_type", "PR_FS"),
                                    DependencyType.FS)
-        lag_days = round(_xer_hours(r.get("lag_hr_cnt")) / _hpd_for(clndr_by_tid.get(pred_tid)))
+        lag_days = round(_xer_hours(r, "lag_hr_cnt", f"the link from {pred_code} to {code_by_tid.get(tid) or tid}", network) / _hpd_for(clndr_by_tid.get(pred_tid)))
         preds_by_tid.setdefault(tid, []).append(Dependency(
             predecessor_id=pred_code, type=ptype, lag=int(lag_days),
         ))
@@ -823,7 +856,7 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
     for r in task_rows:
         tid = r.get("task_id")
         hpd = _hpd_for(clndr_by_tid.get(tid))
-        dur_days = round(_xer_hours(r.get("target_drtn_hr_cnt")) / hpd)
+        dur_days = round(_xer_hours(r, "target_drtn_hr_cnt", f"activity {code_by_tid.get(tid) or tid}", network) / hpd)
         activities.append(Activity(
             id=code_by_tid.get(tid) or tid,
             name=r.get("task_name") or "",
@@ -843,8 +876,8 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
             "task_id": tid,
             "task_code": code_by_tid.get(tid),
             "rsrc_id": r.get("rsrc_id") or "",
-            "target_qty": _xer_hours(r.get("target_qty")),
-            "remain_qty": _xer_hours(r.get("remain_qty")),
+            "target_qty": _xer_hours(r, "target_qty", f"a resource of activity {code_by_tid.get(tid) or tid}", work),
+            "remain_qty": _xer_hours(r, "remain_qty", f"a resource of activity {code_by_tid.get(tid) or tid}", work),
             "start_date": _parse_xer_date(
                 r.get("target_start_date") or r.get("act_start_date")
             ),
@@ -859,6 +892,8 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
         "calendars_parsed": calendars,
         "task_resources": task_resources,
         "resources": resources,
+        "network_not_known": network,
+        "work_not_known": work,
     }
 
 
@@ -884,14 +919,13 @@ def histogram_from_taskrsrc(
     """Time-phase real P6 ``TASKRSRC`` rows into a :class:`ResourceHistogram`.
 
     Each row contributes ``target_qty`` man-hours spread uniformly across its
-    [start_date, end_date] span, bucketed into periods; ``peak_total`` is the
+    activity's early dates in ``results`` (``early_start_day`` to
+    ``early_finish_day``), bucketed into periods. The assignment's own
+    ``start_date`` and ``end_date`` are not used, and a row whose activity has
+    no CPM result is not placed. ``peak_total`` is the
     busiest day's headcount on the same day-level rule the synthetic branch
     uses, so the peak is in persons even though the period totals are in
-    man-hours. When a row has no
-    dates (P6 sometimes omits them for unstarted activities), the helper
-    falls back to the matching CPM ``early_start_day..early_finish_day`` span
-    from ``results`` — this is the only reason ``results``/``activities`` are
-    optional inputs. ``rsrc_id`` doubles as the trade label since TASKRSRC
+    man-hours. ``rsrc_id`` doubles as the trade label since TASKRSRC
     does not name a discipline directly.
     """
     es_ef = {r.id: (r.early_start_day, r.early_finish_day)

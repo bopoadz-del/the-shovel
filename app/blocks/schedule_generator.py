@@ -20,9 +20,7 @@ class ScheduleGeneratorBlock(UniversalBlock):
     tags = ["domain", "construction", "schedule", "wbs", "l2"]
     requires = []
 
-    default_config = {
-        "default_target_count": 200,
-    }
+    default_config: Dict[str, Any] = {}
 
     async def process(self, input_data: Any, params: Dict = None) -> Dict:
         """Generate an L2 schedule.
@@ -30,7 +28,7 @@ class ScheduleGeneratorBlock(UniversalBlock):
         Input fields (passed in ``input_data`` or ``params``):
           * ``brief``: project description
           * ``project_type``: data_center, building, infrastructure, ...
-          * ``target_count``: desired activity count (clamped 20..1000)
+          * ``target_count``: activity count asked for, repeated beside the count built
           * ``start_date``: ISO date string
           * ``procurement_lead_times``: optional list of long-lead items
           * ``target_milestones``: optional list of target milestones
@@ -43,8 +41,7 @@ class ScheduleGeneratorBlock(UniversalBlock):
             or params.get("brief")
             or "Generic construction project.",
             "target_count": data.get("target_count")
-            or params.get("target_count")
-            or self.config.get("default_target_count", 200),
+            or params.get("target_count"),
             "project_type": data.get("project_type") or params.get("project_type"),
             "start_date": data.get("start_date") or params.get("start_date"),
             "procurement_lead_times": data.get("procurement_lead_times")

@@ -44,7 +44,6 @@ Excel writers consume it unchanged.
 from __future__ import annotations
 
 import logging
-import math
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -152,6 +151,12 @@ _AFTER_POUR_RX = re.compile(
     re.IGNORECASE,
 )
 
+# Work that stands before the trades of the building itself: every package of
+# CONSTRUCTION_SEQUENCE up to the foundations (mobilization, clearance,
+# excavation, piling). It is programmed first whatever part it belongs to.
+_BEFORE_THE_BUILDING = frozenset(
+    CONSTRUCTION_SEQUENCE[:CONSTRUCTION_SEQUENCE.index("Piling/Foundations") + 1])
+
 SUBSTRUCTURE = "substructure"
 SUPERSTRUCTURE = "superstructure"
 
@@ -212,7 +217,7 @@ def manhours(quantity: float, manhours_per_unit: float) -> float:
 
 def duration_days(
     total_manhours: float,
-    crew_size: int = DEFAULT_CREW_SIZE,
+    crew_size: float = DEFAULT_CREW_SIZE,
     hours_per_day: float = DEFAULT_HOURS_PER_DAY,
 ) -> int:
     """Working days to burn ``total_manhours`` with ``crew_size`` on shift.
@@ -224,7 +229,9 @@ def duration_days(
         raise ValueError("crew_size must be > 0")
     if hours_per_day <= 0:
         raise ValueError("hours_per_day must be > 0")
-    return max(1, math.ceil(total_manhours / (crew_size * hours_per_day)))
+    from app.lib.formula_registry import whole_up
+
+    return max(1, whole_up(total_manhours / (crew_size * hours_per_day)))
 
 
 def from_daily_output(output_per_man_day: float,
@@ -284,8 +291,41 @@ def _norm_desc(text: Any) -> str:
     return re.sub(r"\s+", " ", str(text or "").strip().lower())
 
 
+def _unit_key(unit: Any) -> Any:
+    """One key for the ways of writing one unit (m, lm, l.m.; no, nos, each),
+    by the bill reader's own vocabulary; the platform's unit table then joins
+    what that one does not hold (h, hr, hours). A word neither holds is its own
+    unit, and None is a cell that states no unit."""
+    from app.agents.base.formulas.construction_formulas_planning import parse_unit
+    from app.lib.boq_units import bill_unit
+
+    word = bill_unit(unit)
+    if not word:
+        return None
+    known = parse_unit(word)
+    if known is not None:
+        return (known.dimension, known.scale, known.offset)
+    return word
+
+
+def _unknown_unit(key: Any) -> bool:
+    """A unit word no table holds: whether it is one of the others in another
+    spelling cannot be told."""
+    from app.lib.boq_units import BILL_UNITS
+
+    return isinstance(key, str) and key not in BILL_UNITS
+
+
 def aggregate_lines(items: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Merge BOQ lines describing the SAME work into one measured item.
+    """Merge BOQ lines describing the SAME work, measured in the same unit,
+    into one measured item. The same words in another unit (an area and a
+    length) are another item: their quantities cannot be added.
+
+    A line with no unit joins the lines of the same words when they state one
+    unit between them, wherever it stands in the bill. Where they state two or
+    more, nobody can say which it is: it stays apart and carries a
+    ``unit_note`` that says so. So does a line whose unit word nobody knows
+    beside lines of the same words in another unit.
 
     A real BOQ measures the same work many times — per floor, per zone, per
     block — so scheduling one activity per line is not a programme: the live
@@ -298,12 +338,34 @@ def aggregate_lines(items: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     the activity represents, so the aggregation stays visible rather than
     looking like a shorter BOQ.
     """
-    merged: Dict[str, Dict[str, Any]] = {}
-    for item in items or []:
-        key = _norm_desc(item.get("description") or item.get("item_key"))
+    keyed = [(_norm_desc(item.get("description") or item.get("item_key")),
+              _unit_key(item.get("unit")), item) for item in items or []]
+    stated: Dict[str, Dict[Any, Any]] = {}  # the units each description is billed in
+    for work, unit, item in keyed:
+        if unit is not None:
+            stated.setdefault(work, {}).setdefault(unit, item["unit"])
+    merged: Dict[Tuple[str, Any], Dict[str, Any]] = {}
+    for work, unit, item in keyed:
+        units = stated.get(work, {})
+        if unit is None and len(units) == 1:
+            unit = next(iter(units))
+        key = (work, unit)
         cur = merged.get(key)
         if cur is None:
             cur = dict(item)
+            if unit is not None:
+                cur["unit"] = units[unit]
+            elif units:
+                cur["unit_note"] = (
+                    f"{item.get('description') or item.get('item_key')}: this line states no unit, and the "
+                    f"bill measures the same work in {' and '.join(str(u) for u in units.values())}; it is "
+                    "kept apart, and its unit is needed")
+            if _unknown_unit(unit) and len(units) > 1:
+                others = " and ".join(str(u) for k, u in units.items() if k != unit)
+                cur["unit_note"] = (
+                    f"{item.get('description') or item.get('item_key')}: this line is billed in "
+                    f"'{units[unit]}', a unit not known here, and the bill measures the same work in {others}; "
+                    "it is kept apart: say what the unit is if it is the same one")
             cur["quantity"] = _qty(item)
             cur["line_count"] = 1
             cur["total_cost"] = float(item.get("total_cost") or 0)
@@ -337,8 +399,10 @@ def activities_from_boq(
     duration follows from man-hours and crew, so re-planning with a bigger
     gang is a crew change, not a new norm.
 
-    Sequencing: substructure packages first, then superstructure, each in
-    :data:`CONSTRUCTION_SEQUENCE` order; the first activity of a package
+    Sequencing: the packages that stand before the building (preliminaries,
+    demolition, excavation, foundations) and the substructure first, then the
+    superstructure, each in :data:`CONSTRUCTION_SEQUENCE` order; the first
+    activity of a package
     depends on the last of the previous one (finish-to-start), and lines
     inside a package run back-to-back because they share a crew. Overlap is a
     planner's decision, not a derivation.
@@ -394,7 +458,8 @@ def activities_from_boq(
             staged.setdefault((stage, rank, cat), []).append(item)
 
     ordered = sorted(
-        staged, key=lambda k: (0 if k[0] == SUBSTRUCTURE else 1, k[1], k[2]),
+        staged, key=lambda k: (
+            0 if k[0] == SUBSTRUCTURE or k[2] in _BEFORE_THE_BUILDING else 1, k[1], k[2]),
     )
 
     activities: List[Dict[str, Any]] = []
@@ -402,7 +467,10 @@ def activities_from_boq(
     for p_idx, key in enumerate(ordered, start=1):
         stage, _rank, cat = key
         norm = float(manhours_per_unit[cat])
-        crew = int(crew_size.get(cat, default_crew_size))
+        crew = crew_size.get(cat, default_crew_size)
+        if float(crew) != int(crew):  # one entry a head below: a part of one has no place
+            raise ValueError(f"crew_size for {cat} is {crew}: give whole heads")
+        crew = int(crew)
         trade = _TRADE_OF.get(cat, "general")
         phase = _slug(cat) if stage == SUPERSTRUCTURE else f"{_slug(cat)}_substructure"
         prev_in_package: Optional[str] = None
@@ -437,6 +505,7 @@ def activities_from_boq(
                     "line_count": int(item.get("line_count") or 1),
                     "unit_cost": item.get("unit_cost"),
                     "total_cost": item.get("total_cost"),
+                    **({"unit_note": item["unit_note"]} if item.get("unit_note") else {}),
                 },
             })
             prev_in_package = act_id
@@ -447,6 +516,11 @@ def activities_from_boq(
 def total_manhours(activities: Iterable[Dict[str, Any]]) -> float:
     """Programme man-hours — the figure the histogram and S-curve integrate to."""
     return round(sum(float(a.get("total_manhours") or 0) for a in activities), 1)
+
+
+def unit_notes(activities: Iterable[Dict[str, Any]]) -> List[str]:
+    """What the activities say of a bill line whose unit nobody could tell."""
+    return [a["boq"]["unit_note"] for a in activities if (a.get("boq") or {}).get("unit_note")]
 
 
 def schedule_basis(manhours_per_unit: Dict[str, float],
@@ -463,7 +537,8 @@ def schedule_basis(manhours_per_unit: Dict[str, float],
     for cat in sorted(manhours_per_unit):
         crew = crew_size.get(cat, default_crew_size)
         out.append(f"{cat}: {manhours_per_unit[cat]:g} man-hours/unit, crew of {crew}")
-    out.append("Work packages run substructure first, then superstructure, "
+    out.append("Work packages that stand before the building (preliminaries, demolition, "
+               "excavation, foundations) and the substructure run first, then the superstructure, "
                "sequenced finish-to-start in construction order; lines within "
                "a package run consecutively (shared crew). Overlap between "
                "packages is a planning decision and is not assumed here.")

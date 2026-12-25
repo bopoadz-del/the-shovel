@@ -110,6 +110,11 @@
         "name": "identity_check",
         "unit": "",
         "main": false
+      },
+      {
+        "name": "spare_quantity",
+        "unit": "",
+        "main": false
       }
     ],
     "call": {

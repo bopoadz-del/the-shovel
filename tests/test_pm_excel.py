@@ -88,8 +88,11 @@ def test_evm_formulas_compute_cpi_correctly():
     found = None
     for row in ws.iter_rows():
         for c in row:
-            if isinstance(c.value, str) and re.fullmatch(r"=[A-Z]+\d+/[A-Z]+\d+", c.value):
-                a, b = re.findall(r"[A-Z]+\d+", c.value)
+            if isinstance(c.value, str) and (ratio := re.fullmatch(
+                    r'=IF\(N\(([A-Z]+\d+)\)=0,"",([A-Z]+\d+)/([A-Z]+\d+)\)', c.value)):
+                # the ratio is left blank when what it divides by is zero
+                guard, a, b = ratio.groups()
+                assert guard == b, c.value
                 va, vb = ws[a].value, ws[b].value
                 if isinstance(va, (int, float)) and isinstance(vb, (int, float)) and vb:
                     found = round(va / vb, 4)

@@ -1,9 +1,10 @@
 """Productivity benchmark table (SPEC_09NOV_PROJECT_CONTROL_FORMULAS_AND_RATES,
 section B). Owner-supplied planner template, UNVERIFIED.
 
-Rate = units per crew-day on a 10-hour day. GENERAL tier, MEDIUM confidence:
-these are never a project figure; a project question gets its rate from the
-project's own documents or asks for it.
+Rate = units per crew-day, on the length of day the row states. GENERAL tier,
+with the confidence the knowledge base gives the row: these are never a
+project figure; a project question gets its rate from the project's own
+documents or asks for it.
 """
 from __future__ import annotations
 
@@ -59,6 +60,25 @@ def template_rows() -> list:
     return out
 
 
+def _row_standing() -> dict:
+    """``{work item: what its knowledge entry says of it}``: the hours of its
+    crew-day, its confidence and whether it still needs review. Read from the
+    one copy, never held here."""
+    from app.blocks import _knowledge
+
+    out = {}
+    for rid in ROW_IDS:
+        entry = _knowledge.shipped_entry(rid)
+        if entry is None:
+            raise LookupError(f"planner template row {rid} is not in the knowledge base")
+        out[_normalise_work_item(entry["thresholds"]["work_item"])] = {
+            "crew_day_hours": entry["thresholds"]["crew_day_hours"],
+            "confidence": entry["provenance"]["confidence"],
+            "needs_review": entry["needs_review"],
+        }
+    return out
+
+
 #: What a row reports when its source states no exclusions.
 _EXCLUSIONS_NOT_STATED = "not stated by the planner template"
 
@@ -80,6 +100,7 @@ _BENCHMARK_KEYS = {
     _normalise_work_item(item): (unit, crew, rate, flag)
     for item, unit, crew, rate, flag, _not_covered in template_rows()
 }
+_ROW_STANDING = _row_standing()
 
 
 @formula(
@@ -97,18 +118,22 @@ _BENCHMARK_KEYS = {
         "unit": "-",
         "crew": "-",
         "rate_per_crew_day": "count/d",
+        "crew_day_hours": "h",
         "provenance": "-",
         "tier": "-",
         "confidence": "-",
+        "needs_review": "-",
         "flag": "-",
     },
 )
 def productivity_benchmark(work_item: str) -> dict:
     """Look up the benchmark rate for a finishing-trade work item.
 
-    GENERAL tier / MEDIUM confidence: the returned provenance says
-    "owner-supplied planner template, unverified", and an answer using this
-    rate must say so rather than present it as a project figure.
+    GENERAL tier, with the confidence and the review mark of the row's
+    knowledge entry: the returned provenance says "owner-supplied planner
+    template, unverified", and an answer using this rate must say so rather
+    than present it as a project figure. ``crew_day_hours`` is the length of
+    the crew-day the rate was measured on.
     """
     key = _normalise_work_item(work_item)
     if key not in _BENCHMARK_KEYS:
@@ -117,10 +142,11 @@ def productivity_benchmark(work_item: str) -> dict:
             "rate_per_crew_day": None,
             "provenance": _BENCHMARK_PROVENANCE,
             "tier": "GENERAL",
-            "confidence": "MEDIUM",
+            "confidence": None,
             "flag": "no benchmark entry for this work item; use the project's own rate",
         }
     unit, crew, rate, flag = _BENCHMARK_KEYS[key]
+    standing = _ROW_STANDING[key]
     return {
         "work_item": work_item,
         "unit": unit,
@@ -128,9 +154,10 @@ def productivity_benchmark(work_item: str) -> dict:
         "rate_per_crew_day": rate,
         "provenance": _BENCHMARK_PROVENANCE,
         "tier": "GENERAL",
-        "confidence": "MEDIUM",
+        **standing,
         "flag": flag,
-        "note": f"{work_item}: {rate} {unit} / crew-day ({crew}). {_BENCHMARK_PROVENANCE}."
+        "note": f"{work_item}: {rate} {unit} / crew-day of {standing['crew_day_hours']} hours ({crew}). "
+                f"{_BENCHMARK_PROVENANCE}."
                 + (f" FLAG: {flag}." if flag else ""),
     }
 
@@ -215,6 +242,8 @@ def _into_row_unit(quantity: float, quantity_unit: Any, row_unit: str) -> tuple:
         "unit": "-",
         "crew": "-",
         "rate_per_crew_day": "count/d",
+        "crew_day_hours": "h",
+        "flag": "-",
         "not_covered": "-",
         "unit_conversion": "-",
         "provenance": "-",
@@ -234,7 +263,7 @@ def crew_days_from_rate_row(work_item: str, quantity: float, quantity_unit: str)
     if key not in _BENCHMARK_KEYS:
         rows = ", ".join(item for item, *_ in template_rows())
         raise ValueError(f"{work_item!r} is not a planner template row; the rows are: {rows}")
-    unit, crew, rate, _flag = _BENCHMARK_KEYS[key]
+    unit, crew, rate, flag = _BENCHMARK_KEYS[key]
     try:
         quantity, converted = _into_row_unit(quantity, quantity_unit, unit)
     except ValueError as exc:
@@ -247,6 +276,10 @@ def crew_days_from_rate_row(work_item: str, quantity: float, quantity_unit: str)
         "unit": unit,
         "crew": crew,
         "rate_per_crew_day": rate,
+        # The day the crew-days are counted in, and the template's own doubt
+        # about its rate, go with the duration worked from it.
+        "crew_day_hours": _ROW_STANDING[key]["crew_day_hours"],
+        "flag": flag or "none stated by the planner template",
         # Only exclusions the source states; when it states none, that is
         # said, never an empty list a reader could take as "covers all".
         "not_covered": list(not_covered) or _EXCLUSIONS_NOT_STATED,

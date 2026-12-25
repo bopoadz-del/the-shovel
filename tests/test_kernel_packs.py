@@ -76,6 +76,8 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
 #: every line whose own check passed: each formula's example run through the calculator, each
 #: chain run step by step, each knowledge and skill line's content found in the product. Kept off:
 #: KEPT_OFF below. A line not listed here is not approved.
+#: 26 Dec: a line whose stamp changed because the code under it was repaired left the set,
+#: its words unchanged or not, and comes back on the owner's word only.
 APPROVED_LINES = {
     "kernel:base": {
         "formulas": {"formula:arithmetic_step", "formula:backfill_volume", "formula:calendar_date_step",
@@ -93,12 +95,12 @@ APPROVED_LINES = {
             "formula:calculate_payment", "formula:cost_plus_additions", "formula:interim_payment_to_date",
             "formula:roi_calculator",
             # the owner's word, 22 Dec
-            "formula:labour_productivity_report_line", "formula:material_wastage_percent"},
+            "formula:material_wastage_percent"},
         "knowledge": {"knowledge:boq_rate_card_reference", "knowledge:construction_catalog_rates_ksa_2025",
             "knowledge:construction_rates_gulf_ksa_2025", "knowledge:evm_thresholds_and_traffic_lights",
             "knowledge:indicative_rates_au_uk", "knowledge:procurement.interim_payment_flow"},
         "skills": {"skill:commercial.q1", "skill:commercial.q3", "skill:commercial.q4"},
-        "chains": {"measured_quantity_to_productivity_line", "measured_work_to_certificate",
+        "chains": {"measured_work_to_certificate",
             "measured_work_to_payment_due", "risk_cost_to_return"},
     },
     "kernel:contracts": {
@@ -116,14 +118,14 @@ APPROVED_LINES = {
         "chains": {"delay_range_to_damages_exposure"},
     },
     "kernel:planning": {
-        "formulas": {"formula:cash_flow", "formula:cpm_network", "formula:crew_days_from_rate_row",
-            "formula:crew_sizing", "formula:critical_path_float",
+        # formula:supervision_ratio left the set 26 Dec: its words name an input
+        # the calculator no longer has, and wait for the owner's new wording.
+        # formula:cash_flow left it the same day: its words do not name the two
+        # inputs that let a true percent below 1 through, and wait for him too.
+        "formulas": {"formula:cpm_network", "formula:critical_path_float",
             "formula:electrical_installation_sequence", "formula:floor_cycle_progress",
-            "formula:manhours_per_unit_from_source", "formula:manhours_scurve",
-            "formula:monte_carlo_cost_percentiles", "formula:monte_carlo_percentiles", "formula:plumbing_flow_programme",
-            "formula:productivity_benchmark", "formula:productivity_manpower_duration",
-            "formula:progress_kpi", "formula:progress_quantity", "formula:rate_sources_side_by_side",
-            "formula:supervision_ratio"},
+            "formula:manhours_per_unit_from_source", "formula:monte_carlo_cost_percentiles", "formula:monte_carlo_percentiles", "formula:plumbing_flow_programme",
+            "formula:progress_kpi", "formula:progress_quantity", "formula:rate_sources_side_by_side"},
         "knowledge": {"knowledge:diaphragm_wall.panel_sequence", "knowledge:earthworks.equipment_by_haul",
             "knowledge:earthworks.grader_volume_rate", "knowledge:earthworks.grading_area_rate",
             "knowledge:earthworks.loader_buckets_per_truck",
@@ -148,7 +150,7 @@ APPROVED_LINES = {
             "knowledge:productivity_norms_planning_defaults", "knowledge:wbdg_project_management"},
         "skills": {"skill:planning.l1", "skill:planning.l2", "skill:planning.l3", "skill:planning.l4",
             "skill:planning.l5"},
-        "chains": {"benchmark_rate_to_crews", "crew_plan_to_productivity", "programme_to_crew_productivity"},
+        "chains": set(),
     },
     "kernel:procurement": {
         "formulas": {"formula:bid_weighted_totals", "formula:crane_planning", "formula:evaluate_tender"},

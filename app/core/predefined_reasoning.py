@@ -255,7 +255,7 @@ def build_schedule_plan(context: Dict[str, Any]) -> ExecutionPlan:
         **p,
         "conversation_id": context.get("conversation_id"),
         "brief": _model_brief(p) or msg,
-        "target_count": p.get("target_count", 200),
+        "target_count": p.get("target_count"),
         "project_type": p.get("project_type"),
         # The model states the type; the brief's wording is not read for it.
         "read_by_model": bool(context.get("read_by_model")),
@@ -372,14 +372,23 @@ def deliver_schedule(session: ProjectSession, deliverable: bool,
     unscheduled = [str(n) for n in s.get("unscheduled_activities") or [] if n]
     if unscheduled:
         # A row with no duration is not scheduled: it is named, never counted as 0 days.
+        why = s.get("unscheduled_reasons") or {}
+        named = [f"{n} ({why[n]})" if why.get(n) else n for n in unscheduled]
         parts = [f"Schedule built: {s.get('activities')} activities. {len(unscheduled)} have no duration, "
                  "so they carry no working days and no place on the critical path: "
-                 f"{', '.join(unscheduled)}. Each needs its duration (duration_overrides) "
+                 f"{', '.join(named)}. Each needs its duration (duration_overrides) "
                  "or an output rate on its bill row (productivity_rate)."]
-        scheduled = int(s.get("activities") or 0) - len(unscheduled)
-        if scheduled > 0:
-            parts.append(f"The other {scheduled} run over {s.get('duration_days')} working days "
-                         f"({s.get('critical_count')} on the critical path).")
+        rest = s.get("scheduled_rows") or {}
+        waiting = [str(n) for n in rest.get("waiting_activities") or [] if n]
+        if waiting:
+            parts.append(f"{len(waiting)} more come after them and cannot be placed until then: {', '.join(waiting)}.")
+        if rest.get("count"):
+            parts.append(f"The other {rest['count']} run over {rest.get('duration_days')} working days "
+                         f"({rest.get('critical_count')} on the critical path).")
+        parts.append("The programme's whole length is not known until every activity has a duration.")
+    elif s.get("duration_days") is None:
+        parts = [f"Schedule built: {s.get('activities')} activities. Their working days could not be worked"
+                 + (f": {s['schedule_problem']}" if s.get("schedule_problem") else ".")]
     else:
         parts = [
             f"Schedule built: {s.get('activities')} activities over "
@@ -425,10 +434,12 @@ def deliver_schedule(session: ProjectSession, deliverable: bool,
             # The door's own record of the figure the user changed.
             parts.append(f"Changed {str(fig.get('figure') or '').replace('_', ' ')} on row {fig.get('row')}: "
                          f"{fig.get('old')} to {fig.get('new')}.")
-    for key in ("total_duration_days", "project_finish", "peak_crew"):
+    for key in ("total_duration_days", "project_last_worked_day", "peak_crew"):
         moved = change.get(key) if isinstance(change.get(key), dict) else None
         if moved and moved.get("old") != moved.get("new"):
-            parts.append(f"{key.replace('_', ' ').capitalize()}: {moved.get('old')} before, {moved.get('new')} now.")
+            # a programme staged before a figure was kept has none to compare with
+            was, now = ("not known" if moved.get(k) is None else moved[k] for k in ("old", "new"))
+            parts.append(f"{key.replace('_', ' ').capitalize()}: {was} before, {now} now.")
     for problem in change.get("problems") or []:
         parts.append(f"Not changed: {problem}.")
     if staged.get("project_note"):
@@ -496,8 +507,7 @@ def _export_descriptor(context: Dict[str, Any]) -> Dict[str, Any] | None:
     else:
         endpoint = f"/v1/projects/{project_id}/export/schedule-from-brief"
         payload = {"brief": _model_brief(p) or context.get("message", "")}
-    payload.update({"target_count": p.get("target_count", 200)})
-    for k in ("project_type", "start_date", "day_rate", "duration_overrides",
+    for k in ("target_count", "project_type", "start_date", "day_rate", "duration_overrides",
               "work_weekdays", "holidays"):
         if p.get(k) is not None:
             payload[k] = p[k]
@@ -542,7 +552,7 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
             **p,
             "conversation_id": context.get("conversation_id"),
             "brief": brief,
-            "target_count": p.get("target_count", 150),
+            "target_count": p.get("target_count"),
             "project_type": p.get("project_type"),
             "read_by_model": bool(context.get("read_by_model")),
             "start_date": p.get("start_date"),

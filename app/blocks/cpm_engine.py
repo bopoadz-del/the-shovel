@@ -76,6 +76,9 @@ class CPMEngineBlock(UniversalBlock):
                 "project_finish": output.project_finish.isoformat()
                 if output.project_finish
                 else None,
+                "project_last_worked_day": output.project_last_worked_day.isoformat()
+                if output.project_last_worked_day
+                else None,
                 "critical_path": output.critical_path,
                 "critical_percentage": output.critical_percentage,
                 "near_critical": output.near_critical,

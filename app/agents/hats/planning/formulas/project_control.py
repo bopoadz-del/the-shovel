@@ -11,7 +11,7 @@ from app.lib.formula_registry import Constant, Constants
 
 import math
 
-from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
+from app.lib.formula_registry import Param, formula, percent_from_fraction, whole_up, written_in_full
 
 
 def _series(value) -> list:
@@ -44,6 +44,7 @@ def _series(value) -> list:
         "man_hours": "man-hour",
         "duration_for_crews": "days",
         "identity_check": "-",
+        "spare_quantity": "-",
     },
 )
 def crew_sizing(
@@ -63,8 +64,10 @@ def crew_sizing(
     are the caller's: without either, man-hours are not computed, the result
     is flagged partial and names what is missing (no crew size or working
     day is assumed).
-    Fractional crews are reported rounded UP with the rounding shown, and the
-    identity crews * D * R = Q is checked.
+    Fractional crews are reported rounded UP with the rounding shown.
+    ``identity_check`` is what those whole crews place in the duration,
+    crews_required_rounded_up * D * R: it equals Q only when the crews come
+    out whole, and ``spare_quantity`` is what it is above Q by.
 
     ``crew_size`` is the headcount in one crew, never a count of crews.
     ``crews`` states a number of crews to field: duration_for_crews is then
@@ -81,12 +84,14 @@ def crew_sizing(
         return {"error": "crew_size, the persons in one crew, must be > 0 when given."}
     not_given = [k for k, v in (("hours_per_day", hours_per_day), ("crew_size", crew_size)) if v is None]
     crews_needed = q / (d * r)
-    crews_up = math.ceil(crews_needed)
+    crews_up = whole_up(crews_needed)
     crew_days = q / r
     fielded = int(crews) if crews is not None else crews_up
     duration = crew_days / fielded
     fielded_term = (f"the {fielded} crews stated" if crews is not None
                     else f"the {crews_up} whole crews the stated duration needs")
+    placed = round(crews_up * d * r, 2)
+    spare = round(placed - q, 2)
     if not_given:
         man_hours = None
         man_hours_note = (f"man-hours not computed: {' and '.join(not_given)} not given, "
@@ -100,7 +105,9 @@ def crew_sizing(
         f"crew-days = {q} / {r} = {crew_days:.2f}; "
         + man_hours_note +
         f"duration for {fielded_term} = {crew_days:.2f} / {fielded} = {duration:.2f} d. "
-        f"Identity check: {crews_up} x {d} x {r} = {crews_up * d * r:.2f} (stated Q = {q})."
+        f"Identity check: {crews_up} x {d} x {r} = {placed:.2f} against the stated Q = {q}"
+        + (f", {spare:.2f} above it because the crews are rounded up." if spare > 0
+           else ": the crews come out whole.")
     )
     out = {
         "crews_required": round(crews_needed, 3),
@@ -108,7 +115,8 @@ def crew_sizing(
         "crew_days": round(crew_days, 2),
         "man_hours": round(man_hours, 1) if man_hours is not None else None,
         "duration_for_crews": round(duration, 2),
-        "identity_check": round(crews_up * d * r, 2),
+        "identity_check": placed,
+        "spare_quantity": spare,
         "standard": "owner-supplied project-control template, 09 Nov 2026; standard planner practice",
         "note": note,
     }
@@ -205,6 +213,8 @@ _CASH_K = Constants(
         "advance_percent": Param("%", 0, 100, label="advance, percent of the contract value (the sum of the months given)"),
         "retention_percent": Param("%", 0, 100, label="retention, percent of each valuation"),
         "payment_lag_days": Param("days", 0, 365, label="payment lag in days, from the month's claim to the money received: the time to certify an interim payment plus the time to pay it"),
+        "advance_under_one_percent": Param("-", required=False, label="true when an advance below 1 is truly less than one percent (0.5 for half a percent)"),
+        "retention_under_one_percent": Param("-", required=False, label="true when a retention below 1 is truly less than one percent (0.5 for half a percent)"),
     },
     outputs={
         "contract_value": "currency",
@@ -227,6 +237,8 @@ def cash_flow(
     advance_percent: float,
     retention_percent: float,
     payment_lag_days: float,
+    advance_under_one_percent: bool = False,
+    retention_under_one_percent: bool = False,
 ) -> dict:
     """Contractor cash flow.
 
@@ -236,7 +248,10 @@ def cash_flow(
     many months fall after the last month of work: monthly_cash runs on to the
     last of them, and the peak is the lowest point of all its rows. The
     advance, the retention (each in percent: 10 for 10 percent) and the lag
-    are required: none is assumed.
+    are required: none is assumed. An advance or a retention between 0 and 1
+    reads as a fraction and is refused, unless its own
+    ``advance_under_one_percent`` or ``retention_under_one_percent`` says it is
+    truly less than one percent.
     A 30-day month is the calendar convention that turns the lag into months.
     """
     V = [float(v) for v in _series(monthly_value)]
@@ -245,11 +260,14 @@ def cash_flow(
         return {"error": "monthly_value must be a non-empty series."}
     if len(C) != len(V):
         return {"error": "monthly_cost must match monthly_value length."}
-    for field, value in (("advance_percent", advance_percent), ("retention_percent", retention_percent)):
-        if 0 < float(value) < 1:
+    for field, value, said, meant in (
+            ("advance_percent", advance_percent, "advance_under_one_percent", advance_under_one_percent),
+            ("retention_percent", retention_percent, "retention_under_one_percent", retention_under_one_percent)):
+        if 0 < float(value) < 1 and str(meant).strip().lower() != "true":
             return {"error": (f"{field} {written_in_full(value)} reads as a fraction, and {field} is in "
                               f"percent: write {percent_from_fraction(float(value))} for "
-                              f"{percent_from_fraction(float(value))} percent.")}
+                              f"{percent_from_fraction(float(value))} percent. If it is truly "
+                              f"{written_in_full(value)} percent, give {said} as true.")}
     ap, rp = float(advance_percent) / 100.0, float(retention_percent) / 100.0
     lag = math.ceil(float(payment_lag_days) / _CASH_K.days_per_month)
     contract_value = sum(V)
@@ -301,8 +319,10 @@ def cash_flow(
     owner="planning",
     display_name="Manhours S-curve",
     description=(
-        "Planned vs actual manhours percent complete and a productivity index "
-        "(progress earned per manhour)."
+        "Planned and actual manhours to date as percentages of the planned "
+        "total, and an index of the planned over the actual manhours to date. "
+        "No measured progress goes in, so the index shows the rate hours are "
+        "spent at against the plan, not work earned."
     ),
     inputs={
         "planned_mh": Param("man-hour", 0, 1e12, label="planned manhours (series)"),
@@ -316,7 +336,8 @@ def cash_flow(
 )
 def manhours_scurve(planned_mh: list, actual_mh: list) -> dict:
     """Manhours S-curve. Actual is normalised to the PLANNED total, and the
-    productivity index is progress earned per manhour."""
+    productivity index is planned over actual manhours to date: above 1 means
+    fewer hours were spent than planned, whatever work they produced."""
     planned = [float(x) for x in _series(planned_mh)]
     actual = [float(x) for x in _series(actual_mh)]
     planned_total = sum(planned)

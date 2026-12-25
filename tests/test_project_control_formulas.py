@@ -286,7 +286,7 @@ def test_benchmark_provenance_is_unverified_general(item, want_rate):
     assert "unverified" in res["provenance"]
     assert "owner" in res["provenance"] and "template" in res["provenance"]
     assert res["tier"] == "GENERAL"
-    assert res["confidence"] == "MEDIUM"
+    assert res["confidence"] == "benchmark" and res["needs_review"] is True
 
 
 # ── 1b residual (a): a working-days duration needs no hours per day ────────

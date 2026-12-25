@@ -21,10 +21,11 @@ class FastTrackAnalyzerBlock(UniversalBlock):
     tags = ["domain", "construction", "schedule", "fast-track", "crash"]
     requires = []
 
+    # No source states a share of the delay a strategy saves, so none is set.
     default_config = {
-        "crash_savings_ratio": 0.5,
-        "fast_track_savings_ratio": 0.3,
-        "scope_reduction_savings_ratio": 0.5,
+        "crash_savings_ratio": None,
+        "fast_track_savings_ratio": None,
+        "scope_reduction_savings_ratio": None,
     }
 
     async def process(self, input_data: Any, params: Dict = None) -> Dict:
@@ -75,30 +76,37 @@ class FastTrackAnalyzerBlock(UniversalBlock):
             baseline = run_cpm(cpm_input)
             revised, days_saved = compress_schedule(cpm_input, reductions)
 
+            # A share of the delay each strategy saves is the project's to give:
+            # with none set no saving is stated (days_saved is the worked one).
             ratios = {
-                "crash": self.config.get("crash_savings_ratio", 0.5),
-                "fast_track": self.config.get("fast_track_savings_ratio", 0.3),
-                "scope_reduction": self.config.get("scope_reduction_savings_ratio", 0.5),
+                "crash": self.config.get("crash_savings_ratio"),
+                "fast_track": self.config.get("fast_track_savings_ratio"),
+                "scope_reduction": self.config.get("scope_reduction_savings_ratio"),
             }
+
+            def saved(strategy: str):
+                ratio = ratios[strategy]
+                return None if ratio is None else round(total_delay * ratio, 1)
+
             scenarios = [
                 {
                     "strategy": "Crash Critical Path",
                     "description": "Add resources to critical activities",
-                    "potential_savings_days": round(total_delay * ratios["crash"], 1),
+                    "potential_savings_days": saved("crash"),
                     "cost_impact": "High",
                     "feasibility": "Medium",
                 },
                 {
                     "strategy": "Fast Track",
                     "description": "Overlap sequential activities",
-                    "potential_savings_days": round(total_delay * ratios["fast_track"], 1),
+                    "potential_savings_days": saved("fast_track"),
                     "cost_impact": "Medium",
                     "feasibility": "Medium",
                 },
                 {
                     "strategy": "Scope Reduction",
                     "description": "Defer non-critical scope to later phase",
-                    "potential_savings_days": round(total_delay * ratios["scope_reduction"], 1),
+                    "potential_savings_days": saved("scope_reduction"),
                     "cost_impact": "Low",
                     "feasibility": "High",
                 },

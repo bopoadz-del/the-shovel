@@ -239,12 +239,12 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                             # the strict tool-use validator happy; we coerce in
                             # _run_tool_call before passing to ConstructionContainer.
                             "type": ["integer", "string"],
-                            "description": "Target number of activities (default 200, clamped to [20, 1000]).",
+                            "description": "Optional, and only repeated in the answer: the activities are those of the bill rows, the typed programme or the brief, however many they are.",
                         },
                         "project_type": {
                             "type": "string",
                             "enum": ["data_center", "solar_plant", "wind_farm", "building", "infrastructure"],
-                            "description": "Project type — determines the WBS template scaffold.",
+                            "description": "Optional label for the kind of project. It is printed with the schedule and builds no activities: there is no template per type.",
                         },
                         "start_date": {
                             "type": "string",

@@ -85,7 +85,8 @@ def row_duration(row: Dict[str, Any]) -> Tuple[Optional[int], Optional[float], L
         per_unit = heads * from_daily_output(norm, shift)
     # binary noise (900 x 1.1 = 990.0000000000001) is not a figure and must not cross a whole day
     mh = round(manhours(qty, per_unit), 6)
-    return duration_days(mh, crew_size=max(1, round(crew)), hours_per_day=shift), mh, []
+    # The crew as given: the duration, the peak and the workbook count the same heads.
+    return duration_days(mh, crew_size=crew, hours_per_day=shift), mh, []
 
 
 def apply_changes(staged: List[Dict[str, Any]], changes: List[Any]
@@ -274,9 +275,12 @@ def run_network(activities: List[Dict[str, Any]], start_date: Optional[str] = No
         if r.early_start is not None:
             a["early_start_date"] = r.early_start.isoformat()
             a["early_finish_date"] = r.early_finish.isoformat()
+            a["last_worked_day"] = r.last_worked_day.isoformat()
     summary = {"total_duration_days": out.project_duration, "critical_path_activity_ids": out.critical_path,
                "critical_count": len(out.critical_path or []),
                "project_finish": out.project_finish.isoformat() if out.project_finish else None,
+               "project_last_worked_day": (out.project_last_worked_day.isoformat()
+                                           if out.project_last_worked_day else None),
                "peak_crew": peak_crew(out.results, acts),
                # a row with a stated duration and no crew adds no one: not counted, not zero
                "crew_not_counted": [a["id"] for a in activities if not _crew(a)]}
@@ -340,7 +344,7 @@ def schedule_from_rows(args: Dict[str, Any], conversation_id: Optional[str],
         old = (staged or {}).get("summary") or {}
         result["change"] = {"figures": applied, "problems": change_problems, **{
             k: {"old": old.get(k), "new": summary.get(k)}
-            for k in ("project_finish", "total_duration_days", "peak_crew")}}
+            for k in ("project_finish", "project_last_worked_day", "total_duration_days", "peak_crew")}}
     if acts and conversation_id:
         stage_conversation_wbs(conversation_id, result)
     if built["refused"]:

@@ -148,7 +148,7 @@ async def test_typed_programme_becomes_rows_without_the_structurer(monkeypatch):
     assert "Excavation" in names and "Foundations" in names
     assert r["scaffold"]["source"] == "typed_programme"
     exc = next(a for a in r["activities"] if a["name"] == "Excavation")
-    assert exc["duration_days"] == 10          # 05 -> 15 Jan
+    assert exc["duration_days"] == 11          # 05 to 15 Jan, both end days worked
     assert "typed" in exc["duration_basis"]
 
 

@@ -237,7 +237,7 @@ def test_f63_b_zero_eccentricity_refused(span, dl):
 
 # ---------------------------------------------------------------- F64 supervision
 F64 = "supervision_ratio"
-_RATIOS = {"supervisors_per_hse_officer": 3, "staff_per_document_controller": 5}
+_RATIOS = {"supervisors_per_hse_officer": 3, "supervisors_per_document_controller": 5}
 
 
 @pytest.mark.parametrize("params, by_trade, total, hse, docs, staff", [
@@ -248,7 +248,7 @@ _RATIOS = {"supervisors_per_hse_officer": 3, "staff_per_document_controller": 5}
     # HSE ceil(8/4) = 2; docs ceil(8/6) = 2; 8+2+2 = 12
     ({"structural_steel_t": 1200, "steel_t_per_supervisor": 250,
       "area_m2": 30000, "area_m2_per_supervisor": 10000,
-      "supervisors_per_hse_officer": 4, "staff_per_document_controller": 6},
+      "supervisors_per_hse_officer": 4, "supervisors_per_document_controller": 6},
      {"structural_supervisors": 5, "general_supervisors": 3}, 8, 2, 2, 12),
 ])
 def test_f64_t(params, by_trade, total, hse, docs, staff):
@@ -264,7 +264,7 @@ def test_f64_t(params, by_trade, total, hse, docs, staff):
 @pytest.mark.parametrize("params, missing", [
     ({"concrete_m3": 5000, **_RATIOS}, "concrete per civil supervisor"),
     ({"concrete_m3": 5000, "concrete_m3_per_supervisor": 1500,
-      "staff_per_document_controller": 5}, "supervisors per hse officer"),
+      "supervisors_per_document_controller": 5}, "supervisors per hse officer"),
 ])
 def test_f64_m(params, missing):
     _asks(F64, params, missing, ("total_supervisors", "total_supervision_staff"))
