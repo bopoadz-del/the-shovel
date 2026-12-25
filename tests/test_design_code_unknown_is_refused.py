@@ -215,14 +215,16 @@ def test_a_design_module_that_takes_a_design_code_reads_it_with_the_one_reader(n
         assert module.read_design_code is read_design_code
 
 
-def test_every_formula_with_a_design_code_input_declares_what_it_holds():
+@pytest.mark.parametrize("value,not_held", [("aci", "BS 8110"), ("aci", "SBC 304")])
+def test_every_formula_with_a_design_code_input_declares_what_it_holds(value, not_held):
     # The registry's own list, so a formula added with a plain text code fails here.
     takes = [s for s in formula_registry.all_specs() if "code" in s.params]
     assert {s.name for s in takes} == {k[0] for k in _KERNELS} | {"modulus_of_rupture", "modulus_of_elasticity_concrete"}
     for spec in takes:
         declared = formula_registry.parameters(spec)["code"]
         values = [value for value, _meaning in declared.choices]
-        assert declared.default in values and "aci" in values and declared.label == "design code", spec.name
+        assert declared.default in values and value in values and declared.label == "design code", spec.name
+        assert not_held not in values, spec.name
 
 
 # Each kernel that reads a design code, with its Eurocode part and two names of
