@@ -9,7 +9,6 @@ from __future__ import annotations
 import pytest
 
 from app.blocks.historical_benchmark import HistoricalBenchmarkBlock
-from tests.conftest import requires_construction_kit
 
 
 @pytest.mark.asyncio
@@ -45,7 +44,6 @@ async def test_a_lookup_needs_no_action(item):
     assert bare == named and bare["status"] == "success" and bare["rates"]["base"] > 0
 
 
-@requires_construction_kit
 @pytest.mark.parametrize("contract", [{"clauses": ["13.1"]}, {}])
 def test_the_variation_draft_says_its_clause_was_not_looked_up(contract):
     from app.containers.construction import ConstructionContainer
