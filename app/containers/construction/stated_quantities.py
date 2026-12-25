@@ -28,6 +28,8 @@ _FIGURE_AT_END = re.compile(
 _FIGURE_AT_START = re.compile(r"[\s).:=|]*(\d[^\s|]*(?:[ \u00a0\u202f]\d[\d.,/]*)*)")
 _PLAIN_FIGURE = re.compile(r"(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?")
 _CELL = " | "
+#: How far from its unit, in characters, a figure is looked for.
+_REACH = 200
 
 
 def plain_number(text: Any) -> Optional[float]:
@@ -82,28 +84,29 @@ def _figure_beside(line: str, unit: "re.Match[str]") -> Optional[Tuple[str, Opti
     """``(as written with its unit, number, why it can be read another way)`` of
     the figure beside a unit, or None when none stands there. The number is None
     whenever there is another way to read it."""
-    left = line[:unit.start()].rstrip(" (")
+    lead, tail = line[max(0, unit.start() - _REACH):unit.start()], line[unit.end():unit.end() + _REACH]
+    left = lead.rstrip(" (")
     next_cell = left.endswith("|")
     cell = left.rstrip("| ").rsplit("|", 1)[-1].strip()
     before = _FIGURE_AT_END.search(cell)
-    after = _FIGURE_AT_START.match(line, unit.end())
-    alone = line[:unit.start()].rstrip().endswith("|") and line[unit.end():].lstrip(" )").startswith("|")
+    after = _FIGURE_AT_START.match(tail)
+    alone = lead.rstrip().endswith("|") and tail.lstrip(" )").startswith("|")
     if after and not before and _unit_kind(unit) == "t" and not alone:
         after = None  # "T 16" is a bar, not a weight
     if before and after:
-        rest = line[after.end():].lstrip()
+        rest = tail[after.end():].lstrip()
         own = _UNIT.match(rest)
         if (own and not _FIGURE_AT_START.match(rest, own.end())) or (not own and re.match(r"[A-Za-z]", rest)):
             after = None  # "36 m3 4200 kg", "36 m3 40 PILES": the second figure is of something else
     if not before and not after:
         return None
     if not before:
-        start = unit.start() - line[:unit.start()].endswith("(")
-        return line[start:after.end()].strip(), None, "the unit stands before the figure"
+        bracket = "(" if lead.endswith("(") else ""
+        return f"{bracket}{unit.group(0)}{after.group(0)}".strip(), None, "the unit stands before the figure"
     figure = before.group(0).strip()
     written = f"{figure} {unit.group(0)}"
     if after:
-        return (f"{figure}{_CELL if next_cell else ' '}{line[unit.start():after.end()].strip()}", None,
+        return (f"{figure}{_CELL if next_cell else ' '}{unit.group(0)}{after.group(0)}".strip(), None,
                 "a figure stands on each side of the unit")
     number = plain_number(figure)
     if number is None:

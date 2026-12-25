@@ -363,7 +363,7 @@ def test_small_letters_after_a_short_form_are_another_word(name, words):
     ("GCterms.pdf", "contract"),
     # a version at the end
     ("ProjectModelv2.nwd", "bim"),
-    ("STRmodelv12.pdf", "bim"),
+    ("STRmodelv12.pdf", "bim"), ("QUANTITYrev3.pdf", "bom"),
     ("Doorspecrev3.pdf", "specification"),
     # joined with no capital at all: to a word that can stand alone, or to a piece of one
     ("concretetest.pdf", "report"),
@@ -371,6 +371,13 @@ def test_small_letters_after_a_short_form_are_another_word(name, words):
     ("doorspecs.pdf", "specification"),
     ("billofquantities.pdf", "bom"),
     ("specsheet.pdf", "specification"),
+    ("IFCMODEL.pdf", "bim"),
+    ("3DMODEL_012.pdf", "bim"),
+    ("3DSPEC.pdf", "specification"),
+    ("Towerbom.pdf", "bom"),
+    ("Bombproof door.pdf", "drawing"),
+    ("LATEST LAYOUT.pdf", "drawing"),
+    ("WEBSITE.pdf", "drawing"),
     ("Composite deck.pdf", "drawing"),
     ("Contest.pdf", "drawing"),
     ("Photovoltaic layout.pdf", "drawing"),
@@ -950,6 +957,7 @@ def test_a_unit_alone_on_its_line_is_read_with_its_neighbours(lines, at, joined)
 def test_page_lines_keeps_a_row_together_and_turned_text_apart(tmp_path, cells):
     doc = fitz.open(_table_pdf(tmp_path / "t.pdf", [["Heading"], cells]))
     doc[0].insert_text((300, 400), "TURNED 5 m3", fontsize=9, rotate=90)
+    doc[0].insert_text((560, 76), "  ", fontsize=9)      # a blank is no part of the row
     assert stated_quantities.page_lines(doc[0]) == ["Heading", " | ".join(cells), "TURNED 5 m3"]
 
 
