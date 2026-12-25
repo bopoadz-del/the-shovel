@@ -278,7 +278,10 @@ async def get_agent_info(name: str, auth: dict = Depends(require_user)):
 
 
 @router.post("/v1/agents/{name}/chat")
-async def agent_chat(name: str, req: AgentChatRequest, auth: dict = Depends(require_user)):
+async def agent_chat(name: str, req: AgentChatRequest, request: Request, auth: dict = Depends(require_user)):
+    from app.agents import driver
+
+    driver.mark_request(request.headers)
     agent = get_agent(name)
     if not agent or not caller_may_use_agent(agent, auth.get("role")):
         raise HTTPException(404, f"Agent '{name}' not found")
@@ -312,6 +315,9 @@ async def agent_chat(name: str, req: AgentChatRequest, auth: dict = Depends(requ
         )
         if project is None:
             raise HTTPException(404, "Project not found")
+
+    if resolved_project_id:
+        driver.mark_project(await _off_loop(driver.catalogue_path, resolved_project_id, auth.get("user_id")))
 
     if req.model:
         agent = _agent_with_override(agent, model=req.model)
@@ -376,13 +382,7 @@ async def agent_chat_stream(name: str, request: Request, auth: dict = Depends(re
     from app.agents import driver
     from app.core import turn_timing
     turn_timing.mark_arrival()
-    if driver.mode() == "request":
-        from app.core import users as _users
-        from app.core.offload import off_loop as _driver_off_loop
-
-        driver.mark_request(request.headers, await _driver_off_loop(_users.driver_mode_for, auth.get("user_id")))
-    else:
-        driver.mark_request(request.headers)
+    driver.mark_request(request.headers)
     agent = get_agent(name)
     if not agent or not caller_may_use_agent(agent, auth.get("role")):
         raise HTTPException(404, f"Agent '{name}' not found")

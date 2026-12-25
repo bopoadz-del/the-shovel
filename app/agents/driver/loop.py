@@ -433,7 +433,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                  project_id: Optional[str] = None, conversation_id: Optional[str] = None,
                  user_id: Optional[str] = None, api_key: Optional[str] = None,
                  sheet_mode: bool = False, attached_documents: Optional[list] = None,
-                 **_ignored: Any) -> AsyncIterator[Dict[str, Any]]:
+                 _depth: int = 0, _call_stack: Optional[List[str]] = None, **_ignored: Any) -> AsyncIterator[Dict[str, Any]]:
     """One driver turn. ``sheet_mode`` (the project's ``answer_path`` is
     ``catalogue``): the turn carries a working sheet, handed back to the model
     every round; the tools stay offered every round and no code ends the turn
@@ -838,6 +838,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             else:
                 used.append(name)
                 result_of_call = await agent._run_tool_call(call, api_key, project_id, conversation_id,
+                                                            _depth=_depth, _call_stack=_call_stack,
                                                             user_message=user_message, history=history)
                 if result_of_call.get("ok", True):
                     # A failed run is credited with nothing; a rule that was
