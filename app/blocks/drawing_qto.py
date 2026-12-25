@@ -690,15 +690,12 @@ class DrawingQTOBlock(UniversalBlock):
                 "enabled": ocr_fallback,
                 "pages_attempted": pages_ocr_attempted,
                 "pages_yielded": pages_ocr_yielded,
-                "pages_failed": pages_ocr_failed,
-                "note": " ".join(filter(None, (
-                    ("rooms marked source=ocr were read from a rendered "
-                     "page; verify dimensions against the sheet")
-                    if pages_ocr_yielded else "",
-                    (f"page(s) {', '.join(map(str, pages_ocr_failed))} are pictures that could not be read: "
-                     "a room on them is missing here, not absent from the sheet")
-                    if pages_ocr_failed else ""))),
+                "note": ("rooms marked source=ocr were read from a rendered "
+                         "page; verify dimensions against the sheet")
+                        if pages_ocr_yielded else "",
             },
+            # A room on such a page is missing here, not absent from the sheet.
+            **({"pages_not_read": pages_ocr_failed} if pages_ocr_failed else {}),
             "net_room_area_m2": round(sum(r["area_m2"] for r in rooms), 2),
             "room_perimeter_m": round(sum(r["perimeter_m"] for r in rooms), 2),
             "totals": {

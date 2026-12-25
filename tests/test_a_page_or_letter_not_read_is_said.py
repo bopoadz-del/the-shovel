@@ -106,3 +106,19 @@ def test_the_reason_travels_with_the_empty_page(monkeypatch, message):
     page = doc.new_page()
     got = doc_index._ocr_pdf_page(page)
     assert got == "" and isinstance(got, doc_index.UnreadPage) and message in got.reason
+
+
+@pytest.mark.parametrize("message, pages", [("engine stopped", 1), ("language data missing", 2)])
+def test_a_drawing_page_that_could_not_be_read_is_given_to_the_reader_of_the_result(tmp_path, monkeypatch, message, pages):
+    import asyncio
+
+    from app.agents.base.project_files import _READING_FACTS
+    from app.blocks.drawing_qto import DrawingQTOBlock
+
+    path = _pdf(tmp_path / "d.pdf", [None] * pages)
+    monkeypatch.setitem(sys.modules, "pytesseract", types.SimpleNamespace(image_to_string=lambda *a, **k: ""))
+    assert "pages_not_read" not in asyncio.run(DrawingQTOBlock().process({"file_path": path}, {}))
+    _reader_fails(monkeypatch, message)
+    out = asyncio.run(DrawingQTOBlock().process({"file_path": path}, {}))
+    assert out["rooms_count"] == 0 and out["pages_not_read"] == list(range(1, pages + 1))
+    assert "pages_not_read" in _READING_FACTS
