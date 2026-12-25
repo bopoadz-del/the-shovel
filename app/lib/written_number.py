@@ -192,7 +192,9 @@ def _scale(rest: str, amount: bool) -> Optional[float]:
         return _SCALE_WORDS[word.group(1).lower()] if word else 1.0
     if amount:
         return None if letter.group(1) == "m" else _SCALE_LETTERS[letter.group(1).upper()]
-    return 1.0 if letter.group(1) in "Mm" else None
+    # "1.5M m2": the M stands before the unit, so it is no metre and may be a scale.
+    before_a_unit = is_unit(re.split(r"[\s()\[\]:;,]+", rest[letter.end():].strip())[0])
+    return 1.0 if letter.group(1) in "Mm" and not before_a_unit else None
 
 
 def figure_in_words(value: Any, *, point_groups: Optional[bool] = None, amount: bool = False) -> Optional[float]:
@@ -231,7 +233,10 @@ def unit_written(value: Any, *, rate: bool = False) -> str:
         words = [w for w in re.split(r"[\s()\[\]:;,]+", PER_RE.sub("", side)) if w]
         for n in range(min(3, len(words)), 0, -1):
             unit, rest = " ".join(words[:n]), words[n:]
-            # "40 kg per m3" is a rate, and "in" before a word is no inch.
+            # "40 kg per m3" is a rate, and "in" before a word is no inch. A letter
+            # and a unit ("k m2", "M m2") are not one unit, km2 or mm2.
+            if n > 1 and words[0].lower() in ("k", "m", "b") and is_unit(" ".join(words[1:n])):
+                return ""
             if is_unit(unit) and not (rest and (last or PER_RE.match(rest[0]) or canon_unit(unit) == "in")):
                 return unit
     return ""

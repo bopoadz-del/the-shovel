@@ -288,8 +288,9 @@ def test_no_unit_asked_gives_the_rate_in_the_unit_held(item):
 @pytest.mark.parametrize("sample", [{"item": "concrete", "rate": 140.0}, {"item": "tiles", "rate": 55.0}])
 def test_record_action_is_not_read_as_a_lookup(sample):
     out = asyncio.run(HistoricalBenchmarkBlock().process({"action": "record", **sample}, {}))
-    assert (out["status"], out["action"]) == ("success", "record")
-    assert hb.HistoricalBenchmarkBlock.process.__name__ == "process"
+    # Nothing is stored, so nothing is called recorded; and no rate is looked up instead.
+    assert (out["status"], out["action"]) == ("error", "record")
+    assert "rates" not in out
 
 
 # ---- the estimate that reads the benchmark --------------------------------
@@ -2215,3 +2216,10 @@ def test_more_bill_units_the_table_holds(unit):
     ("Item No. 3: ", True), ("iv) ", True), ("ii. ", True), ("S/N 3 ", True), ("Row 3: ", True), ("mix: ", False), ("75 mm ", False)])
 def test_more_ways_a_row_opens_before_its_code(opening, found):
     assert bool(boq_ref_codes.find_ref_codes(opening + "M12.5 blinding")) is found
+
+
+@pytest.mark.parametrize("text, figure, unit", [
+    ("1.5k m2", None, ""), ("1.5M m2", None, ""), ("3 k m", None, ""), ("2 M m3", None, ""),
+    ("40 m run", 40.0, "m run"), ("12 M", 12.0, "M"), ("1500 m2", 1500.0, "m2")])
+def test_a_size_letter_before_a_unit_is_not_part_of_the_unit(text, figure, unit):
+    assert (written_number.figure_in_words(text), written_number.unit_written(text)) == (figure, unit)
