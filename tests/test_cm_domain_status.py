@@ -19,7 +19,7 @@ def test_panels_to_domain_status_maps_real_panels():
             "type": "procurement",
             "data": {
                 "procurement_list": [{"item": "rebar", "qty": 1}],
-                "critical_long_lead_items": [{"item": "switchgear"}],
+                "items_not_priced": ["rebar"],
             },
         },
         {"type": "risks", "data": [{"description": "delay", "likelihood": "med"}]},
@@ -30,8 +30,8 @@ def test_panels_to_domain_status_maps_real_panels():
     assert "cost" in status
     assert status["cost"]["status"] == "healthy"
     assert "procurement" in status
-    # Long-lead critical items → warning, not fabricated lines
-    assert status["procurement"]["status"] == "warning"
+    # No threshold of ours calls an item critical.
+    assert status["procurement"]["status"] == "healthy"
     assert "risk" in status
 
 

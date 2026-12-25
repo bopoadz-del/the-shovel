@@ -101,17 +101,20 @@ def test_the_card_names_the_input_the_workflow_takes(workflow, key):
 
 
 @pytest.mark.parametrize("given,months,start", [
-    ({"contract_value": 24_000_000, "duration_months": 12, "project_start_date": "2025-01-01"}, 12, "2025-01-01"),
-    ({"contract_value": 9_500_000, "duration_months": 7, "project_start_date": "2024-03-15"}, 7, "2024-03-15"),
+    ({"contract_value": 24_000_000, "monthly_values": [2_000_000] * 12, "project_start_date": "2025-01-01"},
+     12, "2025-01-01"),
+    ({"contract_value": 9_500_000, "cumulative_progress_percent": [10, 60, 100], "project_start_date": "2024-03-15"},
+     3, "2024-03-15"),
 ])
 @pytest.mark.parametrize("where", ["data", "params"])
-def test_cash_flow_uses_the_duration_and_start_it_is_given_wherever_they_arrive(given, months, start, where):
+def test_cash_flow_uses_the_months_and_start_it_is_given_wherever_they_arrive(given, months, start, where):
     from app.containers.construction import ConstructionContainer
 
     args = (given, {}) if where == "data" else ({}, given)
     result = asyncio.run(ConstructionContainer().cash_flow_forecast(*args))
     assert result["status"] == "success"
-    assert result["project_parameters"]["duration_months"] == months
+    assert result["project_parameters"]["months"] == months
+    assert result["s_curve_data"][-1]["cumulative_value"] == given["contract_value"]
     assert result["project_parameters"]["start_date"] == start
     assert len(result["s_curve_data"]) == months
 

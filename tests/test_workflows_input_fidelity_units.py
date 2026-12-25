@@ -67,35 +67,31 @@ def test_as_rows_text_key(value, expected):
     assert as_rows(value, text_key="name") == expected
 
 
-# ── __init__._score_governance ─────────────────────────────────────────────
-@pytest.mark.parametrize("metrics,expected", [
-    ({"anti_corruption": None, "ethics_training": None, "supplier_audits": None, "transparency": None}, None),
-    ({"anti_corruption": True, "ethics_training": None, "supplier_audits": None, "transparency": None}, 65),
-    ({"anti_corruption": True, "ethics_training": 95, "supplier_audits": None, "transparency": None}, 75),
+# ── boq.esg_sustainability_report: figures printed, never scored ───────────
+@pytest.mark.parametrize("governance,named", [
+    ({}, 4),
+    ({"anti_corruption": True}, 3),
+    ({"anti_corruption": True, "ethics_training": 95}, 2),
 ])
-def test_score_governance(c, metrics, expected):
-    assert c._score_governance(metrics) == expected
+@pytest.mark.asyncio
+async def test_esg_names_each_governance_figure_not_given(c, governance, named):
+    out = await c.esg_sustainability_report({"project_data": governance}, {})
+    assert sum(x.startswith("governance: ") for x in out["not_given"]) == named
 
 
-# ── __init__._generate_esg_recommendations ─────────────────────────────────
-@pytest.mark.parametrize("scores,social,n", [
-    ({"environmental": 90}, {}, 0),
-    ({"environmental": 50}, {}, 1),
-    ({"environmental": 90}, {"ltifr": 5}, 1),
-    ({"environmental": 50}, {"ltifr": 5}, 2),
-])
-def test_generate_esg_recommendations(c, scores, social, n):
-    assert len(c._generate_esg_recommendations(scores, {}, social)) == n
+@pytest.mark.parametrize("rating", ["LEED Gold, certificate 12", "Mostadam two stars"])
+@pytest.mark.asyncio
+async def test_esg_prints_a_given_rating_and_writes_no_other(c, rating):
+    out = await c.esg_sustainability_report({"project_data": {"esg_ratings": rating, "carbon": 5}}, {})
+    assert out["ratings_and_certificates"] == rating
+    assert not {"recommendations", "sdg_alignment", "certification_eligibility"} & set(out)
 
 
-# ── __init__._generate_stakeholder_narrative ───────────────────────────────
-@pytest.mark.parametrize("overall,word", [
-    ({"overall": None}, "cannot be stated"),
-    ({"overall": 80}, "strong"),
-    ({"overall": 60}, "moderate"),
-])
-def test_stakeholder_narrative(c, overall, word):
-    assert word in c._generate_stakeholder_narrative(overall, {}, {})
+@pytest.mark.parametrize("records,count", [([], "not given"), ([{"type": "cut"}, {"type": "trip"}], 2)])
+@pytest.mark.asyncio
+async def test_esg_no_records_is_not_zero_incidents(c, records, count):
+    out = await c.esg_sustainability_report({"safety_records": records}, {})
+    assert out["social"]["safety_incidents"] == count
 
 
 # ── boq._boq_line_cost ─────────────────────────────────────────────────────
@@ -138,15 +134,16 @@ def test_variation_price_indirect(c, vo_type, indirect):
     assert c._calculate_variation_price({"direct_cost": 10000, "quantity": 1}, vo_type)["indirect"] == indirect
 
 
-# ── boq._assess_bidder_risk ────────────────────────────────────────────────
-@pytest.mark.parametrize("scores,flagged", [
-    ({"financial": 50}, True),
-    ({"financial": 90}, False),
-    ({"price": 100}, False),   # criterion not given → no flag
-])
-def test_assess_bidder_risk(c, scores, flagged):
-    factors = c._assess_bidder_risk({}, scores)["factors"]
-    assert ("Financial stability concerns" in factors) is flagged
+# ── boq.tender_bid_analysis: weighted only on what every bid was given ─────
+@pytest.mark.parametrize("beta_quality,first", [(90, "Beta"), (70, "Alpha"), (None, None)])
+@pytest.mark.asyncio
+async def test_tender_ranks_first_only_when_every_bid_is_scored(c, beta_quality, first):
+    bids = [{"contractor_name": "Alpha", "total_price": 100, "quality_score": 80},
+            {"contractor_name": "Beta", "total_price": 100, "quality_score": beta_quality}]
+    out = await c.tender_bid_analysis({"bids": bids}, {"weights": {"price": 1, "quality": 1}})
+    assert out["recommendation"]["ranked_first"] == first
+    if first is None:
+        assert "Beta" in out["recommendation"]["nobody_ranked_first_because"]
 
 
 # ── boq._find_value_engineering_alternatives ───────────────────────────────
@@ -155,27 +152,25 @@ def test_assess_bidder_risk(c, scores, flagged):
     ({"description": "widget"}, False),   # unknown material → no invented options
 ])
 def test_ve_alternatives_only_for_known_material(c, item, has_alts):
-    assert bool(c._find_value_engineering_alternatives(item, False)) is has_alts
+    assert bool(c._find_value_engineering_alternatives(item)) is has_alts
 
 
-# ── boq._check_certification_eligibility ───────────────────────────────────
-@pytest.mark.parametrize("scores,env,leed", [
-    # LEED comes only from a >=75 environmental score (the first rule).
-    ({"environmental": 80, "overall": 75}, {"carbon_per_value": 0.1}, True),
-    ({"environmental": 50, "overall": 60}, {"carbon_per_value": 0.1}, False),
+# ── boq.risk_register_auto_populate: the row's own facts ───────────────────
+@pytest.mark.parametrize("given", [
+    {"category": "Ground", "mitigation": "Dewater first", "status": "closed", "clause": "4.12"},
+    {"category": "Design", "mitigation": "Freeze layout", "status": "open", "trigger_date": "2026-05-01"},
 ])
-def test_certification_eligibility(c, scores, env, leed):
-    certs = c._check_certification_eligibility(scores, env)
-    assert any(x["certification"] == "LEED Gold" for x in certs) is leed
+@pytest.mark.asyncio
+async def test_a_risk_keeps_every_fact_it_was_given(c, given):
+    out = await c.risk_register_auto_populate({"risks": [{"description": "r", **given}]}, {})
+    assert given.items() <= out["risk_register"][0].items()
 
 
-# ── boq._map_to_sdgs ───────────────────────────────────────────────────────
-@pytest.mark.parametrize("env,has_sdgs", [
-    ({"carbon_per_value": 0.1}, True),
-    ({"carbon_per_value": None}, False),
-])
-def test_map_to_sdgs(c, env, has_sdgs):
-    assert bool(c._map_to_sdgs(env, {})) is has_sdgs
+@pytest.mark.parametrize("severity,score", [("severe", None), ("High", 56.0)])
+@pytest.mark.asyncio
+async def test_an_unknown_severity_word_is_not_scored(c, severity, score):
+    out = await c.risk_register_auto_populate({"risks": [{"description": "r", "severity": severity}]}, {})
+    assert out["risk_register"][0]["risk_score"] == score
 
 
 # ── boq.generate_carbon_report (and nested _normalise) ─────────────────────
@@ -208,32 +203,33 @@ def test_estimate_carbon(c, q, expected):
     assert c._estimate_carbon(q)["total_embodied_carbon_kg"] == expected
 
 
-# ── boq._score_price ───────────────────────────────────────────────────────
-@pytest.mark.parametrize("price,field,expected", [
-    (100, [100, 200], 100),   # lowest of the field
-    (0, [], 50),              # no field / non-positive → neutral
-])
-def test_score_price(c, price, field, expected):
-    assert c._score_price(price, field) == expected
+# ── boq.tender_bid_analysis: price scored against the lowest ───────────────
+@pytest.mark.parametrize("second,expected", [(200, 50.0), (125, 80.0), (100, 100.0)])
+@pytest.mark.asyncio
+async def test_tender_price_score_is_in_proportion_to_the_lowest(c, second, expected):
+    bids = [{"contractor_name": "A", "total_price": 100}, {"contractor_name": "B", "total_price": second}]
+    out = await c.tender_bid_analysis({"bids": bids}, {"weights": {"price": 100}})
+    assert out["bid_comparison_matrix"][1]["scores"]["price"] == expected
 
 
-# ── boq._generate_negotiation_strategy ─────────────────────────────────────
-@pytest.mark.parametrize("bids,has_tactic", [
-    ([{"contractor": "A", "weighted_score": 80, "risk_level": "low"},
-      {"contractor": "B", "weighted_score": 75, "risk_level": "low"}], True),
-    ([{"contractor": "A", "weighted_score": 80, "risk_level": "low"}], False),
-])
-def test_generate_negotiation_strategy(c, bids, has_tactic):
-    assert bool(c._generate_negotiation_strategy(bids)) is has_tactic
+@pytest.mark.parametrize("extra", [{"validity_days": 90}, {"exclusions": "provisional sums"}])
+@pytest.mark.asyncio
+async def test_tender_prints_every_fact_of_a_bid(c, extra):
+    bids = [{"contractor_name": "A", "total_price": 100, **extra}, {"contractor_name": "B", "total_price": 90}]
+    out = await c.tender_bid_analysis({"bids": bids}, {})
+    assert extra.items() <= out["bid_comparison_matrix"][0].items()
 
 
-# ── boq._generate_procurement_insights ─────────────────────────────────────
-@pytest.mark.parametrize("plan,has_insight", [
-    ([{"order_lead_time": 10, "alternative_suppliers": ["x"], "supplier_score": 80}], True),
-    ([], False),
-])
-def test_generate_procurement_insights(c, plan, has_insight):
-    assert bool(c._generate_procurement_insights(plan, [])) is has_insight
+@pytest.mark.parametrize("material,able", [("concrete", ["One", "Two"]), ("steel", ["Two"])])
+@pytest.mark.asyncio
+async def test_procurement_plan_names_who_can_supply_and_chooses_only_on_scores(c, material, able):
+    out = await c.procurement_optimizer({"boq": [{"material": material}], "suppliers": [
+        {"name": "One", "lead_time": 3, "capabilities": ["concrete"]},
+        {"name": "Two", "lead_time": 5, "capabilities": ["concrete", "steel"]}]}, {})
+    row = out["procurement_plan"][0]
+    assert row["suppliers_who_can_supply_it"] == able
+    assert row["first_on_the_scores_given"] == ("Two" if len(able) == 1 else "no scores given to choose by")
+    assert out["single_source_items"] == (["steel"] if len(able) == 1 else [])
 
 
 # ── boq.value_engineering (and nested _as_read) ────────────────────────────
@@ -253,7 +249,7 @@ async def test_value_engineering_target_display(c, target, shown):
     if target is not None:
         params["target_reduction"] = target
     out = await c.value_engineering(params, {})
-    assert out["analysis_parameters"]["target_reduction"] == shown
+    assert out["target_reduction"] == shown
 
 
 @pytest.mark.parametrize("params,status", [
@@ -268,7 +264,7 @@ async def test_value_engineering_status(c, params, status):
 # ── boq.esg_sustainability_report (and nested _first) ──────────────────────
 @pytest.mark.parametrize("data,carbon", [
     ({"project_data": {"carbon_tonnes": 120}}, 120.0),
-    ({"project_data": {}}, None),
+    ({"project_data": {}}, "not given"),
 ])
 @pytest.mark.asyncio
 async def test_esg_reads_direct_carbon(c, data, carbon):
@@ -283,17 +279,7 @@ async def test_esg_reads_direct_carbon(c, data, carbon):
 @pytest.mark.asyncio
 async def test_esg_benchmarks_are_callers_or_named(c, pd, has_note):
     out = await c.esg_sustainability_report({"project_data": pd}, {"period": "May"})
-    assert ("note" in out["benchmarking"]) is has_note
-
-
-@pytest.mark.asyncio
-async def test_esg_full_data_gives_letter_rating(c):
-    out = await c.esg_sustainability_report({
-        "project_data": {"carbon_tonnes": 1, "anti_corruption": True, "ethics_training": 95},
-        "boq": [{"description": "x", "total_cost": 1_000_000}],
-        "manpower": {"ltifr": 0, "local_percent": 85},
-    }, {"period": "Q1"})
-    assert out["esg_scores"]["rating"] in {"A", "B", "C", "D"}
+    assert (out["benchmarks"] == "not given") is has_note
 
 
 # ── boq._calculate_cumulative_variations / approval_workflow ───────────────
@@ -319,32 +305,28 @@ async def test_approval_workflow_does_not_follow_the_amount(c, value):
     }
 
 
-# ── boq.cash_flow_forecast (payment-terms basis) ───────────────────────────
-@pytest.mark.parametrize("pt,advance,basis_advance,basis_retention", [
-    ({"advance_payment": 0.2}, 0.2, "caller", "held_default"),
-    (None, 0.10, "held_default", "held_default"),
+# ── boq.cash_flow_forecast (payment terms) ─────────────────────────────────
+@pytest.mark.parametrize("terms,net,named", [
+    ({}, 500_000.0, "retention: none is taken off"),
+    ({"retention": 0.05}, 475_000.0, "advance payment: none is shown"),
+    ({"retention": 10}, 450_000.0, "advance payment: none is shown"),
 ])
 @pytest.mark.asyncio
-async def test_cash_flow_payment_terms_basis(c, pt, advance, basis_advance, basis_retention):
-    payload = {"contract_value": 1_000_000}
-    if pt is not None:
-        payload["payment_terms"] = pt
-    pp = (await c.cash_flow_forecast(payload, {}))["project_parameters"]
-    assert pp["payment_terms"]["advance_payment"] == advance
-    assert pp["payment_terms_basis"]["advance_payment"] == basis_advance
-    assert pp["payment_terms_basis"]["retention"] == basis_retention
+async def test_cash_flow_applies_only_the_terms_given(c, terms, net, named):
+    out = await c.cash_flow_forecast(
+        {"contract_value": 1_000_000, "monthly_values": [500_000, 500_000], "payment_terms": terms}, {})
+    assert out["s_curve_data"][0]["net_cash_in"] == net and named in out["not_given"]
 
 
-# ── boq.submittal review_days ──────────────────────────────────────────────
-@pytest.mark.parametrize("params,expected_rd,basis", [
-    ({"spec_sections": ["03 30 00 Concrete"]}, 14, "held_default"),
-    ({"spec_sections": ["03 30 00 Concrete"], "review_days": 21}, 21, "caller"),
+# ── boq.submittal_log_generator ────────────────────────────────────────────
+@pytest.mark.parametrize("params,expected_rd", [
+    ({"spec_sections": ["03 30 00 Concrete"]}, "not given"),
+    ({"spec_sections": ["03 30 00 Concrete"], "review_days": 21}, 21),
 ])
 @pytest.mark.asyncio
-async def test_submittal_review_days(c, params, expected_rd, basis):
+async def test_submittal_review_days(c, params, expected_rd):
     out = await c.submittal_log_generator(params, {})
-    assert out["review_days"] == expected_rd
-    assert out["review_days_basis"] == basis
+    assert out["submittal_register"][0]["review_days"] == expected_rd
 
 
 @pytest.mark.parametrize("params,status", [
@@ -356,17 +338,14 @@ async def test_submittal_status(c, params, status):
     assert (await c.submittal_log_generator(params, {}))["status"] == status
 
 
-@pytest.mark.parametrize("contract_start,due_set", [
-    ("2026-01-04", True),    # a contract start → due dates are computed
-    (None, False),           # no start → due dates stay None (not invented)
+@pytest.mark.parametrize("row,due", [
+    ({"description": "Mix design", "due_date": "2026-02-01"}, "2026-02-01"),
+    ({"description": "Mix design"}, "not given"),   # a start date alone sets no due date
 ])
 @pytest.mark.asyncio
-async def test_submittal_due_dates_follow_contract_start(c, contract_start, due_set):
-    params = {"spec_sections": ["03 30 00 Concrete"]}
-    if contract_start is not None:
-        params["contract_start_date"] = contract_start
-    out = await c.submittal_log_generator(params, {})
-    assert any(s["due_date"] for s in out["submittal_register"]) is due_set
+async def test_submittal_due_date_is_the_rows_own(c, row, due):
+    out = await c.submittal_log_generator({"spec_sections": [row], "contract_start_date": "2026-01-04"}, {})
+    assert out["submittal_register"][0]["due_date"] == due
 
 
 # ── boq.tender: no invented award, missing price stays None ────────────────
@@ -384,10 +363,10 @@ async def test_submittal_due_dates_follow_contract_start(c, contract_start, due_
 async def test_tender_award_only_when_all_priced(c, bids, award, missing):
     out = await c.tender_bid_analysis({"bids": bids}, {})
     assert out["status"] == "success"
-    assert (out["recommendation"]["award_to"] is not None) is award
+    assert (out["recommendation"]["ranked_first"] is not None) is award
     assert set(out["price_analysis"]["bids_missing_price"]) == missing
-    # A missing price is None, never 0.
-    assert all(b["bid_amount"] is not None for b in out["bid_comparison_matrix"]) is (not missing)
+    # A missing price is named, never 0.
+    assert all(b["bid_amount"] != "not given" for b in out["bid_comparison_matrix"]) is (not missing)
 
 
 @pytest.mark.parametrize("bids", [
@@ -402,29 +381,32 @@ async def test_tender_refuses_bid_with_no_name_or_price(c, bids):
     assert "contractor_name" in out["error"] and "total_price" in out["error"]
 
 
-# ── boq._procurement_item_fields / _build_procurement_item ─────────────────
+# ── boq._procurement_item ──────────────────────────────────────────────────
 @pytest.mark.parametrize("src,expected_cat", [
     ({"category": "Precast"}, "Precast"),
     ({}, None),
-    ("not-a-dict", None),   # guarded: a non-dict yields all-None, never a crash
+    ("not-a-dict", None),   # guarded: a plain name is read as the item, never a crash
 ])
 def test_procurement_item_fields(src, expected_cat):
-    cat, lead, supplier = ConstructionContainer._procurement_item_fields(src)
-    assert cat == expected_cat
+    row = ConstructionContainer()._procurement_item(as_rows(src or [{}])[0], None)
+    assert row["category"] == (expected_cat or "not given")
+    assert row["item"] == ("not-a-dict" if src == "not-a-dict" else "not given")
 
 
-@pytest.mark.parametrize("lead,priority", [
-    (16, "critical"),
-    (None, "not stated"),
+@pytest.mark.parametrize("lead,order_by", [
+    (16, "2026-02-09"),
+    (2, "2026-05-18"),
+    (None, "not given"),
 ])
-def test_build_procurement_item_priority(c, lead, priority):
-    assert c._build_procurement_item("x", 1, "nr", 0, 0, None, lead, None, None)["priority"] == priority
+def test_procurement_order_date_follows_the_given_lead_time(c, lead, order_by):
+    row = c._procurement_item({"description": "x", "lead_time_weeks": lead}, "2026-06-01")
+    assert row["order_by"] == order_by and row["unit_cost"] == "not priced"
 
 
 @pytest.mark.parametrize("boq_item,expected_cat", [
     ({"description": "Precast panels", "quantity": 10, "unit": "nr", "category": "Precast"}, "Precast"),
-    # "panel" in the name must NOT make it Electrical — no category given → "not stated".
-    ({"description": "Precast panels", "quantity": 10, "unit": "nr"}, "not stated"),
+    # "panel" in the name must NOT make it Electrical — no category given → "not given".
+    ({"description": "Precast panels", "quantity": 10, "unit": "nr"}, "not given"),
 ])
 @pytest.mark.asyncio
 async def test_procurement_category_is_not_keyword_guessed(c, boq_item, expected_cat):
@@ -443,9 +425,9 @@ async def test_procurement_optimizer_scores_and_lead_time(c, scores, scored):
         "boq": [{"material_type": "concrete", "quantity": 1}],
         "suppliers": [{"name": "Given", "lead_time": 6, "capabilities": [], **scores}],
     }, {})
-    s = out["top_suppliers"][0]
+    s = out["suppliers"][0]
     assert s["lead_time_weeks"] == 6          # the supplier's own lead time
-    assert (s["total_score"] is not None) is scored
+    assert s["total_score"] == (80.0 if scored else "not given")
 
 
 @pytest.mark.parametrize("names", [["Bare"], ["Bare", "Other"]])
@@ -550,7 +532,7 @@ async def test_variation_line_qty_rate_priced(c, qty, rate, net):
 # ── schedule.warranty_maintenance_schedule ─────────────────────────────────
 @pytest.mark.parametrize("sys_type,months", [
     ("mechanical", 24),     # held knowledge value
-    ("greywater", None),    # unheld type → named missing, not a silent 12
+    ("greywater", "not given"),    # unheld type → named missing, not a silent 12
 ])
 @pytest.mark.asyncio
 async def test_warranty_basis(c, sys_type, months):
@@ -577,8 +559,8 @@ async def test_warranty_status(c, payload, status):
 @pytest.mark.asyncio
 async def test_daily_site_report_uses_given_date(c, date):
     out = await c.daily_site_report({"date": date, "location": "Zone 2"}, {})
-    # The report is dated the day it covers (carried in the narrative), not today.
-    assert date in out["full_narrative"]
+    # The report is dated the day it covers not today.
+    assert out["report_metadata"]["date"] == date
     # With no voice notes, the voice-fed sections are named incomplete.
     assert "manpower" in out["sections_incomplete"]
 
@@ -589,7 +571,7 @@ async def test_daily_site_report_reads_either_channel(c, channel):
     payload = {"date": "2026-08-09", "supervisor": "sup-token-42", "location": "Z"}
     out = (await c.daily_site_report(payload, {})) if channel == "input_data" \
         else (await c.daily_site_report({}, payload))
-    assert "2026-08-09" in out["full_narrative"]
+    assert out["report_metadata"]["date"] == "2026-08-09"
     assert "sup-token-42" in json.dumps(out)
 
 
@@ -601,7 +583,7 @@ async def test_daily_voice_files_read_either_channel(c, channel):
     payload = {"voice_files": ["/tmp/none.wav"], "date": "2026-08-09"}
     out = (await c.daily_site_report(payload, {})) if channel == "input_data" \
         else (await c.daily_site_report({}, payload))
-    assert out["transcriptions"][0]["error"] == "voice block unavailable"
+    assert out["voice_notes"][0]["error"] == "voice block unavailable"
 
 
 @pytest.mark.asyncio
@@ -612,7 +594,8 @@ async def test_daily_site_report_transcribes_via_voice_block(c, monkeypatch):
 
     monkeypatch.setattr(c, "get_dep", lambda name: _FakeVoice() if name == "voice" else None)
     out = await c.daily_site_report({"voice_files": ["/tmp/x.wav"], "date": "2026-09-01"}, {})
-    assert "POURED SLAB L3" in [t.get("text") for t in out["transcriptions"]]
+    assert "POURED SLAB L3" in [t.get("text") for t in out["voice_notes"]]
+    assert "manpower" in out["sections_incomplete"] and "word for word" in out["how_to_complete_them"]
 
 
 # ── documents.rfp_draft ────────────────────────────────────────────────────
@@ -643,7 +626,7 @@ async def test_commissioning_held_vs_unheld(c, systems, status):
     out = await c.commissioning_checklist({}, params)
     assert out["status"] == status
     if status == "success":
-        assert "reservoir" in out["checklists_by_system"]
+        assert {t["system"] for t in out["tests"]} == {"reservoir"}
 
 
 # ── documents.as_built_deviation_report: judges by the given tolerance_mm ───
@@ -790,7 +773,7 @@ async def test_job_requisition_uses_given_title_and_scope(c, title, scope):
     blob = json.dumps(out).lower()
     assert "street-light" not in blob and "solar" not in blob
     # A NOC not supplied is named, never invented.
-    assert out["noc"] == "not stated"
+    assert out["noc"] == "not given" == out["prequalification"]
 
 
 @pytest.mark.parametrize("payload", [{}, {"noc": "pending"}])

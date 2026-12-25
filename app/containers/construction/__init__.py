@@ -688,36 +688,6 @@ class ConstructionContainer(
             "reason": "edge processor not yet installed — job validated and "
                       "staged, no executor available (see docs/EDGE_PORT.md)",
         }
-    def _get_maintenance_tasks(self, system_type: str) -> List[tuple]:
-        tasks = {
-            "mechanical": [
-                ("monthly", "Clean and inspect air filters"),
-                ("quarterly", "Service AHUs and FCUs"),
-                ("annually", "Full HVAC system service and re-commission"),
-            ],
-            "electrical": [
-                ("monthly", "Inspect electrical panels and check for faults"),
-                ("annually", "Thermographic survey of electrical distribution"),
-            ],
-            "plumbing": [
-                ("quarterly", "Test backflow preventers and strainers"),
-                ("annually", "Full system flush and legionella risk assessment"),
-            ],
-            "vertical_transport": [
-                ("monthly", "Lift/escalator maintenance contract visit"),
-                ("annually", "Full statutory inspection by approved inspector"),
-            ],
-            "fire_protection": [
-                ("monthly", "Test fire alarms and emergency lighting"),
-                ("quarterly", "Inspect sprinkler heads and test pumps"),
-                ("annually", "Full fire system service and certification"),
-            ],
-            "waterproofing": [
-                ("annually", "Inspect roof membrane and drains"),
-                ("5_yearly", "Full waterproofing condition survey"),
-            ],
-        }
-        return tasks.get(system_type, [("annually", "General inspection and service")])
     def _get_bim_extractor_block(self):
         """Resolve the bim_extractor block — dependency injection first, registry fallback."""
         return self._resolve_block("bim_extractor")
@@ -1211,8 +1181,8 @@ class ConstructionContainer(
         CONTRACT (the three _extract_*_from_photos consumers read this shape):
           photo                 filename, the evidence reference in the report
           activities_detected   generic `image` block objects (pre-existing)
-          safety_compliance     compliant | issues_found | unknown
-          headcount_estimate    int  (pre-existing)
+          safety_compliance     issues_found | not judged | unknown
+          headcount_estimate    int, or None when the block counted nobody
           progress_indicators   str  (pre-existing)
           detections            [{class, confidence, bbox}] from the
                                 construction detector's 33-prompt vocabulary
@@ -1232,7 +1202,7 @@ class ConstructionContainer(
             # anything other than "compliant" as an observation, so this must
             # never default to a value that invents one.
             "safety_compliance": "unknown",
-            "headcount_estimate": 0,
+            "headcount_estimate": None,
             "progress_indicators": "",
             **detector_result,
         }
@@ -1243,12 +1213,14 @@ class ConstructionContainer(
                     {"file_path": photo_path},
                     {"prompt": "Identify: trade/work activity, equipment, materials, safety conditions, progress indicators, headcount estimate"}
                 )
+                # `execute()` wraps the block's own answer under `result`.
+                result = result.get("result") if isinstance(result.get("result"), dict) else result
                 objects = result.get("objects", [])
                 analysis.update({
                     "activities_detected": objects,
-                    "safety_compliance": "compliant" if not any("hazard" in str(o).lower() for o in objects) else "issues_found",
-                    "headcount_estimate": result.get("people_count", 0),
-                    "progress_indicators": result.get("description", "")[:200],
+                    "safety_compliance": "issues_found" if any("hazard" in str(o).lower() for o in objects) else "not judged",
+                    "headcount_estimate": result.get("people_count"),
+                    "progress_indicators": result.get("description", ""),
                 })
             except Exception:
                 logger.warning(
@@ -1256,51 +1228,10 @@ class ConstructionContainer(
                     "Exception", exc_info=True,
                 )
         return analysis
-    def _extract_activities_from_voice(self, transcriptions: List[Dict]) -> List[Dict]:
-        activities = []
-        combined_text = " ".join([t.get("text", "") for t in transcriptions])
-        activity_patterns = [
-            (r'(?:poured|placed|cast)\s+(\d+)\s*(?:m3|cubic)\s+(?:of\s+)?concrete', "concrete_pour"),
-            (r'(?:erected|installed)\s+(?:steel|column|beam)', "steel_erection"),
-            (r'(?:block|masonry|brick)\s+(?:work|laid|installed)', "masonry_work"),
-            (r'(?:formwork|shuttering)\s+(?:stripped|removed)', "formwork_stripping"),
-            (r'(?:rebar|steel)\s+(?:fixing|installation)', "rebar_fixing"),
-            (r'(?:excavation|digging|earth)', "earthwork"),
-            (r'(?:backfill|compaction)', "backfill"),
-        ]
-        for pattern, act_type in activity_patterns:
-            for match in re.finditer(pattern, combined_text, re.IGNORECASE):
-                activities.append({
-                    "type": act_type,
-                    "description": match.group(0),
-                    "location": self._extract_location_from_context(match.start(), combined_text),
-                    "quantity": match.group(1) if match.groups() else "unknown",
-                    "percent_complete": "ongoing"
-                })
-        return activities
     def _extract_location_from_context(self, position: int, text: str) -> str:
         before = text[max(0, position-50):position]
         m = re.search(r'(?:at|in|near)\s+([A-Za-z0-9\s]+)', before, re.IGNORECASE)
         return m.group(1).strip() if m else "site"
-    def _extract_issues_from_voice(self, transcriptions: List[Dict]) -> List[Dict]:
-        issues = []
-        combined_text = " ".join([t.get("text", "") for t in transcriptions])
-        issue_patterns = [
-            (r'(?:delay|held up|waiting)', "delay"),
-            (r'(?:clarification|question|need to know)', "clarification_needed"),
-            (r'(?:safety|hazard|unsafe)', "safety_issue"),
-            (r'(?:defect|quality|rework)', "quality_issue"),
-        ]
-        for pattern, issue_type in issue_patterns:
-            for match in re.finditer(pattern, combined_text, re.IGNORECASE):
-                issues.append({
-                    "type": issue_type,
-                    "description": match.group(0),
-                    "context": combined_text[max(0, match.start()-30):match.end()+30]
-                })
-        return issues
-    def _extract_manpower_from_voice(self, transcriptions: List[Dict]) -> Dict:
-        return {"total": 0, "by_trade": {}, "absent": 0}
     def _extract_equipment_from_photos(self, photo_analysis: List[Dict]) -> List[Dict]:
         """Plant and temporary works seen in the photo set.
 
@@ -1312,35 +1243,7 @@ class ConstructionContainer(
         """
         from app.containers.construction.photo_observations import equipment_from_photos
         return equipment_from_photos(photo_analysis)
-    def _generate_daily_narrative(self, date: str, activities: List, issues: List, weather: Dict, manpower: Dict) -> str:
-        parts = []
-        parts.append(f"DAILY SITE REPORT - {date}")
-        if weather.get("status") == "unavailable":
-            parts.append(f"Weather: unavailable ({weather.get('reason', 'no data')})")
-        elif weather.get("conditions") is not None:
-            parts.append(f"Weather: {weather.get('conditions')}, High: {weather.get('temperature_high')}°C")
-        else:
-            parts.append("Weather: not requested")
-        parts.append("")
-        parts.append("MANPOWER:")
-        parts.append(f"Total: {manpower.get('total', 0)} workers present")
-        for trade, count in manpower.get("by_trade", {}).items():
-            parts.append(f"  - {trade}: {count}")
-        parts.append("")
-        parts.append("WORK COMPLETED:")
-        for act in activities[:5]:
-            parts.append(f"• {act['description']} at {act.get('location', 'site')}")
-        if not activities:
-            parts.append("• General site activities ongoing")
-        parts.append("")
-        if issues:
-            parts.append("ISSUES/CONSTRAINTS:")
-            for issue in issues:
-                parts.append(f"⚠ {issue.get('description')}")
-            parts.append("")
-        parts.append(f"Next Day: Continue ongoing activities pending resolution of identified issues")
-        return "\n".join(parts)
-    def _extract_safety_observations(self, photo_analysis: List[Dict], transcriptions: List[Dict]) -> List[Dict]:
+    def _extract_safety_observations(self, photo_analysis: List[Dict]) -> List[Dict]:
         """Safety observations from photo analysis.
 
         Only `issues_found` produces an observation. It previously fired on
@@ -1368,110 +1271,14 @@ class ConstructionContainer(
         """
         from app.containers.construction.photo_observations import quality_observations
         return quality_observations(photo_analysis)
-    def _extract_material_deliveries(self, transcriptions: List[Dict]) -> List[Dict]:
-        return []
-    def _generate_next_day_plan(self, activities: List[Dict], issues: List[Dict]) -> List[str]:
-        return ["Continue ongoing activities"] + [f"Resolve: {i.get('description')}" for i in issues[:3]]
-    def _select_optimal_scenario(self, scenarios: Dict, cost_priority: bool = True) -> Dict:
-        if cost_priority:
-            return scenarios.get("aggressive") if scenarios.get("aggressive", {}).get("savings_percent", 0) > 0.15 else scenarios.get("conservative")
-        return scenarios.get("carbon_optimized", scenarios.get("conservative"))
-    def _group_ve_by_category(self, alternatives: List[Dict]) -> Dict:
-        result = {}
-        for a in alternatives:
-            cat = a.get("original", "unknown")
-            result.setdefault(cat, []).append(a)
-        return result
-    def _generate_ve_roadmap(self, scenario: Dict) -> List[str]:
-        return ["Identify affected BOQ items", "Obtain engineer approval", "Update specifications", "Issue variation order"]
-    def _identify_ve_approvals(self, scenario: Dict) -> List[str]:
-        return ["Engineer", "Client"] if scenario.get("risk_level") != "low" else ["Engineer"]
-    def _generate_hvac_commissioning(self) -> List[Dict]:
-        return [
-            {"test": "Air Balancing", "standard": "ASHRAE 111", "witness_required": True, "acceptance_criteria": "±10% of design"},
-            {"test": "Chiller Performance", "standard": "AHRI 550/590", "witness_required": True, "acceptance_criteria": "Within 5% of spec"},
-            {"test": "Pump Performance", "standard": "HI 40.6", "witness_required": False, "acceptance_criteria": "Design flow rate ±5%"},
-            {"test": "Controls Sequence", "standard": "ASHRAE Guideline 13", "witness_required": True, "acceptance_criteria": "All sequences functional"},
-            {"test": "Acoustic Testing", "standard": "AHRI 260", "witness_required": False, "acceptance_criteria": "NC rating per spec"},
-            {"test": "Leak Testing", "standard": "SMACNA", "witness_required": False, "acceptance_criteria": "No leaks at 1.5x working pressure"},
-            {"test": "Energy Metering Verification", "standard": "IPMVP", "witness_required": True, "acceptance_criteria": "±2% accuracy"},
-        ]
-    def _generate_electrical_commissioning(self) -> List[Dict]:
-        return [
-            {"test": "Insulation Resistance", "standard": "IEEE 43", "witness_required": False, "acceptance_criteria": ">1 MΩ"},
-            {"test": "Continuity Testing", "standard": "BS 7671", "witness_required": False, "acceptance_criteria": "R1+R2 < design"},
-            {"test": "Earth Fault Loop", "standard": "BS 7671", "witness_required": True, "acceptance_criteria": "Zs < tabulated"},
-            {"test": "RCD Testing", "standard": "BS 7671", "witness_required": True, "acceptance_criteria": "Trip time < 300ms"},
-            {"test": "Load Bank Test", "standard": "IEEE 450", "witness_required": True, "acceptance_criteria": "Full load 4 hours"},
-            {"test": "Power Quality", "standard": "IEEE 519", "witness_required": False, "acceptance_criteria": "THD < 5%"},
-            {"test": "Generator Auto-Start", "standard": "NFPA 110", "witness_required": True, "acceptance_criteria": "Start < 10 seconds"},
-        ]
-    def _generate_fire_commissioning(self) -> List[Dict]:
-        return [
-            {"test": "Sprinkler Flow Test", "standard": "NFPA 13", "witness_required": True, "acceptance_criteria": "Design density achieved"},
-            {"test": "Fire Pump Performance", "standard": "NFPA 20", "witness_required": True, "acceptance_criteria": "Rated flow and pressure"},
-            {"test": "Alarm Device Function", "standard": "NFPA 72", "witness_required": True, "acceptance_criteria": "100% devices tested"},
-            {"test": "Smoke Detector Sensitivity", "standard": "NFPA 72", "witness_required": False, "third_party_required": True, "acceptance_criteria": "Within listed range"},
-            {"test": "Door Holder Release", "standard": "NFPA 80", "witness_required": False, "acceptance_criteria": "All doors close on alarm"},
-            {"test": "Stair Pressurization", "standard": "NFPA 92", "witness_required": True, "acceptance_criteria": "50 Pa minimum"},
-        ]
-    def _generate_plumbing_commissioning(self) -> List[Dict]:
-        return [
-            {"test": "Water Pressure Test", "standard": "IPC", "witness_required": False, "acceptance_criteria": "No leaks at 1.5x working pressure"},
-            {"test": "Drainage Flow Test", "standard": "IPC", "witness_required": False, "acceptance_criteria": "Free flow, no blockages"}
-        ]
-    def _generate_elevator_commissioning(self) -> List[Dict]:
-        return [
-            {"test": "Safety Gear Test", "standard": "EN 81", "witness_required": True, "acceptance_criteria": "Functional"},
-            {"test": "Load Test", "standard": "EN 81", "witness_required": True, "acceptance_criteria": "Rated load ±5%"}
-        ]
-    def _generate_facade_commissioning(self) -> List[Dict]:
-        return [
-            {"test": "Water Tightness", "standard": "ASTM E331", "witness_required": True, "acceptance_criteria": "No leakage at test pressure"},
-            {"test": "Air Infiltration", "standard": "ASTM E283", "witness_required": False, "acceptance_criteria": "Within spec"}
-        ]
 
-    def _generate_waterproofing_commissioning(self) -> List[Dict]:
-        """Pre-backfill hold-point checks for torch-applied SBS / below-grade WP."""
-        return [
-            {"test": "Substrate condition", "standard": "Manufacturer method statement", "witness_required": True, "hold_point": True, "acceptance_criteria": "Concrete cured, dry, free of laitance and standing water"},
-            {"test": "Primer application", "standard": "Manufacturer TDS", "witness_required": True, "acceptance_criteria": "Even coat, tack window observed before torching"},
-            {"test": "Membrane type and thickness", "standard": "Project spec / TDS", "witness_required": True, "acceptance_criteria": "Torch-applied SBS as specified (typical 4 mm); mill certs on site"},
-            {"test": "Lap width and torching", "standard": "Manufacturer TDS", "witness_required": True, "acceptance_criteria": "Laps typically 100 mm, continuous bleed of bitumen, no fish-mouths"},
-            {"test": "Holiday / spark test", "standard": "ASTM D4787 / manufacturer", "witness_required": True, "hold_point": True, "acceptance_criteria": "No holidays on completed sheet before protection"},
-            {"test": "Protection board before backfill", "standard": "Project spec", "witness_required": True, "hold_point": True, "acceptance_criteria": "Protection in place; no plant tracking on bare membrane"},
-            {"test": "Backfill release", "standard": "ITP hold point", "witness_required": True, "hold_point": True, "acceptance_criteria": "Engineer / QC sign-off recorded before backfill"},
-        ]
 
-    def _generate_reservoir_commissioning(self) -> List[Dict]:
-        """First wet-test checks for a PWPS / reservoir — not a membrane holiday test."""
-        return [
-            {"test": "Pre-fill cleanliness", "standard": "Project spec / PWPS method statement", "witness_required": True, "hold_point": True, "acceptance_criteria": "Debris, laitance and construction residue removed; outlets clear"},
-            {"test": "Concrete strength — C21-OPC cubes", "standard": "Cast in-situ concrete spec", "witness_required": True, "hold_point": True, "acceptance_criteria": "Cubes meet C21-OPC; mix and pour volumes recorded (planned vs actual)"},
-            {"test": "Blinding extent and volume", "standard": "Pour record / IFC", "witness_required": True, "acceptance_criteria": "Blinding as poured; shortfall vs planned volume noted before fill"},
-            {"test": "Inlet and outlet isolation", "standard": "PWPS O&M / method statement", "witness_required": True, "hold_point": True, "acceptance_criteria": "Valves isolated; no backflow into live mains during first wet test"},
-            {"test": "First wet test / watertightness", "standard": "BS 8007 / project spec", "witness_required": True, "hold_point": True, "acceptance_criteria": "No visible leakage during hold; seepage within spec"},
-            {"test": "Fill and drawdown cycle", "standard": "Project commissioning plan", "witness_required": True, "acceptance_criteria": "Controlled fill; drawdown rate and residual volume recorded"},
-            {"test": "Level gauges and instrumentation", "standard": "Manufacturer / PWPS spec", "witness_required": False, "acceptance_criteria": "Gauges reading; alarms proved if installed"},
-        ]
-    def _generate_bms_commissioning(self) -> List[Dict]:
-        return [
-            {"test": "Point-to-Point Checkout", "standard": "ASHRAE Guideline 13", "witness_required": False, "acceptance_criteria": "100% points verified"},
-            {"test": "Sequence Verification", "standard": "ASHRAE Guideline 13", "witness_required": True, "acceptance_criteria": "All sequences functional"}
-        ]
-    def _estimate_commissioning_duration(self, systems: List[str], equipment_count: int) -> int:
-        base_weeks = len(systems) * 2
-        return base_weeks + (equipment_count // 10)
     def _add_weeks(self, date_str: str, weeks: int) -> Optional[str]:
         try:
             d = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
             return (d + timedelta(weeks=weeks)).isoformat()
         except Exception:
             return None
-    def _list_commissioning_docs(self, systems: List[str]) -> List[str]:
-        return [f"{s}_commissioning_report.pdf" for s in systems]
-    def _generate_training_requirements(self, systems: List[str]) -> List[Dict]:
-        return [{"system": s, "training": f"Operator training for {s}"} for s in systems]
     # NOTE: the former _calculate_labor_histogram / _identify_resource_peaks /
     # _identify_resource_conflicts / _suggest_resource_leveling / _breakdown_by_trade /
     # _calculate_cost_histogram cluster was deleted (V1). It fabricated an all-zero
@@ -1479,22 +1286,6 @@ class ConstructionContainer(
     # early_start/resources.labor keys the parser never produces). resource_histogram
     # now delegates to the hand-verified app.lib.pm_computations.resource_histogram
     # (real TASKRSRC time-phasing) or returns an honest error.
-    def _score_schedule(self, duration: int, all_durations: List[int]) -> float:
-        if not all_durations or duration <= 0:
-            return 50
-        avg = sum(all_durations) / len(all_durations)
-        min_d = min(all_durations)
-        if duration == min_d:
-            return 100
-        elif duration <= avg:
-            return 80
-        elif duration <= avg * 1.1:
-            return 60
-        return 40
-    def _identify_qualification_gaps(self, bid: Dict) -> List[str]:
-        return []
-    def _identify_bid_clarifications(self, bid: Dict) -> List[str]:
-        return []
     def _extract_variation_clauses(self, contract_data: Dict) -> Dict:
         return {
             "clause_reference": None,
@@ -1505,11 +1296,11 @@ class ConstructionContainer(
         notice_date = new_vo.get("notice_date")
         if event_date and notice_date:
             days_elapsed = self._days_between(event_date, notice_date)
-            return {"at_risk": days_elapsed > 14, "days_elapsed": days_elapsed, "mitigation": "Immediate notice recommended" if days_elapsed > 10 else None}
+            return {"days_elapsed": days_elapsed,
+                    "note": "compare with the notice period the contract gives; none was read here"}
         return {
-            "at_risk": None,
             "days_elapsed": None,
-            "note": "event_date and notice_date required to assess time-bar risk",
+            "note": "event_date and notice_date required to count the days",
         }
     def _days_between(self, date1: str, date2: str) -> int:
         try:
@@ -1547,8 +1338,6 @@ class ConstructionContainer(
         return []
     def _identify_vo_risks(self, vo_data: Dict, cumulative: Dict) -> List[str]:
         risks = []
-        if cumulative.get("approaching_cap"):
-            risks.append("Approaching contract variation cap")
         if "notice_given" in vo_data and not vo_data.get("notice_given"):
             risks.append("Notice not given - time bar risk")
         return risks
@@ -1687,104 +1476,6 @@ class ConstructionContainer(
             return f"{new_year}-{new_month:02d}"
         except Exception:
             return f"Month+{months}"
-    def _subtract_weeks(self, date_str: str, weeks: int) -> str:
-        try:
-            d = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
-            return (d - timedelta(weeks=weeks)).isoformat()
-        except Exception:
-            return "ASAP"
-    def _identify_consolidation(self, plan: List[Dict]) -> List[Dict]:
-        return []
-    def _suggest_bundling(self, plan: List[Dict], suppliers: List[Dict]) -> List[Dict]:
-        return []
-    def _identify_procurement_risks(self, plan: List[Dict]) -> List[Dict]:
-        return []
-    def _score_governance(self, metrics: Dict) -> Optional[float]:
-        # No governance field supplied → not assessed (None), never a 70 floor.
-        fields = ("anti_corruption", "ethics_training", "supplier_audits", "transparency")
-        if all(metrics.get(k) is None for k in fields):
-            return None
-        score = 50
-        if metrics.get("anti_corruption"):
-            score += 15
-        et = metrics.get("ethics_training")
-        if et is not None and et > 90:
-            score += 10
-        return min(100, score)
-    def _generate_esg_recommendations(self, scores: Dict, env: Dict, social: Dict) -> List[str]:
-        recs = []
-        env_score = scores.get("environmental")
-        if env_score is not None and env_score < 70:
-            recs.append("Improve waste diversion and recycled content targets")
-        ltifr = social.get("ltifr")
-        if ltifr is not None and ltifr > 2:
-            recs.append("Strengthen safety training and monitoring")
-        return recs
-    def _generate_stakeholder_narrative(self, scores: Dict, env: Dict, social: Dict) -> str:
-        overall = scores.get("overall")
-        if not overall:
-            return (
-                "ESG performance cannot be stated — no scorable environmental, "
-                "social or governance data was supplied."
-            )
-        return (
-            f"This project demonstrates {'strong' if overall >= 70 else 'moderate'} "
-            f"ESG performance with overall score {overall:.1f}."
-        )
-    def _add_years_str(self, date_str: Optional[str], years: int) -> str:
-        if not date_str:
-            return "TBD"
-        try:
-            d = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
-            return f"{d.year + years}-{d.month:02d}-{d.day:02d}"
-        except Exception:
-            return "TBD"
-    def _group_equipment_by_system(self, equipment: List[Dict]) -> List[Dict]:
-        systems = {}
-        for equip in equipment:
-            system_type = equip.get("system_type", "General")
-            if system_type not in systems:
-                systems[system_type] = []
-            systems[system_type].append(equip)
-        return [{"name": k, "description": f"{k} System", "equipment": v} for k, v in systems.items()]
-    def _map_system_dependencies(self, systems: List[Dict]) -> List[Dict]:
-        return []
-    def _generate_equipment_maintenance(self, equip: Dict) -> Dict:
-        category = equip.get("category", "general")
-        schedules = {
-            "hvac_equipment": {"daily": ["Check operation", "Check for unusual noise"], "monthly": ["Filter inspection", "Belt tension check"], "quarterly": ["Coil cleaning", "Motor bearing check"], "annually": ["Full service", "Performance testing"]},
-            "pump": {"weekly": ["Visual inspection", "Leak check"], "monthly": ["Vibration check", "Seal inspection"], "annually": ["Impeller inspection", "Motor service"]},
-            "electrical_panel": {"monthly": ["Temperature check", "Torque connections"], "annually": ["IR testing", "Breaker testing"]}
-        }
-        return schedules.get(category, schedules["hvac_equipment"])
-    def _generate_startup_procedures(self, systems: List[Dict]) -> List[str]:
-        return [f"Startup procedure for {s['name']}" for s in systems]
-    def _generate_normal_operation(self, systems: List[Dict]) -> List[str]:
-        return [f"Normal operation for {s['name']}" for s in systems]
-    def _generate_shutdown_procedures(self, systems: List[Dict]) -> List[str]:
-        return [f"Shutdown procedure for {s['name']}" for s in systems]
-    def _generate_emergency_procedures(self, systems: List[Dict]) -> List[str]:
-        return [f"Emergency procedure for {s['name']}" for s in systems]
-    def _generate_seasonal_operation(self, systems: List[Dict]) -> List[str]:
-        return [f"Seasonal operation for {s['name']}" for s in systems]
-    def _generate_daily_tasks(self, equipment: List[Dict]) -> List[str]:
-        return []
-    def _generate_weekly_tasks(self, equipment: List[Dict]) -> List[str]:
-        return []
-    def _generate_monthly_tasks(self, equipment: List[Dict]) -> List[str]:
-        return ["Inspect visible equipment"]
-    def _generate_quarterly_tasks(self, equipment: List[Dict]) -> List[str]:
-        return []
-    def _generate_annual_tasks(self, equipment: List[Dict]) -> List[str]:
-        return ["Annual service"]
-    def _create_maintenance_matrix(self, equipment: List[Dict]) -> List[Dict]:
-        return []
-    def _generate_troubleshooting_guide(self, equipment: List[Dict]) -> List[Dict]:
-        return []
-    def _generate_spare_parts_list(self, equipment: List[Dict]) -> List[Dict]:
-        return []
-    def _extract_training_needs(self, equipment: List[Dict]) -> List[str]:
-        return []
     def _transform_for_platform(self, data: Dict, platform: str) -> Dict:
         transformed = {"project_id": data.get("project_id"), "elements": []}
         for element in data.get("elements", []):

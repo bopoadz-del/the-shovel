@@ -43,32 +43,8 @@ _COMMISSIONING_CATALOG: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     )),
 )
 
-_DEFAULT_SYSTEMS = ["hvac", "electrical", "fire"]
-
-# Keys the construction container may store a recognised system's tests under.
-_RESULT_KEYS = {
-    "hvac": ("hvac", "mechanical"),
-    "electrical": ("electrical",),
-    "fire": ("fire", "fire_protection"),
-    "plumbing": ("plumbing",),
-    "elevator": ("elevator", "elevators", "lift"),
-    "facade": ("facade", "building_envelope", "envelope"),
-    "waterproofing": ("waterproofing", "waterproof", "membrane"),
-    "reservoir": ("reservoir", "pwps", "wet_test"),
-    "bms": ("bms", "automation"),
-}
-
-_GENERATOR = {
-    "hvac": "_generate_hvac_commissioning",
-    "electrical": "_generate_electrical_commissioning",
-    "fire": "_generate_fire_commissioning",
-    "plumbing": "_generate_plumbing_commissioning",
-    "elevator": "_generate_elevator_commissioning",
-    "facade": "_generate_facade_commissioning",
-    "waterproofing": "_generate_waterproofing_commissioning",
-    "reservoir": "_generate_reservoir_commissioning",
-    "bms": "_generate_bms_commissioning",
-}
+# The name the construction container holds each of them under.
+_HELD_NAME = {"fire": "fire_protection", "elevator": "elevators", "facade": "building_envelope"}
 
 _SPLIT_NAMES = re.compile(r"\s*(?:,|;|/|\band\b)\s*", re.IGNORECASE)
 
@@ -134,28 +110,6 @@ def recognised_and_unknown_systems(value: Any) -> Tuple[List[str], List[str]]:
     return recognised, unknown
 
 
-def _checklist_items(checklists: Any, key: str) -> List[Any]:
-    if not isinstance(checklists, dict):
-        return []
-    for alias in _RESULT_KEYS.get(key, (key,)):
-        items = checklists.get(alias)
-        if isinstance(items, list) and items:
-            return items
-    return []
-
-
-def _standard_tests(container: Any, key: str) -> List[Any]:
-    fn = getattr(container, _GENERATOR.get(key, ""), None)
-    if callable(fn):
-        try:
-            items = fn()
-        except Exception:
-            items = None
-        if isinstance(items, list) and items:
-            return items
-    return [{"test": "Standard commissioning tests", "system": key}]
-
-
 @tool("commissioning_checklist", stores=False, owner="qaqc", display_name='Commissioning checklist')
 async def handle_commissioning_checklist(call: ToolCall) -> dict:
     """The ``commissioning_checklist`` tool."""
@@ -179,52 +133,16 @@ async def handle_commissioning_checklist(call: ToolCall) -> dict:
     named = systems_named_in(user_message or args.get("message") or "")
     supplied, unknown = recognised_and_unknown_systems(args.get("systems"))
     if named:
-        systems = named
-        unknown = []
-    elif supplied:
-        systems = supplied
-    elif unknown:
-        systems = []
-    else:
-        systems = list(_DEFAULT_SYSTEMS)
+        supplied, unknown = named, []
     try:
-        if systems:
-            result = await container.commissioning_checklist({}, {"systems": systems})
-        else:
-            result = {
-                "status": "success",
-                "checklists_by_system": {},
-                "summary": {"systems_covered": 0, "total_tests": 0, "pending": 0},
-            }
+        # No system named is the container's to refuse: none is assumed.
+        result = await container.commissioning_checklist(
+            {}, {**args, "systems": [_HELD_NAME.get(key, key) for key in supplied] + unknown})
     except Exception as e:
         return {
             "name": name, "ok": False,
             "result": {"status": "error", "error": f"commissioning_checklist failed: {e}"},
         }
-    # Trim the flattened master list — the model only needs the organised
-    # per-system checklists + summary to present; the full flat list is
-    # redundant and bloats context.
-    if isinstance(result, dict):
-        result = {k: v for k, v in result.items() if k != "master_test_schedule"}
-        by_sys = result.get("checklists_by_system")
-        organised = {}
-        for key in systems:
-            items = _checklist_items(by_sys, key)
-            if not items:
-                items = _standard_tests(container, key)
-            organised[key] = items
-        result["checklists_by_system"] = organised
-        notes = [row for row in (result.get("notes") or []) if row]
-        for leftover in unknown:
-            notes.append(f"No standard tests are on file for {leftover}.")
-        if notes:
-            result["notes"] = notes
-        summary = dict(result.get("summary") or {})
-        summary["systems_covered"] = len(organised)
-        summary["total_tests"] = sum(
-            len(items) for items in organised.values() if isinstance(items, list)
-        )
-        result["summary"] = summary
     return {
         "name": "commissioning_checklist",
         "ok": isinstance(result, dict) and result.get("status") == "success",

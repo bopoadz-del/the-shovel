@@ -77,12 +77,11 @@ async def test_a_unit_cost_with_no_rate_source_is_none(container, monkeypatch, i
     assert await container._lookup_unit_cost(item, "m3") is None
 
 
-@pytest.mark.parametrize("quantities,base", [(CONCRETE, 1500.0), (BLOCKWORK, 900.0)])
-async def test_a_procurement_list_is_priced_at_the_location_given(container, quantities, base):
-    plain = await container.procurement_list_generator({"quantities": quantities}, {})
+@pytest.mark.parametrize("quantities,name", [(CONCRETE, "concrete"), (BLOCKWORK, "blockwork")])
+async def test_a_procurement_list_with_no_price_is_never_priced_from_a_benchmark(container, quantities, name):
     there = await container.procurement_list_generator({"quantities": quantities, "location": "Mexico"}, {})
-    assert plain["total_procurement_cost"] == pytest.approx(base)
-    assert there["total_procurement_cost"] == pytest.approx(base * 0.60)
+    assert there["total_procurement_cost"] == "not given"
+    assert len(there["items_not_priced"]) == 1 and name in there["items_not_priced"][0]
 
 
 @pytest.mark.parametrize("rate,qty", [(200.0, 3), ("75.5", 4)])

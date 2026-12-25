@@ -1388,10 +1388,10 @@
     },
     {
       "id": "workflow:daily_site_report",
-      "fingerprint": "sha256:6758a5946e0a6fe8",
+      "fingerprint": "sha256:f31df3d71697df85",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a daily site report of the day's work, manpower, observations and photos, run through run_workflow. For when the user asks to write up a day on site from notes, voice recordings or photos. Needs the day's notes, voice recordings or site photos. Inputs (run_workflow params): Voice notes (voice_files), Site photos (photos), Report date (date), Site location (location), Supervisor (supervisor)."
+      "purpose": "Produces a daily site report of the day's work, manpower, observations and photos, printing what is given and naming the sections nobody gave, run through run_workflow. For when the user asks to write up a day on site from notes, voice recordings or photos. Needs the day's facts from the user's notes, or voice recordings (they come back written down word for word, to be read and given to the report) or site photos. Inputs (run_workflow params): date, project_name, location, supervisor, report_number, distribution, manpower, work_completed, issues, equipment, materials_delivered, safety_observations, quality_observations, next_day_plan, weather, voice_files, photos."
     },
     {
       "id": "workflow:generate_wbs",

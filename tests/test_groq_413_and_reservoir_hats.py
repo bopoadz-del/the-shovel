@@ -166,18 +166,15 @@ def test_recover_413_from_commissioning_tool():
     payload = {
         "status": "success",
         "action": "commissioning_checklist_generated",
-        "summary": {"systems_covered": 1, "total_tests": 2, "pending": 2},
-        "checklists_by_system": {
-            "reservoir": [
-                {
-                    "test": "First wet test / watertightness",
-                    "standard": "BS 8007",
-                    "witness_required": True,
-                    "hold_point": True,
-                    "acceptance_criteria": "No visible leakage",
-                }
-            ]
-        },
+        "tests": [
+            {
+                "system": "reservoir",
+                "test": "First wet test / watertightness",
+                "standard": "BS 8007",
+                "witness": "not given",
+                "acceptance_criteria": "No visible leakage",
+            }
+        ],
     }
     recovered = _recover_answer_from_tool_messages(
         "groq HTTP 413: TPM Limit 8000",
@@ -186,7 +183,7 @@ def test_recover_413_from_commissioning_tool():
             {"role": "tool", "content": json.dumps(payload)},
         ],
     )
-    assert "First wet test" in recovered
+    assert "First wet test" in recovered and "witness: not given" in recovered
     assert "holiday" not in recovered.lower()
     assert "spark" not in recovered.lower()
 
@@ -322,7 +319,7 @@ def test_formatters_and_recovery_cover_each_deliverable():
         "noc": "AM Rev Design NOC",
         "noc_expiry": "17 July 2025",
         "prequalification": ["HSE plan"],
-        "shortlist_rubric": [
+        "evaluation_criteria": [
             {"criterion": "Technical", "weight": "40%"},
             "commercial",
         ],
@@ -340,7 +337,7 @@ def test_formatters_and_recovery_cover_each_deliverable():
         "scope_of_works": "GRP radiused section",
         "prequalification": ["ITP"],
         "evaluation_method": "technical",
-        "key_dates_note": "TBD",
+        "key_dates": "TBD",
         "references": ["RFI002", "SOPR"],
     }
     rendered_rfp = _format_rfp_draft(rfp)
@@ -367,19 +364,14 @@ def test_formatters_and_recovery_cover_each_deliverable():
     assert "DRAFT-WIR" in wir and "Week 53" in wir
 
     comm = _format_commissioning_tool({
-        "summary": {"systems_covered": 1, "total_tests": 1, "pending": 1},
-        "checklists_by_system": {
-            "reservoir": [
-                {"test": "First wet test", "standard": "BS 8007",
-                 "acceptance_criteria": "No leak", "witness_required": True,
-                 "hold_point": True},
-                "skip-me",
-            ],
-            "other": "not-a-list",
-        },
+        "tests": [
+            {"system": "reservoir", "test": "First wet test", "standard": "BS 8007",
+             "acceptance_criteria": "No leak", "witness": "Engineer"},
+            "skip-me",
+        ],
     })
-    assert "First wet test" in comm
-    assert _format_commissioning_tool({"checklists_by_system": "x"}).startswith(
+    assert "First wet test" in comm and "limit: No leak; witness: Engineer" in comm
+    assert _format_commissioning_tool({"tests": []}).startswith(
         "Commissioning checklist"
     )
 
@@ -555,9 +547,9 @@ async def test_reservoir_checklist_has_no_holiday_spark():
         {}, {"systems": ["reservoir"]}
     )
     assert out["status"] == "success"
-    tests = out["checklists_by_system"]["reservoir"]
-    names = {t["test"] for t in tests}
-    assert "First wet test / watertightness" in names
+    assert {t["system"] for t in out["tests"]} == {"reservoir"}
+    names = {t["test"] for t in out["tests"]}
+    assert "Watertightness test" in names
     assert "Holiday / spark test" not in names
     blob = json.dumps(out).lower()
     assert "holiday" not in blob
@@ -572,7 +564,7 @@ async def test_waterproofing_still_has_holiday_spark():
     out = await ConstructionContainer().commissioning_checklist(
         {}, {"systems": ["waterproofing"]}
     )
-    names = {t["test"] for t in out["checklists_by_system"]["waterproofing"]}
+    names = {t["test"] for t in out["tests"]}
     assert "Holiday / spark test" in names
 
 
@@ -584,8 +576,7 @@ async def test_job_requisition_drafts_m6():
     assert out["status"] == "success"
     assert out["action"] == "job_requisition"
     assert "Street-lighting" in out["scope"] or "street" in out["scope"].lower()
-    assert out["prequalification"]
-    assert out["shortlist_rubric"]
+    assert out["prequalification"] == out["evaluation_criteria"] == "not given"
     rendered = _format_job_requisition(out)
     assert "17 July 2025" in rendered or "NOC" in rendered
 
@@ -848,7 +839,7 @@ async def test_cash_flow_parses_six_month_word_and_aca():
 
     out = await ConstructionContainer().cash_flow_forecast(
         {"message": M2, "text": M2, "user_message": M2},
-        {"user_message": M2, "brief": M2},
+        {"user_message": M2, "brief": M2, "cumulative_progress_percent": [5, 20, 45, 70, 90, 100]},
     )
     assert out["status"] == "success"
     params = out.get("project_parameters") or {}
@@ -971,8 +962,7 @@ async def test_remaining_commissioning_uses_reservoir_systems():
     out = await _predispatch_remaining_deliverables(_A(), msgs, "proj")
     assert out is not None
     assert out["name"] == "commissioning_checklist"
-    by_sys = (out.get("result") or {}).get("checklists_by_system") or {}
-    assert "reservoir" in by_sys
+    assert {t["system"] for t in out["result"]["tests"]} == {"reservoir"}
     blob = json.dumps(out["result"]).lower()
     assert "wet" in blob or "watertight" in blob
     assert "holiday" not in blob

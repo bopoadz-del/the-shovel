@@ -1248,7 +1248,7 @@
   "rag": [
     {
       "id": "workflow:carbon_footprint_calculator",
-      "fingerprint": "sha256:61e420caee4f6094",
+      "fingerprint": "sha256:b9fcc97345099c40",
       "stage": 100,
       "approved": true,
       "purpose": "Produces an embodied-carbon report for the project's material quantities, run through run_workflow. For when the user asks for the embodied carbon of the works or its materials, not a wider ESG report. Needs the quantity of each material in the works. Inputs (run_workflow params): Material quantities (quantities).",
