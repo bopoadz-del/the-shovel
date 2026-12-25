@@ -3,6 +3,8 @@ what that turn selected and dispatched: the tool it ran, the workflow it
 ran, and the answer it streamed."""
 from __future__ import annotations
 
+import inspect
+
 import pytest
 
 from app.core.predefined_reasoning import DELIVER_REGISTRY, WORKFLOW_REGISTRY
@@ -96,17 +98,21 @@ def test_a_workflow_that_built_its_answer_is_credited_by_its_display_name(monkey
     assert "lane5_panel_ledger" not in text
 
 
-def test_what_the_user_is_asked_uses_the_display_label(monkeypatch):
+@pytest.mark.parametrize("param, label", [("alpha_m", "clear span"), ("beta_m", "wall height")])
+def test_what_the_user_is_asked_uses_the_display_label(monkeypatch, param, label):
     """The user reads the input's label. The model, which has to send it, is
     told the parameter's own name as well."""
-    name = "lane5_mode_label"
+    name = f"lane5_mode_label_{param}"
 
-    def fn(alpha_m: float) -> dict:
-        return {"value": alpha_m}
+    def fn(**given: float) -> dict:
+        return {"value": given[param]}
+
+    fn.__signature__ = inspect.Signature(
+        [inspect.Parameter(param, inspect.Parameter.KEYWORD_ONLY, annotation=float)])
 
     user = "calculate the qxnet label gate"
     with registered(name, fn, "Qxnet label gate", {
-        "alpha_m": Param("m", lo=0, hi=1e6, label="clear span"),
+        param: Param("m", lo=0, hi=1e6, label=label),
     }, {"value": "m"}):
         events, seen = drive(monkeypatch, user, [
             {"content": "", "tool_calls": [call("construction_calc", {
@@ -121,8 +127,8 @@ def test_what_the_user_is_asked_uses_the_display_label(monkeypatch):
 
     env = tool_envelope(seen)
     asked = str(env.get("question") or "") + answer_text(events)
-    assert "clear span" in asked and "alpha_m" not in asked
-    assert "alpha_m" in str(env.get("error"))
+    assert label in asked and param not in asked
+    assert param in str(env.get("error"))
 
 
 def test_an_empty_driver_answer_is_the_calculator_prose(monkeypatch):
