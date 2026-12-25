@@ -112,8 +112,6 @@ RETURN_ALLOWLIST: dict[str, Allowance] = {
     "app/blocks/image.py::_yolo_available": _baseline(),
     "app/blocks/ocr.py::OCRBlock._prepare_images": _baseline(2),
     "app/blocks/ocr.py::OCRBlock._extract_pdf_text": _baseline(),
-    "app/blocks/primavera_parser.py::_to_float": _baseline(),
-    "app/blocks/primavera_parser.py::_orig_dur_days": _baseline(),
     "app/blocks/safety_world_detector.py::_load_yolo": _baseline(),
     "app/blocks/smart_orchestrator.py::SmartOrchestratorBlock._cross_domain_enrichment": _baseline(),
     "app/blocks/smart_orchestrator.py::SmartOrchestratorBlock._predict_learned": _baseline(),
@@ -139,7 +137,6 @@ RETURN_ALLOWLIST: dict[str, Allowance] = {
     "app/infra/monitoring.py::_bump_prometheus_request_counter": _baseline(),
     "app/lib/boq_excel.py::evaluate_workbook_total._eval": _baseline(),
     "app/lib/boq_pricing.py::_num": _baseline(),
-    "app/lib/pm_computations.py::_xer_hours": _baseline(),
     "app/lib/wbs_duration_overrides.py::_clamp_days": _baseline(),
     "app/main.py::_drain_request_body": _baseline(),
     "app/routers/chat.py::_resolve_attached_documents": _baseline(
