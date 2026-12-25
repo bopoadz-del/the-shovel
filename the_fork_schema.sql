@@ -119,6 +119,7 @@ CREATE TABLE conversations (
 
 CREATE INDEX idx_conversations_agent_updated ON conversations (agent_name, updated_at DESC);
 CREATE INDEX idx_conversations_project_updated ON conversations (project_id, updated_at DESC);
+CREATE INDEX idx_conversations_owner_updated ON conversations (owner_id, updated_at DESC);
 
 CREATE TABLE messages (
     id              TEXT PRIMARY KEY,
@@ -129,7 +130,8 @@ CREATE TABLE messages (
     content         TEXT NOT NULL,
     created_at      TEXT NOT NULL,
     provenance      TEXT,
-    citations       TEXT
+    citations       TEXT,
+    read_documents  TEXT
 );
 
 CREATE INDEX idx_messages_conv ON messages (conversation_id, created_at);

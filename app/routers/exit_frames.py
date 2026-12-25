@@ -61,6 +61,7 @@ async def with_answer_exit(frames: AsyncIterator[str], question: str = "") -> As
                 frame = _encode(checked)
                 if stored.get("message_id"):
                     await off_loop(_store_citations, stored["message_id"], checked)
+                    await off_loop(_store_read_documents, stored["message_id"], turn)
         except Exception:  # noqa: BLE001 - the exit check must never eat a frame
             _LOG.exception("exit_frames: frame passed through unmodified")
         yield frame
@@ -75,4 +76,19 @@ def _store_citations(message_id: str, event: dict) -> bool:
         return agent_memory.attach_citations(message_id, answer_exit.citations_to_store(event))
     except Exception:  # noqa: BLE001 -- bookkeeping only
         _LOG.exception("exit_frames: citations not stored")
+        return False
+
+
+def _store_read_documents(message_id: str, turn) -> bool:
+    """Record on the stored answer which documents the turn put in front of
+    the model and whether that list is whole. Its own step: an answer with no
+    citations still has a record. Never raises."""
+    try:
+        from app.agents.driver import tools as driver_tools
+        from app.core import agent_memory, earlier_chats
+
+        ids, complete = earlier_chats.documents_read(turn.tool_messages, turn.evidence, driver_tools.own())
+        return agent_memory.attach_read_documents(message_id, ids, complete)
+    except Exception:  # noqa: BLE001 -- bookkeeping only
+        _LOG.exception("exit_frames: read documents not stored")
         return False

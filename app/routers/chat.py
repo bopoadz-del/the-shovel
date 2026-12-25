@@ -20,6 +20,7 @@ from app.core.action_router import (
     hint_for_orchestrator_result,
     needs_planning,
 )
+from app.core import turn_facts
 from app.core.dynamic_reasoning import understand_intent
 from app.dependencies import require_user
 from app.dependencies import block_instances
@@ -1432,6 +1433,9 @@ async def chat_stream_v1(
     session_id = body.get("session_id", "default")
     history = body.get("history", []) or []
     project_id = body.get("project_id")
+    # What kind of turn this is, for whoever builds the model's messages: a
+    # turn on the page, in the zone the browser named (unknown stays unknown).
+    turn_facts.set(turn_facts.Facts(channel=turn_facts.PAGE, zone=turn_facts.known_zone(body.get("time_zone"))))
     if project_id:
         # A project on the catalogue path (its profile's answer_path) takes
         # the driver for this turn: marked before any shortcut can run.

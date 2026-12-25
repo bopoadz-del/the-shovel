@@ -90,9 +90,38 @@ def test_every_registered_thing_has_one_entry(kind):
     assert {i.split(":", 1)[1] for i in ids if i.startswith(kind + ":")} == want
     if kind == "tool":
         # Nothing registered falls out unnoticed: a tool with no entry is one
-        # that declares it is not for the driver path.
+        # that declares it is not for the driver path, or one whose block is
+        # switched off now.
         left_out = set(tool_registry._TOOLS) - want
-        assert all(not tool_registry._TOOLS[n].driver for n in left_out)
+        assert all(not tool_registry._TOOLS[n].driver or not tool_registry.is_available(tool_registry._TOOLS[n])
+                   for n in left_out)
+
+
+@pytest.mark.parametrize("switched", ["off", "on"])
+def test_a_tool_of_a_switchable_block_has_its_entry_exactly_while_the_block_is_on(monkeypatch, switched):
+    """Each block's switch off, then on (with whatever it needs set): its tools
+    are left out of the catalogue while it is off and have their one entry
+    while it is on. No other tool's entry moves."""
+    from app.core import features
+
+    tool_registry.load()
+    monkeypatch.setattr(features, "on_premise", lambda: False)
+    for name in features.names():
+        feature = features.get(name)
+        monkeypatch.setenv(feature.switch, "true" if switched == "on" else "false")
+        for need in feature.needs:
+            monkeypatch.setenv(need, "set-for-this-test")
+    assert all(features.on(name) is (switched == "on") for name in features.names())
+    listed = {i.split(":", 1)[1] for i in (e["id"] for e in catalogue.entries()) if i.startswith("tool:")}
+    switchable = {n for n, spec in tool_registry._TOOLS.items() if spec.available is not None}
+    assert switchable, "at least one block registers a tool"
+    for name in switchable:
+        spec = tool_registry._TOOLS[name]
+        assert (name in listed) is (switched == "on" and spec.driver), name
+        assert (name in tool_registry.unavailable()) is (switched == "off"), name
+        assert bool(tool_registry.driver_refusal(name)) is (switched == "off" or not spec.driver), name
+    always = {n for n, spec in tool_registry._TOOLS.items() if spec.available is None and spec.driver}
+    assert always <= listed and listed == set(tool_registry.driver_tools())
 
 
 @pytest.mark.parametrize("kind", ["formula", "tool", "workflow", "skill", "knowledge"])

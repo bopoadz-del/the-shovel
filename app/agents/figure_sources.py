@@ -336,6 +336,34 @@ def _own_holders(own: Any) -> list[Holder]:
             for source, figures in ((pt.SOURCE_OWN, worked), (ASSUMPTION, assumed)) if figures]
 
 
+def said_before(ev: Any) -> list[Holder]:
+    """What the turn read of the user's earlier chats (``Evidence.said``):
+    what the user said first, then what an answer said. Never a source and
+    never in ``holders``: a figure found only here is dated, and nothing else
+    of the turn can rest on it."""
+    from app.core import earlier_chats
+
+    found = [Holder("said", {"said_in": {"chat": item["chat"], "on": item["on"]}, "by_user": item["by_user"]},
+                    text=item["text"])
+             for rec in getattr(ev, "said", None) or [] for item in earlier_chats.said(cp._parse_dict(rec.text))]
+    return sorted(found, key=lambda h: not h.entry["by_user"])
+
+
+def said_of(figure: Figure, said: Iterable[Holder]) -> dict[str, Any]:
+    """The marks of a figure no source of this turn holds: where it was said
+    before, and ``source`` the user when those were the user's own words. An
+    earlier answer gives no source. Empty when it was not said before."""
+    pool = list(said)
+    found = next((h for h in pool if h.states(figure)), None) or next(
+        (h for h in pool if figure.digits >= MIN_DIGITS and h.holds(figure)), None)
+    if found is None:
+        return {}
+    marks: dict[str, Any] = {"said_in": dict(found.entry["said_in"])}
+    if found.entry["by_user"]:
+        marks["source"] = pt.SOURCE_USER
+    return marks
+
+
 def holders(ev: Any, own: Any = None) -> list[Holder]:
     """Everything of the turn that can own a figure: its texts, its calculator
     runs, what its other tools returned, then the model's own working (``own``,
@@ -369,8 +397,9 @@ def holders(ev: Any, own: Any = None) -> list[Holder]:
             if isinstance(payload, dict):
                 runs.extend(_run_holders(rec, payload))
     mine = _own_holders(own or cp._own_marks(cp._own_runs(ev), None))
+    said = said_before(ev)
     calculated = [
-        Holder("run", cp._credit_entry(credit, texts + mine), _run_names(credit.calculation),
+        Holder("run", cp._credit_entry(credit, texts + mine, said), _run_names(credit.calculation),
                returned=_calculator_quantities(credit.calculation, credit.result, credit.raw_inputs))
         for credit in cp._calculator_credits(ev)]
     return texts + calculated + runs + _tool_holders(ev) + mine
@@ -549,6 +578,18 @@ def source_of_input(value: Any, unit: str, texts: list[Holder]) -> str:
     return name if index is None else f"{name}#{index}"
 
 
+def said_of_input(value: Any, unit: str, said: Iterable[Holder]) -> dict[str, Any]:
+    """``said_of`` for a direct calculator's input, read as ``source_of_input``
+    reads it."""
+    from app.lib.formula_registry import figure_value, value_and_unit
+
+    number = figure_value(value)
+    read = value_and_unit(str(value)) if number is None else (number, "")
+    if read is None:
+        return {}
+    return said_of(_figure_given(float(read[0]), read[1] or unit), said)
+
+
 def _shared(words: Counter[str], holder: Holder) -> int:
     """How many words the document's name has in common with ``words``, a word
     written twice counting twice: "(4 of 4)" is part 4, "(3 of 4)" is not."""
@@ -574,6 +615,7 @@ class Turn(NamedTuple):
     rows: list[Row]
     claims: str  # the sources written on the givens
     handed: bool  # the passages were put in front of the model, not searched by it
+    said: list[Holder] = []  # what was read of the user's earlier chats (``said_before``)
 
 
 def rows_of(sheet: dict[str, Any] | None, held_by: list[Holder], rested: Callable[[str], str]) -> list[Row]:
@@ -696,6 +738,10 @@ def mark(text: str, turn: Turn, used: list[Holder], quote: bool = True) -> list[
         sentence = _sentence(holder, figure) if quote else None
         if sentence:
             entry["sentence"] = sentence
+        if not entry.get("source") and not entry.get("traces_to"):
+            # Last, after every source of this turn was tried: an earlier chat
+            # dates the figure and is no source of it.
+            entry.update(said_of(figure, turn.said))
         out.append(_worded(entry))
     return out
 

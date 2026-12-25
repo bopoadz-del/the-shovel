@@ -26,6 +26,8 @@ _ARN = "arn:aws:secretsmanager:us-west-2:111122223333:secret:svc/app-AbCdEf"
 @pytest.mark.parametrize("key,value,want", [
     ("HYDRATION_ENABLED", "TRUE ", "true"),
     ("HYDRATION_LLM_SUMMARY", "false", "false"),
+    ("EARLIER_CHATS_ENABLED", "True", "true"),
+    ("EARLIER_CHATS_ENABLED", " false", "false"),
     ("HYDRATION_HOUR_UTC", "0", "0"),
     ("HYDRATION_HOUR_UTC", "23", "23"),
     ("PDF_OCR_PAGE_CAP", "080", "80"),
@@ -41,6 +43,8 @@ def test_allowed_values_are_normalised(key, value, want):
     ("hydration_enabled", "true"),         # allowlist is exact
     ("HYDRATION_ENABLED", "yes"),          # bool kind takes true/false only
     ("HYDRATION_ENABLED", ""),
+    ("EARLIER_CHATS_ENABLED", "on"),
+    ("EARLIER_CHATS_ENABLED", "1"),
     ("HYDRATION_HOUR_UTC", "24"),          # hour out of range
     ("HYDRATION_HOUR_UTC", "-1"),
     ("PDF_OCR_PAGE_CAP", "0"),             # posint must be >= 1

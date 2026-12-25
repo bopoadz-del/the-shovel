@@ -397,6 +397,8 @@ def _state_key() -> Any:
     tool_registry.load()
     return (tuple((s.name, id(s)) for s in formula_registry.all_specs()),
             tuple((n, id(s)) for n, s in sorted(tool_registry._TOOLS.items())),
+            # A block switched on or off changes which tools are explained.
+            tuple(tool_registry.unavailable()),
             tuple(routes.catalogue()), id(routes.cards()),
             tuple(id(h) for h in catalog.list_hats()),
             _knowledge_state(),

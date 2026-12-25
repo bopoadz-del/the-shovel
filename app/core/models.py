@@ -491,6 +491,8 @@ class Conversation(Base):
     __table_args__ = (
         Index("idx_conversations_agent_updated", "agent_name", "updated_at"),
         Index("idx_conversations_project_updated", "project_id", "updated_at"),
+        # A user's own chats, newest first (app/core/earlier_chats.py). 0044.
+        Index("idx_conversations_owner_updated", "owner_id", "updated_at"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -533,6 +535,12 @@ class Message(Base):
     # Sources rows. A produced document lists its sources from these, not by
     # re-reading the answer text (W2-a). Migration 0038.
     citations: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The documents an assistant answer was made from (JSON text
+    # {"ids": [...], "complete": bool}); NULL = not known. Recorded for every
+    # answer, never shown and never returned by the messages API: an earlier
+    # chat is handed over with the state of the documents behind it
+    # (app/core/earlier_chats.py). Migration 0044.
+    read_documents: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class DocIndex(Base):

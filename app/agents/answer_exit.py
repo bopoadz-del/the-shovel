@@ -1572,6 +1572,55 @@ def build_index(
     return CitationIndex(places, lookup=lookup)
 
 
+def _strings(value: Any) -> Iterable[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for inner in value.values():
+            yield from _strings(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from _strings(inner)
+
+
+def _private_notes(turn: Turn | None) -> str:
+    """Every word a private tool handed this turn (the user's own earlier
+    chats), as one text."""
+    from app.agents.core import tool_registry
+
+    names: dict[str, str] = {}
+    held: list[str] = []
+    for message in (turn.tool_messages if turn else []):
+        for call in message.get("tool_calls") or []:
+            names[str(call.get("id") or "")] = str((call.get("function") or {}).get("name") or "")
+        name = str(message.get("name") or names.get(str(message.get("tool_call_id") or "")) or "")
+        if not tool_registry.is_private(name):
+            continue
+        try:
+            held.extend(_strings(json.loads(message.get("content") or "")))
+        except (TypeError, ValueError):
+            held.append(str(message.get("content") or ""))
+    return "\n".join(held)
+
+
+def _drop_marks_only_notes_hold(text: str, turn: Turn | None, index: CitationIndex) -> str:
+    """A source mark naming a document this turn did not read, whose name the
+    turn's private notes hold, was copied from them. What was said in an
+    earlier chat is never a source, so the mark goes; the sentence stays. A
+    document the turn opened again is one of its places and keeps its mark."""
+    from app.lib.citation_spans import NAMED_CITE_RE
+
+    notes, known = _private_notes(turn).casefold(), index.known_names()
+    kept: list[str] = []
+    start = 0
+    for m in NAMED_CITE_RE.finditer(text):
+        named = _parse_cite(m.group(1) or m.group(2) or "", index, labelled=True).name
+        if named and named.casefold() in notes and not any(_names_match(name, named) for name in known):
+            kept += [text[start:m.start()], _MARK]
+            start = m.end()
+    return "".join(kept) + text[start:]
+
+
 def check_text(
     text: str,
     *,
@@ -1590,6 +1639,7 @@ def check_text(
         index = index or build_index(turn, sources)
         trailing = text[len(text.rstrip()):]
         out = _NO_PAGE_MARKER_RE.sub("", text)
+        out = _drop_marks_only_notes_hold(out, turn, index)
         out = _rewrite_source_mentions(out, index)
         out = _rewrite_brackets(out, index)
         out = _rewrite_inline(out, index)

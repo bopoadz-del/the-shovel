@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from app.agents.driver import catalogue, catalogue_files, kernel_packs
+from app.core import earlier_chats, turn_facts
 from app.core.answer_report_intent import answer_export_capability_note
 
 _RULES = Path(__file__).resolve().parents[3] / "config" / "driver_standing_rules.md"
@@ -255,6 +256,20 @@ def messages(user_message: str, history: Optional[list], project_id: Optional[st
         memory_block = None
     if memory_block:
         out.append({"role": "system", "content": memory_block})
+    # The user's own recent chats (titles and dates), then what kind of turn
+    # this is: each its own message, after the prefix all users share. Both
+    # are "" while their blocks are off, so the messages are then unchanged.
+    # A turn nobody is present at (a timed run) carries nothing from earlier
+    # ones, so it gets no list; it can still search when the question needs it.
+    try:
+        recent = (earlier_chats.recent_block(project_id, user_id, conversation_id)
+                  if turn_facts.current().present else "")
+    except Exception:  # noqa: BLE001 -- the list never blocks the turn
+        logging.getLogger(__name__).warning("recent chats unavailable for this turn", exc_info=True)
+        recent = ""
+    for block in (recent, turn_facts.block()):
+        if block:
+            out.append({"role": "system", "content": block})
     for turn in history or []:
         if isinstance(turn, dict) and turn.get("role") in ("user", "assistant") and turn.get("content"):
             out.append({"role": turn["role"], "content": str(turn["content"])})
