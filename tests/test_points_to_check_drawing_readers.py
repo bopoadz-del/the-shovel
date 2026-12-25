@@ -335,6 +335,8 @@ def test_name_words_parts_joined_up_words(name, words):
     ("Hazard list.pdf", "safety_audit"),
     ("CPMSchedule.pdf", "schedule"),               # an acronym joined to a word
     ("NCRReport.pdf", "report"),
+    ("ITPTest.pdf", "report"),
+    ("HVACSpec.pdf", "specification"),
     ("masterschedule.pdf", "schedule"),            # joined without a capital
     ("SUBCONTRACTAGREEMENT.pdf", "contract"),
     ("sitephotos.zip", "image"),
@@ -361,6 +363,8 @@ def test_a_file_is_sorted_by_whole_words_of_its_name(name, kind):
     ("Office tower with solar control glazing", "building"),        # the sun is kept out here
     ("Hospital with rooftop PV panels", "building"),                # the panels come with the hospital
     ("Solar shading to a school", "building"),
+    ("Solar film for a hotel", "building"),
+    ("Clinic with a 2 MW solar plant", "building"),                 # the plant serves the clinic
     ("50 MW solar farm with an office", "solar_plant"),             # the office comes with the farm
     ("Rooftop solar for a warehouse", "solar_plant"),
     ("30 MW wind facility", "wind_farm"),
@@ -452,6 +456,7 @@ def test_a_dwg_is_sent_where_it_is_answered(tmp_path, name):
     ("What is 12 psi 40?", False),
     ("Is SI-012A in the log?", True),
     ("Is SI-C-07 answered?", True),
+    ("Is SI-MEP-31 answered?", True),
     ("Is SI No. 14 answered?", True),
     ("Is SI_044 answered?", True),
     ("Is SI 12 in the log?", True),
@@ -605,6 +610,7 @@ def test_the_shipped_standing_table(monkeypatch, doc_type, role, kind):
     ("payment_terms", "Terms of payment", True),                         # the other order
     ("payment_terms", "Payroll terms", False),
     ("dispute_resolution", "Disputed sums shall be paid", True),
+    ("dispute_resolution", "A party disputing it must say so", True),
     ("dispute_resolution", "It shall be referred to arbitration", True),
     ("liquidated_damages", "The rate of delay damages", True),
     ("termination", "Notice at the end of the month", False),
@@ -773,6 +779,7 @@ def test_stated_quantities_reads_figures_with_their_material(text, rows):
     (["TOTAL SLAB CONCRETE 36 m3\nWALL CONCRETE 6 m3"], 42.0, None),          # a total of one part
     (["TOTAL CONCRETE 46 m3\nRAFT CONCRETE 40 m3\nWALL CONCRETE 6 m3"], 46.0, None),
     (["RAFT CONCRETE 5 m3\nWALL CONCRETE 15 m3\nTOTAL CONCRETE LEVEL 1 = 20 m3", "WALL CONCRETE 6 m3"], 26.0, None),
+    (["SLAB CONCRETE 3 m3\nSTAIR CONCRETE 1 m3\nTOTAL CONCRETE BLOCK B 4 m3\nCONCRETE BLOCK C 2 m3"], 6.0, None),
     (["TOTAL CONCRETE 20 m3", "TOTAL CONCRETE 26 m3"], 46.0, None),
     (["RAFT CONCRETE 40 m3\nWALL CONCRETE 16 m3\nTOTAL CONCRETE 46 m3"], None, None),  # they disagree
 ])
@@ -811,6 +818,7 @@ def test_thing_is_what_a_label_names(label, thing):
     ({"a": 7, "b": None, "c": ""}, {"a": 7.0}, False),
     ({"a": "15%"}, {}, True),
     ({"a": "130,50"}, {}, True),
+    ({"a": "1,10"}, {}, True),
     ({"a": -4}, {}, True),
     ({"a": True}, {}, True),
     ([3, 4], {}, True),
@@ -1017,6 +1025,8 @@ def test_a_deployment_may_state_a_lead_time_of_its_own(days):
     ("The drawings shall be updated.", "general", "Design & Engineering"),                 # "date" inside "updated"
     ("Electrically operated dampers", "electrical", "MEP Systems"),
     ("Dampers fixed mechanically", "mechanical", "MEP Systems"),
+    ("Electricity meters shall be sealed", "electrical", "MEP Systems"),
+    ("A networked panel shall be provided", "it", "IT Infrastructure"),
     ("The works shall be scheduled weekly", "schedule", "Project Management"),
     ("Networking equipment shall be provided", "it", "IT Infrastructure"),
 ])
@@ -1088,6 +1098,7 @@ def test_reliability_is_weighed_as_stated(errors, uptime, latency, score):
     ("The Contractor shall submit each invoice not later than 28 days before the end of the quarter.", None),
     ("Design reviews are monthly. Invoices are submitted at least 28 days before the end of the quarter.", None),
     ("Design drawings are issued at least 14 days before the start of work.", None),
+    ("The design package is submitted not less than 30 days before the tender closes.", None),
 ])
 def test_the_review_period_is_read_however_it_is_worded(sentence, period):
     assert construction_knowledge.design_review_rule_from_text(sentence)["review_period"] == period

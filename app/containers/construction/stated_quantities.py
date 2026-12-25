@@ -35,8 +35,9 @@ _CONCRETE_GRADE = re.compile(r"(?<![A-Za-z0-9])C\s?\d{2}(?:/\d{2})?(?![\w/])")
 #: Work on concrete that is already there, or not on concrete at all.
 _OTHER_WORK = re.compile(r"\b(?:demoli\w*|break\w*|remov\w*|excavat\w*|dispos\w*|backfill\w*|waste|debris)\b", re.IGNORECASE)
 #: Named after concrete, the thing is made of it or serves it: "concrete blocks".
+#: "Block B" is a building.
 _MADE_OR_USED = re.compile(
-    r"\b(?:block\w*|brick\w*|formwork|shutter\w*|falsework|pipes?|admixture\w*|cur(?:e|ing)|wash\w*|tanks?|pumps?)\b",
+    r"\b(?:block\w*(?!\s+(?:[a-z]|\d+)\b)|brick\w*|formwork|shutter\w*|falsework|pipes?|admixture\w*|cur(?:e|ing)|wash\w*|tanks?|pumps?)\b",
     re.IGNORECASE)
 _STEEL = ("steel", "rebar", "reinforcement", "reinforcing", "reinforcing bar", "steelwork")
 
