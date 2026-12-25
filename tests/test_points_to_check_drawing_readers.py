@@ -873,6 +873,7 @@ def test_the_timeline_check_uses_the_period_read(sent, meets):
 ])
 def test_a_document_number_comes_from_the_catalogue_list(kind, sequence, year, number):
     assert construction_knowledge.generate_doc_number(kind, sequence, year) == number
+    assert (kind.upper() in construction_knowledge._load_db()["document_numbering"]) is (kind != "{X}")
 
 
 @pytest.mark.parametrize("template, number", [("WP-{:02d}", "WP-05"), ("WP/{:05d}", "WP/00005")])
@@ -890,3 +891,20 @@ def test_the_document_cap_is_raised_by_its_setting(monkeypatch, megabytes):
     assert upload_limits.max_document_bytes() == 50 * 1024 * 1024
     monkeypatch.setenv("MAX_DOC_UPLOAD_SIZE", str(megabytes * 1024 * 1024))
     assert upload_limits.max_document_bytes() == megabytes * 1024 * 1024
+
+
+# ── L3-105: the model's drawing tool keeps the two kinds of length apart ────
+
+
+@pytest.mark.parametrize("plain, dimensioned, total_m", [([4], [7.5], 11.5), ([2, 3], [6, 1.25], 12.25)])
+def test_the_drawing_tool_lists_stated_dimensions_apart(tmp_path, monkeypatch, plain, dimensioned, total_m):
+    path = _dxf(tmp_path / "plan.dxf", M, lines=plain, dimensioned=dimensioned)
+
+    async def _read(*_args):
+        return {"out": await DrawingQTOBlock().process({"file_path": str(path)}, {}), "page": 1, "doc": {}}
+
+    monkeypatch.setattr(project_files, "_read", _read)
+    result = asyncio.run(project_files.handle_drawing_measures_read(None))["result"]
+    assert [d["length_m"] for d in result["dimensions_stated"]] == dimensioned
+    assert round(sum(line["length_m"] for line in result["lines"]), 3) == total_m
+    assert result["reading"]["total_length_m"] == total_m
