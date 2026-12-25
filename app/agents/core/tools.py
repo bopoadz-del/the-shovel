@@ -930,9 +930,10 @@ async def _run_tool_call(
             if project_id and isinstance(params, dict):
                 params = (await _off_loop(_resolve_block_file_input, project_id, params))
                 params["action"] = route
-            result = await block.process(_alias_input, params)
+            result = await block.process_for_caller(_alias_input, params)
         except Exception as e:  # noqa: BLE001 — a tool error is a payload, not a crash
-            result = {"status": "error", "error": f"{route} failed: {e}"}
+            from app.core.privileges import as_asked
+            result = {"status": "error", "error": as_asked(f"{route} failed: {e}")}
         payload = result if isinstance(result, dict) else {"result": result}
         return {
             "name": name,

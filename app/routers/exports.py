@@ -367,9 +367,13 @@ def _require_conversation_in_project(
     stored projects row. Binding is the path aliases plus either the
     ``ws-{{pid}}`` id or the stored conversation ``project_id``.
     A missing conversation row is ad-hoc (xlsx fixtures, WBS staged
-    without a messages row) and is allowed after the path grant.
+    without a messages row) and follows the rule for a row with no
+    recorded writer.
+
+    A project can be shared, so its path is not enough: a conversation is
+    exported by the user who wrote it, the project's owner, or an admin
+    (``_may_export_conversation``). For anyone else it is not there.
     """
-    del auth  # path grant is ``_check_owner``; kept so call sites stay stable
     aliases = _project_aliases(project_id)
     conv = agent_memory.get_conversation(conversation_id)
     if conv is None:
@@ -384,10 +388,31 @@ def _require_conversation_in_project(
                 aliases
             ):
                 raise HTTPException(404, "Conversation not found")
+        # A deleted chat can have left its staged WBS behind; no row says
+        # who wrote it.
+        if not _may_export_conversation(project_id, {"id": conversation_id}, auth):
+            raise HTTPException(404, "Conversation not found")
         return
     stored = conv.get("project_id")
-    if stored is None or stored not in aliases:
+    if (stored is None or stored not in aliases
+            or not _may_export_conversation(project_id, conv, auth)):
         raise HTTPException(404, "Conversation not found")
+
+
+def _may_export_conversation(
+    project_id: str, conv: Dict[str, Any], auth: Dict[str, Any]
+) -> bool:
+    """The reader's rule (``agents._enforce_conversation_access``), plus what
+    the project's owner and an admin may already export. A row with no
+    recorded writer: a workspace chat's stays with the project's owner, any
+    other is read by whoever can open the project."""
+    user_id = auth["user_id"]
+    if auth.get("role") == "admin" or user_id == projects_store.project_owner(
+            projects_store.storage_project_id(project_id)):
+        return True
+    if not conv.get("owner_id"):
+        return not conv["id"].startswith("ws-")
+    return conv["owner_id"] == user_id
 
 
 def _require_document_in_project(project_id: str, document_id: str) -> Dict[str, Any]:

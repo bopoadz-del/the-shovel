@@ -26,6 +26,8 @@ that file system, not copying a container. See ``deploy/aws/README.md``.
 from __future__ import annotations
 
 import errno
+import hashlib
+import hmac
 import logging
 import os
 import stat
@@ -383,6 +385,30 @@ def allocate_path(stored_as: str) -> str:
     if not name or name in {".", ".."}:
         raise StoreConfigError("invalid document name")
     return os.path.join(root, name)
+
+
+def _uploader_mark(tag: str, user_id: str) -> str:
+    from app.core.jwt_auth import signing_secret
+
+    return hmac.new(signing_secret().encode(), f"upload:{tag}:{user_id}".encode(),
+                    hashlib.sha256).hexdigest()[:16]
+
+
+def upload_name(original_name: str, user_id: str) -> str:
+    """A stored name for a file uploaded outside any project. No document
+    records who uploaded it, so the name carries a signed mark that
+    ``uploaded_by`` checks."""
+    tag = uuid.uuid4().hex[:8]
+    return f"{tag}-{_uploader_mark(tag, user_id)}_{original_name}"
+
+
+def uploaded_by(path: str, user_id: str) -> bool:
+    """True when ``user_id`` uploaded this file of the store (``upload_name``)."""
+    real = os.path.realpath(path)
+    if os.path.dirname(real) != os.path.realpath(store_root()):
+        return False
+    tag, _, mark = os.path.basename(real).partition("_")[0].partition("-")
+    return hmac.compare_digest(mark.encode(), _uploader_mark(tag, user_id).encode())
 
 
 def assert_inside_store(path: str) -> None:

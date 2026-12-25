@@ -17,6 +17,8 @@ from app.core.privileges import (
     raise_if_inaccessible_document_ids,
     raise_if_inaccessible_project_ids,
     raise_if_privileged_block,
+    set_caller_role,
+    set_caller_user,
 )
 
 router = APIRouter()
@@ -131,6 +133,9 @@ if mcp_router_available():
 
         @server.call_tool()
         async def _call_tool(name: str, arguments: dict):
+            # The block's own checks ask who is calling.
+            set_caller_role(role)
+            set_caller_user((auth or {}).get("user_id"))
             raise_if_privileged_block(name, role)
             raise_if_inaccessible_project_ids(auth, arguments)
             raise_if_inaccessible_document_ids(auth, arguments)

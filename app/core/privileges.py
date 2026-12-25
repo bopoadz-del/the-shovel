@@ -9,6 +9,8 @@ or chatted with by a non-admin.
 
 from __future__ import annotations
 
+import os
+import uuid
 from contextvars import ContextVar
 from typing import Any, Iterable, Optional
 
@@ -198,3 +200,96 @@ def raise_if_inaccessible_document_ids(auth: Optional[dict], *blobs: Any) -> Non
             # as another project's. A route that binds no chat reaches none.
             if not projects_store.document_in_scope(doc.get("metadata")):
                 raise HTTPException(404, "document not found")
+
+
+def reads_only_own() -> bool:
+    """True for a signed-in caller who is not an admin. Work outside a request
+    (ingest, maintenance) has no caller and is not limited here."""
+    return caller_user() is not None and caller_role() != "admin"
+
+
+# A block opens a file by its path, and a path carries no id for the checks
+# above to see. So a path to a stored file this caller may not open is handed
+# to the block as one that leads nowhere: ``<folder>/<mark>/<name>``. The block
+# then gives its own answer for a file that is not there, and the mark is taken
+# out of that answer. One mark per process: a job queued with a marked path is
+# answered the same way when it runs.
+_NOWHERE = f"absent-{uuid.uuid4().hex}"
+
+
+def _may_open_document(doc: dict, user_id: str) -> bool:
+    """A stored file's document, by the rule of the project it is in. A chat
+    session's file: its uploader and the project's owner."""
+    from app.core import projects as projects_store
+
+    pid = doc["project_id"]
+    if projects_store.get_project_accessible(pid, user_id) is None:
+        return False
+    meta = doc["metadata"]
+    return (not projects_store.is_session_document(meta)
+            or user_id in (meta.get("uploader_id"), projects_store.project_owner(pid)))
+
+
+def hidden_from_caller(path: str) -> bool:
+    """True when ``path`` leads to stored data this caller may not open:
+    another user's document, its preview copy, a folder of the store, or a
+    file the app keeps for itself."""
+    from app.core import byte_store
+    from app.core import projects as projects_store
+
+    user_id = caller_user()
+    docs = projects_store.documents_of_stored_file(path)
+    if docs:
+        return not any(_may_open_document(d, user_id) for d in docs)
+    return projects_store.in_stored_data(path) and not byte_store.uploaded_by(path, user_id)
+
+
+def _map_strings(value: Any, change: Any) -> Any:
+    """``value`` with ``change`` applied to every string in it."""
+    if isinstance(value, str):
+        return change(value)
+    if isinstance(value, dict):
+        return {k: _map_strings(v, change) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)([_map_strings(v, change) for v in value])
+    return value
+
+
+def _names_hidden_path(text: str) -> bool:
+    # Blocks trim the paths they are given, so the trimmed text counts too.
+    return any(p and os.path.exists(p) and hidden_from_caller(p)
+               for p in {text, text.strip()})
+
+
+def _lead_nowhere(text: str) -> str:
+    name = os.path.basename(text)
+    return f"{text[:len(text) - len(name)]}{_NOWHERE}{os.sep}{name}"
+
+
+def without_hidden_files(value: Any) -> tuple[Any, bool]:
+    """``value`` with every path to stored data the caller may not open made
+    to lead nowhere, and whether the answer needs ``as_asked``."""
+    if not reads_only_own():
+        return value, False
+    marked = False
+
+    def change(text: str) -> str:
+        nonlocal marked
+        if _NOWHERE in text:
+            marked = True
+            return text
+        if _names_hidden_path(text):
+            marked = True
+            return _lead_nowhere(text)
+        return text
+
+    changed = _map_strings(value, change)
+    return (changed, True) if marked else (value, False)
+
+
+def as_asked(value: Any) -> Any:
+    """``value`` with the paths as the caller wrote them."""
+    if not reads_only_own():
+        return value
+    return _map_strings(
+        value, lambda text: text.replace(f"{_NOWHERE}{os.sep}", "").replace(_NOWHERE, ""))

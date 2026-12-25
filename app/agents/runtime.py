@@ -4974,6 +4974,10 @@ def _resolve_file_path(project_id: str, raw: Any) -> Any:
     if not project_id:
         return raw
     import os as _os
+    from app.core.privileges import without_hidden_files
+    # A stored file the caller may not open is not there for the tools that
+    # take the resolved path straight to a reader, either.
+    raw, _ = without_hidden_files(raw)
     try:
         if _os.path.isabs(raw) and _os.path.exists(raw):
             return raw

@@ -481,7 +481,8 @@ def test_export_http_looks_up_master_corpus_not_drive_archive(monkeypatch):
         "user_id": "u1", "role": "user",
     }
     cid = "ws-master_corpus-h1http"
-    agent_memory.get_or_create_conversation(cid, "project-assistant", "drive_archive")
+    agent_memory.get_or_create_conversation(
+        cid, "project-assistant", "drive_archive", owner_id="u1")
     for m in A1_A9_HISTORY:
         agent_memory.append_message(cid, m["role"], m["content"])
 
