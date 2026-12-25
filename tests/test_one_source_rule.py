@@ -330,3 +330,121 @@ def test_a_calculators_input_is_the_users_or_a_documents_or_nobodys(value, unit,
     texts = [fs.Holder("user", {}, text="the slab is 640 mm thick"),
              fs.Holder("passage", {"doc_id": "d7", "chunk_index": 4}, text="cover the pipe with 2.75 m of fill")]
     assert fs.source_of_input(value, unit, texts) == source
+
+
+@pytest.mark.parametrize("unit, counted", [
+    ("SAR per m", ["SAR"]), ("m3 per day", ["m3"]), ("SAR/m", ["SAR"]), ("crane-h*day/h", ["crane-h", "day"]), ("", [])])
+def test_what_a_unit_counts_is_read_before_its_per(unit, counted):
+    assert fs._heads(unit) == counted
+
+
+@pytest.mark.parametrize("size, written, held, unit, fit", [
+    (2500, "mm", 2.5, "m", fs.SAME_UNIT), (18, "t", 18000, "kg", fs.SAME_UNIT),
+    (2500, "mm", 2.4, "m", 0), (18, "t", 17000, "kg", 0)])
+def test_one_quantity_in_two_units_of_its_kind_is_the_same_unit(size, written, held, unit, fit):
+    assert fs._fit_at(size, 0, written, "", held, unit, False) == fit
+
+
+@pytest.mark.parametrize("text, named", [
+    ("As the crane planner gives it", True), ("from the CRANE PLANNER.", True), ("from the planner", False), ("", False)])
+def test_a_line_names_a_holder_by_what_the_platform_calls_it(text, named):
+    assert fs._named(text, fs.Holder("run", {}, names=("crane planner",))) is named
+
+
+# -- who can own a figure, one rule at a time --------------------------------
+
+def _turn_of(*records):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(records=[cp.EvidenceRecord(**r) for r in records])
+
+
+@pytest.mark.parametrize("kind", ["retrieval", "user"])
+def test_a_record_with_no_text_owns_nothing(kind):
+    said = {"kind": kind, "text": "a kerb of 340 mm", "doc_id": "d7", "source_name": "Kerbs.pdf"}
+    assert len(fs.holders(_turn_of(said))) == 1
+    assert fs.holders(_turn_of({**said, "text": ""})) == []
+
+
+@pytest.mark.parametrize("answer, held", [("The gang needs 42 days.", 42), ("It comes to 16.5 m3.", 16.5)])
+def test_a_workflows_answer_owns_its_figures_and_one_that_failed_owns_none(answer, held):
+    rec = cp.EvidenceRecord(kind="tool_run", tool="run_workflow", inputs="{}")
+    payload = {"ok": True, "workflow": "gang_plan", "answer": answer}
+    [own] = fs._run_holders(rec, payload)
+    assert own.entry["formula"] == "gang_plan" and [n for n, _u in own.returned] == [held]
+    assert fs._run_holders(rec, {**payload, "ok": False}) == []
+
+
+@pytest.mark.parametrize("deep, found", [(1, 1), (5, 1), (7, 0), (12, 0)])
+def test_an_entry_is_looked_for_to_a_bounded_depth(deep, found):
+    nested = {"id": "rule:kerb", "title": "Kerb rule"}
+    for _ in range(deep):
+        nested = {"in": nested}
+    assert len(fs._entries(nested)) == found
+
+
+@pytest.mark.parametrize("title, names", [
+    ("Kerb laying rule", ("rule:kerb", "kerb", "kerb laying rule")), ("Kerbs", ("rule:kerb", "kerb"))])
+def test_an_entry_is_named_by_its_id_and_by_a_title_of_several_words(title, names):
+    assert fs._entry_holder({"id": "rule:kerb", "title": title}).names == names
+
+
+@pytest.mark.parametrize("days", [12.5, 7.0])
+def test_a_calculators_output_carries_the_unit_it_declares(days):
+    assert fs._calculator_quantities("crew_sizing", {"crew_days": days, "notes": "3 gangs"}, "{}") == ((days, "days"),)
+    assert fs._calculator_quantities("crew_sizing", {"crew_days": days, "crew_days_unit": "week"}, "{}") == ((days, "week"),)
+
+
+@pytest.mark.parametrize("name", ["kerb_laying_norms.md", "quay_wall_rules.md"])
+def test_a_library_document_is_also_named_by_the_title_shown_for_it(name):
+    from app.agents.driver.sources import library_title
+
+    shown = library_title(name).lower()
+    assert shown in fs._document_names("d7", name, "general_knowledge")
+    assert shown not in fs._document_names("d7", name, "own")
+
+
+@pytest.mark.parametrize("value, traced", [("soon", None), (None, None), (640, {"kind": "user", "source": pt.SOURCE_USER})])
+def test_a_given_that_is_no_number_has_no_origin(value, traced):
+    held = [fs.Holder("user", {"source": pt.SOURCE_USER}, text="the slab is 640 mm thick")]
+    assert fs.origin_of(_given(value, "mm", "user"), {}, held) == traced
+
+
+def _passage(document, text, chunk=0):
+    return fs.Holder("passage", {"source": pt.SOURCE_PROJECT, "doc_id": document[0], "doc_name": document[1],
+                                 "page": None, "chunk_index": chunk},
+                     fs._document_names(document[0], document[1]), text=text)
+
+
+@pytest.mark.parametrize("line, own", [
+    ("640 mm, Harbour Specification.pdf and Quay Lifting Plan.pdf", PLAN), ("640 mm, Harbour Specification.pdf", SPEC),
+    ("640 mm thick", PLAN)])
+def test_the_document_of_a_given_stays_when_the_line_names_it_too(line, own):
+    used = [_passage(SPEC, "slab 640 mm"), _passage(PLAN, "slab 640 mm")]
+    figure = fs._figure_given(640, "mm")
+    got = fs._cited_on(line, {"figure": "640 mm", **used[1].entry}, figure, used)
+    assert (got["doc_id"], got["figure"]) == (own[0], "640 mm")
+
+
+@pytest.mark.parametrize("chunk", [0, 3])
+def test_the_passage_of_a_settled_given_is_found_by_its_document_and_place(chunk):
+    held = [_passage(SPEC, "slab 640 mm", 0), _passage(SPEC, "slab 640 mm", 3), fs.Holder("passage", {}, text="640 mm")]
+    turn = fs.Turn(held, [], "", False)
+    assert fs._holder_of(held[0].entry | {"chunk_index": chunk}, turn) is held[1 if chunk else 0]
+    assert fs._holder_of({"doc_id": None}, turn) is None
+
+
+@pytest.mark.parametrize("kind, layer, own", [
+    ("search", "own", ("passage", pt.SOURCE_PROJECT)), ("search", "general_knowledge", ("passage", pt.SOURCE_GENERAL)),
+    ("computed", "own", ("tool", pt.SOURCE_CALCULATOR))])
+def test_a_reader_of_a_named_document_hands_on_that_documents_figures(monkeypatch, kind, layer, own):
+    from types import SimpleNamespace
+
+    from app.agents.core import tool_registry
+
+    monkeypatch.setattr(tool_registry, "result_spec", lambda _name: SimpleNamespace(kind=kind, display_name="Rows read"))
+    payload = {"ok": True, "result": {"document_id": "d7", "filename": "Kerbs.pdf", "layer": layer}}
+    monkeypatch.setattr(cp, "tool_results", lambda _ev: [(cp.EvidenceRecord(kind="tool_run", tool="rows"), payload, [(340.0, "mm")])])
+    [holder] = fs._tool_holders(None)
+    assert (holder.kind, holder.entry["source"]) == own and holder.returned == ((340.0, "mm"),)
+    assert (holder.entry.get("doc_id") == "d7") is (kind == "search")
