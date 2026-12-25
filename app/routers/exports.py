@@ -463,12 +463,14 @@ def _render_xlsx(activities: List[Dict[str, Any]], project_name: str,
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
 
+    from app.lib.xlsx_cell_text import as_text
+
     wb = Workbook()
     ws = wb.active
     ws.title = "Schedule"
 
     # Header banner
-    ws["A1"] = project_name or "Schedule"
+    as_text(ws["A1"], project_name or "Schedule")
     ws["A1"].font = Font(bold=True, size=14)
     ws["A2"] = f"Start: {start_date or ''}    Activities: {len(activities)}"
     ws["A2"].font = Font(italic=True)
@@ -498,7 +500,7 @@ def _render_xlsx(activities: List[Dict[str, Any]], project_name: str,
             ", ".join(a.get("resources") or []),
         ]
         for ci, v in enumerate(row, start=1):
-            cell = ws.cell(row=ri, column=ci, value=v)
+            cell = as_text(ws.cell(row=ri, column=ci), v)
             if critical:
                 cell.fill = crit_fill
 
@@ -510,7 +512,7 @@ def _render_xlsx(activities: List[Dict[str, Any]], project_name: str,
     if notes:
         notes_row = 5 + len(activities) + 2
         ws.cell(row=notes_row, column=1, value="Notes:").font = Font(bold=True)
-        ws.cell(row=notes_row + 1, column=1, value=notes)
+        as_text(ws.cell(row=notes_row + 1, column=1), notes)
 
     fd, path = tempfile.mkstemp(prefix="schedule_", suffix=".xlsx")
     os.close(fd)
@@ -1716,6 +1718,7 @@ def _render_message_xlsx(
     from openpyxl.styles import Font
 
     from app.lib.markdown_docx import strip_inline_markdown
+    from app.lib.xlsx_cell_text import as_text
 
     tables, prose = _parse_markdown_tables(assistant_text)
 
@@ -1725,10 +1728,10 @@ def _render_message_xlsx(
     if prose or not tables or title:
         stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         ws = wb.create_sheet("Message")
-        ws.cell(row=1, column=1, value=title or f"{project_name} - Conversation Excerpt").font = Font(bold=True)
-        ws.cell(
-            row=2, column=1,
-            value=f"{project_name} — {stamp}" if title else stamp,
+        as_text(ws.cell(row=1, column=1), title or f"{project_name} - Conversation Excerpt").font = Font(bold=True)
+        as_text(
+            ws.cell(row=2, column=1),
+            f"{project_name} — {stamp}" if title else stamp,
         ).font = Font(italic=True)
         r = 4
         for line in prose or ([] if tables else [(assistant_text or "").strip()]):
@@ -1736,7 +1739,7 @@ def _render_message_xlsx(
             # stripped rather than rendered. H2 found "**Total activities:**
             # 204" sitting in a cell; either way a reader must never see the
             # asterisks.
-            ws.cell(row=r, column=1, value=strip_inline_markdown(line))
+            as_text(ws.cell(row=r, column=1), strip_inline_markdown(line))
             r += 1
         ws.column_dimensions["A"].width = 100
 
@@ -1744,7 +1747,7 @@ def _render_message_xlsx(
         ws = wb.create_sheet(f"Table {i}")
         for r, row in enumerate(table, start=1):
             for c, cell in enumerate(row, start=1):
-                out = ws.cell(row=r, column=c, value=strip_inline_markdown(cell))
+                out = as_text(ws.cell(row=r, column=c), strip_inline_markdown(cell))
                 if r == 1:
                     out.font = Font(bold=True)
 
@@ -1752,7 +1755,7 @@ def _render_message_xlsx(
         ws = wb.create_sheet("Sources")
         ws.cell(row=1, column=1, value="Sources").font = Font(bold=True)
         for r, line in enumerate(citations or [_NO_SOURCES_LINE], start=2):
-            ws.cell(row=r, column=1, value=line)
+            as_text(ws.cell(row=r, column=1), line)
         ws.column_dimensions["A"].width = 100
 
     with tempfile.NamedTemporaryFile(

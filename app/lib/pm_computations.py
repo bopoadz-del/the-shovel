@@ -1137,6 +1137,7 @@ def write_schedule_excel(
     from app.lib.excel_templates import (
         header_row, paint_gantt_row, write_histogram_block,
     )
+    from app.lib.xlsx_cell_text import as_text
 
     wb = Workbook()
     ws = wb.active
@@ -1160,9 +1161,11 @@ def write_schedule_excel(
         return str(calendar.working_day_before(r.early_finish))
 
     for i, r in enumerate(output.results, start=2):
-        ws.cell(row=i, column=1, value=r.id)
-        ws.cell(row=i, column=2, value=r.name)
-        ws.cell(row=i, column=3, value=r.duration)
+        # An activity's id and name are written as words (as_text): one
+        # that starts with "=" is not a formula.
+        as_text(ws.cell(row=i, column=1), r.id)
+        as_text(ws.cell(row=i, column=2), r.name)
+        as_text(ws.cell(row=i, column=3), r.duration)
         ws.cell(row=i, column=4,
                 value=str(r.early_start) if r.early_start else "")
         ws.cell(row=i, column=5, value=_finish_date(r))

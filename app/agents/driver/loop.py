@@ -1179,8 +1179,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # session shows this turn, and the session list has its name.
         from app.core import agent_memory
 
+        # Stored with where each figure came from, the record the end event
+        # carries: a reopened chat shows "Why this answer" as the live one did.
         await off_loop(agent_memory.append_message, conversation_id, "assistant",
-                       "".join(sent) + (notes if notes.strip() else ""))
+                       "".join(sent) + (notes if notes.strip() else ""), provenance)
     yield {"type": "end", "complete": complete, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
            # Which documents the answer used: read without the assumption

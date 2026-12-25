@@ -9,6 +9,8 @@ from typing import Dict, List
 from openpyxl.styles import Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
+from app.lib.xlsx_cell_text import as_text
+
 _HEADER_FONT = Font(bold=True, color="FFFFFF")
 _HEADER_FILL = PatternFill("solid", fgColor="8B5CF6")
 _CRITICAL_FILL = PatternFill("solid", fgColor="EF4444")  # red
@@ -18,7 +20,7 @@ _NORMAL_FILL = PatternFill("solid", fgColor="60A5FA")    # blue
 def header_row(ws: Worksheet, row: int, titles: List[str]) -> None:
     """Write a bold, filled header row starting at column A."""
     for col, title in enumerate(titles, start=1):
-        cell = ws.cell(row=row, column=col, value=title)
+        cell = as_text(ws.cell(row=row, column=col), title)
         cell.font = _HEADER_FONT
         cell.fill = _HEADER_FILL
 
@@ -46,7 +48,7 @@ def write_histogram_block(
     header_row(ws, start_row, ["Period", "Manpower"])
     row = start_row + 1
     for p in periods:
-        ws.cell(row=row, column=1, value=p.get("label"))
-        ws.cell(row=row, column=2, value=p.get("total"))
+        as_text(ws.cell(row=row, column=1), p.get("label"))
+        as_text(ws.cell(row=row, column=2), p.get("total"))
         row += 1
     return row

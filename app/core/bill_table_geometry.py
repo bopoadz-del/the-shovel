@@ -1305,6 +1305,8 @@ def write_bill_workbook(rows: Sequence[BillRow], path: str) -> dict[str, int]:
     """
     import openpyxl
 
+    from app.lib.xlsx_cell_text import append_text
+
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     order: list[tuple[str, ...]] = []
@@ -1327,12 +1329,17 @@ def write_bill_workbook(rows: Sequence[BillRow], path: str) -> dict[str, int]:
                     extras.append(label)
         title = _sheet_title(key[-1] if key else "", used)
         ws = wb.create_sheet(title)
+        # Every cell is what the page printed, so it is written as words
+        # (append_text). A description that starts with "=" would otherwise be
+        # a formula, and the reader of this file, which asks for values, would
+        # find the cell empty.
         if key:
-            ws.append([_PATH_SEP.join(key)])
+            append_text(ws, [_PATH_SEP.join(key)])
         header = [lbl for f, lbl in _FIELD_LABELS] + extras + ["Check", "Source Page"]
-        ws.append(header)
+        append_text(ws, header)
         for r in section_rows:
-            ws.append(
+            append_text(
+                ws,
                 [r.fields.get(f, "") for f, _ in _FIELD_LABELS]
                 + [r.extra.get(e, "") for e in extras]
                 + [r.check, r.source_page]
