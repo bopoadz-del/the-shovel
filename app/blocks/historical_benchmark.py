@@ -3,8 +3,8 @@
 Provides plausible, clearly-labeled construction unit rates for common items
 (concrete, steel, formwork, etc.) with regional location factors. The block
 is intentionally simple: no drifting hardcoded RS-Means snapshot, no ML model.
-Rates can be overridden per-item via the learning_engine / record action so
-the platform accumulates real project data over time.
+It reads its table and saves nothing: a project's own rates come from the
+project's bill, rate card or supplier quotes, never through this block.
 """
 
 import json
@@ -193,6 +193,7 @@ class HistoricalBenchmarkBlock(UniversalBlock):
     layer = 2
     tags = ["construction", "cost", "benchmark", "unit-rates"]
     requires = []
+    ACTIONS = ("lookup", "list_locations")
 
     default_config = {
         "confidence": "low",
@@ -203,14 +204,17 @@ class HistoricalBenchmarkBlock(UniversalBlock):
 
     async def process(self, input_data: Any, params: Dict = None) -> Dict:
         params = params or {}
-        action = params.get("action") or input_data.get("action") if isinstance(input_data, dict) else None
+        given = input_data if isinstance(input_data, dict) else {}
+        action = params.get("action") or given.get("action") or "lookup"
 
-        if action == "record" and isinstance(input_data, dict):
-            # Future: persist user-supplied rates to learning_engine.
+        # An action this block does not have is refused by name: a rate sent
+        # to be saved is never answered with a price, or with a success.
+        if action not in self.ACTIONS:
             return {
-                "status": "success",
-                "action": "record",
-                "message": "Rate sample recorded (stub — learning_engine integration pending).",
+                "status": "error",
+                "action": action,
+                "error": (f"This block has no action '{action}', and nothing was saved. "
+                          f"It has: {', '.join(self.ACTIONS)}."),
             }
 
         # Enumerate the countries/locations this benchmark can price.
