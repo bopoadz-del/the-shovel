@@ -93,18 +93,38 @@
     ],
     "outputs": [
       {
-        "name": "cost",
-        "unit": "currency (CV, CPI, EAC)",
-        "main": false
-      },
-      {
-        "name": "schedule",
-        "unit": "currency (SV, SPI)",
-        "main": false
-      },
-      {
-        "name": "cpi_health",
+        "name": "CPI",
         "unit": "",
+        "main": false
+      },
+      {
+        "name": "SPI",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "CV",
+        "unit": "currency",
+        "main": false
+      },
+      {
+        "name": "SV",
+        "unit": "currency",
+        "main": false
+      },
+      {
+        "name": "EAC",
+        "unit": "currency",
+        "main": false
+      },
+      {
+        "name": "ETC",
+        "unit": "currency",
+        "main": false
+      },
+      {
+        "name": "VAC",
+        "unit": "currency",
         "main": false
       }
     ],
