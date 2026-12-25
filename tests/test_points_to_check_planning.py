@@ -909,9 +909,9 @@ def test_xer_number_refuses_what_is_no_number(value):
 
 
 @pytest.mark.parametrize("cell, shown", [("a_dur", None), ("a_pct", None)])
-def test_the_delay_reader_carries_what_was_not_read(tmp_path, cell, shown):
-    from app.containers.construction import ConstructionContainer
-
+def test_the_delay_reader_carries_what_was_not_read(tmp_path, monkeypatch, cell, shown):
+    # the parser itself, whichever profile the platform was started with
+    monkeypatch.setattr(ConstructionContainer, "_get_primavera_parser_block", lambda self: PrimaveraParserBlock())
     got = asyncio.run(ConstructionContainer()._parse_xer_file(_xer_file(tmp_path, "p", {cell: "??"})))
     a = next(x for x in got["activities"] if x["id"] == "A")
     assert a["duration" if cell == "a_dur" else "percent_complete"] is shown
@@ -927,3 +927,13 @@ def test_a_histogram_is_not_worked_from_a_cell_that_is_no_number(tmp_path, cell,
     assert got["status"] == "error" and named in got["error"] and repr(written) in got["error"]
     whole = asyncio.run(box.resource_histogram({"schedule_file": _xer_file(tmp_path, "q", {})}, {}))
     assert "not numbers" not in str(whole.get("error"))
+
+
+@pytest.mark.parametrize("cell, unit", [
+    ("Sq. Mtrs", "m2"), ("m\u00b2", "m2"), ("Cu.M", "m3"), ("No's", "nr"), ("Lin. M", "m"), ("Kg.", "kg"), ("Lump Sum", "sum"),
+    ("bags", "bags"), ("%", "%"), ("-", ""), ("  ", ""), (None, ""), ("nan", ""),
+])
+def test_a_bills_unit_cell_is_read_in_every_way_it_is_written(cell, unit):
+    from app.lib.boq_units import bill_unit
+
+    assert bill_unit(cell) == unit

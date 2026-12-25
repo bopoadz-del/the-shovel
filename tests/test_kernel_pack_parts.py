@@ -25,8 +25,9 @@ KERNELS = ["commercial", "planning", "quantities"]
 # A worked case is named by its subject, the calculator it shows, so the list
 # of contents a turn carries says what it holds.
 APPROVED_CRAFT = {f"planning.craft.worked_case_{formula}_{n}"
-                  for formula in ("crew_days_from_rate_row", "monte_carlo_cost_percentiles",
-                                  "monte_carlo_percentiles") for n in (1, 2)}
+                  for formula in ("monte_carlo_cost_percentiles", "monte_carlo_percentiles") for n in (1, 2)}
+# The two of crew_days_from_rate_row are off with that calculator's own line,
+# whose code was repaired on 26 Dec; they come back on the owner's word.
 # The worked cases of the two rate formulas, on with them (the owner's word, 22 Dec).
 APPROVED_CRAFT |= {f"planning.craft.{case}" for case in (
     "two_sources_one_unit_different_rates", "stated_manhours_taken_as_given",
