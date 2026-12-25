@@ -508,7 +508,8 @@ def test_a_path_a_tool_reads_itself_is_not_a_strangers(people, who, opened):
     assert os.path.realpath(_resolve_file_path(mine, "note.txt")) == own
 
 
-@pytest.mark.parametrize("tool, runs", [("local_drive", ["admin"]), ("file_hasher", ["stranger", "admin"])])
+@pytest.mark.parametrize("tool, runs", [("local_drive", ["admin"]), ("file_hasher", ["stranger", "admin"]),
+                                        ("no_such_tool", [])])
 def test_an_mcp_call_carries_who_is_calling(monkeypatch, client, people, tool, runs):
     from app.routers import mcp
     seen = []
@@ -547,6 +548,23 @@ def test_the_job_list_is_cut_to_the_status_asked_for(status, listed):
     queue._jobs = {"a": {"job_id": "a", "status": "completed"}, "b": {"job_id": "b", "status": "pending"}}
     out = asyncio.run(queue.list_jobs({}, {"status": status} if status else {}))
     assert [j["job_id"] for j in out["jobs"]] == listed and out["count"] == len(listed)
+
+
+@pytest.mark.parametrize("who, role, looked", [("someone", "user", 1), ("boss", "admin", 0), (None, None, 0)])
+def test_only_a_limited_callers_paths_are_looked_at(monkeypatch, who, role, looked):
+    from app.core.universal_base import UniversalBlock
+
+    class Echo(UniversalBlock):
+        name = "echo_probe"
+
+        async def process(self, input_data, params=None):
+            return {"status": "success", "said": input_data}
+
+    asked = []
+    monkeypatch.setattr(privileges, "without_hidden_files", lambda value: asked.append(value) or (value, False))
+    _as(who, role)
+    out = asyncio.run(Echo().process_for_caller({"text": "a"}, {}))
+    assert out == {"status": "success", "said": {"text": "a"}} and len(asked) == looked
 
 
 @pytest.mark.parametrize("name", ["plan.txt", "bill.xlsx"])
