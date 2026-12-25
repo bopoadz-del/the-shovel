@@ -48,7 +48,8 @@ _LABEL = r"(?:items?|refs?|references?|nos?|numbers?|clauses?|sections?|bills?|c
 # A code opens its line, or its table cell, when nothing stands before it but
 # marks and the row's own number or letter: "3 B2.5", "(a) B2.5", "Item 3: B2.5".
 _OPENS_ROW_RE = re.compile(
-    rf"(?:^|[\n|\t])[^\w\n|\t]*(?:(?:{_LABEL}[\s.:]*)?\d+(?:\.\d+)*[a-z]?[^\w\n|\t]+|[a-z][.):]\s*)?$", re.IGNORECASE)
+    rf"(?:^|[\n|\t])[^\w\n|\t]*(?:(?:(?:{_LABEL}|rows?|s/n|sr)[\s.:]*)*\d+(?:\.\d+)*[a-z]?[^\w\n|\t]+|(?:[a-z]|[ivx]{{1,5}})[.):]\s*)?$",
+    re.IGNORECASE)
 _STRENGTH_BEFORE_RE = re.compile(rf"\b{_STRENGTH}(?:\s+(?:of|is|to|type))?[\s:(=-]*$", re.IGNORECASE)
 _STRENGTH_AFTER_RE = re.compile(rf"[\s)-]*{_STRENGTH}\b", re.IGNORECASE)
 _STRENGTH_RE = re.compile(rf"\b{_STRENGTH}\b", re.IGNORECASE)

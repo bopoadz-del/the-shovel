@@ -705,6 +705,18 @@ class BOQProcessorBlock(UniversalBlock):
         columns = self._bill_columns(header, [*held_rows, rows[0]])[0]
         at = {field: header.index(names[0]) for field, names in columns.items()}
         measured = {at[f] for f in ("quantity", "rate", "total", "unit") if f in at}
+        point_groups = point_use(r[i] for r in held_rows for i in measured)
+
+        def amount(row: List[str]) -> Optional[float]:
+            read = _row_figures(row, at, point_groups)
+            both = (read.get("quantity"), read.get("rate"))
+            return read.get("total") or (None if None in both else both[0] * both[1]) or None
+
+        # A table that states the bill's own total is a summary of it, however
+        # its rows are numbered and whatever else it lists.
+        held = [value for row in held_rows if (value := amount(row))]
+        if len(held) > 1 and any(abs((amount(row) or 0.0) - sum(held)) <= DEFAULT_ABS_TOL for row in rows):
+            return False
         restarts = False
         for i in range(len(header)):
             numbers = _row_numbers([r[i] for r in held_rows if not _is_blank(r[i])])
@@ -714,12 +726,6 @@ class BOQProcessorBlock(UniversalBlock):
             if _follows(numbers[-1], later[0]):
                 return True
             restarts = True
-        point_groups = point_use(r[i] for r in held_rows for i in measured)
-
-        def amount(row: List[str]) -> Optional[float]:
-            read = _row_figures(row, at, point_groups)
-            both = (read.get("quantity"), read.get("rate"))
-            return read.get("total") or (None if None in both else both[0] * both[1]) or None
 
         # A row with no quantity heads or totals a section: the next row opens another.
         sections: List[List[float]] = [[]]
@@ -735,6 +741,12 @@ class BOQProcessorBlock(UniversalBlock):
         amounts = [value for row in rows if (value := amount(row))]
         if not amounts:
             return not restarts and not any(sections)
+        # So is one that carries a section's total as one sum, not as a measured line.
+        totals = [sum(s) for s in sections if len(s) > 1]
+        sums = [amount(row) for row in rows if at.get("quantity", len(row)) >= len(row) or (
+            _is_blank(row[at["quantity"]]) or figure_in_words(row[at["quantity"]]) == 1)]
+        if any(abs((a or 0.0) - t) <= DEFAULT_ABS_TOL for a in sums for t in totals):
+            return False
         return not _are_totals(amounts, sections, restarts)
 
     @staticmethod
@@ -780,6 +792,8 @@ class BOQProcessorBlock(UniversalBlock):
     _MEASURED = ("quantity", "rate", "total", "unit")
     # The words that close a header of labels, whatever is before them.
     _LABELS = ("code", "ref", "reference", "id")
+    # A column named only so labels its row: "Mark" D01, D02, D03.
+    _ROW_LABELS = (*_LABELS, "mark", "tag")
 
     def _field_of(self, ncol: str) -> Optional[Tuple[str, Tuple[int, int]]]:
         """The one field a normalized header answers, and how closely: an exact
@@ -847,8 +861,11 @@ class BOQProcessorBlock(UniversalBlock):
 
         The bill's own amounts choose first (quantity x rate). Else "No." is the
         item number only when its cells number the rows and no other column
-        does; the quantity is then the one other column of figures of no other
-        field, or none is read."""
+        numbers or labels them; the quantity is then the one other column of
+        figures of no other field, or none is read. One line is no proof that
+        "No." numbers the rows. Beside a label for every row, a "No." that runs
+        1, 2, 3 to the last row may be either: with another column of figures
+        none is read, and the question is put."""
         by_field = self._columns_by_field(columns)
         bare = by_field.get("quantity", [""])[0]
         if self._normalize_col(bare) not in ("no", "number"):
@@ -894,6 +911,16 @@ class BOQProcessorBlock(UniversalBlock):
             numbered_apart = any(
                 len(_row_numbers(written(c))) >= max(len(numbers), 1) for c in columns
                 if c != bare and c not in (*by_field.get("rate", ()), *by_field.get("total", ())))
+            labelled = any(
+                self._normalize_col(c) in self._ROW_LABELS and len(set(marks := [str(m).strip() for m in written(c)]))
+                == len(rows) and all(m[:1].isalpha() for m in marks) for c in columns)
+            both_ways = bool(labelled and others and len(numbers) > 2 and numbers == [(n,) for n in range(1, len(rows) + 1)])
+            if both_ways:
+                by_field.pop("quantity")
+                return by_field, (f"No quantity is read: '{bare}' runs 1, 2, 3 and may number the rows or count them. Say "
+                                  f"which holds the quantity: {', '.join(repr(c) for c in (bare, *others))}.")
+            if labelled or (len(numbers) == 1 and not others):
+                numbers = []
             if agrees(bare) or not (is_label or (numbers and not numbered_apart)):
                 unsettled = others if not numbered_apart and not agrees(bare) else []
                 return by_field, (f"'{bare}' is read as the quantity: its figures do not number the rows. Not read as "

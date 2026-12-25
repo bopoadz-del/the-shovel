@@ -2142,3 +2142,76 @@ def test_a_catalogue_word_is_compiled_once(keyword):
     _CAT.classify_items(["doors", "windows", "kerbs"])
     assert size - before <= len(_CAT._keyword_index)
     assert catalogue._keyword_pattern.cache_info().misses == size
+
+
+# ---- a short schedule whose rows a mark labels ------------------------------------
+
+@pytest.mark.parametrize("label, marks, counts, more, quantities", [
+    ("Mark", ["D01", "D02", "D03"], ["1", "2", "1"], ("Floor", ["3", "4", "12"]), [1.0, 2.0, 1.0]),
+    ("Ref", ["L-01", "L-02", "L-03"], ["1", "2", "1"], ("Drawing", ["101", "101", "102"]), [1.0, 2.0, 1.0]),
+    ("Mark", ["D01"], ["1"], ("Drawing", ["101"]), [1.0]), ("Tag", ["P1", "P2"], ["1", "2"], ("Floor", ["7", "8"]), [1.0, 2.0]),
+    ("Mark", ["D01", "D02"], ["1", "2"], None, [1.0, 2.0]), ("Remarks", ["as drawn"], ["1"], None, [1.0])])
+def test_no_is_the_count_when_a_mark_labels_every_row(label, marks, counts, more, quantities):
+    name, cells = more or ("Finish", ["oak"] * len(marks))
+    out = _frame([label, "Description", "Unit", "No.", name, "Rate"],
+                 *[[m, "door", "nr", n, c, "3000"] for m, n, c in zip(marks, counts, cells)])
+    assert [i["quantity"] for i in out["line_items"]] == quantities and out["total_cost"] == 3000 * sum(quantities)
+    said = [w for w in out.get("warnings", []) if f"Not read as one: '{name}'" in w]
+    assert bool(said) is bool(more)
+
+
+@pytest.mark.parametrize("marks, more", [(["C01", "C02", "C03"], ("Volume", ["12", "9", "30"])),
+                                         (["W1", "W2", "W3", "W4"], ("Area", ["2", "7", "5", "11"]))])
+def test_a_run_from_one_beside_a_mark_and_other_figures_is_asked(marks, more):
+    rows = [[m, "work", str(n), c, "50"] for n, (m, c) in enumerate(zip(marks, more[1]), 1)]
+    out = _frame(["Mark", "Description", "No.", more[0], "Rate"], *rows)
+    assert out["total_cost"] == 0 and "quantity" not in out["columns_detected"]
+    assert [w for w in out["warnings"] if f"which holds the quantity: 'No.', '{more[0]}'" in w]
+
+
+# ---- a summary page that lists other things too -----------------------------------
+
+_BILL = [["1", "Raft", "m3", "100", "500", "50,000"], ["2", "Walls", "m3", "80", "1,000", "80,000"], ["3", "Slab", "m3", "40", "1,000", "40,000"]]
+
+
+def _sums(*lines):
+    return [[n, words, "sum", "1", money, money] for n, words, money in lines]
+
+
+@pytest.mark.parametrize("later", [
+    _sums(("", "Total", "170,000"), ("", "Contingency", "17,000"), ("", "VAT", "28,050"), ("", "Grand total", "215,050")),
+    _sums(("1", "Bill 1", "170,000"), ("2", "Bill 2", "250,000"), ("3", "Bill 3", "80,000"), ("", "Total", "500,000")),
+    _sums(("", "Total", "170,000"), ("", "Discount", "5,000"), ("", "Net", "165,000")),
+    _sums(("4", "Total of this bill", "170,000"))])
+def test_a_page_that_states_the_bills_own_total_is_a_summary(monkeypatch, later):
+    out = _pdf(monkeypatch, [[_PDF_HEADER, *_BILL]], [later])
+    assert out["total_cost"] == 170000.0 and [t["page"] for t in out["tables_not_read"]] == [2]
+
+
+@pytest.mark.parametrize("later, total", [
+    (_sums(("", "Ground", "300"), ("", "Roofs", "750"), ("", "Preliminaries", "90"), ("", "Overheads", "60"), ("", "VAT", "40")), 1050.0),
+    (_sums(("", "Roofs", "750"), ("", "Preliminaries", "90"), ("", "Overheads", "60")), 1050.0),
+    # a measured line that happens to cost what a section does is a line of the bill
+    ([["5", "Kerb", "m", "15", "20", "300"], ["6", "Gate", "nr", "2", "100", "200"]], 1550.0)])
+def test_a_section_total_written_as_one_sum_marks_a_summary(monkeypatch, later, total):
+    out = _pdf(monkeypatch, [[_PDF_HEADER, *_HELD]], [later])
+    assert out["total_cost"] == total and ("tables_not_read" in out) is (total == 1050.0)
+
+
+@pytest.mark.parametrize("quantity, written, stated, read", [
+    (10, "nr", "item", 10), (12.0, "items", "nr", 12.0), (2, "sets", "nr", 2), (1, "No.", "LS", 1), (4, "No's", "units", 4),
+    (10, "nr", "LS", None), (3, "item", "m2", None), (2, "pairs", "nr", None)])
+def test_whole_things_counted_under_two_names_stay_that_many(quantity, written, stated, read):
+    number, unit, why = boq_units.in_one_unit(quantity, written, stated)
+    assert (number, unit) == (read, stated) and bool(why) is (read is None)
+
+
+@pytest.mark.parametrize("unit", ["unit", "units", "No's", "m/run", "roll", "sheets", "system", "P.S."])
+def test_more_bill_units_the_table_holds(unit):
+    assert boq_units.is_unit(unit)
+
+
+@pytest.mark.parametrize("opening, found", [
+    ("Item No. 3: ", True), ("iv) ", True), ("ii. ", True), ("S/N 3 ", True), ("Row 3: ", True), ("mix: ", False), ("75 mm ", False)])
+def test_more_ways_a_row_opens_before_its_code(opening, found):
+    assert bool(boq_ref_codes.find_ref_codes(opening + "M12.5 blinding")) is found

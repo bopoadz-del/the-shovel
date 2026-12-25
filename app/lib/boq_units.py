@@ -86,17 +86,18 @@ _LENGTHS = {
 }
 _POWERS = {"": ("linear", "lin", "running"), "2": ("square", "sq"), "3": ("cubic", "cu")}
 _SPELLINGS = {
-    "m": "lm rm ml rmt lmt mrun", "m2": "mq", "m3": "mc cbm",
+    "m": "lm rm ml rmt lmt mrun m/run", "m2": "mq", "m3": "mc cbm",
     "ft": "lf lft rft", "ft2": "sf sft", "ft3": "cf cft", "yd2": "sy", "yd3": "cy",
     "ha": "ha hectare hectares", "acre": "acre acres",
-    "nr": "nr no nos number ea each pcs pce pc piece pieces",
+    "nr": "nr no nos no's number ea each pcs pce pc piece pieces unit units",
     "t": "t tonne tonnes mt metricton metrictons metrictonne metrictonnes ton tons",
     "kg": "kg kgs kilogram kilograms kilogramme kilogrammes",
     "g": "g gram grams", "lb": "lb lbs pound pounds",
     "l": "l litre litres liter liters ltr",
     "months": "month months mth mths", "week": "week weeks wk wks", "day": "day days", "hour": "hour hours hr hrs",
     "manday": "manday mandays", "manhour": "manhour manhours manhr manhrs",
-    "sum": "sum ls l/s lumpsum item items lot provsum provisionalsum pcsum primecostsum",
+    "sum": "sum ls l/s lumpsum item items lot provsum provisionalsum ps pcsum primecostsum",
+    "roll": "roll rolls", "sheet": "sheet sheets", "system": "system systems",
     "set": "set sets", "pair": "pair pairs", "bay": "bay bays", "%": "% percent",
     "bag": "bag bags", "job": "job jobs", "trip": "trip trips", "visit": "visit visits", "point": "point points",
 }
@@ -142,12 +143,16 @@ TON_WORDS = ("ton", "tons")
 def in_one_unit(quantity: Optional[float], written: str, stated: str) -> Tuple[Optional[float], str, str]:
     """A quantity whose own unit is ``written``, in the unit ``stated`` for its
     line: ``(quantity, unit, why)``. With one of them blank the other is the
-    unit. Two that do not turn into each other give no quantity, and ``why``
-    names both."""
+    unit. Two ways of counting whole things (nr, set, item) hold no size to
+    convert: the count stands. So does one of them against a lump sum. Two that
+    do not turn into each other give no quantity, and ``why`` names both."""
     from app.agents.base.formulas.construction_formulas_planning import convert_units
 
     if quantity is None or not written or not stated or canon_unit(written) == canon_unit(stated):
         return quantity, stated or written, ""
+    if all(canon_unit(u) in ("nr", "set") or unit_key(u) in ("item", "items") or (canon_unit(u) == "sum" and quantity == 1)
+           for u in (written, stated)):
+        return quantity, stated, ""
     known = [u if unit_key(u) in TON_WORDS else canon_unit(u) for u in (written, stated)]
     turned = convert_units(quantity, *known).get("value_out")
     if turned is None:
