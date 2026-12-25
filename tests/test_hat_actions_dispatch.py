@@ -59,8 +59,10 @@ async def test_float_analysis_reproduces_the_cpm_calculator(agent):
 async def test_a_container_alias_reaches_the_container_route(agent, monkeypatch):
     calls = {}
 
-    class FakeBlock:
-        async def process(self, input_data, params):
+    from app.core.universal_base import UniversalBlock
+
+    class FakeBlock(UniversalBlock):  # every block is one: the call goes through its own door
+        async def process(self, input_data, params=None):
             calls["action"] = params.get("action")
             return {"status": "success", "certified": 123}
 
