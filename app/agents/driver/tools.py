@@ -260,14 +260,15 @@ def sheet_schemas() -> List[Dict[str, Any]]:
         "id": {"type": "string", "description": "s1, s2, ..."},
         "entry": {"type": "string", "description": "formula:<calculation name>, e.g. formula:arithmetic_step"},
         "inputs": {"type": "object", "additionalProperties": True,
-                   "description": "each input of the formula: a given id (g1), an earlier step id (s1), "
-                                  "or a literal: an operator, a grade, a code, a wording; a list input "
+                   "description": "each input of the formula: a given id (g1), an earlier step id (s1; "
+                                  "s1.<name> when that step keeps several figures), or a literal: an "
+                                  "operator, a grade, a code, a wording; a list input "
                                   "names each of its figures the same way, as given or step "
                                   "ids ([\"g1\", \"g2\", \"g3\"])"},
         "output": {"type": "string", "description": "which output of the formula this step keeps, "
                                                     "by its name after 'Gives' in the calculator list: "
-                                                    "name it when the formula gives several figures "
-                                                    "(optional when it gives one)"}},
+                                                    "name it when one of several figures is wanted; "
+                                                    "a step that names none keeps every figure"}},
         "required": ["id", "entry", "inputs"]}
     missing = {"type": "object", "properties": {
         "for": {"type": "string", "description": "the plan step id (s1, s2, ...) that needs this input"},
@@ -290,7 +291,7 @@ def sheet_schemas() -> List[Dict[str, Any]]:
             "description": ("Run one plan step. Code resolves its inputs from the sheet, converts them to "
                             "the formula's units, runs the formula and writes the result on the sheet. "
                             "Every arithmetic step, even one division, is a step (formula:arithmetic_step). A step "
-                            "keeps one value: a calculator whose result is a table is called directly."),
+                            "keeps single values: a calculator whose result is a table is called directly."),
             "parameters": {"type": "object", "properties": {"step": {"type": "string"}},
                            "required": ["step"]}}},
     ]

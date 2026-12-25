@@ -7,6 +7,8 @@ export interface SheetStepView {
   status: string
   inputs: SheetInputView[]
   result: { name?: string; value?: unknown; unit?: string } | null
+  /** Each figure of a step that keeps several; empty when it keeps one or none. */
+  results: Array<{ name: string; value?: unknown; unit?: string }>
   needs: string[]
 }
 export interface SheetView {
