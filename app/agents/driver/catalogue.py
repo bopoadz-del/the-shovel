@@ -754,6 +754,20 @@ def _document_part(entry: Dict[str, Any], later: List[Dict[str, Any]], start: in
     return part, at
 
 
+def with_practice(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """A workflow's entry as it is opened: with ``practice``, every approved
+    chain and note whose own text names the workflow, each whole and by its
+    id. Derived from the packs' text, never listed. Any other entry, and a
+    workflow no approved text names, is returned as it is."""
+    kind, _, name = str(entry.get("id") or "").partition(":")
+    if kind != "workflow" or not name:
+        return entry
+    named = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
+    practice = [{"id": item["id"], "text": item["text"]} for item in taught_item_entries()
+                if named.search(item["text"])]
+    return dict(entry, practice=practice) if practice else entry
+
+
 def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict[str, Any]:
     """The full entries for ``ids`` (entry ids from the index, kernel ids or
     sheet ids), in the order asked: at most ``MAX_LOOKUP`` entries and
@@ -763,6 +777,8 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     (``catalogue_knowledge.with_own_text``), a knowledge file with its text,
     in whole parts like a kernel's teaching but within ``LOOKUP_CHARS``: the
     text takes the room the other entries asked for leave (``_document_part``).
+    A workflow comes with the approved practice that names it
+    (``with_practice``).
 
     A kernel's or a sheet's teaching is never cut: it comes in whole items,
     as many as fit, with ``parts_from``, ``parts_returned`` and
@@ -796,7 +812,7 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     returned: List[Dict[str, Any]] = []
     following: Optional[Dict[str, Any]] = None
     size = 0
-    opened = [with_own_text(e) for e in found[:MAX_LOOKUP]]
+    opened = [with_practice(with_own_text(e)) for e in found[:MAX_LOOKUP]]
     for n, entry in enumerate(opened):
         if is_file(entry) and entry.get("states"):
             free = min(limit, LOOKUP_CHARS) - LOOKUP_MARGIN - size
