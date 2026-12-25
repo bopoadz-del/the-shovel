@@ -555,10 +555,10 @@
     },
     {
       "id": "workflow:variation_order_manager",
-      "fingerprint": "sha256:89a07d7686295ed5",
+      "fingerprint": "sha256:e3512bf581a80aeb",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days). Inside variation_data, prelim_percent, overhead_percent and profit_percent are the contract's or the user's own (0.10 for 10 percent); one not given is not the contract's figure, and the answer names it as one to confirm.",
+      "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days), Order number (vo_number), Who approves it (required_approvers), Days for approval (estimated_approval_days). The number, the approvers and the approval days are only what the contract, the register or the user gives; the draft writes one not given as not given. Inside variation_data, prelim_percent, overhead_percent and profit_percent are the contract's or the user's own (0.10 for 10 percent); one not given is not the contract's figure, and the answer names it as one to confirm.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:change_order_impact",

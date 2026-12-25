@@ -6329,22 +6329,16 @@ def recover_answer_traced(
 
 
 def _format_variation_order(payload: dict[str, Any]) -> str:
+    from app.containers.construction.boq import vo_line_text
+
     lines = payload.get("lines") or payload.get("vo_lines") or []
     parts = [
-        f"**Variation Order {payload.get('vo_number') or 'VO-D-001'}**",
+        f"**Variation Order {payload.get('vo_number') or '(number not given)'}**",
         f"**Description:** {payload.get('description') or ''}",
         "",
         "### Lines",
     ]
-    for line in lines:
-        if isinstance(line, dict):
-            parts.append(
-                f"- {line.get('kind')} {line.get('quantity')} "
-                f"{line.get('unit')} {line.get('description')} "
-                f"@ {line.get('rate')} = {line.get('amount')}"
-            )
-        else:
-            parts.append(f"- {line}")
+    parts.extend(f"- {vo_line_text(line)}" for line in lines)
     net = payload.get("net")
     if net is None:
         net = (payload.get("pricing") or {}).get("total_value")

@@ -40,6 +40,27 @@ _DRAFT_VO_ASK_RE = re.compile(
 )
 
 
+# What the draft says for an approval detail nobody gave to the call.
+_VO_APPROVAL_NOT_GIVEN = {
+    "required_approvers": ("Approvers", "not given; the contract sets who approves"),
+    "estimated_approval_days": ("Approval days", "not given; the contract sets the approval time"),
+}
+
+
+def _given(value: Any) -> Any:
+    """``value`` as given, or None when it holds nothing (None, blank, empty)."""
+    if isinstance(value, str):
+        value = value.strip()
+    elif isinstance(value, (list, tuple)):
+        value = [v for v in map(_given, value) if v is not None]
+    return None if value is None or value == "" or value == [] else value
+
+
+def _in_words(value: Any) -> str:
+    """A given value as it is printed: a list of names on one line."""
+    return ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value)
+
+
 def _vo_scope_after_ask(text: str) -> str:
     """Strip a draft-VO ask so leftover is actual works scope, if any."""
     cleaned = _DRAFT_VO_ASK_RE.sub(" ", text or "")
@@ -105,6 +126,19 @@ def _parse_vo_priced_lines(text: str) -> List[Dict[str, Any]]:
             "amount": signed,
         })
     return lines
+
+
+def vo_line_text(line: Any) -> str:
+    """A variation line in words, holding only what the line gives."""
+    if not isinstance(line, dict):
+        return str(line)
+    has = {k: v for k, v in line.items() if v is not None and v != ""}
+    words = [str(has[k]) for k in ("kind", "quantity", "unit", "description") if k in has]
+    if "rate" in has:
+        words.append(f"@ {has['rate']}")
+    if "amount" in has:
+        words.append(f"= {has['amount']}")
+    return " ".join(words)
 
 
 def _vo_line_amount(line: Any) -> Optional[float]:
@@ -2299,6 +2333,13 @@ class ConstructionBoqMixin:
             top_sched = p.get("schedule_impact_days")
         if top_sched is not None and vo_data.get("schedule_impact_days") is None:
             vo_data = {**vo_data, "schedule_impact_days": top_sched}
+        # The order's number, its approvers and the approval days are the
+        # caller's, from any of the same places; none is ever made up here.
+        stated = {
+            key: next((v for v in (_given(c.get(key)) for c in (vo_data, data, p))
+                       if v is not None), None)
+            for key in ("vo_number", *_VO_APPROVAL_NOT_GIVEN)
+        }
         existing_vos = as_rows(data.get("existing_vos") or p.get("existing_vos") or [])
         contract_file = data.get("contract_file") or p.get("contract_file")
         contract_value = data.get("contract_value") or p.get("contract_value") or 0
@@ -2356,8 +2397,7 @@ class ConstructionBoqMixin:
             not vo_description or _DRAFT_VO_ASK_RE.search(vo_description)
         ):
             vo_description = "; ".join(
-                f"{l.get('kind')} {l.get('quantity')} {l.get('unit')} "
-                f"{l.get('description')}".strip()
+                vo_line_text({**l, "rate": None, "amount": None} if isinstance(l, dict) else l)
                 for l in priced_lines
             )
         if not vo_description:
@@ -2374,10 +2414,7 @@ class ConstructionBoqMixin:
         else:
             default_type = "addition"
         vo_type = vo_data.get("type", default_type)
-        vo_number = vo_data.get(
-            "vo_number",
-            f"VO-D-{len(existing_vos)+1:03d}" if priced_lines else f"VO-{len(existing_vos)+1:03d}",
-        )
+        vo_number = stated["vo_number"]
 
         contract_terms = {}
         if contract_file:
@@ -2427,11 +2464,6 @@ class ConstructionBoqMixin:
             )
             if isinstance(cumulative, dict) and cumulative.get("status") == "error":
                 return cumulative
-        workflow = self._determine_approval_workflow(
-            pricing["total"],
-            float(cumulative.get("percent_of_contract") or 0),
-            vo_type,
-        )
         # Schedule impact is the caller's figure when given (either channel,
         # folded in above); when it is not given the result says "not given"
         # rather than a fabricated 0 days.
@@ -2447,11 +2479,16 @@ class ConstructionBoqMixin:
         vo_document = self._generate_vo_document(
             vo_number, vo_description, pricing, vo_type, lines=priced_lines,
         )
+        vo_document = "\n".join([vo_document] + [
+            f"{label}: {words if stated[key] is None else _in_words(stated[key])}"
+            for key, (label, words) in _VO_APPROVAL_NOT_GIVEN.items()
+        ])
     
         return {
             "status": "success",
             "action": "variation_order_processed",
-            "vo_number": vo_number,
+            # Absent when none was given: no placeholder another draft would share.
+            **({"vo_number": vo_number} if vo_number is not None else {}),
             "vo_type": vo_type,
             "category": category,
             "description": vo_description[:200] if vo_description else "",
@@ -2471,7 +2508,10 @@ class ConstructionBoqMixin:
                    if pricing.get("rates_basis") else {}),
             },
             "cumulative_impact": cumulative,
-            "approval_workflow": workflow,
+            "approval_workflow": {
+                key: words if stated[key] is None else stated[key]
+                for key, (_, words) in _VO_APPROVAL_NOT_GIVEN.items()
+            },
             "schedule_impact": {
                 "days": schedule_impact,
                 "critical_path": vo_data.get("critical_path", False),
@@ -2499,7 +2539,6 @@ class ConstructionBoqMixin:
             },
             "supporting_documents": self._list_vo_documents(vo_data),
             "document_content": vo_document,
-            "recommended_action": "approve" if pricing["total"] < 50000 and workflow["level"] == "project_manager" else "escalate",
             "risk_flags": self._identify_vo_risks(vo_data, cumulative)
         }
     def _categorize_variation(self, description: str) -> str:
@@ -2589,22 +2628,6 @@ class ConstructionBoqMixin:
             "percent_of_contract": (new_total / contract_value * 100),
             "approaching_cap": new_total > contract_value * 0.2
         }
-    def _determine_approval_workflow(self, value: float, percent: float, vo_type: str) -> Dict:
-        if value < 10000:
-            level = "project_manager"
-            approvers = ["Project Manager"]
-        elif value < 50000:
-            level = "contracts_manager"
-            approvers = ["Project Manager", "Contracts Manager"]
-        elif value < 100000:
-            level = "director"
-            approvers = ["Project Manager", "Contracts Manager", "Director"]
-        else:
-            level = "board_client"
-            approvers = ["Project Manager", "Contracts Manager", "Director", "Client"]
-        if percent > 15:
-            approvers.append("Client (Major Change)")
-        return {"level": level, "required_approvers": approvers, "estimated_approval_days": len(approvers) * 2}
     async def cash_flow_forecast(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
