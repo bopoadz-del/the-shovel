@@ -57,6 +57,12 @@ _FINISH = ("No more tool calls are available for this question. Answer the user 
            "above. Where something could not be worked out, say plainly what is missing and what the "
            "user would need to provide.")
 
+#: The closing reply was a tool call typed out as text (seen live, 24 Dec: the
+#: markup was shown as the answer). It is said to the model once.
+_FINISH_IN_WORDS = ("Your last reply was a tool call written as text. It was not run, and the user has not "
+                    "seen it. No tool can be called any more. Write the answer itself now, in words, from "
+                    "the results above, and say plainly what is missing.")
+
 
 async def _in_time(reply: AsyncIterator[tuple], ends_at: float) -> AsyncIterator[tuple]:
     """The model's reply as it is streamed; past ``ends_at`` it is read no
@@ -929,38 +935,54 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         ceiling = True
         if work is not None:  # the sheet as the last round left it
             sheet_msg["content"] = _sheet_note(work)
-        msgs.append({"role": "system", "content": _FINISH})
+        from app.agents.runtime import _looks_like_tool_markup_leak
+
         finished = False
-        buffer, scan = "", []
-        _drop_opening()
-        written[0] = streamed[0] = 0
-        finish = computed_answer.NORMAL_FINISH
-        async for kind, value in _in_time(llm.stream(agent, msgs, [], model=driver.model()), ends_at):
-            if kind == "done":
-                finished = bool(value and value.get("status") == "success")
-                finish = str((value or {}).get("finish_reason") or finish)
-                break
-            buffer += value
-            streamed[0] += len(value)
-            while True:
-                cut = answer_contract.stream_cut(buffer, scan)
-                if cut is None:
+        for ask in (_FINISH, _FINISH_IN_WORDS):
+            msgs.append({"role": "system", "content": ask})
+            buffer, scan = "", []
+            _drop_opening()
+            written[0] = streamed[0] = 0
+            finish = computed_answer.NORMAL_FINISH
+            typed_call = False  # the reply turned into a tool call written as text
+            shown_before = len(sent)
+            async for kind, value in _in_time(llm.stream(agent, msgs, [], model=driver.model()), ends_at):
+                if kind == "done":
+                    finished = bool(value and value.get("status") == "success")
+                    finish = str((value or {}).get("finish_reason") or finish)
                     break
-                sentence, buffer = buffer[:cut], buffer[cut:]
-                event = await off_loop(_release, sentence)
+                if typed_call:  # nothing after the markup is the answer
+                    continue
+                buffer += value
+                streamed[0] += len(value)
+                while not typed_call:
+                    cut = answer_contract.stream_cut(buffer, scan)
+                    if cut is None:
+                        break
+                    sentence, buffer = buffer[:cut], buffer[cut:]
+                    typed_call = _looks_like_tool_markup_leak(sentence)
+                    event = None if typed_call else await off_loop(_release, sentence)
+                    if event:
+                        finished = True
+                        yield event
+            typed_call = typed_call or _looks_like_tool_markup_leak(buffer)
+            if typed_call:
+                # What stands before the call and is still held is its preamble.
+                _drop_opening()
+            elif buffer:
+                event = await off_loop(_release, buffer)
                 if event:
                     finished = True
                     yield event
-        if buffer:
-            event = await off_loop(_release, buffer)
+            event = _settle(finish)
             if event:
                 finished = True
                 yield event
-        event = _settle(finish)
-        if event:
-            finished = True
-            yield event
-        trace.append({"step": "finish", "finish": finish, "withheld": withheld.get("reason")})
+            trace.append({"step": "finish", "finish": finish, "withheld": withheld.get("reason"),
+                          **({"typed_call": True} if typed_call else {})})
+            if not typed_call or has_words("".join(sent[shown_before:])):
+                break
+            finished = False
         model_answered = finished
         if not finished or not "".join(sent).strip():
             event = await off_loop(_release, _STOP, model_text=False)
