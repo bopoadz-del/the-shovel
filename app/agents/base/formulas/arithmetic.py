@@ -9,8 +9,10 @@ unit table, the reading shown in the method; another kind, two different
 named currencies, or a unit the table needs more to convert (a temperature,
 a working day) is refused naming both units. A product's or quotient's unit is
 worked in one place (``unit_tokens``), where like units cancel through the one
-unit table: a day over a day is a pure number, m3 over m3 a day is a day, m3
-over m is m2. A fraction (a percent) is its number times the table's scale.
+unit table, across scales too: a day over a day is a pure number, m3 over m3 a
+day is a day, 2 m times 500 mm is 1 m2. An hour against a day is refused until
+the hours of the day are said. A fraction (a percent) is its number times the
+table's scale.
 The written method is returned with the result.
 
 The result's unit depends on the inputs, so it is returned beside the
@@ -58,13 +60,17 @@ def _unit(text: Any) -> str:
 
 
 def _same_unit(a: str, b: str) -> bool:
-    return a.lower().replace(" ", "") == b.lower().replace(" ", "")
+    from app.agents.base.formulas.construction_formulas_planning import unit_key
+
+    return unit_key(a) == unit_key(b)
 
 
 def _table_unit(text: str) -> Any:
+    """The unit as the table holds it; a value with no unit is a plain number,
+    which is what a fraction is counted in."""
     from app.agents.base.formulas.construction_formulas_planning import parse_unit
 
-    return parse_unit(text) if text != "-" else None
+    return parse_unit(text if text != "-" else "fraction")
 
 
 def _into_unit(value: float, unit: str, target: str) -> Tuple[Optional[float], str]:
@@ -80,7 +86,9 @@ def _into_unit(value: float, unit: str, target: str) -> Tuple[Optional[float], s
 
     refused = "they are not the same kind of quantity"
     src, dst = _table_unit(unit), _table_unit(target)
-    if src is None or dst is None or src.dimension != dst.dimension:
+    if src is None or dst is None:
+        return None, f"the unit table does not hold {unit if src is None else target}"
+    if src.dimension != dst.dimension:
         return None, refused
     if src.offset or dst.offset or src.needs or dst.needs:
         return None, "they do not convert by a scale alone"
@@ -89,9 +97,20 @@ def _into_unit(value: float, unit: str, target: str) -> Tuple[Optional[float], s
         return None, "they are different currencies and no exchange rate is given"
     if src.scale == dst.scale:
         return value, ""
+    try:
+        # a rate per hour against a rate per day: the day's hours are not known
+        unit_tokens.over(unit, target)
+    except unit_tokens.DayOrHours as exc:
+        if "/" in src.dimension:
+            return None, _day_or_hours(exc)
     # by the two scales, unrounded: the sum is built on this number
     number = value * src.scale / dst.scale
-    return number, f"{value:.15g} {unit} = {number:.15g} {target}"
+    return number, f"{value:.15g} {unit} = {number:.15g}{'' if target == '-' else ' ' + target}"
+
+
+def _day_or_hours(units: Exception) -> str:
+    return (f"{units} are hours against days, and a day is 24 hours on the calendar or fewer at work; "
+            "put both in hours or both in days first with pe_unit_convert (hours_per_day for a working day)")
 
 
 def _as_plain(value: float, unit: str) -> Tuple[float, str, str]:
@@ -99,7 +118,7 @@ def _as_plain(value: float, unit: str) -> Tuple[float, str, str]:
     percent) turned into its plain number by the table's scale. Returns the
     value, the unit that composes, and how it was read ("" when as given)."""
     table = _table_unit(unit)
-    if table is not None and table.dimension == "fraction":
+    if unit != "-" and table is not None and table.dimension == "fraction":
         plain = value * table.scale
         return plain, "-", f"{value:.15g} {unit} = {plain:.15g}"
     return value, unit, ""
@@ -148,15 +167,18 @@ def arithmetic_step(operator: str, a: float, b: float, a_unit: str = "-", b_unit
         px, cu_a, read_a = _as_plain(x, au)
         py, cu_b, read_b = _as_plain(y, bu)
         readings = [r for r in (read_a, read_b) if r]
-    if op == "add":
-        value, sign, unit = x + y_sum, "+", au
-    elif op == "subtract":
-        value, sign, unit = x - y_sum, "-", au
-    elif op == "multiply":
-        value, sign, unit = px * py, "*", unit_tokens.times(cu_a, cu_b)
+        try:
+            scale, unit = (unit_tokens.times if op == "multiply" else unit_tokens.over)(cu_a, cu_b)
+        except unit_tokens.DayOrHours as exc:
+            return {"error": f"cannot {op} {au} and {bu}: {_day_or_hours(exc)}"}
+        sign, bare = ("*", px * py) if op == "multiply" else ("/", px / py)
+        # to fifteen figures, however small: a unit's scale can move the point far
+        value = float(f"{bare * scale:.15g}")
+        if scale != 1.0:
+            readings.append(f"{bare:.15g} {cu_a}{sign}{cu_b} = {value:.15g} {unit}".replace(" -", ""))
     else:
-        value, sign, unit = px / py, "/", unit_tokens.over(cu_a, cu_b)
-    value = round(value, 10)
+        sign, unit = ("+" if op == "add" else "-"), au
+        value = round(x + y_sum if op == "add" else x - y_sum, 10)
     method = f"{x:.15g} {au} {sign} {y:.15g} {bu} = {value:.15g} {unit}"
     if readings:
         method += f" (taking {'; '.join(readings)})"
