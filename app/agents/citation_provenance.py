@@ -58,6 +58,7 @@ SCOPE, stated so the edges are known rather than discovered:
 
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import math
@@ -1668,8 +1669,8 @@ def _own_runs(ev: Evidence) -> list[_OwnRun]:
         held: list[tuple[float, str | None]] = []
         _json_quantities(payload, held)
         given = _call_given_figures(rec.inputs)
-        runs.append(_OwnRun(given, [(n, u) for n, u in held if u is not None
-                                    and not any(_same_figure(abs(n), a, 12) for a in given)]))
+        was_given = _one_of(given)
+        runs.append(_OwnRun(given, [(n, u) for n, u in held if u is not None and not was_given(abs(n))]))
     return runs
 
 
@@ -1965,13 +1966,14 @@ def tool_results(ev: Any) -> list[tuple[Any, dict[str, Any] | None, list[tuple[f
         _json_quantities(_parse_dict(rec.inputs or "") or (rec.inputs or ""), given)
         if kind == "computed":
             stated = _stated_numbers(ev) if stated is None else stated
-            held = [(n, u) for n, u in held if any(_same_figure(abs(n), abs(s), 12) for s in stated)]
+            is_stated = _one_of(abs(s) for s in stated)
+            held = [(n, u) for n, u in held if is_stated(abs(n))]
         elif kind != "search":
             before = [(n, u) for n, u in out if u is not None]
             if not all(_quantity_given(n, u or "", users, before, passages) for n, u in given):
                 continue
-        asked = [abs(n) for n, _u in given]
-        held = [(n, u) for n, u in held if not any(_same_figure(abs(n), a, 12) for a in asked)]
+        was_asked = _one_of(abs(n) for n, _u in given)
+        held = [(n, u) for n, u in held if not was_asked(abs(n))]
         out.extend(held)
         results.append((rec, payload, held))
     return results
@@ -1980,8 +1982,24 @@ def tool_results(ev: Any) -> list[tuple[Any, dict[str, Any] | None, list[tuple[f
 def _same_figure(held: float, written: float, decimals: int) -> bool:
     """True when ``held`` is ``written`` at the precision it was written to:
     ``held`` rounded to ``decimals`` places gives ``written`` (12.79 for
-    12.7879, 13,528,032 for 13528032.0000002; never 12.8 for 12.7)."""
-    return abs(held - written) <= 0.5 * 10 ** (-decimals) + 1e-9 * max(1.0, abs(written))
+    12.7879, 13,528,032 for 13528032.0000002; never 12.8 for 12.7). An
+    infinite or not-a-number figure is the same as nothing."""
+    return (math.isfinite(held) and math.isfinite(written)
+            and abs(held - written) <= 0.5 * 10 ** (-decimals) + 1e-9 * max(1.0, abs(written)))
+
+
+def _one_of(figures: Iterable[float]) -> Callable[[float], bool]:
+    """Is a figure the same as any of ``figures``, to the last digit kept
+    (``_same_figure`` at 12 places)? A table of thousands of rows is asked
+    about figure by figure, so the figures are sorted once and only the
+    nearest one on each side is compared: no other can be the same when
+    neither of those is."""
+    ordered = sorted(f for f in figures if math.isfinite(f))
+
+    def same_as_one(figure: float) -> bool:
+        at = bisect.bisect_left(ordered, figure) if math.isfinite(figure) else 0
+        return any(_same_figure(figure, near, 12) for near in ordered[max(at - 1, 0):at + 1])
+    return same_as_one
 
 
 def _written_decimals(token: str) -> int:

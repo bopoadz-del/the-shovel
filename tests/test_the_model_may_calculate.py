@@ -355,3 +355,55 @@ def test_the_rules_a_turn_evaluated_share_one_line_that_names_each_once(monkeypa
     line = sources.tool_credit_lines(evaluated + looked_up)
     assert line.endswith(f"({first}; {second})") and "\n" not in line
     assert sources.tool_credit_lines(looked_up) == ""
+
+
+def _same_by_comparing_with_each(figure, figures):
+    """The matching as it was before the sorted look-up, word for word: the
+    figure against every one of ``figures``."""
+    return any(abs(figure - f) <= 0.5 * 10 ** (-12) + 1e-9 * max(1.0, abs(f)) for f in figures)
+
+
+@pytest.mark.parametrize("seed, size", [(3, 60), (11, 900)])
+def test_the_sorted_look_up_gives_the_same_answer_as_comparing_with_each(seed, size):
+    """Random figures, large, small and negative, with ties, asked at, just
+    inside and just outside the edge of the tolerance on both sides."""
+    import math
+    import random
+
+    draw = random.Random(seed)
+    figures = [round(draw.uniform(-1, 1) * 10 ** draw.randint(-10, 9), draw.choice([0, 2, 6, 12])) for _ in range(size)]
+    figures += draw.choices(figures, k=size // 3)                                      # ties
+    figures += [f + 1e-9 * max(1.0, abs(f)) for f in draw.sample(figures, size // 3)]     # two figures an edge apart
+    draw.shuffle(figures)
+    asked = [draw.uniform(-1, 1) * 10 ** draw.randint(-10, 9) for _ in range(size)]
+    for f in figures:
+        edge = 0.5 * 10 ** (-12) + 1e-9 * max(1.0, abs(f))
+        for at in (f, f - edge, f + edge):
+            asked += [at, math.nextafter(at, -math.inf), math.nextafter(at, math.inf)]
+        asked += [f - 1.5 * edge, f + 1.5 * edge, -f]
+    same_as_one = cp._one_of(figures)
+    before = [_same_by_comparing_with_each(a, figures) for a in asked]
+    assert [same_as_one(a) for a in asked] == before
+    assert min(before.count(True), before.count(False)) > size / 4                       # both answers are really tried
+
+
+@pytest.mark.parametrize("nothing", [float("inf"), float("-inf"), float("nan")])
+@pytest.mark.parametrize("figure", [5.0, -1234567.89])
+def test_an_infinite_or_not_a_number_figure_matches_nothing(nothing, figure):
+    """Before, every finite figure was the same as an infinite one, because
+    the tolerance grows with the figure it is compared with."""
+    for held, written in ((figure, nothing), (nothing, figure), (nothing, nothing)):
+        assert cp._same_figure(held, written, 12) is False
+        assert cp._one_of([written])(held) is False
+    assert cp._one_of([nothing, figure])(figure) is True                                  # it hides no real figure
+
+
+@pytest.mark.parametrize("rows", [300, 3000])
+def test_a_long_table_is_not_compared_row_by_row_with_itself(monkeypatch, rows):
+    """A 3,000-row table took 21 seconds: 9,000 figures, each with 9,000."""
+    seen = []
+    real = cp._same_figure
+    monkeypatch.setattr(cp, "_same_figure", lambda *a: seen.append(1) or real(*a))
+    same_as_one = cp._one_of(range(rows))
+    assert sum(same_as_one(f) for f in range(2 * rows)) == rows
+    assert len(seen) <= 2 * 2 * rows

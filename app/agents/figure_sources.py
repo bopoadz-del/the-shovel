@@ -301,9 +301,8 @@ def _not_given(held: Iterable[tuple[float, str | None]], inputs: str) -> tuple[Q
     never the source of what it was handed."""
     given: list[tuple[float, str | None]] = []
     cp._json_quantities(cp._parse_dict(inputs or "") or (inputs or ""), given)
-    asked = [abs(n) for n, _u in given]
-    return tuple((n, u) for n, u in held if u is not None
-                 and not any(cp._same_figure(abs(n), a, 12) for a in asked))
+    was_asked = cp._one_of(abs(n) for n, _u in given)
+    return tuple((n, u) for n, u in held if u is not None and not was_asked(abs(n)))
 
 
 def _calculator_quantities(calculation: str, result: dict[str, Any], inputs: str) -> tuple[Quantity, ...]:
@@ -323,9 +322,8 @@ def _calculator_quantities(calculation: str, result: dict[str, Any], inputs: str
             rest[key] = value
     held: list[tuple[float, str | None]] = []
     cp._json_quantities(rest, held)
-    numbers = cp._result_numbers(rest)
-    return tuple(outputs) + tuple(
-        (n, u) for n, u in _not_given(held, inputs) if any(cp._same_figure(n, r, 12) for r in numbers))
+    is_own_number = cp._one_of(cp._result_numbers(rest))
+    return tuple(outputs) + tuple((n, u) for n, u in _not_given(held, inputs) if is_own_number(n))
 
 
 def _own_holders(own: Any) -> list[Holder]:
