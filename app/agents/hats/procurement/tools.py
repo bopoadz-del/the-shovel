@@ -10,7 +10,7 @@ from typing import Any
 
 from app.agents.core.tool_registry import ToolCall, tool
 from app.lib.formula_registry import Param
-from app.lib.written_number import read_number
+from app.lib.written_number import lone_point_reading, point_use, read_number
 
 # A leading number and whatever unit words follow it ("40 m", "1,500 per m").
 _LEADING_MEASURE = re.compile(
@@ -27,31 +27,31 @@ _QUALIFIED_RATE_WORDS = ("per", "/")
 _ALIAS_TABLE: tuple | None = None
 
 
-def _coerce_boq_number(value: Any) -> Any:
+def _coerce_boq_number(value: Any, point_groups: bool | None = None) -> Any:
     """A BOQ cell as a number, or None when it is not numeric."""
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, float)):
         return value
     if isinstance(value, str):
-        number = read_number(value)
+        number = read_number(value, point_groups=point_groups)
         if number is not None and number.is_integer() and not re.search(r"[.eE]", value):
             return int(number)
         return number
     return None
 
 
-def _coerce_measure(value: Any) -> tuple[Any, str | None]:
+def _coerce_measure(value: Any, point_groups: bool | None = None) -> tuple[Any, str | None]:
     """A cell as ``(number, unit)``. The unit is set only when the cell is a
     number followed by a unit token (``40 m``, ``1,500 per m``)."""
-    number = _coerce_boq_number(value)
+    number = _coerce_boq_number(value, point_groups)
     if number is not None or not isinstance(value, str):
         return number, None
     text = value.strip()
     match = _LEADING_MEASURE.match(text)
     if not match:
         return None, None
-    number = _coerce_boq_number(match.group("num"))
+    number = _coerce_boq_number(match.group("num"), point_groups)
     if number is None:
         return None, None
     rest = (match.group("rest") or "").strip()
@@ -128,7 +128,7 @@ def _qualified_dest(token: str, table: tuple) -> str | None:
     return None
 
 
-def _normalise_boq_row(row: dict) -> dict:
+def _normalise_boq_row(row: dict, point_groups: bool | None = None) -> dict:
     """Map a BOQ row onto quantity, unit, unit_price and total.
 
     The canonical key wins. An alias, or a qualified header, fills only a
@@ -164,7 +164,7 @@ def _normalise_boq_row(row: dict) -> dict:
                 break
             continue
         if dest in cells:
-            number, unit = _coerce_measure(cells[dest])
+            number, unit = _coerce_measure(cells[dest], point_groups)
             if number is not None:
                 out[dest] = number
                 note_unit(dest, unit)
@@ -173,7 +173,7 @@ def _normalise_boq_row(row: dict) -> dict:
         for alias in aliases:
             if alias not in cells:
                 continue
-            number, unit = _coerce_measure(cells[alias])
+            number, unit = _coerce_measure(cells[alias], point_groups)
             if number is None:
                 continue
             out[dest] = number
@@ -184,7 +184,7 @@ def _normalise_boq_row(row: dict) -> dict:
         dest = _qualified_dest(token, table)
         if dest is None or dest in filled:
             continue
-        number, unit = _coerce_measure(value)
+        number, unit = _coerce_measure(value, point_groups)
         if number is None:
             continue
         out[dest] = number
@@ -196,18 +196,38 @@ def _normalise_boq_row(row: dict) -> dict:
     return out
 
 
-def _normalise_boq_lists(payload: dict) -> None:
-    """Normalise every BOQ row list this tool is about to hand the generator."""
+def _figure_cells(row: dict) -> list[tuple[str, Any]]:
+    """The quantity, rate and total cells of a row, each with a name to show."""
+    table = _alias_table()
+    figures = {name for dest, aliases in table if dest != "unit" for name in (dest, *aliases)}
+    cells = _header_cells(row)
+    named = next((cells[k] for k in ("description", "item", "name") if cells.get(k)), "a row")
+    return [(f"{named} {token}", value) for token, value in cells.items()
+            if token in figures or _qualified_dest(token, table)]
+
+
+def normalise_boq_rows(rows: list) -> tuple[list, str]:
+    """The rows of one bill, normalised, and what to say of the figures whose
+    one point reads two ways ("" when there are none)."""
+    cells = [cell for row in rows if isinstance(row, dict) for cell in _figure_cells(row)]
+    point_groups = point_use(value for _, value in cells)
+    return ([_normalise_boq_row(row, point_groups) if isinstance(row, dict) else row for row in rows],
+            lone_point_reading(cells, point_groups)[1])
+
+
+def _normalise_boq_lists(payload: dict) -> list[str]:
+    """Normalise every BOQ row list this tool is about to hand the generator;
+    returns what to say of how their figures were read."""
+    notes: list[str] = []
     if not isinstance(payload, dict):
-        return
+        return notes
     for key in _BOQ_ROW_LISTS:
         rows = payload.get(key)
         if not isinstance(rows, list):
             continue
-        payload[key] = [
-            _normalise_boq_row(row) if isinstance(row, dict) else row
-            for row in rows
-        ]
+        payload[key], said = normalise_boq_rows(rows)
+        notes += [said] if said else []
+    return notes
 
 
 @tool(
@@ -272,8 +292,7 @@ async def handle_procurement_list_generator(call: ToolCall) -> dict:
     input_data.setdefault(
         "message", args.get("message") or user_message or "",
     )
-    _normalise_boq_lists(params)
-    _normalise_boq_lists(input_data)
+    notes = _normalise_boq_lists(params) + _normalise_boq_lists(input_data)
     try:
         result = await container.procurement_list_generator(
             input_data, params,
@@ -287,6 +306,8 @@ async def handle_procurement_list_generator(call: ToolCall) -> dict:
                 "error": f"procurement_list_generator failed: {e}",
             },
         }
+    if notes and isinstance(result, dict):
+        result = {**result, "reading_notes": notes}
     return {
         "name": "procurement_list_generator",
         "ok": isinstance(result, dict) and result.get("status") == "success",

@@ -34,7 +34,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from app.lib.written_number import point_use, read_number
+from app.lib.written_number import lone_point_reading, point_use, read_number
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ DEFAULT_ABS_TOL = 0.50
 @dataclass(frozen=True)
 class Flag:
     """One BOQ validation finding."""
-    kind: str  # "math_mismatch" | "bottom_line_drift" | "suspicious_zero" | "input_unparseable"
+    kind: str  # "math_mismatch" | "bottom_line_drift" | "suspicious_zero" | "input_unparseable" | "lone_point"
     line_index: Optional[int]
     description: str
     expected: Optional[float] = None
@@ -113,6 +113,13 @@ def validate_boq(
 
     figure_keys = ("qty", "quantity", "rate", "unit_rate", "unit_cost", "total", "amount", "line_total")
     point_groups = point_use(raw.get(k) for raw in items if isinstance(raw, dict) for k in figure_keys)
+
+    point_cells, point_note = lone_point_reading(
+        ((f"Row {i + 1} {k}", raw.get(k)) for i, raw in enumerate(items) if isinstance(raw, dict) for k in figure_keys),
+        point_groups)
+    if point_cells:
+        report.summary["lone_point_cells"] = point_cells
+        report.flags.append(Flag(kind="lone_point", line_index=None, description=point_note, severity="info"))
 
     for i, raw in enumerate(items):
         if not isinstance(raw, dict):

@@ -17,10 +17,12 @@ class; M20, B500B likewise), as are plain decimals and clause numbers:
                                                            M20, B500B
     either          one letter + a number that stops at     M12.5, B2.5, E10.5
                     the half: a strength class steps by
-                    halves, and so may item numbers. The
-                    words beside it say which: "mortar
-                    M12.5" is a strength, "item B2.5" and
-                    "E10.5 kerb" are labels
+                    halves, and so may item numbers. One
+                    that opens a row or a cell is its
+                    label ("B2.5 Concrete in footings").
+                    Inside the text the words beside it
+                    say which: "mortar M12.5" is a
+                    strength, "item B2.5" is a label
     still numeric   one or two plain groups                4.2, 18.75, 142.00
 """
 from __future__ import annotations
@@ -36,6 +38,10 @@ BOQ_REF_CODE_RE = re.compile(
 )
 
 
+#: A code with nothing but marks before it on its line, or in its table cell.
+_OPENS_ROW_RE = re.compile(r"(?:^|[\n|\t])[^\w\n|\t]*$")
+#: The letters strength classes are written with (C30/37, M20, B500B above).
+_CLASS_LETTERS = "BCM"
 _HALF_CLASS_RE = re.compile(r"[A-Z]\d{1,2}\.5")
 # What has a strength class, or names one; and what comes before an item number.
 _STRENGTH = (r"(?:grades?|class(?:es)?|strengths?|mortars?|concretes?|grouts?|screeds?|cements?|blinding|"
@@ -55,12 +61,16 @@ _CLAUSE_END_RE = re.compile(r"[;\n|]|\.\s")
 def _is_strength(text: str, m: re.Match[str], numbered: set[str]) -> bool:
     """Whether a code ending in a half is a strength class in ``text``.
 
-    The nearest words decide: the word before it, then other items numbered
-    under its letter, then the word after it. A code in a list ("M7.5 and
-    M12.5") is read by the words around the list. With none of these, a code
-    that opens a row is its label, and any other is a strength only in a clause
-    about something that has one."""
+    A code that opens a row, alone or in a list, is its label, whatever the
+    row is about. Inside
+    the text the nearest words decide: the word before it, then other items
+    numbered under its letter, then the word after it. A code in a list ("M7.5
+    and M12.5") is read by the words around the list. With none of these it is
+    a strength only when its letter is one classes are written with, in a
+    clause about something that has one."""
     before, after = text[:m.start()], text[m.end():]
+    if _OPENS_ROW_RE.search(_LIST_BEFORE_RE.sub("", before)):
+        return False
     before = before[max((e.end() for e in _CLAUSE_END_RE.finditer(before)), default=0):]
     end = _CLAUSE_END_RE.search(after)
     after = after[:end.start()] if end else after
@@ -72,9 +82,9 @@ def _is_strength(text: str, m: re.Match[str], numbered: set[str]) -> bool:
         return True
     if m.group(0)[0] in numbered:
         return False
-    if _STRENGTH_AFTER_RE.match(after) or text.strip() == m.group(0):
+    if _STRENGTH_AFTER_RE.match(after):
         return True
-    return bool(before.strip()) and _STRENGTH_RE.search(before + " " + after) is not None
+    return m.group(0)[0] in _CLASS_LETTERS and _STRENGTH_RE.search(before + " " + after) is not None
 
 
 def _ref_matches(text: str) -> list[re.Match[str]]:

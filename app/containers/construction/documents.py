@@ -1796,7 +1796,7 @@ class ConstructionDocumentsMixin:
             for item in boq_items:
                 desc = (item.get("description") or item.get("item") or "").strip()
                 qty = item.get("quantity") or 0
-                unit = item.get("unit") or "ea"
+                unit = item.get("unit") or ""  # not stated: never guessed
                 if not desc or qty <= 0:
                     continue
                 # Use whitelist filter consistent with _calculate_quantities

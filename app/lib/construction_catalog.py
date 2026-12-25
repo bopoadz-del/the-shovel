@@ -41,6 +41,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
+from app.lib.boq_units import plain_name
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 #  BASE CLASSES
@@ -709,11 +711,12 @@ class UnifiedCatalog:
         self._keyword_index.clear()
         for group in self._all_groups:
             for kw in group.keywords:
-                self._keyword_index.setdefault(kw.strip().lower(), []).append(group)
+                self._keyword_index.setdefault(plain_name(kw), []).append(group)
 
     @staticmethod
     def _says(text: str, keyword: str) -> bool:
-        """True when ``keyword`` stands in ``text`` as whole words, in the
+        """True when ``keyword`` stands in ``text`` (both as plain_name writes
+        them, so punctuation is no part of a word) as whole words, in the
         singular, the plural, the -ing or the -ed form: 'waterproofing' does not say
         'roofing'."""
         return re.search(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|ing|e?d)?(?![a-z0-9])", text) is not None
@@ -757,7 +760,7 @@ class UnifiedCatalog:
         Returns:
             LookupResult with rate tiers and confidence level.
         """
-        text = description.lower()
+        text = plain_name(description)
         scores, matched_kws, group_map = self._score_groups(text)
 
         if not scores:
@@ -912,7 +915,7 @@ class UnifiedCatalog:
 
         self._all_groups.append(group)
         for kw in group.keywords:
-            self._keyword_index.setdefault(kw.strip().lower(), []).append(group)
+            self._keyword_index.setdefault(plain_name(kw), []).append(group)
 
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -7,9 +7,10 @@ money and plain inputs, so the same text is the same number wherever it is read.
   mark. "1,234" groups thousands.
 * "(1,200.00)" and "1,200.00-" are the accountant's negatives; a currency code
   or sign on either side is not part of the figure.
-* "1.250" alone reads two ways, 1.25 or 1,250, and is None: it is reported, not
-  chosen. The other figures of the same document may settle it (``point_use``),
-  and the caller passes that on as ``point_groups``.
+* A lone point is the decimal mark: "12.375" is 12.375 and "1.250" is 1.25,
+  unless the other figures of the same document show that its point groups
+  thousands (``point_use``; the caller passes that on as ``point_groups``).
+  Either way the answer names each such figure (``lone_point_reading``).
 * ``figure_in_words`` reads the one figure of a cell that also holds words or a
   unit ("1,200 AED/m3", "approx 40", "40 cu m").
 
@@ -22,6 +23,7 @@ import re
 from typing import Any, Iterable, Optional
 
 from app.core.currencies import ABBREVIATIONS, CODE_OR_SYMBOL_PATTERN
+from app.lib.formula_registry import written_in_full
 
 _MARK = rf"(?:{CODE_OR_SYMBOL_PATTERN}|(?:{'|'.join(ABBREVIATIONS)})(?![A-Za-z]))\.?"
 _MARK_BEFORE_RE = re.compile(rf"^{_MARK}\s*")
@@ -62,26 +64,56 @@ _POINT_GROUPS_RE = re.compile(r"\d{1,3}(?:\.\d{3})+,\d+|\d{1,3}(?:\.\d{3}){2,}|\
 
 def reads_two_ways(value: Any) -> bool:
     """True for text whose one point may be a decimal mark or may group
-    thousands: "1.250" is, "0.250", "12.5" and "1250.000" are not."""
-    return isinstance(value, str) and _TWO_WAYS_RE.fullmatch(_bare(value)[0]) is not None
+    thousands: "1.250" and "1.250 m3" are, "0.250", "12.5" and "1250.000" not."""
+    return _TWO_WAYS_RE.fullmatch(_one_figure(value) or "") is not None
+
+
+def _one_figure(value: Any) -> Optional[str]:
+    """The digits of the one figure in a text, as written, without its sign,
+    currency, unit or words; None when it holds none, or more than one."""
+    if not isinstance(value, str):
+        return None
+    bare = _bare(value)[0]
+    if re.fullmatch(r"[\d.,]*\d[\d.,]*", bare):
+        return bare
+    found = _figure_among_words(value)
+    return found and found[1].group(3).rstrip(".,")
 
 
 def point_use(values: Iterable[Any]) -> Optional[bool]:
     """How the figures of one document use the point: True when it groups
     thousands ("1.250,00" or "2,5" stands among them), False when it is the
     decimal mark ("31.50"), None when none of them says or they disagree."""
-    texts = [_bare(v)[0] for v in values if isinstance(v, str)]
+    texts = [figure for v in values if (figure := _one_figure(v))]
     groups = any(_POINT_GROUPS_RE.fullmatch(t) for t in texts)
     decimal = any(_POINT_DECIMAL_RE.fullmatch(t) for t in texts)
     return groups if groups != decimal else None
 
 
+#: How many such figures a sentence names; the caller's list holds them all.
+_NAMED_AT_MOST = 20
+
+
+def lone_point_reading(cells: Iterable[tuple[str, Any]], point_groups: Optional[bool]) -> tuple[list[dict], str]:
+    """The figures among ``cells`` (what each one is, and its text) whose one
+    point reads two ways, each with the reading used, and one sentence that
+    says so: ``([], "")`` when there is none."""
+    found = [{"cell": name, "as_written": text.strip(), "read_as": figure_in_words(text, point_groups=point_groups)}
+             for name, text in cells if reads_two_ways(text)]
+    if not found:
+        return [], ""
+    use = ("a mark that groups thousands, as the other figures given show" if point_groups else "the decimal mark")
+    named = "; ".join(f"{f['cell']} {f['as_written']!r} is {written_in_full(f['read_as'])}" for f in found[:_NAMED_AT_MOST])
+    more = f"; and {len(found) - _NAMED_AT_MOST} more" if len(found) > _NAMED_AT_MOST else ""
+    return found, (f"{len(found)} figure{'s' if len(found) > 1 else ''} written with one point and three figures after "
+                   f"it: the point is read as {use}. {named}{more}.")
+
+
 def read_number(value: Any, *, point_groups: Optional[bool] = None) -> Optional[float]:
     """``value`` as a finite float, or None when it is not one number.
 
-    ``point_groups`` says how a point that reads two ways is used: True groups
-    thousands, False is the decimal mark, None is not known (the figure is
-    then None)."""
+    ``point_groups`` True: a point that reads two ways groups thousands.
+    Otherwise it is the decimal mark."""
     if isinstance(value, (int, float)):
         return float(value) if math.isfinite(value) else None
     text, negative = _bare(str(value))
@@ -104,10 +136,8 @@ def read_number(value: Any, *, point_groups: Optional[bool] = None) -> Optional[
         if not _groups_thousands(text, "."):
             return None
         text = text.replace(".", "")
-    elif _TWO_WAYS_RE.fullmatch(text):
-        if point_groups is None:
-            return None
-        text = text.replace(".", "" if point_groups else ".")
+    elif point_groups and _TWO_WAYS_RE.fullmatch(text):
+        text = text.replace(".", "")
 
     if not _PLAIN_RE.fullmatch(text):
         return None
@@ -126,31 +156,60 @@ _FREE_FIGURE_RE = re.compile(
 _TIMES_RE = re.compile(r"\d\s*[xX\u00d7*]\s*\d|\d[eE][+-]?\d")
 _SCALE_WORDS = {"thousand": 1e3, "million": 1e6, "mn": 1e6, "billion": 1e9, "bn": 1e9}
 _SCALE_RE = re.compile(rf"\s*({'|'.join(_SCALE_WORDS)})\b", re.IGNORECASE)
-#: Beside a currency, a capital letter closing the figure is its scale: "USD 1.2M".
+#: A letter closing an amount is its scale: "USD 1.2M".
 _SCALE_LETTERS = {"K": 1e3, "M": 1e6, "B": 1e9}
 _ANY_MARK_RE = re.compile(rf"(?<![A-Za-z]){_MARK}(?![A-Za-z])")
 
 
-def figure_in_words(value: Any, *, point_groups: Optional[bool] = None) -> Optional[float]:
+def _figure_among_words(value: str) -> Optional[tuple[str, re.Match[str]]]:
+    """``value`` without its currency marks, and where its one figure stands."""
+    text = _ANY_MARK_RE.sub(" ", value.replace("\u2212", "-")).strip()
+    figures = list(_FREE_FIGURE_RE.finditer(text))
+    return None if len(figures) != 1 or _TIMES_RE.search(text) else (text, figures[0])
+
+
+def _scale(rest: str, amount: bool) -> Optional[float]:
+    """The scale the words after a figure give it: 1.0 for none, None when a
+    letter there does not say. A K, M or B is a scale only for an amount: after
+    a quantity or a rate an M is the metre."""
+    word = _SCALE_RE.match(rest)
+    letter = re.match(r"\s?([KkMmBb])(?![A-Za-z0-9])", rest)
+    if word or not letter:
+        return _SCALE_WORDS[word.group(1).lower()] if word else 1.0
+    if amount:
+        return None if letter.group(1) == "m" else _SCALE_LETTERS[letter.group(1).upper()]
+    return 1.0 if letter.group(1) in "Mm" else None
+
+
+def figure_in_words(value: Any, *, point_groups: Optional[bool] = None, amount: bool = False) -> Optional[float]:
     """The one figure of a cell that may also hold words or a unit, or None
-    when it holds no figure, or more than one ("12-14 m", "10 x 3")."""
+    when it holds no figure, or more than one ("12-14 m", "10 x 3"). ``amount``
+    says that the cell is a sum of money, not a quantity or a unit rate."""
     number = read_number(value, point_groups=point_groups)
     if number is not None or not isinstance(value, str):
         return number
-    text = _ANY_MARK_RE.sub(" ", value.replace("\u2212", "-")).strip()
-    figures = list(_FREE_FIGURE_RE.finditer(text))
-    if len(figures) != 1 or _TIMES_RE.search(text):
+    found = _figure_among_words(value)
+    if not found:
         return None
-    opened, sign, digits, closed = figures[0].groups()
+    text, figure = found
+    opened, sign, digits, closed = figure.groups()
     number = read_number(digits.rstrip(".,"), point_groups=point_groups)
-    if number is None:
+    rest = text[figure.end():]
+    scale = _scale(rest, amount)
+    if number is None or scale is None:
         return None
-    rest = text[figures[0].end():]
-    scale = _SCALE_RE.match(rest)
-    letter = re.match(r"\s?([KMB])(?![A-Za-z0-9])", rest)
-    if scale:
-        number *= _SCALE_WORDS[scale.group(1).lower()]
-    elif letter and _ANY_MARK_RE.search(value):
-        number *= _SCALE_LETTERS[letter.group(1)]
+    number *= scale
     negative = bool(opened and closed) or (sign or "").strip() == "-" or rest.strip() == "-"
     return -number if negative else number
+
+
+def scale_reading(name: str, value: Any, *, point_groups: Optional[bool] = None, amount: bool = False) -> str:
+    """What to say of a letter K, M or B after a figure: the scale used in an
+    amount, or that a rate or quantity has none. "" when there is no letter."""
+    found = _figure_among_words(value) if isinstance(value, str) else None
+    letter = found and re.match(r"\s?([KMBkb])(?![A-Za-z0-9])", found[0][found[1].end():])
+    number = figure_in_words(value, point_groups=point_groups, amount=amount)
+    if not letter or number is None:
+        return ""
+    how = f"with {letter.group(1)} as its scale" if amount else "the M is the metre, not a scale"
+    return f"The {name} {value.strip()!r} is read as {written_in_full(number)}: {how}."

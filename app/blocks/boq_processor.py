@@ -14,9 +14,10 @@ from typing import Any, Dict, List, Optional, Tuple
 # check keeps them out of startup.
 from app.core import doc_index as _doc_index  # noqa: F401
 from app.core import file_crypto as _file_crypto  # noqa: F401
+from app.core.boq_validation import DEFAULT_ABS_TOL, DEFAULT_REL_TOL, _math_mismatch
 from app.core.universal_base import UniversalBlock
-from app.lib.boq_units import canon_unit, reconcile_unit
-from app.lib.written_number import point_use, read_number
+from app.lib.boq_units import canon_unit, is_unit, reconcile_unit
+from app.lib.written_number import figure_in_words, lone_point_reading, point_use, read_number
 
 _logger = logging.getLogger(__name__)
 
@@ -496,9 +497,12 @@ class BOQProcessorBlock(UniversalBlock):
         groups: Dict[Tuple[str, ...], List[List[List[str]]]] = {}
         primary_headers_for: Dict[Tuple[str, ...], List[str]] = {}
         page_table_count = 0
-        # The last table that opened with a bill header: a page without one
-        # carries it on.
-        last_key: Optional[Tuple[str, ...]] = None
+        # The tables that opened with a bill header, the last one first: a page
+        # without one may carry it on.
+        bill_keys: List[Tuple[str, ...]] = []
+        # Every table with where it stands and how many rows it has, so the ones
+        # that are not part of the bill are named.
+        tables_found: List[Tuple[Optional[Tuple[str, ...]], Dict[str, Any]]] = []
         # Track pages we silently dropped so the caller knows the BOQ totals
         # may be incomplete. Previously these failures were swallowed, which
         # turned a partial-parse into a wrong client deliverable.
@@ -537,12 +541,18 @@ class BOQProcessorBlock(UniversalBlock):
                     if not tbl:
                         continue
                     headers_raw = [(str(c or "").strip()) for c in tbl[0]]
+                    filled = [row for row in tbl if row and any(str(c or "").strip() for c in row)]
+                    if not filled:
+                        continue
+                    tables_found.append((None, {"page": page_index, "rows": len(filled),
+                                                "first_row": " | ".join(str(c or "").strip() for c in filled[0])}))
                     # A page that carries the table on without repeating the
                     # header opens with a bill row, and that row is kept.
-                    carried_on = last_key is not None and len(last_key) == len(headers_raw) and not self._is_header(
-                        headers_raw)
+                    held = next((k for k in bill_keys if len(k) == len(headers_raw)), None)
+                    carried_on = held is not None and not self._is_header(headers_raw) and self._reads_as_bill_row(
+                        primary_headers_for[held], groups[held], headers_raw)
                     if carried_on:
-                        headers_raw = primary_headers_for[last_key]
+                        headers_raw = primary_headers_for[held]
                     elif len(tbl) < 2:
                         continue
                     if not any(headers_raw):
@@ -569,8 +579,9 @@ class BOQProcessorBlock(UniversalBlock):
                         continue
                     groups.setdefault(key, []).extend(norm_rows)
                     primary_headers_for.setdefault(key, headers_raw)
+                    tables_found[-1] = (key, tables_found[-1][1])
                     if self._is_header(headers_raw):
-                        last_key = key
+                        bill_keys = [key, *(k for k in bill_keys if k != key)]
                     page_table_count += 1
 
         if not groups:
@@ -633,8 +644,8 @@ class BOQProcessorBlock(UniversalBlock):
                 **observed,
             }
 
-        # Pick the largest group as the BOQ; other groups (smaller summary
-        # tables, headers/footers picked up as tables) are ignored.
+        # Pick the largest group as the BOQ; the other tables (a summary, a
+        # plant list, a page's title block) are named, not read.
         best_key = max(groups.keys(), key=lambda k: len(groups[k]))
         df = pd.DataFrame(groups[best_key], columns=primary_headers_for[best_key])
 
@@ -648,7 +659,35 @@ class BOQProcessorBlock(UniversalBlock):
             # potentially incomplete instead of silently shipping a low number.
             result["pages_skipped"] = pages_skipped
             result["pages_skipped_reasons"] = pages_skipped_reasons
+            not_read = [where for key, where in tables_found if key != best_key]
+            if not_read:
+                result["tables_not_read"] = not_read
+                result.setdefault("warnings", []).append(
+                    f"{_plural(len(not_read), 'table')} in this PDF not read as lines of the bill: "
+                    + "; ".join(f"page {t['page']}, {_plural(t['rows'], 'row')}" for t in not_read[:_NAMED_AT_MOST])
+                    + ("; ..." if len(not_read) > _NAMED_AT_MOST else "") + ". See tables_not_read.")
         return result
+
+    def _reads_as_bill_row(self, header: List[str], held_rows: List[List[str]], row: List[str]) -> bool:
+        """True when ``row`` is one more row of the bill under ``header``: its
+        unit is a known unit or blank, its quantity, rate and amount are numbers
+        or blank with at least one number, they agree where all three stand, and
+        its description is not a bare figure."""
+        columns = self._bill_columns(header, [*held_rows, row])[0]
+        at = {field: header.index(names[0]) for field, names in columns.items()}
+        cells = {field: row[i] for field, i in at.items()}
+        description = cells.get("description", "")
+        if not _is_blank(description) and not re.search(r"[^\W\d_]", description):
+            return False
+        if not _is_blank(cells.get("unit")) and not is_unit(cells["unit"]):
+            return False
+        money = [f for f in ("quantity", "rate", "total") if not _is_blank(cells.get(f))]
+        point_groups = point_use(r[at[f]] for r in (*held_rows, row) for f in ("quantity", "rate", "total") if f in at)
+        read = {f: read_number(cells[f], point_groups=point_groups) for f in money}
+        if not read or None in read.values():
+            return False
+        return len(read) < 3 or not _math_mismatch(
+            read["total"], read["quantity"], read["rate"], DEFAULT_REL_TOL, DEFAULT_ABS_TOL)
 
     @staticmethod
     def _normalize_col(name: str) -> str:
@@ -691,6 +730,8 @@ class BOQProcessorBlock(UniversalBlock):
     # read: "Total Qty" is a quantity, "Unit Rate" a rate, "Bill Amount" an
     # amount. Only then does a header name a section or describe the row.
     _MEASURED = ("quantity", "rate", "total", "unit")
+    # The words that close a header of labels, whatever is before them.
+    _LABELS = ("code", "ref", "reference", "id")
 
     def _field_of(self, ncol: str) -> Optional[Tuple[str, Tuple[int, int]]]:
         """The one field a normalized header answers, and how closely: an exact
@@ -710,11 +751,11 @@ class BOQProcessorBlock(UniversalBlock):
         labels = self._numbers_its_rows(ncol)
         if labels:
             named.pop("quantity", None)
-        if words[-1] in ("code", "ref", "reference", "id"):
+        if words[-1] in self._LABELS:
             named = {f: c for f, c in named.items() if f not in self._MEASURED}
         # "Cost per m2", "SAR/m3": money per something is a rate.
         per = "per" in words[1:] or (len(words) > 1 and canon_unit(words[-1]) in ("m", "m2", "m3", "t", "kg", "nr"))
-        if per and "quantity" not in named and (named.get("total") in ("cost", "amount", "value") or self._is_money(words[0])):
+        if per and "quantity" not in named and ("total" in named or self._is_money(words[0])):
             named["rate"] = ncol
         if words[-1] in ("unit", "uom") and "quantity" in named:
             field = "unit"
@@ -751,13 +792,70 @@ class BOQProcessorBlock(UniversalBlock):
                 by_field.setdefault(field, []).append(columns[i])
         return by_field
 
+    def _bill_columns(self, columns: List[str], rows: List[List[Any]]) -> Tuple[Dict[str, List[str]], str]:
+        """Each field's columns (_columns_by_field), the quantity settled by the
+        cells where the header does not name it: a bare "No." may count the
+        things measured or only number the rows. With it, what to say of that.
+
+        "No." is the item number whenever another column can hold the quantity:
+        one of no other field, whose cells are figures that do not run 1, 2, 3.
+        The bill's own amounts choose first (quantity x rate). When neither they
+        nor the cells leave one column, none is read as the quantity."""
+        by_field = self._columns_by_field(columns)
+        bare = by_field.get("quantity", [""])[0]
+        if self._normalize_col(bare) not in ("no", "number"):
+            return by_field, ""
+
+        def cells(column: str) -> List[Any]:
+            return [row[columns.index(column)] for row in rows]
+
+        def may_hold(column: str) -> bool:
+            token = self._normalize_col(column)
+            hit = self._field_of(token)
+            return (column != bare and (hit is None or hit[0] == "quantity") and "%" not in column
+                    and not self._numbers_its_rows(token) and token.split("_")[-1] not in self._LABELS)
+
+        money = {field: cells(by_field[field][0]) for field in ("rate", "total") if field in by_field}
+        point_groups = point_use(cell for column in (bare, *filter(may_hold, columns)) for cell in cells(column))
+
+        def figures(column_cells: List[Any]) -> List[Optional[float]]:
+            return [None if _is_blank(c) else figure_in_words(c, point_groups=point_groups) for c in column_cells]
+
+        def all_figures(column: str) -> bool:
+            written = [c for c in cells(column) if not _is_blank(c)]
+            return bool(written) and None not in figures(written)
+
+        def agrees(column: str) -> bool:
+            """Quantity x rate is the amount in most rows that print all three."""
+            if len(money) < 2:
+                return False
+            rows_read = [r for r in zip(figures(cells(column)), figures(money["rate"]), figures(money["total"]))
+                         if None not in r]
+            right = sum(not _math_mismatch(t, q, rate, DEFAULT_REL_TOL, DEFAULT_ABS_TOL) for q, rate, t in rows_read)
+            return right * 2 > len(rows_read)
+
+        others = [c for c in columns if may_hold(c) and all_figures(c)]
+        found = [c for c in others if agrees(c)]
+        if not found and agrees(bare):
+            return by_field, ""
+        found = found or [c for c in others if not _counts_rows(figures(cells(c)))]
+        if len(found) == 1:
+            return {**by_field, "quantity": found}, (
+                f"'{bare}' is read as the item number and '{found[0]}' as the quantity, by the figures they hold.")
+        if not found and not _counts_rows(figures(cells(bare))):
+            return by_field, ""
+        by_field.pop("quantity")
+        return by_field, (f"No quantity is read: '{bare}' is read as the item number and "
+                          + (f"any of {', '.join(repr(c) for c in found)} may hold the quantity." if found
+                             else "no other column holds quantities."))
+
     def _resolve_columns(self, columns: List[str]) -> Dict[str, str]:
         """The actual column each field is read from."""
         return {field: names[0] for field, names in self._columns_by_field(columns).items()}
 
     def _process_dataframe(self, df, params: Dict) -> Dict:
         df.columns = [str(c).strip() for c in df.columns]
-        by_field = self._columns_by_field(list(df.columns))
+        by_field, quantity_said = self._bill_columns(list(df.columns), df.values.tolist())
         resolved = {field: names[0] for field, names in by_field.items()}
         point_groups = point_use(
             cell for field in ("quantity", "rate", "total") if list(df.columns).count(resolved.get(field)) == 1
@@ -773,7 +871,12 @@ class BOQProcessorBlock(UniversalBlock):
         unread_cells: List[Dict] = []
         left_out: List[Dict] = []
 
+        lone_points: List[Tuple[str, Any]] = []
+        no_unit = 0
+
         quantity_col_resolved = "quantity" in resolved
+        if quantity_said:
+            warnings.append(quantity_said)
         if not quantity_col_resolved:
             warnings.append(
                 "No quantity column detected; zero-quantity filter disabled and all rows retained."
@@ -792,6 +895,8 @@ class BOQProcessorBlock(UniversalBlock):
             if not description or description.lower() == "nan":
                 continue
 
+            lone_points += [(f"{description} {'amount' if field == 'total' else field}", row.get(resolved[field]))
+                            for field in ("quantity", "rate", "total") if field in resolved]
             raw_qty = row.get(resolved.get("quantity", ""), 0)
             try:
                 qty = _to_float(raw_qty, point_groups)
@@ -821,12 +926,12 @@ class BOQProcessorBlock(UniversalBlock):
                 total = qty * rate
 
             unit_raw = str(row.get(resolved.get("unit", ""), "")).strip()
-            # Reconcile the OCR/printed unit against the unit implied by the work
-            # type (CESMM4/POMI): fill a blank/unreadable unit, and flag a stated
-            # unit that contradicts the work type (kept, never overwritten).
+            # A stated unit that contradicts the work type (CESMM4/POMI) is kept
+            # and flagged; a blank one stays not stated.
             unit, unit_source, unit_suspect, unit_expected = reconcile_unit(
                 unit_raw, description
             )
+            no_unit += not unit
             section = str(row.get(resolved.get("section", ""), "General")).strip()
             if section.lower() == "nan":
                 section = "General"
@@ -887,11 +992,31 @@ class BOQProcessorBlock(UniversalBlock):
                 "See rows_left_out."
             )
             result["rows_left_out"] = left_out
+        if no_unit:
+            warnings.append(f"{_plural(no_unit, 'line')} with no unit stated: kept as not stated (unit_source), none is "
+                            "guessed.")
+            result["lines_with_no_unit"] = no_unit
+        point_cells, point_note = lone_point_reading(lone_points, point_groups)
+        if point_cells:
+            warnings.append(point_note)
+            result["lone_point_cells"] = point_cells
         if warnings:
             result["warnings"] = warnings
         if skipped_items:
             result["skipped_items"] = skipped_items
         return result
+
+
+def _counts_rows(figures: List[Optional[float]]) -> bool:
+    """True when the figures number the rows: 1, 2, 3 ... in order, over the
+    whole table or again from 1 in each section of it."""
+    read = [f for f in figures if f is not None]
+    in_order = all(b == a + 1 or (b == 1 and a > 1) for a, b in zip(read, read[1:]))
+    return bool(read) and read[0] == 1 and in_order
+
+
+#: How many of a list a warning names; the list itself is returned whole.
+_NAMED_AT_MOST = 20
 
 
 def _is_blank(val) -> bool:
@@ -901,9 +1026,8 @@ def _is_blank(val) -> bool:
 
 def _to_float(val, point_groups: Optional[bool] = None) -> float:
     """The figure in a bill cell; a blank cell is 0.0. Raises ``ValueError``
-    for a cell that holds something else ("Lot", "Provisional Sum") or reads
-    two ways ("1.250" where nothing in the bill says how it uses the point), so
-    a caller can tell an unreadable cell from a true zero."""
+    for a cell that holds something else ("Lot", "Provisional Sum"), so a
+    caller can tell an unreadable cell from a true zero."""
     if _is_blank(val):
         return 0.0
     number = read_number(val, point_groups=point_groups)

@@ -37,9 +37,13 @@ def test_infer_unit_none_for_unknown():
     assert infer_unit("") is None
 
 
-def test_reconcile_fills_blank_from_worktype():
-    unit, source, suspect, expected = reconcile_unit("", "Excavation to reduce levels")
-    assert (unit, source, suspect) == ("m3", "inferred", False)
+@pytest.mark.parametrize("blank", ["", "  ", "nan"])
+def test_reconcile_never_fills_a_blank_from_the_worktype(blank):
+    """Corrected: a blank unit used to be filled from the wording. It stays not
+    stated; the line with its unit given is read as before."""
+    unit, source, suspect, expected = reconcile_unit(blank, "Excavation to reduce levels")
+    assert (unit, source, suspect, expected) == ("", "not stated", False, None)
+    assert reconcile_unit("m3", "Excavation to reduce levels") == ("m3", "parsed", False, None)
 
 
 def test_reconcile_flags_contradiction_but_keeps_stated():

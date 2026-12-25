@@ -1,21 +1,17 @@
-"""BOQ unit-of-measurement inference.
+"""Units of measurement in a bill: one table of spellings, and the unit a kind
+of work is usually measured in.
 
-Determines the CORRECT unit of measurement for a BOQ line item from its work
-type (the description), independent of what a scanned PDF / OCR produced for the
-printed unit. Grounded in the standard methods of measurement -- CESMM4
+The second is grounded in the standard methods of measurement -- CESMM4
 (civil/infrastructure) and POMI (buildings); the shipped units-of-measurement
-reference lives in docs/knowledge/.
-
-Used at ingestion (boq_processor) to (a) FILL a blank/unreadable unit from the
-inferred work-type unit and (b) FLAG a stated unit that contradicts the work
-type (e.g. an 'excavation' item read as 'm' when earthworks is measured in m3).
-It never silently overwrites a priced line's stated unit -- conflicts are kept
-and flagged for review; only blank units are filled.
+reference lives in docs/knowledge/. It serves one note only: a stated unit that
+contradicts the work type (an 'excavation' item read as 'm') is kept and
+flagged for review. A blank unit stays not stated: it is never filled from the
+wording, and no figure changes by it.
 """
 from __future__ import annotations
 
 import re
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 # Ordered rules: (unit, [regex keywords]). FIRST match wins, so more-specific /
 # overriding operations precede the bulk material they act on: formwork before
@@ -42,7 +38,7 @@ _RULES = [
             r"floor(ing| finish| screed)", r"\bscreed", r"\bceiling", r"gypsum", r"partition",
             r"blockwork", r"brickwork", r"masonry", r"cladding", r"waterproof", r"tanking",
             r"\bmembrane", r"insulat", r"surfacing", r"asphalt", r"bituminous", r"wearing course",
-            r"interlock", r"\bpaving", r"\bblock ?wall", r"\bconcrete block", r"geotextile", r"site clearance", r"topsoil"]),
+            r"interlock", r"\bpaving", r"geotextile", r"site clearance", r"topsoil"]),
     # 7. weight -- SPECIFIC to steel (won't catch 'reinforced concrete')
     ("t", [r"\brebar\b", r"\breinforcement\b", r"reinforcing (bar|steel)", r"high[- ]yield",
            r"structural steel", r"steel ?work", r"\brsj\b", r"purlin", r"mild steel bar"]),
@@ -75,51 +71,90 @@ def plural_too(pattern: str) -> str:
     return _WORD_END_RE.sub(lambda m: m.group(1) + r"(?:e?s)?\b", pattern)
 
 
-_COMPILED = [(u, [re.compile(plural_too(k), re.I) for k in ks]) for u, ks in _RULES]
+_COMPILED = [(u, [re.compile(k, re.I) for k in ks]) for u, ks in _RULES]
 
 # The one table of unit spellings for bills: the reader, the rate card pricing
-# (boq_pricing.norm_unit) and the answer checks all name a unit through it.
-_CANON = {
-    "lm": "m", "l.m": "m", "rm": "m", "r.m": "m", "m.": "m", "ml": "m", "ml.": "m",
-    "lin.m": "m", "linearmeter": "m", "linearmetre": "m",
-    "mq": "m2", "mq.": "m2", "sqm": "m2", "sq.m": "m2", "sq.m.": "m2", "m^2": "m2",
-    "cum": "m3", "cu.m": "m3", "cu.m.": "m3", "mc": "m3", "m^3": "m3",
-    "nos": "nr", "nos.": "nr", "no": "nr", "no.": "nr", "ea": "nr", "each": "nr",
-    "pcs": "nr", "pce": "nr", "pc": "nr",
-    "tonne": "t", "tonnes": "t", "kgs": "kg", "kilogram": "kg", "kilograms": "kg", "mt": "t", "ton": "t", "tons": "t",
-    "month": "months",
-    "ls": "sum", "l.s": "sum", "l.s.": "sum", "lumpsum": "sum", "item": "sum", "lot": "sum",
+# (boq_pricing.norm_unit), the benchmark and the answer checks all name a unit
+# through it. Each name is followed by its spellings; case, spaces, dots,
+# hyphens and "^" make no difference, nor does "per" or "/" before the unit.
+_LENGTHS = {
+    "m": "m metre metres meter meters mtr mtrs",
+    "mm": "mm millimetre millimetres millimeter millimeters",
+    "cm": "cm centimetre centimetres centimeter centimeters",
+    "km": "km kilometre kilometres kilometer kilometers",
+    "ft": "ft foot feet", "yd": "yd yds yard yards", "in": "in inch inches",
+}
+_POWERS = {"": ("linear", "lin", "running"), "2": ("square", "sq"), "3": ("cubic", "cu")}
+_SPELLINGS = {
+    "m": "lm rm ml", "m2": "mq", "m3": "mc cbm",
+    "ft": "lf lft rft", "ft2": "sf sft", "ft3": "cf cft", "yd2": "sy", "yd3": "cy",
+    "nr": "nr no nos number ea each pcs pce pc piece pieces",
+    "t": "t tonne tonnes mt metricton metrictons metrictonne metrictonnes ton tons",
+    "kg": "kg kgs kilogram kilograms kilogramme kilogrammes",
+    "g": "g gram grams", "lb": "lb lbs pound pounds",
+    "l": "l litre litres liter liters ltr",
+    "months": "month months", "week": "week weeks", "day": "day days", "hour": "hour hours hr hrs",
+    "sum": "sum ls lumpsum item lot",
+    "set": "set sets", "pair": "pair pairs", "bay": "bay bays", "%": "% percent",
 }
 
 
-# The words that end the naming of the work and begin what it is done to.
-_OBJECT_RE = re.compile(
-    r"\b(?:for|to|around|round|under|underneath|beneath|below|behind|between|over|above|on|in|at|of|from|with)\b",
-    re.I)
-_LAID_TOO_RE = re.compile(r"\b(?:lay|lays|laid|laying|suppl(?:y|ied|ying)|install\w*|provid\w*)\b", re.I)
+def _unit_table() -> Dict[str, str]:
+    """Every spelling and the unit's one name."""
+    table = {s: name for name, spelled in _SPELLINGS.items() for s in spelled.split()}
+    for length, spelled in _LENGTHS.items():
+        for word in spelled.split():
+            for power, before in _POWERS.items():
+                table[word + power] = length + power
+                table.update({b + word: length + power for b in before})
+    return table
 
 
-def work_named(description: str) -> str:
-    """The words of a line that name the work, before the thing it is done
-    for: "Excavation" of "Excavation in trenches for ducts"."""
-    return _OBJECT_RE.split(description or "", maxsplit=1)[0].strip()
+_CANON = _unit_table()
+_PER_RE = re.compile(r"^\s*(?:per\b[\s/-]*|/\s*)", re.I)
+
+
+def unit_key(u: str) -> str:
+    """A unit as the table spells it: "Per Sq. M" is "sqm"."""
+    u = (u or "").lower().replace("\u00b2", "2").replace("\u00b3", "3")
+    whole, bare = (re.sub(r"[\s.^-]", "", text) for text in (u, _PER_RE.sub("", u)))
+    return whole if whole in _CANON else bare
+
+
+def canon_unit(u: str) -> str:
+    """Normalise a unit token (mq->m2, cum->m3, nos->nr, tonne->t, ls->sum ...)."""
+    return _CANON.get(unit_key(u)) or _PER_RE.sub("", (u or "").lower()).replace(
+        "\u00b2", "2").replace("\u00b3", "3").replace(" ", "")
+
+
+def is_unit(u: str) -> bool:
+    """True for a unit the table holds."""
+    return unit_key(u) in _CANON
+
+
+def split_unit_suffix(key: str) -> Tuple[str, str]:
+    """A quantity key's name and the unit it ends with: "steel_kg" is
+    ("steel", "kg"), "site_concrete" is ("site_concrete", "")."""
+    words = str(key).split("_")
+    for n in range(min(3, len(words) - 1), 0, -1):
+        unit = " ".join(words[-n:])
+        if is_unit(unit) and any(words[:-n]):
+            return "_".join(words[:-n]), unit
+    return str(key), ""
+
+
+def plain_name(text: str) -> str:
+    """A name as it is compared: lower case, and every character that is not
+    a letter or a figure is a space."""
+    return " ".join(re.sub(r"[\W_]+", " ", str(text or "").lower()).split())
 
 
 def infer_unit(description: str) -> Optional[str]:
-    """Best-guess standard unit for a BOQ item from its description, else None.
-
-    Bulk work is measured by volume whatever it is done for: when the words
-    naming the work say so, the object after them ("around chambers") does not
-    change it, unless the line also supplies or lays that object."""
+    """The unit this kind of work is usually measured in, for the suspect-unit
+    note only: no line is priced or changed by it. None when no rule fits."""
     d = (description or "").strip()
-    head = work_named(d)
-    if _unit_of_words(head) == "m3" and not _LAID_TOO_RE.search(d[len(head):]):
-        return "m3"
-    return _unit_of_words(d)
-
-
-def _unit_of_words(d: str) -> Optional[str]:
-    """The unit of the first rule whose word stands in ``d``."""
+    if not d:
+        return None
     for unit, pats in _COMPILED:
         for p in pats:
             if p.search(d):
@@ -127,36 +162,21 @@ def _unit_of_words(d: str) -> Optional[str]:
     return None
 
 
-def canon_unit(u: str) -> str:
-    """Normalise a unit token (mq->m2, cum->m3, nos->nr, tonne->t, ls->sum ...)."""
-    u = (u or "").strip().lower().replace("²", "2").replace("³", "3").replace(" ", "")
-    return _CANON.get(u) or _written_out(u)
-
-
-_WRITTEN_OUT_RE = re.compile(r"(square|sq\.?|cubic|cu\.?|linear|lin\.?|running)?(met(?:er|re)s?|mtrs?|m)")
-_POWER = {"sq": "m2", "cu": "m3"}
-
-
-def _written_out(u: str) -> str:
-    """A metre written in words as its mark: "cubicmetres" is m3, "metre" m."""
-    m = _WRITTEN_OUT_RE.fullmatch(u)
-    return _POWER.get((m.group(1) or "")[:2], "m") if m else u
-
-
 def reconcile_unit(parsed_unit: str, description: str) -> Tuple[str, str, bool, Optional[str]]:
-    """Reconcile a parsed/OCR unit against the inferred work-type unit.
+    """The unit a line states, and whether its work type is usually measured
+    in another.
 
     Returns ``(unit, source, suspect, expected)``:
-      * ``source`` is ``"inferred"`` when a blank/unreadable unit was filled from
-        the work type, else ``"parsed"``.
+      * ``source`` is ``"not stated"`` for a blank or unreadable unit, and the
+        unit is then ``""``: none is guessed from the wording. Else ``"parsed"``.
       * ``suspect`` is True when a STATED unit contradicts the inferred unit --
         the stated unit is KEPT (never overwrite priced data) and flagged, with
         ``expected`` holding the work-type unit.
     """
-    inferred = infer_unit(description)
     p = (parsed_unit or "").strip()
     if not p or p.lower() == "nan":
-        return (inferred, "inferred", False, None) if inferred else ("", "parsed", False, None)
+        return "", "not stated", False, None
+    inferred = infer_unit(description)
     if inferred and canon_unit(p) != canon_unit(inferred):
         return p, "parsed", True, inferred
     return p, "parsed", False, None

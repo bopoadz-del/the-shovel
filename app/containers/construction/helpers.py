@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any, Optional
 import logging
 
-from app.lib.written_number import figure_in_words, read_number
+from app.lib.written_number import figure_in_words, lone_point_reading, point_use, read_number
 
 logger = logging.getLogger(__name__)
 
@@ -20,24 +20,34 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
     return default if number is None else number
 
 
-def _parse_money_str(value: Any) -> Optional[float]:
-    """The amount in a money string, or None: read_number's rules, with words
+def _parse_money_str(value: Any, point_groups: Optional[bool] = None, amount: bool = False) -> Optional[float]:
+    """The figure in a money string, or None: read_number's rules, with words
     and a unit around the figure ignored ("1,200 AED/m3" is 1200, "(8,450.50)"
-    is -8450.5). None when the text holds no figure, more than one, or one that
-    reads two ways ("500.000")."""
+    is -8450.5). None when the text holds no figure, or more than one. With
+    ``amount`` the text is a sum of money and a K, M or B after it is its scale;
+    without, it is a rate or a quantity and has none."""
     if isinstance(value, str):
         value = _SHORT_MARK_RE.sub("", value)
-    return figure_in_words(value)
+    return figure_in_words(value, point_groups=point_groups, amount=amount)
 
 
-def _stated_quantity(value: Any) -> "tuple[Optional[float], str]":
+def _quantity_points(quantities: dict) -> "tuple[Optional[bool], list, str]":
+    """How the point is used in a set of named quantities (point_use), and the
+    figures whose one point reads two ways: the list and the sentence that name
+    them (lone_point_reading)."""
+    given = {name: value.get("quantity") if isinstance(value, dict) else value for name, value in quantities.items()}
+    point_groups = point_use(given.values())
+    return (point_groups, *lone_point_reading(((f"{name} quantity", value) for name, value in given.items()), point_groups))
+
+
+def _stated_quantity(value: Any, point_groups: Optional[bool] = None) -> "tuple[Optional[float], str]":
     """A quantity given bare or as ``{"quantity": ..}``, and what to say when it
-    is not one number: ``(None, why)``. A quantity not given at all is 0."""
+    is not one number: ``(None, why)``. One not given is not 0."""
     if isinstance(value, dict):
         value = value.get("quantity")
     if value is None or value == "":
-        return 0.0, ""
-    number = figure_in_words(value)
+        return None, "no quantity is given"
+    number = figure_in_words(value, point_groups=point_groups)
     return (number, "") if number is not None else (
         None, f"the quantity {value!r} could not be read as one number; give it as a plain number")
 

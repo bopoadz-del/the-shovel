@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from app.core.universal_base import UniversalBlock
+from app.lib.boq_units import _PER_RE, canon_unit, is_unit, plain_name, split_unit_suffix
 
 
 # Base rates for frequently-estimated construction items, in the currency their
@@ -139,8 +140,9 @@ def _module_source_path() -> str:
 
 
 def _normalize(text: str) -> str:
-    """Lower case; '/', '-' and '_' read as spaces; runs of spaces as one."""
-    return " ".join(str(text or "").lower().replace("/", " ").replace("-", " ").replace("_", " ").split())
+    """Lower case; every character that is not a letter or a figure reads as a
+    space, so a name is found whatever its punctuation ('Concrete, C30/37')."""
+    return plain_name(text)
 
 
 _ENDINGS_RE = re.compile(r"(?:ements?|ions?|ings?|al|ed|es|s)$")
@@ -191,6 +193,11 @@ def _trade_words(words: list) -> list:
     return bared if any(_holds_words(bared, kw) and not _holds_words(out, kw) for kw in long_rows) else out
 
 
+# Words that begin what the work is done to: "formwork | to concrete slab".
+_OBJECT_RE = re.compile(
+    r"\b(?:for|to|around|round|under|underneath|beneath|below|behind|between|over|above|on)\b")
+
+
 def _match_item(name: str) -> list:
     """The table rows a name could mean.
 
@@ -203,11 +210,9 @@ def _match_item(name: str) -> list:
     holding one and the same rate count once. More than one row left means
     the name alone does not say which: the caller decides by the unit asked,
     or refuses."""
-    from app.lib.boq_units import work_named
-
     words = _trade_words(_normalize(name).split())
     keys = {key: _normalize(key).split() for key in _BASE_RATES}
-    head = _trade_words(_normalize(work_named(_normalize(name))).split())
+    head = _trade_words(_OBJECT_RE.split(_normalize(name), maxsplit=1)[0].split())
     found = {key: kw for key, kw in keys.items() if _holds_words(head, kw)}
     if not found:
         head = words
@@ -239,6 +244,7 @@ def _named_apart(row: str, words: list) -> list:
     work category they fall in; when they do not, every kind is returned."""
     from app.lib.boq_pricing import categorize
 
+    words = [word for word in words if not is_unit(word)]
     kw = _normalize(row).split()
     kinds = [k for k in _BASE_RATES if len(_normalize(k).split()) > len(kw) and _holds_words(_normalize(k).split(), kw)]
     if len({_BASE_RATES[k]["base"] for k in kinds}) < 2 or len(words) == len(kw):
@@ -258,7 +264,6 @@ def _held_units_per(asked_unit: Optional[str], held_unit: str) -> Optional[float
     a "ton" may be metric or short, so it is never turned into another unit."""
     from app.agents.base.formulas.construction_formulas_planning import convert_units
     from app.lib.boq_pricing import norm_unit
-    from app.lib.boq_units import canon_unit
 
     asked = str(asked_unit or "").strip()
     if not asked or canon_unit(asked) == canon_unit(held_unit):
@@ -356,33 +361,33 @@ class HistoricalBenchmarkBlock(UniversalBlock):
         location = params.get("location") or (input_data.get("location") if isinstance(input_data, dict) else None)
         project_type = params.get("project_type") or (input_data.get("project_type") if isinstance(input_data, dict) else "general_building")
 
-        from app.lib.boq_units import infer_unit
-
-        rows = _match_item(item)
-        if not rows:
+        # A name may be a quantity key that ends with its unit ("steel_kg").
+        name, key_unit = split_unit_suffix(item or "")
+        unit = unit or key_unit
+        if key_unit and canon_unit(unit) != canon_unit(key_unit):
             return {
                 "status": "error",
                 "action": "lookup",
                 "item": item,
-                "error": f"No benchmark rate available for '{item}'. Provide a supplier quote or add a custom rate.",
+                "unit": unit,
+                "error": f"'{item}' names the unit {key_unit} and the unit given is {unit}. Say which one is meant.",
+            }
+        rows = _match_item(name)
+        if not rows:
+            near = [row for row in _BASE_RATES if _normalize(row) in _normalize(name)]
+            return {
+                "status": "error",
+                "action": "lookup",
+                "item": item,
+                **({"near_rows": {row: _BASE_RATES[row]["unit"] for row in near}} if near else {}),
+                "error": (f"No benchmark rate available for '{item}'. Provide a supplier quote or add a custom rate."
+                          + (" It holds, inside a longer word: "
+                             + ", ".join(f"'{row}' per {_BASE_RATES[row]['unit']}" for row in near)
+                             + ". Name that row if it is the one meant." if near else "")),
             }
         # The unit asked decides between rows and is honoured: the rate comes
         # back per that unit, or the lookup refuses and names the unit held.
         held = {row: _BASE_RATES[row]["unit"] for row in rows}
-        if not unit:
-            # With no unit asked, a row priced in a unit this work is not
-            # measured in is not its rate: a kerb is not priced per m3.
-            measured = infer_unit(item)
-            if measured and not any(_held_units_per(measured, u) for u in held.values()):
-                return {
-                    "status": "error",
-                    "action": "lookup",
-                    "item": item,
-                    "held_units": held,
-                    "error": (f"'{item}' is measured per {measured}; the benchmark holds only "
-                              + ", ".join(f"'{row}' per {u}" for row, u in held.items())
-                              + ". Name the row and the unit to price it from that."),
-                }
         priced = {row: _held_units_per(unit, held[row]) for row in rows}
         priced = {row: per for row, per in priced.items() if per is not None}
         held_words = ", ".join(f"'{row}' per {held[row]}" for row in rows)
@@ -393,7 +398,7 @@ class HistoricalBenchmarkBlock(UniversalBlock):
                 "item": item,
                 "unit": unit,
                 "held_units": held,
-                "error": (f"The benchmark holds {held_words}; a rate per {unit} cannot be worked "
+                "error": (f"The benchmark holds {held_words}; a rate per {_PER_RE.sub('', unit)} cannot be worked "
                           "from that. Ask for the rate in the unit held."),
             }
         if len(priced) > 1:
