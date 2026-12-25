@@ -138,3 +138,13 @@ def test_no_stated_float_is_no_critical_path_and_no_risk(stated):
     one = box._calculate_cpm({"activities": [{"id": "A", "total_float": None}, {"id": "B", "total_float": stated}]}, 5)
     assert one["critical_path"] == ["B"] and one["average_float"] == stated
     assert [a["id"] for a in one["near_critical_activities"]] == ["B"]
+
+
+@pytest.mark.parametrize("written,days,warned", [
+    ("40", 4.0, False), ("1,000", 100.0, False), ("-15", -1.5, False),
+    ("", None, False), (None, None, False), ("ten", None, True), ("n/a", None, True)])
+def test_hours_that_are_no_number_are_not_stated_and_the_log_says_so(written, days, warned, caplog):
+    from app.blocks.primavera_parser import _stated_days
+    with caplog.at_level("WARNING", logger="app.blocks.primavera_parser"):
+        assert _stated_days(written, 10.0) == days
+    assert [str(written) in r.getMessage() for r in caplog.records] == ([True] if warned else [])

@@ -368,9 +368,13 @@ _ASSUMED_HOURS = 8.0
 
 def _stated_days(hours: Any, hours_per_day: float) -> Optional[float]:
     """A count of hours the file states, in days; None when it states none."""
+    written = str(hours if hours is not None else "").replace(",", "").strip()
+    if not written:
+        return None
     try:
-        return round(float(str(hours).replace(",", "").strip()) / hours_per_day, 1)
+        return round(float(written) / hours_per_day, 1)
     except ValueError:
+        _logger.warning("primavera: %r is not a count of hours; taken as not stated", written)
         return None
 
 

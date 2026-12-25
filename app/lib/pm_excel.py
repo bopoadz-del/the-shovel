@@ -364,7 +364,8 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     milestones.append(("PROJECT COMPLETION", "", proj, True))
     if unknown:  # no completion can be dated while a duration is open
         milestones = []
-        ms["A2"] = f"Not dated: {len(unknown)} activities have no duration (see Summary)"
+        week = f"; {ms['A2'].value}" if ms["A2"].value else ""
+        ms["A2"] = f"Not dated: {len(unknown)} activities have no duration (see Summary)" + week
     milestones.sort(key=lambda m: m[2])
     mrow = 4
     for label, w, ef, crit in milestones:
