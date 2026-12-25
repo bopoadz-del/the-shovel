@@ -982,14 +982,22 @@ def derived_bill_documents(project_id: str, document_id: str | None = None) -> l
     return out
 
 
-def _no_derived_reply(doc: dict[str, Any] | None = None) -> dict[str, Any]:
+#: How many readable bills a refusal names; ``bills_total`` counts them all.
+_BILLS_NAMED = 10
+
+
+def _no_derived_reply(doc: dict[str, Any] | None = None,
+                      readable: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The reply when there is no derived bill row copy to read. It states only
     what the code knows -- that this project, or this named document, has no
     derived bill row copy, and the document's stored type -- and names the tool
     that still reads the document whole (``fetch_document``). It does not call a
     document a bill, or promise a copy: a document the derivation would not take
     (not a bill by its own content) never gets one, so saying "not built yet"
-    of it would be false."""
+    of it would be false. ``readable`` are the bill row copies the same project
+    does hold: they are named by id, so a printed bill whose copy carries no
+    link back to it is a step to the copy and not a dead end; which of them
+    is the document asked for is the caller's to judge."""
     reply: dict[str, Any] = {"status": "error", "reason": NO_DERIVED_SHEET}
     if doc is None:
         reply["message"] = ("No document in this project has a derived bill row copy. "
@@ -1003,6 +1011,12 @@ def _no_derived_reply(doc: dict[str, Any] | None = None) -> dict[str, Any]:
     reply["message"] = (f"This document ({name}) has no derived bill row copy"
                         + (f"; it is stored as a {doc_type}" if doc_type else "")
                         + ". Read it whole with fetch_document.")
+    if readable:
+        reply["bills"] = [{"document_id": d.get("id"), "filename": d.get("original_name")}
+                          for d in readable[:_BILLS_NAMED]]
+        reply["bills_total"] = len(readable)
+        reply["message"] += (" The bill row copies this project holds are listed in bills; "
+                             "they are read here by their own document_id.")
     return reply
 
 
@@ -1024,7 +1038,7 @@ def _bills_in_scope(
     doc, owner, layer = document_ref.locate(project_id, document_id)
     if doc is not None:
         docs = derived_bill_documents(owner, doc.get("id"))
-        reply = None if docs else _no_derived_reply(doc)
+        reply = None if docs else _no_derived_reply(doc, derived_bill_documents(owner))
         return docs, reply, owner, layer
     # A value that resolves to nothing is still tried as it is, in each place
     # in turn: a derived copy may name a source that has no row of its own.

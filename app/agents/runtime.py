@@ -5070,7 +5070,8 @@ def _page_span(
     page before the text begins, or one no stored page number reaches; no other
     page is opened in its place."""
     if len(pages) != len(texts) or not any(p is not None for p in pages):
-        return None, "this document's text carries no page numbers; read it by start, or search inside it by document_id"
+        return None, ("this document's text carries no page numbers; read it by start (a search result of this "
+                      "document gives the start of its passage), or search inside it by document_id")
     if of and page > of:
         return None, f"this document has {of} pages; there is no page {page}"
     if read and page > read and page not in pages:

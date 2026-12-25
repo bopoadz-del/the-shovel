@@ -37,7 +37,7 @@
         ],
         "required": false,
         "basis": "",
-        "described_as": "Optional: the character position to read from, taken from an earlier reply's read_to (default 0, the start)."
+        "described_as": "Optional: the character position to read from, taken from an earlier reply's read_to or from a search result's start or starts (default 0, the start)."
       }
     ],
     "outputs": [

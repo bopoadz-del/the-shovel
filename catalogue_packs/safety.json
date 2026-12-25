@@ -70,6 +70,31 @@
       "verified_by": "run"
     },
     {
+      "id": "formula:fall_clearance",
+      "fingerprint": "sha256:889eee8e45419292",
+      "approved": false,
+      "purpose": "Whether a worker stopped by a lanyard reaches the level below: everything is measured down from the anchor, so the anchor's height above that level, less the lanyard, the deceleration distance and the height of the harness ring above the feet, is what is left under the feet, with any harness stretch and safety margin given. The anchor's height above the level below is the drop below the working deck plus the anchor's own height above the deck. Where the ring stood before the fall changes the free fall and the force, never this distance.",
+      "not_to_be_confused_with": [
+        {
+          "id": "formula:fall_arrest_force",
+          "difference": "fall_arrest_force gives the force of the stop from the free fall; fall_clearance gives the room left below."
+        }
+      ],
+      "stage": 50,
+      "when_not": "When the worker is held by a self-retracting line or a net: this takes a lanyard of fixed length.",
+      "example": {
+        "given": "anchor_height_above_lower_level_m 8, lanyard_length_m 1.5, deceleration_distance_m 1.0, harness_ring_height_above_feet_m 1.5",
+        "result": "distance_needed_below_anchor_m 4.0, clearance_left_m 4.0, reaches_lower_level False (calculator run)"
+      },
+      "fed_by": [
+        {
+          "id": "knowledge:osha_1926_fall_protection",
+          "what": "states the maximum deceleration distance and the rule that a worker must not contact any lower level"
+        }
+      ],
+      "verified_by": "run"
+    },
+    {
       "id": "formula:guardrail_top_rail_height",
       "fingerprint": "sha256:9cea1b68b606b03f",
       "approved": true,

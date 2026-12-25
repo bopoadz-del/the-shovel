@@ -182,3 +182,67 @@ def test_the_pages_come_in_the_order_of_the_texts(world, name, pages):
 def test_pages_that_do_not_line_up_with_the_text_are_never_used():
     span, error = _page_span(["a", "b"], [1], 1)
     assert span is None and "no page numbers" in error
+
+
+@pytest.mark.parametrize("texts", [["one", "", "a third piece", "the last"], ["caf\u00e9 \u2014 m\u00b3", "two\nlines", "x" * 5000, "end"]])
+def test_the_characters_before_a_piece_are_those_of_the_joined_text(world, texts):
+    store = vs.get_store()
+    store.upsert_chunks(PROJECT, "doc-x", texts, np.zeros((len(texts), store.dim), dtype="float32"))
+    held = store.doc_chunk_texts(PROJECT, ["doc-x"])["doc-x"]
+    joined = "\n\n".join(held)
+    for i, piece in enumerate(held):
+        at = store.chars_before_chunk(PROJECT, "doc-x", i)
+        assert joined[at:at + len(piece)] == piece and at == sum(len(t) + 2 for t in held[:i])
+
+
+@pytest.mark.parametrize("query, piece, to_document", [("two", "two", False), ("one", "one", True), ("two", "two", True)])
+def test_a_passage_found_where_there_are_no_pages_is_opened_by_its_start(world, monkeypatch, query, piece, to_document):
+    """A scanned contract holds no page numbers: opening its page was refused
+    eight times in twenty questions and nothing said where to read instead."""
+    monkeypatch.setattr("app.core.rag.retrieval_worker.enabled", lambda: False)
+    rows, _ = doc_index._search_project_documents_traced(PROJECT, query, 5, document_id=world["note"] if to_document else None)
+    # The two pieces rank alike here (no vectors), so the row is the one that shows the piece.
+    row = next(r for r in rows if r["document_id"] == world["note"] and piece in r["snippet"])
+    assert "page" not in row and "pages" not in row
+    starts = [row["start"]] if to_document else row["starts"]
+    opened = [_read(document_id=world["note"], start=s)["result"]["content"] for s in starts]
+    assert any(text.startswith(piece) for text in opened)
+
+
+@pytest.mark.parametrize("page, position", [(49, "page"), (208, "page")])
+def test_a_passage_with_its_page_keeps_it_and_no_start(world, page, position):
+    from types import SimpleNamespace
+
+    kept = [SimpleNamespace(project_id=PROJECT, doc_id=world["programme"], chunk_index=1, page=page)]
+    assert doc_index._row_document_fields(world["programme"], kept)["pages"] == [page]
+    assert "starts" not in doc_index._row_document_fields(world["programme"], kept)
+
+
+@pytest.mark.parametrize("lost", ["index", "store"])
+def test_a_start_that_is_not_known_is_left_out(world, monkeypatch, lost):
+    from types import SimpleNamespace
+
+    def down(*_a):
+        raise RuntimeError("store down")
+
+    if lost == "store":
+        monkeypatch.setattr(type(vs.get_store()), "chars_before_chunk", down)
+    chunk = SimpleNamespace(project_id=PROJECT, doc_id=world["note"], chunk_index=None if lost == "index" else 1, page=None)
+    assert doc_index._passage_starts([chunk]) == []
+    assert "starts" not in doc_index._row_document_fields(world["note"], [chunk])
+
+
+@pytest.mark.parametrize("lacks", ["project_id", "chunk_index"])
+def test_a_piece_that_does_not_say_which_one_it_is_gives_no_start_and_asks_nothing(monkeypatch, lacks):
+    from types import SimpleNamespace
+
+    from app.core import doc_index
+    from app.core.rag import vector_store
+
+    asked = []
+    monkeypatch.setattr(vector_store, "get_store", lambda: SimpleNamespace(
+        chars_before_chunk=lambda *which: asked.append(which) or 120))
+    whole = {"project_id": "p", "doc_id": "d", "chunk_index": 3}
+    assert doc_index._passage_starts([SimpleNamespace(**whole)]) == [120] and asked == [("p", "d", 3)]
+    assert doc_index._passage_starts([SimpleNamespace(**whole), SimpleNamespace(**{**whole, lacks: None})]) == []
+    assert len(asked) == 2

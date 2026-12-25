@@ -5028,8 +5028,37 @@ def _matching_window_start(words: list[str], query: str, width: int) -> int:
     return max(0, min(start, len(words) - width))
 
 
-def _matching_passage(text: str, query: str, width: int) -> str:
-    """The ``width`` words of ``text`` that best match ``query``.
+def _sentence_close(words: list[str], end: int, more: int) -> int:
+    """Where a passage cut at ``end`` closes, at most ``more`` words on: the
+    end of the text when that is as near, else the end of the sentence it
+    stands in, else ``end`` itself. A clause cut before its last words says
+    something else: "within 14 days ..." without the "or within 28 days" that
+    follows it. A full stop after a short word ("No.") closes nothing."""
+    if len(words) - end <= more:
+        return len(words)
+    for i in range(end, end + more + 1):
+        word = words[i - 1].rstrip(")\"'\u201d\u2019")
+        if word[-1:] in (".", "?", "!") and len(_term(word)) > 3:
+            return i
+    return end
+
+
+class Passage(str):
+    """A passage that closes the sentence it ends in. ``cut`` is the same
+    passage without the closing words, for a reader short of room."""
+
+    cut: str
+
+    def __new__(cls, whole: str, cut: str) -> "Passage":
+        self = super().__new__(cls, whole)
+        self.cut = cut
+        return self
+
+
+def _matching_passage(text: str, query: str, width: int) -> Passage:
+    """The ``width`` words of ``text`` that best match ``query``, and up to a
+    third as many again to close the sentence they end in (``cut``: without
+    those).
 
     A chunk no longer than ``width`` comes back unchanged. A longer one is cut
     around the query's matching terms, never from the start by position: the
@@ -5038,14 +5067,16 @@ def _matching_passage(text: str, query: str, width: int) -> str:
     """
     words = (text or "").split()
     if len(words) <= width:
-        return " ".join(words)
+        return Passage(" ".join(words), " ".join(words))
     start = _matching_window_start(words, query, width)
-    end = start + width
-    body = " ".join(words[start:end])
-    return ("... " if start else "") + body + (" ..." if end < len(words) else "")
+    whole, cut = (
+        ("... " if start else "") + " ".join(words[start:end]) + (" ..." if end < len(words) else "")
+        for end in (_sentence_close(words, start + width, width // 3), start + width)
+    )
+    return Passage(whole, cut)
 
 
-def _join_chunk_texts(kept: list[Any], query: str = "") -> str:
+def _join_chunk_texts(kept: list[Any], query: str = "") -> Passage:
     """The kept chunks as one snippet body, each bounded to its passage that
     matches ``query``, in score order."""
     width = _search_snippet_words()
@@ -5054,12 +5085,37 @@ def _join_chunk_texts(kept: list[Any], query: str = "") -> str:
         passage = _matching_passage(chunk.text or "", query, width)
         if passage:
             parts.append(passage)
-    return " ... ".join(parts)
+    return Passage(" ... ".join(parts), " ... ".join(p.cut for p in parts))
+
+
+def _passage_starts(kept: list[Any]) -> list[int]:
+    """The character each kept chunk starts at in its document's text, as
+    ``fetch_document`` counts it (the chunks in order, two characters between
+    them). Empty when the chunks do not say which piece they are, or the
+    store cannot be read."""
+    from app.core.rag.vector_store import get_store
+
+    out: list[int] = []
+    for c in kept:
+        project, index = getattr(c, "project_id", None), getattr(c, "chunk_index", None)
+        if project is None or index is None:
+            return []
+        try:
+            before = get_store().chars_before_chunk(project, c.doc_id, index)
+        except Exception:
+            logger.debug("where a passage starts could not be read for %s", c.doc_id, exc_info=True)
+            before = None
+        if before is None:
+            return []
+        out.append(before)
+    return out
 
 
 def _row_document_fields(doc_id: str, kept: list[Any]) -> dict[str, Any]:
     """What a result row says about where its passages sit: the pages of the
-    kept chunks (in passage order, unknown pages left out) and the stored
+    kept chunks (in passage order, unknown pages left out), or, for a
+    document whose text carries no page numbers, the characters they start at
+    (``starts``: ``fetch_document`` reads from there); and the stored
     document type and role. A field the store does not hold is left out."""
     out: dict[str, Any] = {}
     pages: list[int] = []
@@ -5069,6 +5125,8 @@ def _row_document_fields(doc_id: str, kept: list[Any]) -> dict[str, Any]:
             pages.append(page)
     if pages:
         out["pages"] = pages
+    elif starts := _passage_starts(kept):
+        out["starts"] = starts
     try:
         doc = _projects.get_document(doc_id) or {}
     except Exception:
@@ -5425,6 +5483,8 @@ def _search_project_documents_traced(
             page = getattr(c, "page", None)
             if page:
                 row["page"] = page
+            elif start := _passage_starts([c]):
+                row["start"] = start[0]
             rows.append(row)
         trace = _search_trace(retrieved, {did: picked}, [did], skipped)
         trace.update(legs)

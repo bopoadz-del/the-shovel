@@ -1,0 +1,141 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "formula:fall_clearance",
+  "kind": "formula",
+  "facts": {
+    "name": "Fall clearance",
+    "described_as": "Whether a worker on a lanyard reaches the level below: the height of the anchor above that level against the lanyard, the deceleration distance and the height of the harness ring above the feet, with any harness stretch and safety margin given.",
+    "inputs": [
+      {
+        "name": "anchor_height_above_lower_level_m",
+        "label": "height of the anchor above the level below",
+        "type": "number",
+        "unit": "m",
+        "range": [
+          0,
+          500
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "lanyard_length_m",
+        "label": "lanyard length",
+        "type": "number",
+        "unit": "m",
+        "range": [
+          0,
+          50
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "deceleration_distance_m",
+        "label": "deceleration distance",
+        "type": "number",
+        "unit": "m",
+        "range": [
+          0,
+          10
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "harness_ring_height_above_feet_m",
+        "label": "height of the harness ring above the feet",
+        "type": "number",
+        "unit": "m",
+        "range": [
+          0,
+          3
+        ],
+        "required": true,
+        "basis": ""
+      },
+      {
+        "name": "harness_stretch_m",
+        "label": "harness stretch",
+        "type": "number",
+        "unit": "m",
+        "range": [
+          0,
+          2
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "safety_margin_m",
+        "label": "safety margin",
+        "type": "number",
+        "unit": "m",
+        "range": [
+          0,
+          10
+        ],
+        "required": false,
+        "basis": ""
+      }
+    ],
+    "outputs": [
+      {
+        "name": "distance_needed_below_anchor_m",
+        "unit": "m",
+        "main": false
+      },
+      {
+        "name": "clearance_left_m",
+        "unit": "m",
+        "main": false
+      },
+      {
+        "name": "reaches_lower_level",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "working",
+        "unit": "",
+        "main": false
+      }
+    ],
+    "call": {
+      "tool": "construction_calc",
+      "arguments": {
+        "calculation": "fall_clearance"
+      },
+      "inputs_as": "params"
+    },
+    "cites": {
+      "standard": "OSHA 1926.502(d)(16)(iii)",
+      "credit": "Fall clearance"
+    },
+    "source": {
+      "registry": "formula",
+      "owner": "safety",
+      "file": "app/agents/hats/safety/formulas/construction_formulas_safety.py"
+    },
+    "required_groups": [],
+    "feeds": [],
+    "fed_by": []
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": [],
+    "example": {
+      "inputs": {
+        "anchor_height_above_lower_level_m": 8,
+        "lanyard_length_m": 1.5,
+        "deceleration_distance_m": 1.0,
+        "harness_ring_height_above_feet_m": 1.5
+      },
+      "outputs": {
+        "distance_needed_below_anchor_m": 4.0,
+        "clearance_left_m": 4.0
+      }
+    }
+  }
+}

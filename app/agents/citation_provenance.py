@@ -516,7 +516,9 @@ def _tool_passage_records(messages: Iterable[dict[str, Any]] | None) -> list[Evi
     """Retrieved passages that came back as a tool's result -- any tool result
     shaped ``{"result": {"results": [{"text": ...}, ...]}}`` -- one record per
     passage. Driver mode retrieves with tools, so this is where its passages
-    are; the old path's arrive in the injected retrieval message instead."""
+    are; the old path's arrive in the injected retrieval message instead.
+    A knowledge entry the catalogue opened is read the same way: the text it
+    came with (``states``) is a passage of the platform's knowledge."""
     records: list[EvidenceRecord] = []
     for m in messages or []:
         if not isinstance(m, dict) or m.get("role") != "tool":
@@ -525,6 +527,16 @@ def _tool_passage_records(messages: Iterable[dict[str, Any]] | None) -> list[Evi
             payload = json.loads(m.get("content") or "")
         except (TypeError, ValueError):
             continue
+        opened = payload.get("entries") if isinstance(payload, dict) else None
+        for entry in opened if isinstance(opened, list) else []:
+            if isinstance(entry, dict) and entry.get("kind") == "knowledge" and entry.get("states"):
+                file = str((entry.get("source") or {}).get("file") or "")
+                name = file.rsplit("/", 1)[-1] if file.endswith(".md") else str(entry.get("name") or "")
+                parts = entry["states"] if isinstance(entry["states"], list) else [entry["states"]]
+                records.extend(EvidenceRecord(
+                    kind="retrieval", source_name=name, source_class="general_knowledge", layer="general_knowledge",
+                    text="\n".join(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+                                   for v in part.values()) if isinstance(part, dict) else str(part)) for part in parts)
         result = payload.get("result") if isinstance(payload, dict) else None
         hits = result.get("results") if isinstance(result, dict) else None
         for hit in hits if isinstance(hits, list) else []:

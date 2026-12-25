@@ -14,5 +14,22 @@
     "expect": {"gross_to_date": 2000000, "retention_to_date": 150000,
                "net_to_date": 1850000, "amount_due": 350000},
     "working": "Retention at rate 10% x 2,000,000 = 200,000 exceeds the 150,000 limit, so 150,000 is held; net 2,000,000 - 150,000 = 1,850,000; less earlier certificates 1,500,000 = 350,000 due."
+  },
+  {
+    "formula": "interim_payment_to_date",
+    "inputs": {"work_value_to_date": 900000, "retention_percent": 5,
+               "previous_work_value": 500000, "advance_recovery_percent": 20},
+    "expect": {"gross_to_date": 900000, "retention_to_date": 45000,
+               "advance_recovery_to_date": 180000, "net_to_date": 675000,
+               "previously_certified_net": 375000, "amount_due": 300000},
+    "working": "Retention 5% of 900,000 = 45,000; advance recovery 20% of 900,000 = 180,000; net to date 900,000 - 45,000 - 180,000 = 675,000. Earlier work 500,000 carries the same: 500,000 - 25,000 - 100,000 = 375,000 net. Due 675,000 - 375,000 = 300,000, the same as this period's 400,000 less 25%."
+  },
+  {
+    "formula": "interim_payment_to_date",
+    "inputs": {"work_value_to_date": 900000, "retention_percent": 5,
+               "previously_certified": 375000, "advance_recovery_percent": 20,
+               "advance_recovery_limit": 150000},
+    "expect": {"advance_recovery_to_date": 150000, "net_to_date": 705000, "amount_due": 330000},
+    "working": "Recovery at 20% is 180,000, more than the 150,000 advance, so 150,000 is recovered; net 900,000 - 45,000 - 150,000 = 705,000; less 375,000 net certified before = 330,000 due."
   }
 ]

@@ -344,6 +344,16 @@ CASES: Dict[str, Case] = {
         ({"worker_mass_kg": 80, "free_fall_m": 1.8,
           "deceleration_distance_m": "120 cm"},
          {"max_arrest_force_kn": 1.96})),
+    # Down from the anchor: 1.5 + 1.0 + 1.5 = 4.0 m to the feet; 8 - 4 = 4 m left.
+    "fall_clearance": Case(
+        {"anchor_height_above_lower_level_m": 8, "lanyard_length_m": 1.5,
+         "deceleration_distance_m": 1.0, "harness_ring_height_above_feet_m": 1.5},
+        {"distance_needed_below_anchor_m": 4.0, "clearance_left_m": 4.0,
+         "reaches_lower_level": False}, "lanyard_length_m",
+        # 150 cm = 1.5 m -> same distances.
+        ({"anchor_height_above_lower_level_m": 8, "lanyard_length_m": "150 cm",
+          "deceleration_distance_m": 1.0, "harness_ring_height_above_feet_m": 1.5},
+         {"clearance_left_m": 4.0})),
     # Contribution per unit = 50 - 30 = 20; break-even = 12,000 / 20 = 600
     # units; revenue = 600 x 50 = 30,000. Money and counts carry no physical
     # unit, so there is no unit case.

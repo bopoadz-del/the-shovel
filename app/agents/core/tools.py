@@ -190,7 +190,7 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                     "properties": {
                         "document_id": {"type": "string", "description": "The document id (preferred when known, e.g. from an attachment note or a prior search result)."},
                         "filename": {"type": "string", "description": "The document's original filename (used when the id is not known)."},
-                        "start": {"type": ["integer", "string"], "description": "Optional: the character position to read from, taken from an earlier reply's read_to (default 0, the start)."},
+                        "start": {"type": ["integer", "string"], "description": "Optional: the character position to read from, taken from an earlier reply's read_to or from a search result's start or starts (default 0, the start)."},
                         "page": {"type": ["integer", "string"], "description": "Optional: open the document at this page, the page number a search result carries. Given instead of start."},
                     },
                     "required": [],

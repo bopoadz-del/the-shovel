@@ -182,6 +182,11 @@ def _serialized_len(payload: dict) -> int:
     return len(json.dumps(payload, default=str))
 
 
+def _without_closing_words(row: dict) -> dict:
+    cut = getattr(row.get("snippet"), "cut", None)
+    return row if cut is None else {**row, "snippet": cut}
+
+
 def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = None) -> dict:
     """The search result as a tool payload that fits ``cap`` characters.
 
@@ -189,12 +194,15 @@ def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = N
     first row that would overflow and every row after it are left out whole
     and counted, so the message is never cut mid-row and never needs paging
     (a cut result made the model re-run the same search once per window).
+    The best row's passage closes its sentence first; the others are counted
+    without their closing words (``doc_index.Passage.cut``), which are added
+    in rank order where room is left, so they push no row out.
     Only a first row that cannot fit on its own is shortened, by whole words
     from the end of its snippet. ``extra`` fields ride in the payload and are
     measured with it.
     """
     kept: list[dict] = []
-    for row in results:
+    for row in [*results[:1], *map(_without_closing_words, results[1:])]:
         if _serialized_len(_search_payload(kept + [row], len(results) - len(kept) - 1, extra)) > cap:
             break
         kept.append(row)
@@ -208,6 +216,10 @@ def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = N
             if _serialized_len(_search_payload([first], withheld, extra, shortened=True)) <= cap:
                 return _search_payload([first], withheld, extra, shortened=True)
         return _search_payload([], len(results), extra)
+    for i, whole in enumerate(results[: len(kept)]):
+        closed = _search_payload([*kept[:i], whole, *kept[i + 1:]], len(results) - len(kept), extra)
+        if _serialized_len(closed) <= cap:
+            kept[i] = whole
     return _search_payload(kept, len(results) - len(kept), extra)
 
 

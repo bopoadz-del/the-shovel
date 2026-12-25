@@ -1894,6 +1894,24 @@ class VectorStore:
                     out.setdefault(did, []).append(txt or "")
         return out
 
+    def chars_before_chunk(self, project_id: str, doc_id: str, chunk_index: int) -> Optional[int]:
+        """How many characters of the document's joined text
+        (:meth:`doc_chunk_texts` with two characters between the pieces)
+        come before the chunk ``chunk_index``. Counted by the store: no text
+        is read out. ``None`` for a file out of the turn's session scope, and
+        when that scope cannot be read (``_session_hidden_ids``)."""
+        with self._lock:
+            with self._session_factory()() as session:
+                hidden = self._session_hidden_ids(session, project_id)
+                if hidden is None or doc_id in hidden:
+                    return None
+                chars = func.coalesce(func.sum(func.coalesce(func.length(self._rag_chunk_cls.text), 0) + 2), 0)
+                return int(session.execute(select(chars).where(
+                    self._rag_chunk_cls.project_id == project_id,
+                    self._rag_chunk_cls.doc_id == doc_id,
+                    self._rag_chunk_cls.chunk_index < chunk_index,
+                )).scalar_one())
+
     def doc_chunk_pages(self, project_id: str, doc_id: str) -> List[Optional[int]]:
         """The page each chunk of one named document was read from, in the
         order :meth:`doc_chunk_texts` gives its texts (None where the reader

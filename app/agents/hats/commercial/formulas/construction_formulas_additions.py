@@ -37,27 +37,43 @@ def _as_written_rate(rate: float) -> tuple[Decimal, str]:
     standard='FIDIC Clause 14.3',
     description=('Amount due on an interim payment certificate: work done to date plus '
                  'materials on site, less retention at the contract rate up to its limit, '
-                 'less the amount certified on earlier certificates.'),
+                 'less the advance payment recovered to date, '
+                 'less the amount certified on earlier certificates. The earlier '
+                 'certificates are given either net, after their own deductions, or as '
+                 'the value of the work in them before deductions, which then carries the '
+                 'same retention and advance recovery as the work to date.'),
     inputs={
         'work_value_to_date': Param('currency', 0, 1e13, label='value of work done to date',
                                     basis='cumulative'),
         'retention_percent': Param('%', 0, 100, label='retention'),
         'previously_certified': Param('currency', 0, 1e13,
-                                      label='amount certified on earlier certificates',
+                                      label='net amount certified on earlier certificates, after deductions',
                                       basis='cumulative'),
+        'previous_work_value': Param('currency', 0, 1e13,
+                                     label='value of work on earlier certificates, before deductions',
+                                     basis='cumulative'),
         'materials_on_site': Param('currency', 0, 1e13, label='materials on site',
                                    basis='cumulative'),
         'retention_limit': Param('currency', 0, 1e13, label='retention limit'),
+        'advance_recovery_percent': Param('%', 0, 100,
+                                          label='advance payment recovery, percent of work done'),
+        'advance_recovery_limit': Param('currency', 0, 1e13,
+                                        label='advance payment still to be recovered at the start'),
     },
+    required_groups=(('previously_certified', 'previous_work_value'),),
     outputs={'gross_to_date': 'currency', 'retention_to_date': 'currency',
+             'advance_recovery_to_date': 'currency', 'previously_certified_net': 'currency',
              'net_to_date': 'currency', 'amount_due': 'currency', 'working': '-'},
 )
 def interim_payment_to_date(
     work_value_to_date: float,
     retention_percent: float,
-    previously_certified: float,
+    previously_certified: float | None = None,
     materials_on_site: float = 0.0,
     retention_limit: float | None = None,
+    previous_work_value: float | None = None,
+    advance_recovery_percent: float | None = None,
+    advance_recovery_limit: float | None = None,
 ) -> dict:
     """Interim certificate worked from the totals to date.
 
@@ -71,25 +87,46 @@ def interim_payment_to_date(
     default, and with no limit given none is applied and the working says so.
     A total of earlier certificates above the net to date gives a negative
     amount due, stated as such, never clipped to nil.
+
+    The advance is recovered at the contract's percent of the work done, up to
+    the advance itself; with no percent given nothing is recovered and the
+    result says so. Earlier certificates are one figure on one of two bases:
+    net of their deductions, or the value of their work before deductions,
+    which is then taken through the same retention and the same recovery. A
+    figure before deductions is never taken off a net one.
     """
     if retention_percent is None:
         return {"error": "retention_percent is required (the contract's retention rate); "
                          "it has no default.", "missing": ["retention_percent"]}
-    if previously_certified is None:
-        return {"error": "previously_certified is required (the total of earlier "
-                         "certificates; 0 for the first); it has no default.",
+    if previously_certified is None and previous_work_value is None:
+        return {"error": "previously_certified is required (the net total of earlier "
+                         "certificates; 0 for the first), or previous_work_value (the "
+                         "value of their work before deductions); neither has a default.",
                 "missing": ["previously_certified"]}
+    if previously_certified is not None and previous_work_value is not None:
+        return {"error": "Give the earlier certificates once: previously_certified (net, "
+                         "after deductions) or previous_work_value (before deductions), "
+                         "not both."}
     work = float(work_value_to_date)
     mos = float(materials_on_site or 0.0)
-    prev = float(previously_certified)
+    by_work = previously_certified is None
+    prev = float(previous_work_value if by_work else previously_certified)
     rate = float(retention_percent) + 0.0   # a rate of -0.0 is 0
     if min(work, mos, prev) < 0:
-        return {"error": "work_value_to_date, materials_on_site and previously_certified "
-                         "must be >= 0."}
+        return {"error": "work_value_to_date, materials_on_site and the earlier "
+                         "certificates must be >= 0."}
     if not (0.0 <= rate <= 100.0):
         return {"error": "retention_percent must be between 0 and 100."}
     if retention_limit is not None and float(retention_limit) < 0:
         return {"error": "retention_limit must be >= 0."}
+    if advance_recovery_percent is not None and not 0.0 <= float(advance_recovery_percent) <= 100.0:
+        return {"error": "advance_recovery_percent must be between 0 and 100."}
+    if advance_recovery_limit is not None and float(advance_recovery_limit) < 0:
+        return {"error": "advance_recovery_limit must be >= 0."}
+    if advance_recovery_limit is not None and advance_recovery_percent is None:
+        return {"error": "advance_recovery_limit is given without advance_recovery_percent: "
+                         "give the contract's rate of recovery.",
+                "missing": ["advance_recovery_percent"]}
 
     # Amounts are money. Every amount is taken to the cent as it comes in
     # and every step is worked on those cent figures in exact decimal
@@ -105,7 +142,21 @@ def interim_payment_to_date(
         retention_at_rate = _cents(work_c * rate_exact / 100)
         capped = limit_c is not None and retention_at_rate > limit_c
         retention = limit_c if capped else retention_at_rate
-        net = gross - retention
+        recovery_rate, recovery_shown = _as_written_rate(float(advance_recovery_percent or 0.0))
+        recovery_limit_c = (None if advance_recovery_limit is None
+                            else _cents(float(advance_recovery_limit)))
+
+        def _held(amount: Decimal, percent: Decimal, limit: Decimal | None) -> Decimal:
+            at_rate = _cents(amount * percent / 100)
+            return at_rate if limit is None else min(at_rate, limit)
+
+        recovery = _held(work_c, recovery_rate, recovery_limit_c)
+        net = gross - retention - recovery
+        prev_work_c = prev_c
+        if by_work:
+            prev_retention = _held(prev_work_c, rate_exact, limit_c)
+            prev_recovery = _held(prev_work_c, recovery_rate, recovery_limit_c)
+            prev_c = prev_work_c - prev_retention - prev_recovery
         due = net - prev_c
 
     working = [
@@ -115,7 +166,16 @@ def interim_payment_to_date(
         + (f", held at the retention limit {_money(limit_c)}" if capped
            else (f" (limit {_money(limit_c)} not reached)"
                  if limit_c is not None else " (no retention limit given)")),
-        f"Net to date = {_money(gross)} - {_money(retention)} = {_money(net)}",
+        *([f"Advance recovery = {recovery_shown}% x work done {_money(work_c)} = {_money(recovery)}"
+           + (f", held at the advance {_money(recovery_limit_c)}"
+              if recovery_limit_c is not None and recovery == recovery_limit_c else "")]
+          if advance_recovery_percent is not None else []),
+        f"Net to date = {_money(gross)} - {_money(retention)}"
+        + (f" - {_money(recovery)}" if advance_recovery_percent is not None else "")
+        + f" = {_money(net)}",
+        *([f"Earlier certificates, net = work {_money(prev_work_c)} - retention "
+           f"{_money(prev_retention)} - advance recovery {_money(prev_recovery)} "
+           f"= {_money(prev_c)}"] if by_work else []),
         f"Due this certificate = {_money(net)} - earlier certificates {_money(prev_c)} "
         f"= {_money(due)}",
     ]
@@ -123,12 +183,18 @@ def interim_payment_to_date(
         "gross_to_date": float(gross),
         "retention_to_date": float(retention),
         "retention_limit_reached": capped,
+        "advance_recovery_to_date": float(recovery),
         "net_to_date": float(net),
         "previously_certified": float(prev_c),
+        "previously_certified_net": float(prev_c),
         "amount_due": float(due),
         "working": working,
         "standard": "FIDIC Clause 14.3",
     }
+    if advance_recovery_percent is None:
+        out["advance_recovery_not_given"] = (
+            "no advance recovery is taken off: give advance_recovery_percent where the "
+            "contract recovers an advance payment")
     if due < 0:
         out["note"] = ("Earlier certificates exceed the net value to date: this "
                        "certificate is a deduction of " + _money(-due) + ".")
