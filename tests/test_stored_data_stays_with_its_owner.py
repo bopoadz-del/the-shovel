@@ -526,3 +526,64 @@ def test_an_mcp_call_carries_who_is_calling(monkeypatch, client, people, tool, r
         except ValueError:  # a refusal is plain text, not JSON
             assert who not in runs
         assert seen == ([(person.id, person.role)] if who in runs else [])
+
+
+# -- 4. what these functions refuse on their own account ------------------------
+
+@pytest.mark.parametrize("action, error", [
+    ("dispatch", "No task name provided"), ("status", "No job_id provided"),
+    ("result", "No job_id provided"), ("cancel", "No job_id provided")])
+def test_a_queue_call_with_nothing_named_says_what_is_missing(action, error):
+    from app.blocks.async_processor import AsyncProcessorBlock
+    queue = AsyncProcessorBlock()
+    assert asyncio.run(getattr(queue, action)({}, {})) == {"status": "error", "error": error}
+    assert queue._jobs == {} and queue._job_users == {}
+
+
+@pytest.mark.parametrize("status, listed", [("completed", ["a"]), ("pending", ["b"]), (None, ["a", "b"])])
+def test_the_job_list_is_cut_to_the_status_asked_for(status, listed):
+    from app.blocks.async_processor import AsyncProcessorBlock
+    queue = AsyncProcessorBlock()
+    queue._jobs = {"a": {"job_id": "a", "status": "completed"}, "b": {"job_id": "b", "status": "pending"}}
+    out = asyncio.run(queue.list_jobs({}, {"status": status} if status else {}))
+    assert [j["job_id"] for j in out["jobs"]] == listed and out["count"] == len(listed)
+
+
+@pytest.mark.parametrize("name", ["plan.txt", "bill.xlsx"])
+def test_only_a_limited_callers_answer_is_rewritten(name):
+    marked = f"folder/{privileges._NOWHERE}{os.sep}{name}"
+    _as("someone")
+    assert privileges.as_asked({"path": marked}) == {"path": f"folder/{name}"}
+    _as("boss", "admin")
+    assert privileges.as_asked({"path": marked}) == {"path": marked}
+
+
+@pytest.mark.parametrize("given, status, ran", [({"n": 1}, "success", 1), ({"n": "x"}, "error", 0)])
+def test_a_block_does_not_run_on_input_its_schema_refuses(given, status, ran):
+    from app.core.universal_base import UniversalBlock
+    seen = []
+
+    class Block(UniversalBlock):
+        name = "counted"
+        version = "1"
+
+        def _validate_block_input(self, input_data, params):
+            good = isinstance(input_data["n"], int)
+            return {"valid": good, "errors": [] if good else ["n is not a count"]}
+
+        async def process(self, input_data, params=None):
+            seen.append(input_data)
+            return {"status": "success"}
+    out = asyncio.run(Block().execute(given, {}))
+    assert out["status"] == status and len(seen) == ran
+    assert out["result"].get("details", []) == ([] if ran else ["n is not a count"])
+
+
+@pytest.mark.parametrize("size, status", [(40, 200), (41, 413)])
+def test_an_upload_over_the_limit_is_refused_before_it_is_stored(client, people, monkeypatch, size, status):
+    from app.routers import upload
+    monkeypatch.setattr(upload.upload_limits, "max_upload_bytes", lambda: 40)
+    stored, store = [], upload._store_upload
+    monkeypatch.setattr(upload, "_store_upload", lambda *a, **k: stored.append(a[0]) or store(*a, **k))
+    r = client.post("/v1/upload", headers=people.writer.headers, files={"file": ("a.txt", b"x" * size)})
+    assert r.status_code == status and stored == (["a.txt"] if status == 200 else [])
