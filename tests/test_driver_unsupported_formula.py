@@ -1,6 +1,6 @@
 """Fail-closed formula contract, plan-time half: a construction_calc call
-naming a calculation the formula registry does not hold is refused before
-anything runs (UNSUPPORTED), and the standing rules no longer permit an
+naming a calculation the formula registry does not hold is answered before
+anything runs with what can be called instead, and the standing rules no longer permit an
 improvised formula. Every input is synthetic; two unknown names and one
 registered name per decision."""
 from __future__ import annotations
@@ -42,8 +42,8 @@ def synthetic_formula():
 def test_an_unregistered_calculation_is_unsupported_and_a_registered_one_is_not():
     for unknown in (UNKNOWN_ONE, UNKNOWN_TWO):
         refusal = tools.unsupported_calculation(unknown)
-        assert refusal is not None and refusal.startswith("UNSUPPORTED")
-        assert unknown in refusal
+        assert refusal["ok"] is False and refusal["result"]["status"] == "no_such_calculator"
+        assert unknown in refusal["result"]["error"] and refusal["result"]["use"] == "run_code"
     assert tools.unsupported_calculation(NAME) is None
 
 
@@ -110,17 +110,16 @@ def test_an_unknown_calculation_is_refused_before_anything_runs(monkeypatch, unk
     assert ran.count("construction_calc") == 1  # only the registered one reached the executor
     tool_msgs = [m for m in seen[1]["messages"] if m.get("role") == "tool"]
     refusals = [json.loads(m["content"]) for m in tool_msgs
-                if "UNSUPPORTED" in str(m.get("content"))]
+                if "no_such_calculator" in str(m.get("content"))]
     assert len(refusals) == 2
     for refusal, unknown in zip(refusals, (unknown_a, unknown_b)):
         # Shaped like the calculator's own error envelope: the reason is
-        # nested under "result", so every reader of a failed run treats the
-        # plan-time refusal as a refusal the calculator returned.
+        # nested under "result", with what can be called instead.
         assert refusal["ok"] is False
-        assert refusal["result"]["status"] == "error" and refusal["result"]["unsupported"] is True
+        assert refusal["result"]["status"] == "no_such_calculator" and refusal["result"]["use"] == "run_code"
         assert unknown in refusal["result"]["error"]
     # The registered calculation ran and computed.
-    assert any("6" in str(m.get("content")) for m in tool_msgs if "UNSUPPORTED" not in str(m.get("content")))
+    assert any("6" in str(m.get("content")) for m in tool_msgs if "no_such_calculator" not in str(m.get("content")))
 
 
 # --- Factory bounded-improvisation boundary (07:25Z order) ---
@@ -199,9 +198,9 @@ def test_a_factory_proposed_capability_block_never_becomes_a_capability(
     # plan-time, before any dispatch.
     assert ran.count("construction_calc") == 0
     tool_msgs = [m for m in seen[1]["messages"] if m.get("role") == "tool"]
-    refusals = [json.loads(m["content"]) for m in tool_msgs if "UNSUPPORTED" in str(m.get("content"))]
+    refusals = [json.loads(m["content"]) for m in tool_msgs if "no_such_calculator" in str(m.get("content"))]
     assert len(refusals) == 1
-    assert refusals[0]["ok"] is False and refusals[0]["result"]["unsupported"] is True
+    assert refusals[0]["ok"] is False and refusals[0]["result"]["use"] == "run_code"
     assert proposed in refusals[0]["result"]["error"]
 
     # No registry, calculator, or catalogue entry was created by the turn.
@@ -332,6 +331,6 @@ def test_telemetry_failure_never_blocks_the_answer(monkeypatch, tmp_path, unknow
     ])
     assert any(e.get("type") == "token" for e in events)
     tool_msgs = [m for m in seen[1]["messages"] if m.get("role") == "tool"]
-    assert any("UNSUPPORTED" in str(m.get("content")) for m in tool_msgs)
+    assert any("no_such_calculator" in str(m.get("content")) for m in tool_msgs)
     assert _read_jsonl(jsonl_events.operator_queue_path()) == []
     assert _read_jsonl(jsonl_events.gate_events_path()) == []

@@ -303,6 +303,8 @@ def tool_credit_lines(calls: List[Dict[str, Any]]) -> str:
     calculation tool run -- the name the tool declares, never its id. The
     encoded rules a turn evaluated share one line that names each rule once
     by its own title, however many times it ran."""
+    from app.agents.core import tool_registry
+    from app.agents.provenance_trail import OWN_LABEL
     from app.blocks import _knowledge
     from app.lib.source_labels import tool_label
 
@@ -320,7 +322,8 @@ def tool_credit_lines(calls: List[Dict[str, Any]]) -> str:
         shown = {k: v for k, v in args.items() if k not in ("message", "user_message", "text", "brief", "code")}
         if name == KNOWLEDGE_LOOKUP:
             shown = {}
-        line = "Calculated with: " + tool_label(name, shown)
+        own = getattr(tool_registry.get(name), "own_working", False)
+        line = (OWN_LABEL.capitalize() if own else "Calculated with") + ": " + tool_label(name, shown)
         if name == KNOWLEDGE_LOOKUP and titles:
             line += f" ({'; '.join(titles)})"
         if line not in lines:
