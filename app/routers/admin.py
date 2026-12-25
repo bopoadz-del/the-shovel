@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 from app.dependencies import require_api_key
 from app.core import file_crypto
+from app.core.bounded_wait import within
 from app.core.redis_client import get_redis_client
 
 router = APIRouter()
@@ -1108,10 +1109,8 @@ async def _training_job_runner(
         for i, chunk in enumerate(chunks):
             reason = None
             try:
-                pairs = await asyncio.wait_for(
-                    _generate_for_chunk(chunk, questions_per_chunk, provider_hint),
-                    timeout=per_chunk_timeout,
-                )
+                pairs = await within(
+                    _generate_for_chunk(chunk, questions_per_chunk, provider_hint), per_chunk_timeout)
             except asyncio.TimeoutError:
                 pairs = []
                 reason = "timeout"

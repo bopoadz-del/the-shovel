@@ -12,6 +12,7 @@ import asyncio
 import os
 from typing import Any, Dict
 
+from app.core.bounded_wait import within
 from app.core.universal_base import UniversalBlock
 import logging
 
@@ -96,7 +97,7 @@ class MCPConsumerBlock(UniversalBlock):
                     return await session.call_tool(tool_name, tool_params)
 
         try:
-            result = await asyncio.wait_for(_invoke(), timeout=timeout)
+            result = await within(_invoke(), timeout)
             return {
                 "status": "success",
                 "server": server_name,

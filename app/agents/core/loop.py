@@ -1023,6 +1023,8 @@ async def chat_stream(
                 await asyncio.sleep(heartbeat_s)
                 await queue.put({"type": "heartbeat"})
 
+        from app.core.bounded_wait import within
+
         producer_task = asyncio.create_task(producer())
         heartbeat_task = asyncio.create_task(heartbeat())
 
@@ -1059,7 +1061,7 @@ async def chat_stream(
                     return
 
                 try:
-                    item = await asyncio.wait_for(queue.get(), timeout=remaining)
+                    item = await within(queue.get(), remaining)
                 except asyncio.TimeoutError:
                     # Loop top will see remaining <= 0 and emit the error.
                     continue

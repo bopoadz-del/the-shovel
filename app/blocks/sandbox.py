@@ -6,6 +6,7 @@ conditionally so the block stays loadable on Windows (it will raise an
 honest error when actually invoked there, rather than failing at import
 time and blocking the whole registry).
 """
+from app.core.bounded_wait import within
 from app.core.subprocess_env import scrubbed_env
 from app.core.universal_base import UniversalBlock
 from typing import Dict, Any, Callable, Optional
@@ -383,20 +384,14 @@ class SandboxBlock(UniversalBlock):
                     start_new_session=True,
                 )
                 try:
-                    stdout, stderr = await asyncio.wait_for(
-                        proc.communicate(),
-                        timeout=wall_s,
-                    )
+                    stdout, stderr = await within(proc.communicate(), wall_s)
                 except asyncio.TimeoutError:
                     proc.kill()
                     raise TimeoutException()
                 return proc.returncode, stdout, stderr
 
             try:
-                returncode, stdout, stderr = await asyncio.wait_for(
-                    _spawn_and_wait(),
-                    timeout=wall_s + 5,
-                )
+                returncode, stdout, stderr = await within(_spawn_and_wait(), wall_s + 5)
             except asyncio.TimeoutError:
                 raise TimeoutException()
 
@@ -453,20 +448,14 @@ class SandboxBlock(UniversalBlock):
                 start_new_session=True,
             )
             try:
-                stdout, stderr = await asyncio.wait_for(
-                    proc.communicate(),
-                    timeout=wall_s,
-                )
+                stdout, stderr = await within(proc.communicate(), wall_s)
             except asyncio.TimeoutError:
                 proc.kill()
                 raise TimeoutException()
             return proc.returncode, stdout, stderr
 
         try:
-            returncode, stdout, stderr = await asyncio.wait_for(
-                _spawn_and_wait(),
-                timeout=wall_s + 5,
-            )
+            returncode, stdout, stderr = await within(_spawn_and_wait(), wall_s + 5)
         except asyncio.TimeoutError:
             raise TimeoutException()
 
