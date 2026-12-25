@@ -462,3 +462,99 @@ def test_a_tool_owns_what_it_returned_and_not_the_numbers_of_its_text(returned, 
     tool = fs.Holder("tool", {}, text="340 mm of kerb", returned=returned)
     assert tool.loose == held and tool.written == held
     assert fs.Holder("passage", {}, text="340 mm of kerb").loose == [(340.0, "mm")]
+
+
+@pytest.mark.parametrize("length, bands", [(640, [1, 2, 3]), (75, [4, 5])])
+def test_each_input_of_a_calculator_run_says_where_it_was_read(length, bands):
+    texts = [fs.Holder("user", {}, text=f"the kerb is {length} mm")]
+    rows = cp._input_rows("x", {"length": length, "depth": 81, "loads": bands, "rate": 7}, texts, {"rate": "project_data"})
+    assert [(r["name"], r["value"], r["source"]) for r in rows] == [
+        ("length", length, "user_text"), ("depth", 81, "unresolved"),
+        ("loads", f"{len(bands)} bands", "unresolved"), ("rate", 7, "project_data")]
+
+
+@pytest.mark.parametrize("envelope, badge", [
+    ({"provenance": "kernel", "standard": "ACI 318", "certified": True}, ("kernel", "ACI 318", True)), ({}, None)])
+def test_a_calculator_run_is_shown_with_its_method_and_what_it_had_to_assume(envelope, badge):
+    credit = cp._CalculatorCredit("construction_calc", "crew_sizing", [], {"hours": 8}, [12.0],
+                                  default_lines=["hours a day 8"], envelope=envelope)
+    entry = cp._credit_entry(credit, [])
+    assert (entry["source"], entry["formula"], entry["defaults"]) == (pt.SOURCE_CALCULATOR, "crew_sizing", ["hours a day 8"])
+    assert (tuple(entry[k] for k in ("provenance", "standard", "certified")) if badge else None) == badge
+    assert ("certified" in entry) is bool(badge)
+
+
+@pytest.mark.parametrize("text, value, others", [
+    ("Cure for 7 days. Strike at 28 days. Again 28 days. Depth 150 mm.", 7, [("28 days", "Strike at 28 days.")]),
+    ("Cure for 7 days. Depth 150 mm.", 7, []), ("Lap 75 mm. Cover 40 mm.", 75, [("40 mm", "Cover 40 mm.")])])
+def test_other_figures_of_the_same_unit_come_once_each_with_their_sentence(text, value, others):
+    first, _value = next(iter(cp._figure_mentions(text)))
+    assert cp._competing_figure_sentences(text, value, cp._figure_unit(first)) == others
+
+
+@pytest.mark.parametrize("layer, source", [("own", pt.SOURCE_PROJECT), ("general_knowledge", pt.SOURCE_GENERAL), (None, pt.SOURCE_PROJECT)])
+def test_a_passage_is_shown_with_its_document_page_and_layer(layer, source):
+    rec = cp.EvidenceRecord(kind="retrieval", text="x", doc_id="d7", source_name="Kerbs.pdf", page=4, chunk_index=2, layer=layer)
+    assert cp._entry_for_record(rec) == {"source": source, "doc_id": "d7", "doc_name": "Kerbs.pdf", "page": 4, "chunk_index": 2}
+
+
+@pytest.mark.parametrize("told, worked, assumed, rests", [
+    ("the kerb is 640 m, twice", [], [], pt.SOURCE_CALCULATOR), ("lay the kerb", [], [], ""),
+    ("lay the kerb", [(640.0, "m")], [], pt.SOURCE_OWN), ("lay the kerb", [], [(640.0, "m")], ws.ASSUMPTION)])
+def test_a_step_rests_on_what_was_given_or_on_the_weakest_that_gave_it(told, worked, assumed, rests):
+    messages = _turn(told)
+    work = _sheet(messages, [_given(640, "m", "user")], {"operator": "add", "a": "g1", "b": "g1"})
+    evidence = cp.build_evidence(None, messages, tool_passages=True)
+    assert cp._rested(evidence, work, (worked, assumed, {}))("s1") == rests
+    assert cp._rested(evidence, work, (worked, assumed, {"s1": pt.SOURCE_OWN}))("s1") == (pt.SOURCE_OWN if rests else "")
+    if not worked and not assumed:
+        assert (cp.figure_marks(["It comes to 1,280 m."], messages, work)[0]["source"] or "") == rests
+
+
+@pytest.mark.parametrize("value, marked", [("soon", {}), (640, {"checked": "user", "origin": {"kind": "user", "source": pt.SOURCE_USER}})])
+def test_only_a_given_that_is_a_number_is_marked(value, marked):
+    from app.agents.driver import loop
+
+    messages = _turn("the slab is 640 mm thick")
+    work = {"givens": [_given(value, "mm", "user")], "plan": [], "steps": []}
+    for out in (ws.mark_given(work, cp.given_check(messages), cp.origin_check(messages)), loop._with_givens_marked(work, messages)):
+        [given] = out["givens"]
+        assert {k: given[k] for k in ("checked", "origin") if k in given} == marked
+    assert "origin" not in work["givens"][0]
+
+
+@pytest.mark.parametrize("unit, names_none", [("count", True), ("kerbs", True), ("mm", False), ("days", False)])
+def test_a_label_is_a_unit_that_names_no_unit(unit, names_none):
+    assert fs._label(unit) is names_none
+
+
+@pytest.mark.parametrize("entry, name", [({"doc_id": "d7", "doc_name": "Kerbs.pdf"}, "d7"), ({"doc_name": "Kerbs.pdf"}, "Kerbs.pdf")])
+def test_a_document_is_known_by_its_id_else_by_its_name(entry, name):
+    assert fs.Holder("passage", entry).identity == name
+
+
+@pytest.mark.parametrize("handed, line, used", [
+    (False, "as Harbour Specification.pdf has it", [SPEC[0]]), (False, "nothing named", []), (True, "nothing named", [SPEC[0], PLAN[0]])])
+def test_the_passages_used_are_those_named_or_put_in_front_of_the_model(handed, line, used):
+    held = [_passage(SPEC, "640 mm"), _passage(PLAN, "640 mm"), fs.Holder("user", {}, text="640 mm")]
+    assert [h.entry["doc_id"] for h in fs.used_by(line, fs.Turn(held, [], "", handed))] == used
+    assert [h.entry["doc_id"] for h in fs.used_by("", fs.Turn(held, [], PLAN[1], False))] == [PLAN[0]]
+
+
+@pytest.mark.parametrize("rests", [pt.SOURCE_CALCULATOR, pt.SOURCE_OWN, ""])
+def test_the_lines_of_a_sheet_are_its_givens_and_its_steps(rests):
+    messages = _turn("the kerb is 640 m")
+    work = _sheet(messages, [_given(640, "m", "user")], {"operator": "add", "a": "g1", "b": "g1"})
+    rows = fs.rows_of(work, [], lambda _step: rests)
+    assert [(r.id, r.value, r.source["source"]) for r in rows] == [
+        ("g1", 640, pt.SOURCE_USER), ("s1", 1280, rests or None)]
+    assert fs.rows_of(None, [], lambda _step: rests) == [] == fs.rows_of({}, [], lambda _step: rests)
+
+
+@pytest.mark.parametrize("line, first, second", [
+    ("640 mm as Harbour Specification.pdf has it", SPEC, PLAN), ("640 mm as Quay Lifting Plan.pdf has it", PLAN, SPEC)])
+def test_of_two_lines_that_hold_a_figure_the_one_the_answer_names_comes_first(line, first, second):
+    held = [_passage(SPEC, "640 mm"), _passage(PLAN, "640 mm")]
+    rows = [fs.Row(f"g{i}", 640.0, ("mm",), h.entry) for i, h in enumerate(held, 1)]
+    got = fs._from_rows(fs._figure_given(640, "mm"), rows, line, fs.Turn(held, rows, "", False))
+    assert got["doc_id"] == first[0] and [a["doc_id"] for a in got["also"]] == [second[0]]

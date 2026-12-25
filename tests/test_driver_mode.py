@@ -322,12 +322,14 @@ def test_the_exit_check_keeps_every_figure_and_lists_the_unbacked_ones():
         {"role": "user", "content": "What slump does the spec allow?"},
         {"role": "assistant", "content": "", "tool_calls": [_call("search_project_documents", {"query": "slump"}, "c1")]},
         {"role": "tool", "name": "search_project_documents", "tool_call_id": "c1",
-         "content": json.dumps({"ok": True, "result": {"results": [{"text": "Slump shall be 75 mm."}]}})},
+         "content": json.dumps({"ok": True, "result": {"results": [
+             {"document_id": "spec1a", "filename": "Harbour Specification.pdf", "text": "Slump shall be 75 mm."}]}})},
     ]
-    kept, trail, _report = loop.exit_check("The specified slump is 75 mm.", msgs)
+    cited = "The specified slump is 75 mm (Harbour Specification.pdf)."
+    kept, trail, _report = loop.exit_check(cited, msgs)
     assert "75 mm" in kept
-    assert isinstance(trail, list)
-    gone, _, report = loop.exit_check("The specified slump is 75 mm. The cube strength is 913 MPa.", msgs)
+    assert [m["doc_id"] for m in trail] == ["spec1a"]
+    gone, _, report = loop.exit_check(f"{cited} The cube strength is 913 MPa.", msgs)
     assert "75 mm" in gone and "913 MPa" in gone
     assert report["figures_unsourced"] == ["913 MPa"] and report["passages_read"] == 1
 
