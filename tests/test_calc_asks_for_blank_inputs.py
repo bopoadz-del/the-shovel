@@ -65,8 +65,10 @@ def test_blank_calc_kwargs_reads_top_level_and_nested(params, blank):
     (("currency",), {}, [], []),
     (("currency",), {"currency": "AED"}, [], []),
     (("not_a_param",), {}, [], []),
-    (("days", "amount_per_day"), {}, [], ["days", "amount_per_day"]),
-    (("amount_per_day", "days"), {}, [], ["amount_per_day", "days"]),
+    # a flat amount per day is the alternative to a rate: left blank it is not
+    # given, so only the days are asked for
+    (("days", "amount_per_day"), {}, [], ["days"]),
+    (("amount_per_day", "days"), {}, [], ["days"]),
 ])
 def test_named_but_blank_asks_only_for_unfilled_numeric_inputs(blank, params, missing, expected):
     assert cf._named_but_blank("delay_damages_daily", blank, params, missing) == expected
