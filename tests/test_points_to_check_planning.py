@@ -793,15 +793,16 @@ def test_a_word_of_the_sentence_is_not_read_as_the_columns_unit(unit, rows, pros
     assert prose in (out if isinstance(out, str) else out[0])
 
 
-@pytest.mark.parametrize("calculation", ["cash_flow"])
-def test_a_yes_or_no_input_is_shown_with_no_unit(calculation):
+@pytest.mark.parametrize("calculation, measured, unit", [("cash_flow", "advance_percent", "%"),
+                                                         ("mobilization_cost_estimate", "duration_months", "month")])
+def test_a_yes_or_no_input_is_shown_with_no_unit(calculation, measured, unit):
     from app.lib import formula_registry
     from app.lib.construction_formulas import describe_calculation_params
 
     rows = describe_calculation_params(formula_registry.get(calculation).fn, name=calculation)
     flags = [r for r in rows if isinstance(r.get("default"), bool)]
     assert len(flags) >= 2 and all(r["unit"] == "" for r in flags)
-    assert next(r for r in rows if r["name"] == "advance_percent")["unit"] == "%"
+    assert next(r for r in rows if r["name"] == measured)["unit"] == unit
 
 
 @pytest.mark.asyncio
