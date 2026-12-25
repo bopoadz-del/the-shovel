@@ -209,8 +209,11 @@ def test_delay_damages_over_period_two_inputs_two_outputs():
 
 
 def test_computed_slab_two_inputs_two_outputs():
-    # The graft replaces a corpus refusal with the slab_thickness_min result;
-    # two different spans -> two different computed thicknesses.
+    # The support is the call's to give, never read from the words: the graft has
+    # no figure to put in place of the refusal, and the same calculation with the
+    # support given works two different spans to two different thicknesses.
+    from app.lib.construction_formulas import run_calculation
+
     refusal = "I could not confirm the minimum slab thickness in the retrieved excerpts."
     a = runtime._graft_computed_slab_thickness(
         refusal,
@@ -220,7 +223,10 @@ def test_computed_slab_two_inputs_two_outputs():
         refusal,
         [{"role": "user", "content": "Minimum one-way slab thickness for a simply supported span of 7.2 m?"}],
     )
-    assert a != refusal and b != refusal and a != b
+    assert a == b == refusal
+    worked = [run_calculation("slab_thickness_min", {"span_mm": span, "support_condition": "simply_supported"})
+              ["result"]["min_thickness_mm"] for span in (4800, 7200)]
+    assert worked == [240.0, 360.0]
 
 
 def test_priced_boq_item_two_inputs_two_outputs():
