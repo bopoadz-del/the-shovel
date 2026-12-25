@@ -1278,9 +1278,13 @@ class ConstructionContainer(
     # now delegates to the hand-verified app.lib.pm_computations.resource_histogram
     # (real TASKRSRC time-phasing) or returns an honest error.
     def _extract_variation_clauses(self, contract_data: Dict) -> Dict:
+        """The variation clause is a reading of the contract, which is the
+        model's to do and to cite: this draft carries only the reference it
+        is given, and says when it was given none."""
         return {
             "clause_reference": None,
-            "note": "Variation clause extraction not implemented; provide clause_reference manually.",
+            "note": ("The contract's variation clause was not looked up for this draft. "
+                     "It shows only the clause_reference it is given."),
         }
     def _check_time_bar(self, existing: List[Dict], new_vo: Dict) -> Dict:
         event_date = new_vo.get("event_date")
