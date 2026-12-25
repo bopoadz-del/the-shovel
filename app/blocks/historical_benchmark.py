@@ -323,10 +323,10 @@ class HistoricalBenchmarkBlock(UniversalBlock):
         converted = per_asked != 1.0
         base_rate = base["base"] * per_asked
         adjusted = base_rate * loc_factor * proj_factor
-        # A rate turned into another unit keeps its significant figures (a
-        # rate per gram is not rounded away to 0.00).
-        base_rate = float(f"{base_rate:.10g}") if converted else base["base"]
-        adjusted = float(f"{adjusted:.10g}") if converted else round(adjusted, 2)
+        # A rate turned into another unit is not rounded to cents: a rate per
+        # gram would be 0.00.
+        base_rate = round(base_rate, 9) if converted else base["base"]
+        adjusted = round(adjusted, 9 if converted else 2)
         basis = base.get("basis", "all_in")
 
         return {
