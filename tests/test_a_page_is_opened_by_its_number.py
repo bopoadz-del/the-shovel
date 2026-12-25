@@ -201,7 +201,8 @@ def test_a_passage_found_where_there_are_no_pages_is_opened_by_its_start(world, 
     eight times in twenty questions and nothing said where to read instead."""
     monkeypatch.setattr("app.core.rag.retrieval_worker.enabled", lambda: False)
     rows, _ = doc_index._search_project_documents_traced(PROJECT, query, 5, document_id=world["note"] if to_document else None)
-    row = next(r for r in rows if r["document_id"] == world["note"])
+    # The two pieces rank alike here (no vectors), so the row is the one that shows the piece.
+    row = next(r for r in rows if r["document_id"] == world["note"] and piece in r["snippet"])
     assert "page" not in row and "pages" not in row
     starts = [row["start"]] if to_document else row["starts"]
     opened = [_read(document_id=world["note"], start=s)["result"]["content"] for s in starts]
