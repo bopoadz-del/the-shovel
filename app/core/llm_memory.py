@@ -74,6 +74,11 @@ class ToldRefused(MemoryRefused):
     untold: List[str] = []
 
 
+class NotAskedRefused(MemoryRefused):
+    """A note marked as told by the user that does not carry the user's own
+    words asking for it to be kept."""
+
+
 def _setting(env: str, default: int) -> int:
     try:
         value = int(os.getenv(env) or default)
@@ -170,6 +175,36 @@ def _not_json_constant(token: str) -> Any:
 #: user (true or false). A field of the note itself, no column: the note's
 #: own record says it, and a read hands it back with the note.
 TOLD_BY_USER = "told_by_user"
+
+
+#: The field of a told note that holds the user's own words asking for it to
+#: be kept, copied word for word: one text, or a list of them. Whoever reads
+#: the note later sees what was asked and what it was said for.
+USER_ASKED = "user_asked"
+
+
+def _plain(text: str) -> str:
+    """``text`` for comparing a copy with what was written: one space between
+    words, any case, one kind of quotation mark."""
+    marks = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
+    return " ".join(text.translate(marks).split()).casefold()
+
+
+def asked_words(data: Any) -> List[str]:
+    """The user's words a note carries as the request to keep it."""
+    held = data.get(USER_ASKED) if isinstance(data, dict) else None
+    return [t for t in (held if isinstance(held, list) else [held])
+            if isinstance(t, str) and any(c.isalpha() for c in t)]
+
+
+def _not_asked(value: Any, told_from: Iterable[str], before: Any) -> bool:
+    """True when a told note carries no words of the user asking to keep it,
+    or words that are neither in what the user wrote here (``told_from``)
+    nor in the note's earlier told version, where they were checked."""
+    asked = [_plain(t) for t in asked_words(value)]
+    written = [_plain(t) for t in told_from]
+    earlier = {_plain(t) for t in asked_words(before)} if told_by_user(before) else set()
+    return not asked or any(a not in earlier and not any(a in w for w in written) for a in asked)
 
 
 def told_by_user(data: Any) -> bool:
@@ -305,13 +340,15 @@ def _now() -> str:
 
 
 def write(project_id: str, name: Any, data: Any, turn: str = "",
-          told_from: Iterable[str] = ()) -> Dict[str, Any]:
+          told_from: Iterable[str] = (), asked: bool = False) -> Dict[str, Any]:
     """Replace the whole document ``name`` of ``project_id`` in one
     transaction. Refused (nothing written) for a bad name, data that is not a
     JSON object/array, a document over the size limit, a new document past
     the per-project count, or a note marked as told by the user holding a
     figure the user did not write (``told_from``: the user's own words in
-    the conversation that writes it; see ``untold_figures``)."""
+    the conversation that writes it; see ``untold_figures``). ``asked``: a
+    told note must also carry the user's words asking to keep it
+    (``USER_ASKED``); the model's tool always asks for them."""
     if not project_id:
         raise MemoryRefused("memory needs a project; this conversation has none")
     stem = clean_name(name)
@@ -332,7 +369,7 @@ def write(project_id: str, name: Any, data: Any, turn: str = "",
             # comes first: on SQLite it takes the one writer's lock, so the
             # count below is the count the insert is made against.
             revived = 0
-            _check_told(s, project_id, stem, value, told_from)
+            _check_told(s, project_id, stem, value, told_from, asked)
             done = _replace(s, project_id, stem, row)
             if not done:
                 _one_new_note_at_a_time(s, project_id)
@@ -357,7 +394,8 @@ def write(project_id: str, name: Any, data: Any, turn: str = "",
     return {"name": stem, "bytes": size, "written_at": row["written_at"], "created": created}
 
 
-def _check_told(session: Any, project_id: str, stem: str, value: Any, told_from: List[str]) -> None:
+def _check_told(session: Any, project_id: str, stem: str, value: Any, told_from: List[str],
+                asked: bool = False) -> None:
     """Refuse a note marked as told by the user that holds a figure the user
     did not write. The mark is the model's word; this is the check on it,
     against the note's earlier version in the model's sight (read in the
@@ -373,9 +411,14 @@ def _check_told(session: Any, project_id: str, stem: str, value: Any, told_from:
         refusal = ToldRefused(
             f"this note is marked {TOLD_BY_USER} but the user did not write "
             f"{', '.join(shown)} in this conversation; nothing was written. "
-            f"Keep in a told note only figures the user gave, or write it without the mark")
+            f"Keep in a told note only figures the user gave and asked you to keep")
         refusal.untold = shown
         raise refusal
+    if asked and _not_asked(value, told_from, before):
+        raise NotAskedRefused(
+            f"this note is marked {TOLD_BY_USER} but its {USER_ASKED} does not hold the user's own words "
+            "asking you to keep it, copied word for word from this conversation; nothing was written. "
+            "What the user gave for one question is used in that question and not kept")
 
 
 def _replace(session: Any, project_id: str, stem: str, row: Dict[str, Any]) -> int:
@@ -408,14 +451,14 @@ def _one_new_note_at_a_time(session: Any, project_id: str) -> None:
 
 
 def write_retrying(project_id: str, name: Any, data: Any, turn: str = "",
-                   told_from: Iterable[str] = ()) -> Dict[str, Any]:
+                   told_from: Iterable[str] = (), asked: bool = False) -> Dict[str, Any]:
     """``write``; when a concurrent write inserted the same new document
     first, this one replaces it (the last whole document wins)."""
     told_from = list(told_from)
     try:
-        return write(project_id, name, data, turn, told_from)
+        return write(project_id, name, data, turn, told_from, asked)
     except IntegrityError:
-        return write(project_id, name, data, turn, told_from)
+        return write(project_id, name, data, turn, told_from, asked)
 
 
 def verified_words(review: str) -> str:

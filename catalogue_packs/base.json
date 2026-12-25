@@ -441,7 +441,7 @@
     {
       "id": "base.craft.a_real_outcome_the_user_gives",
       "kind": "note",
-      "text": "A real outcome the user gives. When the user says what a figure given earlier really turned out to be and wants it kept, save it with tool:write_memory as told by the user, with what it was for. Before the same kind of figure is worked again, read that note and show the real outcome beside the new figure, as told by the user.",
+      "text": "A real outcome the user gives. When the user says what a figure given earlier really turned out to be and wants it kept, save it with tool:write_memory as told by the user, with what it was for and their words asking to keep it. Before the same kind of figure is worked again, read that note and show the real outcome beside the new figure, as told by the user.",
       "source": "what the platform offers through its own project notes, put in words as general practice",
       "date": "2026-12-24",
       "validated": false,
@@ -647,10 +647,10 @@
     },
     {
       "id": "tool:write_memory",
-      "fingerprint": "sha256:c85d1d18540c7859",
+      "fingerprint": "sha256:527ebd4d6391a664",
       "stage": 100,
       "approved": true,
-      "purpose": "Writes the whole working note named name for this project, as JSON text (an object or an array), replacing any note of that name; to add to a note, read it first. A note of what the user told carries told_by_user true and holds only what the user wrote: a figure the user did not write is refused. Notes belong to this project only.",
+      "purpose": "Writes the whole working note named name for this project, as JSON text (an object or an array), replacing any note of that name; to add to a note, read it first. A note of what the user told carries told_by_user true, holds only what the user wrote, and carries in user_asked their own words asking to keep it: a figure the user did not write, or a note they did not ask for, is refused. Notes belong to this project only.",
       "not_to_be_confused_with": [
         {
           "id": "tool:read_memory",
