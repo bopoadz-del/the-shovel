@@ -135,7 +135,8 @@ def test_dxf_takeoff_returns_the_recorded_quantities(tmp_path):
         {"area_m2": 12.0, "layer": "ROOMS", "perimeter_m": 14.0,
          "type": "polyline_area", "vertex_count": 4},
     ]
-    assert [v["volume_m3"] for v in r["estimated_volumes"]] == [180.0, 75.0, 37.6992, 36.0]
+    # No height_m is given here, so no volume is worked: a height is never assumed.
+    assert r["estimated_volumes"] == []
     assert r["total_area_m2"] == 109.566
     assert r["total_length_m"] == 83.779
     assert r["entity_count"] == 7
