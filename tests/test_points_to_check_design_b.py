@@ -25,7 +25,7 @@ from app.agents.base.tools import calculation_statement
 from app.agents.core.computed_answer import Call, answer_turn
 from app.agents.driver.sheet import _held_output, result_unit
 from app.agents.figure_sources import _calculator_quantities
-from app.agents.hats.design.formulas.design_code import HeldCodes, read_design_code
+from app.agents.base.formulas.design_code import HeldCodes, read_design_code
 from app.lib import formula_registry
 from app.lib.construction_formulas import format_user_calculation_answer, run_calculation
 

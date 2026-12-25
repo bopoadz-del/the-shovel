@@ -11,7 +11,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
-from app.agents.hats.design.formulas.design_code import US, HeldCodes, read_design_code
+from app.agents.base.formulas.design_code import US, HeldCodes, read_design_code
 
 _SERIES_FIGURE = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 

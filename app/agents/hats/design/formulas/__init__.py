@@ -6,7 +6,7 @@ package's own name.
 """
 from __future__ import annotations
 
-from app.agents.hats.design.formulas.design_code import (  # noqa: F401 -- the package's own names
+from app.agents.base.formulas.design_code import (  # noqa: F401 -- the package's own names
     EUROCODE,
     EUROCODE_PARTS,
     METRIC_TECHNICAL,

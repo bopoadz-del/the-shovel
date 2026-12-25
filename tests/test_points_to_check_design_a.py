@@ -33,7 +33,7 @@ from app.agents.hats.design.formulas.construction_formulas_structural_rc import 
 from app.agents.hats.design.formulas.construction_formulas_structural_steel import (
     _strengths_refusal, bolt_shear_capacity, steel_tension_capacity, weld_capacity,
 )
-from app.agents.hats.design.formulas.design_code import (
+from app.agents.base.formulas.design_code import (
     _US_NAMES, _annex_span, _code_words, _eurocode_at, _phrase_at, _what_is_named,
 )
 from app.agents.hats.design.formulas.support_condition import read_support, support_param

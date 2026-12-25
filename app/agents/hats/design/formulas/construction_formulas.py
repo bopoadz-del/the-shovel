@@ -8,7 +8,7 @@ from app.lib.formula_registry import Param, formula, written_in_full
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
-from app.agents.hats.design.formulas.design_code import US, HeldCodes, read_design_code
+from app.agents.base.formulas.design_code import US, HeldCodes, read_design_code
 
 #: The two forms of the modulus of elasticity.
 _MODULUS_CODES = HeldCodes("ACI 318-19", metric_technical=True)
