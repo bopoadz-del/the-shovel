@@ -116,11 +116,25 @@ async def test_series_ask_is_not_predispatched_to_the_forecaster(text):
 @requires_construction_kit
 @pytest.mark.asyncio
 @pytest.mark.parametrize("text", TOTAL_ASKS)
-async def test_total_ask_is_predispatched_to_the_forecaster(text):
+async def test_total_ask_reaches_the_forecaster_which_makes_up_no_curve(monkeypatch, text):
+    """A total and a number of months say nothing of how much falls in each:
+    the ask goes to the forecaster, which says what it needs, and no curve is
+    put in front of the model as if it had been given."""
+    from app.dependencies import get_block_instance
+
+    container, answers = get_block_instance("construction"), []
+    forecast = container.cash_flow_forecast
+
+    async def _kept(*args, **kwargs):
+        answers.append(await forecast(*args, **kwargs))
+        return answers[-1]
+
+    monkeypatch.setattr(container, "cash_flow_forecast", _kept)
     out = await rt._predispatch_remaining_deliverables(_Agent(), _turn(text), "proj")
-    assert out is not None
-    assert out["name"] == "cash_flow_forecast"
-    assert out["ok"] is True
+    assert out is None
+    [answer] = answers
+    assert answer["status"] == "error" and "monthly_values" in answer["error"]
+    assert not {"monthly_forecast", "s_curve_data"} & set(answer)
 
 
 # -- the guards in front of both dispatch points ----------------------------
