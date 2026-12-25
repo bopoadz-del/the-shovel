@@ -728,6 +728,10 @@ def _from_rows(figure: Figure, rows: list[Row], line: str, turn: Turn) -> dict[s
     """The source of the row that holds the figure. When several hold it
     equally, the one the figure's own line names, else the first with a
     source; the others are said in ``also``."""
+    from decimal import Decimal
+
+    from app.lib.formula_registry import written_in_full
+
     def key(row: Row) -> tuple[bool, bool, bool]:
         holder = _holder_of(row.source, turn)
         return ((row.value < 0) != figure.negative, not (holder and _named(line, holder)), not row.source.get("source"))
@@ -738,7 +742,7 @@ def _from_rows(figure: Figure, rows: list[Row], line: str, turn: Turn) -> dict[s
         entry["given"] = first.id
     if (first.value < 0) != figure.negative:
         # The sheet holds it with the other sign: traced, never credited.
-        entry = {"source": None, "traces_to": first.id, "held": f"{first.value:,.10g} {first.units[0]}".strip()}
+        entry = {"source": None, "traces_to": first.id, "held": f"{Decimal(written_in_full(first.value)):,f} {first.units[0]}".strip()}
 
     def who(source: dict[str, Any]) -> tuple[Any, ...]:
         return tuple(source.get(k) for k in ("source", "step", "doc_id", "doc_name", "formula"))

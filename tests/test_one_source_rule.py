@@ -560,3 +560,10 @@ def test_of_two_lines_that_hold_a_figure_the_one_the_answer_names_comes_first(li
     rows = [fs.Row(f"g{i}", 640.0, ("mm",), h.entry) for i, h in enumerate(held, 1)]
     got = fs._from_rows(fs._figure_given(640, "mm"), rows, line, fs.Turn(held, rows, "", False))
     assert got["doc_id"] == first[0] and [a["doc_id"] for a in got["also"]] == [second[0]]
+
+
+@pytest.mark.parametrize("value, written", [(1234567.890123, "1,234,567.890123"), (98765432.10987, "98,765,432.10987")])
+def test_what_a_step_holds_is_said_with_every_digit(value, written):
+    rows = [fs.Row("s1", -value, ("m",), {"source": pt.SOURCE_CALCULATOR, "step": "s1"})]
+    got = fs._from_rows(fs._figure_given(value, "m"), rows, "", fs.Turn([], rows, "", False))
+    assert (got["source"], got["held"]) == (None, f"-{written} m")
