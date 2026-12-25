@@ -12,7 +12,7 @@ whether the owner verified it. Every call returns a ``trace`` entry
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Sequence
 
 from app.agents.core.tool_registry import ToolCall, tool
 from app.core import llm_memory
@@ -32,15 +32,19 @@ NOTES_ARE = (
     "the standing terms its documents set for the whole project (such as a contract's "
     "advance, retention, payment time and damages, or the working week), and what the "
     "user tells you to remember about the project, in a note whose "
-    f'object carries "{llm_memory.TOLD_BY_USER}": true and holds only what the user wrote '
-    "(a figure the user did not write is refused). Keep each standing term with its value, "
+    f'object carries "{llm_memory.TOLD_BY_USER}": true, holds only what the user wrote '
+    f'(a figure the user did not write is refused) and carries in "{llm_memory.USER_ASKED}" the '
+    "user's own words asking you to keep it, copied word for word (without them it is refused). Keep each standing term with its value, "
     "document, page and revision, in a note of its own kind, the first time you find it. When "
     "a question turns on a standing term, read that note before you search: open the "
     "page it names and cite it, and look in the list of documents for a later revision or an "
     "amendment of that document; where there is one, read what it says of the term, give both "
     "and write the note again. Search further only when the note has no such term or the "
     "page no longer says it. A figure the user gave, one question's own figure, or one from a file "
-    "attached to a chat is not a standing term. A note is not verified until "
+    "attached to a chat is not a standing term: it is used in the question it was given for and "
+    "goes in no note unless the user asks you to keep it. A figure the user told you to keep "
+    "belongs to the item it was said for; where this question gives no figure of its own, say "
+    "it is missing, and offer the kept one as what the user said then, never as given now. A note is not verified until "
     "the owner keeps it; an answer that uses a note says it comes from the notes and "
     "whether it is verified. A figure from a note the user told you is shown as told "
     "by the user, never as verified; calculated figures always come from the tools at "
@@ -102,11 +106,17 @@ def _refused(call: ToolCall, op: str, error: str, name: Any = None) -> dict:
                       "bytes": 0, "turn": turn_of(call), "ok": False}}
 
 
-def _label(written_at: str, review: str, told: bool) -> str:
+def _label(written_at: str, review: str, told: bool, asked: Sequence[str] = ()) -> str:
     """The note's own record in words: when it was written, whether the user
-    told it, whether the owner verified it."""
+    told it, whether the owner verified it, and the user's words it was kept
+    for (or that a told note has none)."""
     by = "told by the user" if told else "not marked as told by the user"
-    return f"Your own note, written {written_at[:10]}, {by}, {llm_memory.verified_words(review)}."
+    label = f"Your own note, written {written_at[:10]}, {by}, {llm_memory.verified_words(review)}."
+    if not told:
+        return label
+    if not asked:
+        return label + " Nothing in it shows the user asked to keep it: it may be one earlier question's own figure."
+    return label + " Kept because the user wrote: " + "; ".join(f'"{words}"' for words in asked) + "."
 
 
 def users_words(call: ToolCall) -> list:
@@ -120,6 +130,14 @@ def users_words(call: ToolCall) -> list:
     said =[call.user_message] + [m.get("content") for m in (call.history or [])
                                   if isinstance(m, dict) and m.get("role") == "user"]
     return [t for t in said if isinstance(t, str) and t]
+
+
+#: The refusal a delegated turn reads when it writes a told note at all: it
+#: has none of the user's words to show that they asked.
+ASKED_ON_A_DELEGATED_TURN = (
+    f"this note is marked {llm_memory.TOLD_BY_USER}; a turn another turn delegated cannot see the user's own "
+    "words, so it cannot show that they asked to keep it; nothing was written. Say so in your reply: only the "
+    "turn the user wrote to, the one no turn delegated, can write this note")
 
 
 def told_on_a_delegated_turn(figures: list) -> str:
@@ -141,12 +159,14 @@ async def handle_write_memory(call: ToolCall) -> dict:
     name, turn = call.args.get("name"), turn_of(call)
     try:
         done = await off_loop(llm_memory.write_retrying, call.project_id or "", name,
-                              call.args.get("data"), turn, users_words(call))
+                              call.args.get("data"), turn, users_words(call), True)
     except llm_memory.ToldRefused as exc:
         # On a delegated turn the check had no user's words to hold the
         # figures against; the refusal says that, never that the user did
         # not give them.
         return _refused(call, "write", told_on_a_delegated_turn(exc.untold) if call.depth else str(exc), name)
+    except llm_memory.NotAskedRefused as exc:
+        return _refused(call, "write", ASKED_ON_A_DELEGATED_TURN if call.depth else str(exc), name)
     except llm_memory.MemoryRefused as exc:
         return _refused(call, "write", str(exc), name)
     return {"name": call.name, "ok": True,
@@ -167,7 +187,9 @@ async def handle_read_memory(call: ToolCall) -> dict:
         return _refused(call, "read", str(exc), name)
     told = llm_memory.told_by_user(note["data"])
     return {"name": call.name, "ok": True,
-            "result": {"status": "success", "note": _label(note["written_at"], note.get("review", ""), told),
+            "result": {"status": "success",
+                       "note": _label(note["written_at"], note.get("review", ""), told,
+                                      llm_memory.asked_words(note["data"])),
                        "name": note["name"], "written_at": note["written_at"],
                        "told_by_user": told, "data": note["data"]},
             "trace": {"memory": "read", "name": note["name"], "bytes": note["bytes"],
