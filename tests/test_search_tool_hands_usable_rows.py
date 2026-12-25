@@ -227,3 +227,27 @@ async def test_the_tool_hands_a_payload_within_the_runtime_cap(corpus, monkeypat
         assert "rows_withheld" not in payload
     else:
         assert payload["rows_withheld"] > 0
+
+
+# ── 4. a passage closes the sentence it ends in ──────────────────────────
+
+
+@pytest.mark.parametrize("first, other", [(14, 28), (7, 56)])
+@pytest.mark.parametrize("after", [0, 300])
+def test_a_clause_is_not_cut_before_its_last_words(first, other, after):
+    """The contract's clause gave one time for the advance and another for
+    each month; the passage stopped nine words short and only the first was
+    read, so every month was worked on the wrong wait."""
+    clause = (f"The engineer shall within {first} days after receiving a statement for the advance issue the advance "
+              f"certificate or within {other} days after receiving a statement issue the interim certificate.").split()
+    words = _filler(100) + clause + _filler(after, "next")
+    passage = doc_index._matching_passage(" ".join(words), "lorem55 lorem75 engineer", 100)
+    assert f"within {other} days after receiving a statement issue the interim certificate." in passage
+    assert "next" not in passage and passage.endswith("..." if after else "certificate.")
+
+
+@pytest.mark.parametrize("words, end, more, closes", [
+    ("a b c d e", 3, 2, 5), ("a b c d e", 3, 1, 3), ("long Sentence. b c d e f", 2, 2, 2), ("a b Sentence.) d e f g", 2, 2, 3),
+    ("a b No. 5 pipe laid here today", 2, 2, 2), ("a b Really? d e f g h", 2, 3, 3)])
+def test_where_a_cut_closes(words, end, more, closes):
+    assert doc_index._sentence_close(words.split(), end, more) == closes
