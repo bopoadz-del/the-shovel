@@ -175,3 +175,23 @@ async def test_the_first_to_be_ordered_is_on_top_and_undated_items_follow(late, 
     out = await ConstructionContainer().procurement_list_generator({}, {"line_items": rows})
     assert [i["item"] for i in out["procurement_list"]] == ["early", "late", "undated", "no lead"]
     assert "order_by_takes_off" not in out["procurement_list"][2] and out["items_without_a_lead_time"] == ["no lead"]
+
+
+@pytest.mark.parametrize("value", ["Read the limits in the inspection plan.", "Limits: clause 9 of the specification."])
+def test_the_line_that_says_where_the_limits_are_is_printed_only_when_there_is_one(value):
+    from app.agents.runtime import _format_commissioning_tool
+
+    test = {"system": "fire_protection", "test": "flow", "standard": "S", "acceptance_criteria": "not given",
+            "witness": "not given"}
+    without = _format_commissioning_tool({"tests": [test]})
+    assert without.endswith("limit: not given; witness: not given") and value not in without
+    assert _format_commissioning_tool({"tests": [test], "limits_to_find": value}) == without + "\n\n" + value
+
+
+@pytest.mark.parametrize("noc", ["NOC-7 of the harbour office", "NOC-12"])
+def test_a_requisition_prints_the_permit_it_was_given_and_no_other(noc):
+    from app.agents.runtime import _format_job_requisition
+
+    asked = {"jr_number": "JR-3", "title": "Welders", "scope": "Pipe racks"}
+    assert f"**NOC:** {noc}" in _format_job_requisition({**asked, "noc": noc}).splitlines()
+    assert "NOC" not in _format_job_requisition(asked)
