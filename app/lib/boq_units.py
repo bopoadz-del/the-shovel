@@ -153,8 +153,6 @@ def infer_unit(description: str) -> Optional[str]:
     """The unit this kind of work is usually measured in, for the suspect-unit
     note only: no line is priced or changed by it. None when no rule fits."""
     d = (description or "").strip()
-    if not d:
-        return None
     for unit, pats in _COMPILED:
         for p in pats:
             if p.search(d):
