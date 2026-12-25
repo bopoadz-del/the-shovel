@@ -407,3 +407,24 @@ def test_a_long_table_is_not_compared_row_by_row_with_itself(monkeypatch, rows):
     same_as_one = cp._one_of(range(rows))
     assert sum(same_as_one(f) for f in range(2 * rows)) == rows
     assert len(seen) <= 2 * 2 * rows
+
+
+# -- what the model is told ----------------------------------------------------
+
+@pytest.mark.parametrize("words", [
+    "plainly wrong against what any engineer knows, say so first",
+    "may be used only as a stated ASSUMPTION with its reason; the user may change it",
+    "Never invent a figure.", "use the project's documents first, then general knowledge"])
+def test_the_standing_rules_say_when_the_model_may_calculate_and_assume(words):
+    from app.agents.driver import context
+
+    assert words in context.standing_rules()
+
+
+@pytest.mark.parametrize("told", ["run_code run; write the result on the sheet as a given with source own_working",
+                                  "Run a platform formula with run_step."])
+def test_the_sheet_rules_and_its_tools_say_the_same(told):
+    assert told in loop._SHEET_RULES
+    offered = json.dumps(tools.sheet_schemas())
+    assert "even one division" not in loop._SHEET_RULES + offered
+    assert "own_working for a run_code result" in offered and "assumption for a general factor" in offered
