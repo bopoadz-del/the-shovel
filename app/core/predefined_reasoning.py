@@ -257,6 +257,8 @@ def build_schedule_plan(context: Dict[str, Any]) -> ExecutionPlan:
         "brief": _model_brief(p) or msg,
         "target_count": p.get("target_count", 200),
         "project_type": p.get("project_type"),
+        # The model states the type; the brief's wording is not read for it.
+        "read_by_model": bool(context.get("read_by_model")),
         "start_date": p.get("start_date"),
         "user_message": msg,
         "duration_overrides": duration_overrides or None,
@@ -429,6 +431,8 @@ def deliver_schedule(session: ProjectSession, deliverable: bool,
             parts.append(f"{key.replace('_', ' ').capitalize()}: {moved.get('old')} before, {moved.get('new')} now.")
     for problem in change.get("problems") or []:
         parts.append(f"Not changed: {problem}.")
+    if staged.get("project_note"):
+        parts.append(str(staged["project_note"]))
     if isinstance(staged.get("note"), str) and staged["note"].strip():
         # The door's own note on what it did not build (rows refused by id).
         parts.append(staged["note"].strip())
@@ -540,6 +544,7 @@ def build_histogram_plan(context: Dict[str, Any]) -> ExecutionPlan:
             "brief": brief,
             "target_count": p.get("target_count", 150),
             "project_type": p.get("project_type"),
+            "read_by_model": bool(context.get("read_by_model")),
             "start_date": p.get("start_date"),
             # The brief the caller wrote is what is built; the wording of the
             # turn's question decides nothing here.

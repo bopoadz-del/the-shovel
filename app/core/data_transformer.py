@@ -136,6 +136,10 @@ class DataTransformer:
             total = ce.get("total", ce.get("total_with_overhead"))
             text_parts.append(f"Estimated cost: {total}" if total is not None
                               else f"No cost estimate: {ce.get('error', 'no total was worked out')}")
+            for read in ce.get("candidates") or []:
+                places = "; ".join(f"page {at['page']}: {at['line']}" for at in read["places"])
+                why = read.get("more_than_one_way")
+                text_parts.append(f"Figure read, not priced: {read['written']} ({places})" + (f"; {why}" if why else ""))
             if ce.get("not_priced"):
                 text_parts.append(f"Not in that cost: {'; '.join(ce['not_priced'])}")
         

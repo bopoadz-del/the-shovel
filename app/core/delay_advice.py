@@ -76,48 +76,6 @@ _EXPLICIT_CLAIM = re.compile(
     re.IGNORECASE,
 )
 
-#: What a delay claim is for.
-_CLAIM_SUBJECT = (
-    r"(?:delays?|eot|extensions?\s+of\s+time|time\s+extensions?|prolongation|disruption|acceleration"
-    r"|loss\s+and\s+expense|(?:additional|extra|more)\s+(?:time|days|weeks)|\d+\s+(?:days|weeks))")
-#: Words between two parts of a request; a joining word starts another thing
-#: ("prepare a table of delays and claims" asks for a table).
-_WORDS = r"(?:(?!(?:of|on|about|with|and|or|from)\b)[\w'\u2019/&-]+\s+){0,%d}?"
-_MAKE = (r"(?:build|fil|prepar|draft|rais|submit|mak|lodg|compil|writ|assembl|pursu|issu|put\s+together|produc|creat"
-         r"|work\s+up|develop)(?:e|t?ing)?")
-_WANT = r"(?:want|need|wish|intend|plan|like|going|decided|ready|have|help\s+(?:me|us))"
-#: A claim asked for in other words: something made ("submit a prolongation
-#: cost claim", "prepare the EOT submission"), the act itself ("we want to claim
-#: prolongation costs", "claim the extension of time") or the paper wanted ("we
-#: need a prolongation claim"). A question about entitlement is not one.
-_ASKED_CLAIM = re.compile(
-    rf"\b{_MAKE}\s+{_WORDS % 5}(?:"
-    rf"{_CLAIM_SUBJECT}\s+{_WORDS % 3}(?:claims?|submissions?|applications?)\b"
-    rf"|(?:claims?|submissions?|applications?|case)\s+(?:for|of|on|covering)\s+{_WORDS % 4}{_CLAIM_SUBJECT}\b)"
-    rf"|(?:\b{_WANT}\s+to\s+|\b(?:we|i)(?:\s+will|\s+shall|['\u2019]ll)\s+|\bplease\s+|\blet(?:['\u2019]?s|\s+us)\s+|(?:^|[.;:!\n])\s*)"
-    rf"claim\s+{_WORDS % 5}{_CLAIM_SUBJECT}\b"
-    rf"|\b(?:we|i)(?:\s+(?:are|am)|['\u2019](?:re|m))\s+claiming\s+{_WORDS % 5}{_CLAIM_SUBJECT}\b"
-    rf"|\b(?:want|need|require|like)\s+(?:an?|the|our)\s+{_CLAIM_SUBJECT}\s+{_WORDS % 2}(?:claim|submission|application)\b",
-    re.IGNORECASE)
-#: "Prepare the claim": a request once the message says what it is for.
-_MAKE_THE_CLAIM = re.compile(rf"\b{_MAKE}\s+(?:the|our|this|that|my|your)\s+claims?\b", re.IGNORECASE)
-_ABOUT_DELAY = re.compile(rf"\b{_CLAIM_SUBJECT}\b", re.IGNORECASE)
-#: Words before it that take the request back.
-_REFUSED = re.compile(
-    r"(?:\b(?:not|never|without|cannot|no\s+need\s+to|instead\s+of|rather\s+than)|n['\u2019]t)\s+(?:[\w'\u2019]+\s+){0,3}$",
-    re.IGNORECASE)
-
-
-def _claim_is_asked_for(text: str) -> bool:
-    """True when the message asks for a delay claim to be made."""
-    if _EXPLICIT_CLAIM.search(text):
-        return True
-    asked = list(_ASKED_CLAIM.finditer(text))
-    if _ABOUT_DELAY.search(text):
-        asked += _MAKE_THE_CLAIM.finditer(text)
-    return any(not _REFUSED.search(text[:m.start()]) for m in asked)
-
-
 _EOT_ONLY = re.compile(
     r"\b(?:"
     r"extension\s+of\s+time"
@@ -175,7 +133,7 @@ def classify_delay(text: str) -> DelayKind:
         return DelayKind.CONCURRENT
     if _CULPABLE.search(raw):
         return DelayKind.CULPABLE
-    if _claim_is_asked_for(raw):
+    if _EXPLICIT_CLAIM.search(raw):
         return DelayKind.CLAIM
     has_eot = bool(_EOT_ONLY.search(raw))
     has_cost = bool(_COST_ONLY.search(raw))

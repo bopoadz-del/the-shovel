@@ -405,15 +405,6 @@ _DOMAIN_TOOLS: Dict[Domain, List[str]] = {
 }
 
 
-def _claim_workflow_refused(template_id: Optional[str], user_message: str) -> bool:
-    """True when the best match is the delay-to-claim workflow and the message
-    does not ask for a claim: a reported slip, or a question about a delay
-    term, is not one."""
-    from app.core.delay_advice import DelayKind, classify_delay
-
-    return template_id == "delay_to_claim" and classify_delay(user_message) != DelayKind.CLAIM
-
-
 class TemplateMatcher:
     """Match user messages to multi-domain workflow templates."""
 
@@ -471,13 +462,11 @@ class TemplateMatcher:
     def best_match(
         self, user_message: str, threshold: float = TEMPLATE_MATCH_FLOOR
     ) -> Optional[str]:
-        """Return the best matching template ID, or None if it is below the
-        threshold or is a claim workflow nobody asked for."""
+        """Return the best matching template ID, or None if below threshold."""
         matches = self.match(user_message)
-        if not matches or matches[0][1] < threshold:
-            return None
-        best = matches[0][0]
-        return None if _claim_workflow_refused(best, user_message) else best
+        if matches and matches[0][1] >= threshold:
+            return matches[0][0]
+        return None
 
     def get_matched_template(
         self, user_message: str, threshold: float = TEMPLATE_MATCH_FLOOR
@@ -825,7 +814,7 @@ class CrossDomainReasoner:
         itself. That works exactly until a second consumer trusts the field.
         The gate belongs in the funnel, not in whichever caller remembers it.
         """
-        from app.core.delay_advice import claims_builder_permitted
+        from app.core.delay_advice import DelayKind, classify_delay, claims_builder_permitted
 
         template_scores = self.template_matcher.match(user_message)
         best_score = template_scores[0][1] if template_scores else 0.0
@@ -834,7 +823,9 @@ class CrossDomainReasoner:
             if template_scores and best_score >= TEMPLATE_MATCH_FLOOR
             else None
         )
-        if _claim_workflow_refused(best_template, user_message):
+        kind = classify_delay(user_message)
+        # A reported slip is not a delay-to-claim workflow.
+        if best_template == "delay_to_claim" and kind != DelayKind.CLAIM:
             best_template = None
 
         source_domains, additional_domains = self.intent_detector.detect_domains(

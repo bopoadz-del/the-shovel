@@ -1705,23 +1705,21 @@ class ConstructionBoqMixin:
         if not rates:
             return {"status": "error",
                     "error": f"No rates supplied. {asked} Missing: {', '.join(rate_names.values())}"}
-        unread = list(quantities.get("unread") or [])
         overheads = {rates[k] for k in ("overhead_percent", "overhead_pct") if rates.get(k) is not None}
         if len(overheads) > 1:
             return {"status": "error", "error": "overhead_percent and overhead_pct are given and differ; give one."}
         if not concrete and not steel:
-            return {"status": "error", "not_read": unread,
-                    "error": "No cost was worked out: no concrete volume (m3) and no steel weight is stated. "
-                             "An area or a length is not turned into a volume without the thickness."
-                             + (f" Not used: {'; '.join(unread)}." if unread else "")}
+            return {"status": "error",
+                    "error": "No cost was worked out: no concrete volume (m3) and no steel weight is given. "
+                             "An area or a length is not turned into a volume without the thickness."}
 
         used = {}
         ratio = rates.get("rebar_kg_per_m3")
         if not steel and concrete and ratio:
             steel, used["rebar_kg_per_m3"] = concrete * ratio, ratio
         amounts, not_priced, missing = {}, [], []
-        for thing, quantity, wanted in (("concrete", concrete, "no concrete volume in m3 is stated"),
-                                        ("steel", steel, "no steel weight is stated; give it, or rebar_kg_per_m3")):
+        for thing, quantity, wanted in (("concrete", concrete, "no concrete volume in m3 is given"),
+                                        ("steel", steel, "no steel weight is given; give it, or rebar_kg_per_m3")):
             rate = rates.get(rate_names[thing])
             if not quantity:
                 amounts[thing] = None
@@ -1731,8 +1729,7 @@ class ConstructionBoqMixin:
             else:
                 amounts[thing], used[rate_names[thing]] = quantity * rate, rate
         if missing:
-            return {"status": "error", "error": f"No rate for a stated quantity. {asked} Missing: {', '.join(missing)}"}
-        not_priced += unread
+            return {"status": "error", "error": f"No rate for a given quantity. {asked} Missing: {', '.join(missing)}"}
 
         subtotal = sum(a for a in amounts.values() if a is not None)
         percent = float(overheads.pop()) if overheads else 0.0

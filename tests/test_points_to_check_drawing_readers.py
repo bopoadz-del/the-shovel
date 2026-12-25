@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 from app.agents.base import project_files
+from app.agents.driver import routes as driver_routes
 from app.blocks import BLOCK_REGISTRY, smart_orchestrator
 from app.blocks._procedure_routing import PROCEDURE_ROUTING_ADDITIONS
 from app.blocks.drawing_qto import (
@@ -27,16 +28,15 @@ from app.blocks.drawing_qto import (
 )
 from app.blocks.project_dashboard import ProjectDashboardBlock
 from app.containers.construction import ConstructionContainer
-from app.containers import construction as construction_package
 from app.containers.construction import documents as construction_documents
+from app.containers.construction import schedule as schedule_module
 from app.containers.construction import stated_quantities
 import app.core.construction_knowledge as construction_knowledge
 import app.core.cross_domain_reasoner as cross_domain_reasoner
-import app.core.delay_advice as delay_advice
 import app.core.doc_types as doc_types
 import app.core.word_match as word_match
 import app.core.workflow_templates as workflow_templates
-from app.core import doc_standing, site_vocab, upload_limits
+from app.core import doc_standing, predefined_reasoning, site_vocab, upload_limits
 from app.core.cad_formats import DWG_NOT_SUPPORTED
 from app.core.cm_domain_status import panels_to_domain_status
 from app.core.cm_step_aliases import STEP_TO_TARGET
@@ -53,6 +53,7 @@ from app.core.dependency_graph import (
 from app.core.drawing_chunk_classifier import _looks_like_dimension_table
 from app.document_engine.reasoner import DocumentReasoner
 from app.infra.monitoring import MonitoringBlock
+from app.schemas.project_session import ProjectSession
 from app.schemas.schedule import ScheduleScope
 
 MM, M, KM, YARDS, DECIMETRES, NO_UNIT = 4, 6, 7, 10, 14, 0
@@ -310,9 +311,16 @@ def test_word_pattern_of_nothing_matches_nothing(blank):
     assert not word_match.has_word(blank, "any text at all 12")
 
 
-@pytest.mark.parametrize("name, words", [("SlabLayout", "Slab Layout"), ("RoofBeamPLAN", "Roof Beam PLAN")])
+@pytest.mark.parametrize("name, words", [
+    ("SlabLayout", "Slab Layout"), ("RoofBeamPLAN", "Roof Beam PLAN"), ("Slabv2", "Slab v2"), ("Slabrev14", "Slab rev14"),
+    ("Slabvault", "Slabvault")])
 def test_name_words_parts_joined_up_words(name, words):
     assert word_match.name_words(name) == words
+
+
+@pytest.mark.parametrize("name, words", [("GRPpipe", "GRP pipe"), ("2Dview_L3", "2D view_L3"), ("Slab", "Slab"), ("STRslabv2", "STR slab v2")])
+def test_small_letters_after_a_short_form_are_another_word(name, words):
+    assert word_match._short_form_words(name) == words
 
 
 @pytest.mark.parametrize("name, kind", [
@@ -344,37 +352,74 @@ def test_name_words_parts_joined_up_words(name, words):
     ("Hazardous zones.pdf", "safety_audit"),
     ("contractorlist.pdf", "drawing"),             # a contractor is not a contract
     ("disclaimer.pdf", "drawing"),                 # "claim" inside "disclaimer"
+    # small letters after a short form in capitals, or after a digit and a capital
+    ("IFCmodel.pdf", "bim"),
+    ("3Dmodel.pdf", "bim"),
+    ("BIMmodel_L2.pdf", "bim"),
+    ("MEPspec.pdf", "specification"),
+    ("MEPbill.pdf", "bom"),
+    ("HSEaudit.pdf", "safety_audit"),
+    ("NCRphotos.pdf", "image"),
+    ("GCterms.pdf", "contract"),
+    # a version at the end
+    ("ProjectModelv2.nwd", "bim"),
+    ("STRmodelv12.pdf", "bim"),
+    ("Doorspecrev3.pdf", "specification"),
+    # joined with no capital at all: to a word that can stand alone, or to a piece of one
+    ("concretetest.pdf", "report"),
+    ("cubetests.pdf", "report"),
+    ("doorspecs.pdf", "specification"),
+    ("billofquantities.pdf", "bom"),
+    ("specsheet.pdf", "specification"),
+    ("Composite deck.pdf", "drawing"),
+    ("Contest.pdf", "drawing"),
+    ("Photovoltaic layout.pdf", "drawing"),
+    ("Specimen beams.pdf", "drawing"),
 ])
 def test_a_file_is_sorted_by_whole_words_of_its_name(name, kind):
     assert asyncio.run(ConstructionContainer()._classify_document("/files/" + name)) == kind
 
 
 @pytest.mark.parametrize("brief, kind", [
-    ("A clinic with double glazed windows", "building"),            # "wind" inside "windows"
-    ("A school frame checked for wind load", "building"),           # wind is a load here
     ("A two-storey villa", "building"),
-    ("A small bridge over a wadi", "infrastructure"),               # "mall" inside "small"
-    ("A broader footbridge", "infrastructure"),
     ("Railway sidings and a tunnel", "infrastructure"),
     ("An offshore wind farm of 12 turbines", "wind_farm"),
-    ("Foundations for six wind turbines", "wind_farm"),
-    ("A PV plant of 40 hectares", "solar_plant"),
+    ("A solar field of 40 hectares", "solar_plant"),
     ("Two data halls", "data_center"),
-    ("Office tower with solar control glazing", "building"),        # the sun is kept out here
-    ("Hospital with rooftop PV panels", "building"),                # the panels come with the hospital
-    ("Solar shading to a school", "building"),
-    ("Solar film for a hotel", "building"),
-    ("Clinic with a 2 MW solar plant", "building"),                 # the plant serves the clinic
-    ("50 MW solar farm with an office", "solar_plant"),             # the office comes with the farm
-    ("Rooftop solar for a warehouse", "solar_plant"),
-    ("30 MW wind facility", "wind_farm"),
-    ("A windpower scheme", "wind_farm"),
-    ("Generation plant using wind, 8 MW", "wind_farm"),
-    ("Wind tunnel test hall", "infrastructure"),
-    ("Highway with a toll office", "infrastructure"),
 ])
-def test_a_brief_is_read_by_whole_words(brief, kind):
+def test_a_brief_still_gives_a_type_where_no_model_states_one(brief, kind):
     assert ConstructionContainer._detect_project_type_from_brief(brief) == kind
+
+
+def _staged(brief, params, read_by_model):
+    """What the schedule workflow builds from a typed programme (no model call)."""
+    session = ProjectSession.new("types", user_id="tester")
+    context = {"message": brief, "params": params, "read_by_model": read_by_model}
+    out = asyncio.run(predefined_reasoning.run_workflow("generate_wbs", context, session))
+    return out, session.data.get("wbs") or {}
+
+
+_PROGRAMME = "Piling 2031-03-02 to 2031-03-12\nRaft 2031-03-15 to 2031-03-29\nFrame 2031-04-01 to 2031-05-20"
+
+
+@pytest.mark.parametrize("project, params, kind", [
+    ("A 300-bed hospital, rooftop PV, 3 MW standby generators", {}, None),
+    ("Office tower, 8 MW demand, wind turbulence study", {}, None),
+    ("A 300-bed hospital, rooftop PV, 3 MW standby generators", {"project_type": "hospital"}, "hospital"),
+    ("Office tower, 8 MW demand", {"project_type": "building"}, "building"),
+])
+def test_the_model_states_the_type_and_the_brief_is_not_read_for_it(project, params, kind):
+    out, wbs = _staged(project + "\n" + _PROGRAMME, params, True)
+    assert out["status"] != "error" and len(wbs["activities"]) == 3     # the schedule is still built
+    assert wbs["project_type"] == kind and wbs["scaffold"]["project_type_inferred"] is False
+    note = wbs["project_note"]
+    assert note in out["answer"] and (f"as given: {kind}" in note if kind else "project_type" in note and "not given" in note)
+    assert schedule_module._project_note(params.get("project_type")) == note
+    # the older path, where nobody states it, still reads the brief and says it did
+    _out, older = _staged(project + "\n" + _PROGRAMME, {}, False)
+    assert older["project_type"] and older["scaffold"]["project_type_inferred"] is True
+    assert "project_note" not in older
+    assert "project_type" in driver_routes.card_inputs("generate_wbs")
 
 
 # ── L2-093, L2-062, L2-078: no project's own wording in a keyword list ──────
@@ -385,11 +430,7 @@ def test_a_brief_type_is_read_from_kinds_of_work_only(brief):
     """Every phrase of the list is a kind of work: none holds a number (a
     milestone or station code is a project's own)."""
     function = ConstructionContainer._detect_project_type_from_brief
-    listed = [w for words in construction_package._WORKS.values() for w in words]
-    assert "tunnel" in listed and "hospital" in listed
-    assert [w for w in listed if any(ch.isdigit() for ch in w)] == []
-    # a phrase with no kind of work in it falls to the general building type
-    assert function(brief) == "building"
+    assert function(brief) == "building"            # nothing in it names a kind of work
 
 
 @pytest.mark.parametrize("action, subjects", [
@@ -498,7 +539,24 @@ def test_a_table_with_money_in_it_is_not_a_size_table(money):
     ("NCR Report 22.pdf", "ncr"),
     ("NCR-012 Report.pdf", "ncr"),
     ("Report NCR 12.pdf", "ncr"),
-    ("NCR closeout report.pdf", "ncr"),
+    ("Test report NCR-4.pdf", "ncr"),
+    ("AB-07-NCR-031 Report.pdf", "ncr"),
+    ("NCR reports register.pdf", "ncr"),
+    # a report that mentions them states two kinds: the user is asked, or it is the report
+    ("Monthly report NCR status.pdf", "unrecognised"),
+    ("Progress report and NCR summary.pdf", "unrecognised"),
+    ("Monthly NCR report.pdf", "unrecognised"),
+    ("NCR closeout report.pdf", "unrecognised"),
+    ("Monthly report - NCRs.pdf", "report"),
+    ("Quarterly report with NCRs.pdf", "report"),
+    ("NCRs.pdf", "ncr"),
+    # the form's index beside another kind's word: the user is asked
+    ("01_MAR_Paint specification.pdf", "unrecognised"),
+    ("12 MAR Tiles contract item.pdf", "unrecognised"),
+    ("07-MAR-Drawing details of doors.pdf", "unrecognised"),
+    ("SITE REPORT 14 MAR 2025.pdf", "report"),
+    ("2025_03_MAR_report.pdf", "report"),
+    ("Site report 3rd Mar.pdf", "report"),
     ("NCR weekly report.pdf", "report"),              # a week's report about them
     ("Inspection report.pdf", "unrecognised"),
     ("Progress report Mar-25.pdf", "report"),
@@ -518,6 +576,20 @@ def test_a_name_gives_the_kind_it_states(name, kind):
     assert doc_types.classify(name)["name"] == kind
 
 
+@pytest.mark.parametrize("name, belongs", [
+    ("NCR Report 22", True), ("NCR-012 Report", True), ("Report_NCR_12", True), ("Monthly report NCR status", False),
+    ("Report on NCR", False)])
+def test_a_wider_word_belongs_only_beside_the_narrower_one(name, belongs):
+    assert doc_types._belongs_to(["ncr"], ["report", "weekly"], name) is belongs
+
+
+@pytest.mark.parametrize("name, kind, score, several", [
+    ("Drawing details", "drawing", 2, False), ("Details", "drawing", 2, True), ("Drawing detail", "drawing", 4, False)])
+def test_a_plural_states_a_kind_once(name, kind, score, several):
+    row = {r["type"]["name"]: r for r in doc_types._scored(name, "", "")}[kind]
+    assert (row["name_score"], row["several"]) == (score, several)
+
+
 @pytest.mark.parametrize("text, left", [
     ("log 14 mar 2031", "log  "),
     ("log 2031 mar 09", "log  "),
@@ -531,7 +603,8 @@ def test_without_dates_takes_out_dates_only(text, left):
 
 
 @pytest.mark.parametrize("text, left", [
-    ("log 2031 mar", "log  "), ("log Mar-31", "log  "), ("log Mar", "log  "), ("log MAR", "log MAR"),
+    ("log 2031 mar", "log  "), ("log Mar-31", "log  "), ("log 07-MAR", "log 07-MAR"), ("log 7 Mar", "log  "),
+    ("log 2031_03_MAR", "log  "), ("log Mar", "log  "), ("log MAR", "log MAR"),
     ("log MAR-014", "log MAR-014"), ("log Mar-014", "log Mar-014")])
 def test_without_dates_takes_out_parts_of_dates_when_asked(text, left):
     assert doc_types._without_dates(text, parts_too=True) == left
@@ -614,6 +687,13 @@ def test_the_shipped_standing_table(monkeypatch, doc_type, role, kind):
     ("dispute_resolution", "It shall be referred to arbitration", True),
     ("liquidated_damages", "The rate of delay damages", True),
     ("termination", "Notice at the end of the month", False),
+    ("termination", "Notice of termination", True),
+    ("retention", "Release of the retention", True),
+    # near each other the other way round, but not joined
+    ("termination", "The Contractor shall give notice prior to terminating cables at the switchgear", False),
+    ("termination", "Notice for hot works shall be given before cable terminations are made", False),
+    ("payment_terms", "The certificate shall be displayed where wages are paid", False),
+    ("termination", "Notice of the end of the month", False),
 ])
 def test_a_clause_is_found_by_whole_words(clause, text, found):
     assert bool(construction_documents._clause_matches(clause, text)) is found
@@ -645,13 +725,33 @@ def _drawing_pdf(path: Path, *pages: str) -> str:
     return str(path)
 
 
-def _priced(path: str, rates) -> dict:
+def _table_pdf(path: Path, *pages) -> str:
+    """One page per list of rows, one cell of a row to a column."""
+    doc = fitz.open()
+    for rows in pages:
+        page = doc.new_page()
+        for y, row in enumerate(rows):
+            for x, cell in enumerate(row):
+                page.insert_text((40 + 160 * x, 60 + 16 * y), cell, fontsize=9)
+    doc.save(str(path))
+    doc.close()
+    return str(path)
+
+
+_RATES = {"concrete_usd_per_m3": 130, "steel_usd_per_kg": 1.1}
+
+
+def _priced(path: str, rates=None, quantities=None) -> dict:
     return asyncio.run(ConstructionContainer().process_document(
-        {}, {"file_path": path, "doc_type": "drawing", "rates": rates}))
+        {}, {"file_path": path, "doc_type": "drawing", "rates": rates, "quantities": quantities}))
+
+
+def _given(material, quantity, unit, read_from="page 1"):
+    return {"material": material, "quantity": quantity, "unit": unit, "read_from": read_from}
 
 
 @pytest.mark.parametrize("volume, steel_kg, concrete, steel", [(20, "1,500", 100.0, 1.2), (12.5, "800", 85.5, "0.9")])
-def test_a_drawing_is_priced_at_the_rates_given(tmp_path, monkeypatch, volume, steel_kg, concrete, steel):
+def test_a_drawing_is_priced_on_the_quantities_and_rates_given(tmp_path, monkeypatch, volume, steel_kg, concrete, steel):
     kept: dict = {}
 
     class _Cache:
@@ -661,18 +761,21 @@ def test_a_drawing_is_priced_at_the_rates_given(tmp_path, monkeypatch, volume, s
             return {"cached": params["key"] in kept, "value": kept.get(params["key"])}
 
     monkeypatch.setitem(BLOCK_REGISTRY, "cache_manager", _Cache)
-    container = ConstructionContainer()
     path = _drawing_pdf(tmp_path / "slab.pdf", f"SLAB CONCRETE {volume} m3\nREINFORCEMENT {steel_kg} kg")
     rates = {"concrete_usd_per_m3": concrete, "steel_usd_per_kg": steel}
-    priced = asyncio.run(container.process_document({}, {"file_path": path, "doc_type": "drawing", "rates": rates}))
-    # the m3 stated x the concrete rate + the kg stated x the steel rate
+    rows = [_given("concrete", volume, "m3", "page 1, line 1"), _given("steel", steel_kg, "kg", "page 1, line 2")]
+    priced = _priced(path, rates, rows)
+    # the m3 given x the concrete rate + the kg given x the steel rate
     total = round(volume * concrete + float(steel_kg.replace(",", "")) * float(steel), 2)
     assert priced["cost_estimate"]["total"] == total
     assert priced["cost_estimate"]["not_priced"] == []
-    # the same file with no rates is not answered from the priced result, and is not called an estimate
-    bare = asyncio.run(container.process_document({}, {"file_path": path, "doc_type": "drawing"}))
+    assert priced["cost_estimate"]["priced_from"] == rows
+    # the same file with other quantities, or with none, is not answered from the priced result
+    assert _priced(path, rates, rows[:1])["cost_estimate"]["total"] == round(volume * concrete, 2)
+    bare = _priced(path)
     assert bare["cost_estimate"]["status"] == "error"
     assert "concrete_usd_per_m3" in bare["cost_estimate"]["error"]
+    container = ConstructionContainer()
     advice = [" ".join(container._generate_doc_recommendations(d)) for d in (priced, bare)]
     assert ["cost estimate was derived" in a for a in advice] == [True, False]
     texts = [DataTransformer()._construction_to_text(d)["text"] for d in (priced, bare)]
@@ -680,45 +783,96 @@ def test_a_drawing_is_priced_at_the_rates_given(tmp_path, monkeypatch, volume, s
     assert "Estimated cost" not in texts[1] and "No cost estimate" in texts[1]
 
 
-@pytest.mark.parametrize("text, named", [
-    ("GROUND FLOOR SLAB AREA 240 m2", "no concrete volume"),
-    ("HALL 12.0m x 9.0m", "no concrete volume"),
-    ("EXCAVATION FOR CONCRETE FOOTINGS 50 m3", "no concrete volume"),
-    ("SLAB 36 m3", "SLAB 36 m3 (page 1): not said to be concrete"),
-    ("SLAB CONCRETE 36,5 m3", "more than one way"),
+@pytest.mark.parametrize("text, written", [
+    ("SLAB CONCRETE 36 m3", ["36 m3"]),                                     # even the plainest line is not picked
+    ("GROUND FLOOR SLAB AREA 240 m2", []),
+    ("ONE SET OF CUBES SHALL BE TAKEN PER 50 m3 OF CONCRETE", ["50 m3"]),
+    ("MAX. CONCRETE POUR VOLUME 100 m3", ["100 m3"]),
+    ("EXISTING CONCRETE SLAB 12 m3 TO BE DEMOLISHED", ["12 m3"]),
+    ("STEEL MONORAIL SWL 5 t", ["5 t"]),
+    ("CONCRETE PER PILE 3.2 m3, 40 PILES", ["3.2 m3"]),
+    ("CONCRETE IN RAFT 1 250 m3", ["1 250 m3"]),
 ])
-def test_a_drawing_that_states_no_concrete_or_steel_is_not_priced(tmp_path, text, named):
-    r = _priced(_drawing_pdf(tmp_path / "plan.pdf", text), {"concrete_usd_per_m3": 130, "steel_usd_per_kg": 1.1})
-    assert "total" not in r["cost_estimate"]
-    assert named in r["cost_estimate"]["error"]
-    assert "Estimated cost" not in DataTransformer()._construction_to_text(r)["text"]
+def test_no_quantity_is_picked_out_of_a_drawings_words(tmp_path, text, written):
+    r = _priced(_drawing_pdf(tmp_path / "plan.pdf", text), _RATES)
+    estimate = r["cost_estimate"]
+    assert "total" not in estimate and estimate["needs_input"] == ["quantities"]
+    assert "read_from" in estimate["error"]
+    assert [c["written"] for c in estimate["candidates"]] == written
+    assert [c["places"] for c in estimate["candidates"]] == [[{"page": 1, "line": text}]] * len(written)
+    told = DataTransformer()._construction_to_text(r)["text"]
+    assert "Estimated cost" not in told
+    assert [w for w in written if f"Figure read, not priced: {w} (page 1: {text})" not in told] == []
     assert "cost estimate was derived" not in " ".join(ConstructionContainer()._generate_doc_recommendations(r))
 
 
-@pytest.mark.parametrize("pages, rates, total, left_out", [
-    # 36 x 130; the drawing states no steel, so none is priced
-    (["SLAB CONCRETE 36 m3"], {}, 4680.0, "steel"),
-    (["36 m3 of concrete"], {}, 4680.0, "steel"),
-    (["SLAB C30/37\n36\nm3"], {}, 4680.0, "steel"),
+@pytest.mark.parametrize("unit_first, numbers", [(True, [None, None]), (False, [36.0, 4200.0])])
+def test_a_table_is_read_by_its_rows_in_either_column_order(tmp_path, unit_first, numbers):
+    def row(name, unit, quantity):
+        return [name, unit, quantity] if unit_first else [name, quantity, unit]
+
+    path = _table_pdf(tmp_path / "table.pdf", [row("Description", "Unit", "Qty"), row("Concrete grade 40", "m3", "36"),
+                                               row("Reinforcement grade 500", "kg", "4200")])
+    read = _priced(path, _RATES)["cost_estimate"]["candidates"]
+    assert [c.get("number") for c in read] == numbers
+    assert [bool(c.get("more_than_one_way")) for c in read] == [unit_first] * 2
+    assert [c["places"][0]["line"] for c in read] == [
+        " | ".join(row("Concrete grade 40", "m3", "36")), " | ".join(row("Reinforcement grade 500", "kg", "4200"))]
+    # 36 x 130 + 4200 x 1.1
+    given = [_given("concrete", 36, "m3"), _given("steel", 4.2, "t")]
+    assert _priced(path, _RATES, given)["cost_estimate"]["total"] == 9300.0
+
+
+@pytest.mark.parametrize("quantities, rates, total, left_out", [
+    # 36 x 130; no steel is given, so none is priced
+    ([_given("concrete", 36, "m3")], {}, 4680.0, "steel"),
     # 36 x 130 + 36 x 100 x 1.1
-    (["SLAB CONCRETE 36 m3"], {"rebar_kg_per_m3": 100}, 8640.0, None),
-    # (40 + 6) x 130: the parts once, with or without their total
-    (["RAFT CONCRETE 40 m3\nWALL CONCRETE 6 m3\nTOTAL CONCRETE 46 m3"], {}, 5980.0, "steel"),
-    (["RAFT CONCRETE 40 m3", "WALL CONCRETE 6 m3"], {}, 5980.0, "steel"),
+    ([_given("concrete", 36, "m3")], {"rebar_kg_per_m3": 100}, 8640.0, None),
+    # (40 + 6) x 130
+    ([_given("concrete", 40, "m3"), _given("Concrete", "6", "m\u00b3")], {}, 5980.0, "steel"),
     # 4.2 t = 4200 kg x 1.1
-    (["REBAR 4.2 t"], {}, 4620.0, "concrete"),
+    ([_given("steel", 4.2, "t")], {}, 4620.0, "concrete"),
     # 15 and 10 percent on 36 x 130
-    (["SLAB CONCRETE 36 m3"], {"overhead_pct": 15}, 5382.0, "steel"),
-    (["SLAB CONCRETE 36 m3"], {"overhead_percent": 10}, 5148.0, "steel"),
+    ([_given("concrete", 36, "m3")], {"overhead_pct": 15}, 5382.0, "steel"),
+    ([_given("concrete", 36, "m3")], {"overhead_percent": 10}, 5148.0, "steel"),
 ])
-def test_only_what_a_drawing_states_is_priced(tmp_path, pages, rates, total, left_out):
-    r = _priced(_drawing_pdf(tmp_path / "plan.pdf", *pages),
-                {"concrete_usd_per_m3": 130, "steel_usd_per_kg": 1.1, **rates})
+def test_only_what_is_given_is_priced(tmp_path, quantities, rates, total, left_out):
+    r = _priced(_drawing_pdf(tmp_path / "plan.pdf", "WALL CONCRETE 999 m3"), {**_RATES, **rates}, quantities)
     estimate = r["cost_estimate"]
     assert estimate["total"] == total
     assert [n.split(":")[0] for n in estimate["not_priced"]] == ([left_out] if left_out else [])
-    text = DataTransformer()._construction_to_text(r)["text"]
-    assert ("Not in that cost" in text) is bool(left_out)
+    assert ("Not in that cost" in DataTransformer()._construction_to_text(r)["text"]) is bool(left_out)
+
+
+@pytest.mark.parametrize("row, why", [
+    (_given("soil", 4, "m3"), "material"),
+    (_given("steel", 4, "m3"), "kg or t"),
+    (_given("concrete", 4, "kg"), "given in m3"),
+    (_given("concrete", "1 250", "m3"), "'1 250'"),
+    (_given("concrete", "36,5", "m3"), "'36,5'"),
+    (_given("concrete", 0, "m3"), "more than 0"),
+    (_given("concrete", True, "m3"), "True"),
+    (_given("concrete", 4, "m3", " "), "read_from"),
+    ("36 m3", "material"),
+])
+def test_a_quantity_that_cannot_be_used_is_refused_by_its_row(tmp_path, row, why):
+    got, reason = stated_quantities.quantities_given([_given("concrete", 5, "m3"), row])
+    assert got == {} and "row 2" in reason and why in reason
+    estimate = _priced(_drawing_pdf(tmp_path / "p.pdf", "SLAB 8 m3"), _RATES, [row])["cost_estimate"]
+    assert "total" not in estimate and why in estimate["error"]
+    assert [c["written"] for c in estimate["candidates"]] == ["8 m3"]
+
+
+@pytest.mark.parametrize("params, needs, said", [
+    ({}, ["quantities", "rates"], "steel_usd_per_kg"),
+    ({"quantities": [_given("concrete", 5, "m3")]}, ["rates"], "concrete_usd_per_m3"),
+    ({"rates": {"concrete_usd_per_m3": "x"}, "quantities": [_given("concrete", 5, "m3")]}, ["rates"], "not a number"),
+])
+def test_the_cost_names_the_inputs_it_needs(params, needs, said):
+    estimate = ConstructionContainer()._drawing_cost(params, [])
+    assert estimate["needs_input"] == needs and said in estimate["error"]
+    assert stated_quantities.quantities_given(None) == ({}, "")
+    assert stated_quantities.quantities_given({"a": 1})[0] == {}
 
 
 @pytest.mark.parametrize("quantities, rates, said", [
@@ -740,76 +894,69 @@ def test_a_rate_of_zero_is_a_rate_given(rates, total):
     assert estimate["rates_used"] == rates
 
 
-def _stated(text):
-    return [(r["material"], r["quantity"], r["unit"]) for r in stated_quantities.stated_quantities(text)]
-
-
-@pytest.mark.parametrize("text, rows", [
-    ("CONCRETE TO FOOTINGS 50 m3", [("concrete", 50.0, "m3")]),
-    ("CONCRETE BLOCKWORK 12 m3", [("other", 12.0, "m3")]),
-    ("CAST IN PLACE CONCRETE 7.5 cu.m, REBAR 0.9 t", [("concrete", 7.5, "m3"), ("steel", 900.0, "kg")]),
-    ("PUMP CONCRETE 40 m3/h; REBAR 120 kg/m3", []),
-    ("VOLUME 9 m3", [("", 9.0, "m3")]),
-    ("CEMENT 400 kg", []),
-    # the unit before its figure, and a figure on each side of it
-    ("CONCRETE (m3): 36", [("concrete", 36.0, "m3")]),
-    ("CONCRETE m3 8.5\nEXCAVATION m3 20", [("concrete", 8.5, "m3"), ("other", 20.0, "m3")]),
-    ("CONCRETE GRADE 30 m3 36", [("concrete", None, "m3")]),
+@pytest.mark.parametrize("line, read", [
+    ("SLAB 36 m3 AND 4.1 t REBAR", [("36 m3", 36.0), ("4.1 t", 4.1)]),
+    ("CONCRETE 2 500 m3; REBAR 310 000 kg", [("2 500 m3", None), ("310 000 kg", None)]),
+    ("CONCRETE 36,5 m3", [("36,5 m3", None)]),
+    ("CONCRETE 1,250 m3", [("1,250 m3", 1250.0)]),
+    ("10 to 12 m3", [("10 to 12 m3", None)]),
+    ("40 x 3.2 m3", [("40 x 3.2 m3", None)]),
+    ("BLINDING 1/2 m3", [("1/2 m3", None)]),
+    ("GRADE C40 m3", [("C40 m3", None)]),
+    ("V=12.5m3", [("12.5 m3", 12.5)]),
+    ("CONCRETE (m3): 36", [("(m3): 36", None)]),            # the unit before its figure
+    ("Slab type 2 | m3", [("2 | m3", None)]),               # the end of a description
+    ("Slab type 2 | m3 | 36", [("2 | m3 | 36", None)]),
+    ("Rebar | t | 4.2", [("t | 4.2", None)]),
+    ("36 m3 4200 kg", [("36 m3", 36.0), ("4200 kg", 4200.0)]),
+    ("36 m3 40 PILES", [("36 m3", 36.0)]),
+    ("36 | kg | 4200", [("36 | kg | 4200", None)]),
     ("REBAR T 16", []),
-    ("PROVIDE 36 m3 OF C35 CONCRETE", [("concrete", 36.0, "m3")]),
-    ("RAFT: 40.5 m3 (CONCRETE)", [("concrete", 40.5, "m3")]),
-    ("36 m3 CONCRETE AND 4.1 t REBAR", [("concrete", 36.0, "m3"), ("steel", 4100.0, "kg")]),
-    ("SLAB 9 m3 CONCRETE 5 m3", [("other", 9.0, "m3"), ("concrete", 5.0, "m3")]),
-    ("CONCRETE COLUMN 0.4 m3 EACH", [("concrete", None, "m3")]),
-    ("CONCRETE TANK 40 m3", [("other", 40.0, "m3")]),
-    ("TANK BASE CONCRETE 8 m3", [("concrete", 8.0, "m3")]),
-    ("DEMOLISHED CONCRETE 7 m3", [("other", 7.0, "m3")]),
-    ("CONCRETE 36 m3\n4200\nkg REBAR", [("concrete", 36.0, "m3"), ("steel", 4200.0, "kg")]),
-    ("1\nSLAB CONCRETE\n36\nm3\n2\nWALL CONCRETE\n6\nm3", [("concrete", 36.0, "m3"), ("concrete", 6.0, "m3")]),
+    ("PUMP 40 m3/h; REBAR 120 kg/m3, 90 kg per m3", []),
+    ("RAFT 36 m3 / WALL 7 m3", [("36 m3", 36.0), ("7 m3", 7.0)]),
+    ("no figure m3", []),
 ])
-def test_stated_quantities_reads_figures_with_their_material(text, rows):
-    assert _stated(text) == rows
-    assert stated_quantities._material(text.split(" 1")[0]) in ("concrete", "steel", "other", "")
+def test_a_figure_is_shown_whole_and_marked_when_it_can_be_read_two_ways(line, read):
+    got = stated_quantities.figures_read([[line]])
+    assert [(c["written"], c.get("number")) for c in got] == read
+    assert [bool(c.get("more_than_one_way")) for c in got] == [n is None for _w, n in read]
+    assert {c["places"][0]["line"] for c in got} <= {line}
+    units = list(stated_quantities._UNIT.finditer(line))
+    assert [stated_quantities._figure_beside(line, u)[:2] for u in units
+            if stated_quantities._figure_beside(line, u)] == read
+    assert {stated_quantities._unit_kind(u) for u in units} <= {"m3", "kg", "t"}
 
 
-@pytest.mark.parametrize("pages, volume, weight", [
-    (["CONCRETE 3 m3", "CONCRETE 4,5 m3"], None, None),       # a sum with an unread part would be short
-    (["TOTAL CONCRETE LEVEL 1 = 20 m3\nTOTAL CONCRETE LEVEL 2 = 26 m3\nTOTAL CONCRETE = 46 m3"], 46.0, None),
-    (["REBAR 100 kg", "REBAR 250 kg"], None, 350.0),
-    (["TOTAL SLAB CONCRETE 36 m3\nWALL CONCRETE 6 m3"], 42.0, None),          # a total of one part
-    (["TOTAL CONCRETE 46 m3\nRAFT CONCRETE 40 m3\nWALL CONCRETE 6 m3"], 46.0, None),
-    (["RAFT CONCRETE 5 m3\nWALL CONCRETE 15 m3\nTOTAL CONCRETE LEVEL 1 = 20 m3", "WALL CONCRETE 6 m3"], 26.0, None),
-    (["SLAB CONCRETE 3 m3\nSTAIR CONCRETE 1 m3\nTOTAL CONCRETE BLOCK B 4 m3\nCONCRETE BLOCK C 2 m3"], 6.0, None),
-    (["TOTAL CONCRETE 20 m3", "TOTAL CONCRETE 26 m3"], 46.0, None),
-    (["RAFT CONCRETE 40 m3\nWALL CONCRETE 16 m3\nTOTAL CONCRETE 46 m3"], None, None),  # they disagree
+@pytest.mark.parametrize("pages, written, places", [
+    ([["PLAN: RAFT 36 m3"], ["SECTION: RAFT 36.0 m\u00b3"]], ["36 m3"], [[1, 2]]),
+    ([["TOTAL 46 m3", "REBAR 46 kg"], ["TOTAL 46 m3"]], ["46 m3", "46 kg"], [[1, 2], [1]]),
 ])
-def test_quantities_to_price_adds_each_quantity_once(pages, volume, weight):
-    got = stated_quantities.quantities_to_price(pages)
-    assert (got["concrete_volume_m3"], got["steel_weight_kg"]) == (volume, weight)
-    assert stated_quantities._once([]) == []
+def test_a_figure_on_two_sheets_is_listed_once_with_both_places(pages, written, places):
+    got = stated_quantities.figures_read(pages)
+    assert [c["written"] for c in got] == written
+    assert [[p["page"] for p in c["places"]] for c in got] == places
 
 
-@pytest.mark.parametrize("label, everything", [
-    ("TOTAL CONCRETE", True), ("TOTAL OF CONCRETE C30/37", True), ("TOTAL CONCRETE LEVEL 1", False), ("CONCRETE", False)])
-def test_is_of_everything_reads_a_bare_total(label, everything):
-    row = stated_quantities.stated_quantities(label + " = 9 m3")[0]
-    assert stated_quantities._is_of_everything(row) is everything
-    assert stated_quantities._sum([row, row]) == 18.0
-    assert stated_quantities._figure_of("no figure m3", stated_quantities._UNIT.search("no figure m3")) is None
+@pytest.mark.parametrize("lines, at, joined", [
+    (["SLAB", "36", "m3", "WALL"], 2, "SLAB | 36 | m3 | WALL"),
+    (["WALL grade 40", "m3", "6"], 1, "WALL grade 40 | m3 | 6"),
+    (["SLAB 36 m3", "WALL"], 0, "SLAB 36 m3"),
+])
+def test_a_unit_alone_on_its_line_is_read_with_its_neighbours(lines, at, joined):
+    assert stated_quantities._with_neighbours(lines, at) == joined
+
+
+@pytest.mark.parametrize("cells", [["Slab", "m3", "36"], ["Wall type 7", "4200", "kg", "note"]])
+def test_page_lines_keeps_a_row_together_and_turned_text_apart(tmp_path, cells):
+    doc = fitz.open(_table_pdf(tmp_path / "t.pdf", [["Heading"], cells]))
+    doc[0].insert_text((300, 400), "TURNED 5 m3", fontsize=9, rotate=90)
+    assert stated_quantities.page_lines(doc[0]) == ["Heading", " | ".join(cells), "TURNED 5 m3"]
 
 
 @pytest.mark.parametrize("text, number", [
     ("1,250.5", 1250.5), ("40", 40.0), ("130,50", None), ("1,10", None), ("1,23,4", None), ("x", None)])
 def test_plain_number_never_reads_a_decimal_comma_as_thousands(text, number):
     assert stated_quantities.plain_number(text) == number
-
-
-@pytest.mark.parametrize("label, thing", [
-    ("excavation for concrete footings", "excavation"), ("total for concrete", "concrete"), ("total volume", "")])
-def test_thing_is_what_a_label_names(label, thing):
-    assert stated_quantities._thing(label).strip() == thing
-    assert stated_quantities._says_something(label) is bool(thing)
-    assert stated_quantities._label(label + " 5 m3", len(label) + 1, len(label) + 5, 0)[0].strip() == label
 
 
 @pytest.mark.parametrize("rates, read, refused", [
@@ -935,25 +1082,14 @@ def test_what_a_step_runs_is_written_in_one_place(step):
     assert STEP_TO_TARGET[step][1] in ("evm_calculate", "estimate_costs")
 
 
-# ── L2-073: the claim workflow is refused in one way ────────────────────────
+# ── L2-073: the claim workflow is matched as the older engine matched it ─────
 
 
-@pytest.mark.parametrize("message, matched", [
-    ("what is the prolongation", False),
-    ("the prolongation and the extension of time", False),
-    ("Build the delay claim: prolongation and extension of time", True),
-    ("submit a prolongation cost claim", True),
-    ("we want to claim prolongation costs", True),
-    ("are we entitled to claim prolongation costs?", False),
-    ("we do not want to claim prolongation costs", False),
-])
-def test_the_claim_workflow_is_offered_only_when_a_claim_is_asked_for(message, matched):
-    reasoner = cross_domain_reasoner.CrossDomainReasoner()
-    assert (reasoner.analyze_turn(message)["matched_template"] == "delay_to_claim") is matched
-    assert ("Delay" in reasoner.inject_prompt("", message).split("[Cross-Domain Context]")[0]) is matched
-    assert (reasoner.template_matcher.best_match(message) == "delay_to_claim") is matched
-    assert cross_domain_reasoner._claim_workflow_refused("delay_to_claim", message) is not matched
-    assert cross_domain_reasoner._claim_workflow_refused("monthly_progress", message) is False
+@pytest.mark.parametrize("message", [
+    "can you get the prolongation claim ready", "Prolongation claim needed for the crane delay",
+    "start the claim for 21 days delay", "turn this delay into a claim"])
+def test_a_claim_request_keeps_its_workflow_match(message):
+    assert cross_domain_reasoner.TemplateMatcher().best_match(message) == "delay_to_claim"
 
 
 # ── L2-077: a project with no type is given none ────────────────────────────
@@ -1062,54 +1198,46 @@ def test_reliability_is_weighed_as_stated(errors, uptime, latency, score):
     assert monitor.reliability_scores[provider] == score
 
 
-# ── L3-035: the review period, in the wordings a procedure uses ─────────────
+# ── L3-035: the review period, its number read whole or not at all ───────────
 
 
-@pytest.mark.parametrize("sentence, period", [
-    ("The design package shall be distributed not less than 9 days before the workshop.", (9, "calendar")),
-    ("Design packages are distributed 12 working days before the review.", (12, "working")),
-    ("The design package is issued a minimum of fourteen (14) days prior to the review.", (14, "calendar")),
-    ("Design drawings are circulated 10 to 15 days ahead of the review.", (10, "calendar")),
-    ("Design drawings are submitted two reviewers at a time, 3 weeks before the review.", (21, "calendar")),
-    ("The design package is sent to 4 reviewers 6 business days before the review.", (6, "business")),
-    ("The design package shall be distributed not later than 5 days before the review.", (5, "calendar")),
-    ("The package shall be distributed at least 7 days before the meeting.", (7, "calendar")),
-    # the most time allowed is not the least
-    ("The design package shall be issued not more than 20 days before the review.", None),
-    ("The design package is issued within 8 days before the review.", None),
-    ("The design package is issued 2 working weeks before the review.", None),
-    # not a review: a bare notice elsewhere is not the review period
-    ("The permit is submitted 3 days before the pour.", None),
-    ("Design comments are closed after 6 days.", None),
-    # numbers in words, the other order, and a wrapped line
-    ("Design drawings are issued at least two weeks before the review.", (14, "calendar")),
-    ("Design drawings are issued at least twenty-one days before the review.", (21, "calendar")),
-    ("Design drawings shall not be issued less than 8 days before the review.", (8, "calendar")),
-    ("Design drawings shall not be issued earlier than 8 days before the review.", None),
-    ("Design drawings are issued at least 6 clear days before the review.", (6, "calendar")),
-    ("At least 10 days before the design review meeting the drawings shall be distributed.", (10, "calendar")),
-    ("The design package is issued to all\nreviewers at least 11\nworking days before the review.", (11, "working")),
-    ("Design drawings are issued at least 9 days before the review and at least 4 days before the workshop.",
-     (9, "calendar")),
-    ("Design reviews: the distribution period is 7 days before the workshop.", (7, "calendar")),
-    ("The design package must reach all reviewers at least 13 days before the review.", (13, "calendar")),
-    ("Design notes. The agenda is issued 3 days before the progress meeting.", None),
-    # another notice is not the review period, however it is worded and wherever it stands
-    ("The Contractor shall submit each invoice not later than 28 days before the end of the quarter.", None),
-    ("Design reviews are monthly. Invoices are submitted at least 28 days before the end of the quarter.", None),
-    ("Design drawings are issued at least 14 days before the start of work.", None),
-    ("The design package is submitted not less than 30 days before the tender closes.", None),
+@pytest.mark.parametrize("words, days", [
+    ("9", 9), ("fourteen", 14), ("twenty", 20), ("twenty five", 25), ("Thirty-five", 35), ("forty  five", 45),
+    ("one hundred and five", 105), ("two hundred", 200), ("a hundred", 100), ("one hundred twenty one", 121),
+    ("five twenty", None), ("twenty eleven", None), ("reviewers five", None), ("ten hundred", None), ("hundred", None)])
+def test_a_number_in_words_is_read_whole_or_not_at_all(words, days):
+    assert construction_knowledge._whole_number(words) == days
+
+
+@pytest.mark.parametrize("tail, period", [
+    ("at least twenty five days before the design review.", (25, "calendar")),
+    ("at least thirty-five working days before the review.", (35, "working")),
+    ("a minimum of one hundred and five days prior to the review.", (105, "calendar")),
+    ("at least 9 days before the workshop.", (9, "calendar")),
+    ("no less than 12 business days ahead of the review.", (12, "business")),
+    # whatever the event is called
+    ("at least 10 working days before the PDR.", (10, "working")),
+    ("at least 14 days before the 30% design stage.", (14, "calendar")),
+    ("at least 10 days before it is reviewed.", (10, "calendar")),
+    ("for review at least 14 days before the scheduled date.", (14, "calendar")),
+    ("in one copy two days early and at least 8 days before the review.", (8, "calendar")),
+    # not read: another wording, or a number that is not read whole
+    ("at least five twenty days before the review.", None),
+    ("at least five hundred thousand days before the review.", None),
+    ("not later than 28 days before the dispute review meeting.", None),
+    ("within 8 days before the review.", None),
 ])
-def test_the_review_period_is_read_however_it_is_worded(sentence, period):
+def test_the_review_period_is_read_after_at_least(tail, period):
+    sentence = "The design package shall be issued " + tail
     assert construction_knowledge.design_review_rule_from_text(sentence)["review_period"] == period
-    assert construction_knowledge._review_period_from_text(sentence, "esign" in sentence) == period
+    assert construction_knowledge._review_period_from_text(sentence) == period
 
 
 @pytest.mark.parametrize("sent, meets", [("2031-03-01", True), ("2031-03-04", False)])
 def test_the_timeline_check_uses_the_period_read(sent, meets):
     # to 11 March: 10 days from the 1st, 7 from the 4th; the procedure asks 9
     ok, _why = construction_knowledge.check_review_timeline(
-        sent, "2031-03-11", "Design packages are distributed not less than 9 days before the workshop.")
+        sent, "2031-03-11", "Design packages are distributed at least nine days before the workshop.")
     assert ok is meets
 
 
@@ -1255,48 +1383,15 @@ def test_a_document_read_before_is_answered_from_what_was_kept(tmp_path, monkeyp
 # ── The rules behind the readers above, each on its own ─────────────────────
 
 
-@pytest.mark.parametrize("lead, most", [
-    ("issued within ", True), ("issued not more than ", True), ("shall not be issued more than ", True),
-    ("issued not less than ", False), ("shall not be issued later than ", False), ("issued ", False),
-    ("If not needed, issued less than ", True)])
-def test_is_most_allowed_reads_the_words_before_the_number(lead, most):
-    assert construction_knowledge._is_most_allowed(lead) is most
-
-
-@pytest.mark.parametrize("text, count", [("One line\nwraps here. Two.", 2), ("A list\n- first\n- second", 3)])
-def test_sentences_joins_wrapped_lines(text, count):
-    assert len(construction_knowledge._sentences(text)) == count
-
-
-@pytest.mark.parametrize("message, asked", [
-    ("prepare the EOT submission with prolongation costs", True),
-    ("Costs of prolongation: prepare the claim", True),
-    ("we need a prolongation claim", True),
-    ("write up our claim for the late access delay", True),
-    ("prepare the claim", False),
-    ("prepare a table of delays and claims", False),
-    ("what is a prolongation cost", False),
-    ("do not submit a prolongation claim", False),
-])
-def test_claim_is_asked_for(message, asked):
-    assert delay_advice._claim_is_asked_for(message) is asked
-    assert (delay_advice.classify_delay(message) == delay_advice.DelayKind.CLAIM) is asked
-
-
-@pytest.mark.parametrize("text, wind", [
-    ("wind facility", True), ("offshore wind", True), ("wind, 8 MW", True), ("wind loads on a 3 storey plant", False)])
-def test_names_a_power_plant(text, wind):
-    source = construction_package._POWER_SOURCES["wind_farm"]
-    assert construction_package._names_a_power_plant(source, text) is wind
-
-
 @pytest.mark.parametrize("words, name, found", [
     (["schedule"], "masterschedule", True), (["contract"], "contractorlist", False), (["claim"], "disclaimer", False),
-    (["photo", "site"], "sitephotos", True), (["report"], "RFIReport", True)])
+    (["photo", "site"], "sitephotos", True), (["report"], "RFIReport", True), (["model"], "STRmodelv2", True),
+    (["quantity"], "billofquantities", True), (["test"], "slumptest", True), (["test"], "latest", False)])
 def test_name_has_any_reads_joined_names(words, name, found):
     assert word_match.name_has_any(words, name) is found
-    long_word = words[0]
-    assert bool(word_match._joined_pattern(long_word).search("x " + long_word)) is True
+    assert word_match._parted_name_has_any(words, "a " + words[0]) is True
+    joined = word_match._joined_pattern(words[0])
+    assert joined.search("slump" + words[0]) and not joined.search("re" + words[0][:-1])
 
 
 @pytest.mark.parametrize("corner, degrees", [((0, 5), 90.0), ((5, 5), 45.0)])

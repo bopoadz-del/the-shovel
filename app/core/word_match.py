@@ -57,35 +57,61 @@ def has_any_word(words, text: str) -> bool:
     return any(has_word(w, text) for w in words)
 
 
+#: A version written straight after a word: "Slabv2", "Slabrev3".
+_VERSION = re.compile(rf"(?<={_LETTER})((?:v|rev)\d+)(?!{_LETTER})", re.IGNORECASE)
+
+
 def name_words(filename: str) -> str:
     """A file name with its joined-up words parted: "ConcreteLayout" reads as
-    "Concrete Layout" and "NCRReport" as "NCR Report", so each word can be
-    found as a word."""
-    return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]{2})", " ", filename or "")
+    "Concrete Layout", "NCRReport" as "NCR Report" and "Slabv2" as "Slab v2", so
+    each word can be found as a word."""
+    return _VERSION.sub(r" \1", re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]{2})", " ", filename or ""))
+
+
+def _short_form_words(filename: str) -> str:
+    """A file name parted where small letters follow a short form in capitals:
+    "IFCmodel" reads as "IFC model" and "3Dmodel" as "3D model". "NCRReport" can
+    only be parted one capital earlier (``name_words``), so both are read."""
+    return _VERSION.sub(r" \1", re.sub(r"(?<=[A-Z0-9][A-Z])(?=[a-z])", " ", filename or ""))
 
 
 #: A word this long is not met by chance at the edge of another word, so it is
-#: also read in a name written without a break ("masterschedule"). A shorter
-#: one ("co", "test", "claim") is not: "contest", "disclaimer".
+#: also read in a name written without a break ("masterschedule").
 _LONG_WORD = 6
+#: A shorter one of at least four letters is read there only when what it is
+#: joined to can be a word of its own: four letters or more, not ending in a
+#: bare vowel when it comes before ("concretetest", not "contest" or
+#: "composite"), and five or six beginning with a consonant when it comes after
+#: ("specsheet", not "specimen", "siteplan" or "photovoltaic").
+_SHORT_WORD = 4
+_WORD_BEFORE = rf"(?<!{_LETTER}){_LETTER}{{3,}}[^\W\d_aiou]"
+_WORD_AFTER = rf"(?![aeiou]){_LETTER}{{5,6}}(?!{_LETTER})"
 #: An ending that names a person, not the thing: a contractor is not a contract.
 _OTHER_WORD = r"(?!or|er)"
 
 
 @functools.lru_cache(maxsize=512)
 def _joined_pattern(word: str) -> "re.Pattern[str]":
-    """A long word at the start or the end of a run of letters."""
+    """A listed word at the start or the end of a run of letters."""
     w = re.escape(word.lower())
+    if len(word) < _LONG_WORD:
+        return re.compile(rf"{_WORD_BEFORE}{w}s?(?!{_LETTER})|(?<!{_LETTER}){w}{_WORD_AFTER}", re.IGNORECASE)
+    if w.endswith("y"):
+        w = f"{w[:-1]}(?:y|ies)"
     return re.compile(rf"{w}s?(?!{_LETTER})|(?<!{_LETTER}){w}{_OTHER_WORD}", re.IGNORECASE)
 
 
 def name_has_any(words, filename: str) -> bool:
     """True when a file name holds any of ``words``: as a word, joined to
-    another of them ("sitephotos"), or, for a long word, joined to any
-    neighbour without a break."""
-    name = name_words(filename)
+    another of them ("sitephotos"), or joined to a neighbour without a break
+    (``_joined_pattern``)."""
+    return _parted_name_has_any(words, name_words(filename)) or _parted_name_has_any(
+        words, _short_form_words(filename))
+
+
+def _parted_name_has_any(words, name: str) -> bool:
     listed = "|".join(re.escape(w.lower()) + "s?" for w in words if w.isalpha())
     if listed and re.search(f"(?<!{_LETTER})(?:{listed}){{2,}}(?!{_LETTER})", name, re.IGNORECASE):
         return True
     return has_any_word(words, name) or any(
-        _joined_pattern(w).search(name) for w in words if len(w) >= _LONG_WORD and w.isalpha())
+        _joined_pattern(w).search(name) for w in words if len(w) >= _SHORT_WORD and w.isalpha())

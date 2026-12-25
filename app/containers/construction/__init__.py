@@ -17,47 +17,8 @@ from .qto import ConstructionQtoMixin
 from .schedule import ConstructionScheduleMixin
 
 from app.core.currencies import CODE_PATTERN
-from app.core.word_match import has_any_word, name_has_any
+from app.core.word_match import name_has_any
 logger = logging.getLogger(__name__)
-
-#: What follows these in a brief comes with the project; it is not the project.
-_ACCOMPANIED_BY = re.compile(
-    r"\b(?:with|including|incl|having|featuring|plus|complete|designed|(?:powered|served|supplied|fed) by"
-    r"|near|beside|next to|adjacent)\b", re.IGNORECASE)
-#: A source of power, unless the words after it make it a load or a shade.
-_POWER_SOURCES = {
-    "solar_plant": r"\b(?:solar(?!\s+(?:control|shad\w*|glaz\w*|gains?|screen\w*|film|reflect\w*|heat\w*|protect\w*))"
-                   r"|photovoltaics?|pv)",
-    "wind_farm": r"\bwind(?!\s+(?:loads?|speeds?|pressures?|zones?|tunnels?|resist\w*|uplift|brac\w*|break\w*|shield\w*"
-                 r"|driven|forces?|actions?|protect\w*|proof\w*))",
-}
-_PLANT = (r"(?:farms?|parks?|plants?|projects?|power|energy|facilit(?:y|ies)|schemes?|stations?|generation|generators?"
-          r"|turbines?|arrays?|fields?|developments?|onshore|offshore)")
-_OUTPUT = re.compile(r"\d\s*[MG]W(?:p|e|ac|dc)?\b", re.IGNORECASE)
-#: The kinds of works a brief may name, most particular first.
-_WORKS = {
-    "building": (
-        "office", "residential", "hospital", "school", "tower",
-        # F39: "two-storey villa" fell through to the data_center
-        # default -- a data-hall WBS silently applied to a house.
-        "villa", "apartment", "house", "townhouse", "hotel", "mall", "warehouse",
-        "mosque", "clinic", "storey", "story building",
-    ),
-    "infrastructure": (
-        "road", "roadway", "roadworks", "bridge", "footbridge", "highway", "rail", "railway",
-        "tunnel", "utility corridor", "boulevard", "reservoir",
-    ),
-}
-
-
-def _names_a_power_plant(source: str, text: str) -> bool:
-    """True when ``text`` names a plant run on ``source``: the source beside a
-    word for a plant ("wind facility", "solar energy park", "windpower",
-    "offshore wind"), or with the power it puts out."""
-    beside = rf"{source}[\s-]*(?:[a-z]+[\s-]+){{0,2}}?{_PLANT}\b|\b(?:onshore|offshore)\s+{source}"
-    return bool(re.search(beside, text, re.IGNORECASE)
-                or (re.search(source + r"\b", text, re.IGNORECASE) and _OUTPUT.search(text)))
-
 
 def _predecessor_ids(raw: Any) -> Optional[List[Dict[str, Any]]]:
     """An activity's stated predecessors as dependency dicts, or None when
@@ -2100,28 +2061,27 @@ class ConstructionContainer(
         return await block.process(input_data, params)
     @staticmethod
     def _detect_project_type_from_brief(brief: str) -> str:
-        """Keyword heuristic to infer project_type from a free-text brief,
-        by whole words. The thing the brief names first is the project; what
-        comes "with" it is part of it ("a hospital with rooftop PV panels" is a
-        building). Sun and wind are also what a building is protected from, so
-        they name a power plant only beside a word for one, or an output."""
-        text = brief or ""
-        if has_any_word(("data center", "datacenter", "data hall"), text):
+        """Keyword heuristic to infer project_type from a free-text brief."""
+        text = (brief or "").lower()
+        if any(k in text for k in ("data center", "datacenter", "data hall")):
             return "data_center"
-        project = _ACCOMPANIED_BY.split(text)[0]
-        thing = re.split(r"\b(?:for|on|at|to)\b", project, flags=re.IGNORECASE)[0]
-        if re.search(_POWER_SOURCES["solar_plant"], thing, re.IGNORECASE) and not any(
-                has_any_word(words, thing) for words in _WORKS.values()):
+        if any(k in text for k in ("solar", "photovoltaic", " pv ", "pv plant", "pv farm")):
             return "solar_plant"
-        for part in (project, text):
-            for kind, source in _POWER_SOURCES.items():
-                if _names_a_power_plant(source, part):
-                    return kind
-            for kind, words in _WORKS.items():
-                if has_any_word(words, part):
-                    return kind
-        if re.search(_POWER_SOURCES["solar_plant"], text, re.IGNORECASE):
-            return "solar_plant"
+        if "wind" in text:
+            return "wind_farm"
+        if any(k in text for k in (
+            "office", "residential", "hospital", "school", "tower",
+            # F39: "two-storey villa" fell through to the data_center
+            # default -- a data-hall WBS silently applied to a house.
+            "villa", "apartment", "house", "hotel", "mall", "warehouse",
+            "mosque", "clinic", "storey", "story building",
+        )):
+            return "building"
+        if any(k in text for k in (
+            "road", "bridge", "highway", "rail", "tunnel", "utility corridor",
+            "boulevard", "reservoir",
+        )):
+            return "infrastructure"
         # Unrecognised brief: the GENERIC building template, never the
         # data-center one (that default stamped hyperscale WBS items onto
         # unrelated projects).

@@ -15,16 +15,15 @@ from app.lib.formula_registry import written_in_full
 
 from .given import NOT_GIVEN, as_list, first_given, printed, the_rest
 from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
-from .stated_quantities import plain_number, quantities_to_price
+from .stated_quantities import QUANTITIES_ASKED, figures_read, page_lines, plain_number, quantities_given
 
 logger = logging.getLogger(__name__)
 
 
-#: How a contract's clauses are found: a head word and a word that says the
-#: clause is stated, a few words apart, in either order ("terms of payment").
-#: Every word is read whole, so "ld" is not found in "should", "pay" in
-#: "company", "end" in "amend" or "rate" in "separate"; ``\w*`` marks a stem
-#: that is meant to take endings.
+#: How a contract's clauses are found: a head word and, a few words after it, a
+#: word that says the clause is stated. Every word is read whole, so "ld" is not
+#: found in "should", "pay" in "company", "end" in "amend" or "rate" in
+#: "separate"; ``\w*`` marks a stem that is meant to take endings.
 _CLAUSE_PATTERNS = {
     "payment_terms": (r"(?:pre|re|non)?pay(?:ments?|able|ing|s)?|invoic\w*", 50,
                       r"terms?|schedul\w*|milestones?|certif\w*"),
@@ -36,17 +35,22 @@ _CLAUSE_PATTERNS = {
                       r"excus\w*|reliev\w*|not\s+liable"),
     "dispute_resolution": (r"disput\w*|arbitrat\w*|mediat\w*|adjudicat\w*", 100, r"shall|must|proceed\w*"),
 }
-#: Heads too common to be read after the word they go with: "notice at the end
-#: of the month" ends nothing.
+#: The other order is read only where "of" or "to" joins the two words: "terms of
+#: payment", "notice of termination". What is sent to a dispute procedure is
+#: "referred" to it.
+_WORDS_JOINED_BEFORE = {"dispute_resolution": r"referr\w*"}
+#: A head too common to be read there: "notice of the end of the month" ends nothing.
 _FORWARD_ONLY = r"(?!end(?:s|ed|ing)?\b)"
 
 
 def _clause_matches(clause: str, text: str) -> List["re.Match[str]"]:
     """Where ``text`` states the clause, by ``_CLAUSE_PATTERNS``."""
     head, reach, tail = _CLAUSE_PATTERNS[clause]
+    before = _WORDS_JOINED_BEFORE.get(clause, tail)
     return list(re.finditer(
         rf"\b(?:{head})\b[\s\w]{{0,{reach}}}\b(?:{tail})\b"
-        rf"|\b(?:{tail})\b[\s\w]{{0,50}}\b{_FORWARD_ONLY}(?:{head})\b", text or "", re.IGNORECASE))
+        rf"|\b(?:{before})\s+(?:of|to)\s+(?:(?:the|an?|any|such)\s+)?{_FORWARD_ONLY}(?:{head})\b",
+        text or "", re.IGNORECASE))
 
 
 def _as_number(value: Any) -> Optional[float]:
@@ -343,11 +347,11 @@ class ConstructionDocumentsMixin:
             doc_type = await self._classify_document(file_path)
 
         cache_key = await self._get_or_create_cache_key(file_path, doc_type)
-        rates = p.get("rates") or data.get("rates")
-        if rates:
-            # A result priced at these rates is not the result of the file alone.
-            p = {**p, "rates": rates}
-            cache_key += ":rates:" + hashlib.sha256(repr(rates).encode("utf-8")).hexdigest()[:16]
+        priced = {k: p.get(k) or data.get(k) for k in ("rates", "quantities")}
+        if any(priced.values()):
+            # A result priced on these is not the result of the file alone.
+            p = {**p, **priced}
+            cache_key += ":priced:" + hashlib.sha256(repr(priced).encode("utf-8")).hexdigest()[:16]
 
         from app.blocks import BLOCK_REGISTRY
         cache_block = BLOCK_REGISTRY.get("cache_manager")
@@ -458,6 +462,23 @@ class ConstructionDocumentsMixin:
             result["_cache_key"] = cache_key
             result["_source"] = "processor"
         return result
+    def _drawing_cost(self, params: Dict, candidates: List[Dict[str, Any]]) -> Dict:
+        """The cost of the quantities the caller gives, at the caller's rates.
+        No quantity is picked out of the drawing's words: without the caller's,
+        the result names the inputs it needs and shows the figures read."""
+        rates, rates_error = _rates_given(params.get("rates"))
+        quantities, quantities_error = quantities_given(params.get("quantities"))
+        refused = " ".join(e for e in (rates_error, quantities_error) if e)
+        if quantities and rates and not refused:
+            return self._estimate_costs(quantities, rates)
+        needs = [k for k, had in (("quantities", quantities), ("rates", rates)) if not had]
+        if not refused:
+            refused = "No cost was worked out. " + " ".join(
+                {"quantities": f"A drawing's words do not say which figures are to be priced: give {QUANTITIES_ASKED}.",
+                 "rates": self._estimate_costs({}, {})["error"]}[k] for k in needs)
+        return {"status": "error", "error": refused, "needs_input": needs, "candidates": candidates,
+                "candidates_note": "The volumes and weights written on the drawing with a unit beside them, not what "
+                                   "they are of. A figure in more than one place may be the same quantity again."}
     async def _process_drawing(self, file_path: str, params: Dict) -> Dict:
         # Use pre-extracted text if provided from chain
         pre_extracted_text = params.get("extracted_text", "")
@@ -488,10 +509,10 @@ class ConstructionDocumentsMixin:
             "used_pre_extracted_text": bool(pre_extracted_text)  # Flag to indicate source
         }
     
-        page_texts = []
+        pages_read = []
         for page_num in range(len(doc)):
             page = doc[page_num]
-            page_texts.append(page.get_text() or (pre_extracted_text if page_num == 0 else ""))
+            pages_read.append(page_lines(page) or (pre_extracted_text.splitlines() if page_num == 0 else []))
             sheet_data = self._process_drawing_page(page, page_num, pre_extracted_text if page_num == 0 else "")
             result["sheets"].append(sheet_data)
             result["measurements"].extend(sheet_data["measurements"])
@@ -505,10 +526,7 @@ class ConstructionDocumentsMixin:
             result["scale"] = self._extract_scale(result["sheets"][0]["raw_text"])
     
         result["quantities"] = self._calculate_quantities(result["measurements"])
-        rates, rates_error = _rates_given(params.get("rates"))
-        stated = quantities_to_price(page_texts)
-        result["cost_estimate"] = ({"status": "error", "error": rates_error} if rates_error
-                                   else self._estimate_costs(stated, rates))
+        result["cost_estimate"] = self._drawing_cost(params, figures_read(pages_read))
         result["carbon_estimate"] = self._estimate_carbon(result["quantities"])
         result["confidence"] = self._calculate_confidence(result)
         result["auto_risks"] = await self._detect_risks_from_drawing(result)

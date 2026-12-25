@@ -1,45 +1,33 @@
-"""The concrete volumes and steel weights a drawing's own text states.
+"""The volumes and weights written on a drawing, and the ones a caller gives to
+be priced.
 
-Only what is written with its material is read: "SLAB CONCRETE 36 m3",
-"REINFORCEMENT 4.2 t". A floor area is not a volume, a concrete volume says
-nothing about its steel, and a volume whose material is not written is listed
-as such, so a price is never worked on a quantity nobody stated.
+A drawing's words do not say which figure is a quantity of work: a testing
+note, a lifting limit and a slab's concrete are all written the same way. So
+the figures are only listed here, each with its line, its page and its unit as
+written. What is priced is what the caller names: material, quantity, unit and
+where it was read.
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core.word_match import has_any_word, word_pattern
-
+_MEASURE = (r"(?:(?P<m3>m3|m\u00b3|cu\.?\s*m|cum|cubic\s+met(?:re|er)s?)|(?P<kg>kgs?|kilograms?|kilos?)"
+            r"|(?P<t>t|mt|tonnes?))(?![\w\u00b2\u00b3])")
+#: A unit of volume or weight. "kg/m3", "m3/h" and "kg per m3" are rates of
+#: another kind and are not one.
 _UNIT = re.compile(
-    r"(?<![A-Za-z/])(?:(?P<volume>m3|m\u00b3|cu\.?\s*m|cum|cubic\s+met(?:re|er)s?)|(?P<kg>kgs?|kilograms?|kilos?)"
-    r"|(?P<tonnes>t|mt|tonnes?))(?![\w\u00b2\u00b3])(?!\.?\s*(?:/|per\b))", re.IGNORECASE)
-_FIGURE_BEFORE = re.compile(r"(?<![\w.,/])\d[\d.,]*(\s*)$")
-#: The figure after its unit ("CONCRETE (m3): 36"), when it has no unit of its own.
-_FIGURE_AFTER = re.compile(r"\)?([ \t]*[:=|]?\s*)(\d[\d.,]*)(?![\w.,/%\u00b2\u00b3])(?![ \t]*[A-Za-z])(?!\s*(?:m3|kgs?|t)\b)")
+    r"(?<![A-Za-z/])" + _MEASURE
+    + r"(?!\s*(?:/|\bper\b)\s*(?:m[23\u00b2\u00b3]?|kg|t|l|h|hr|hours?|days?|min|s)(?![\w\u00b2\u00b3]))", re.IGNORECASE)
+_DIGITS = r"\d(?:[\d.,/]*\d)?"
+#: The figure that ends a text, with every number it may be part of: the groups
+#: of "1 250", the ends of "10 to 12" and "40 x 3.2", the letters of "C40".
+_FIGURE_AT_END = re.compile(
+    rf"(?<![^\s(=:])((?:{_DIGITS}\s*(?:[-\u2013+x\u00d7*]|to\b)?\s+)*)([^\s(=:]*\d)[.,]?$", re.IGNORECASE)
+_FIGURE_AT_START = re.compile(r"[\s).:=|]*(\d[^\s|]*(?:[ \u00a0\u202f]\d[\d.,/]*)*)")
 _PLAIN_FIGURE = re.compile(r"(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?")
-_LABEL_END = re.compile(r"[;|\n]|,(?!\d)|\.(?:\s|$)")
-#: After these a label says where the thing is or what it is for, not what it is.
-_WHERE = re.compile(r"\b(?:to|for|in|on|at|under|over|around|between|against|from|by|with)\b", re.IGNORECASE)
-_WHERE_WORDS = frozenset("to for in on at under over around between against from by with".split())
-_IN_PLACE = re.compile(r"\bin[\s-]*(?:situ|place)\b", re.IGNORECASE)
-_EACH = re.compile(r"\s*(?:each|ea|apiece)\b", re.IGNORECASE)
-_WHOLE = ("total", "grand total", "overall", "sum")
-#: Words that name no material: a label of these alone does not say what is measured.
-_SAYS_NOTHING = frozenset({
-    "total", "grand", "overall", "sum", "sub", "subtotal", "volume", "vol", "weight", "wt", "mass", "quantity", "qty",
-    "net", "gross", "of", "the", "and", "is", "no", "approx", "say", "unit", "item"})
-_CONCRETE = ("concrete", "conc", "rc", "r.c", "pcc", "rcc", "ready mix", "readymix")
-_CONCRETE_GRADE = re.compile(r"(?<![A-Za-z0-9])C\s?\d{2}(?:/\d{2})?(?![\w/])")
-#: Work on concrete that is already there, or not on concrete at all.
-_OTHER_WORK = re.compile(r"\b(?:demoli\w*|break\w*|remov\w*|excavat\w*|dispos\w*|backfill\w*|waste|debris)\b", re.IGNORECASE)
-#: Named after concrete, the thing is made of it or serves it: "concrete blocks".
-#: "Block B" is a building.
-_MADE_OR_USED = re.compile(
-    r"\b(?:block\w*(?!\s+(?:[a-z]|\d+)\b)|brick\w*|formwork|shutter\w*|falsework|pipes?|admixture\w*|cur(?:e|ing)|wash\w*|tanks?|pumps?)\b",
-    re.IGNORECASE)
-_STEEL = ("steel", "rebar", "reinforcement", "reinforcing", "reinforcing bar", "steelwork")
+_CELL = " | "
 
 
 def plain_number(text: Any) -> Optional[float]:
@@ -50,161 +38,137 @@ def plain_number(text: Any) -> Optional[float]:
     return float(written.replace(",", "")) if _PLAIN_FIGURE.fullmatch(written) else None
 
 
-def _says_something(label: str) -> bool:
-    return any(w.lower() not in _SAYS_NOTHING for w in re.findall(r"[A-Za-z]{2,}", label)) or bool(
-        _CONCRETE_GRADE.search(label))
+def _unit_kind(match: "re.Match[str]") -> str:
+    return next(k for k in ("m3", "kg", "t") if match.group(k))
 
 
-def _thing(label: str) -> str:
-    """The part of a label that names the thing: "Concrete" of "Concrete to
-    trench", "excavation" of "excavation for concrete footings"."""
-    parts = _WHERE.split(_IN_PLACE.sub(" ", label))
-    return next((p for p in parts if _says_something(p)), "")
+def page_lines(page: Any) -> List[str]:
+    """The lines of a PDF page as they stand on it. Text at one height is one
+    line, its parts from left to right with " | " between, so a table's row is
+    read as a row. Turned text is a line of its own."""
+    rows: List[Dict[str, Any]] = []
+    turned: List[str] = []
+    for block in page.get_text("dict").get("blocks", []):
+        for line in block.get("lines", []):
+            text = " ".join("".join(s["text"] for s in line["spans"]).split())
+            if not text:
+                continue
+            left, top, _right, bottom = line["bbox"]
+            if line["dir"][0] < 0.99:
+                turned.append(text)
+                continue
+            middle = (top + bottom) / 2
+            row = next((r for r in rows if r["top"] < middle < r["bottom"] and top < r["middle"] < bottom), None)
+            if row is None:
+                row = {"top": top, "bottom": bottom, "middle": middle, "parts": []}
+                rows.append(row)
+            row["parts"].append((left, text))
+    rows.sort(key=lambda r: r["middle"])
+    return [_CELL.join(text for _left, text in sorted(r["parts"])) for r in rows] + turned
 
 
-def _material(label: str) -> str:
-    """"concrete", "steel", "other", or "" when the label names no material."""
-    thing = _thing(label)
-    if not thing:
-        return ""
-    if has_any_word(_STEEL, thing):
-        return "steel"
-    named = [m.end() for m in _CONCRETE_GRADE.finditer(thing)] + [
-        m.end() for w in _CONCRETE for m in word_pattern(w).finditer(thing)]
-    if not named or _OTHER_WORK.search(thing) or _MADE_OR_USED.search(thing, max(named)):
-        return "other"
-    return "concrete"
+def _with_neighbours(lines: List[str], at: int) -> str:
+    """A line, joined to the ones beside it when it holds a unit and nothing
+    else: text taken from a table one cell to a line. A bare figure above the
+    unit brings the line above it too, which says what the figure is of."""
+    line = " ".join(lines[at].split())
+    if not _UNIT.fullmatch(line.strip("()[] ")):
+        return line
+    bare = at > 1 and not re.search(r"[^\W\d_]", lines[at - 1])
+    return _CELL.join(" ".join(part.split()) for part in lines[max(0, at - 1 - bare):at + 2] if part.strip())
 
 
-def _label(text: str, start: int, end: int, taken: int) -> Tuple[str, int]:
-    """The words that say what the figure at ``start:end`` is of, and where they
-    or the figure end: the words before it on its line; the words after it when
-    those before name no material and these are not the next figure's; else the
-    line above."""
-    before = _LABEL_END.split(text[max(taken, start - 160):start])
-    line_after = _LABEL_END.split(text[end:end + 100])[0]
-    after = re.split(r"\d[\d.,]*\s*(?:m|k|t)", line_after)[0]
-    alone = not _says_something(before[-1])
-    if _says_something(after):
-        priced = ("concrete", "steel")
-        belongs = after == line_after or re.match(r"\s*(?:of\b|\()", after, re.IGNORECASE)
-        if alone:
-            return f"{before[-1]} {after}", end + len(after)
-        if (belongs and _material(after) in priced and _material(before[-1]) not in priced
-                and not _OTHER_WORK.search(before[-1])):
-            return after, end + len(after)
-    if not alone:
-        return before[-1], end
-    above = next((line for line in reversed(before[:-1]) if _says_something(line)), "")
-    return f"{above} {before[-1]}", end
+def _figure_beside(line: str, unit: "re.Match[str]") -> Optional[Tuple[str, Optional[float], str]]:
+    """``(as written with its unit, number, why it can be read another way)`` of
+    the figure beside a unit, or None when none stands there. The number is None
+    whenever there is another way to read it."""
+    left = line[:unit.start()].rstrip(" (")
+    next_cell = left.endswith("|")
+    cell = left.rstrip("| ").rsplit("|", 1)[-1].strip()
+    before = _FIGURE_AT_END.search(cell)
+    after = _FIGURE_AT_START.match(line, unit.end())
+    alone = line[:unit.start()].rstrip().endswith("|") and line[unit.end():].lstrip(" )").startswith("|")
+    if after and not before and _unit_kind(unit) == "t" and not alone:
+        after = None  # "T 16" is a bar, not a weight
+    if before and after:
+        rest = line[after.end():].lstrip()
+        own = _UNIT.match(rest)
+        if (own and not _FIGURE_AT_START.match(rest, own.end())) or (not own and re.match(r"[A-Za-z]", rest)):
+            after = None  # "36 m3 4200 kg", "36 m3 40 PILES": the second figure is of something else
+    if not before and not after:
+        return None
+    if not before:
+        start = unit.start() - line[:unit.start()].endswith("(")
+        return line[start:after.end()].strip(), None, "the unit stands before the figure"
+    figure = before.group(0).strip()
+    written = f"{figure} {unit.group(0)}"
+    if after:
+        return (f"{figure}{_CELL if next_cell else ' '}{line[unit.start():after.end()].strip()}", None,
+                "a figure stands on each side of the unit")
+    number = plain_number(figure)
+    if number is None:
+        return written, None, "the figure is not written as one plain number"
+    if next_cell and cell != figure:
+        return f"{figure}{_CELL}{unit.group(0)}", None, "the figure may be the end of the description"
+    return written, number, ""
 
 
-def _figure_of(text: str, unit: "re.Match[str]") -> Optional[Tuple[int, int, Optional[float]]]:
-    """``(start, end, number)`` of the figure a unit belongs to, or None when
-    none stands beside it. ``number`` is None when it cannot be read as one
-    number, or when a figure stands on both sides on one line."""
-    before = _FIGURE_BEFORE.search(text, max(0, unit.start() - 40), unit.start())
-    after = _FIGURE_AFTER.match(text, unit.end())
-    if before and (not after or "\n" in after.group(1)):
-        return before.start(), unit.end(), plain_number(before.group(0).strip().rstrip(".,"))
-    if before:
-        return before.start(), after.end(), None
-    if after and unit.group(0).lower() != "t":  # "T 16" is a bar, not a weight
-        return unit.start(), after.end(), plain_number(after.group(2).rstrip(".,"))
-    return None
+def figures_read(pages: List[List[str]]) -> List[Dict[str, Any]]:
+    """Every volume and weight written on the pages (each a list of lines), in
+    order: ``written``, ``unit`` as written, ``places`` (page and line of each
+    place the same figure and unit stand in), and either ``number`` or
+    ``more_than_one_way``, the reason it is not read as one."""
+    found: Dict[Tuple[Any, str], Dict[str, Any]] = {}
+    for number_of_page, lines in enumerate(pages, start=1):
+        for at in range(len(lines)):
+            line = _with_neighbours(lines, at)
+            for unit in _UNIT.finditer(line):
+                figure = _figure_beside(line, unit)
+                if figure is None:
+                    continue
+                written, number, why = figure
+                key = (number if number is not None else written.lower(), _unit_kind(unit))
+                item = found.setdefault(key, {
+                    "written": written, "unit": unit.group(0),
+                    **({"number": number} if number is not None else {"more_than_one_way": why}), "places": []})
+                item["places"].append({"page": number_of_page, "line": line})
+    return list(found.values())
 
 
-def stated_quantities(text: str) -> List[Dict[str, Any]]:
-    """Every volume and every steel weight written in ``text``, in order, as
-    ``{"material", "quantity", "unit", "label", "total"}``. ``material`` is
-    "concrete", "steel", "other", or "" when none is written; ``quantity`` is
-    None when the figure cannot be read as one number or is "each"; steel is in kg."""
-    text = text or ""
-    found: List[Dict[str, Any]] = []
-    taken = 0
-    for unit in _UNIT.finditer(text):
-        figure = _figure_of(text, unit)
-        if figure is None or figure[0] < taken:
-            continue
-        start, end, number = figure
-        label, taken = _label(text, start, end, taken)
-        label = " ".join(label.split()).strip(" :=-(|")
-        each = _EACH.match(text, end) is not None
-        material = _material(label)
-        volume = bool(unit.group("volume"))
-        if (volume and material == "steel") or (not volume and material != "steel"):
-            continue  # a weight is read for steel only, a volume never for it
-        if each:
-            number = None
-        if number is not None and unit.group("tonnes"):
-            number *= 1000
-        found.append({"material": material, "quantity": number, "unit": "m3" if volume else "kg",
-                      "label": label, "written": " ".join(text[start:end].split()), "each": each,
-                      "total": has_any_word(_WHOLE, label)})
-    return found
+#: What the estimate prices, and the units it takes for each.
+_PRICED_UNITS = {"concrete": ("m3",), "steel": ("kg", "t")}
+QUANTITIES_ASKED = ("quantities: a list of {material: concrete or steel, quantity, unit: m3 for concrete, kg or t for "
+                    "steel, read_from: the page and line it was read on}")
 
 
-def _is_of_everything(row: Dict[str, Any]) -> bool:
-    """True for "TOTAL CONCRETE"; "TOTAL CONCRETE LEVEL 1" is of one part."""
-    named = {w.lower() for w in re.findall(r"[A-Za-z]{2,}|\d+", _CONCRETE_GRADE.sub(" ", row["label"]))}
-    return row["total"] and named <= _SAYS_NOTHING | _WHERE_WORDS | set(_CONCRETE) | set(_STEEL) | {"reinforced"}
-
-
-def _sum(rows: List[Dict[str, Any]]) -> float:
-    return sum(r["quantity"] for r in rows)
-
-
-def _once(rows: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
-    """The rows to add up, no part counted again in its total, or None when the
-    stated total is less than the parts beside it. A total stands for the rows
-    just before it that add up to it."""
-    held: List[Dict[str, Any]] = []
-    unmatched = []
-    for r in rows:
-        run = next((k for k in range(1, len(held) + 1) if abs(_sum(held[-k:]) - r["quantity"]) <= 0.005 * r["quantity"]
-                    and not (k == 1 and held[-1]["total"])), 0) if r["total"] else 0
-        if run:
-            held[-run:] = [r]
-        else:
-            held.append(r)
-            if _is_of_everything(r):
-                unmatched.append(r)
-    unmatched = [r for r in unmatched if any(r is h for h in held)]
-    parts = [r for r in held if not any(r is u for u in unmatched)]
-    if not unmatched or not parts:
-        return held
-    if len(unmatched) == 1 and unmatched[0]["quantity"] >= 0.995 * _sum(parts):
-        return unmatched
-    return None
-
-
-def quantities_to_price(pages: List[str]) -> Dict[str, Any]:
-    """What the pages of a drawing state that can be priced:
-    ``{"concrete_volume_m3", "steel_weight_kg", "rows", "unread"}``. A quantity
-    the drawing does not state is None. ``unread`` names each volume that
-    cannot be used, and why."""
-    rows = [{**row, "page": n} for n, text in enumerate(pages, start=1) for row in stated_quantities(text)]
-    unread = []
-    for r in rows:
-        shown = f"{r['label']} {r['written']}".strip()
-        if r["quantity"] is None:
-            unread.append(f"{shown} (page {r['page']}): " + (
-                "the figure is for each one, and how many is not worked out" if r["each"]
-                else "the figure can be read more than one way"))
-        elif not r["material"] or (r["material"] == "other" and not (
-                _OTHER_WORK.search(r["label"]) or _MADE_OR_USED.search(r["label"]))):
-            unread.append(f"{shown} (page {r['page']}): not said to be concrete")
-    out: Dict[str, Any] = {"unread": unread, "rows": []}
-    for material, name in (("concrete", "concrete_volume_m3"), ("steel", "steel_weight_kg")):
-        held = [r for r in rows if r["material"] == material]
-        if not held or any(r["quantity"] is None for r in held):
-            out[name] = None  # a sum with an unreadable part would be short
-            continue
-        used = _once(held)
-        if used is None:
-            out[name] = None
-            unread.append(f"{material}: the total stated is less than the parts stated beside it")
-            continue
-        out[name] = round(sum(r["quantity"] for r in used), 4)
-        out["rows"] += [{k: r[k] for k in ("material", "quantity", "unit", "label", "page")} for r in used]
-    return out
+def quantities_given(given: Any) -> Tuple[Dict[str, Any], str]:
+    """``(quantities, "")`` for the estimate from the rows a caller gives, or
+    ``({}, reason)`` naming the first row that cannot be used. Nothing given is
+    ``({}, "")``. Steel in tonnes is turned into kg."""
+    if not given:
+        return {}, ""
+    if not isinstance(given, list):
+        return {}, f"Give {QUANTITIES_ASKED}."
+    amounts: Dict[str, List[float]] = {}
+    for n, row in enumerate(given, start=1):
+        row = row if isinstance(row, dict) else {}
+        material = str(row.get("material") or "").strip().lower()
+        unit = _UNIT.fullmatch(str(row.get("unit") or "").strip())
+        quantity = row.get("quantity")
+        number = plain_number(quantity) if isinstance(quantity, str) else (
+            float(quantity) if isinstance(quantity, (int, float)) and not isinstance(quantity, bool) else None)
+        why = ""
+        if material not in _PRICED_UNITS:
+            why = f"material is {row.get('material')!r}; it is concrete or steel"
+        elif unit is None or _unit_kind(unit) not in _PRICED_UNITS[material]:
+            why = f"unit is {row.get('unit')!r}; {material} is given in {' or '.join(_PRICED_UNITS[material])}"
+        elif number is None or not (math.isfinite(number) and number > 0):
+            why = f"quantity is {quantity!r}; it is a number more than 0 written with a point for decimals"
+        elif not str(row.get("read_from") or "").strip():
+            why = "read_from is missing; say where the quantity was read"
+        if why:
+            return {}, f"quantities, row {n}: {why}."
+        amounts.setdefault(material, []).append(number * (1000 if _unit_kind(unit) == "t" else 1))
+    return {"concrete_volume_m3": math.fsum(amounts.get("concrete", [])) or None,
+            "steel_weight_kg": math.fsum(amounts.get("steel", [])) or None,
+            "rows": [{k: row[k] for k in ("material", "quantity", "unit", "read_from")} for row in given]}, ""

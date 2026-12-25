@@ -72,7 +72,8 @@ document_types:
 
   # QA/QC controlled documents (QMS), by acronym and by full phrase.
   # is_a: the wider kind this one is. An NCR is itself a report, so the word
-  # "report" beside it states no second kind ("NCR-012 Report", "Report NCR 12").
+  # "report" directly beside it states no second kind ("NCR-012 Report", "Report
+  # NCR 12"). Elsewhere in a name it does ("Monthly report NCR status").
   # Position in this list decides nothing; a tie is 'unrecognised'.
   - name: ncr
     is_a: report

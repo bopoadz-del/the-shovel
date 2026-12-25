@@ -183,11 +183,12 @@ def _prefixes_for(key) -> tuple:
     return tuple(sorted(out, key=lambda p: (-len(p), p)))
 
 
-def _has_word(keyword: str, text: str, prefixes: List[str]) -> bool:
+def _has_word(keyword: str, text: str, prefixes: List[str], plural: bool = True) -> bool:
     """``keyword`` (already folded) occurs in ``text`` (already folded) as
     whole words: nothing word-like before or after it. A keyword that starts
     with an Arabic letter may carry ONE leading prefix from ``prefixes``; one
-    that ends in a Latin letter may stand in the plural ("drawings"). A keyword
+    that ends in a Latin letter may stand in the plural ("drawings") unless
+    ``plural`` is False. A keyword
     that ends in a space or a sign ("section ", "scale 1:") already says where
     it ends, so what follows it is free."""
     if not keyword.strip():
@@ -196,7 +197,7 @@ def _has_word(keyword: str, text: str, prefixes: List[str]) -> bool:
     if prefixes and re.match(r"[\u0621-\u064a]", keyword):
         lead = "(?:" + "|".join(re.escape(p) for p in prefixes) + ")?"
     end = rf"(?![{_WORD_CHARS}])" if re.match(f"[{_WORD_CHARS}]", keyword[-1]) else ""
-    if re.search(r"[a-rt-z]$", keyword) and len(keyword) > 2:
+    if plural and re.search(r"[a-rt-z]$", keyword) and len(keyword) > 2:
         end = "(?:e?s)?" + end
     return re.search(rf"(?<![{_WORD_CHARS}]){lead}{re.escape(keyword)}{end}", text) is not None
 
@@ -214,14 +215,15 @@ _WHOLE_DATE = re.compile(
     rf"(?<![a-z0-9])(?:{_YEAR4}{_DATE_GAP}{_MONTH}(?![a-z]){_DATE_GAP}\d{{1,2}}(?!\d)"
     rf"|{_DAY}{_DATE_GAP}{_MONTH}(?![a-z]){_DATE_GAP}{_YEAR4}|{_MONTH}{_DATE_GAP}{_DAY}{_DATE_GAP}{_YEAR4})",
     re.IGNORECASE)
-#: Part of a date: "Mar 2025", "14 Mar", "14-Mar-25", "Mar-25", "Mar". It can as
-#: well be a form's short name with an index beside it ("01_MAR_Tiles"), so it
-#: is read as a date only in a name that states a kind of its own. A short name
-#: followed by a running number is left alone, because that is how a controlled
-#: document is numbered ("MAR-014", "MAR-2025-014").
+#: Part of a date: "Mar 2025", "14 Mar", "14-Mar-25", "Mar-25", "Mar", read as a
+#: date only in a name that states a kind of its own. In capitals it can as well
+#: be a form's short name with an index beside it ("01_MAR_Tiles"), so capitals
+#: are a month only with a four-figure year. A short name followed by a running
+#: number is left alone, because that is how a controlled document is numbered
+#: ("MAR-014", "MAR-2025-014").
 _PART_DATE = re.compile(
-    rf"(?<![a-z0-9]){_YEAR4}{_DATE_GAP}{_MONTH}(?![a-z])(?!{_DATE_GAP}\d)"
-    rf"|(?<![a-z0-9]){_DAY}{_DATE_GAP}{_MONTH}(?![a-z])(?:{_DATE_GAP}\d{{2}}(?!\d)|(?!{_DATE_GAP}\d))"
+    rf"(?<![a-z0-9]){_YEAR4}{_DATE_GAP}(?:\d{{1,2}}{_DATE_GAP})?{_MONTH}(?![a-z])(?!{_DATE_GAP}\d)"
+    rf"|(?<![a-z0-9]){_DAY}{_DATE_GAP}{_MONTH_NOT_CAPITALS}(?:{_DATE_GAP}\d{{2}}(?!\d)|(?!{_DATE_GAP}\d))"
     rf"|(?<![a-z0-9]){_MONTH}{_DATE_GAP}{_YEAR4}(?!{_DATE_GAP}\d)"
     rf"|(?<![a-z0-9]){_MONTH_NOT_CAPITALS}(?:{_DATE_GAP}\d{{1,2}}(?!\d)(?!{_DATE_GAP}\d)|(?!{_DATE_GAP}\d))",
     re.IGNORECASE)
@@ -252,17 +254,30 @@ def _unrecognised() -> Dict[str, Any]:
     }
 
 
+def _belongs_to(narrower: List[str], wider: List[str], name: str) -> bool:
+    """True when a wider kind's word in a file name only says what a narrower
+    kind's document is: directly beside its number ("NCR-012 Report", "Report
+    NCR 12"), or directly after it at the head of the name ("NCR Report 22").
+    Anywhere else the name states two kinds ("Monthly report NCR status")."""
+    stem = _fold_name(name)
+    one, other = ("(?:" + "|".join(re.escape(_fold_name(w)) for w in words) + ")" for words in (narrower, wider))
+    return re.search(rf"^(?:\d+ )*{one} {other}s?(?![{_WORD_CHARS}])|(?<![{_WORD_CHARS}])(?:{one} ?\d+[a-z]? {other}s?"
+                     rf"(?![{_WORD_CHARS}])|{other} {one} ?\d)", stem) is not None
+
+
 def _scored(name: str, ext: str, content: str) -> List[Dict[str, Any]]:
     """Each kind with what it scores on a file name (without its extension), an
-    extension and a folded content sample."""
+    extension and a folded content sample. ``several`` says that the name holds
+    the kind's words in the plural only ("NCRs")."""
     fn = _norm(name)
     stem = _fold_name(name)
     prefixes = _ar_prefixes()
     rows: List[Dict[str, Any]] = []
     for t in list_types():
         m = t.get("match", {}) or {}
-        name_score = ext_score = content_score = 0
+        ext_score = content_score = 0
         matched: List[str] = []
+        in_plural: List[str] = []
         for kw in m.get("filename", []) or []:
             # Word-boundary match, not substring: "spec" must not fire inside
             # "Inspection" (a live Work Inspection Request classified as a
@@ -270,10 +285,14 @@ def _scored(name: str, ext: str, content: str) -> List[Dict[str, Any]]:
             # underscores and parentheses, so those count as separators, and
             # a multi-word keyword matches across any of them.
             # Arabic words are matched the same way (see ``_has_word``).
-            if (_has_word(_norm(kw), fn, prefixes)
-                    or _has_word(_fold_name(kw), stem, prefixes)):
-                name_score += 2
-                matched.append(f"filename:{kw}")
+            for plural in (False, True):
+                if (_has_word(_norm(kw), fn, prefixes, plural)
+                        or _has_word(_fold_name(kw), stem, prefixes, plural)):
+                    (in_plural if plural else matched).append(f"filename:{kw}")
+                    break
+        # A plural states the kind once; it adds nothing to one already stated.
+        matched = matched or in_plural[:1]
+        name_score = 2 * len(matched)
         if ext and ext in [e.lower() for e in (m.get("extensions", []) or [])]:
             ext_score = 3
             matched.append(f"ext:{ext}")
@@ -283,7 +302,8 @@ def _scored(name: str, ext: str, content: str) -> List[Dict[str, Any]]:
                 content_score += 1
                 matched.append(f"content:{kw}")
         rows.append({"type": t, "score": name_score + ext_score + content_score, "matched": matched,
-                     "name_score": name_score, "ext_score": ext_score})
+                     "name_score": name_score, "ext_score": ext_score,
+                     "several": bool(in_plural) and matched[:1] == in_plural[:1]})
     return rows
 
 
@@ -302,8 +322,9 @@ def classify(filename: str = "", content_sample: str = "") -> Dict[str, Any]:
     The same holds on every path: when two kinds share the top score (by
     name, extension, content or any mix), the document is `unrecognised`
     rather than given to whichever kind the table lists first. A kind whose
-    entry says it ``is_a`` wider kind is not tied by that kind's own word: an
-    "NCR report" is an NCR.
+    entry says it ``is_a`` wider kind is not tied by that kind's own word where
+    the word belongs to it: an "NCR report" is an NCR, and a "Monthly report -
+    NCRs" is a report.
     """
     ext = os.path.splitext(_norm(filename))[1]
     content = _norm(content_sample)
@@ -316,8 +337,12 @@ def classify(filename: str = "", content_sample: str = "") -> Dict[str, Any]:
     by_name = {r["type"]["name"]: r for r in rows}
     for r in rows:
         wider = by_name.get(r["type"].get("is_a"))
-        if wider and 0 < wider["name_score"] <= r["name_score"]:
-            # "NCR report": the wider word only says what an NCR is.
+        if not wider or not wider["name_score"] or not r["name_score"]:
+            continue
+        own, its = (x["type"]["match"]["filename"] for x in (r, wider))
+        if r["several"]:  # a report about NCRs is not one of them
+            r["score"] = 0
+        elif wider["name_score"] <= r["name_score"] and _belongs_to(own, its, named):
             wider["score"] = 0
 
     scores = [r["score"] for r in rows]
