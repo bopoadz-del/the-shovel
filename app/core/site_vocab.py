@@ -47,13 +47,24 @@ _IFC_MODEL = re.compile(
 
 # ── SI is not a VO ──
 
+#: The number of a reference after its short name: "-012", "/45", "_044", " 12",
+#: "012A", "-C-07" (a trade code between), " No. 14", " #14".
+_REFERENCE_NUMBER = (
+    r"(?:\s*(?:\b(?:no|nr|num|number|ref)\b\.?|#|:)\s*|[-/_]\s*|\s+)?"
+    r"(?:[A-Z]{1,5}[-/_])*\d+(?:(?-i:[A-Z])|[-/_.]\d+)?(?![A-Za-z0-9])")
+#: A figure with a unit after it is a quantity: "in SI 25 MPa units".
+_QUANTITY_IN_UNITS = (
+    r"(?![\s:]+\d[\d.,]*\s*(?-i:%|\u00b0|(?:[kMGmcdn\u00b5]?(?:Pa|N|m|g|J|W|V|Hz|s|l)|t|bar|h|min|minutes?|psi|ksi|ft|lb|ha"
+    r"|metres?|meters?|tonnes?|units?|degrees?|hours?|seconds?|litres?|newtons?|kilo\w+|mega\w+|milli\w+|centi\w+)"
+    r"[23\u00b2\u00b3]?(?:[/.\u00b7][A-Za-z\u00b2\u00b3\d]+)?(?![A-Za-z0-9])))")
+
 _SITE_INSTRUCTION = re.compile(
-    r"\b(?:site\s+instructions?|si[-/\s]?\d+)\b",
+    rf"\bsite\s+instructions?\b|(?<![A-Za-z0-9])sis?{_QUANTITY_IN_UNITS}{_REFERENCE_NUMBER}",
     re.IGNORECASE,
 )
 
 _VARIATION = re.compile(
-    r"\b(?:variations?(?:\s+orders?)?|change\s+orders?|vos?|vo[-/\s]?\d+)\b",
+    rf"\b(?:variations?(?:\s+orders?)?|change\s+orders?|vos?)\b|(?<![A-Za-z0-9])vo{_REFERENCE_NUMBER}",
     re.IGNORECASE,
 )
 

@@ -24,7 +24,8 @@ def word_pattern(word: str) -> "re.Pattern[str]":
     also matches its plural. A word ending in a hyphen is the stem of a
     reference ("RFI-") and matches only with a number after it: "RFI-012",
     "RFI 012", "RFI012". Words of a phrase may be parted by spaces, hyphens,
-    underscores, dots or slashes.
+    underscores, dots or slashes. A word ending in "*" is a stem and takes any
+    ending: "electric*" is read in "electrically".
     """
     stem = word.strip().lower()
     reference = stem.endswith("-")
@@ -34,6 +35,8 @@ def word_pattern(word: str) -> "re.Pattern[str]":
     head, last = parts[:-1], parts[-1]
     if reference:
         tail = re.escape(last) + _GAP + r"*(?=\d)"
+    elif last.endswith("*"):
+        tail = re.escape(last[:-1]) + f"{_LETTER}*"
     elif last[-1].isalpha():
         plural = last.endswith("y") and last[-2:-1] not in ("", "a", "e", "i", "o", "u")
         forms = f"{re.escape(last[:-1])}(?:y|ies)" if plural else re.escape(last) + "(?:e?s)?"
@@ -56,5 +59,33 @@ def has_any_word(words, text: str) -> bool:
 
 def name_words(filename: str) -> str:
     """A file name with its joined-up words parted: "ConcreteLayout" reads as
-    "Concrete Layout", so each word can be found as a word."""
-    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", filename or "")
+    "Concrete Layout" and "NCRReport" as "NCR Report", so each word can be
+    found as a word."""
+    return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]{2})", " ", filename or "")
+
+
+#: A word this long is not met by chance at the edge of another word, so it is
+#: also read in a name written without a break ("masterschedule"). A shorter
+#: one ("co", "test", "claim") is not: "contest", "disclaimer".
+_LONG_WORD = 6
+#: An ending that names a person, not the thing: a contractor is not a contract.
+_OTHER_WORD = r"(?!or|er)"
+
+
+@functools.lru_cache(maxsize=512)
+def _joined_pattern(word: str) -> "re.Pattern[str]":
+    """A long word at the start or the end of a run of letters."""
+    w = re.escape(word.lower())
+    return re.compile(rf"{w}s?(?!{_LETTER})|(?<!{_LETTER}){w}{_OTHER_WORD}", re.IGNORECASE)
+
+
+def name_has_any(words, filename: str) -> bool:
+    """True when a file name holds any of ``words``: as a word, joined to
+    another of them ("sitephotos"), or, for a long word, joined to any
+    neighbour without a break."""
+    name = name_words(filename)
+    listed = "|".join(re.escape(w.lower()) + "s?" for w in words if w.isalpha())
+    if listed and re.search(f"(?<!{_LETTER})(?:{listed}){{2,}}(?!{_LETTER})", name, re.IGNORECASE):
+        return True
+    return has_any_word(words, name) or any(
+        _joined_pattern(w).search(name) for w in words if len(w) >= _LONG_WORD and w.isalpha())

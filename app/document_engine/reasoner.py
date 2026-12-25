@@ -93,15 +93,15 @@ class DocumentReasoner:
     def _categorize_requirement(self, text: str) -> str:
         """The subject of a requirement, by whole words. "IT" is read in
         capitals only: in small letters it is the pronoun."""
-        if has_any_word(["electrical", "power", "voltage", "mw", "kw", "generator", "switchgear"], text):
+        if has_any_word(["electric*", "power", "powered", "voltage", "mw", "kw", "mwh", "kwh", "generator", "switchgear"], text):
             return "electrical"
-        elif has_any_word(["mechanical", "chiller", "cooling", "pcw", "tcs", "cfm", "crac"], text):
+        elif has_any_word(["mechanic*", "chiller", "cooling", "pcw", "tcs", "cfm", "crac"], text):
             return "mechanical"
-        elif has_any_word(["security", "access", "badge", "layer", "cctv"], text):
+        elif has_any_word(["security", "access", "badge", "badged", "layer", "cctv"], text):
             return "security"
-        elif re.search(r"\bIT\b", text) or has_any_word(["network", "fiber", "cable", "anr", "rack"], text):
+        elif re.search(r"\bIT\b", text) or has_any_word(["network*", "fiber", "fibre", "cable", "cabling", "anr", "rack"], text):
             return "it"
-        elif has_any_word(["schedule", "milestone", "date", "completion", "rfs"], text):
+        elif has_any_word(["schedul*", "milestone", "date", "completion", "rfs"], text):
             return "schedule"
         else:
             return "general"

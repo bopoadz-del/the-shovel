@@ -201,25 +201,37 @@ def _has_word(keyword: str, text: str, prefixes: List[str]) -> bool:
     return re.search(rf"(?<![{_WORD_CHARS}]){lead}{re.escape(keyword)}{end}", text) is not None
 
 
-_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)"
-_DATE_GAP = r"[\s_\-./,]*"
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)"
+#: A month's short name not written in capitals: "Mar", not "MAR".
+_MONTH_NOT_CAPITALS = rf"(?-i:(?![A-Z]{{3}})){_MONTH}(?![a-z])"
+_DATE_GAP = r"[\s_\-./,'\u2019]*"
 _YEAR4 = r"(?:19|20)\d{2}(?!\d)"
-#: A date written with a month's short name. The month is part of the date
-#: there, not a word of the name: "Mar 2025", "14 Mar", "14-Mar-25",
-#: "Mar 14, 2025", "2025 Mar 14". A short name followed by a running number is
-#: left alone, because that is how a controlled document is numbered
-#: ("MAR-014", "MAR-2025-014").
-_DATE_IN_NAME = re.compile(
-    rf"(?<![a-z0-9]){_YEAR4}{_DATE_GAP}{_MONTH}(?![a-z])(?!{_DATE_GAP}\d{{3}})(?:{_DATE_GAP}\d{{1,2}}(?!\d))?"
-    rf"|(?<![a-z0-9])\d{{1,2}}(?:st|nd|rd|th)?{_DATE_GAP}{_MONTH}(?![a-z])"
-    rf"(?:{_DATE_GAP}(?:{_YEAR4}|\d{{2}}(?!\d))|(?!{_DATE_GAP}\d))"
+_DAY = r"\d{1,2}(?:st|nd|rd|th)?"
+#: A whole date, with day, month and four-figure year: "14 Mar 2025",
+#: "Mar 14, 2025", "2025 Mar 14". The month is part of the date there, not a
+#: word of the name.
+_WHOLE_DATE = re.compile(
+    rf"(?<![a-z0-9])(?:{_YEAR4}{_DATE_GAP}{_MONTH}(?![a-z]){_DATE_GAP}\d{{1,2}}(?!\d)"
+    rf"|{_DAY}{_DATE_GAP}{_MONTH}(?![a-z]){_DATE_GAP}{_YEAR4}|{_MONTH}{_DATE_GAP}{_DAY}{_DATE_GAP}{_YEAR4})",
+    re.IGNORECASE)
+#: Part of a date: "Mar 2025", "14 Mar", "14-Mar-25", "Mar-25", "Mar". It can as
+#: well be a form's short name with an index beside it ("01_MAR_Tiles"), so it
+#: is read as a date only in a name that states a kind of its own. A short name
+#: followed by a running number is left alone, because that is how a controlled
+#: document is numbered ("MAR-014", "MAR-2025-014").
+_PART_DATE = re.compile(
+    rf"(?<![a-z0-9]){_YEAR4}{_DATE_GAP}{_MONTH}(?![a-z])(?!{_DATE_GAP}\d)"
+    rf"|(?<![a-z0-9]){_DAY}{_DATE_GAP}{_MONTH}(?![a-z])(?:{_DATE_GAP}\d{{2}}(?!\d)|(?!{_DATE_GAP}\d))"
     rf"|(?<![a-z0-9]){_MONTH}{_DATE_GAP}{_YEAR4}(?!{_DATE_GAP}\d)"
-    rf"|(?<![a-z0-9]){_MONTH}{_DATE_GAP}\d{{1,2}}(?:st|nd|rd|th)?{_DATE_GAP}{_YEAR4}")
+    rf"|(?<![a-z0-9]){_MONTH_NOT_CAPITALS}(?:{_DATE_GAP}\d{{1,2}}(?!\d)(?!{_DATE_GAP}\d)|(?!{_DATE_GAP}\d))",
+    re.IGNORECASE)
 
 
-def _without_dates(text: str) -> str:
-    """A folded file name with the dates written in it taken out."""
-    return _DATE_IN_NAME.sub(" ", text)
+def _without_dates(name: str, parts_too: bool = False) -> str:
+    """A file name with the whole dates written in it taken out, and with
+    ``parts_too`` the partial ones as well."""
+    name = _WHOLE_DATE.sub(" ", name)
+    return _PART_DATE.sub(" ", name) if parts_too else name
 
 
 def _norm(text: str) -> str:
@@ -240,6 +252,41 @@ def _unrecognised() -> Dict[str, Any]:
     }
 
 
+def _scored(name: str, ext: str, content: str) -> List[Dict[str, Any]]:
+    """Each kind with what it scores on a file name (without its extension), an
+    extension and a folded content sample."""
+    fn = _norm(name)
+    stem = _fold_name(name)
+    prefixes = _ar_prefixes()
+    rows: List[Dict[str, Any]] = []
+    for t in list_types():
+        m = t.get("match", {}) or {}
+        name_score = ext_score = content_score = 0
+        matched: List[str] = []
+        for kw in m.get("filename", []) or []:
+            # Word-boundary match, not substring: "spec" must not fire inside
+            # "Inspection" (a live Work Inspection Request classified as a
+            # specification). Controlled-document names are full of hyphens,
+            # underscores and parentheses, so those count as separators, and
+            # a multi-word keyword matches across any of them.
+            # Arabic words are matched the same way (see ``_has_word``).
+            if (_has_word(_norm(kw), fn, prefixes)
+                    or _has_word(_fold_name(kw), stem, prefixes)):
+                name_score += 2
+                matched.append(f"filename:{kw}")
+        if ext and ext in [e.lower() for e in (m.get("extensions", []) or [])]:
+            ext_score = 3
+            matched.append(f"ext:{ext}")
+        for kw in m.get("content", []) or []:
+            # Content words are whole words too, in either script.
+            if _has_word(_norm(kw), content, prefixes):
+                content_score += 1
+                matched.append(f"content:{kw}")
+        rows.append({"type": t, "score": name_score + ext_score + content_score, "matched": matched,
+                     "name_score": name_score, "ext_score": ext_score})
+    return rows
+
+
 def classify(filename: str = "", content_sample: str = "") -> Dict[str, Any]:
     """Classify a document by filename + content keywords.
 
@@ -254,50 +301,30 @@ def classify(filename: str = "", content_sample: str = "") -> Dict[str, Any]:
 
     The same holds on every path: when two kinds share the top score (by
     name, extension, content or any mix), the document is `unrecognised`
-    rather than given to whichever kind the table lists first.
+    rather than given to whichever kind the table lists first. A kind whose
+    entry says it ``is_a`` wider kind is not tied by that kind's own word: an
+    "NCR report" is an NCR.
     """
-    fn = _norm(filename)
-    ext = os.path.splitext(fn)[1]
-    fn = _without_dates(fn)
-    stem = _fold_name(fn[:-len(ext)] if ext and fn.endswith(ext) else fn)
+    ext = os.path.splitext(_norm(filename))[1]
     content = _norm(content_sample)
+    named = os.path.splitext(filename or "")[0] if ext else (filename or "")
+    rows = _scored(_without_dates(named), ext, content)
+    if sum(1 for r in rows if r["name_score"]) > 1:
+        # The name states more than one kind; a month in it is not one of them.
+        rows = _scored(_without_dates(named, parts_too=True), ext, content)
 
-    best_type: Dict[str, Any] = {}
-    best_score = 0
-    best_matched: List[str] = []
-    name_matched_any = False
-    scores: List[int] = []
-    prefixes = _ar_prefixes()
+    by_name = {r["type"]["name"]: r for r in rows}
+    for r in rows:
+        wider = by_name.get(r["type"].get("is_a"))
+        if wider and 0 < wider["name_score"] <= r["name_score"]:
+            # "NCR report": the wider word only says what an NCR is.
+            wider["score"] = 0
 
-    for t in list_types():
-        m = t.get("match", {}) or {}
-        score = 0
-        matched: List[str] = []
-        for kw in m.get("filename", []) or []:
-            # Word-boundary match, not substring: "spec" must not fire inside
-            # "Inspection" (a live Work Inspection Request classified as a
-            # specification). Controlled-document names are full of hyphens,
-            # underscores and parentheses, so those count as separators, and
-            # a multi-word keyword matches across any of them.
-            # Arabic words are matched the same way (see ``_has_word``).
-            if (_has_word(_norm(kw), fn, prefixes)
-                    or _has_word(_fold_name(kw), stem, prefixes)):
-                score += 2
-                matched.append(f"filename:{kw}")
-        exts = [e.lower() for e in (m.get("extensions", []) or [])]
-        if ext and ext in exts:
-            score += 3
-            matched.append(f"ext:{ext}")
-        if score:
-            name_matched_any = True
-        for kw in m.get("content", []) or []:
-            # Content words are whole words too, in either script.
-            if _has_word(_norm(kw), content, prefixes):
-                score += 1
-                matched.append(f"content:{kw}")
-        scores.append(score)
-        if score > best_score:
-            best_score, best_type, best_matched = score, t, matched
+    scores = [r["score"] for r in rows]
+    best_score = max(scores, default=0)
+    best = next((r for r in rows if r["score"] == best_score and best_score), {"type": {}, "matched": []})
+    best_type, best_matched = best["type"], best["matched"]
+    name_matched_any = any(r["name_score"] or r["ext_score"] for r in rows)
 
     # A tie at the top between kinds is unrecognised on every path: no kind
     # wins by its place in the table.

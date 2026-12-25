@@ -17,8 +17,46 @@ from .qto import ConstructionQtoMixin
 from .schedule import ConstructionScheduleMixin
 
 from app.core.currencies import CODE_PATTERN
-from app.core.word_match import has_any_word, has_word, name_words
+from app.core.word_match import has_any_word, name_has_any
 logger = logging.getLogger(__name__)
+
+#: What follows these in a brief comes with the project; it is not the project.
+_ACCOMPANIED_BY = re.compile(
+    r"\b(?:with|including|incl|having|featuring|plus|complete|designed|(?:powered|served|supplied|fed) by"
+    r"|near|beside|next to|adjacent)\b", re.IGNORECASE)
+#: A source of power, unless the words after it make it a load or a shade.
+_POWER_SOURCES = {
+    "solar_plant": r"\b(?:solar(?!\s+(?:control|shad\w*|glaz\w*|gains?|screen\w*|film|reflect\w*|heat\w*|protect\w*))"
+                   r"|photovoltaics?|pv)",
+    "wind_farm": r"\bwind(?!\s+(?:loads?|speeds?|pressures?|zones?|tunnels?|resist\w*|uplift|brac\w*|break\w*|shield\w*"
+                 r"|driven|forces?|actions?|protect\w*|proof\w*))",
+}
+_PLANT = (r"(?:farms?|parks?|plants?|projects?|power|energy|facilit(?:y|ies)|schemes?|stations?|generation|generators?"
+          r"|turbines?|arrays?|fields?|developments?|onshore|offshore)")
+_OUTPUT = re.compile(r"\d\s*[MG]W(?:p|e|ac|dc)?\b", re.IGNORECASE)
+#: The kinds of works a brief may name, most particular first.
+_WORKS = {
+    "building": (
+        "office", "residential", "hospital", "school", "tower",
+        # F39: "two-storey villa" fell through to the data_center
+        # default -- a data-hall WBS silently applied to a house.
+        "villa", "apartment", "house", "townhouse", "hotel", "mall", "warehouse",
+        "mosque", "clinic", "storey", "story building",
+    ),
+    "infrastructure": (
+        "road", "roadway", "roadworks", "bridge", "footbridge", "highway", "rail", "railway",
+        "tunnel", "utility corridor", "boulevard", "reservoir",
+    ),
+}
+
+
+def _names_a_power_plant(source: str, text: str) -> bool:
+    """True when ``text`` names a plant run on ``source``: the source beside a
+    word for a plant ("wind facility", "solar energy park", "windpower",
+    "offshore wind"), or with the power it puts out."""
+    beside = rf"{source}[\s-]*(?:[a-z]+[\s-]+){{0,2}}?{_PLANT}\b|\b(?:onshore|offshore)\s+{source}"
+    return bool(re.search(beside, text, re.IGNORECASE)
+                or (re.search(source + r"\b", text, re.IGNORECASE) and _OUTPUT.search(text)))
 
 
 def _predecessor_ids(raw: Any) -> Optional[List[Dict[str, Any]]]:
@@ -117,24 +155,24 @@ class ConstructionContainer(
         """The kind of document its name states, read by whole words. "CO" is
         also the short form of "company", so it counts only with a number."""
         path = Path(file_path)
-        ext, name = path.suffix.lower(), name_words(path.stem)
-        if ext in (".ifc", ".bim") or has_word("model", name):
+        ext, name = path.suffix.lower(), path.stem
+        if ext in (".ifc", ".bim") or name_has_any(["model", "modelling", "modeling"], name):
             return "bim"
-        if ext in (".xer", ".xml") or has_any_word(["schedule", "primavera", "p6"], name):
+        if ext in (".xer", ".xml") or name_has_any(["schedule", "primavera", "p6"], name):
             return "schedule"
-        if has_any_word(["contract", "subcontract", "agreement", "terms", "conditions", "legal"], name):
+        if name_has_any(["contract", "subcontract", "agreement", "terms", "conditions", "legal"], name):
             return "contract"
-        if has_any_word(["spec", "specification", "masterformat", "csi"], name):
+        if name_has_any(["spec", "specification", "masterformat", "csi"], name):
             return "specification"
-        if has_any_word(["bom", "bill", "materials", "takeoff", "quantity"], name):
+        if name_has_any(["bom", "bill", "materials", "takeoff", "quantity"], name):
             return "bom"
-        if has_any_word(["report", "inspection", "test", "testing", "certificate"], name):
+        if name_has_any(["report", "inspection", "test", "testing", "certificate"], name):
             return "report"
-        if ext in (".jpg", ".png", ".jpeg") or has_any_word(["photo", "site", "image"], name):
+        if ext in (".jpg", ".png", ".jpeg") or name_has_any(["photo", "photograph", "site", "image"], name):
             return "image"
-        if has_any_word(["change order", "variation", "vo", "co-", "claim"], name):
+        if name_has_any(["change order", "variation", "vo", "co-", "claim"], name):
             return "change_order"
-        if has_any_word(["safety", "audit", "hazard"], name):
+        if name_has_any(["safety", "audit", "hazard"], name):
             return "safety_audit"
         return "drawing"
     def _process_drawing_page(self, page, page_num: int, pre_extracted_text: str = "") -> Dict:
@@ -1882,10 +1920,13 @@ class ConstructionContainer(
                 f"{len(doc_result['compliance_flags'])} compliance flag(s) raised "
                 "— resolve before submittal approval."
             )
-        if (doc_result.get("cost_estimate") or {}).get("total") is not None:
+        estimate = doc_result.get("cost_estimate") or {}
+        if estimate.get("total") is not None:
+            left_out = "; ".join(estimate.get("not_priced") or [])
             recs.append(
                 "A cost estimate was derived from this document — treat it as "
                 "indicative until the rates are confirmed against the contract."
+                + (f" Not in it: {left_out}." if left_out else "")
             )
 
         if not recs:
@@ -2060,30 +2101,27 @@ class ConstructionContainer(
     @staticmethod
     def _detect_project_type_from_brief(brief: str) -> str:
         """Keyword heuristic to infer project_type from a free-text brief,
-        by whole words. "Wind" alone is a load on a building as often as a
-        source of power, so a wind farm is read only from a phrase that says
-        one."""
+        by whole words. The thing the brief names first is the project; what
+        comes "with" it is part of it ("a hospital with rooftop PV panels" is a
+        building). Sun and wind are also what a building is protected from, so
+        they name a power plant only beside a word for one, or an output."""
         text = brief or ""
         if has_any_word(("data center", "datacenter", "data hall"), text):
             return "data_center"
-        if has_any_word(("solar", "photovoltaic", "pv"), text):
+        project = _ACCOMPANIED_BY.split(text)[0]
+        thing = re.split(r"\b(?:for|on|at|to)\b", project, flags=re.IGNORECASE)[0]
+        if re.search(_POWER_SOURCES["solar_plant"], thing, re.IGNORECASE) and not any(
+                has_any_word(words, thing) for words in _WORKS.values()):
             return "solar_plant"
-        if has_any_word(("wind farm", "windfarm", "wind turbine", "wind power", "wind energy",
-                         "wind park", "wind plant", "wind project", "onshore wind", "offshore wind"), text):
-            return "wind_farm"
-        if has_any_word((
-            "office", "residential", "hospital", "school", "tower",
-            # F39: "two-storey villa" fell through to the data_center
-            # default -- a data-hall WBS silently applied to a house.
-            "villa", "apartment", "house", "townhouse", "hotel", "mall", "warehouse",
-            "mosque", "clinic", "storey", "story building",
-        ), text):
-            return "building"
-        if has_any_word((
-            "road", "roadway", "roadworks", "bridge", "footbridge", "highway", "rail", "railway",
-            "tunnel", "utility corridor", "boulevard", "reservoir",
-        ), text):
-            return "infrastructure"
+        for part in (project, text):
+            for kind, source in _POWER_SOURCES.items():
+                if _names_a_power_plant(source, part):
+                    return kind
+            for kind, words in _WORKS.items():
+                if has_any_word(words, part):
+                    return kind
+        if re.search(_POWER_SOURCES["solar_plant"], text, re.IGNORECASE):
+            return "solar_plant"
         # Unrecognised brief: the GENERIC building template, never the
         # data-center one (that default stamped hyperscale WBS items onto
         # unrelated projects).

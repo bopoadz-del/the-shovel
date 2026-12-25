@@ -147,40 +147,79 @@ _FORBIDDEN_STATUS_RES = [
         re.IGNORECASE,
     ),
 ]
-#: "distributed at least 10 working days before", "not less than fourteen (14)
-#: days prior to", "issued 7 days before": the wording in front of the number
-#: is read (``lead``), not required. Of a range, the first number is the least.
-_REVIEW_PERIOD_RE = re.compile(
-    r"\b(?:distribut|circulat|issu|submit|submission|sent|send)\w*(?P<lead>[^.\n]{0,80}?)"
-    r"(?<!\d)\(?(?P<least>\d+)\)?(?:\s*(?:to|-|\u2013)\s*\d+)?\s*"
-    r"(?P<kind>calendar|working|business)?\s*(?P<span>day|week)s?\s+"
-    r"(?:before|prior\s+to|ahead\s+of|in\s+advance\s+of)\b",
-    re.IGNORECASE,
-)
-#: Wording that says the number is the least time allowed.
-_LEAST_RE = re.compile(r"\b(?:at\s+least|minimum|not?\s+less\s+than|not?\s+later\s+than|not?\s+fewer\s+than)\b",
-                       re.IGNORECASE)
-#: Wording that makes the number the most, not the least, time allowed.
-_MOST_NOT_LEAST_RE = re.compile(
-    r"(?:\bnot?\s+more\s+than|\bnot?\s+earlier\s+than|\bwithin|\bat\s+most|\bup\s+to|"
-    r"\bmaximum(?:\s+of)?|(?<!not )(?<!no )\bless\s+than)\s*[a-z]*\s*$", re.IGNORECASE)
+_NUMBER_WORDS = {w: n for n, w in enumerate(
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen twenty".split(), start=1)} | {"twenty-one": 21, "twenty-eight": 28, "thirty": 30}
+_NUMBER = (r"(?:\d+|" + "|".join(sorted((w.replace("-", r"[\s-]") for w in _NUMBER_WORDS), key=len, reverse=True)) + ")")
+#: "10 working days before", "fourteen (14) days prior to", "two weeks before",
+#: "10 to 15 days ahead of". Of a range, the first number is the least.
+_PERIOD_BEFORE_RE = re.compile(
+    rf"(?<![\w.,-])(?P<least>{_NUMBER})(?:\s*\(\s*(?P<digits>\d+)\s*\))?(?:\s*(?:to|-|\u2013)\s*{_NUMBER})?[\s-]*"
+    r"(?:(?:clear|full|complete|consecutive)\s+)?(?P<kind>calendar|working|business)?\s*(?P<span>day|week)s?['\u2019]?\s+"
+    r"(?:notice\s+)?(?:before|prior\s+to|ahead\s+of|in\s+advance(?:\s+of)?)\b", re.IGNORECASE)
+#: What is done to a review package when it goes out.
+_SENT_OUT_RE = re.compile(
+    r"\b(?:distribut\w*|circulat\w*|issu(?:e|es|ed|ing)|submit\w*|submission|sent|send(?:s|ing)?|provided|delivered"
+    r"|uploaded|shared|forwarded)\b", re.IGNORECASE)
+_REVIEW_EVENT_RE = re.compile(r"\b(?:review\w*|meetings?|workshops?|sessions?)\b", re.IGNORECASE)
+_REVIEW_THING_RE = re.compile(
+    r"\b(?:designs?|drawings?|packages?|documents?|models?|submissions?|submittals?|review)\b", re.IGNORECASE)
+_COMPARED_RE = re.compile(r"\b(less|fewer|later|more|greater|longer|earlier|sooner)\s+than\s*$", re.IGNORECASE)
+_NOT_RE = re.compile(r"\b(?:not?|never|cannot|nor)\b|n['\u2019]t\b", re.IGNORECASE)
+_AT_MOST_RE = re.compile(r"\b(?:within|at\s+most|up\s+to|(?:a\s+)?maximum(?:\s+of)?)(?:\s+the)?\s*$", re.IGNORECASE)
+
+
+def _is_most_allowed(lead: str) -> bool:
+    """True when the words in front of a number make it the most, not the
+    least, time allowed: "within 5 days", "not more than", "shall not be issued
+    earlier than"; "not less than" and "shall not be issued less than" are the
+    least."""
+    if _AT_MOST_RE.search(lead):
+        return True
+    compared = _COMPARED_RE.search(lead)
+    if not compared:
+        return False
+    denied = bool(_NOT_RE.search(re.split(r"[,;:]", lead[:compared.start()])[-1]))
+    return denied == (compared.group(1).lower() in ("more", "greater", "longer", "earlier", "sooner"))
+
+
+def _sentences(text: str) -> List[str]:
+    """The sentences of ``text``. A line that only wraps is joined to the next;
+    a blank line or a new item starts another sentence."""
+    joined = re.sub(r"[ \t]*\n(?!\s*(?:\n|[-*\u2022]|\(?\w{1,3}[.)]\s|\d+(?:\.\d+)+\s))[ \t]*", " ", text or "")
+    return [s for s in re.split(r"\n|(?<=[.;?!])\s+(?=[A-Z\d(])", joined) if s.strip()]
 
 
 def _review_period_from_text(text: str, is_design_review: bool) -> Optional[Tuple[int, str]]:
-    """The shortest distribution period a procedure states, as
-    ``(days, "calendar" | "working" | "business")``, or None. A number of weeks
-    is that many times seven calendar days; working weeks are not converted,
-    since which days they hold is not stated. A bare "7 days before" counts
-    only in a text about design-document review; elsewhere it may be any
-    notice."""
-    for m in _REVIEW_PERIOD_RE.finditer(text):
-        kind = (m.group("kind") or "calendar").lower()
-        weeks = m.group("span").lower() == "week"
-        if _MOST_NOT_LEAST_RE.search(m.group("lead")) or (weeks and kind != "calendar"):
-            continue
-        if not is_design_review and not _LEAST_RE.search(m.group("lead")):
-            continue
-        return int(m.group("least")) * (7 if weeks else 1), kind
+    """The first distribution period a procedure states for its review package,
+    as ``(days, "calendar" | "working" | "business")``, or None. The sentence
+    must send something out before a review, a meeting or a workshop; any other
+    "28 days before" is another notice. A bare "7 days before", and a sentence
+    that does not name the package, count only in a text about design-document
+    review. A number of weeks is that many times seven calendar days; working
+    weeks are not converted, since which days they hold is not stated."""
+    for sentence in _sentences(text):
+        for m in _PERIOD_BEFORE_RE.finditer(sentence):
+            lead, rest = sentence[:m.start()], sentence[m.end():]
+            sent_before = _SENT_OUT_RE.search(lead[-160:])
+            opens = re.fullmatch(r"(?:.*[,:])?\W*(?:\w+\s+){0,5}", lead) is not None
+            if not sent_before and not (opens and _SENT_OUT_RE.search(rest)):
+                continue
+            event = re.split(r"[,;]|\b(?:shall|must|will|should|is|are)\b", rest)[0]
+            if event.strip(" .") and not _REVIEW_EVENT_RE.search(event):
+                continue
+            if not _REVIEW_THING_RE.search(sentence) or not (is_design_review or _REVIEW_EVENT_RE.search(event)):
+                continue
+            kind = (m.group("kind") or "calendar").lower()
+            weeks = m.group("span").lower() == "week"
+            if _is_most_allowed(lead) or (weeks and kind != "calendar"):
+                continue
+            if not is_design_review and not re.search(
+                    r"\b(?:at\s+least|minimum|less\s+than|later\s+than|fewer\s+than)\b", lead, re.IGNORECASE):
+                continue
+            word = m.group("digits") or m.group("least")
+            number = int(word) if word.isdigit() else _NUMBER_WORDS[re.sub(r"\s", "-", word.lower())]
+            return number * (7 if weeks else 1), kind
     return None
 
 

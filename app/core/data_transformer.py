@@ -136,6 +136,8 @@ class DataTransformer:
             total = ce.get("total", ce.get("total_with_overhead"))
             text_parts.append(f"Estimated cost: {total}" if total is not None
                               else f"No cost estimate: {ce.get('error', 'no total was worked out')}")
+            if ce.get("not_priced"):
+                text_parts.append(f"Not in that cost: {'; '.join(ce['not_priced'])}")
         
         # Add carbon estimate
         if "carbon_estimate" in data and data["carbon_estimate"]:

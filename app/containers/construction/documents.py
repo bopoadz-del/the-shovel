@@ -10,51 +10,64 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.construction_types import Measurement, SpecItem, RiskItem
-from app.core.word_match import has_any_word, name_words
+from app.core.word_match import name_has_any
 from app.lib.formula_registry import written_in_full
 
 from .given import NOT_GIVEN, as_list, first_given, printed, the_rest
 from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
+from .stated_quantities import plain_number, quantities_to_price
 
 logger = logging.getLogger(__name__)
 
 
-#: How a contract's clauses are found: a head word, then a word that says the
-#: clause is stated, a few words later. Every word is read whole, so "ld" is
-#: not found in "should", "pay" in "company", "end" in "amend" or "rate" in
-#: "separate"; ``\w*`` marks a stem that is meant to take endings.
+#: How a contract's clauses are found: a head word and a word that says the
+#: clause is stated, a few words apart, in either order ("terms of payment").
+#: Every word is read whole, so "ld" is not found in "should", "pay" in
+#: "company", "end" in "amend" or "rate" in "separate"; ``\w*`` marks a stem
+#: that is meant to take endings.
 _CLAUSE_PATTERNS = {
-    "payment_terms": (r"payments?|pay|invoices?", 50, r"terms?|schedules?|milestones?|certificates?"),
-    "liquidated_damages": (r"liquidated damages|delay damages|lds?", 100, r"rates?|amounts?|per day"),
-    "retention": (r"retention|retainage", 50, r"percent|percentages?|amounts?|releas\w*"),
-    "insurance": (r"insurances?|indemni\w*", 100, r"required|shall|must|coverage"),
-    "termination": (r"terminat\w*|cancel\w*|end", 100, r"notices?|for cause|convenience"),
-    "force_majeure": (r"force majeure|unforeseen|beyond control|delay events?", 100, r"excus\w*|reliev\w*|not liable"),
-    "dispute_resolution": (r"disputes?|arbitration|mediation|adjudication", 100, r"shall|must|proceed\w*"),
+    "payment_terms": (r"(?:pre|re|non)?pay(?:ments?|able|ing|s)?|invoic\w*", 50,
+                      r"terms?|schedul\w*|milestones?|certif\w*"),
+    "liquidated_damages": (r"liquidated\s+damages|delay\s+damages|lds?", 100, r"rates?|amount\w*|per\s+day"),
+    "retention": (r"retention|retainage", 50, r"percent|percentages?|amount\w*|releas\w*"),
+    "insurance": (r"insurances?|indemni\w*", 100, r"required|shall|must|coverages?"),
+    "termination": (r"terminat\w*|cancel\w*|end(?:s|ed|ing)?", 100, r"notices?|for\s+cause|convenience"),
+    "force_majeure": (r"force\s+majeure|unforeseen|beyond\s+control|delay\s+events?", 100,
+                      r"excus\w*|reliev\w*|not\s+liable"),
+    "dispute_resolution": (r"disput\w*|arbitrat\w*|mediat\w*|adjudicat\w*", 100, r"shall|must|proceed\w*"),
 }
+#: Heads too common to be read after the word they go with: "notice at the end
+#: of the month" ends nothing.
+_FORWARD_ONLY = r"(?!end(?:s|ed|ing)?\b)"
 
 
 def _clause_matches(clause: str, text: str) -> List["re.Match[str]"]:
     """Where ``text`` states the clause, by ``_CLAUSE_PATTERNS``."""
     head, reach, tail = _CLAUSE_PATTERNS[clause]
-    return list(re.finditer(rf"\b(?:{head})\b[\s\w]{{0,{reach}}}\b(?:{tail})\b", text or "", re.IGNORECASE))
+    return list(re.finditer(
+        rf"\b(?:{head})\b[\s\w]{{0,{reach}}}\b(?:{tail})\b"
+        rf"|\b(?:{tail})\b[\s\w]{{0,50}}\b{_FORWARD_ONLY}(?:{head})\b", text or "", re.IGNORECASE))
+
+
+def _as_number(value: Any) -> Optional[float]:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _rates_given(rates: Any) -> Tuple[Dict[str, float], str]:
     """``(rates, "")`` as numbers, or ``({}, reason)`` when one is not a number
-    of 0 or more. No rates given is ``({}, "")``."""
+    of 0 or more. No rates given is ``({}, "")``; a rate left empty is not given."""
     if not rates:
         return {}, ""
     if not isinstance(rates, dict):
         return {}, "rates must be named, for example {'concrete_usd_per_m3': X, 'steel_usd_per_kg': Y}."
     out: Dict[str, float] = {}
     for name, value in rates.items():
-        try:
-            number = float(str(value).replace(",", ""))
-        except ValueError:
-            number = math.nan
-        if not (math.isfinite(number) and number >= 0):
-            return {}, f"The rate {name} is not a number of 0 or more: {value!r}."
+        if value is None or value == "":
+            continue
+        number = plain_number(value) if isinstance(value, str) else _as_number(value)
+        if number is None or not (math.isfinite(number) and number >= 0):
+            return {}, (f"The rate {name} is not a number of 0 or more written with a point for decimals: "
+                        f"{value!r}.")
         out[str(name)] = number
     return out, ""
 
@@ -475,8 +488,10 @@ class ConstructionDocumentsMixin:
             "used_pre_extracted_text": bool(pre_extracted_text)  # Flag to indicate source
         }
     
+        page_texts = []
         for page_num in range(len(doc)):
             page = doc[page_num]
+            page_texts.append(page.get_text() or (pre_extracted_text if page_num == 0 else ""))
             sheet_data = self._process_drawing_page(page, page_num, pre_extracted_text if page_num == 0 else "")
             result["sheets"].append(sheet_data)
             result["measurements"].extend(sheet_data["measurements"])
@@ -491,8 +506,9 @@ class ConstructionDocumentsMixin:
     
         result["quantities"] = self._calculate_quantities(result["measurements"])
         rates, rates_error = _rates_given(params.get("rates"))
+        stated = quantities_to_price(page_texts)
         result["cost_estimate"] = ({"status": "error", "error": rates_error} if rates_error
-                                   else self._estimate_costs(result["quantities"], rates))
+                                   else self._estimate_costs(stated, rates))
         result["carbon_estimate"] = self._estimate_carbon(result["quantities"])
         result["confidence"] = self._calculate_confidence(result)
         result["auto_risks"] = await self._detect_risks_from_drawing(result)
@@ -1820,12 +1836,12 @@ class ConstructionDocumentsMixin:
         # Heuristic doc_type: schedule/contract/specification/drawing based on
         # filename and parsed content, by whole words of the file's own name
         # (consistent with _classify_document).
-        name = name_words(Path(file_path).stem)
-        if has_any_word(("schedule", "primavera", "p6"), name):
+        name = Path(file_path).stem
+        if name_has_any(("schedule", "primavera", "p6"), name):
             doc_type = "schedule"
-        elif has_any_word(("contract", "subcontract", "agreement", "rfp", "request for proposal"), name):
+        elif name_has_any(("contract", "subcontract", "agreement", "rfp", "request for proposal"), name):
             doc_type = "contract"
-        elif has_any_word(("spec", "specification", "basis of design", "performance basis"), name):
+        elif name_has_any(("spec", "specification", "basis of design", "performance basis"), name):
             doc_type = "specification"
         elif boq_items:
             doc_type = "bom"

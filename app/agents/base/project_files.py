@@ -272,7 +272,8 @@ async def handle_drawing_measures_read(call: ToolCall) -> dict:
         "layers": _by_layer(lines, shapes),
         "lines": line_rows, "closed_shapes": shape_rows,
         **({"rooms": room_rows} if rooms else {}),
-        # lengths written on the drawing for lines listed above: not in any total
+        # lengths (length_m) and angles (angle_deg) written on the drawing for what is listed
+        # above: not in any total
         **({"dimensions_stated": stated_rows} if stated else {}),
         "page": page, "pages": pages,
     }

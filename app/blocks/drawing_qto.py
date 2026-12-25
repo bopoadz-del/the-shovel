@@ -384,6 +384,29 @@ def _dxf_length_unit(doc_units: Any) -> dict:
     return {"factor": factor, "name": dxf_units.unit_name(code).lower(), "stated": True}
 
 
+#: DIMENSION kinds (the low bits of the DXF group code 70) that hold an angle in
+#: degrees: angular and three-point angular.
+_ANGULAR_DIMENSIONS = (2, 5)
+_ORDINATE_DIMENSION = 6
+
+
+def _stated_dimension(entity: Any, unit_factor: float) -> dict | None:
+    """What a DIMENSION states: a length in ``length_m``, or for an angular
+    dimension the angle in ``angle_deg``. None when the file stores no
+    measurement. An ordinate dimension is a position measured from the
+    drawing's datum, so its kind is given as "ordinate"."""
+    if not entity.dxf.hasattr("actual_measurement"):
+        return None
+    measured, kind = entity.dxf.actual_measurement, entity.dimtype
+    row = {"type": "dimension", "layer": entity.dxf.layer, "text": entity.dxf.get("text", "")}
+    if kind in _ANGULAR_DIMENSIONS:
+        # Programs store an angle in degrees or in radians, so it is taken from the points.
+        return {**row, "kind": "angular", "angle_deg": round(entity.get_measurement(), 4)}
+    if kind == _ORDINATE_DIMENSION:
+        row["kind"] = "ordinate"
+    return {**row, "length_m": round(measured * unit_factor, 4)}
+
+
 def _split_dimension_annotations(measurements: list[dict]) -> tuple[list[dict], list[dict]]:
     """``(drawn, stated)``. A DIMENSION states the length of something already
     drawn, so it is listed apart and never added to a length total."""
@@ -1896,14 +1919,9 @@ class DrawingQTOBlock(UniversalBlock):
                         "layer": entity.dxf.layer,
                     })
                 elif etype == "DIMENSION":
-                    if hasattr(entity.dxf, "actual_measurement"):
-                        val = entity.dxf.actual_measurement * unit_factor
-                        results.append({
-                            "type": "dimension",
-                            "length_m": round(val, 4),
-                            "layer": entity.dxf.layer,
-                            "text": getattr(entity.dxf, "text", ""),
-                        })
+                    stated = _stated_dimension(entity, unit_factor)
+                    if stated:
+                        results.append(stated)
             except Exception as exc:
                 layer = getattr(getattr(entity, "dxf", None), "layer", "?")
                 _logger.warning(

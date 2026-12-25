@@ -70,14 +70,15 @@ document_types:
       content: ["liquidated damages", "the employer", "the contractor", "defects liability", "غرامات التأخير", "صاحب العمل", "فترة الصيانة"]
     expected_fields: ["contract_value", "contract_type", "employer", "contractor"]
 
-  # QA/QC controlled documents (QMS), by acronym and by full phrase. An NCR
-  # beats 'report' on score because the phrase that holds both words is listed
-  # here too ("NCR report"): 4 against report's 2.
+  # QA/QC controlled documents (QMS), by acronym and by full phrase.
+  # is_a: the wider kind this one is. An NCR is itself a report, so the word
+  # "report" beside it states no second kind ("NCR-012 Report", "Report NCR 12").
   # Position in this list decides nothing; a tie is 'unrecognised'.
   - name: ncr
+    is_a: report
     description: Non-conformance report (QA/QC)
     match:
-      filename: ["ncr", "ncr report", "non-conformance report", "non conformance report", "nonconformance report", "non-conformance", "non conformance", "nonconformance", "عدم مطابقة", "عدم المطابقة", "تقرير عدم مطابقة", "تقرير عدم المطابقة"]
+      filename: ["ncr", "non-conformance report", "non conformance report", "nonconformance report", "non-conformance", "non conformance", "nonconformance", "عدم مطابقة", "عدم المطابقة", "تقرير عدم مطابقة", "تقرير عدم المطابقة"]
   - name: inspection_request
     description: Work / material inspection request (WIR, MIR, RFI-inspection)
     match:
