@@ -2026,6 +2026,20 @@ def test_the_rate_card_prices_a_quantity_in_the_lines_unit(description, quantity
     assert boq_pricing._quantity({"quantity": quantity, "unit": unit}, None)[0] == qty
 
 
+@pytest.mark.parametrize("item, why", [
+    ({"quantity": "12-14", "unit": "m"}, "the quantity '12-14' does not read as one number"), ({"unit": "m"}, "no quantity is given"),
+    ({"quantity": "", "unit": "m"}, "no quantity is given"), ({"quantity": "5 m", "unit": "m"}, "")])
+def test_a_line_says_why_it_has_no_quantity(item, why):
+    assert boq_pricing._quantity(item, None)[1:] == ("m", why)
+
+
+@pytest.mark.parametrize("description, quantity", [("Rebar", "5 t"), ("Excavation", 40)])
+def test_a_bill_priced_with_no_currency_is_asked_for_one(description, quantity):
+    out = asyncio.run(_container().benchmark_lookup({}, {
+        "line_items": [{"description": description, "quantity": quantity}], "asset_type": "Buildings/Towers"}))
+    assert (out["missing"], out["currencies"]) == (["currency"], ["AED", "SAR"])
+
+
 @pytest.mark.parametrize("cell, unit, quantity, stated", [
     ("12,000 kg", "t", 12.0, "t"), ("40 cu yd", "", 40.0, "cu yd"), ("5 t", "t", 5.0, "t"), ("40 nr", "m", None, "m")])
 def test_a_bill_cell_reads_the_unit_written_with_the_quantity(cell, unit, quantity, stated):

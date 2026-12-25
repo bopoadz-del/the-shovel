@@ -1116,8 +1116,6 @@ def _are_totals(amounts: List[float], sections: List[List[float]], restarts: boo
     ``restarts`` says that the table numbers its rows from 1 again."""
     held = [a for section in sections for a in section]
     lines = amounts[:-1] if len(amounts) > 1 and abs(amounts[-1] - sum(amounts[:-1])) <= DEFAULT_ABS_TOL else amounts
-    if not held:
-        return False
     if (len(lines) < len(held) or (restarts and len(held) == 1)) and abs(sum(lines) - sum(held)) <= DEFAULT_ABS_TOL:
         return True
     totals = [sum(s) for s in (*sections, held) if len(s) > 1]
