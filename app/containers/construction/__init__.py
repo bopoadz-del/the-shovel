@@ -17,6 +17,7 @@ from .qto import ConstructionQtoMixin
 from .schedule import ConstructionScheduleMixin
 
 from app.core.currencies import CODE_PATTERN
+from app.core.word_match import has_any_word, has_word, name_words
 logger = logging.getLogger(__name__)
 
 
@@ -113,24 +114,27 @@ class ConstructionContainer(
         path_hash = hashlib.md5(str(file_path).encode(), usedforsecurity=False).hexdigest()
         return f"construction:doc:{doc_type}:missing:{path_hash}"
     async def _classify_document(self, file_path: str) -> str:
-        name = Path(file_path).name.lower()
-        if any(x in name for x in [".ifc", ".bim", "model"]):
+        """The kind of document its name states, read by whole words. "CO" is
+        also the short form of "company", so it counts only with a number."""
+        path = Path(file_path)
+        ext, name = path.suffix.lower(), name_words(path.stem)
+        if ext in (".ifc", ".bim") or has_word("model", name):
             return "bim"
-        if any(x in name for x in [".xer", ".xml", "schedule", "primavera", "p6"]):
+        if ext in (".xer", ".xml") or has_any_word(["schedule", "primavera", "p6"], name):
             return "schedule"
-        if any(x in name for x in ["contract", "agreement", "terms", "conditions", "legal"]):
+        if has_any_word(["contract", "subcontract", "agreement", "terms", "conditions", "legal"], name):
             return "contract"
-        if any(x in name for x in ["spec", "specification", "masterformat", "csi"]):
+        if has_any_word(["spec", "specification", "masterformat", "csi"], name):
             return "specification"
-        if any(x in name for x in ["bom", "bill", "materials", "takeoff", "quantity"]):
+        if has_any_word(["bom", "bill", "materials", "takeoff", "quantity"], name):
             return "bom"
-        if any(x in name for x in ["report", "inspection", "test", "certificate"]):
+        if has_any_word(["report", "inspection", "test", "testing", "certificate"], name):
             return "report"
-        if any(x in name for x in [".jpg", ".png", ".jpeg", "photo", "site", "image"]):
+        if ext in (".jpg", ".png", ".jpeg") or has_any_word(["photo", "site", "image"], name):
             return "image"
-        if any(x in name for x in ["change order", "variation", "vo", "co", "claim"]):
+        if has_any_word(["change order", "variation", "vo", "co-", "claim"], name):
             return "change_order"
-        if any(x in name for x in ["safety", "audit", "inspection", "hazard"]):
+        if has_any_word(["safety", "audit", "hazard"], name):
             return "safety_audit"
         return "drawing"
     def _process_drawing_page(self, page, page_num: int, pre_extracted_text: str = "") -> Dict:
@@ -1878,7 +1882,7 @@ class ConstructionContainer(
                 f"{len(doc_result['compliance_flags'])} compliance flag(s) raised "
                 "— resolve before submittal approval."
             )
-        if doc_result.get("cost_estimate"):
+        if (doc_result.get("cost_estimate") or {}).get("total") is not None:
             recs.append(
                 "A cost estimate was derived from this document — treat it as "
                 "indicative until the rates are confirmed against the contract."
@@ -2055,27 +2059,30 @@ class ConstructionContainer(
         return await block.process(input_data, params)
     @staticmethod
     def _detect_project_type_from_brief(brief: str) -> str:
-        """Keyword heuristic to infer project_type from a free-text brief."""
-        text = (brief or "").lower()
-        if any(k in text for k in ("data center", "datacenter", "data hall")):
+        """Keyword heuristic to infer project_type from a free-text brief,
+        by whole words. "Wind" alone is a load on a building as often as a
+        source of power, so a wind farm is read only from a phrase that says
+        one."""
+        text = brief or ""
+        if has_any_word(("data center", "datacenter", "data hall"), text):
             return "data_center"
-        if any(k in text for k in ("solar", "photovoltaic", " pv ", "pv plant", "pv farm")):
+        if has_any_word(("solar", "photovoltaic", "pv"), text):
             return "solar_plant"
-        if "wind" in text:
+        if has_any_word(("wind farm", "windfarm", "wind turbine", "wind power", "wind energy",
+                         "wind park", "wind plant", "wind project", "onshore wind", "offshore wind"), text):
             return "wind_farm"
-        if any(k in text for k in (
+        if has_any_word((
             "office", "residential", "hospital", "school", "tower",
             # F39: "two-storey villa" fell through to the data_center
             # default -- a data-hall WBS silently applied to a house.
-            "villa", "apartment", "house", "hotel", "mall", "warehouse",
+            "villa", "apartment", "house", "townhouse", "hotel", "mall", "warehouse",
             "mosque", "clinic", "storey", "story building",
-        )):
+        ), text):
             return "building"
-        if any(k in text for k in (
-            "road", "bridge", "highway", "rail", "tunnel", "utility corridor",
-            "community", "gated", "boulevard", "reservoir", "access-gated",
-            "milestone 1", "pwps",
-        )):
+        if has_any_word((
+            "road", "roadway", "roadworks", "bridge", "footbridge", "highway", "rail", "railway",
+            "tunnel", "utility corridor", "boulevard", "reservoir",
+        ), text):
             return "infrastructure"
         # Unrecognised brief: the GENERIC building template, never the
         # data-center one (that default stamped hyperscale WBS items onto

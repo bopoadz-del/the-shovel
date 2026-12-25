@@ -1,6 +1,8 @@
 """Construction container — documents submodule."""
 
+import hashlib
 import logging
+import math
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -8,12 +10,53 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.construction_types import Measurement, SpecItem, RiskItem
+from app.core.word_match import has_any_word, name_words
 from app.lib.formula_registry import written_in_full
 
 from .given import NOT_GIVEN, as_list, first_given, printed, the_rest
 from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
 
 logger = logging.getLogger(__name__)
+
+
+#: How a contract's clauses are found: a head word, then a word that says the
+#: clause is stated, a few words later. Every word is read whole, so "ld" is
+#: not found in "should", "pay" in "company", "end" in "amend" or "rate" in
+#: "separate"; ``\w*`` marks a stem that is meant to take endings.
+_CLAUSE_PATTERNS = {
+    "payment_terms": (r"payments?|pay|invoices?", 50, r"terms?|schedules?|milestones?|certificates?"),
+    "liquidated_damages": (r"liquidated damages|delay damages|lds?", 100, r"rates?|amounts?|per day"),
+    "retention": (r"retention|retainage", 50, r"percent|percentages?|amounts?|releas\w*"),
+    "insurance": (r"insurances?|indemni\w*", 100, r"required|shall|must|coverage"),
+    "termination": (r"terminat\w*|cancel\w*|end", 100, r"notices?|for cause|convenience"),
+    "force_majeure": (r"force majeure|unforeseen|beyond control|delay events?", 100, r"excus\w*|reliev\w*|not liable"),
+    "dispute_resolution": (r"disputes?|arbitration|mediation|adjudication", 100, r"shall|must|proceed\w*"),
+}
+
+
+def _clause_matches(clause: str, text: str) -> List["re.Match[str]"]:
+    """Where ``text`` states the clause, by ``_CLAUSE_PATTERNS``."""
+    head, reach, tail = _CLAUSE_PATTERNS[clause]
+    return list(re.finditer(rf"\b(?:{head})\b[\s\w]{{0,{reach}}}\b(?:{tail})\b", text or "", re.IGNORECASE))
+
+
+def _rates_given(rates: Any) -> Tuple[Dict[str, float], str]:
+    """``(rates, "")`` as numbers, or ``({}, reason)`` when one is not a number
+    of 0 or more. No rates given is ``({}, "")``."""
+    if not rates:
+        return {}, ""
+    if not isinstance(rates, dict):
+        return {}, "rates must be named, for example {'concrete_usd_per_m3': X, 'steel_usd_per_kg': Y}."
+    out: Dict[str, float] = {}
+    for name, value in rates.items():
+        try:
+            number = float(str(value).replace(",", ""))
+        except ValueError:
+            number = math.nan
+        if not (math.isfinite(number) and number >= 0):
+            return {}, f"The rate {name} is not a number of 0 or more: {value!r}."
+        out[str(name)] = number
+    return out, ""
 
 
 def _project_id_of(input_data: Any, params: Optional[Dict]) -> Optional[str]:
@@ -287,6 +330,11 @@ class ConstructionDocumentsMixin:
             doc_type = await self._classify_document(file_path)
 
         cache_key = await self._get_or_create_cache_key(file_path, doc_type)
+        rates = p.get("rates") or data.get("rates")
+        if rates:
+            # A result priced at these rates is not the result of the file alone.
+            p = {**p, "rates": rates}
+            cache_key += ":rates:" + hashlib.sha256(repr(rates).encode("utf-8")).hexdigest()[:16]
 
         from app.blocks import BLOCK_REGISTRY
         cache_block = BLOCK_REGISTRY.get("cache_manager")
@@ -442,7 +490,9 @@ class ConstructionDocumentsMixin:
             result["scale"] = self._extract_scale(result["sheets"][0]["raw_text"])
     
         result["quantities"] = self._calculate_quantities(result["measurements"])
-        result["cost_estimate"] = self._estimate_costs(result["quantities"])
+        rates, rates_error = _rates_given(params.get("rates"))
+        result["cost_estimate"] = ({"status": "error", "error": rates_error} if rates_error
+                                   else self._estimate_costs(result["quantities"], rates))
         result["carbon_estimate"] = self._estimate_carbon(result["quantities"])
         result["confidence"] = self._calculate_confidence(result)
         result["auto_risks"] = await self._detect_risks_from_drawing(result)
@@ -468,19 +518,9 @@ class ConstructionDocumentsMixin:
         except Exception as e:
             return {"status": "error", "error": f"Could not read contract: {str(e)}"}
     
-        clause_patterns = {
-            "payment_terms": r'(?:payment|pay|invoice)[\s\w]{0,50}(?:term|schedule|milestone|certificate)',
-            "liquidated_damages": r'(?:liquidated damages|ld|delay damages)[\s\w]{0,100}(?:rate|amount|per day)',
-            "retention": r'(?:retention|retainage)[\s\w]{0,50}(?:percent|percentage|amount|release)',
-            "insurance": r'(?:insurance|indemnif)[\s\w]{0,100}(?:required|shall|must|coverage)',
-            "termination": r'(?:terminat|cancel|end)[\s\w]{0,100}(?:notice|for cause|convenience)',
-            "force_majeure": r'(?:force majeure|unforeseen|beyond control|delay event)[\s\w]{0,100}(?:excus|reliev|not liable)',
-            "dispute_resolution": r'(?:dispute|arbitration|mediation|adjudication)[\s\w]{0,100}(?:shall|must|proceed)',
-        }
-    
         extracted_clauses = {}
-        for clause_name, pattern in clause_patterns.items():
-            matches = list(re.finditer(pattern, full_text, re.IGNORECASE))
+        for clause_name in _CLAUSE_PATTERNS:
+            matches = _clause_matches(clause_name, full_text)
             extracted_clauses[clause_name] = {
                 "found": len(matches) > 0,
                 "count": len(matches),
@@ -498,7 +538,7 @@ class ConstructionDocumentsMixin:
             "contract_type": contract_type,
             "document_length": len(full_text),
             "clauses_found": len([c for c in extracted_clauses.values() if c.get("found")]),
-            "total_clauses": len(clause_patterns),
+            "total_clauses": len(_CLAUSE_PATTERNS),
             "extracted_clauses": extracted_clauses,
             "key_obligations": obligations,
             "financial_terms": financial_terms,
@@ -1778,13 +1818,14 @@ class ConstructionDocumentsMixin:
                     boq_extract_error = f"BOQ extraction failed: {exc}"
 
         # Heuristic doc_type: schedule/contract/specification/drawing based on
-        # filename and parsed content (consistent with _classify_document).
-        name = file_path.lower()
-        if any(k in name for k in ("schedule", "primavera", "p6", "_schedule", "l2_schedule", "l3_schedule")):
+        # filename and parsed content, by whole words of the file's own name
+        # (consistent with _classify_document).
+        name = name_words(Path(file_path).stem)
+        if has_any_word(("schedule", "primavera", "p6"), name):
             doc_type = "schedule"
-        elif any(k in name for k in ("contract", "agreement", "rfp", "request for proposal")):
+        elif has_any_word(("contract", "subcontract", "agreement", "rfp", "request for proposal"), name):
             doc_type = "contract"
-        elif any(k in name for k in ("spec", "basis of design", "performance basis")):
+        elif has_any_word(("spec", "specification", "basis of design", "performance basis"), name):
             doc_type = "specification"
         elif boq_items:
             doc_type = "bom"

@@ -378,7 +378,10 @@ def _dxf_length_unit(doc_units: Any) -> dict:
         return {"error": f"The drawing states its unit as code {code} ({dxf_units.unit_name(code).lower()}), "
                          "which cannot be converted to metres, so nothing was measured. "
                          f"Units read: {accepted}."}
-    return {"factor": float(f"{1.0 / per_metre:.8g}"), "name": dxf_units.unit_name(code).lower(), "stated": True}
+    metres = 1.0 / per_metre
+    # The table holds eight figures, so eight are kept: a yard is 0.9144 m.
+    factor = round(metres, 7 - math.floor(math.log10(metres)))
+    return {"factor": factor, "name": dxf_units.unit_name(code).lower(), "stated": True}
 
 
 def _split_dimension_annotations(measurements: list[dict]) -> tuple[list[dict], list[dict]]:

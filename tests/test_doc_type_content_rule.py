@@ -385,12 +385,11 @@ def test_common_names_that_tie_two_kinds_are_untyped(name, expected):
 
 
 @pytest.mark.parametrize("content, expected", [
-    # a Latin content phrase keeps its substring match ("milestone" in
-    # "milestones"): the whole-word rule is for Arabic words
+    # a content phrase is found in its plural too ("milestone" in "milestones")
     ("Critical path and milestones.", "schedule"),
     ("Critical path only.", "unrecognised"),
 ])
-def test_latin_content_phrases_still_match_inside_words(content, expected):
+def test_latin_content_phrases_match_in_the_plural(content, expected):
     assert doc_types.classify("annex_04.pdf", content)["name"] == expected
 
 

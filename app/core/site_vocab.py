@@ -48,12 +48,12 @@ _IFC_MODEL = re.compile(
 # ── SI is not a VO ──
 
 _SITE_INSTRUCTION = re.compile(
-    r"\b(?:site\s+instruction|\bsi[-/]\d|\bsi\s+\d)\b",
+    r"\b(?:site\s+instructions?|si[-/\s]?\d+)\b",
     re.IGNORECASE,
 )
 
 _VARIATION = re.compile(
-    r"\b(?:variation(?:\s+order)?|change\s+order|\bvo[-/]?\d|\bvo\b)\b",
+    r"\b(?:variations?(?:\s+orders?)?|change\s+orders?|vos?|vo[-/\s]?\d+)\b",
     re.IGNORECASE,
 )
 

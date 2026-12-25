@@ -3,8 +3,8 @@
 # The kind is a LABEL for the reader of an answer ("contract drawing",
 # "contractor's method statement"). It is never a rule that picks a winner
 # between documents that disagree: the product states every value and the
-# user decides. The order below is the owner's standing order of document
-# kinds and is recorded for the reader only; no code ranks by it.
+# user decides. The owner's standing order of document kinds is held in one
+# place, app/core/doc_standing.STANDING_KINDS; no code ranks by it.
 #
 # A document's kind is the FIRST entry whose doc_types contains the row's
 # doc_type (from config/document_types.yaml) and, when the entry lists
@@ -14,7 +14,12 @@
 # Where a type is shared by more than one kind, an entry that also names a
 # doc_role is placed BEFORE the entry that names only the type, so the folder
 # role decides first where one is known: a drawing in a contractor-submittal
-# folder reads as a contractor's submittal, not a contract drawing.
+# folder reads as a contractor's submittal, not a contract drawing. Beyond
+# that, the entries follow the standing order.
+#
+# A contract reads as the signed agreement only in a folder with the contract
+# role: a name cannot say that a contract was signed, so anywhere else it reads
+# as "other document".
 # Kinds must be in app/core/doc_standing.STANDING_KINDS; an entry naming an
 # unknown kind is ignored with a warning.
 #
@@ -28,11 +33,11 @@ standing:
   - kind: specification
     doc_types: [specification]
   - kind: contractor_submittal
-    doc_types: [method_statement, material_submittal, itp]
-  - kind: contractor_submittal
     doc_types: [drawing]
     doc_roles: [contractor_submittal]
   - kind: contract_drawing
     doc_types: [drawing]
   - kind: priced_boq
     doc_types: [boq]
+  - kind: contractor_submittal
+    doc_types: [method_statement, material_submittal, itp]

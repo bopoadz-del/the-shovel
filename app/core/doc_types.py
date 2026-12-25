@@ -186,22 +186,44 @@ def _prefixes_for(key) -> tuple:
 def _has_word(keyword: str, text: str, prefixes: List[str]) -> bool:
     """``keyword`` (already folded) occurs in ``text`` (already folded) as
     whole words: nothing word-like before or after it. A keyword that starts
-    with an Arabic letter may carry ONE leading prefix from ``prefixes``."""
-    if not keyword:
+    with an Arabic letter may carry ONE leading prefix from ``prefixes``; one
+    that ends in a Latin letter may stand in the plural ("drawings"). A keyword
+    that ends in a space or a sign ("section ", "scale 1:") already says where
+    it ends, so what follows it is free."""
+    if not keyword.strip():
         return False
     lead = ""
     if prefixes and re.match(r"[\u0621-\u064a]", keyword):
         lead = "(?:" + "|".join(re.escape(p) for p in prefixes) + ")?"
-    return re.search(rf"(?<![{_WORD_CHARS}]){lead}{re.escape(keyword)}(?![{_WORD_CHARS}])",
-                     text) is not None
+    end = rf"(?![{_WORD_CHARS}])" if re.match(f"[{_WORD_CHARS}]", keyword[-1]) else ""
+    if re.search(r"[a-rt-z]$", keyword) and len(keyword) > 2:
+        end = "(?:e?s)?" + end
+    return re.search(rf"(?<![{_WORD_CHARS}]){lead}{re.escape(keyword)}{end}", text) is not None
+
+
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)"
+_DATE_GAP = r"[\s_\-./,]*"
+_YEAR4 = r"(?:19|20)\d{2}(?!\d)"
+#: A date written with a month's short name. The month is part of the date
+#: there, not a word of the name: "Mar 2025", "14 Mar", "14-Mar-25",
+#: "Mar 14, 2025", "2025 Mar 14". A short name followed by a running number is
+#: left alone, because that is how a controlled document is numbered
+#: ("MAR-014", "MAR-2025-014").
+_DATE_IN_NAME = re.compile(
+    rf"(?<![a-z0-9]){_YEAR4}{_DATE_GAP}{_MONTH}(?![a-z])(?!{_DATE_GAP}\d{{3}})(?:{_DATE_GAP}\d{{1,2}}(?!\d))?"
+    rf"|(?<![a-z0-9])\d{{1,2}}(?:st|nd|rd|th)?{_DATE_GAP}{_MONTH}(?![a-z])"
+    rf"(?:{_DATE_GAP}(?:{_YEAR4}|\d{{2}}(?!\d))|(?!{_DATE_GAP}\d))"
+    rf"|(?<![a-z0-9]){_MONTH}{_DATE_GAP}{_YEAR4}(?!{_DATE_GAP}\d)"
+    rf"|(?<![a-z0-9]){_MONTH}{_DATE_GAP}\d{{1,2}}(?:st|nd|rd|th)?{_DATE_GAP}{_YEAR4}")
+
+
+def _without_dates(text: str) -> str:
+    """A folded file name with the dates written in it taken out."""
+    return _DATE_IN_NAME.sub(" ", text)
 
 
 def _norm(text: str) -> str:
     return _AR_MARKS.sub("", (text or "").lower()).translate(_AR_LETTERS)
-
-
-def _is_arabic(text: str) -> bool:
-    return re.search(r"[\u0621-\u064a]", text) is not None
 
 
 def _fold_name(text: str) -> str:
@@ -236,7 +258,8 @@ def classify(filename: str = "", content_sample: str = "") -> Dict[str, Any]:
     """
     fn = _norm(filename)
     ext = os.path.splitext(fn)[1]
-    stem = _fold_name(os.path.splitext(fn)[0] if ext else fn)
+    fn = _without_dates(fn)
+    stem = _fold_name(fn[:-len(ext)] if ext and fn.endswith(ext) else fn)
     content = _norm(content_sample)
 
     best_type: Dict[str, Any] = {}
@@ -268,11 +291,8 @@ def classify(filename: str = "", content_sample: str = "") -> Dict[str, Any]:
         if score:
             name_matched_any = True
         for kw in m.get("content", []) or []:
-            # Arabic content words are whole words too; a Latin content
-            # phrase keeps its substring match (unchanged by this rule).
-            kw_c = _norm(kw)
-            if (_has_word(kw_c, content, prefixes) if _is_arabic(kw_c)
-                    else kw_c in content):
+            # Content words are whole words too, in either script.
+            if _has_word(_norm(kw), content, prefixes):
                 score += 1
                 matched.append(f"content:{kw}")
         scores.append(score)

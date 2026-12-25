@@ -99,7 +99,7 @@ PROCEDURE_ROUTING_ADDITIONS = [
             "testing commissioning", "test and commission",
             "T&C", "ITP", "inspection test plan",
             "commissioning result", "punch list", "pre-commissioning",
-            "rides scope", "mep commissioning", "building commissioning",
+            "mep commissioning", "building commissioning",
         ]
     ),
     (
