@@ -65,6 +65,18 @@
         ],
         "required": false,
         "basis": ""
+      },
+      {
+        "name": "soil_unit_weight_kn_m3",
+        "label": "soil unit weight",
+        "type": "number",
+        "unit": "kN/m3",
+        "range": [
+          5,
+          30
+        ],
+        "required": false,
+        "basis": ""
       }
     ],
     "outputs": [

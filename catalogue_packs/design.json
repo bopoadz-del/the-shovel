@@ -246,7 +246,7 @@
     },
     {
       "id": "formula:unit_weight_concrete",
-      "fingerprint": "sha256:fe3f85d37d3c52c3",
+      "fingerprint": "sha256:bc3b967956c37ce3",
       "approved": true,
       "purpose": "Indicative unit weight of concrete when none is given: 2500 kg/m3 reinforced, which is what it gives when nothing is passed, and 2400 kg/m3 plain, with the plain range 2330 to 2470 kg/m3. reinforced given as False or as no gives the plain figure. A project's own figure, when the documents give one, comes first.",
       "not_to_be_confused_with": [],
@@ -260,8 +260,8 @@
     },
     {
       "id": "formula:thermal_shrinkage_equivalence",
-      "fingerprint": "sha256:df18ad69374cd4f4",
-      "approved": true,
+      "fingerprint": "sha256:e0d9b7b04f36c2f4",
+      "approved": false,
       "purpose": "A shrinkage strain as the temperature drop that would give the same strain, strain / alpha_c in degrees C, to 1 decimal: with nothing passed 0.0002 at 0.00001 per degree is 20.0, and 0.0003 at 0.000012 is 25.0. A strain above 0.01 is refused. Pass an alpha_c above 0: at 0 the formula fails on a division by zero instead of asking.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -274,8 +274,8 @@
     },
     {
       "id": "formula:precast_beam_erection_check",
-      "fingerprint": "sha256:ae9ef477e7b33f0e",
-      "approved": true,
+      "fingerprint": "sha256:cd32213e8b726776",
+      "approved": false,
       "purpose": "Erection demand of a precast member against the allowable pick weight at the radius: (member weight plus rigging) times the dynamic allowance, as a percentage of that allowable, to 1 decimal; safe up to and including 100. Without rigging and allowance it takes 0.5 t and 1.25: a 20 t member on a 40 t allowable is 25.62 t and 64.1 per cent, 31.5 t is 40.0 t and 100.0 (safe), and 31.6 t is 100.3 (not safe); with 1 t of rigging and 1.1, 20 t is 23.1 t and 57.8. An allowance below 1 is refused. Pass the allowable pick weight at the pick radius from the load chart, above 0: at 0 the formula fails on a division by zero instead of asking. The member length and the radius are taken but do not change the result.",
       "not_to_be_confused_with": [
         {
@@ -299,8 +299,8 @@
     },
     {
       "id": "formula:foundation_bearing_pressure",
-      "fingerprint": "sha256:728f2bbd0e3447ff",
-      "approved": true,
+      "fingerprint": "sha256:927b87b7b4b5fcb7",
+      "approved": false,
       "purpose": "Bearing pressure under a pad: the column load over width times length, the net pressure after taking off the foundation depth times 18 kN/m3 of soil, and the factor of safety, the allowable soil pressure over the net pressure. The soil figure is an allowable pressure that already holds its own factor, so bearing_ok is true when the factor is 1 or more. 800 kN on 2 m by 2 m against 250 kN/m2 gives 200.0 kN/m2 and 1.25; at a depth of 1.5 m the net is 173.0 and the factor 1.45; 1800 kN on 2 m by 3 m gives 300.0 and 0.83, not ok. The factor is shown to 2 decimals and the test is on the unrounded one: 1004 kN on 2 m by 2 m shows 1.0 and is not ok. A width or length of 0 is refused. A net pressure of 0 or below gives an infinite factor.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -313,8 +313,8 @@
     },
     {
       "id": "formula:slope_fos_simple",
-      "fingerprint": "sha256:5d171d2291d979aa",
-      "approved": true,
+      "fingerprint": "sha256:6a6aef2cce44943d",
+      "approved": false,
       "purpose": "Factor of safety of a dry infinite slope: tan(friction angle) / tan(slope angle), plus, when both a cohesion and a depth are passed, cohesion / (unit weight x depth x sin(slope) x cos(slope)), the unit weight 18 kN/m3 when none is passed. 30 degrees of friction on a 20 degree slope gives 1.586 and on a 30 degree slope 1.0; with 10 kPa of cohesion at 2 m depth, 2.451 (cohesive term 0.864). A cohesion with no depth adds nothing. A 90 degree slope gives 0.0. Pass a slope angle above 0: at 0 the formula fails on a division by zero instead of asking. No water pressure is in it.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -327,8 +327,8 @@
     },
     {
       "id": "formula:dewatering_uplift_check",
-      "fingerprint": "sha256:e655d80e2776c161",
-      "approved": true,
+      "fingerprint": "sha256:bbd5c968152da8e5",
+      "approved": false,
       "purpose": "Whether dewatering can stop, per square metre in t/m2: the uplift, water depth times 1.0 t/m3, against the counterweight, the raft thickness plus the floor count times the floor thickness (0.3 m when none is passed), times 2.5 t/m3 of concrete. Dewatering can stop when counterweight / uplift reaches the required factor, 1.2 when none is passed, read from the uplift knowledge entry; otherwise tension piles are needed. It also gives the least number of floors that would let it stop. 8 m of water under a 1.5 m raft and 5 floors gives 8.0 against 7.5, a factor of 0.938: it cannot stop and needs 8 floors; with 12 floors 12.75 and 1.594, it can stop. 6 m of water, a 1.2 m raft and 4 floors at a required 1.1 is 1.0: it cannot stop and needs 5. No water gives an infinite factor. 2.5 floors is asked for again as not a whole number. Pass a floor thickness above 0: at 0 the formula fails on a division by zero instead of asking.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -341,7 +341,7 @@
     },
     {
       "id": "formula:dewatering_well_point_spacing",
-      "fingerprint": "sha256:15ab54fc25988787",
+      "fingerprint": "sha256:c9c845a04748cb9c",
       "approved": true,
       "purpose": "Well-point spacing and stages from the soil's permeability in m/s and the drawdown in m: above 0.001 coarse sand or gravel at 1.5 m, above 0.0001 medium sand at 1.2 m, above 0.00001 fine sand at 0.9 m, and anything lower silty sand at 0.6 m with vacuum well points to consider; each bound itself falls in the finer soil, so 0.001 is medium sand. One stage per 5 m of drawdown, rounded up: 5 m is 1 stage and 5.1 m is 2; 12 m at 0.00001 is 3 stages at 0.6 m, and 18 m is 4 stages, past the 3-stage limit of 15 m, where a deep-well system is the note. A drawdown of 0 gives 0 stages. The well-point diameter is passed back, 0.05 m when none is passed, and does not change the spacing.",
       "not_to_be_confused_with": [],
@@ -355,7 +355,7 @@
     },
     {
       "id": "formula:concrete_mix_design_sg",
-      "fingerprint": "sha256:96f4df01384cd9b5",
+      "fingerprint": "sha256:9d963d3abefb7632",
       "approved": true,
       "purpose": "Mix quantities per cubic metre by the absolute-volume method: the cement is 1 / (w/c + 1/SG cement + fine ratio / SG fine + coarse ratio / SG coarse) tonnes, and water, fine and coarse aggregate follow from the ratios, each rounded to the kilogram. With the defaults (SG 3.15, 2.67 and 2.54, proportions 1:2:4) a w/c of 0.5 gives 318 kg cement, 159 litres of water, 636 kg fine and 1272 kg coarse, 2385 kg in all; 0.45 at 1:1.5:3 gives 398, 179, 597 and 1194. A w/c below 0.2 is refused. A dune-sand percentage other than 0 is refused, because no dune-sand gravity is defined. It does not give a strength.",
       "not_to_be_confused_with": [
@@ -379,7 +379,7 @@
     },
     {
       "id": "formula:concrete_mix_slip_form",
-      "fingerprint": "sha256:f3a5471aa0153282",
+      "fingerprint": "sha256:5da12ac274824cab",
       "approved": true,
       "purpose": "One fixed slip-form mix that takes no inputs: the absolute-volume mix at w/c 0.42 and 1:2:2.6, which is 398 kg cement, 167 litres of water, 796 kg fine and 1035 kg coarse per cubic metre (2396 kg), with a slump of 150 +/- 30 mm, retarder 3.8 litres/m3 at 20 degrees C and 2.9 at 10, the concrete kept at 32 degrees C or less, and a cube strength of 50-55 N/mm2 at 28 days. Anything passed, a slump included, is ignored and the same mix comes back; for another mix use concrete_mix_design_sg.",
       "not_to_be_confused_with": [
@@ -398,8 +398,8 @@
     },
     {
       "id": "formula:post_tensioning_force",
-      "fingerprint": "sha256:4460966e7bac506f",
-      "approved": true,
+      "fingerprint": "sha256:066ad5694e1c6d65",
+      "approved": false,
       "purpose": "Tendon force to balance 75 per cent of the dead load of a slab strip, P = w x L^2 / (8 x e), e being the eccentricity ratio (0.15 when none is passed) times the slab thickness, with the dead load taken as the thickness times 25 kN/m3 when none is passed. 8 m at 0.25 m gives 4.69 kN/m balanced, e 37.5 mm, 1000.0 kN, 769.2 mm2 at 1300 N/mm2 and 8 strands of 12.7 mm; 10 m at 0.3 m with 9 kN/m2 of dead load gives 6.75, 45.0 mm, 1875.0 kN and 15 strands. The live load is asked for but does not enter the force: 30 kN/m2 gives the same 1000.0 kN as 3. An eccentricity ratio of 0 gives 0 kN and 0 strands, not a refusal. Losses are not in it.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -602,7 +602,7 @@
     },
     {
       "id": "formula:modulus_of_elasticity_concrete",
-      "fingerprint": "sha256:3780539575d4db32",
+      "fingerprint": "sha256:a57e5cc872c9f7d9",
       "approved": false,
       "purpose": "Modulus of elasticity of concrete from its strength. By default the metric-technical form 15000 x sqrt(f'c in kg/cm2), 1 N/mm2 being 10.197 kg/cm2, given in kg/cm2 with its MPa conversion: 30 N/mm2 gives 262354 kg/cm2 (25728 MPa) and 35 gives 283375 kg/cm2 (27790 MPa). ACI and ACI 318-19 give 4700 x sqrt(f'c) in MPa: 30 gives 25743 MPa and 35 gives 27806 MPa. There is no Eurocode form: eurocode and EC2 give the metric-technical 262354 kg/cm2. The value output is declared as currency; it is in the unit the unit output names.",
       "not_to_be_confused_with": [],
@@ -654,7 +654,7 @@
     },
     {
       "id": "knowledge:concrete.equivalent_temperature_drop",
-      "fingerprint": "sha256:a0107cd2baaf9077",
+      "fingerprint": "sha256:f686e96fd870e60f",
       "approved": true,
       "purpose": "A strain expressed as an equivalent temperature drop: the strain over the coefficient of thermal expansion, which is an input. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
@@ -740,7 +740,7 @@
     },
     {
       "id": "knowledge:foundation.dewatering_stop_floors",
-      "fingerprint": "sha256:038301c7add9b3d3",
+      "fingerprint": "sha256:51b4e668c68a6f72",
       "approved": true,
       "purpose": "The number of floors to be built before construction dewatering can stop: the counterweight needed at the required uplift factor of safety, less the raft, over one floor's weight, rounded up. A site-experience reference; recompute with the staged dead load and design water table.",
       "not_to_be_confused_with": [
@@ -772,7 +772,7 @@
     },
     {
       "id": "knowledge:foundation.uplift_fos",
-      "fingerprint": "sha256:bad5d33f02baf8fa",
+      "fingerprint": "sha256:ad1e185012370987",
       "approved": true,
       "purpose": "The factor of safety against hydrostatic uplift: available counterweight over the uplift force, with its acceptance criterion. A site-experience reference.",
       "not_to_be_confused_with": [
@@ -1192,8 +1192,8 @@
     },
     {
       "id": "support_reaction_to_pad_bearing",
-      "fingerprint": "sha256:07f2a5c302220da6",
-      "approved": true,
+      "fingerprint": "sha256:2fb58f1f0a86a319",
+      "approved": false,
       "purpose": "Bearing check of the pad under one support of a simply supported beam: the support reaction (uniform load plus a central point load, largest at the support) is the load the pad spreads over its plan area, with the soil overburden taken off before the factor against the allowable pressure. The pad's own weight is not added, and the allowable figure already holds the soil's own factor.",
       "steps": [
         {
@@ -1216,7 +1216,8 @@
               }
             },
             "soil_bearing_capacity_kn_m2": 200,
-            "foundation_depth_m": 0.5
+            "foundation_depth_m": 0.5,
+            "soil_unit_weight_kn_m3": 18
           }
         }
       ],

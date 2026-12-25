@@ -771,7 +771,10 @@ _BIND_SEMANTIC_ALIASES: Dict[str, Tuple[str, ...]] = {
     "intervals": ("time_intervals_hours",),
     "time_intervals": ("time_intervals_hours",),
     "dt": ("time_intervals_hours",),
-    "length": ("length_m", "panel_length", "total_length_m"),
+    "length": ("length_m", "panel_length", "total_length_m", "beam_length_m"),
+    "length_m": ("beam_length_m",),
+    "radius": ("lift_radius_m",),
+    "radius_m": ("lift_radius_m",),
     "thickness": ("thickness_m", "wall_thickness", "raft_thickness"),
     "depth": ("depth_m", "excavation_depth"),
     "panel_l": ("panel_length",),
@@ -2777,6 +2780,7 @@ def format_user_calculation_answer(
     result, is named as the calculator's default. It is not described as
     a figure from the project documents.
     """
+    from app.agents.driver.sheet import result_unit
     from app.lib.formula_registry import get
     from app.lib.source_labels import (
         calculator_default_lines,
@@ -2792,7 +2796,7 @@ def format_user_calculation_answer(
     headline = calculation_headline(name, result)
     if headline:
         key, val = headline
-        unit = (spec.outputs or {}).get(key, "")
+        unit = result_unit(result, key, (spec.outputs or {}).get(key, ""))
         lines.append(f"{spec.display_name}: {input_phrase(key, val, unit)}.")
     else:
         lines.append(f"{spec.display_name}.")

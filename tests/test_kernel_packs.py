@@ -198,16 +198,20 @@ APPROVED_LINES = {
         "chains": {"ceiling_works_scaffold", "rebar_bundle_to_crane_lift"},
     },
     "kernel:design": {
-        "formulas": {"formula:concrete_mix_design_sg",
-                     "formula:beam_deflection_cantilever_point_load", "formula:beam_deflection_cantilever_udl",
+        # Seven formula lines left the set 26 Dec when the calculators stopped doing what
+        # their words describe (a division by zero, an assumed soil weight, a unit declared
+        # as currency); new words wait for the owner: dewatering_uplift_check,
+        # foundation_bearing_pressure, modulus_of_elasticity_concrete, post_tensioning_force,
+        # precast_beam_erection_check, slope_fos_simple, thermal_shrinkage_equivalence.
+        # The chain support_reaction_to_pad_bearing is off with its bearing step.
+        "formulas": {"formula:beam_deflection_cantilever_point_load",
+                     "formula:beam_deflection_cantilever_udl",
                      "formula:beam_deflection_ss_point_load_midspan", "formula:beam_deflection_ss_udl",
-                     "formula:beam_moment_fixed_udl", "formula:beam_moment_point_load", "formula:beam_moment_simple",
-                     "formula:beam_shear_simple", "formula:carbon_footprint_concrete",
-                     "formula:concrete_mix_slip_form", "formula:dewatering_uplift_check",
-                     "formula:dewatering_well_point_spacing", "formula:foundation_bearing_pressure",
-                     "formula:post_tensioning_force",
-                     "formula:precast_beam_erection_check", "formula:shear_stress_check", "formula:slope_fos_simple",
-                     "formula:thermal_shrinkage_equivalence", "formula:unit_weight_concrete"},
+                     "formula:beam_moment_fixed_udl", "formula:beam_moment_point_load",
+                     "formula:beam_moment_simple", "formula:beam_shear_simple",
+                     "formula:carbon_footprint_concrete", "formula:concrete_mix_design_sg",
+                     "formula:concrete_mix_slip_form", "formula:dewatering_well_point_spacing",
+                     "formula:shear_stress_check", "formula:unit_weight_concrete"},
         "knowledge": {"knowledge:aci_318_metric_design_values", "knowledge:columns.coupler_rule",
             "knowledge:columns.high_strength", "knowledge:columns.value_engineering_grade_up",
             "knowledge:concrete.equivalent_temperature_drop", "knowledge:concrete.grade_selection",
@@ -234,8 +238,7 @@ APPROVED_LINES = {
             "knowledge:wbdg_building_systems", "knowledge:wbdg_building_types_civilian",
             "knowledge:wbdg_design_objectives"},
         "skills": set(),
-        "chains": {"poured_volume_to_embodied_carbon", "support_reaction_to_pad_bearing",
-            "support_shear_to_section_shear_stress"},
+        "chains": {"poured_volume_to_embodied_carbon", "support_shear_to_section_shear_stress"},
     },
     "kernel:quantities": {
         "formulas": {"formula:concrete_mix_proportions", "formula:cost_buildup_concrete",
@@ -2899,8 +2902,8 @@ _DESIGN_EXAMPLES_FIRST = [
      "25.62 t and "),
     ("foundation_bearing_pressure", _FDN, "bearing_pressure_kn_m2", "250 kN/m2 gives "),
     ("foundation_bearing_pressure", _FDN, "fos_against_bearing", "200.0 kN/m2 and "),
-    ("foundation_bearing_pressure", dict(_FDN, foundation_depth_m=1.5), "net_pressure_kn_m2", "the net is "),
-    ("foundation_bearing_pressure", dict(_FDN, foundation_depth_m=1.5), "fos_against_bearing", "173.0 and the factor "),
+    ("foundation_bearing_pressure", dict(_FDN, foundation_depth_m=1.5, soil_unit_weight_kn_m3=18), "net_pressure_kn_m2", "the net is "),
+    ("foundation_bearing_pressure", dict(_FDN, foundation_depth_m=1.5, soil_unit_weight_kn_m3=18), "fos_against_bearing", "173.0 and the factor "),
     ("foundation_bearing_pressure", dict(_FDN, column_load_kn=1800, foundation_length_m=3),
      "bearing_pressure_kn_m2", "2 m by 3 m gives "),
     ("foundation_bearing_pressure", dict(_FDN, column_load_kn=1800, foundation_length_m=3), "fos_against_bearing",
@@ -2909,12 +2912,12 @@ _DESIGN_EXAMPLES_FIRST = [
     ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20}, "factor_of_safety",
      "20 degree slope gives "),
     ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 30}, "factor_of_safety", "30 degree slope "),
-    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10, "depth_m": 2},
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10, "depth_m": 2,
+                          "unit_weight_kn_m3": 18},
      "factor_of_safety", "2 m depth, "),
-    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10, "depth_m": 2},
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10, "depth_m": 2,
+                          "unit_weight_kn_m3": 18},
      "cohesive_term", "(cohesive term "),
-    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10}, "factor_of_safety",
-     "20 degree slope gives "),
     ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 90}, "factor_of_safety",
      "90 degree slope gives "),
     ("dewatering_uplift_check", _UPLIFT, "uplift_force_t_m2", "5 floors gives "),
@@ -2968,8 +2971,6 @@ _DESIGN_EXAMPLES_FIRST = [
     ("post_tensioning_force", _PT_B, "tendon_force_kn", "45.0 mm, "),
     ("post_tensioning_force", _PT_B, "num_strands", "1875.0 kN and "),
     ("post_tensioning_force", dict(_PT, live_load_kn_m2=30), "tendon_force_kn", "gives the same "),
-    ("post_tensioning_force", dict(_PT, eccentricity_ratio=0), "tendon_force_kn", "ratio of 0 gives "),
-    ("post_tensioning_force", dict(_PT, eccentricity_ratio=0), "num_strands", "gives 0 kN and "),
     # a bare call names both missing areas rather than working a column, so the
     # worked-figure examples below give a steel section and rebar
     ("composite_column_design", dict(_COMP, axial_load_kn=8000), "option_a.capacity_kn", "A is "),
@@ -3147,6 +3148,19 @@ def test_design_line_figures_are_what_the_formula_gives(design, formula, inputs,
     assert value == pytest.approx(_signed_after(words, lead), abs=1e-9), (output, result)
 
 
+@pytest.mark.parametrize("formula,inputs,asks", [
+    # a cohesion with no depth was left out of the sum; no drape gave 0 kN and 0 strands
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10}, "depth"),
+    ("post_tensioning_force", dict(_PT, eccentricity_ratio=0), "eccentricity ratio"),
+    ("foundation_bearing_pressure", dict(_FDN, foundation_depth_m=1.5), "soil unit weight"),
+])
+def test_design_lines_ask_where_they_used_to_assume(formula, inputs, asks):
+    from app.lib.construction_formulas import run_calculation
+
+    envelope = run_calculation(formula, dict(inputs))
+    assert envelope["status"] != "success" and asks in envelope["question"], envelope
+
+
 @pytest.mark.parametrize("formula,inputs,phrase", [
     ("bolt_shear_capacity", {"bolt_area_mm2": "M21"}, "M21 and class 9.9 are refused"),
     ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "grade": "9.9"}, "M21 and class 9.9 are refused"),
@@ -3260,9 +3274,14 @@ def test_design_line_names_the_declared_unit_it_says_is_wrong(design, formula, o
     import app.lib.construction_formulas  # noqa: F401  (registers the formulas)
     from app.lib import formula_registry as fr
 
-    assert fr.get(formula).outputs[output] == unit
-    assert f"declared in {unit}" in _purpose(design, f"formula:{formula}") \
-        or f"declared as {unit}" in _purpose(design, f"formula:{formula}")
+    words = _purpose(design, f"formula:{formula}")
+    if f"declared in {unit}" in words or f"declared as {unit}" in words:
+        # a line may say so only while it is true: once the declaration is
+        # right the line is off until the owner approves its new words
+        line = next(row for row in design["formulas"] if row["id"] == f"formula:{formula}")
+        assert fr.get(formula).outputs[output] == unit or line["approved"] is False
+    else:
+        assert fr.get(formula).outputs[output] != unit
 
 
 # The critical-path pass (hat procedure l2, pack line skill:planning.l2)

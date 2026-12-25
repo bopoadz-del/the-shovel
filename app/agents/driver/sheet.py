@@ -440,6 +440,18 @@ def stated_value_unit(result: Dict[str, Any], output: str, declared: str = "") -
     return unit
 
 
+def result_unit(result: Dict[str, Any], output: str, declared: str = "") -> str:
+    """The unit of one output of a result, by the one rule every reader of a
+    figure takes it from: the unit the result states for it (its own
+    ``<output>_unit``, or ``unit`` for ``value``), else the declared one. A
+    formula whose unit follows an input declares only one of them. A stated
+    unit the unit table cannot read ("/hr") does not replace a declared one."""
+    own = str(result.get(f"{output}_unit") or "").strip()
+    if own and (declared in ("", "-") or _reads_back(own)):
+        return own
+    return stated_value_unit(result, output, declared) or declared
+
+
 def _same_unit(a: str, b: str) -> bool:
     """True when the unit table reads ``a`` and ``b`` as one unit."""
     from app.agents.base.formulas.construction_formulas_planning import parse_unit
@@ -871,8 +883,7 @@ def _held_output(spec: Any, result: Dict[str, Any], output: str) -> Optional[Dic
     kind = formula_registry.result_kind(result[output])
     if kind == "number":
         declared = spec.outputs.get(output) or "-"
-        unit = str(result.get(f"{output}_unit") or stated_value_unit(result, output, declared)
-                   or declared).strip() or "-"
+        unit = result_unit(result, output, declared).strip() or "-"
         return {"name": output, "value": _number(result[output]), "unit": unit}
     if kind == formula_registry.DATE_KIND:
         return {"name": output, "kind": kind, "value": _date(result[output]), "unit": DATE_UNIT}

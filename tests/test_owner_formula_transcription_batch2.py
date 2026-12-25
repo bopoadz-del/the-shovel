@@ -90,12 +90,12 @@ def test_beam_deflection_is_5wl4_over_384ei(kw, mm):
     _close(beam_deflection_ss_udl(**kw), mm)
 
 
-# q = P/A ; net = q - depth*soil unit weight (declared 18 kN/m3) ; FOS = allowable/net ; ok when FOS >= 1
+# q = P/A ; net = q - depth*soil unit weight (given; asked for with a depth) ; FOS = allowable/net ; ok when FOS >= 1
 @pytest.mark.parametrize("kw,q,net,fos,ok", [
     (dict(foundation_width_m=2, foundation_length_m=2, column_load_kn=800,
           soil_bearing_capacity_kn_m2=250), 200.0, 200.0, 1.25, True),
     (dict(foundation_width_m=2, foundation_length_m=2, column_load_kn=800,
-          soil_bearing_capacity_kn_m2=250, foundation_depth_m=1.5), 200.0, 173.0, 1.45, True),
+          soil_bearing_capacity_kn_m2=250, foundation_depth_m=1.5, soil_unit_weight_kn_m3=18), 200.0, 173.0, 1.45, True),
     (dict(foundation_width_m=2, foundation_length_m=2, column_load_kn=1200,
           soil_bearing_capacity_kn_m2=250), 300.0, 300.0, 0.83, False),
     (dict(foundation_width_m=2, foundation_length_m=2, column_load_kn=1000,

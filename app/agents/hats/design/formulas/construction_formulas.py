@@ -42,7 +42,7 @@ class DewateringResult:
         'water_depth': Param('m', 0, 200, label='groundwater head'),
         'raft_thickness': Param('m', 0, 20, label='raft thickness'),
         'floor_count': Param('count', 0, 300, label='number of floors'),
-        'floor_thickness': Param('m', 0, 5, label='floor thickness'),
+        'floor_thickness': Param('m', 0, 5, above_lo=True, label='floor thickness'),
         'concrete_unit_weight': Param('t/m3', 1, 5, label='concrete unit weight'),
         'water_unit_weight': Param('t/m3', 0.9, 1.1, label='water unit weight'),
         'required_fos': _UPLIFT_FOS.as_input(),
@@ -66,8 +66,10 @@ def dewatering_uplift_check(
         required_fos = _UPLIFT_K.required_fos
     if water_depth < 0:
         raise ValueError("water_depth must be >= 0")
-    if raft_thickness < 0 or floor_count < 0 or floor_thickness < 0:
-        raise ValueError("raft_thickness, floor_count and floor_thickness must be >= 0")
+    if raft_thickness < 0 or floor_count < 0:
+        raise ValueError("raft_thickness and floor_count must be >= 0")
+    if floor_thickness <= 0:
+        raise ValueError("floor_thickness must be > 0: the least number of floors is worked from one floor's weight")
     if concrete_unit_weight <= 0 or water_unit_weight <= 0 or required_fos <= 0:
         raise ValueError("unit weights and required_fos must be > 0")
     uplift = water_depth * water_unit_weight
@@ -103,47 +105,73 @@ def dewatering_uplift_check(
         notes=notes,
     )
 
+#: Declared constants of dewatering_well_point_spacing. The course entry gives
+#: one spacing range (1-3 m) and no figure per soil, so the spacings below
+#: carry no source.
+_WELL_POINT_K = Constants(
+    stage_lift_m=Constant(5.0, "m", "water-table lowering of one well-point stage",
+                          source="knowledge entry dewatering.method_selection (5-6 m in one stage)"),
+    max_stages=Constant(3, "count", "most well-point stages before a deep-well system"),
+    spacing_coarse_m=Constant(1.5, "m", "well-point spacing in coarse sand or gravel"),
+    spacing_medium_m=Constant(1.2, "m", "well-point spacing in medium sand"),
+    spacing_fine_m=Constant(0.9, "m", "well-point spacing in fine sand"),
+    spacing_silty_m=Constant(0.6, "m", "well-point spacing in silty sand"),
+)
+
+
 @formula(
     owner='design',
     display_name='Well-point spacing for dewatering',
-    description='Well-point spacing and number of stages for a dewatering depth and soil type.',
+    description=(
+        'Well-point spacing and number of stages for a dewatering depth and soil type, and whether '
+        'well points reach that depth at all.'
+    ),
     inputs={
         'soil_permeability_m_s': Param('m/s', 1e-12, 1, label='soil permeability'),
         'required_drawdown_m': Param('m', 0, 100, label='required drawdown'),
         'well_point_diameter_m': Param('m', 0, 1, label='well point diameter'),
     },
-    outputs={'soil_type': '-', 'permeability_m_s': 'm/s', 'required_drawdown_m': 'm', 'stages_needed': '-', 'max_depth_capacity_m': 'm', 'well_point_spacing_m': 'm', 'well_point_diameter_m': 'm'},
+    outputs={'soil_type': '-', 'permeability_m_s': 'm/s', 'required_drawdown_m': 'm', 'stages_needed': '-', 'max_depth_capacity_m': 'm', 'within_well_point_limit': '-', 'well_point_spacing_m': 'm', 'well_point_diameter_m': 'm'},
 )
 def dewatering_well_point_spacing(
     soil_permeability_m_s: float,
     required_drawdown_m: float,
     well_point_diameter_m: float = 0.05,
 ) -> Dict[str, Any]:
-    """Well point spacing by soil type. Multi-stage: 5m/stage, max 3 stages (15m)."""
+    """Well point spacing by soil type. Multi-stage: 5m/stage, max 3 stages (15m).
+
+    Past the last stage the stages needed are still counted, but the depth
+    capacity stays at what the allowed stages reach and
+    ``within_well_point_limit`` is False."""
     if soil_permeability_m_s <= 0:
         raise ValueError("soil_permeability_m_s must be > 0")
     if required_drawdown_m < 0:
         raise ValueError("required_drawdown_m must be >= 0")
     if soil_permeability_m_s > 1e-3:
-        spacing_m, soil_type = 1.5, "coarse sand/gravel"
+        spacing_m, soil_type = _WELL_POINT_K.spacing_coarse_m, "coarse sand/gravel"
     elif soil_permeability_m_s > 1e-4:
-        spacing_m, soil_type = 1.2, "medium sand"
+        spacing_m, soil_type = _WELL_POINT_K.spacing_medium_m, "medium sand"
     elif soil_permeability_m_s > 1e-5:
-        spacing_m, soil_type = 0.9, "fine sand"
+        spacing_m, soil_type = _WELL_POINT_K.spacing_fine_m, "fine sand"
     else:
-        spacing_m, soil_type = 0.6, "silty sand - consider vacuum well points"
+        spacing_m, soil_type = _WELL_POINT_K.spacing_silty_m, "silty sand - consider vacuum well points"
 
-    stages = math.ceil(required_drawdown_m / 5.0)
+    lift_m, max_stages = _WELL_POINT_K.stage_lift_m, int(_WELL_POINT_K.max_stages)
+    stages = math.ceil(required_drawdown_m / lift_m)
+    within = stages <= max_stages
     notes = [f"Soil: {soil_type}", f"Spacing: {spacing_m}m", f"Stages: {stages}"]
-    if stages > 3:
-        notes.append("Exceeds 3-stage limit (15m) - use deep well system")
+    if not within:
+        reach = written_in_full(max_stages * lift_m)
+        notes.append(f"Exceeds {max_stages}-stage limit ({reach}m) - use deep well system: "
+                     f"well points cannot lower the water by {written_in_full(required_drawdown_m)}m")
 
     return {
         "soil_type": soil_type,
         "permeability_m_s": soil_permeability_m_s,
         "required_drawdown_m": required_drawdown_m,
         "stages_needed": stages,
-        "max_depth_capacity_m": stages * 5.0,
+        "max_depth_capacity_m": min(stages, max_stages) * lift_m,
+        "within_well_point_limit": within,
         "well_point_spacing_m": spacing_m,
         "well_point_diameter_m": well_point_diameter_m,
         "notes": notes,
@@ -201,37 +229,70 @@ def concrete_mix_design_sg(
         "proportions": f"1:{written_in_full(fine_agg_ratio)}:{written_in_full(coarse_agg_ratio)}",
     }
 
+#: Declared constants of concrete_mix_slip_form. None has a source on record,
+#: so each comes back marked as still needing one.
+_SLIP_FORM_K = Constants(
+    w_c_ratio=Constant(0.42, "ratio", "water-cement ratio of the slip-form mix"),
+    fine_agg_ratio=Constant(2.0, "ratio", "fine aggregate parts per part of cement"),
+    coarse_agg_ratio=Constant(2.6, "ratio", "coarse aggregate parts per part of cement"),
+    slump_mm=Constant(150, "mm", "target slump"),
+    slump_tolerance_mm=Constant(30, "mm", "slump tolerance either way"),
+    retarder_20c_lit_m3=Constant(3.8, "L/m3", "retarder dose at 20 degC"),
+    retarder_10c_lit_m3=Constant(2.9, "L/m3", "retarder dose at 10 degC"),
+    max_concrete_temp_c=Constant(32, "degC", "highest concrete temperature"),
+    cube_strength_low_n_mm2=Constant(50, "N/mm2", "28-day cube strength, lower end"),
+    cube_strength_high_n_mm2=Constant(55, "N/mm2", "28-day cube strength, upper end"),
+)
+
+
 @formula(
     owner='design',
     display_name='Slip-form concrete mix',
-    description='Mix proportions for slip-formed concrete, flagged as indicative defaults when not supplied.',
+    description=(
+        'One fixed, indicative mix for slip-formed concrete. It takes no inputs: the result says it is '
+        'indicative and names any figure that was given and not applied.'
+    ),
     inputs={},
-    outputs={'cube_strength_n_mm2': 'N/mm2', 'slump_mm': 'mm', 'max_concrete_temp_c': 'degC', 'retarder_10c_lit_m3': 'L/m3', 'retarder_20c_lit_m3': 'L/m3'},
+    outputs={'indicative': '-', 'not_applied': '-', 'cube_strength_n_mm2': 'N/mm2', 'slump_mm': 'mm', 'max_concrete_temp_c': 'degC', 'retarder_10c_lit_m3': 'L/m3', 'retarder_20c_lit_m3': 'L/m3'},
 )
-def concrete_mix_slip_form(**_kwargs: Any) -> Dict[str, Any]:
+def concrete_mix_slip_form(**given: Any) -> Dict[str, Any]:
     """Slip-forming mix: 1:2:2.6, W/C=0.42, slump=150 +/- 30 mm.
 
-    Extra kwargs are ignored. Documented constants stay locked — live
-    probes send slump/w_c next to the name; forwarding them would
-    TypeError a zero-arg signature (tool_error / cause).
+    The mix is fixed. A figure given beside the name does not raise (live
+    probes send slump/w_c with it) and does not change the mix: the result
+    names it under ``not_applied``.
     """
-    mix = concrete_mix_design_sg(w_c_ratio=0.42, fine_agg_ratio=2.0, coarse_agg_ratio=2.6)
-    mix["slump_mm"] = "150 +/- 30"
-    mix["retarder_20c_lit_m3"] = 3.8
-    mix["retarder_10c_lit_m3"] = 2.9
-    mix["max_concrete_temp_c"] = 32
-    mix["cube_strength_n_mm2"] = "50-55 @ 28 days"
+    k = _SLIP_FORM_K
+    mix: Dict[str, Any] = concrete_mix_design_sg(
+        w_c_ratio=k.w_c_ratio, fine_agg_ratio=k.fine_agg_ratio, coarse_agg_ratio=k.coarse_agg_ratio)
+    mix["slump_mm"] = f"{written_in_full(k.slump_mm)} +/- {written_in_full(k.slump_tolerance_mm)}"
+    mix["retarder_20c_lit_m3"] = k.retarder_20c_lit_m3
+    mix["retarder_10c_lit_m3"] = k.retarder_10c_lit_m3
+    mix["max_concrete_temp_c"] = k.max_concrete_temp_c
+    mix["cube_strength_n_mm2"] = (f"{written_in_full(k.cube_strength_low_n_mm2)}-"
+                                  f"{written_in_full(k.cube_strength_high_n_mm2)} @ 28 days")
+    mix["indicative"] = True
+    mix["note"] = ("Indicative figures with no source on record, not a designed mix: "
+                   "the project's approved mix design comes first.")
+    ignored = sorted(key for key, value in given.items() if value not in (None, ""))
+    if ignored:
+        mix["not_applied"] = ignored
+        mix["note"] += f" Given but not applied: {', '.join(ignored)}."
     return mix
 
 @formula(
     owner='design',
     display_name='Concrete modulus of elasticity',
-    description='Modulus of elasticity of concrete from its compressive strength, to the selected code.',
+    description=(
+        'Modulus of elasticity of concrete from its compressive strength. Two forms: metric-technical '
+        '(the default, in kg/cm2 with its MPa conversion) and ACI 318-19 (in MPa); the result names its '
+        'unit. A code that is neither, such as the Eurocode or BS 8110, is refused by name.'
+    ),
     inputs={
         'fck_n_mm2': Param('N/mm2', 5, 150, label='characteristic concrete strength', grade='concrete'),
         'code': _MODULUS_CODES.param,
     },
-    outputs={'value': 'currency', 'unit': '-', 'value_mpa': 'MPa'},
+    outputs={'value': 'kg/cm2', 'unit': '-', 'value_mpa': 'MPa'},
 )
 def modulus_of_elasticity_concrete(
     fck_n_mm2: float, code: str = "metric_technical",
@@ -390,31 +451,52 @@ def beam_deflection_ss_point_load_midspan(p_kn: float, span_m: float, ec_mpa: fl
     description='Converts a shrinkage strain to the equivalent temperature drop.',
     inputs={
         'shrinkage_strain': Param('ratio', 0, 0.01, label='shrinkage strain'),
-        'alpha_c': Param('1/degC', 0, 0.001, label='coefficient of thermal expansion'),
+        'alpha_c': Param('1/degC', 0, 0.001, above_lo=True, label='coefficient of thermal expansion'),
     },
     outputs={'shrinkage_strain': '-', 'equivalent_temp_drop_c': 'degC'},
 )
 def thermal_shrinkage_equivalence(shrinkage_strain: float = 0.0002, alpha_c: float = 10e-6) -> Dict[str, float]:
     """Convert shrinkage strain to equivalent temperature drop: delta_t = epsilon_sh / alpha_c."""
+    if alpha_c <= 0:
+        raise ValueError("alpha_c must be > 0")
     return {
         "shrinkage_strain": shrinkage_strain,
         "equivalent_temp_drop_c": round(shrinkage_strain / alpha_c, 1),
     }
 
+#: Declared constants of unit_weight_concrete.
+_CONCRETE_WEIGHT_K = Constants(
+    reinforced=Constant(2500, "kg/m3", "unit weight of reinforced concrete",
+                        source="knowledge entry foundation.floor_counterweight (concrete at 2.5 t/m3)"),
+    plain=Constant(2400, "kg/m3", "unit weight of plain concrete"),
+    plain_low=Constant(2330, "kg/m3", "unit weight of plain concrete, lower end"),
+    plain_high=Constant(2470, "kg/m3", "unit weight of plain concrete, upper end"),
+)
+
+
 @formula(
     owner='design',
     display_name='Concrete unit weight',
-    description='Unit weight of plain or reinforced concrete, flagged as an indicative default when not supplied.',
+    description=(
+        'Indicative unit weight of plain or reinforced concrete, flagged as indicative in the result. '
+        'It takes no measured or specified figure.'
+    ),
     inputs={
         'reinforced': Param('-', label='reinforced concrete'),
     },
-    outputs={'unit_weight_kg_m3': 'kg/m3', 'type': '-', 'range_kg_m3': 'kg/m3'},
+    outputs={'unit_weight_kg_m3': 'kg/m3', 'type': '-', 'range_kg_m3': 'kg/m3', 'indicative': '-'},
 )
-def unit_weight_concrete(reinforced: bool = True) -> Dict[str, float]:
+def unit_weight_concrete(reinforced: bool = True) -> Dict[str, Any]:
     """Unit weight: RC = 2500 kg/m3, plain = 2400 kg/m3 (range 2330-2470)."""
+    k = _CONCRETE_WEIGHT_K
+    flag = {
+        "indicative": True,
+        "note": "Indicative default, not a measured figure: the project's own unit weight comes first.",
+    }
     if reinforced:
-        return {"unit_weight_kg_m3": 2500, "type": "Reinforced Concrete"}
-    return {"unit_weight_kg_m3": 2400, "type": "Plain Concrete", "range_kg_m3": (2330, 2470)}
+        return {"unit_weight_kg_m3": k.reinforced, "type": "Reinforced Concrete", **flag}
+    return {"unit_weight_kg_m3": k.plain, "type": "Plain Concrete",
+            "range_kg_m3": (k.plain_low, k.plain_high), **flag}
 
 @formula(
     owner='design',
@@ -447,17 +529,22 @@ _PT_K = Constants(
 @formula(
     owner='design',
     display_name='Post-tensioning force',
-    description='Post-tensioning force needed to balance a share of the distributed load, from span and tendon drape.',
+    description=(
+        'Post-tensioning force that balances a share of the dead load of a slab strip, from span and '
+        'tendon drape, and the load left for the strip to carry in bending: the rest of the dead load '
+        'and all of the live load. Every figure is for the strip width, 1 m unless given.'
+    ),
     inputs={
-        'span_m': Param('m', 0, 200, label='span'),
-        'slab_thickness_m': Param('m', 0, 5, label='slab thickness'),
+        'span_m': Param('m', 0, 200, above_lo=True, label='span'),
+        'slab_thickness_m': Param('m', 0, 5, above_lo=True, label='slab thickness'),
         'live_load_kn_m2': Param('kN/m2', 0, 100, label='live load'),
         'dead_load_kn_m2': Param('kN/m2', 0, 1000, label='dead load'),
         'tendon_stress_n_mm2': Param('N/mm2', 100, 2500, label='tendon stress'),
         'tendon_diameter_mm': Param('mm', 3, 50, label='tendon diameter'),
-        'eccentricity_ratio': Param('ratio', 0, 1, label='eccentricity ratio'),
+        'eccentricity_ratio': Param('ratio', 0, 1, above_lo=True, label='eccentricity ratio'),
+        'strip_width_m': Param('m', 0, 100, above_lo=True, label='strip width'),
     },
-    outputs={'tendon_force_kn': 'kN', 'tendon_area_mm2': 'mm2', 'num_strands': '-', 'balanced_load_kn_m': 'kN/m', 'eccentricity_mm': 'mm', 'cable_profile': '-'},
+    outputs={'tendon_force_kn': 'kN', 'tendon_area_mm2': 'mm2', 'num_strands': '-', 'balanced_load_kn_m': 'kN/m', 'unbalanced_load_kn_m': 'kN/m', 'strip_width_m': 'm', 'eccentricity_mm': 'mm', 'cable_profile': '-'},
 )
 def post_tensioning_force(
     span_m: float, slab_thickness_m: float, live_load_kn_m2: float,
@@ -465,12 +552,25 @@ def post_tensioning_force(
     tendon_stress_n_mm2: float = 1300.0,
     tendon_diameter_mm: float = 12.7,
     eccentricity_ratio: float = 0.15,
+    strip_width_m: float = 1.0,
 ) -> Dict[str, Any]:
-    """PT force: P = w x L^2 / (8 x e), balancing 75% of DL."""
+    """PT force: P = w x L^2 / (8 x e), balancing 75% of DL.
+
+    The dead and live loads are pressures (kN/m2); times the strip width
+    they are the line loads (kN/m) the tendons and the strip carry. The live
+    load does not enter the force: it is part of the unbalanced load.
+    """
+    for name, size in (("span_m", span_m), ("slab_thickness_m", slab_thickness_m), ("strip_width_m", strip_width_m)):
+        if size <= 0:
+            raise ValueError(f"{name} must be > 0")
     if dead_load_kn_m2 is None:
         dead_load_kn_m2 = slab_thickness_m * _PT_K.concrete_unit_weight
     e = eccentricity_ratio * slab_thickness_m
-    balanced = dead_load_kn_m2 * _PT_K.balanced_dead_load_share
+    balanced = dead_load_kn_m2 * _PT_K.balanced_dead_load_share * strip_width_m
+    unbalanced = (dead_load_kn_m2 + live_load_kn_m2) * strip_width_m - balanced
+    if e <= 0 and balanced * span_m > 0:
+        return {"error": "With no eccentricity the tendons are straight and balance no load: "
+                         "give an eccentricity_ratio and a slab_thickness_m above 0."}
     force_kn = balanced * span_m**2 / (8 * e) if e > 0 else 0
     area_mm2 = (force_kn * 1000) / tendon_stress_n_mm2
     # 7-wire strand fill ≈ 0.78 (ASTM A416 / EN 10138: 12.7 mm → 98.7 mm²).
@@ -481,6 +581,8 @@ def post_tensioning_force(
         "tendon_area_mm2": round(area_mm2, 1),
         "num_strands": strands,
         "balanced_load_kn_m": round(balanced, 2),
+        "unbalanced_load_kn_m": round(unbalanced, 2),
+        "strip_width_m": strip_width_m,
         "eccentricity_mm": round(e * 1000, 1),
         "cable_profile": f"parabolic, e={e*1000:.0f}mm midspan",
     }
@@ -629,12 +731,6 @@ def composite_column_design(
         "concrete_area_mm2": round(gross - steel - rebar, 1),
     }
 
-#: Declared constants of foundation_bearing_pressure (D1 rule C).
-_BEARING_K = Constants(
-    soil_unit_weight=Constant(18.0, "kN/m3", "unit weight of the soil removed above the founding level"),
-)
-
-
 @formula(
     owner='design',
     display_name='Foundation bearing pressure',
@@ -645,6 +741,7 @@ _BEARING_K = Constants(
         'column_load_kn': Param('kN', 0, 1e7, label='column load'),
         'soil_bearing_capacity_kn_m2': Param('kN/m2', 0, 20000, label='allowable bearing capacity'),
         'foundation_depth_m': Param('m', 0, 50, label='foundation depth'),
+        'soil_unit_weight_kn_m3': Param('kN/m3', 5, 30, label='soil unit weight'),
     },
     outputs={'bearing_pressure_kn_m2': 'kN/m2', 'net_pressure_kn_m2': 'kN/m2', 'fos_against_bearing': '-', 'bearing_ok': '-'},
 )
@@ -652,16 +749,22 @@ def foundation_bearing_pressure(
     foundation_width_m: float, foundation_length_m: float,
     column_load_kn: float, soil_bearing_capacity_kn_m2: float,
     foundation_depth_m: float = 0.0,
-) -> Dict[str, float]:
+    soil_unit_weight_kn_m3: Optional[float] = None,
+) -> Dict[str, Any]:
     """q = P/A. The soil value is an allowable pressure, so it already
     includes the factor of safety. The foundation is adequate when the net
     pressure does not exceed that allowable (FOS >= 1). Requiring FOS >= 2
-    applies a second factor."""
+    applies a second factor. The net pressure takes off the soil removed above
+    the founding level, so a depth needs the soil's own unit weight."""
     if foundation_width_m <= 0 or foundation_length_m <= 0:
         return {"error": "foundation_width_m and foundation_length_m must be > 0"}
+    if foundation_depth_m > 0 and soil_unit_weight_kn_m3 is None:
+        return {"error": "A foundation depth takes off the weight of the soil above it: "
+                         "give the soil unit weight.",
+                "needs_input": ["soil_unit_weight_kn_m3"]}
     area = foundation_width_m * foundation_length_m
     q = column_load_kn / area
-    net_q = q - foundation_depth_m * _BEARING_K.soil_unit_weight
+    net_q = q - foundation_depth_m * (soil_unit_weight_kn_m3 or 0.0)
     fos = soil_bearing_capacity_kn_m2 / net_q if net_q > 0 else float("inf")
     return {
         "bearing_pressure_kn_m2": round(q, 2),
@@ -676,12 +779,13 @@ def foundation_bearing_pressure(
     description=(
         'Erection demand of a precast member: member weight plus rigging, '
         'times the dynamic allowance, as a share of the allowable pick weight '
-        'at the stated radius.'
+        'the caller states for the pick radius. That allowable is an input: it '
+        'is not worked out here from the radius or the member length.'
     ),
     inputs={
         'beam_weight_t': Param('t', 0, 1000, label='member weight'),
         'beam_length_m': Param('m', 0, 200, label='member length'),
-        'crane_capacity_t': Param('t', 0, 10000, label='allowable pick weight'),
+        'crane_capacity_t': Param('t', 0, 10000, above_lo=True, label='allowable pick weight'),
         'lift_radius_m': Param('m', 0, 200, label='pick radius'),
         'rigging_weight_t': Param('t', 0, 500, label='rigging weight'),
         'dynamic_factor': Param('factor', 1, 3, label='dynamic allowance'),
@@ -689,15 +793,27 @@ def foundation_bearing_pressure(
     outputs={'effective_lift_weight_t': 't', 'utilization_pct': '%', 'is_safe': '-'},
 )
 def precast_beam_erection_check(
-    beam_weight_t: float, beam_length_m: float,
-    crane_capacity_t: float, lift_radius_m: float,
+    beam_weight_t: float, *, crane_capacity_t: float,
+    beam_length_m: Optional[float] = None, lift_radius_m: Optional[float] = None,
     rigging_weight_t: float = 0.5, dynamic_factor: float = 1.25,
 ) -> Dict[str, Any]:
-    """Member weight plus rigging, times the dynamic allowance."""
+    """Member weight plus rigging, times the dynamic allowance.
+
+    The member length and the pick radius are not needed and change no
+    figure: when given, the note says how each was taken.
+    """
+    if crane_capacity_t <= 0:
+        raise ValueError("crane_capacity_t must be > 0")
     effective = (beam_weight_t + rigging_weight_t) * dynamic_factor
     util = effective / crane_capacity_t * 100
+    at = f" of {written_in_full(lift_radius_m)} m" if lift_radius_m is not None else ""
+    note = (f"The allowable pick weight of {written_in_full(crane_capacity_t)} t is taken as the one "
+            f"at the pick radius{at}; it is not worked out here.")
+    if beam_length_m is not None:
+        note += f" The member length of {written_in_full(beam_length_m)} m does not enter the check."
     return {
         "effective_lift_weight_t": round(effective, 2),
         "utilization_pct": round(util, 1),
         "is_safe": util <= 100,
+        "note": note,
     }

@@ -119,7 +119,7 @@
     },
     {
       "id": "formula:concrete_shrinkage",
-      "fingerprint": "sha256:d1a6566092910477",
+      "fingerprint": "sha256:685f2f10e8434db9",
       "approved": true,
       "purpose": "Drying shrinkage strain at an age by the ACI 209 hyperbolic curve: age over (time constant + age) times the ultimate shrinkage, in microstrain and as a strain, with the fraction of the ultimate. Ultimate 780 microstrain and time constant 35 days are labelled defaults; no correction for humidity or member size is applied.",
       "not_to_be_confused_with": [
@@ -214,7 +214,7 @@
     },
     {
       "id": "formula:modulus_of_rupture",
-      "fingerprint": "sha256:31dee426e750af58",
+      "fingerprint": "sha256:f92a0a9832fed764",
       "approved": false,
       "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (in MPa, taking 1 N/mm2 as 10 kg/cm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; ACI 318-19 and aci318 give ACI 318-19 0.62 times the square root of f'c in MPa; write the code in one of those two forms: per ACI 318-19 and American Concrete Institute give the default form, and Acidic gives the ACI form. The default form is labelled when no code is given.",
       "not_to_be_confused_with": [

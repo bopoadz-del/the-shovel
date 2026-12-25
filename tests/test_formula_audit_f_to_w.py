@@ -188,7 +188,7 @@ class TestFoundationBearingPressure:
             "foundation_bearing_pressure",
             foundation_width_m=3, foundation_length_m=3,
             column_load_kn=2000, soil_bearing_capacity_kn_m2=300,
-            foundation_depth_m=2,
+            foundation_depth_m=2, soil_unit_weight_kn_m3=18,
         )
         assert r["net_pressure_kn_m2"] == pytest.approx(186.22, abs=0.01)
         assert r["fos_against_bearing"] == pytest.approx(1.61, abs=0.01)
@@ -386,10 +386,11 @@ class TestPostTensioningForce:
         assert r["tendon_area_mm2"] == pytest.approx(769.2, abs=0.2)
         assert r["num_strands"] == 8
 
-    def test_zero_thickness_is_zero_force(self):
-        r = _ok("post_tensioning_force", span_m=8, slab_thickness_m=0, live_load_kn_m2=5)
-        assert r["tendon_force_kn"] == pytest.approx(0.0, abs=0.1)
-        assert r["num_strands"] == 0
+    @pytest.mark.parametrize("dead", [{}, {"dead_load_kn_m2": 6}])
+    def test_zero_thickness_is_refused(self, dead):
+        # a slab of no thickness was answered 0 kN and 0 strands
+        env = run_calculation("post_tensioning_force", {"span_m": 8, "slab_thickness_m": 0, "live_load_kn_m2": 5, **dead})
+        assert env["status"] == "error" and "slab thickness given (0 m)" in env["error"], env
 
     def test_live_load_does_not_change_balanced_force(self):
         # Documented formula balances 75% DL only; LL is accepted but unused.

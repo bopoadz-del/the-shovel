@@ -1135,7 +1135,7 @@ def test_f99_m(params, missing):
 
 
 @pytest.mark.parametrize("span, force", [
-    (0, 0.0),      # no span: w x 0 / (8 e) = 0
+    (2, 80.0),     # 6 x 4 / 0.3 = 80
     (4, 320.0),    # 6 x 16 / 0.3 = 320
 ])
 def test_f99_b_span(span, force):
@@ -1144,15 +1144,13 @@ def test_f99_b_span(span, force):
     assert r["tendon_force_kn"] == pytest.approx(force, abs=0.1)
 
 
-def test_f99_b_negative_span_refused():
-    _refuses(F99, {"span_m": -2, "slab_thickness_m": 0.25, "live_load_kn_m2": 3,
+@pytest.mark.parametrize("span", [0, -2])
+def test_f99_b_negative_span_refused(span):
+    _refuses(F99, {"span_m": span, "slab_thickness_m": 0.25, "live_load_kn_m2": 3,
                    "dead_load_kn_m2": 8}, _F99_OUT)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "suspected defect: with no tendon drape (e = 0) P = w L^2 / (8 e) has no "
-    "finite value, so no prestress can balance the load; the calculator "
-    "returns success with 0 kN and 0 strands instead of refusing"))
+# With no tendon drape (e = 0) P = w L^2 / (8 e) has no finite value: refused.
 @pytest.mark.parametrize("extra", [
     {"eccentricity_ratio": 0},     # e = 0 x 0.25
     {"slab_thickness_m": 0},       # e = 0.15 x 0

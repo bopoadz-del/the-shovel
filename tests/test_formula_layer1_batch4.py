@@ -309,21 +309,12 @@ def test_f30_b_bearing_zero_plan_dimension_refused(b, l_):
              ("bearing_pressure_kn_m2", "fos_against_bearing", "bearing_ok"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="suspected undeclared default: with a depth given, net q subtracts a soil "
-           "unit weight the caller never supplied, and defaults_used does not name it",
-)
 @pytest.mark.parametrize("depth", [0.5, 2.0])
-def test_f30_m_bearing_net_pressure_names_the_soil_weight_it_assumed(depth):
-    r = _ok(F30, {"foundation_width_m": 3, "foundation_length_m": 2, "column_load_kn": 1800,
-                  "soil_bearing_capacity_kn_m2": 250, "foundation_depth_m": depth})
-    # net q = q - gamma D needs gamma; when gamma is not an input, the value
-    # the calculator assumed must be declared beside the answer.
-    named = " ".join(
-        f"{d.get('parameter')} {d.get('label')}" for d in (r.get("defaults_used") or [])
-    ).lower()
-    assert "unit weight" in named or "gamma" in named or "density" in named, r
+def test_f30_m_bearing_net_pressure_asks_for_the_soil_weight(depth):
+    # net q = q - gamma D needs gamma: it is asked for, no value is assumed.
+    _asks(F30, {"foundation_width_m": 3, "foundation_length_m": 2, "column_load_kn": 1800,
+                "soil_bearing_capacity_kn_m2": 250, "foundation_depth_m": depth},
+          "soil_unit_weight_kn_m3", ("net_pressure_kn_m2", "fos_against_bearing"))
 
 
 # ------------------------------------------------------ F31 cut and fill balance
