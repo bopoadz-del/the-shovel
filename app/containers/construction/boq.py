@@ -2274,6 +2274,8 @@ class ConstructionBoqMixin:
         from the activities' dates, with the payment terms given."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
+        from app.lib.formula_registry import written_in_full
+
         # Predefined dispatch sends the chat envelope with empty params — the
         # figures then live only in `message`. Parsed values fill gaps ONLY.
         seen: list[str] = []
@@ -2323,7 +2325,7 @@ class ConstructionBoqMixin:
                     "A contract value alone cannot be spread over months. Give monthly_values, or "
                     "cumulative_progress_percent (one figure for each month), or the programme's activities with "
                     "their start and finish dates and, where known, the value of each."
-                    + (f" The duration given, {duration:g} months, says how many months, not how much falls in each."
+                    + (f" The duration given, {written_in_full(duration)} months, says how many months, not how much falls in each."
                        if duration else "")
                 ),
             }
