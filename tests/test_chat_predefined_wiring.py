@@ -123,11 +123,10 @@ def test_a_driver_mode_turn_is_never_taken_by_the_predefined_shortcut(client, mo
     monkeypatch.setattr(chat_mod, "_classify_intent", fake_classify)
 
     from app.agents import driver
-    assert not chat_mod._predefined_enabled() or not driver.enabled()
-    token = driver._REQUESTED.set(True)
-    try:
-        assert driver.enabled()
-        assert chat_mod._predefined_enabled() is False
-    finally:
-        driver._REQUESTED.reset(token)
-    assert chat_mod._predefined_enabled() is True
+    for asked, driven in ((True, True), (None, True), (False, False)):  # None: no door marked the turn
+        token = driver._REQUESTED.set(asked)
+        try:
+            assert driver.enabled() is driven
+            assert chat_mod._predefined_enabled() is not driven
+        finally:
+            driver._REQUESTED.reset(token)

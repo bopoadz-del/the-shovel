@@ -1400,13 +1400,7 @@ async def chat_stream_v1(
     turn_timing.mark_arrival(at=received)
     if received is not None:
         turn_timing.record("auth", time.monotonic() - received)
-    if driver.mode() == "request":
-        from app.core import users as _users
-        from app.core.offload import off_loop as _driver_off_loop
-
-        driver.mark_request(request.headers, await _driver_off_loop(_users.driver_mode_for, auth.get("user_id")))
-    else:
-        driver.mark_request(request.headers)
+    driver.mark_request(request.headers)
     if "chat" not in BLOCK_REGISTRY:
         raise HTTPException(500, "Chat block not available")
 

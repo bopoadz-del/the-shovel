@@ -1789,15 +1789,18 @@ def test_the_facts_tool_stays_on_a_turn_that_is_not_driven_and_goes_on_one_that_
         names = [t["function"]["name"] for t in sub.tool_definitions(pid)]
         return names, asyncio.run(sub._run_tool_call(call, project_id=pid))
 
-    names, got = contextvars.copy_context().run(run)
-    assert "remember_fact" in names and got["ok"] is True and len(stored) == 1
-
-    def driven():
-        driver.mark_request({driver.REQUEST_HEADER: "on"})
+    def asked(header):
+        if header is not None:
+            driver.mark_request({driver.REQUEST_HEADER: header})
         return run()
 
-    names, got = contextvars.copy_context().run(driven)
-    assert "remember_fact" not in names and got["ok"] is False and len(stored) == 1
+    # A context of its own: a mark an earlier test left is not this turn's.
+    names, got = contextvars.Context().run(asked, driver.OFF)
+    assert "remember_fact" in names and got["ok"] is True and len(stored) == 1
+
+    for header in ("on", "", None):  # no header, or a turn no door marked, is a driven turn
+        names, got = contextvars.Context().run(asked, header)
+        assert "remember_fact" not in names and got["ok"] is False and len(stored) == 1
 
 
 @pytest.mark.parametrize("answer", ["I will keep these 2 facts in my notes instead.", "I found 3 items to note."])
