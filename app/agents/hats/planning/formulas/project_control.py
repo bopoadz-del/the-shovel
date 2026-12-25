@@ -213,8 +213,8 @@ _CASH_K = Constants(
         "advance_percent": Param("%", 0, 100, label="advance, percent of the contract value (the sum of the months given)"),
         "retention_percent": Param("%", 0, 100, label="retention, percent of each valuation"),
         "payment_lag_days": Param("days", 0, 365, label="payment lag in days, from the month's claim to the money received: the time to certify an interim payment plus the time to pay it"),
-        "advance_under_one_percent": Param("-", required=False, label="true when an advance below 1 is truly less than one percent (0.5 for half a percent)"),
-        "retention_under_one_percent": Param("-", required=False, label="true when a retention below 1 is truly less than one percent (0.5 for half a percent)"),
+        "advance_under_one_is_meant": Param("-", required=False, label="true when an advance below 1 is truly less than one percent (0.5 for half a percent)"),
+        "retention_under_one_is_meant": Param("-", required=False, label="true when a retention below 1 is truly less than one percent (0.5 for half a percent)"),
     },
     outputs={
         "contract_value": "currency",
@@ -237,8 +237,8 @@ def cash_flow(
     advance_percent: float,
     retention_percent: float,
     payment_lag_days: float,
-    advance_under_one_percent: bool = False,
-    retention_under_one_percent: bool = False,
+    advance_under_one_is_meant: bool = False,
+    retention_under_one_is_meant: bool = False,
 ) -> dict:
     """Contractor cash flow.
 
@@ -250,7 +250,7 @@ def cash_flow(
     advance, the retention (each in percent: 10 for 10 percent) and the lag
     are required: none is assumed. An advance or a retention between 0 and 1
     reads as a fraction and is refused, unless its own
-    ``advance_under_one_percent`` or ``retention_under_one_percent`` says it is
+    ``advance_under_one_is_meant`` or ``retention_under_one_is_meant`` says it is
     truly less than one percent.
     A 30-day month is the calendar convention that turns the lag into months.
     """
@@ -261,8 +261,8 @@ def cash_flow(
     if len(C) != len(V):
         return {"error": "monthly_cost must match monthly_value length."}
     for field, value, said, meant in (
-            ("advance_percent", advance_percent, "advance_under_one_percent", advance_under_one_percent),
-            ("retention_percent", retention_percent, "retention_under_one_percent", retention_under_one_percent)):
+            ("advance_percent", advance_percent, "advance_under_one_is_meant", advance_under_one_is_meant),
+            ("retention_percent", retention_percent, "retention_under_one_is_meant", retention_under_one_is_meant)):
         if 0 < float(value) < 1 and str(meant).strip().lower() != "true":
             return {"error": (f"{field} {written_in_full(value)} reads as a fraction, and {field} is in "
                               f"percent: write {percent_from_fraction(float(value))} for "

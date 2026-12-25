@@ -67,7 +67,7 @@
         "basis": ""
       },
       {
-        "name": "advance_under_one_percent",
+        "name": "advance_under_one_is_meant",
         "label": "true when an advance below 1 is truly less than one percent (0.5 for half a percent)",
         "type": "flag",
         "unit": "",
@@ -76,7 +76,7 @@
         "basis": ""
       },
       {
-        "name": "retention_under_one_percent",
+        "name": "retention_under_one_is_meant",
         "label": "true when a retention below 1 is truly less than one percent (0.5 for half a percent)",
         "type": "flag",
         "unit": "",
