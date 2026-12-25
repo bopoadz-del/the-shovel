@@ -49,7 +49,7 @@
     {
       "id": "formula:crew_sizing",
       "fingerprint": "sha256:326044212c6075f7",
-      "approved": true,
+      "approved": false,
       "purpose": "Crews needed to put a quantity in place within a stated duration at a rate per crew-day, rounded up to whole crews, with crew-days, man-hours (crew-days times persons per crew times hours per day) and the duration the fielded crews give. Man-hours need the hours per day and the persons per crew: without them the crews and crew-days are given and man-hours are reported not computed, never 0.",
       "not_to_be_confused_with": [
         {
@@ -92,7 +92,7 @@
     {
       "id": "formula:crew_days_from_rate_row",
       "fingerprint": "sha256:da4e9d91408b9a2b",
-      "approved": true,
+      "approved": false,
       "purpose": "Crew-days for a quantity of one finishing-trade work item at the planner template row's rate (quantity over rate per crew-day); the quantity's unit is converted into the row's unit when it is the same kind and refused, naming both, when it is not. The template is unverified, never a project figure.",
       "not_to_be_confused_with": [
         {
@@ -153,7 +153,7 @@
     {
       "id": "formula:manhours_scurve",
       "fingerprint": "sha256:ec70bcc1a969e5b3",
-      "approved": true,
+      "approved": false,
       "purpose": "Planned and actual man-hours to date as percentages of the planned total, and a productivity index: the planned percentage divided by the actual percentage.",
       "not_to_be_confused_with": [
         {
@@ -235,7 +235,7 @@
     {
       "id": "formula:productivity_benchmark",
       "fingerprint": "sha256:2b085e418639c4cb",
-      "approved": true,
+      "approved": false,
       "purpose": "Looks up an indicative rate per crew-day, its unit and crew for a finishing-trade work item in an owner-supplied planner template marked unverified; a work item not in the template gets no rate.",
       "not_to_be_confused_with": [
         {
@@ -260,7 +260,7 @@
     {
       "id": "formula:productivity_manpower_duration",
       "fingerprint": "sha256:19cdada23a87727e",
-      "approved": true,
+      "approved": false,
       "purpose": "Links quantity, productivity, manpower, man-hours and duration: works out every output whose paired inputs are given and refuses when no pair is given; it never supplies a rate itself.",
       "not_to_be_confused_with": [
         {
@@ -856,7 +856,7 @@
     {
       "id": "benchmark_rate_to_crews",
       "fingerprint": "sha256:29544cf4c87a9d76",
-      "approved": true,
+      "approved": false,
       "purpose": "Crews for a finishing quantity: take the template's rate per crew-day for the work item, then size the crews for the quantity and the stated duration.",
       "when_not": "When the project's own rate per crew-day is known: size the crews with crew_sizing on that rate; the template rate is unverified and is never a project figure. When the work item is not a template row: the chain stops at its first step with no rate.",
       "steps": [
@@ -919,7 +919,7 @@
     {
       "id": "crew_plan_to_productivity",
       "fingerprint": "sha256:fd9201326b8a5451",
-      "approved": true,
+      "approved": false,
       "purpose": "The productivity per man-hour a crew plan implies: size the crews, then divide the quantity by the plan's man-hours.",
       "when_not": "When the productivity is measured on site: use the measured figure. Every input of the crew plan (rate, hours, crew size, duration) is the caller's; none is assumed.",
       "steps": [
@@ -973,7 +973,7 @@
     {
       "id": "programme_to_crew_productivity",
       "fingerprint": "sha256:a9532088c51db673",
-      "approved": true,
+      "approved": false,
       "purpose": "The crew plan a programme window implies: run the plumbing programme for the stated floors with the given stage rates and fixed days to get its window in working days, size the crews to deliver the stated quantity inside that window at the given crew-day rate, then read the productivity per man-hour that crew plan implies.",
       "when_not": "When the programme window is already known: size the crews with crew_sizing directly. The stage rates, fixed days, crew rate, hours and crew size are the caller's; none is assumed.",
       "steps": [
