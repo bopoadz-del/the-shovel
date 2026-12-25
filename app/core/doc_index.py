@@ -5043,9 +5043,22 @@ def _sentence_close(words: list[str], end: int, more: int) -> int:
     return end
 
 
-def _matching_passage(text: str, query: str, width: int) -> str:
+class Passage(str):
+    """A passage that closes the sentence it ends in. ``cut`` is the same
+    passage without the closing words, for a reader short of room."""
+
+    cut: str
+
+    def __new__(cls, whole: str, cut: str) -> "Passage":
+        self = super().__new__(cls, whole)
+        self.cut = cut
+        return self
+
+
+def _matching_passage(text: str, query: str, width: int) -> Passage:
     """The ``width`` words of ``text`` that best match ``query``, and up to a
-    third as many again to close the sentence they end in.
+    third as many again to close the sentence they end in (``cut``: without
+    those).
 
     A chunk no longer than ``width`` comes back unchanged. A longer one is cut
     around the query's matching terms, never from the start by position: the
@@ -5054,14 +5067,16 @@ def _matching_passage(text: str, query: str, width: int) -> str:
     """
     words = (text or "").split()
     if len(words) <= width:
-        return " ".join(words)
+        return Passage(" ".join(words), " ".join(words))
     start = _matching_window_start(words, query, width)
-    end = _sentence_close(words, start + width, width // 3)
-    body = " ".join(words[start:end])
-    return ("... " if start else "") + body + (" ..." if end < len(words) else "")
+    whole, cut = (
+        ("... " if start else "") + " ".join(words[start:end]) + (" ..." if end < len(words) else "")
+        for end in (_sentence_close(words, start + width, width // 3), start + width)
+    )
+    return Passage(whole, cut)
 
 
-def _join_chunk_texts(kept: list[Any], query: str = "") -> str:
+def _join_chunk_texts(kept: list[Any], query: str = "") -> Passage:
     """The kept chunks as one snippet body, each bounded to its passage that
     matches ``query``, in score order."""
     width = _search_snippet_words()
@@ -5070,7 +5085,7 @@ def _join_chunk_texts(kept: list[Any], query: str = "") -> str:
         passage = _matching_passage(chunk.text or "", query, width)
         if passage:
             parts.append(passage)
-    return " ... ".join(parts)
+    return Passage(" ... ".join(parts), " ... ".join(p.cut for p in parts))
 
 
 def _passage_starts(kept: list[Any]) -> list[int]:

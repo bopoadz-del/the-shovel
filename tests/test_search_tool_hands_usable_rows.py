@@ -229,6 +229,19 @@ async def test_the_tool_hands_a_payload_within_the_runtime_cap(corpus, monkeypat
         assert payload["rows_withheld"] > 0
 
 
+@pytest.mark.parametrize("room, closed", [(0, [True, False, False]), (90, [True, True, False]), (900, [True] * 3)])
+def test_closing_words_push_no_lower_row_out_and_the_best_row_has_them_first(room, closed):
+    from app.agents.base.tools import search_rows_within_cap
+
+    rows = [dict(_row(i, 20)) for i in range(3)]
+    for row in rows:
+        row["snippet"] = doc_index.Passage(row["snippet"] + " or within twenty eight days of the later of these two dates.", row["snippet"])
+    fits = [rows[0]] + [{**r, "snippet": r["snippet"].cut} for r in rows[1:]]
+    payload = search_rows_within_cap(rows, len(json.dumps({"results": fits})) + room)
+    assert [r["document_id"] for r in payload["results"]] == ["d0", "d1", "d2"] and "rows_withheld" not in payload
+    assert [r["snippet"].endswith("dates.") for r in payload["results"]] == closed
+
+
 # ── 4. a passage closes the sentence it ends in ──────────────────────────
 
 
