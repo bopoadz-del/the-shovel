@@ -165,7 +165,7 @@ def test_a_file_with_calendars_and_no_activity_gives_its_calendars_and_no_rows(h
     out = parse_xer_full(_xer([], hours=hours).replace("%E\n", left_over))
     assert out["calendars_parsed"]["C1"]["hours_per_day"] == float(hours)
     assert {k: v for k, v in out.items() if k != "calendars_parsed"} == {
-        "activities": [], "task_resources": [], "resources": {}}
+        "activities": [], "task_resources": [], "resources": {}, "network_not_known": [], "work_not_known": []}
 
 
 @pytest.mark.parametrize("calendars, said", [
@@ -203,7 +203,7 @@ def test_the_programme_reader_hands_on_the_floats_the_file_states(tmp_path, monk
 
 @pytest.mark.parametrize("row, hours, days", [
     ({"target_drtn_hr_cnt": "100"}, 10, 10), ({"orig_dur": "40"}, 10, 4), ({"target_drtn_hr_cnt": " ", "orig_dur": "60"}, 12, 5),
-    ({}, 10, 0), ({"target_drtn_hr_cnt": "long"}, 10, 0)])
+    ({}, 10, None), ({"target_drtn_hr_cnt": "long"}, 10, None), ({"target_drtn_hr_cnt": "0"}, 10, 0)])
 def test_a_duration_is_read_from_the_older_column_when_the_newer_is_blank(row, hours, days):
     from app.blocks.primavera_parser import _orig_dur_days
 

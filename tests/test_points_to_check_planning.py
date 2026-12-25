@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import asyncio
+
 import pytest
 
 from app.agents.hats.commercial.formulas.labour_material_reconciliation import labour_productivity_report_line
@@ -831,3 +833,96 @@ def test_a_typed_link_that_says_predecessor_id_is_kept(a, b):
     out = cpm_network([{"id": "A", "duration": a},
                        {"id": "B", "duration": b, "predecessors": activity_links(typed)}])
     assert out["project_duration"] == a + 2 + b
+
+
+# A cell of a programme file that is no number ----------------------------------
+def _xer_file(tmp_path, name, cells):
+    """One calendar of 10 h; activities A and B; B after A. ``cells`` replaces any written cell."""
+    c = {"hours": "10", "a_dur": "100", "b_dur": "50", "lag": "0", "a_pct": "20", "b_rem": "50", **cells}
+    path = tmp_path / f"{name}.xer"
+    path.write_text("\n".join([
+        "%T\tCALENDAR", "%F\tclndr_id\tclndr_name\tday_hr_cnt", f"%R\t1\tSite\t{c['hours']}",
+        "%T\tTASK", "%F\ttask_id\ttask_code\ttask_name\tclndr_id\ttarget_drtn_hr_cnt\tremain_drtn_hr_cnt\tphys_complete_pct"
+        "\ttotal_float_hr_cnt",
+        f"%R\t11\tA\tDig\t1\t{c['a_dur']}\t80\t{c['a_pct']}\t0", f"%R\t12\tB\tPour\t1\t{c['b_dur']}\t{c['b_rem']}\t0\t0",
+        "%T\tTASKPRED", "%F\ttask_id\tpred_task_id\tpred_type\tlag_hr_cnt", f"%R\t12\t11\tPR_FS\t{c['lag']}", "%E", ""]),
+        encoding="cp1252")
+    return str(path)
+
+
+def _read_xer(path):
+    from app.blocks.primavera_parser import PrimaveraParserBlock
+
+    out = asyncio.run(PrimaveraParserBlock().process({"file_path": path}, {}))
+    return out, {a["code"]: a for a in out["activities"]}
+
+
+@pytest.mark.parametrize("cell, written, code, key", [
+    ("a_dur", "ten", "A", "original_duration_days"), ("b_dur", "n/a", "B", "original_duration_days"),
+    ("b_rem", "tbc", "B", "remaining_duration_days"), ("a_pct", "half", "A", "percent_complete")])
+def test_a_programme_cell_that_is_no_number_is_named_and_not_known(tmp_path, cell, written, code, key):
+    out, by = _read_xer(_xer_file(tmp_path, "p", {cell: written}))
+    assert by[code][key] is None
+    assert out["cells_not_read_count"] == 1 and out["cells_not_read"][0]["reads"] == written
+    assert f"activity {code}" in out["cells_note"] and repr(written) in out["cells_note"]
+    # a network is never worked on 0 days in place of a duration that cannot be read
+    if cell.endswith("dur"):
+        assert "cpm" not in out and written in out["cpm_error"]
+    else:
+        assert out["cpm"]["total_duration_days"] == 15
+
+
+@pytest.mark.parametrize("lag, days, whole", [("20", 2.0, 17), ("", 0.0, 15), ("two days", None, None)])
+def test_a_lag_is_read_or_named(tmp_path, lag, days, whole):
+    out, by = _read_xer(_xer_file(tmp_path, "p", {"lag": lag}))
+    assert by["B"]["predecessors"][0]["lag_days"] == days
+    assert (out.get("cpm") or {}).get("total_duration_days") == whole
+    if whole is None:
+        assert "the link from A to B" in out["cells_note"] and "the link from A to B" in out["cpm_error"]
+    else:
+        assert "cells_note" not in out and "cells_not_read" not in out
+
+
+@pytest.mark.parametrize("written, days", [("8,5", 0.85), ("12,5", 1.25), ("1,250", 125.0), ("2,000.0", 200.0), ("", None)])
+def test_a_decimal_comma_of_the_machine_that_wrote_the_file_is_a_decimal(tmp_path, written, days):
+    _, by = _read_xer(_xer_file(tmp_path, "p", {"a_dur": written}))
+    got = by["A"]["original_duration_days"]
+    assert got == days if days is None else got == pytest.approx(days)
+
+
+@pytest.mark.parametrize("hours, given", [("10", 10.0), ("ten", None)])
+def test_a_calendar_whose_hours_are_no_number_is_named(tmp_path, hours, given):
+    out, by = _read_xer(_xer_file(tmp_path, "p", {"hours": hours}))
+    assert by["A"]["hours_per_day"] == given
+    assert ("calendar Site" in out.get("cells_note", "")) is (given is None)
+    if given is None:
+        assert out["cells_not_read_count"] == 1  # one cell, read for two activities
+
+
+@pytest.mark.parametrize("value", ["inf", "nan", "3 d", "1,2,3"])
+def test_xer_number_refuses_what_is_no_number(value):
+    from app.lib.pm_computations import xer_number
+
+    with pytest.raises(ValueError):
+        xer_number(value)
+
+
+@pytest.mark.parametrize("cell, shown", [("a_dur", None), ("a_pct", None)])
+def test_the_delay_reader_carries_what_was_not_read(tmp_path, cell, shown):
+    from app.containers.construction import ConstructionContainer
+
+    got = asyncio.run(ConstructionContainer()._parse_xer_file(_xer_file(tmp_path, "p", {cell: "??"})))
+    a = next(x for x in got["activities"] if x["id"] == "A")
+    assert a["duration" if cell == "a_dur" else "percent_complete"] is shown
+    assert "activity A" in got["cells_note"] and len(got["cells_not_read"]) == 1
+
+
+@pytest.mark.parametrize("cell, written, named", [("a_dur", "ten", "activity A"), ("lag", "bad", "the link from A to B")])
+def test_a_histogram_is_not_worked_from_a_cell_that_is_no_number(tmp_path, cell, written, named):
+    from app.containers.construction import ConstructionContainer
+
+    box = ConstructionContainer()
+    got = asyncio.run(box.resource_histogram({"schedule_file": _xer_file(tmp_path, "p", {cell: written})}, {}))
+    assert got["status"] == "error" and named in got["error"] and repr(written) in got["error"]
+    whole = asyncio.run(box.resource_histogram({"schedule_file": _xer_file(tmp_path, "q", {})}, {}))
+    assert "not numbers" not in str(whole.get("error"))

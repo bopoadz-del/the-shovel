@@ -870,13 +870,14 @@ class ConstructionScheduleMixin:
                 "name": a.get("name", ""),
                 "start": a.get("start") or "",
                 "finish": a.get("finish") or "",
-                "duration": (a.get("original_duration_days") or 0) * 8,
+                # Not known stays not known: 0 would make it a milestone.
+                "duration": None if a.get("original_duration_days") is None else a["original_duration_days"] * 8,
                 "duration_days": a.get("original_duration_days"),
                 "remaining_duration_days": a.get("remaining_duration_days"),
                 "total_float": float_of(a),
                 "total_float_days": float_of(a),
                 "free_float": a.get("free_float_days"),
-                "percent_complete": a.get("percent_complete", 0),
+                "percent_complete": a.get("percent_complete"),
                 "wbs": a.get("wbs_id", ""),
                 "wbs_id": a.get("wbs_id", ""),
                 "type": a.get("type", ""),
@@ -896,6 +897,7 @@ class ConstructionScheduleMixin:
             "data_date": project_meta.get("data_date") or "",
             "project_duration": _programme_days(flat_activities),
             "activities": flat_activities,
+            **{k: result[k] for k in ("cells_not_read", "cells_note") if result.get(k)},
         }
     def _analyze_delays(self, current: Dict, baseline: Dict) -> Dict:
         current_acts = {a["id"]: a for a in current.get("activities", [])}
@@ -923,10 +925,10 @@ class ConstructionScheduleMixin:
                         "baseline_date": base_start,
                         "current_date": curr_start,
                         "delay_days": delay_days,
-                        "percent_complete": current_act.get("percent_complete", 0)
+                        "percent_complete": current_act.get("percent_complete")
                     })
         
-            if current_act.get("percent_complete", 0) < 100:
+            if (current_act.get("percent_complete") or 0) < 100:
                 curr_finish = current_act.get("finish", '')
                 base_finish = baseline_act.get("finish", '')
                 if curr_finish and base_finish and curr_finish != base_finish:
@@ -1550,6 +1552,15 @@ class ConstructionScheduleMixin:
                 "status": "error",
                 "action": "resource_histogram",
                 "error": f"XER parse failed: {exc}",
+            }
+
+        not_known = [*(bundle.get("network_not_known") or []), *(bundle.get("work_not_known") or [])]
+        if not_known:
+            return {
+                "status": "error",
+                "action": "resource_histogram",
+                "error": (f"{len(not_known)} cell(s) of the schedule file are not numbers, so its hours cannot be "
+                          f"spread: {'; '.join(not_known[:5])}. Correct them and send the file again."),
             }
 
         activities = bundle.get("activities") or []
