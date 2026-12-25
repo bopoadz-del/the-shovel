@@ -27,16 +27,12 @@ from app.blocks.drawing_qto import (
 from app.blocks.project_dashboard import ProjectDashboardBlock
 from app.containers.construction import ConstructionContainer
 from app.containers.construction import documents as construction_documents
-from app.core import (
-    construction_knowledge,
-    cross_domain_reasoner,
-    doc_standing,
-    doc_types,
-    site_vocab,
-    upload_limits,
-    word_match,
-    workflow_templates,
-)
+import app.core.construction_knowledge as construction_knowledge
+import app.core.cross_domain_reasoner as cross_domain_reasoner
+import app.core.doc_types as doc_types
+import app.core.word_match as word_match
+import app.core.workflow_templates as workflow_templates
+from app.core import doc_standing, site_vocab, upload_limits
 from app.core.cad_formats import DWG_NOT_SUPPORTED
 from app.core.cm_domain_status import panels_to_domain_status
 from app.core.cm_step_aliases import STEP_TO_TARGET
@@ -740,6 +736,7 @@ def test_the_claim_workflow_is_offered_only_when_a_claim_is_asked_for(message, m
 def test_a_new_project_takes_only_the_type_it_is_given(params, words):
     plan = workflow_templates.WorkflowTemplateLibrary().get("new_project_setup").build_plan(params)
     assert plan.understanding.startswith(words)
+    assert workflow_templates._build_new_project_setup(params).understanding == plan.understanding
     assert "data" not in " ".join(s.description for s in plan.steps).lower()
     assert ScheduleScope().project_type == ""
 
@@ -940,7 +937,8 @@ def test_a_drawing_given_by_address_is_read_with_its_title_block(tmp_path, monke
     monkeypatch.setattr(container, "_download_file", _fetched)
     monkeypatch.setattr(container, "_extract_title_block", lambda first: {"read": sheet in first["raw_text"]})
     out = asyncio.run(container.process_document({"url": "https://files.test/s.pdf"}, {"doc_type": "drawing"}))
-    assert out["title_block"] == {"read": True}
+    direct = asyncio.run(container._process_drawing(str(path), {}))
+    assert out["title_block"] == direct["title_block"] == {"read": True}
     assert scale_text.split(":")[1] in str(out["scale"])
 
 
