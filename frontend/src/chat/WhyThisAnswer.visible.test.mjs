@@ -121,6 +121,24 @@ for (const c of CALC_CASES) {
   })
 }
 
+// The weakest source of a chain is said on the figure, whatever the calculation it
+// went through after was; the machine value never shows.
+for (const [source, label, other] of [['own_working', 'Own working', 'Assumption'], ['assumption', 'Assumption', 'Own working']]) {
+  for (const [figure, step] of [['SAR 7,600', 's4'], ['1,170 m3', undefined]]) {
+    test(`a figure that rests on ${source} says "${label}" (${figure})`, () => {
+      const text = visibleText(render([{
+        figure, source, step, flag: `traces to ${step ?? 'own working'}`,
+        formula: step ? 'arithmetic_step' : undefined, provenance: 'kernel', certified: true,
+        inputs: [{ name: 'rate', value: 3, source }],
+      }]))
+      assert.ok(text.includes(figure) && text.includes(label) && !text.includes(other))
+      assert.ok(text.includes(`rate : 3 · ${label.toLowerCase()}`) || text.includes(`rate: 3 · ${label.toLowerCase()}`), text)
+      assert.doesNotMatch(text, SNAKE)
+      assert.doesNotMatch(text, /certified/i)
+    })
+  }
+}
+
 // S-12b: each input names WHERE its value came from, in plain words.
 test('each input shows its source in plain words; unresolved is plain; absent shows nothing', () => {
   const html = render([{

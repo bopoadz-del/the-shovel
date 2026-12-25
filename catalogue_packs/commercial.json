@@ -740,7 +740,7 @@
     },
     {
       "id": "tool:payment_certificate",
-      "fingerprint": "sha256:df7f8960ebe6b5cc",
+      "fingerprint": "sha256:a576f4f8d497dfd8",
       "stage": 100,
       "approved": true,
       "purpose": "Runs the construction container's interim payment certificate on the figures given, each optional: contract value, gross valuation, measured works, materials on site, previously certified amount, advance payment, and the retention, work-done, advance and advance-recovery percentages; the user's ask is read for what the call leaves out.",
@@ -766,7 +766,7 @@
     },
     {
       "id": "workflow:change_order_impact",
-      "fingerprint": "sha256:d56a2abfaa13fd8e",
+      "fingerprint": "sha256:d421d83af542ef9c",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a cost and schedule impact assessment of one proposed change, run through run_workflow. For when the user asks what a change or variation will do to cost and time, before any order is drafted. Needs the change's type or description, and its direct cost if known. Inputs (run_workflow params): Change type (change_type), Change description (description), Direct cost (direct_cost), Trade involved (trade_involved), Overhead percent (overhead_percent), Profit percent (profit_percent), Risk allowance percent (risk_percent). The percents are the contract's or the user's, 12 for 12 percent; one left out runs on the platform's own figure, which the result names and the answer passes on as one to confirm.",
@@ -796,10 +796,10 @@
     },
     {
       "id": "workflow:payment_certificate",
-      "fingerprint": "sha256:60b85afda145d620",
+      "fingerprint": "sha256:2df3462e78def410",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces an interim payment certificate with retention, advance recovery and previous certificates deducted, run through run_workflow. For when the user asks to certify or value a contractor's interim payment for a period. Needs the contract value with the percentage of work done, or the gross valuation. The amount certified before is taken off the valuation: it is given with a total to date (a contract value with a percentage of work done, or a valuation to date), asked for when neither the documents nor the user give it, and left out for a valuation of this period's work alone. Inputs (run_workflow params): Contract value (contract_value), Work done (%) (work_done_percent), Gross valuation (gross_valuation), Retention (%) (retention_percent), Advance payment (%) (advance_percent), Advance recovery (%) (advance_recovery_percent), Previously certified (previous_certified), Materials on site (materials_on_site).",
+      "purpose": "Produces an interim payment certificate with retention, advance recovery and previous certificates deducted, run through run_workflow. For when the user asks to certify or value a contractor's interim payment for a period. Needs the contract value with the percentage of work done, or the gross valuation. The amount certified before is taken off the valuation: it is given with a total to date (a contract value with a percentage of work done, or a valuation to date), asked for when neither the documents nor the user give it, and left out for a valuation of this period's work alone. Inputs (run_workflow params): Contract value (contract_value), Work done (%) (work_done_percent), Gross valuation (gross_valuation), Retention (%) (retention_percent), Advance payment (%) (advance_percent), Advance recovery (%) (advance_recovery_percent), Previously certified (previous_certified), Materials on site (materials_on_site), Contractor (contractor_name), Payment period or certificate number (payment_period). What is not given is left out of the certificate and named as not given: no contract value, balance, percentage, contractor or period is put in its place.",
       "not_to_be_confused_with": [
         {
           "id": "tool:payment_certificate",

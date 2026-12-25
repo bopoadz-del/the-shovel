@@ -296,7 +296,7 @@ async def test_esg_full_data_gives_letter_rating(c):
     assert out["esg_scores"]["rating"] in {"A", "B", "C", "D"}
 
 
-# ── boq._calculate_cumulative_variations / _determine_approval_workflow ────
+# ── boq._calculate_cumulative_variations / approval_workflow ───────────────
 @pytest.mark.parametrize("contract_value,is_error", [
     (0, True),            # no contract value → refused, not a divide
     (1_000_000, False),   # given → a cumulative figure
@@ -308,12 +308,15 @@ def test_cumulative_variations_needs_contract_value(c, contract_value, is_error)
         assert out["percent_of_contract"] == 5.0
 
 
-@pytest.mark.parametrize("value,level", [
-    (5_000, "project_manager"),      # < 10k
-    (60_000, "director"),            # < 100k
-])
-def test_determine_approval_workflow(c, value, level):
-    assert c._determine_approval_workflow(value, 0, "addition")["level"] == level
+@pytest.mark.parametrize("value", [5_000, 60_000, 400_000])
+@pytest.mark.asyncio
+async def test_approval_workflow_does_not_follow_the_amount(c, value):
+    # Who approves and in how many days is the contract's: no amount decides it.
+    out = await c.variation_order_manager({"description": "extra manhole", "amount": value}, {})
+    assert out["approval_workflow"] == {
+        "required_approvers": "not given; the contract sets who approves",
+        "estimated_approval_days": "not given; the contract sets the approval time",
+    }
 
 
 # ── boq.cash_flow_forecast (payment-terms basis) ───────────────────────────

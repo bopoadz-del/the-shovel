@@ -320,8 +320,8 @@ def test_run_step_chains_a_result_into_the_next_step(a, b):
                       "inputs": {"operator": "multiply", "a": "g1", "b": "g2"}},
                      {"id": "s2", "entry": "formula:arithmetic_step",
                       "inputs": {"operator": "divide", "a": "s1", "b": "g3"}}])
-    s = ws.run_step(s, "s2", "c0")  # s1 has not run: s2 is not guessed
-    assert s["steps"][0]["status"] == "failed" and "s1" in s["steps"][0]["error"]
+    first = ws.run_step(s, "s2", "c0")  # s1 has not run: it runs first, s2 is not guessed
+    assert [st["id"] for st in first["steps"]] == ["s1", "s2"] and first["done"]
     assert ws.open_steps(s) == ["s1", "s2"]
     s = ws.run_step(ws.run_step(s, "s1", "c1"), "s2", "c2")
     assert ws.open_steps(s) == []
@@ -330,8 +330,8 @@ def test_run_step_chains_a_result_into_the_next_step(a, b):
 
 
 @pytest.mark.parametrize("plan,fragment,status", [
-    ({"id": "s1", "entry": "formula:no_such_formula", "inputs": {}}, "not a registered formula", "failed"),
-    ({"id": "s1", "entry": "arithmetic", "inputs": {}}, "formula:<name>", "failed"),
+    ({"id": "s1", "entry": "formula:no_such_formula", "inputs": {}}, "no_such_formula is not a platform calculator", "failed"),
+    ({"id": "s1", "entry": "arithmetic_step", "inputs": {}}, "formula:<name>", "failed"),
     ({"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1", "zz": 1}},
      "zz", "failed"),
     ({"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1", "b": "g2"}},

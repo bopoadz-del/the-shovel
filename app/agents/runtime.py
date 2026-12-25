@@ -6329,22 +6329,16 @@ def recover_answer_traced(
 
 
 def _format_variation_order(payload: dict[str, Any]) -> str:
+    from app.containers.construction.boq import vo_line_text
+
     lines = payload.get("lines") or payload.get("vo_lines") or []
     parts = [
-        f"**Variation Order {payload.get('vo_number') or 'VO-D-001'}**",
+        f"**Variation Order {payload.get('vo_number') or '(number not given)'}**",
         f"**Description:** {payload.get('description') or ''}",
         "",
         "### Lines",
     ]
-    for line in lines:
-        if isinstance(line, dict):
-            parts.append(
-                f"- {line.get('kind')} {line.get('quantity')} "
-                f"{line.get('unit')} {line.get('description')} "
-                f"@ {line.get('rate')} = {line.get('amount')}"
-            )
-        else:
-            parts.append(f"- {line}")
+    parts.extend(f"- {vo_line_text(line)}" for line in lines)
     net = payload.get("net")
     if net is None:
         net = (payload.get("pricing") or {}).get("total_value")
@@ -6384,10 +6378,10 @@ def _format_payment_certificate(payload: dict[str, Any]) -> str:
     ded = payload.get("deductions") if isinstance(payload.get("deductions"), dict) else {}
     pay = payload.get("payment") if isinstance(payload.get("payment"), dict) else {}
     lines = [
-        f"**Interim Payment Certificate — {cert.get('period') or 'Current Period'}**",
-        f"**Contractor:** {cert.get('contractor') or 'Contractor'}",
+        f"**Interim Payment Certificate — {cert.get('period') or 'period not given'}**",
+        f"**Contractor:** {cert.get('contractor') or 'not given'}",
         "",
-        f"- Contract value: {val.get('contract_value')}",
+        f"- Contract value: {val.get('contract_value') or 'not given'}",
         f"- Gross valuation: {val.get('gross_valuation')}",
     ]
     if val.get("measured_works") not in (None, "", 0, 0.0):
@@ -7473,6 +7467,8 @@ _CG_EAGER_CLOSURE_MAX = 120
 # carries a handful (a percentage, a rate); the cap keeps the per-figure walk
 # constant whatever a pasted message contains.
 _CG_OPERATOR_FACTOR_MAX = 24
+# Percentages printed in the documents times money figures printed in them.
+_CG_PERCENT_PRODUCTS_MAX = 400
 
 
 class _GroundedNumbers(set):
@@ -7485,6 +7481,10 @@ class _GroundedNumbers(set):
     # _CG_OPERATOR_FACTOR_MAX.
     base_sorted: tuple = ()
     operator_factors: tuple = ()
+    # A percentage printed in the documents, of a money figure printed there.
+    percent_products: tuple = ()
+    # The whole numbers the operator typed (20 days late).
+    typed_counts: tuple = ()
 
 
 def _cg_grounded_numbers(rag_context: str, messages: list[dict[str, Any]]) -> set:
@@ -7610,7 +7610,40 @@ def _cg_grounded_numbers(rag_context: str, messages: list[dict[str, Any]]) -> se
     if user_seed:
         grounded |= _cg_user_arithmetic_closure(" ".join(user_blob), user_seed)
     grounded.operator_factors = _cg_operator_factors(" ".join(user_blob))
+    grounded.percent_products = _cg_percent_products(rag_context)
+    grounded.typed_counts = tuple(sorted({int(v) for v in user_seed if v >= 2 and v == int(v)}))
     return grounded
+
+
+def _cg_percent_products(rag_context: str) -> tuple:
+    """Each percentage printed in the documents, of each money figure printed
+    in them: 0.015% of the Accepted Contract Amount is the contract's own
+    figure, though only its two parts are printed. Read at the digits printed
+    (0.015 is not 0.02), and of money only, never of a bare number."""
+    text = strip_ref_codes(rag_context or "")
+    shares = {float(m.group(1).replace(",", "")) / 100.0 for m in _CG_PERCENT_RE.finditer(text)}
+    money = {v for _frag, v in _cg_money_values(text)}
+    products = {share * v for share in shares if 0 < share <= 1 for v in money}
+    # A priced bill holds thousands of money figures: past the cap they would
+    # ground almost anything, so none of them does.
+    return tuple(sorted(products)) if len(products) <= _CG_PERCENT_PRODUCTS_MAX else ()
+
+
+def _cg_percent_grounds(value: float, grounded: set) -> bool:
+    """True when ``value`` is one of ``percent_products``, or that as many
+    times as a number the operator typed or a multiple of it (a daily amount
+    over the 20 days they gave, for two milestones). The room left is what
+    rounding each to the cent gives; where that is not small beside the
+    amount itself, any figure would fit and none does."""
+    typed = getattr(grounded, "typed_counts", ())
+    for product in getattr(grounded, "percent_products", ()):
+        times = round(value / product)
+        room = 0.01 + 0.005 * times
+        if times < 1 or abs(value - product * times) > room:
+            continue
+        if times == 1 or (product >= 1000 * room and any(times % n == 0 for n in typed)):
+            return True
+    return False
 
 
 def _cg_operator_factors(operator_text: str) -> tuple:
@@ -7686,7 +7719,7 @@ def _cg_is_grounded(value: float, grounded: set) -> bool:
     lazy = getattr(grounded, "lazy_base", ())
     if lazy and _cg_pair_grounds(value, lazy, tol):
         return True
-    return _cg_operator_factor_grounds(value, grounded, tol)
+    return _cg_operator_factor_grounds(value, grounded, tol) or _cg_percent_grounds(value, grounded)
 
 
 def _cg_operator_factor_grounds(value: float, grounded: set, tol: float) -> bool:

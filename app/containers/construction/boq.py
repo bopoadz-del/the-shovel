@@ -40,6 +40,27 @@ _DRAFT_VO_ASK_RE = re.compile(
 )
 
 
+# What the draft says for an approval detail nobody gave to the call.
+_VO_APPROVAL_NOT_GIVEN = {
+    "required_approvers": ("Approvers", "not given; the contract sets who approves"),
+    "estimated_approval_days": ("Approval days", "not given; the contract sets the approval time"),
+}
+
+
+def _given(value: Any) -> Any:
+    """``value`` as given, or None when it holds nothing (None, blank, empty)."""
+    if isinstance(value, str):
+        value = value.strip()
+    elif isinstance(value, (list, tuple)):
+        value = [v for v in map(_given, value) if v is not None]
+    return None if value is None or value == "" or value == [] else value
+
+
+def _in_words(value: Any) -> str:
+    """A given value as it is printed: a list of names on one line."""
+    return ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value)
+
+
 def _vo_scope_after_ask(text: str) -> str:
     """Strip a draft-VO ask so leftover is actual works scope, if any."""
     cleaned = _DRAFT_VO_ASK_RE.sub(" ", text or "")
@@ -105,6 +126,19 @@ def _parse_vo_priced_lines(text: str) -> List[Dict[str, Any]]:
             "amount": signed,
         })
     return lines
+
+
+def vo_line_text(line: Any) -> str:
+    """A variation line in words, holding only what the line gives."""
+    if not isinstance(line, dict):
+        return str(line)
+    has = {k: v for k, v in line.items() if v is not None and v != ""}
+    words = [str(has[k]) for k in ("kind", "quantity", "unit", "description") if k in has]
+    if "rate" in has:
+        words.append(f"@ {has['rate']}")
+    if "amount" in has:
+        words.append(f"= {has['amount']}")
+    return " ".join(words)
 
 
 def _vo_line_amount(line: Any) -> Optional[float]:
@@ -800,6 +834,9 @@ class ConstructionBoqMixin:
             )
         work_done_pct = float(p.get("work_done_percent") or data.get("work_done_percent", 0)
                               or fig.get("work_done_percent", 0)) / 100.0
+        # Stated when the ask writes it or a caller passes a figure for it. A
+        # zero a caller fills in on its own is not the operator's statement.
+        percent_stated = "work_done_percent" in fig or work_done_pct > 0
         previous_certified = float(p.get("previous_certified") or data.get("previous_certified", 0)
                                    or fig.get("previous_certified", 0))
         # The amount certified before is stated when the ask writes it (a
@@ -828,19 +865,23 @@ class ConstructionBoqMixin:
         )
         if advance_payment <= 0 and advance_pct > 0 and contract_value > 0:
             advance_payment = round(contract_value * (advance_pct / 100.0), 2)
-        advance_recovery_pct = float(p.get("advance_recovery_percent",
-                                           fig.get("advance_recovery_percent", 20))) / 100.0
+        stated_recovery = next(
+            (src["advance_recovery_percent"] for src in (p, data, fig)
+             if isinstance(src, dict) and src.get("advance_recovery_percent") not in (None, "")),
+            None,
+        )
+        advance_recovery_pct = float(20 if stated_recovery is None else stated_recovery) / 100.0
         # A rate the certificate took from its own default, not from the ask
         # or the args, is named -- never silent. Recovery counts only when an
         # advance is being recovered; with none it moves no figure.
         assumed = []
         if stated_retention is None and "retention_percent" not in fig:
             assumed.append(("retention_percent", "retention", retention_pct))
-        if (advance_payment > 0 and "advance_recovery_percent" not in p
-                and "advance_recovery_percent" not in fig):
+        if advance_payment > 0 and stated_recovery is None:
             assumed.append(("advance_recovery_percent", "advance recovery", advance_recovery_pct))
-        payment_period = p.get("payment_period", "Current Period")
-        contractor = p.get("contractor_name", p.get("contractor", data.get("contractor_name", "Contractor")))
+        payment_period = p.get("payment_period") or data.get("payment_period") or None
+        contractor = (p.get("contractor_name") or p.get("contractor")
+                      or data.get("contractor_name") or data.get("contractor") or None)
 
         measured_works = float(
             p.get("measured_works") or data.get("measured_works")
@@ -880,7 +921,6 @@ class ConstructionBoqMixin:
         if contract_value <= 0:
             if direct_gross > 0:
                 gross_valuation = round(direct_gross, 2)
-                contract_value = direct_gross
             else:
                 return {
                     "status": "error",
@@ -908,6 +948,22 @@ class ConstructionBoqMixin:
             # wipe it with contract_value × 0% when work_done_percent is
             # absent (live M7: ACA + SAR 42,800,000 this period).
             gross_valuation = round(direct_gross, 2)
+        elif not percent_stated:
+            # A contract value alone values nothing: with no progress and no
+            # valuation the certificate would certify zero as if it were given.
+            return {
+                "status": "error",
+                "error": (
+                    "The contract value was given; the percentage of work done "
+                    "or the gross valuation was not"
+                ),
+                "needs_input": True,
+                "missing": ["work_done_percent", "gross_valuation"],
+                "question": (
+                    "What percentage of the work is done, or what is the gross "
+                    "valuation, for this payment certificate?"
+                ),
+            }
         else:
             gross_valuation = round(contract_value * work_done_pct, 2)
         retention_held = round(gross_valuation * retention_pct, 2)
@@ -918,7 +974,20 @@ class ConstructionBoqMixin:
             gross_valuation - retention_held - advance_recovered - previous_certified, 2
         )
         cumulative_certified = round(previous_certified + net_this_period, 2)
-        remaining_balance = round(contract_value - cumulative_certified, 2)
+        remaining_balance = (
+            round(contract_value - cumulative_certified, 2) if contract_value > 0 else None
+        )
+        percent_complete = round(work_done_pct * 100, 1) if percent_stated else None
+        not_given = [label for label, value in (
+            ("contract value", contract_value or None),
+            ("percentage of work done", percent_complete),
+            ("contractor", contractor),
+            ("payment period", payment_period),
+            ("amount certified before, taken as nil", next(
+                (src["previous_certified"] for src in (p, data, fig)
+                 if isinstance(src, dict) and src.get("previous_certified") not in (None, "")), None)),
+        ) if value is None]
+        not_given_line = f" Not given: {'; '.join(not_given)}." if not_given else ""
         defaults_used = [
             {"parameter": key, "label": label, "value": round(rate * 100, 4), "unit": "%"}
             for key, label, rate in assumed
@@ -938,8 +1007,8 @@ class ConstructionBoqMixin:
                 "date_issued": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
             },
             "valuation": {
-                "contract_value": contract_value,
-                "work_completed_percent": round(work_done_pct * 100, 1),
+                "contract_value": contract_value or None,
+                "work_completed_percent": percent_complete,
                 "gross_valuation": gross_valuation,
                 "measured_works": measured_works or None,
                 "materials_on_site": materials_on_site or None,
@@ -959,9 +1028,10 @@ class ConstructionBoqMixin:
                 "remaining_contract_balance": remaining_balance,
             },
             "certificate_summary": (
-                f"IPC – {payment_period}: {round(work_done_pct * 100, 1)}% complete. "
-                f"Gross: {gross_valuation:,.2f}. Net due: {net_this_period:,.2f}."
-                + assumed_line
+                "IPC" + (f" – {payment_period}" if payment_period else "") + ": "
+                + (f"{percent_complete}% complete. " if percent_stated else "")
+                + f"Gross: {gross_valuation:,.2f}. Net due: {net_this_period:,.2f}."
+                + not_given_line + assumed_line
             ),
         }
     async def procurement_list_generator(self, input_data: Any, params: Dict) -> Dict:
@@ -2263,6 +2333,13 @@ class ConstructionBoqMixin:
             top_sched = p.get("schedule_impact_days")
         if top_sched is not None and vo_data.get("schedule_impact_days") is None:
             vo_data = {**vo_data, "schedule_impact_days": top_sched}
+        # The order's number, its approvers and the approval days are the
+        # caller's, from any of the same places; none is ever made up here.
+        stated = {
+            key: next((v for v in (_given(c.get(key)) for c in (vo_data, data, p))
+                       if v is not None), None)
+            for key in ("vo_number", *_VO_APPROVAL_NOT_GIVEN)
+        }
         existing_vos = as_rows(data.get("existing_vos") or p.get("existing_vos") or [])
         contract_file = data.get("contract_file") or p.get("contract_file")
         contract_value = data.get("contract_value") or p.get("contract_value") or 0
@@ -2320,8 +2397,7 @@ class ConstructionBoqMixin:
             not vo_description or _DRAFT_VO_ASK_RE.search(vo_description)
         ):
             vo_description = "; ".join(
-                f"{l.get('kind')} {l.get('quantity')} {l.get('unit')} "
-                f"{l.get('description')}".strip()
+                vo_line_text({**l, "rate": None, "amount": None} if isinstance(l, dict) else l)
                 for l in priced_lines
             )
         if not vo_description:
@@ -2338,10 +2414,7 @@ class ConstructionBoqMixin:
         else:
             default_type = "addition"
         vo_type = vo_data.get("type", default_type)
-        vo_number = vo_data.get(
-            "vo_number",
-            f"VO-D-{len(existing_vos)+1:03d}" if priced_lines else f"VO-{len(existing_vos)+1:03d}",
-        )
+        vo_number = stated["vo_number"]
 
         contract_terms = {}
         if contract_file:
@@ -2391,11 +2464,6 @@ class ConstructionBoqMixin:
             )
             if isinstance(cumulative, dict) and cumulative.get("status") == "error":
                 return cumulative
-        workflow = self._determine_approval_workflow(
-            pricing["total"],
-            float(cumulative.get("percent_of_contract") or 0),
-            vo_type,
-        )
         # Schedule impact is the caller's figure when given (either channel,
         # folded in above); when it is not given the result says "not given"
         # rather than a fabricated 0 days.
@@ -2411,11 +2479,16 @@ class ConstructionBoqMixin:
         vo_document = self._generate_vo_document(
             vo_number, vo_description, pricing, vo_type, lines=priced_lines,
         )
+        vo_document = "\n".join([vo_document] + [
+            f"{label}: {words if stated[key] is None else _in_words(stated[key])}"
+            for key, (label, words) in _VO_APPROVAL_NOT_GIVEN.items()
+        ])
     
         return {
             "status": "success",
             "action": "variation_order_processed",
-            "vo_number": vo_number,
+            # Absent when none was given: no placeholder another draft would share.
+            **({"vo_number": vo_number} if vo_number is not None else {}),
             "vo_type": vo_type,
             "category": category,
             "description": vo_description[:200] if vo_description else "",
@@ -2435,7 +2508,10 @@ class ConstructionBoqMixin:
                    if pricing.get("rates_basis") else {}),
             },
             "cumulative_impact": cumulative,
-            "approval_workflow": workflow,
+            "approval_workflow": {
+                key: words if stated[key] is None else stated[key]
+                for key, (_, words) in _VO_APPROVAL_NOT_GIVEN.items()
+            },
             "schedule_impact": {
                 "days": schedule_impact,
                 "critical_path": vo_data.get("critical_path", False),
@@ -2463,7 +2539,6 @@ class ConstructionBoqMixin:
             },
             "supporting_documents": self._list_vo_documents(vo_data),
             "document_content": vo_document,
-            "recommended_action": "approve" if pricing["total"] < 50000 and workflow["level"] == "project_manager" else "escalate",
             "risk_flags": self._identify_vo_risks(vo_data, cumulative)
         }
     def _categorize_variation(self, description: str) -> str:
@@ -2553,22 +2628,6 @@ class ConstructionBoqMixin:
             "percent_of_contract": (new_total / contract_value * 100),
             "approaching_cap": new_total > contract_value * 0.2
         }
-    def _determine_approval_workflow(self, value: float, percent: float, vo_type: str) -> Dict:
-        if value < 10000:
-            level = "project_manager"
-            approvers = ["Project Manager"]
-        elif value < 50000:
-            level = "contracts_manager"
-            approvers = ["Project Manager", "Contracts Manager"]
-        elif value < 100000:
-            level = "director"
-            approvers = ["Project Manager", "Contracts Manager", "Director"]
-        else:
-            level = "board_client"
-            approvers = ["Project Manager", "Contracts Manager", "Director", "Client"]
-        if percent > 15:
-            approvers.append("Client (Major Change)")
-        return {"level": level, "required_approvers": approvers, "estimated_approval_days": len(approvers) * 2}
     async def cash_flow_forecast(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}

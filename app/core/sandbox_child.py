@@ -10,10 +10,15 @@ nothing here can outlive the call or take memory from the server.
 
 On Linux the first line of defence is the operating system, not the name
 list: before any code runs, the child loads every module the jail allows and
-then asks the kernel (Landlock) to refuse it every file outside its own empty
-folder except the Python libraries it reads, every TCP connection, signals to
-other processes and abstract sockets, for good. A child the kernel cannot
-lock in does not run the code.
+then takes two locks, for good. Landlock refuses it the contents of every file
+outside its own empty folder except the Python libraries it reads. A
+system-call filter (seccomp) lets it make only the calls that working a sum
+needs, and refuses every other: no socket, no signal, no hold on another
+process, no new process or thread, no change to a file's mode or owner. The
+filter is the same on every kernel, so a server whose Landlock knows files
+only (version 2, the live one on 24 Dec 2026) is held as tightly as a newer
+one. A child that cannot be locked in does not run the code: it says why and
+exits with ``REFUSED_EXIT``.
 """
 from __future__ import annotations
 
@@ -27,6 +32,10 @@ from typing import Any
 OUTPUT_CHARS = 6000
 #: Characters of the whole reply; a result past this is refused, not sent.
 REPLY_CHARS = 200_000
+#: Bytes any one file the run writes may hold.
+FILE_BYTES = 16 * 1024 * 1024
+#: What the child exits with when it could not be locked in and ran nothing.
+REFUSED_EXIT = 3
 
 
 def _end_me_first(score_file: str = "/proc/self/oom_score_adj") -> None:
@@ -48,7 +57,8 @@ def _limit_self(memory_mb: int, cpu_s: int) -> None:
 
     _end_me_first()
     size = int(memory_mb) * 1024 * 1024
-    for name, value in (("RLIMIT_DATA", size), ("RLIMIT_AS", 4 * size), ("RLIMIT_CPU", int(cpu_s))):
+    for name, value in (("RLIMIT_DATA", size), ("RLIMIT_AS", 4 * size), ("RLIMIT_CPU", int(cpu_s)),
+                        ("RLIMIT_FSIZE", FILE_BYTES)):
         limit = getattr(resource, name, None)
         if limit is None:
             continue
@@ -57,7 +67,13 @@ def _limit_self(memory_mb: int, cpu_s: int) -> None:
         resource.setrlimit(limit, (cap, cap))
 
 
-# -- Landlock (Linux): the kernel's own refusal of files and network -----------
+def _one_processor() -> None:
+    """Hold this process to one processor, before any library counts them: a
+    solver that sees several starts helper threads, which the lock refuses."""
+    os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
+
+
+# -- Landlock (Linux): the kernel's own refusal of files ------------------------
 
 _SYS_CREATE_RULESET, _SYS_ADD_RULE, _SYS_RESTRICT_SELF = 444, 445, 446
 _PR_SET_NO_NEW_PRIVS = 38
@@ -69,6 +85,54 @@ _FS_BY_ABI = {1: (1 << 13) - 1, 2: (1 << 14) - 1, 3: (1 << 15) - 1, 4: (1 << 15)
               5: (1 << 16) - 1}
 _NET_TCP = (1 << 0) | (1 << 1)          # bind and connect
 _SCOPED = (1 << 0) | (1 << 1)           # abstract unix sockets and signals
+#: The oldest Landlock that keeps the run off files. What version 2 does not
+#: know, emptying a file, the filter below refuses.
+_LEAST_ABI = 2
+
+# -- seccomp (Linux): the few system calls a run may make, x86-64 numbers ------
+
+_SYS_SECCOMP, _SET_FILTER, _EVERY_THREAD = 317, 1, 1
+_ARCH_X86_64 = 0xC000003E
+_ALLOW, _NOT_PERMITTED, _END = 0x7FFF0000, 0x00050001, 0x80000000
+#: A refused call fails with error number ``_TOLD`` plus its own number, far
+#: above Linux's own error numbers, so that the reply and the log can name it
+#: (:func:`_refused`). ``_MOST`` keeps the sum within what the kernel carries.
+_TOLD, _MOST = 2000, 2000
+#: The names of the refused calls most likely to be met; any other is told by
+#: its number.
+_NAMES = {16: "ioctl", 22: "pipe", 32: "dup", 33: "dup2", 41: "socket", 53: "socketpair", 56: "clone",
+          57: "fork", 58: "vfork", 59: "execve", 62: "kill", 72: "fcntl", 76: "truncate", 82: "rename", 83: "mkdir", 90: "chmod",
+          203: "sched_setaffinity", 234: "tgkill", 257: "openat", 293: "pipe2", 302: "prlimit64",
+          319: "memfd_create", 435: "clone3", 437: "openat2"}
+_ALLOWED_CALLS = {
+    # files already open, and those Landlock lets it open
+    "read": 0, "write": 1, "close": 3, "stat": 4, "fstat": 5, "lstat": 6, "poll": 7, "lseek": 8,
+    "pread64": 17, "pwrite64": 18, "readv": 19, "writev": 20, "access": 21, "ftruncate": 77,
+    "getdents": 78, "getcwd": 79, "unlink": 87, "readlink": 89,
+    "getdents64": 217, "newfstatat": 262, "unlinkat": 263, "readlinkat": 267, "faccessat": 269,
+    "statx": 332, "faccessat2": 439,
+    # its own memory
+    "mmap": 9, "mprotect": 10, "munmap": 11, "brk": 12, "mremap": 25, "madvise": 28,
+    # its own running: signals it handles, waiting, the clock, chance, its end
+    "rt_sigaction": 13, "rt_sigprocmask": 14, "rt_sigreturn": 15, "sigaltstack": 131, "sched_yield": 24,
+    "nanosleep": 35, "futex": 202, "set_robust_list": 273, "restart_syscall": 219, "clock_nanosleep": 230,
+    "gettimeofday": 96, "time": 201, "clock_gettime": 228, "clock_getres": 229, "getrandom": 318,
+    "membarrier": 324, "rseq": 334, "exit": 60, "exit_group": 231,
+    # facts about itself and the machine
+    "getpid": 39, "uname": 63, "getrlimit": 97, "getrusage": 98, "sysinfo": 99, "times": 100, "getuid": 102,
+    "getgid": 104, "geteuid": 107, "getegid": 108, "getppid": 110, "gettid": 186, "sched_getaffinity": 204,
+    "getcpu": 309,
+}
+#: Calls allowed for some values of one argument only: number -> (which
+#: argument, the values). ``fcntl``: read or set close-on-exec, read the mode,
+#: copy a descriptor; ``ioctl``: is it a terminal, close-on-exec;
+#: ``prlimit64``: this process (0), no other.
+_ALLOWED_VALUES = {72: (1, (1, 2, 3, 1030)), 16: (1, (0x5401, 0x5450, 0x5451)), 302: (0, (0,))}
+#: ``open`` and ``openat``: which argument holds the flags. Refused: access
+#: mode 3 (Landlock asks no right for it), and emptying (0x200) a file opened
+#: to be read.
+_OPENS = {2: 1, 257: 2}
+_OPEN_BITS, _REFUSED_OPENS = 0x203, (0x003, 0x203, 0x200)
 
 
 class JailError(RuntimeError):
@@ -78,6 +142,81 @@ class JailError(RuntimeError):
 def _landlock_abi(libc: Any) -> int:
     abi = libc.syscall(_SYS_CREATE_RULESET, None, 0, 1)   # LANDLOCK_CREATE_RULESET_VERSION
     return int(abi) if abi > 0 else 0
+
+
+def _call_filter() -> bytes:
+    """The filter as the kernel reads it: end a process of another
+    architecture, allow the calls named above, refuse every other one (the
+    32-bit numbering and calls newer than this list among them)."""
+    import struct
+
+    load, both, add, equal, at_least, answer, answer_held = 0x20, 0x54, 0x04, 0x15, 0x35, 0x06, 0x16
+
+    def when(value: int, *then: tuple) -> list:
+        """``then`` runs when the value held is ``value``, else it is stepped over."""
+        return [(equal, 0, len(then), value), *then]
+
+    def argument(which: int) -> tuple:
+        return (load, 0, 0, 16 + 8 * which)
+
+    def refuse(call: int) -> tuple:
+        return (answer, 0, 0, 0x00050000 + _TOLD + call)
+
+    allow = (answer, 0, 0, _ALLOW)
+    steps = [(load, 0, 0, 4), (equal, 1, 0, _ARCH_X86_64), (answer, 0, 0, _END), (load, 0, 0, 0)]
+    for call in _ALLOWED_CALLS.values():
+        steps += when(call, allow)
+    for call, (which, values) in _ALLOWED_VALUES.items():
+        checks = [step for value in values for step in when(value, allow)]
+        steps += when(call, argument(which), *checks, refuse(call))
+    for call, which in _OPENS.items():
+        checks = [step for bits in _REFUSED_OPENS for step in when(bits, refuse(call))]
+        steps += when(call, argument(which), (both, 0, 0, _OPEN_BITS), *checks, allow)
+    # Every other call: its own number told, or where that is no call's number
+    # (the 32-bit numbering) a plain "not permitted".
+    steps += [(at_least, 2, 0, _MOST), (add, 0, 0, 0x00050000 + _TOLD), (answer_held, 0, 0, 0),
+              (answer, 0, 0, _NOT_PERMITTED)]
+    return b"".join(struct.pack("=HBBI", *step) for step in steps)
+
+
+def _refused(error: str, error_type: str | None) -> str | None:
+    """What the lock refused the code, in words, where ``error`` is the lock's
+    doing; None where it is the code's own."""
+    import re
+
+    held = "Code here works on the values it is given; the same code will be refused again."
+    # Python writes the number as "[Errno N]"; a C++ library as "Unknown error N".
+    told = re.search(r"(?:Errno|Unknown error) (\d+)", error or "")
+    call = int(told.group(1)) - _TOLD if told else -1
+    if 0 <= call < _MOST:
+        name = f" ({_NAMES[call]})" if call in _NAMES else ""
+        return (f"the sandbox refused system call {call}{name}: no network, no other process or thread and "
+                f"no change outside its own folder. {held}")
+    if "can't start new thread" in (error or ""):       # Python's words for it, which leave the number out
+        return f"the sandbox refused a new thread: a run has one processor and one thread. {held}"
+    if error_type == "PermissionError":
+        return f"the sandbox refused a file outside its own folder. {held}"
+    return None
+
+
+def _refuse_calls(libc: Any) -> None:
+    """Put the call filter on this process, every thread of it. Raises
+    :class:`JailError` where it does not go on whole."""
+    import ctypes
+    import platform
+
+    if platform.machine() != "x86_64":
+        raise JailError(f"no system-call lock is written for this processor ({platform.machine()})")
+    raw = _call_filter()
+    steps = ctypes.create_string_buffer(raw, len(raw))
+
+    class Program(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ushort), ("steps", ctypes.c_void_p)]
+
+    program = Program(len(raw) // 8, ctypes.addressof(steps))
+    if libc.syscall(_SYS_SECCOMP, _SET_FILTER, _EVERY_THREAD, ctypes.byref(program)) != 0:
+        raise JailError(f"the kernel refused the sandbox's system-call lock "
+                        f"({os.strerror(ctypes.get_errno())})")
 
 
 def _read_only_trees(app_root: str) -> list:
@@ -138,20 +277,24 @@ def no_text_as_code() -> None:
 
 
 def _jail_self(folder: str, app_root: str) -> None:
-    """Lock this process in with Landlock: read and write in ``folder`` only,
-    read the Python libraries, no TCP, no signal or abstract socket outside.
-    Raises :class:`JailError` when the kernel cannot do all of it."""
+    """Lock this process in: read and write in ``folder`` only, read the
+    Python libraries (Landlock, for this thread and what it starts); only the
+    calls a sum needs (seccomp, for every thread). Raises :class:`JailError`
+    when the kernel cannot do all of it."""
     import ctypes
 
     libc = ctypes.CDLL(None, use_errno=True)
     libc.syscall.restype = ctypes.c_long
     abi = _landlock_abi(libc)
-    if abi < 4:
-        raise JailError(f"the kernel cannot keep the run off files and the network "
-                        f"(Landlock ABI {abi}, 4 or later needed)")
+    if abi < _LEAST_ABI:
+        raise JailError(f"the kernel cannot keep the run off files "
+                        f"(Landlock ABI {abi}, {_LEAST_ABI} or later needed)")
     fs = _FS_BY_ABI.get(abi, _FS_BY_ABI[5])
-    fields = [("fs", ctypes.c_uint64), ("net", ctypes.c_uint64)]
-    values = [fs, _NET_TCP]
+    fields = [("fs", ctypes.c_uint64)]
+    values = [fs]
+    if abi >= 4:
+        fields.append(("net", ctypes.c_uint64))
+        values.append(_NET_TCP)
     if abi >= 6:
         fields.append(("scoped", ctypes.c_uint64))
         values.append(_SCOPED)
@@ -161,6 +304,11 @@ def _jail_self(folder: str, app_root: str) -> None:
         _pack_ = 1
         _fields_ = [("allowed", ctypes.c_uint64), ("fd", ctypes.c_int32)]
 
+    # Landlock holds the thread that asks and those it starts later: one that
+    # is already running would keep every file.
+    threads = len(os.listdir("/proc/self/task"))
+    if threads != 1:
+        raise JailError(f"{threads} threads were running before the file lock, which holds only one")
     ruleset = libc.syscall(_SYS_CREATE_RULESET, ctypes.byref(attr), ctypes.sizeof(attr), 0)
     if ruleset < 0:
         raise JailError(f"the kernel refused the sandbox's rules ({os.strerror(ctypes.get_errno())})")
@@ -182,6 +330,7 @@ def _jail_self(folder: str, app_root: str) -> None:
             raise JailError(f"the kernel did not lock the run in ({os.strerror(ctypes.get_errno())})")
     finally:
         os.close(int(ruleset))
+    _refuse_calls(libc)
 
 
 def plain(value: Any) -> Any:
@@ -207,26 +356,31 @@ def _cut(text: str) -> tuple[str, int]:
 
 def main() -> None:
     request = json.loads(sys.stdin.read())
-    _limit_self(request["memory_mb"], request["cpu_s"])
-    if sys.platform.startswith("linux"):
-        preload()
-        no_text_as_code()
-        try:
+    try:
+        _limit_self(request["memory_mb"], request["cpu_s"])
+        if sys.platform.startswith("linux"):
+            _one_processor()
+            preload()
+            no_text_as_code()
             _jail_self(request["folder"], request["app_root"])
-        except (JailError, OSError, KeyError) as exc:
-            sys.stdout.write(json.dumps({"success": False, "error_type": "SandboxUnavailable",
-                                         "stdout": "", "result": None,
-                                         "error": f"the sandbox did not run the code: {exc}"}))
-            sys.stdout.flush()
-            return
+    except Exception as exc:  # noqa: BLE001 - whatever stopped the locking, the code is not run and the reason is told
+        sys.stdout.write(json.dumps({"success": False, "error_type": "SandboxUnavailable",
+                                     "stdout": "", "result": None,
+                                     "error": f"the sandbox did not run the code: {exc}"}))
+        sys.stdout.flush()
+        sys.exit(REFUSED_EXIT)
     from app.core.sandbox import run_sandboxed
 
     try:
         ran = run_sandboxed(request["code"], state=request.get("values") or {})
         error = ran.error
-        if ran.error_type == "MemoryError":
+        kind = ran.error_type
+        if kind == "MemoryError":
             error = f"the code passed the memory limit of {request['memory_mb']} MB"
-        reply = {"success": ran.success, "error": error, "error_type": ran.error_type}
+        refused = None if ran.success else _refused(ran.error, kind)
+        if refused:
+            error, kind = refused, "SandboxRefused"
+        reply = {"success": ran.success, "error": error, "error_type": kind}
         printed, printed_cut = _cut(ran.stdout or "")
         reply["stdout"], reply["stdout_cut_chars"] = printed, printed_cut
         value = plain(ran.result) if ran.success else None
@@ -242,6 +396,10 @@ def main() -> None:
     except MemoryError:
         text = json.dumps({"success": False, "error_type": "MemoryError", "stdout": "",
                            "error": f"the code passed the memory limit of {request['memory_mb']} MB"})
+    except BaseException as exc:  # noqa: BLE001 - the code ended itself, or its result cannot be written: told as it is
+        text = json.dumps({"success": False, "error_type": type(exc).__name__, "stdout": "",
+                           "error": f"the code gave no result that can be returned ({type(exc).__name__}: "
+                                    f"{str(exc)[:300]}); bind a plain number, text, list or object to result"})
     sys.stdout.write(text)
     sys.stdout.flush()
 

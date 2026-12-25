@@ -3265,14 +3265,10 @@ def _attach_written_units(name: str, fn: Any, bound: Dict[str, Any], caller: Dic
     return out
 
 
-def _defaults_taken(fn: Any, params: Dict[str, Any], name: str, result: Any = None) -> List[Dict[str, Any]]:
+def _defaults_taken(fn: Any, params: Dict[str, Any], name: str) -> List[Dict[str, Any]]:
     """The optional inputs this run took from the formula's defaults: not
     given, with a real default (None means "not given" and is never a
-    value). Rows as the hats' default disclosure writes them.
-
-    A default the formula did not keep (it read another value from the
-    inputs, as a shape read from the sizes, or used none) is not what the
-    run used: ``result``'s own field for that input says what was."""
+    value). Rows as the hats' default disclosure writes them."""
     import inspect
 
     from app.lib.source_labels import parameter_label
@@ -3287,8 +3283,6 @@ def _defaults_taken(fn: Any, params: Dict[str, Any], name: str, result: Any = No
         if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD) or key in params or key == "unit":
             continue
         if p.default is inspect.Parameter.empty or p.default is None or p.default == "":
-            continue
-        if isinstance(result, dict) and key in result and result[key] != p.default:
             continue
         rows.append({"parameter": key, "value": p.default, "label": parameter_label(name, key)})
     return rows
@@ -3869,7 +3863,12 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         # An optional input the caller did not give ran on its declared
         # default: the result says so, so the answer can disclose it (LANE2:
         # a tender ranked on default weights nobody stated).
-        defaulted = _defaults_taken(fn, params, str(name), result)
+        defaulted = _defaults_taken(fn, params, str(name))
+        # A default the formula did not keep (it read another value from the
+        # inputs, as a shape read from the sizes) is not what the run used:
+        # the result's own field for that input says what was.
+        defaulted = [row for row in defaulted
+                     if row["parameter"] not in result or result[row["parameter"]] == row["value"]]
         if defaulted:
             result = {**result, "defaults_used": defaulted}
     if not _result_is_failure(result) and constants_read.rows:

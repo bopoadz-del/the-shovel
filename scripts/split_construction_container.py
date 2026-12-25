@@ -159,7 +159,6 @@ PREFERRED = {
         "_categorize_variation",
         "_calculate_variation_price",
         "_calculate_cumulative_variations",
-        "_determine_approval_workflow",
         "_extract_variation_clauses",
         "_check_time_bar",
         "_generate_vo_document",

@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.universal_base import UniversalContainer
 
-from .boq import ConstructionBoqMixin
+from .boq import ConstructionBoqMixin, vo_line_text
 from .chat import ConstructionChatMixin
 from .documents import ConstructionDocumentsMixin
 from .qto import ConstructionQtoMixin
@@ -620,7 +620,8 @@ class ConstructionContainer(
     
         return recs
     async def _compare_as_built_to_design(
-        self, as_built_path: str, design_path: str, tolerance_mm: float
+        self, as_built_path: str, design_path: str, tolerance_mm: float,
+        compared: Optional[List[Any]] = None,
     ):
         """Real dimension comparison: extract measurements from BOTH files via the
         drawing_qto block, then compare like-typed dimensions. Returns None when
@@ -628,23 +629,17 @@ class ConstructionContainer(
         caller emits an honest 'needs comparable dimensions' error — NEVER a
         fabricated deviation. (The prior implementation returned a hardcoded
         'Column grid A-1, 18mm' record for every file pair.)"""
-        qto = None
         try:
             qto = self._resolve_block("drawing_qto")
-        except Exception:  # noqa: BLE001
-            qto = None
-        if qto is None:
-            return None
-        try:
             ab = await qto.process({"file_path": as_built_path})
             dg = await qto.process({"file_path": design_path})
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 -- no reader, or a file it cannot read
             return None
         ab_m = (ab or {}).get("measurements") or []
         dg_m = (dg or {}).get("measurements") or []
         if not ab_m or not dg_m:
             return None
-        return self._compare_measurement_sets(ab_m, dg_m, tolerance_mm)
+        return self._compare_measurement_sets(ab_m, dg_m, tolerance_mm, compared)
     def _group_submittals_by_type(self, submittals: List[Dict]) -> Dict:
         grouped: Dict = {}
         for s in submittals:
@@ -1484,57 +1479,6 @@ class ConstructionContainer(
     # early_start/resources.labor keys the parser never produces). resource_histogram
     # now delegates to the hand-verified app.lib.pm_computations.resource_histogram
     # (real TASKRSRC time-phasing) or returns an honest error.
-    def _generate_claim_narrative(self, events: List[Dict], delay_analysis: Dict, entitlement: Dict) -> Dict:
-        total_delay = delay_analysis.get("total_delay_days", 0)
-        exec_summary = f"""EXTENSION OF TIME CLAIM
-
-    The Contractor has encountered delays totaling {total_delay} calendar days due to circumstances beyond our control and for which the Contract provides entitlement to Extension of Time and associated costs.
-
-    Key Events:
-    """
-        for i, event in enumerate(events[:5], 1):
-            exec_summary += f"{i}. {event.get('description', 'Unknown event')} ({event.get('delay_days', 0)} days)\n"
-    
-        full_narrative = f"""BACKGROUND
-    The Contractor has been progressing the Works in accordance with the Approved Programme when the following delay events occurred:
-
-    {chr(10).join([f"Event {i+1}: {e.get('description')} on {e.get('date')}" for i, e in enumerate(events)])}
-
-    CONTRACTUAL ENTITLEMENT
-    Under Clause {entitlement.get('relevant_clause', '[XX]')} of the Conditions of Contract, the Contractor is entitled to an Extension of Time for delays caused by {entitlement.get('entitlement_basis', '[compensable delay events]')}.
-
-    CAUSATION ANALYSIS
-    {delay_analysis.get('impact_assessment', 'The delays affected the critical path as demonstrated in the attached delay analysis.')}
-
-    DELAY QUANTIFICATION
-    Total Extension of Time Sought: {total_delay} days
-    """
-        return {
-            "executive_summary": exec_summary,
-            "full_narrative": full_narrative,
-            "word_count": len(full_narrative.split())
-        }
-    def _build_causation_link(self, events: List[Dict], delay_analysis: Dict) -> List[Dict]:
-        linkages = []
-        for event in events:
-            linkages.append({
-                "event": event.get("description"),
-                "date": event.get("date"),
-                "cause": event.get("cause", "Employer Risk Event"),
-                "effect": f"Delay of {event.get('delay_days')} days to {event.get('affected_activity', 'critical path')}",
-                "mitigation_attempted": event.get("mitigation", "None possible"),
-                "concurrent": event.get("concurrent", False),
-                "compensable": event.get("compensable", True)
-            })
-        return linkages
-    def _identify_concurrent_delays(self, events: List[Dict]) -> List[Dict]:
-        return [e for e in events if e.get("concurrent", False)]
-    def _list_claim_documents(self, events: List[Dict]) -> List[str]:
-        return ["Delay notices", "Schedule analysis", "Daily reports", "Photos"]
-    def _compile_evidence_list(self, events: List[Dict]) -> List[Dict]:
-        return [{"event": e.get("description"), "evidence": e.get("evidence", [])} for e in events]
-    def _anticipate_defenses(self, events: List[Dict]) -> List[str]:
-        return ["Mitigation efforts were reasonable"]
     def _score_schedule(self, duration: int, all_durations: List[int]) -> float:
         if not all_durations or duration <= 0:
             return 50
@@ -1576,28 +1520,20 @@ class ConstructionContainer(
             return 0
     def _generate_vo_document(
         self,
-        vo_number: str,
+        vo_number: Optional[str],
         description: str,
         pricing: Dict,
         vo_type: str,
         lines: Optional[List[Dict]] = None,
     ) -> str:
         parts = [
-            f"Variation Order {vo_number}",
+            f"Variation Order {vo_number or '(number not given)'}",
             f"Type: {vo_type}",
             f"Description: {description}",
         ]
         if lines:
             parts.append("Lines:")
-            for line in lines:
-                if not isinstance(line, dict):
-                    parts.append(f"  {line}")
-                    continue
-                parts.append(
-                    f"  {line.get('kind')} {line.get('quantity')} "
-                    f"{line.get('unit')} {line.get('description')} "
-                    f"@ {line.get('rate')} = {line.get('amount')}"
-                )
+            parts.extend(f"  {vo_line_text(line)}" for line in lines)
         net = pricing.get("total")
         parts.append(f"Net: {net}")
         parts.append(f"Total: {net}")
@@ -1961,8 +1897,9 @@ class ConstructionContainer(
         ])
     
         total_schedule_impact = sum([
-            r.get("key_findings", {}).get("schedule_impact", 0) 
+            r.get("key_findings", {}).get("schedule_impact", 0)
             for r in results
+            if isinstance(r.get("key_findings", {}).get("schedule_impact"), (int, float))
         ])
     
         all_risks = []

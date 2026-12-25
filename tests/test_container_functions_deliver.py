@@ -350,7 +350,7 @@ class TestVariationOrderDeliver:
         overhead = (5_000+750) × 0.10 = 575
         profit = (5_000+750) × 0.08 = 460
         total = 5_000+750+575+460 = 6_785
-        6_785 / 200_000 = 3.3925% → project_manager (<10_000) → approve.
+        No approver, day or recommendation is worked from the amount.
         No contract file → clause / entitlement / notice stay unset (not invented).
         """
         result = await container.variation_order_manager(
@@ -374,8 +374,9 @@ class TestVariationOrderDeliver:
         assert result["pricing"]["overhead"] == 575.0
         assert result["pricing"]["profit"] == 460.0
         assert result["pricing"]["total_value"] == 6_785.0
-        assert result["approval_workflow"]["level"] == "project_manager"
-        assert result["recommended_action"] == "approve"
+        assert "level" not in result["approval_workflow"]
+        assert result["approval_workflow"]["required_approvers"].startswith("not given")
+        assert "recommended_action" not in result
         assert result["contract_compliance"]["variation_clause"] in (None, "")
         assert result["contract_compliance"]["entitlement_clear"] is None
         assert result["contract_compliance"]["notice_requirements_met"] is None
@@ -728,10 +729,7 @@ class TestClaimsBuilderDeliver:
 
     @pytest.mark.asyncio
     async def test_quantum_from_event_costs_hand_derived(self, container):
-        """Two events: 10 d / 25_000 + 5 d / 10_000 → delay 15 d, claim 35_000.
-        Breakdown: staff 30% = 10_500, accommodation 20% = 7_000,
-        plant 25% = 8_750, insurances 10% = 3_500, OH 15% = 5_250.
-        """
+        """Two events: 10 d / 25_000 + 5 d / 10_000 → delay 15 d, claim 35_000."""
         result = await container.claims_builder(
             {
                 "delay_events": [
@@ -747,11 +745,6 @@ class TestClaimsBuilderDeliver:
         assert q["calculation_mode"] == "event_sum"
         assert q["prolongation_period_days"] == 15
         assert q["total_claim"] == 35_000.0
-        assert q["breakdown"]["site_staff"] == 10_500.0
-        assert q["breakdown"]["site_accommodation"] == 7_000.0
-        assert q["breakdown"]["plant_standing"] == 8_750.0
-        assert q["breakdown"]["insurances_bonds"] == 3_500.0
-        assert q["breakdown"]["overheads_profit"] == 5_250.0
 
 
 class TestChangeOrderImpactDeliver:

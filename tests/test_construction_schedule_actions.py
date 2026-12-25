@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import pytest
 
+import app.containers.construction.schedule as schedule
 from app.containers.construction import ConstructionContainer
 from tests.conftest import requires_construction_kit
 
@@ -423,6 +424,85 @@ class TestClaimsBuilderHonestGate:
         err = (result.get("error") or "").lower()
         assert "contract data" in err
         assert "do not require" in err
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("event, told, days, money", [
+        ({"description": "Late access to Zone 3", "delay_days": 21, "responsibility": "contractor", "date": None},
+         "1. description: Late access to Zone 3; delay days: 21; responsibility: contractor\n\n"
+         "Sum of the delay days given: 21 days (1 of 1 events)", 21, None),
+        ({"event_id": "DE-07", "description": "Late drawings", "delay_days": 9, "cause": "late issue", "clause": "8.5",
+          "affected_activity": "piling", "mitigation": "second rig", "concurrent": False, "compensable": False,
+          "evidence": ["letter 14"], "cost_impact": 84000},
+         "1. event id: DE-07; description: Late drawings; delay days: 9; cause: late issue; clause: 8.5; "
+         "affected activity: piling; mitigation: second rig; concurrent: False; compensable: False; "
+         "evidence: ['letter 14']; cost impact: 84000\n\nSum of the delay days given: 9 days (1 of 1 events)", 9, 84000),
+        ({"event": "Permit", "days": 45, "cost_impact": ""}, "1. event: Permit; days: 45", None, None),
+    ])
+    async def test_a_claim_states_what_was_given_and_nothing_else(self, container, event, told, days, money):
+        """Every value in the answer is the caller's or a sum of the caller's,
+        read here as the model reads it, off the rendered page."""
+        from app.core.predefined_reasoning import _render_container_result
+        out = await container.claims_builder({"delay_events": [event]}, {})
+        assert out["claim_narrative"]["full_narrative"] == "DELAY CLAIM\n\nDelay events:\n" + told
+        assert out["cause_and_effect"] == [{k: v for k, v in event.items() if v not in (None, "")}]
+        assert out["delay_summary"] == {"delay_events_count": 1, **({"total_delay_days": days} if days else {})}
+        assert out["quantum_calculation"].get("total_claim") == money
+        assert set(out) == {"status", "action", "delay_summary", "cause_and_effect", "claim_narrative",
+                            "quantum_calculation", "submission_package"}
+        page = _render_container_result("claims_builder", await container.execute(
+            {"action": "claims_builder", "delay_events": [event]}, {"action": "claims_builder"}))
+        page = page[page.index("## Result"):page.index("## Metadata") if "## Metadata" in page else None]
+        assert all(str(value) in page for value in event.values() if value not in (None, ""))
+        assert "None" not in page
+        for made_up in ("Employer Risk", "critical path", "entitle", "None possible", "breakdown", "EOT-", "settlement"):
+            assert made_up not in page
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("given, line", [
+        ([10, 10, None], "Sum of the delay days given: 20 days (2 of 3 events)"), ([None, None], None), ([0], "Sum of the "
+         "delay days given: 0 days (1 of 1 events)")])
+    async def test_the_sum_of_days_says_how_many_events_it_covers(self, container, given, line):
+        events = [{"description": f"E{n}", "delay_days": d} for n, d in enumerate(given)]
+        out = await container.claims_builder({"delay_events": events}, {})
+        text = out["claim_narrative"]["full_narrative"]
+        assert text.endswith(line) if line else "Sum of" not in text
+
+    @pytest.mark.parametrize("events, days_line, told", [
+        ([], "Delay between the two programmes: 12 days", "DELAY CLAIM\n\nDelay between the two programmes: 12 days"),
+        ([{"description": "A"}, {"description": "B"}], "",
+         "DELAY CLAIM\n\nDelay events:\n1. description: A\n2. description: B"),
+    ])
+    def test_the_claim_text_holds_the_events_and_the_days_line(self, events, days_line, told):
+        assert schedule._claim_text(events, days_line) == told
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("claim_type, date", [("disruption", "2026-03-20"), ("eot", "2026-04-01")])
+    @pytest.mark.parametrize("door", ["input", "params"])
+    async def test_a_given_type_and_date_are_kept_from_either_door(self, container, claim_type, date, door):
+        said = {"claim_type": claim_type, "notification_date": date}
+        events = {"delay_events": [{"description": "Late access", "delay_days": 3}]}
+        out = await (container.claims_builder({**events, **said}, {}) if door == "input"
+                     else container.claims_builder(events, said))
+        assert (out["claim_type"], out["notification_date"]) == (claim_type, date)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("ask", [
+        "Draft the delay notice. We must give notice within 28 calendar days. The performance bond is 10% of the "
+        "Contract Price. We do not use Aconex. The permit under Clause 4.2 came 45 days late.",
+        "Draft a delay claim notice: access was given 28 calendar days after the instructed date.",
+    ])
+    async def test_no_notice_is_written_out_of_the_words_of_the_message(self, container, ask):
+        out = await container.claims_builder({"message": ask}, {"user_message": ask})
+        assert (out["status"], set(out)) == ("error", {"status", "action", "error"})
+        assert "delay_events" in out["error"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("contract", ["c.pdf", "conditions.pdf"])
+    async def test_a_contract_file_is_not_called_checked(self, container, contract):
+        out = await container.claims_builder(
+            {"contract_file": contract, "delay_events": [{"description": "Late access", "delay_days": 3}]}, {})
+        assert out["entitlement_analysis"]["status"] == "not_checked"
+        assert "did not check entitlement" in out["entitlement_analysis"]["reason"]
 
 
 # ---------------------------------------------------------------------------
