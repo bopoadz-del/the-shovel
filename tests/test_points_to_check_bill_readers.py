@@ -367,7 +367,7 @@ def test_generate_cost_estimate_with_no_quantities_is_refused(params):
 @pytest.mark.parametrize("line, unit", [
     ("Concrete in-situ kerb", "m"), ("In-situ concrete kerb", "m"), ("Concrete in situ channel", "m"),
     ("Concrete in-situ coping to parapet", "m"), ("Concrete of grade C35 kerb", "m"),
-    ("Excavation, laying and backfilling of uPVC pipes", "m"), ("", None)])
+    ("Excavation, laying and backfilling of uPVC pipes", "m"), ("", None), (None, None)])
 def test_infer_unit_is_the_note_of_the_base_commit(line, unit):
     assert boq_units.infer_unit(line) == unit
     kept, source, suspect, expected = boq_units.reconcile_unit("m", line)
@@ -1781,3 +1781,19 @@ def test_an_estimate_from_measurements_keeps_its_units(volume, total):
     out = asyncio.run(_estimator().estimate_costs({"measurements": {"concrete_slab": {"value": volume, "unit": "m3"}}}, {}))
     lines = {line["item"]: line for line in out["line_items"]}
     assert (lines["Concrete Works"]["unit"], lines["Concrete Works"]["total"]) == ("m3", total)
+
+
+@pytest.mark.parametrize("row, quantity, unit", [
+    ({"item": "Kerb", "qty": "40 m"}, 40, "m"), ({"item": "Bars", "qty": "12.375 t", "unit": ""}, 12.375, "t"),
+    ({"item": "Kerb", "qty": "40 m", "unit": "nr"}, 40, "nr"), ({"item": "Kerb", "qty": "40"}, 40, None)])
+def test_a_unit_written_with_the_quantity_is_the_unit_of_a_blank_one(row, quantity, unit):
+    (read,), _ = procurement.normalise_boq_rows([row])
+    assert (read["quantity"], read.get("unit") or None) == (quantity, unit)
+
+
+@pytest.mark.parametrize("pages", [[[[_PDF_HEADER, _PDF_ROWS[0]]]], [[], [[_PDF_HEADER, _PDF_ROWS[1]]]]])
+def test_a_pdf_read_past_its_time_stops(monkeypatch, pages):
+    monkeypatch.setattr(pytest.importorskip("pdfplumber"), "open", lambda path: _Pages(pages))
+    with pytest.raises(boq_processor._ParseBudgetExceeded, match="stopped at page 1"):
+        _BLOCK._parse_pdf_pages("bill.pdf", {}, float("-inf"))
+    assert _BLOCK._parse_pdf_pages("bill.pdf", {}, float("inf"))["item_count"] == 1
