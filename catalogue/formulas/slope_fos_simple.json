@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Slope factor of safety",
-    "described_as": "Factor of safety of an infinite slope, with and without cohesion.",
+    "described_as": "Factor of safety of an infinite slope, with and without cohesion. A cohesion needs the soil unit weight and the depth of the slip plane.",
     "inputs": [
       {
         "name": "friction_angle_deg",
@@ -28,7 +28,8 @@
           90
         ],
         "required": true,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "cohesion_kpa",

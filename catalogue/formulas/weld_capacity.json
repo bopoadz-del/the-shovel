@@ -49,7 +49,17 @@
         "unit": "",
         "range": null,
         "required": false,
-        "basis": ""
+        "basis": "",
+        "choices": [
+          {
+            "value": "aci",
+            "means": "the US code (AISC 360)"
+          },
+          {
+            "value": "eurocode",
+            "means": "Eurocode 3 (EC3, EN 1993)"
+          }
+        ]
       },
       {
         "name": "beta_w",
@@ -81,7 +91,7 @@
       },
       {
         "name": "capacity_per_mm_kn",
-        "unit": "kN",
+        "unit": "kN/mm",
         "main": false
       },
       {

@@ -106,7 +106,7 @@
     {
       "id": "net_chart_capacity_to_cranes_needed",
       "fingerprint": "sha256:ffd9f85709e2eed7",
-      "approved": true,
+      "approved": false,
       "purpose": "Cranes needed for a month's tonnage when each lift is planned at the crane's net capacity at the lift radius: the chart capacity less the rigging deductions is the crane capacity of the crane count. The first step's check of one lift against that net capacity is not carried into the count.",
       "steps": [
         {

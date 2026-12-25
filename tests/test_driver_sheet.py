@@ -1082,7 +1082,8 @@ def test_a_planning_chain_states_the_default_utilisation_beside_the_crane_count(
 @pytest.mark.parametrize("weight", [1000.0, 5200.0])
 def test_code_defaults_are_recorded_but_given_site_values_are_not(weight):
     # SDS and R are site/system values and are given here (they are asked, never
-    # assumed); Ie and lambda carry code defaults and must be recorded as taken.
+    # assumed); Ie carries a code default and must be recorded as taken. Lambda
+    # is the Eurocode's: this equation does not read it, so it is not assumed.
     s = _sheet_with([{"id": "g1", "value": weight, "unit": "kN"},
                      {"id": "g2", "value": 0.6, "unit": "-"},
                      {"id": "g3", "value": 8.0, "unit": "-"}],
@@ -1092,8 +1093,22 @@ def test_code_defaults_are_recorded_but_given_site_values_are_not(weight):
     step = _steps(ws.run_step(s, "s1", "c1"))["s1"]
     assert step["status"] == "done"
     taken = {r["parameter"] for r in step["defaults_used"]}
-    assert {"ie", "lambda_factor"} <= taken
-    assert not ({"sds", "r", "seismic_weight_kn", "seismic_coefficient"} & taken)
+    assert "ie" in taken
+    assert not ({"sds", "r", "seismic_weight_kn", "seismic_coefficient", "lambda_factor"} & taken)
+
+
+@pytest.mark.parametrize("weight", [1000.0, 5200.0])
+def test_the_eurocode_shear_records_its_own_default(weight):
+    s = _sheet_with([{"id": "g1", "value": weight, "unit": "kN"}, {"id": "g2", "value": 0.2, "unit": "-"},
+                     {"id": "g3", "value": 1.2, "unit": "-"}, {"id": "g4", "value": 3.0, "unit": "-"}],
+                    [{"id": "s1", "entry": "formula:seismic_base_shear",
+                      "inputs": {"seismic_weight_kn": "g1", "ag_g": "g2", "soil_factor_s": "g3",
+                                 "behaviour_factor_q": "g4", "code": "eurocode"},
+                      "output": "base_shear_kn"}])
+    step = _steps(ws.run_step(s, "s1", "c1"))["s1"]
+    assert step["status"] == "done", step
+    taken = {r["parameter"] for r in step["defaults_used"]}
+    assert "lambda_factor" in taken and "ie" not in taken
 
 
 @pytest.mark.parametrize("entry,inputs,output", [

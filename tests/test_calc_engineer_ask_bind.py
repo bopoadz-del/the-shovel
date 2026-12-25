@@ -212,7 +212,7 @@ def test_modulus_of_rupture_engineer_ask_binds():
     inner = _ok("modulus_of_rupture", {
         "text": "modulus of rupture for fck 40 N/mm2",
     })
-    assert inner["modulus_of_rupture_n_mm2"] == pytest.approx(4.8, abs=0.005)
+    assert inner["modulus_of_rupture_n_mm2"] == pytest.approx(4.753, abs=0.0005)
 
 
 def test_rebar_by_area_engineer_ask_binds():

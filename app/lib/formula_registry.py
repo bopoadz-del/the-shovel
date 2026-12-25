@@ -103,6 +103,13 @@ class Param:
     #: it is not, and taken as that input's value when it is blank. Empty
     #: when the unit is the fixed ``unit`` above.
     unit_from: str = ""
+    #: For an input that is one of a closed set (a design code, a support
+    #: condition): each value the calculator holds, with what it means. The
+    #: call gives it; it is never read out of the user's words.
+    choices: Tuple[Tuple[str, str], ...] = ()
+    #: An input that means something only beside such a choice (where the
+    #: supports of an overhang are): the call's to give in the same way.
+    from_call: bool = False
 
     def __post_init__(self) -> None:
         if self.basis and self.basis not in BASES:
@@ -132,6 +139,8 @@ class ParamSpec:
     basis: str = ""
     above_lo: bool = False
     unit_from: str = ""
+    choices: Tuple[Tuple[str, str], ...] = ()
+    from_call: bool = False
 
     @property
     def display_label(self) -> str:
@@ -600,7 +609,8 @@ def parameters(spec: FormulaSpec) -> Dict[str, ParamSpec]:
             label=declared.label, grade=declared.grade, required=required,
             default=None if no_default else param.default,
             basis=declared.basis, above_lo=declared.above_lo,
-            unit_from=declared.unit_from,
+            unit_from=declared.unit_from, choices=declared.choices,
+            from_call=declared.from_call or bool(declared.choices),
         )
     return out
 

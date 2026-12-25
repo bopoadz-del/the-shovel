@@ -292,7 +292,7 @@ def test_plumbing_programme(area, floors, first, second, final, testing, total):
     (8, 10, {"rigging_weight_t": 1.0, "dynamic_factor": 1.1}, 9.9, 99.0, True),
 ])
 def test_precast_erection_demand(w, cap, kw, eff, util, safe):
-    out = precast_beam_erection_check(w, 12, cap, 18, **kw)
+    out = precast_beam_erection_check(w, beam_length_m=12, crane_capacity_t=cap, lift_radius_m=18, **kw)
     _close(out["effective_lift_weight_t"], eff)
     _close(out["utilization_pct"], util, 0.051)
     assert out["is_safe"] is safe
@@ -302,7 +302,7 @@ def test_precast_erection_demand(w, cap, kw, eff, util, safe):
 def test_precast_radius_and_length_do_not_enter_the_sum(radius, length):
     # the allowable pick weight is the one stated for the radius; the radius
     # and member length are labels in this calculation
-    out = precast_beam_erection_check(12, length, 20, radius)
+    out = precast_beam_erection_check(12, beam_length_m=length, crane_capacity_t=20, lift_radius_m=radius)
     assert out["utilization_pct"] == 78.1
 
 

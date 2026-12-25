@@ -40,7 +40,7 @@ def test_stated_grade_sets_parent_metal_strength():
 
 
 def test_explicit_electrode_and_beta_are_not_replaced():
-    # The historic electrode default, passed on purpose, stays that strength.
+    # The strength that used to be the default, passed on purpose, stays that strength.
     explicit = _weld({
         "leg_size_mm": 6,
         "length_mm": 100,
@@ -53,8 +53,12 @@ def test_explicit_electrode_and_beta_are_not_replaced():
         _eurocode_kn(490, 0.9, 6, 100), abs=0.05)
 
 
-def test_no_grade_keeps_the_electrode_default():
-    plain = _weld({"leg_size_mm": 6, "length_mm": 100, "code": "aci"})
+@pytest.mark.parametrize("strength", [490, 550])
+def test_no_grade_and_no_electrode_asks_for_the_electrode_strength(strength):
+    # It used to run on 490 MPa, a figure with no recorded source.
+    env = run_calculation("weld_capacity", {"leg_size_mm": 6, "length_mm": 100, "code": "aci"})
+    assert env["status"] != "success" and "electrode_strength_mpa" in env["error"]
+    plain = _weld({"leg_size_mm": 6, "length_mm": 100, "code": "aci", "electrode_strength_mpa": strength})
     throat = 0.707 * 6
-    expected = 0.75 * 0.60 * 490 * throat * 100 / 1000.0
+    expected = 0.75 * 0.60 * strength * throat * 100 / 1000.0
     assert plain["capacity_kn"] == pytest.approx(expected, abs=0.05)

@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Precast member erection demand",
-    "described_as": "Erection demand of a precast member: member weight plus rigging, times the dynamic allowance, as a share of the allowable pick weight at the stated radius.",
+    "described_as": "Erection demand of a precast member: member weight plus rigging, times the dynamic allowance, as a share of the allowable pick weight the caller states for the pick radius. That allowable is an input: it is not worked out here from the radius or the member length.",
     "inputs": [
       {
         "name": "beam_weight_t",
@@ -27,7 +27,7 @@
           0,
           200
         ],
-        "required": true,
+        "required": false,
         "basis": ""
       },
       {
@@ -40,7 +40,8 @@
           10000
         ],
         "required": true,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "lift_radius_m",
@@ -51,7 +52,7 @@
           0,
           200
         ],
-        "required": true,
+        "required": false,
         "basis": ""
       },
       {

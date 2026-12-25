@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Well-point spacing for dewatering",
-    "described_as": "Well-point spacing and number of stages for a dewatering depth and soil type.",
+    "described_as": "Well-point spacing and number of stages for a dewatering depth and soil type, and whether well points reach that depth at all.",
     "inputs": [
       {
         "name": "soil_permeability_m_s",
@@ -67,6 +67,11 @@
       {
         "name": "max_depth_capacity_m",
         "unit": "m",
+        "main": false
+      },
+      {
+        "name": "within_well_point_limit",
+        "unit": "",
         "main": false
       },
       {

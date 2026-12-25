@@ -339,13 +339,16 @@ def test_carbon_footprint_concrete_model_aliases():
 def test_composite_column_design_model_aliases():
     canonical = _ok("composite_column_design", {
         "axial_load_kn": 2000, "column_diameter_mm": 400, "rebar_area_mm2": 4000,
+        "concrete_grade_n_mm2": 40, "rebar_fy_mpa": 500,
     })
     aliased = _ok("composite_column_design", {
         "load": 2000, "dia": 400, "rebar_area_mm2": 4000,
+        "concrete_grade_n_mm2": 40, "rebar_fy_mpa": 500,
     })
-    assert aliased["recommended"] == canonical["recommended"]
-    via_p = _ok("composite_column_design", {"P": 2000, "column_dia": 400, "rebar_area_mm2": 4000})
-    assert via_p["recommended"] == canonical["recommended"]
+    assert aliased["sections_carrying_the_load"] == canonical["sections_carrying_the_load"]
+    via_p = _ok("composite_column_design", {"P": 2000, "column_dia": 400, "rebar_area_mm2": 4000,
+        "concrete_grade_n_mm2": 40, "rebar_fy_mpa": 500})
+    assert via_p["sections_carrying_the_load"] == canonical["sections_carrying_the_load"]
 
 
 def test_concrete_maturity_strength_scalar_and_csv_lists():

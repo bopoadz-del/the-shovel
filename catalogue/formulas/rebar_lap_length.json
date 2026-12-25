@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Reinforcement lap length",
-    "described_as": "Tension lap-splice length of a deformed reinforcing bar.",
+    "described_as": "Tension lap-splice length of a deformed reinforcing bar, with the factors for a top bar, an epoxy-coated bar and lightweight concrete (ACI) or for poor bond (Eurocode); each is 1 when not given.",
     "inputs": [
       {
         "name": "bar_diameter_mm",
@@ -49,7 +49,17 @@
         "unit": "",
         "range": null,
         "required": false,
-        "basis": ""
+        "basis": "",
+        "choices": [
+          {
+            "value": "aci",
+            "means": "the US code (ACI 318)"
+          },
+          {
+            "value": "eurocode",
+            "means": "Eurocode 2 (EC2, EN 1992)"
+          }
+        ]
       },
       {
         "name": "confinement_ratio",
@@ -59,6 +69,54 @@
         "range": [
           1,
           2.5
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "casting_position_factor",
+        "label": "top-bar factor (ACI)",
+        "type": "number",
+        "unit": "ratio",
+        "range": [
+          1,
+          1.3
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "coating_factor",
+        "label": "bar coating factor (ACI)",
+        "type": "number",
+        "unit": "ratio",
+        "range": [
+          1,
+          1.5
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "lightweight_factor",
+        "label": "lightweight-concrete factor (ACI)",
+        "type": "number",
+        "unit": "ratio",
+        "range": [
+          0.75,
+          1
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "bond_condition_factor",
+        "label": "bond condition factor (Eurocode)",
+        "type": "number",
+        "unit": "ratio",
+        "range": [
+          0.7,
+          1
         ],
         "required": false,
         "basis": ""

@@ -546,13 +546,15 @@ def test_audit_composite_column_design():
     """
     ag = math.pi * 400.0 ** 2
     composite = _ok("composite_column_design",
-                    {"axial_load_kn": 5000, "column_diameter_mm": 800, "steel_area_mm2": 10000})
+                    {"axial_load_kn": 5000, "column_diameter_mm": 800, "steel_area_mm2": 10000,
+                     "concrete_grade_n_mm2": 60, "steel_fy_mpa": 355})
     expect_a = (10000 * 355 + 0.85 * (ag - 10000) * 60 / 1.5) / 1000
     assert composite["option_a"]["capacity_kn"] == pytest.approx(expect_a, abs=1)
     assert composite["option_b"]["not_worked"]           # no rebar: reinforced column not worked
 
     reinforced = _ok("composite_column_design",
-                     {"axial_load_kn": 5000, "column_diameter_mm": 800, "rebar_area_mm2": 5000})
+                     {"axial_load_kn": 5000, "column_diameter_mm": 800, "rebar_area_mm2": 5000,
+                      "concrete_grade_n_mm2": 60, "rebar_fy_mpa": 500})
     expect_b = (0.85 * (ag - 5000) * 60 / 1.5 + 5000 * 500 / 1.15) / 1000
     assert reinforced["option_b"]["capacity_kn"] == pytest.approx(expect_b, abs=1)
     assert reinforced["option_a"]["not_worked"]          # no steel section: composite not worked
@@ -560,7 +562,7 @@ def test_audit_composite_column_design():
     # a section mass is not an area: 2 t does not change the composite capacity
     ib = _ok("composite_column_design",
              {"axial_load_kn": 5000, "column_diameter_mm": 800, "steel_area_mm2": 10000,
-              "i_beam_weight_t": 2.0})
+              "i_beam_weight_t": 2.0, "concrete_grade_n_mm2": 60, "steel_fy_mpa": 355})
     assert ib["option_a"]["capacity_kn"] == pytest.approx(expect_a, abs=1)
 
     _err("composite_column_design",

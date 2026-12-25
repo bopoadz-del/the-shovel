@@ -3,17 +3,16 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
+from app.core.construction_constants import STRUCTURAL_STEEL_GRADES
 from app.lib.formula_registry import Constant, Constants
-import re
 from app.lib.formula_registry import Param, formula
 import math
 from typing import Optional
-from app.agents.hats.design.formulas import read_as_eurocode_by_a_design_reader
+from app.agents.hats.design.formulas import EUROCODE as _EC, US as _ACI, HeldCodes, read_design_code
 
+#: The codes this module is worked to.
+_CODES = HeldCodes("AISC 360", (3,))
 
-_ACI = "aci"
-
-_EC = "eurocode"
 
 # EN 1993-1-1 Table 3.1 fu for t ≤ 40 mm, and EN 1993-1-8 Table 4.1 βw.
 # Keyed by the yield number in the grade label (S275 → 275).
@@ -43,30 +42,21 @@ def _fillet_parent_metal(value):
         return None
     return _FILLET_PARENT_METAL.get(int("".join(digits)))
 
-# Every way the Eurocode steel family is written: EC, EC3, Eurocode 3,
-# EN 1993-1-8, BS EN 1993 ... Anything else is the AISC/ACI family.
-_EC_CODE_RE = re.compile(r"^(?:bs\s*)?(?:ec\s*\d*|eurocode(?:\s*\d+)?|en(?:\s*1993\S*)?)\b", re.IGNORECASE)
+
+# What a US calculation assumes for a member whose steel is not given.
+_US_STEEL = STRUCTURAL_STEEL_GRADES["A992"]
 
 
-def _reads_eurocode(code) -> bool:
-    return bool(_EC_CODE_RE.match((code or "").strip()))
+def _strengths_refusal(what: str, missing: list, or_else: str = "") -> dict:
+    """Refuse a run whose material strength was not given, naming the inputs
+    (and the other inputs that would do instead)."""
+    return {
+        "status": "error",
+        "error": (f"{what} needs {' and '.join(missing)}{', or ' + or_else if or_else else ''}: "
+                  "the strength is the project's material and is not assumed."),
+        "needs_input": missing,
+    }
 
-
-def _norm_code(code: str) -> Optional[str]:
-    if _reads_eurocode(code):
-        return _EC
-    if read_as_eurocode_by_a_design_reader(code):
-        # Another design reader takes this text as the Eurocode: computing it
-        # to the default (US) family would be computing it to another code.
-        return None
-    return _ACI
-
-
-def _code_refusal(code) -> dict:
-    return {"error": f"design code {str(code)!r} reads as the Eurocode, but not in a form this formula "
-                     "takes as the Eurocode (EC, Eurocode or EN, as in EC3, Eurocode 3 or EN 1993). It is "
-                     "refused, not computed to the US code. Give the Eurocode in one of those forms, or "
-                     "name the US code."}
 
 @formula(
     owner='design',
@@ -77,15 +67,15 @@ def _code_refusal(code) -> dict:
         'net_area_mm2': Param('mm2', 1, 1e8, label='net area'),
         'fy_mpa': Param('MPa', 100, 1500, label='steel yield strength', grade='steel'),
         'fu_mpa': Param('MPa', 200, 2000, label='steel ultimate strength'),
-        'code': Param('-', label='design code'),
+        'code': _CODES.param,
     },
     outputs={'capacity_kn': 'kN', 'governing_limit_state': '-', 'yield_capacity_kn': 'kN', 'rupture_capacity_kn': 'kN'},
 )
 def steel_tension_capacity(
     gross_area_mm2: float,
     net_area_mm2: Optional[float] = None,
-    fy_mpa: float = 345.0,
-    fu_mpa: float = 450.0,
+    fy_mpa: Optional[float] = None,
+    fu_mpa: Optional[float] = None,
     code: str = _ACI,
 ) -> dict:
     """Design tensile strength of a steel member — the lesser of gross-section
@@ -94,10 +84,19 @@ def steel_tension_capacity(
     AISC 360-16 §D2 (LRFD): yield phi.Pn = 0.90*Fy*Ag; rupture phi.Pn = 0.75*Fu*Ae.
     EN 1993-1-1 §6.2.3: Npl,Rd = A*fy/gM0 (gM0=1.0); Nu,Rd = 0.9*Anet*fu/gM2 (gM2=1.25).
     Governing capacity = min(yield, rupture).
+
+    To AISC, strengths that are not given are those of ASTM A992 and are
+    reported as assumed. To the Eurocode they are asked for: a US steel's
+    strengths do not stand in for an EN steel's.
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
+    missing = [k for k, v in (("fy_mpa", fy_mpa), ("fu_mpa", fu_mpa)) if v is None]
+    if missing and cc == _EC:
+        return _strengths_refusal("EN 1993-1-1 tension", missing)
+    fy_mpa = _US_STEEL["fy_mpa"] if fy_mpa is None else fy_mpa
+    fu_mpa = _US_STEEL["fu_mpa"] if fu_mpa is None else fu_mpa
     net = float(net_area_mm2) if net_area_mm2 is not None else float(gross_area_mm2)
     ag = float(gross_area_mm2)
     if cc == _EC:
@@ -127,7 +126,9 @@ def steel_tension_capacity(
             f"Yield: {y_expr} = {yield_kn:.1f} kN. "
             f"Rupture: {r_expr} = {rupture_kn:.1f} kN. "
             f"Governs: {governs} -> {cap_kn:.1f} kN."
+            + (f" {' and '.join(missing)} not given: taken as {_US_STEEL['standard']}." if missing else "")
         ),
+        **({"assumed_inputs": {k: _US_STEEL[k] for k in missing}} if missing else {}),
     }
 
 # ISO 898-1 coarse-pitch tensile stress areas, mm². A nominal size is this
@@ -173,6 +174,13 @@ def _bolt_tensile_area_mm2(value):
     return area, None
 
 
+#: Declared constant of bolt_shear_capacity, assumed only for an AISC run.
+_BOLT_K = Constants(
+    a325_n_shear_strength=Constant(372.0, "MPa", "nominal shear strength of an A325-N bolt, threads in the shear plane",
+                                   source="AISC 360-16 §J3.6 (A325-N)"),
+)
+
+
 def _bolt_class_key(value):
     if value is None or isinstance(value, bool):
         return None
@@ -193,7 +201,7 @@ def _bolt_class_key(value):
         'bolt_area_mm2': Param('mm2', 1, 20000, label='bolt area'),
         'shear_strength_mpa': Param('MPa', 10, 2000, label='bolt shear strength'),
         'n_shear_planes': Param('count', 1, 4, label='number of shear planes'),
-        'code': Param('-', label='design code'),
+        'code': _CODES.param,
         'alpha_v': Param('ratio', 0, 1, label='shear coefficient'),
         'grade': Param('-', label='bolt property class'),
     },
@@ -201,10 +209,10 @@ def _bolt_class_key(value):
 )
 def bolt_shear_capacity(
     bolt_area_mm2: str,
-    shear_strength_mpa: float = 372.0,
+    shear_strength_mpa: float = None,
     n_shear_planes: int = 1,
     code: str = _ACI,
-    alpha_v: float = 0.6,
+    alpha_v: float = None,
     grade: str = None,
 ) -> dict:
     """Design shear strength of ONE bolt (all shear planes).
@@ -212,12 +220,16 @@ def bolt_shear_capacity(
     AISC 360-16 §J3.6 (LRFD): phi.Rn = 0.75 * Fnv * Ab * n_planes, Fnv = nominal
     shear strength (e.g. A325-N ~372 MPa, A325-X ~469 MPa).
     EN 1993-1-8 Table 3.4: Fv,Rd = alpha_v * fub * A * n_planes / gM2 (gM2=1.25),
-    alpha_v = 0.6 (classes 4.6/5.6/8.8) or 0.5 (4.8/5.8/6.8/10.9). Here
+    alpha_v = 0.6 (classes 4.6/5.6/8.8) or 0.5 (4.8/5.8/6.8/10.9/12.9). Here
     ``shear_strength_mpa`` carries fub for the Eurocode branch.
+
+    To AISC a strength that is not given is that of A325-N and is reported as
+    assumed. To the Eurocode the class or fub is asked for: Fnv is a shear
+    strength and does not stand in for a tensile one.
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
     ab, area_error = _bolt_tensile_area_mm2(bolt_area_mm2)
     if area_error:
         return {"error": area_error}
@@ -226,21 +238,26 @@ def bolt_shear_capacity(
         return {"error": "bolt_area_mm2 must be > 0."}
     if n <= 0:
         return {"error": "n_shear_planes must be >= 1."}
-    fub = float(shear_strength_mpa)
-    alpha = float(alpha_v)
-    if fub <= 0:
+    has_class = grade not in (None, "")
+    strength_given = shear_strength_mpa is not None
+    if cc == _EC and not strength_given and not has_class:
+        return _strengths_refusal("EN 1993-1-8 bolt shear", ["grade"],
+                                  "shear_strength_mpa (the bolt's ultimate tensile strength fub)")
+    fub = float(shear_strength_mpa) if strength_given else float(_BOLT_K.a325_n_shear_strength) if cc != _EC else 0.0
+    alpha = float(alpha_v) if alpha_v is not None else 0.6
+    if strength_given and fub <= 0:
         return {"error": "shear_strength_mpa must be > 0."}
     bolt_class = None
-    if grade not in (None, "") and cc == _EC:
+    if has_class and cc == _EC:
         key = _bolt_class_key(grade)
         if key not in _BOLT_FUB_MPA:
             return {"error": f"Bolt property class {grade} is not tabulated."}
         bolt_class = key
-        if shear_strength_mpa == 372.0:
+        if not strength_given:
             fub = _BOLT_FUB_MPA[key]
-        if alpha_v == 0.6:
+        if alpha_v is None:
             alpha = _BOLT_ALPHA_V[key]
-    elif cc == _EC and alpha_v == 0.6:
+    elif cc == _EC and alpha_v is None:
         # No class given: the shear coefficient still comes from the
         # standard's class table, read through the given fub when that fub
         # belongs to classes sharing one coefficient (1000 MPa is 10.9,
@@ -260,6 +277,22 @@ def bolt_shear_capacity(
         std = "AISC 360-16 §J3.6 (LRFD, phi=0.75)"
         expr = f"0.75*Fnv*Ab*n = 0.75*{fub}*{ab}*{n}"
     cap_kn = cap_n / 1000.0
+    said_of = []
+    if cc == _EC:
+        if alpha_v is not None:
+            said_of.append((f"Property class {bolt_class}; " if bolt_class else "The property class was not given; ")
+                           + f"the given alpha_v {alpha} is used.")
+        elif bolt_class:
+            said_of.append(f"Property class {bolt_class}, alpha_v {alpha} (EN 1993-1-8 Table 3.4).")
+        else:
+            said_of.append(f"The property class was not given; alpha_v {alpha} is used.")
+    else:
+        if not strength_given:
+            said_of.append("The bolt shear strength was not given: that of A325-N is assumed.")
+        unread = [k for k, v in (("grade", has_class), ("alpha_v", alpha_v is not None)) if v]
+        if unread:
+            said_of.append(f"{' and '.join(unread)} was given but AISC 360-16 §J3.6 does not read it: "
+                           "it takes the bolt's nominal shear strength.")
     return {
         "code": cc,
         "capacity_kn": round(cap_kn, 2),
@@ -267,9 +300,8 @@ def bolt_shear_capacity(
         "standard": std,
         # What the run used for the two inputs a property class stands in for.
         **({"bolt_class": bolt_class, "alpha_v": alpha, "shear_strength_mpa": fub} if cc == _EC else {}),
-        "note": (f"{expr} = {cap_n:.0f} N = {cap_kn:.2f} kN (one bolt)."
-                 + (f" Property class {bolt_class}, alpha_v {alpha} (EN 1993-1-8 Table 3.4)." if cc == _EC and bolt_class
-                    else (" The property class was not given; alpha_v 0.6 is used." if cc == _EC else ""))),
+        "note": f"{expr} = {cap_n:.0f} N = {cap_kn:.2f} kN (one bolt)." + "".join(f" {said}" for said in said_of),
+        **({} if cc == _EC or strength_given else {"assumed_inputs": {"shear_strength_mpa": fub}}),
     }
 
 #: Declared constants of weld_capacity (D1 rule C).
@@ -287,11 +319,11 @@ _WELD_K = Constants(
         'leg_size_mm': Param('mm', 2, 100, label='weld leg size'),
         'length_mm': Param('mm', 1, 100000, label='weld length'),
         'electrode_strength_mpa': Param('MPa', 200, 1500, label='electrode strength'),
-        'code': Param('-', label='design code'),
+        'code': _CODES.param,
         'beta_w': Param('ratio', 0.5, 1.5, label='weld correlation factor'),
         'steel_grade': Param('-', label='steel grade', grade='steel'),
     },
-    outputs={'capacity_kn': 'kN', 'capacity_per_mm_kn': 'kN', 'effective_throat_mm': 'mm'},
+    outputs={'capacity_kn': 'kN', 'capacity_per_mm_kn': 'kN/mm', 'effective_throat_mm': 'mm'},
 )
 def weld_capacity(
     leg_size_mm: float,
@@ -308,10 +340,12 @@ def weld_capacity(
     EN 1993-1-8 §4.5.3.3 (simplified): Fw,Rd = fvw,d * throat * L,
     fvw,d = fu / (sqrt(3) * beta_w * gM2), gM2=1.25, beta_w correlation factor
     (0.8 S235 / 0.85 S275 / 0.9 S355).
+    The weld's strength is never assumed: AISC takes electrode_strength_mpa,
+    the Eurocode a steel_grade, or electrode_strength_mpa with beta_w.
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
     throat = 0.707 * float(leg_size_mm)
     L = float(length_mm)
     fu = electrode_strength_mpa
@@ -328,10 +362,11 @@ def weld_capacity(
                 fu = parent[0]
             if beta is None:
                 beta = parent[1]
-    if fu is None:
-        fu = 490.0
-    if beta is None:
-        beta = 0.9
+    missing = [k for k, v in (("electrode_strength_mpa", fu), ("beta_w", beta if cc == _EC else 1.0)) if v is None]
+    if missing:
+        if cc != _EC:
+            return _strengths_refusal("AISC 360-16 fillet weld", missing)
+        return _strengths_refusal("EN 1993-1-8 fillet weld", ["steel_grade"], " and ".join(missing))
     if cc == _EC:
         fvw_d = fu / (math.sqrt(3.0) * beta * 1.25)
         per_mm = fvw_d * throat
@@ -344,6 +379,7 @@ def weld_capacity(
         expr = (f"0.75*0.60*FEXX*throat = 0.75*0.60*{fu}*"
                 f"{throat:.3f}")
     total_n = per_mm * L
+    unread = [k for k, v in (("steel_grade", steel_grade), ("beta_w", beta_w)) if v not in (None, "")] if cc != _EC else []
     return {
         "code": cc,
         "capacity_kn": round(total_n / 1000.0, 2),
@@ -353,6 +389,7 @@ def weld_capacity(
         "note": (
             f"Throat = 0.707*{leg_size_mm} = {throat:.3f} mm. "
             f"{expr} = {per_mm:.1f} N/mm. x L={L} mm = {total_n/1000.0:.2f} kN."
+            + (f" {' and '.join(unread)} was given but AISC 360-16 §J2.4 does not read it." if unread else "")
         ),
     }
 

@@ -1828,7 +1828,7 @@ def test_a_word_default_inside_another_word_of_the_answer_does_not_silence_its_l
     text = _one_step_turn(monkeypatch, givens, step, wording,
                           f"beam {steel:g} mm2 steel, fy 420 MPa, 300 mm wide, {depth:g} mm deep, fc 30 MPa",
                           f"beam-{steel:g}-{len(wording)}")
-    assert "Assumed, not given, for the" in text and "design code aci" in text
+    assert "Assumed, not given, for the" in text and "design code the US code (ACI 318)" in text
 
 
 @pytest.mark.parametrize("a,b", [(12.0, 4.0), (7.5, 3.0)])

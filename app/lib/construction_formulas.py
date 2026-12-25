@@ -41,9 +41,6 @@ from app.agents.base.formulas.construction_formulas_planning import (
 
 # Formulas (and the helpers only they use) live in their owner's package;
 # imported back so existing imports of this module keep working.
-from app.agents.base.formulas.construction_formulas_shared import (  # noqa: F401 -- moved
-    _is_aci_code,
-)
 from app.agents.base.formulas.construction_formulas import (  # noqa: F401 -- moved
     diaphragm_wall_panel_volume,
 )
@@ -774,7 +771,10 @@ _BIND_SEMANTIC_ALIASES: Dict[str, Tuple[str, ...]] = {
     "intervals": ("time_intervals_hours",),
     "time_intervals": ("time_intervals_hours",),
     "dt": ("time_intervals_hours",),
-    "length": ("length_m", "panel_length", "total_length_m"),
+    "length": ("length_m", "panel_length", "total_length_m", "beam_length_m"),
+    "length_m": ("beam_length_m",),
+    "radius": ("lift_radius_m",),
+    "radius_m": ("lift_radius_m",),
     "thickness": ("thickness_m", "wall_thickness", "raft_thickness"),
     "depth": ("depth_m", "excavation_depth"),
     "panel_l": ("panel_length",),
@@ -2782,6 +2782,7 @@ def format_user_calculation_answer(
     result, is named as the calculator's default. It is not described as
     a figure from the project documents.
     """
+    from app.agents.driver.sheet import result_unit
     from app.lib.formula_registry import get
     from app.lib.source_labels import (
         calculator_default_lines,
@@ -2797,7 +2798,7 @@ def format_user_calculation_answer(
     headline = calculation_headline(name, result)
     if headline:
         key, val = headline
-        unit = (spec.outputs or {}).get(key, "")
+        unit = result_unit(result, key, (spec.outputs or {}).get(key, ""))
         lines.append(f"{spec.display_name}: {input_phrase(key, val, unit)}.")
     else:
         lines.append(f"{spec.display_name}.")
@@ -3267,27 +3268,51 @@ def _attach_written_units(name: str, fn: Any, bound: Dict[str, Any], caller: Dic
     return out
 
 
-def _defaults_taken(fn: Any, params: Dict[str, Any], name: str) -> List[Dict[str, Any]]:
+def _defaults_taken(fn: Any, params: Dict[str, Any], name: str, result: Any = None) -> List[Dict[str, Any]]:
     """The optional inputs this run took from the formula's defaults: not
     given, with a real default (None means "not given" and is never a
-    value). Rows as the hats' default disclosure writes them."""
+    value). Rows as the hats' default disclosure writes them.
+
+    A value the formula's body assumed, because it depends on another input
+    (a US strength that no Eurocode run may take), is in ``result`` under
+    ``assumed_inputs`` and is a default taken like any other. An input this
+    run never read (its other design code's, a slenderness factor with no
+    length) is in ``result`` under ``not_read`` and is no default taken."""
     import inspect
 
-    from app.lib.source_labels import parameter_label
+    from app.lib import formula_registry
+    from app.lib.source_labels import default_sentence, parameter_label
 
+    spec = formula_registry.get(str(name))
+    declared = formula_registry.parameters(spec) if spec is not None else {}
     try:
         signature = inspect.signature(fn)
     except (TypeError, ValueError):
         logger.debug("defaults: no signature for %s; nothing to disclose", name, exc_info=True)
         return []
     rows = []
+    unread = (result.get("not_read") if isinstance(result, dict) else None) or ()
     for key, p in signature.parameters.items():
-        if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD) or key in params or key == "unit":
+        if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD) or key in params or key == "unit" or key in unread:
             continue
         if p.default is inspect.Parameter.empty or p.default is None or p.default == "":
             continue
         rows.append({"parameter": key, "value": p.default, "label": parameter_label(name, key)})
-    return rows
+        if key in declared and declared[key].choices:
+            rows[-1]["said"] = default_sentence(name, key, p.default)
+    assumed = result.get("assumed_inputs") if isinstance(result, dict) else None
+    return rows + [{"parameter": key, "value": value, "label": parameter_label(name, key)}
+                   for key, value in (assumed or {}).items()]
+
+
+def _call_inputs(name: str) -> frozenset:
+    """The inputs of ``name`` only the call may give: one of a closed set (a
+    design code, a support condition), or an input declared to go with one."""
+    from app.lib import formula_registry
+
+    spec = formula_registry.get(str(name))
+    declared = formula_registry.parameters(spec) if spec is not None else {}
+    return frozenset(key for key, p in declared.items() if p.from_call)
 
 
 def _is_blank(value: Any) -> bool:
@@ -3590,23 +3615,6 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
             "swallowed %s in resolve_fw_calc() — continuing",
             "Exception", exc_info=True,
         )
-    # Beam-moment asks (P1 of the structural-formulas order): a recognised
-    # support condition BINDS the calculator -- cantilever / propped /
-    # overhang route to the boundary-condition solver, never to another
-    # condition's coefficient. A classified condition whose inputs are
-    # incomplete errors naming the reason instead of falling through.
-    try:
-        from app.agents.hats.design.formulas.beam_solver import (
-            resolve_beam_moment_calc,
-        )
-        name, params = resolve_beam_moment_calc(name, params)
-    except ValueError as exc:
-        return {"status": "error", "error": str(exc)}
-    except Exception:  # noqa: BLE001 — never break a non-beam calc
-        logger.warning(
-            "swallowed %s in resolve_beam_moment_calc() — continuing",
-            "Exception", exc_info=True,
-        )
     fn = CALCULATORS.get(name)
     if fn is None:
         # Recover only from the ask/params prose (text/formula/message/query).
@@ -3695,6 +3703,11 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         params = _alias_physics_symbols(fn, params)
     except _UnknownUnit as exc:
         return {"status": "error", "calculation": str(name), "error": str(exc)}
+    # An input that is one of a closed set (the design code, the support
+    # condition) is the call's to give: judging which one the user's words
+    # mean is the model's, so what the readers below find for it is dropped.
+    call_only = _call_inputs(str(name))
+    given_by_call = {key: params[key] for key in call_only if not _is_blank(params.get(key))}
     # Standing-exit B: model aliases / numbers live in ``text`` more often
     # than in kwargs. Fill holes only — never invent defaults.
     params = _extract_calc_kwargs_from_ask(str(name), params)
@@ -3732,6 +3745,7 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         params = _alias_physics_symbols(fn, params)
     except _UnknownUnit as exc:
         return {"status": "error", "calculation": str(name), "error": str(exc)}
+    params = {**{k: v for k, v in params.items() if k not in call_only}, **given_by_call}
     if _accepts_param(fn, "quantity"):
         conflict = _count_quantity_conflict(params)
         if conflict:
@@ -3865,14 +3879,29 @@ def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[
         # An optional input the caller did not give ran on its declared
         # default: the result says so, so the answer can disclose it (LANE2:
         # a tender ranked on default weights nobody stated).
-        defaulted = _defaults_taken(fn, params, str(name))
+        defaulted = _defaults_taken(fn, params, str(name), result)
         # A default the formula did not keep (it read another value from the
         # inputs, as a shape read from the sizes) is not what the run used:
         # the result's own field for that input says what was.
         defaulted = [row for row in defaulted
                      if row["parameter"] not in result or result[row["parameter"]] == row["value"]]
+        # One the caller gave and this run never read is named, not dropped.
+        ignored = [key for key in result.get("not_read") or () if not _is_blank(params.get(key))]
+        if ignored:
+            from app.lib.source_labels import parameter_label
+
+            named = ", ".join(parameter_label(str(name), key) for key in ignored)
+            result = {**result, "not_applied": ignored,
+                      "note": f"{str(result.get('note') or '').rstrip()} Given but not used in this result: {named}.".strip()}
         if defaulted:
             result = {**result, "defaults_used": defaulted}
+            said = " ".join(row["said"] for row in defaulted if row.get("said"))
+            if said:
+                key = "note" if isinstance(result.get("note"), str) else "defaults_note"
+                before = str(result.get(key) or "").rstrip()
+                result[key] = f"{before}{'' if not before or before.endswith('.') else '.'} {said}".strip()
+    result.pop("assumed_inputs", None)  # said in defaults_used
+    result.pop("not_read", None)  # said in not_applied
     if not _result_is_failure(result) and constants_read.rows:
         # Every declared constant this run applied, with its unit and the
         # source that states it -- or flagged as still needing one (D1 rule C).

@@ -61,7 +61,17 @@
         "unit": "",
         "range": null,
         "required": false,
-        "basis": ""
+        "basis": "",
+        "choices": [
+          {
+            "value": "aci",
+            "means": "the US code (TMS 402)"
+          },
+          {
+            "value": "eurocode",
+            "means": "Eurocode 6 (EC6, EN 1996)"
+          }
+        ]
       },
       {
         "name": "radius_gyration_mm",
@@ -183,7 +193,7 @@
       },
       {
         "name": "slenderness_lambda_c",
-        "unit": "degC",
+        "unit": "",
         "main": false
       }
     ],

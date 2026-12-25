@@ -14,6 +14,8 @@ from __future__ import annotations
 import pytest
 
 from app.agents.runtime import Agent, _predispatch_formula_calc
+from app.lib import formula_registry
+from app.lib.construction_formulas import run_calculation
 from app.lib.construction_formulas_structural_rc import (
     looks_like_slab_thickness_min_ask,
     slab_thickness_min,
@@ -283,6 +285,12 @@ async def test_predispatch_uses_slab_thickness_min(ask, thickness_mm, support):
     assert rec["name"] == "construction_calc"
     result = rec.get("result") or {}
     assert result.get("calculation") == "slab_thickness_min", result
+    # The support is the call's to give: the words alone are asked back with
+    # the supports held, and the same call with it given is worked.
+    assert result["status"] == "needs_input" and result["missing"] == ["support_condition"], result
+    held = dict(formula_registry.parameters(formula_registry.get("slab_thickness_min"))["support_condition"].choices)
+    assert held[support] in result["question"], result
+    result = run_calculation("slab_thickness_min", {"text": ask, "support_condition": support})
     inner = result.get("result") if isinstance(result.get("result"), dict) else {}
     assert inner.get("min_thickness_mm") == pytest.approx(thickness_mm), result
     assert inner.get("support_condition") == support, result
