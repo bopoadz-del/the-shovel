@@ -360,3 +360,10 @@ def test_the_net_pressure_uses_the_soil_weight_given(depth, soil, net):
 @pytest.mark.parametrize("width,length", [(0, 2), (2, 0)])
 def test_a_foundation_with_no_area_is_refused(width, length):
     assert "must be > 0" in foundation_bearing_pressure(width, length, 800, 250)["error"]
+
+
+@pytest.mark.parametrize("name,envelope", [
+    ("no_such_calculator", {"result": {"value": 4.0}}), ("weld_capacity", {"error": "refused"}), ("weld_capacity", {"result": "249 kN"}),
+])
+def test_an_answer_is_written_only_from_a_calculators_own_result(name, envelope):
+    assert format_user_calculation_answer(name, {}, envelope) == ""

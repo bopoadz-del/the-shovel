@@ -86,10 +86,20 @@ def test_annex_span(text, at, covered):
 @pytest.mark.parametrize("text,us,euro,others", [
     ("ACI 318 and BS 8110", True, None, ["BS 8110"]), ("EN 1993-1-8, bolts to DIN 7990", False, {3}, ["bolts", "DIN 7990"]),
     ("ACI 318; AS 3600", True, None, ["AS 3600"]), ("EC2/EC3", False, {2, 3}, []), ("norme en vigueur", False, None, ["norme en vigueur"]),
+    ("EC2 German National Annex", False, {2}, []), ("NA for Italy, EC2", False, {2}, []),
 ])
 def test_what_is_named(text, us, euro, others):
     named = _what_is_named(text, HeldCodes("ACI 318", (2,)))
     assert (named.us, named.eurocode, named.others) == (us, None if euro is None else frozenset(euro), others)
+
+
+@pytest.mark.parametrize("held,values", [
+    (HeldCodes("ACI 318", (2,)), ["aci", "eurocode"]), (HeldCodes("ASCE 7"), ["aci"]), (HeldCodes("ACI 318-19", metric_technical=True), ["metric_technical", "aci"]),
+])
+def test_the_input_a_calculator_declares_for_its_codes(held, values):
+    declared = held.param
+    assert declared.label == "design code" and [value for value, _ in declared.choices] == values
+    assert any(held.us_code in meaning for _, meaning in declared.choices)
 
 
 @pytest.mark.parametrize("code,held,value", [
@@ -137,17 +147,17 @@ def test_a_code_in_the_message_never_refuses_switches_or_changes_a_run(name, giv
     alone = _ok(name, **given)
     said = _tool(name, given, message.format("What does it come to"))
     assert said["status"] == "success" and said["result"] == alone, said
-    # what was assumed is listed, and the plain line names it and the others the input takes
+    # what was assumed is listed, and the plain line says what it is and what else it can be
     held = dict(formula_registry.parameters(formula_registry.get(name))["code"].choices)
     default = _assumed(alone)["code"]
     line = alone.get("note") or alone["defaults_note"]
-    assert "No design code was given" in line and held.pop(default) in line
-    assert held and all(f"(code = {value})" in line for value in held)
+    assert f"The design code used, {held.pop(default)}, is an assumed default" in line
+    assert held and all(meaning in line for meaning in held.values())
     # the code the call gives is the one worked to, whatever the message says
     for value in held:
         other = _tool(name, {**given, "code": value}, message.format("What does it come to"))["result"]
         assert other[output] != alone[output] and "code" not in _assumed(other)
-        assert "No design code was given" not in json.dumps(other)
+        assert "The design code used" not in json.dumps(other)
 
 
 @pytest.mark.parametrize("fck", [30, 45])
@@ -179,18 +189,20 @@ def test_the_model_is_told_what_a_closed_input_takes(name, key, values):
     assert [row["value"] for row in catalogue._input(key, declared)["choices"]] == values
     assert "choices" not in catalogue._input("span_m", formula_registry.Param("m", 0, 5))
     asked = _choices_offered(name, [key, "nothing"])
-    assert len(asked) == 1 and f"({key})" in asked[0] and all(value in asked[0] for value in values)
+    assert len(asked) == 1 and declared.label in asked[0] and "_" not in asked[0]
+    assert all(meaning in asked[0] for _, meaning in declared.choices)
     assert asked[0] in input_question(name, [], [key])
 
 
 @pytest.mark.parametrize("name,other", [("wind_pressure", "eurocode"), ("modulus_of_rupture", "aci")])
 def test_the_assumed_code_is_said_with_the_others_on_every_path(name, other):
     declared = formula_registry.parameters(formula_registry.get(name))["code"]
-    line = choice_default_sentence("code", declared, declared.default)
+    means = dict(declared.choices)
+    line = choice_default_sentence(declared, declared.default)
     assert line == default_sentence(name, "code", declared.default)
-    assert dict(declared.choices)[declared.default] in line and f"(code = {other})" in line
+    assert means[declared.default] in line and means[other] in line and "_" not in line
     shown = render.assumed_defaults(name, [{"parameter": "code", "value": declared.default}])[0]["shown"]
-    assert shown.startswith(declared.default) and "it can also be " + other in shown
+    assert shown == means[declared.default] + "; it can also be " + means[other]
     rows = defaults_taken(formula_registry.get(name), name, {})
     assert next(row["said"] for row in rows if row["parameter"] == "code") == line
 
@@ -491,9 +503,9 @@ def test_a_slab_is_worked_for_the_support_given(span, word, ratio, ec_ratio):
 def test_a_support_not_given_is_asked_for_and_never_read_from_the_message(name, given, key, message):
     asked = _tool(name, given, message)
     assert asked["status"] == "needs_input" and asked["missing"] == [key], asked
-    for value, _meaning in formula_registry.parameters(formula_registry.get(name))[key].choices:
-        assert value in asked["question"]
-    assert f"({key})" in asked["question"]
+    declared = formula_registry.parameters(formula_registry.get(name))[key]
+    assert all(meaning in asked["question"] for _value, meaning in declared.choices)
+    assert declared.label in asked["question"] and "_" not in asked["question"]
     # the support the call gives is used, whatever the message says
     for support in ("cantilever", "simply supported"):
         worked = _tool(name, {**given, key: support}, message)
@@ -818,3 +830,9 @@ def test_a_sheet_step_says_which_input_its_code_did_not_read(span, cover):
     book["givens"][3]["value"] = "eurocode"
     other = sheet.run_step(book, "s1")["steps"][-1]
     assert "not_applied" not in other and "fy_mpa" not in {r["parameter"] for r in other.get("defaults_used") or []}
+
+
+@pytest.mark.parametrize("support", ["hinged", "", "overhung"])
+def test_a_support_the_solver_does_not_hold_is_never_solved_as_another(support):
+    with pytest.raises(ValueError, match="unknown support condition"):
+        beam_solver._solve(6.0, [{"kind": "udl", "w": 8}], support)

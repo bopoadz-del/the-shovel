@@ -304,13 +304,12 @@ def input_question(calculation: str, rejected: List[Dict[str, Any]],
 
 
 def _choices_offered(calculation: str, missing: Iterable[str]) -> List[str]:
-    """For each missing input that is one of a closed set: its name and its values."""
+    """For each missing input that is one of a closed set: what it can be, in a reader's words."""
     from app.lib import formula_registry
 
     spec = formula_registry.get(calculation or "")
     declared = formula_registry.parameters(spec) if spec else {}
-    return [f"The {declared[key].label} ({key}) is one of: "
-            + "; ".join(f"{value} ({meaning})" for value, meaning in declared[key].choices) + "."
+    return [f"The {declared[key].label} is one of: " + "; ".join(meaning for _, meaning in declared[key].choices) + "."
             for key in missing if key in declared and declared[key].choices]
 
 
@@ -518,13 +517,19 @@ def calculator_default_lines(
     return lines
 
 
-def choice_default_sentence(key: str, declared: Any, value: Any) -> str:
-    """The line for a closed-set input (a design code) no call gave: what the
-    figure was worked to, that none was given, and what else it can be."""
-    means = dict(declared.choices)
-    others = " or ".join(f"{meaning} ({key} = {other})" for other, meaning in declared.choices if other != value)
-    return (f"No {declared.label} was given: this is worked to {means.get(value, value)}."
-            + (f" It can also be worked to {others}." if others else ""))
+def choice_words(declared: Any, value: Any) -> Tuple[str, str]:
+    """A closed-set input's value (a design code) as a reader's words, and what
+    else the input can be: never the value's own name in the code."""
+    return (dict(declared.choices).get(value) or readable_value(value),
+            " or ".join(meaning for other, meaning in declared.choices if other != value))
+
+
+def choice_default_sentence(declared: Any, value: Any) -> str:
+    """The line for a closed-set input no call gave: what the figure was
+    worked to, that it was assumed, and what else it can be."""
+    means, others = choice_words(declared, value)
+    return (f"The {declared.label} used, {means}, is an assumed default: none was given."
+            + (f" It can also be {others}." if others else ""))
 
 
 def default_sentence(calculation: str, key: str, value: Any) -> str:
@@ -536,7 +541,7 @@ def default_sentence(calculation: str, key: str, value: Any) -> str:
     spec = formula_registry.get(calculation or "")
     declared = formula_registry.parameters(spec).get(key) if spec else None
     if declared is not None and declared.choices:
-        return choice_default_sentence(key, declared, value)
+        return choice_default_sentence(declared, value)
     row = {"unit": declared.unit if declared else (spec.inputs or {}).get(key, "") if spec else "",
            "hi": declared.hi if declared else None}
     shown = readable_value(value) if isinstance(value, str) else _shown_quantity(value, row)
