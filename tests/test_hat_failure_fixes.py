@@ -229,7 +229,7 @@ async def test_mcp_consumer_surfaces_timeout_error(monkeypatch):
             aw.close()
         raise asyncio.TimeoutError
 
-    monkeypatch.setattr("app.blocks.mcp_consumer.asyncio.wait_for", _timeout)
+    monkeypatch.setattr("app.blocks.mcp_consumer.within", _timeout)
 
     mcp = types.ModuleType("mcp")
 

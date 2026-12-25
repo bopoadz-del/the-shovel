@@ -20,6 +20,8 @@ from typing import AsyncIterator, Callable, Optional
 
 from fastapi import HTTPException
 
+from app.core.bounded_wait import within
+
 BUSY_MESSAGE = "The assistant is busy with other questions. Please try again in a minute."
 _SEM: Optional[asyncio.Semaphore] = None
 _SEM_LOOP: Optional[asyncio.AbstractEventLoop] = None
@@ -46,7 +48,7 @@ async def acquire() -> Callable[[], None]:
     sem = _semaphore()
     wait = max(0.0, _env_number("CHAT_TURN_QUEUE_WAIT_SECONDS", 60))
     try:
-        await asyncio.wait_for(sem.acquire(), timeout=wait)
+        await within(sem.acquire(), wait)
     except asyncio.TimeoutError:
         raise HTTPException(status_code=503, detail=BUSY_MESSAGE,
                             headers={"Retry-After": "30"}) from None

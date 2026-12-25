@@ -40,6 +40,8 @@ import re
 import time
 from typing import AsyncIterator, Callable, Optional
 
+from app.core.bounded_wait import within
+
 _LOG = logging.getLogger(__name__)
 
 #: SSE event types that legitimately end a turn.
@@ -251,13 +253,13 @@ async def guarantee_terminal(
                 return
             try:
                 step = loop.create_task(iterator.__anext__(), context=stream_context)
-                raw = await asyncio.wait_for(step, timeout=remaining)
+                raw = await within(step, remaining)
             except StopAsyncIteration:
                 break
             except asyncio.TimeoutError:
                 # The wait was bounded by what was left of the ABSOLUTE
                 # deadline, so its expiry IS the deadline. It is not retried:
-                # wait_for cancelled the pending ``__anext__``, which finalises
+                # the wait cancelled the pending ``__anext__``, which finalises
                 # an async-generator producer, so a second read would only see
                 # StopAsyncIteration and misreport the turn as "ended with no
                 # answer". The event loop's timer may also fire up to one clock
