@@ -2,7 +2,8 @@
 
 Elapsed difference: the start day is not counted and the end day is. Beside
 it stand the days counting both dates, and the working days among them when
-the caller names the weekdays off: no day off is assumed. A month or a year
+the caller names the weekdays off: no day off is assumed. A count of days
+with the weekdays off named is stepped in working days. A month or a year
 keeps the same day of the month, or the last day of a shorter month. No
 public holidays and no time zone.
 """
@@ -18,7 +19,8 @@ from app.lib.formula_registry import Param, formula
 # cannot be applied, so it is refused rather than run past the calendar.
 _SPAN = (date.max - date.min).days
 _WEEK_DAYS = timedelta(weeks=1).days
-_PERIODS = ("day", "week", "month", "year")
+_WORKING_DAY = "working day"
+_PERIODS = ("day", _WORKING_DAY, "week", "month", "year")
 _RULE = (
     "elapsed difference: the start day is not counted and the end day is; "
     "a month or a year keeps the same day of the month, or the last day of "
@@ -28,6 +30,13 @@ _WINDOW_NOTE = (
     "Days counting both dates counts the start day as well; working days leaves "
     "out only the weekly days off given, never a public holiday."
 )
+_WORKING_RULE = (
+    "working days: the start day is not counted, so working day 1 is the first "
+    "working day after it (before it, for a negative count), and the date given "
+    "is the last working day counted. When the start day is itself worked and "
+    "counted as day 1, the count to step is one fewer"
+)
+_WORKING_NOTE = "Only the weekly days off given ({}) are left out, never a public holiday."
 
 
 def _present(value: Any) -> bool:
@@ -86,6 +95,21 @@ def _worked(start: date, days: int, off: List[int]) -> int:
         (start.weekday() + i) % _WEEK_DAYS not in off for i in range(rest))
 
 
+def _step_worked(start: date, amount: int, off: List[int]) -> Optional[date]:
+    """The last of ``amount`` working days after ``start`` (before it when
+    negative), or None past the calendar. ``amount`` is not 0 and ``off``
+    leaves a weekday worked."""
+    way = 1 if amount > 0 else -1
+    # Whole weeks first, all but the last working day's own week: what is
+    # left is stepped day by day and so ends on a working day.
+    weeks, rest = divmod(abs(amount) - 1, _WEEK_DAYS - len(off))
+    ordinal, left = start.toordinal() + way * weeks * _WEEK_DAYS, rest + 1
+    while left:
+        ordinal += way
+        left -= (start.weekday() + ordinal - start.toordinal()) % _WEEK_DAYS not in off
+    return _on_calendar(ordinal)
+
+
 def _on_calendar(ordinal: int) -> Optional[date]:
     if ordinal < date.min.toordinal() or ordinal > date.max.toordinal():
         return None
@@ -117,8 +141,9 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
         "days, weeks, months or years before or after a date. The count is the "
         "elapsed difference; the days counting both dates, and the working days "
         "among them when the weekly days off are given, stand beside it. A "
-        "month or a year keeps the same day of the month, or the last day of a "
-        "shorter month."
+        "number of days with the weekly days off given is stepped in working "
+        "days. A month or a year keeps the same day of the month, or the last "
+        "day of a shorter month."
     ),
     inputs={
         "start_date": Param("-", label="start date"),
@@ -146,7 +171,10 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
         "the output days_counting_both_dates; with weekdays_off given, "
         "working_days leaves out the days off: 2041-03-10 to 2041-03-19 is "
         "elapsed_days 9, days_counting_both_dates 10 and, with weekdays_off "
-        "sunday, working_days 8."
+        "sunday, working_days 8. A number of working days from a date is "
+        "amount, period_unit=working day and weekdays_off: 2041-03-10 and 7 with "
+        "weekdays_off sunday is result_date 2041-03-18, the start day not "
+        "counted; a negative amount steps back."
     ),
 )
 def calendar_date_step(
@@ -158,7 +186,8 @@ def calendar_date_step(
 ) -> Dict[str, Any]:
     """Days from start to end, or start shifted by a whole period. A date that
     is not a calendar date, a part of a period, an unknown period, both an end
-    and a period, or neither, is refused — never guessed."""
+    and a period, neither, days off with a period other than days, or working
+    days with no day off named, is refused — never guessed."""
     end_given, amount_given = _present(end_date), _present(amount)
     if end_given and _present(period_unit) and not amount_given:
         # The period unit was given; what the refusal asks for is the amount.
@@ -188,15 +217,27 @@ def calendar_date_step(
             if off:
                 out["working_days"] = _worked(start, days + 1, off)
         return out
-    if _present(weekdays_off):
-        return _refusal("weekdays_off only applies with end_date", "end_date")
+    off, bad = _days_off(weekdays_off)
+    if bad:
+        return bad
     whole, bad = _whole(amount)
     if bad:
         return bad
     period, bad = _period(period_unit)
     if bad:
         return bad
-    result = _shift(start, whole, period)
+    if period == _WORKING_DAY and not off:
+        return _refusal("working days need the weekly days off", "weekdays_off")
+    if off and period not in ("day", _WORKING_DAY):
+        return _refusal("weekdays_off only applies with end_date or an amount of days", "period_unit")
+    if len(off) == _WEEK_DAYS:
+        return _refusal("no_day_worked", "weekdays_off")
+    working = bool(off and whole)  # no day is counted in a step of 0
+    result = _step_worked(start, whole, off) if working else _shift(start, whole, "day" if off else period)
     if result is None:
         return _refusal("not_a_date", "start_date", "amount")
+    if working:
+        note = _WORKING_NOTE.format(", ".join(calendar.day_name[number] for number in off))
+        return {"result_date": result.isoformat(), "rule": _WORKING_RULE, "note": note,
+                "standard": "Gregorian calendar"}
     return {"result_date": result.isoformat(), "rule": _RULE, "standard": "Gregorian calendar"}
