@@ -4,36 +4,12 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
-from typing import Optional
-from app.agents.hats.design.formulas import read_as_eurocode_by_a_design_reader
+from app.agents.hats.design.formulas import EUROCODE as _EC, US as _ACI, HeldCodes, read_design_code
 import math
 
+#: The codes this module is worked to.
+_CODES = HeldCodes("TMS 402", (6,))
 
-_ACI = "aci"
-
-_EC = "eurocode"
-
-_EC_SPELLINGS = ("ec", "eurocode", "en", "en1996", "ec6")
-
-
-def _reads_eurocode(code) -> bool:
-    return (code or "").strip().lower() in _EC_SPELLINGS
-
-
-def _norm_code(code: str) -> Optional[str]:
-    if _reads_eurocode(code):
-        return _EC
-    if read_as_eurocode_by_a_design_reader(code):
-        # Another design reader takes this text as the Eurocode: computing it
-        # to the default (US) family would be computing it to another code.
-        return None
-    return _ACI
-
-
-def _code_refusal(code) -> dict:
-    return {"error": f"design code {str(code)!r} reads as the Eurocode, but not in a form this formula "
-                     f"takes as the Eurocode ({', '.join(_EC_SPELLINGS)}). It is refused, not computed to "
-                     "the US code. Give the Eurocode in one of those forms, or name the US code."}
 
 @formula(
     owner='design',
@@ -44,7 +20,7 @@ def _code_refusal(code) -> dict:
         'net_area_mm2': Param('mm2', 1, 1e8, label='net area'),
         'height_mm': Param('mm', 50, 50000, label='wall height'),
         'thickness_mm': Param('mm', 25, 5000, label='wall thickness'),
-        'code': Param('-', label='design code'),
+        'code': _CODES.param,
         'radius_gyration_mm': Param('mm', 1, 10000, label='radius of gyration'),
         'steel_area_mm2': Param('mm2', 0, 1e7, label='steel area'),
         'steel_stress_mpa': Param('MPa', 0, 1500, label='steel stress'),
@@ -54,7 +30,7 @@ def _code_refusal(code) -> dict:
         'eff_height_mm': Param('mm', 50, 50000, label='effective height'),
         'eff_thickness_mm': Param('mm', 25, 5000, label='effective thickness'),
     },
-    outputs={'capacity_kn': 'kN', 'slenderness_reduction_R': '-', 'h_over_r': '-', 'phi_reduction': '-', 'slenderness_lambda_c': 'degC'},
+    outputs={'capacity_kn': 'kN', 'slenderness_reduction_R': '-', 'h_over_r': '-', 'phi_reduction': '-', 'slenderness_lambda_c': '-'},
 )
 def masonry_wall_capacity(
     masonry_strength_mpa: float,
@@ -79,9 +55,9 @@ def masonry_wall_capacity(
     A1 = 1 - 2*emk/t, u = (lam_c - 0.063)/(0.73 - 1.17*emk/t),
     lam_c = (hef/tef)*sqrt(fk/E), E = KE*fk.
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
     fm = float(masonry_strength_mpa)
     An = float(net_area_mm2)
     h = float(height_mm)

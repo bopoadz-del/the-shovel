@@ -484,7 +484,7 @@ def _cap(r: dict, option: str) -> float:
 def test_f49_t(D, fck, Aa, As, a, b):
     r = _ok(F49, {"axial_load_kn": 5000, "column_diameter_mm": D,
                   "concrete_grade_n_mm2": fck, "steel_area_mm2": Aa,
-                  "rebar_area_mm2": As})
+                  "rebar_area_mm2": As, "steel_fy_mpa": 355, "rebar_fy_mpa": 500})
     assert _cap(r, "option_a") == pytest.approx(a, rel=_REL)
     assert _cap(r, "option_b") == pytest.approx(b, rel=_REL)
 
@@ -494,12 +494,12 @@ def test_f49_t(D, fck, Aa, As, a, b):
     (5000, True, False),
     (7000, False, False),
 ])
-def test_f49_t_is_safe(load, safe_a, safe_b):
+def test_f49_t_section_carries_load(load, safe_a, safe_b):
     r = _ok(F49, {"axial_load_kn": load, "column_diameter_mm": 500,
                   "concrete_grade_n_mm2": 30, "steel_area_mm2": 8000,
-                  "rebar_area_mm2": 2000})
-    assert r["option_a"]["is_safe"] is safe_a
-    assert r["option_b"]["is_safe"] is safe_b
+                  "rebar_area_mm2": 2000, "steel_fy_mpa": 355, "rebar_fy_mpa": 500})
+    assert r["option_a"]["section_carries_load"] is safe_a
+    assert r["option_b"]["section_carries_load"] is safe_b
 
 
 @pytest.mark.parametrize("extra, a", [
@@ -511,7 +511,8 @@ def test_f49_t_is_safe(load, safe_a, safe_b):
 ])
 def test_f49_u(extra, a):
     r = _ok(F49, {"axial_load_kn": 5000, "concrete_grade_n_mm2": 40,
-                  "steel_area_mm2": 10000, "rebar_area_mm2": 3000, **extra})
+                  "steel_area_mm2": 10000, "rebar_area_mm2": 3000,
+                  "steel_fy_mpa": 355, "rebar_fy_mpa": 500, **extra})
     assert _cap(r, "option_a") == pytest.approx(a, rel=_REL)
 
 
@@ -534,6 +535,6 @@ def test_f49_b_reinforced_column_from_its_rebar(D, fck, rebar, cap):
     # rebar but no steel section: the reinforced concrete column (option B) is
     # worked; the composite column (option A) is not worked, not guessed at zero
     r = _ok(F49, {"axial_load_kn": 1000, "column_diameter_mm": D,
-                  "concrete_grade_n_mm2": fck, "rebar_area_mm2": rebar})
+                  "concrete_grade_n_mm2": fck, "rebar_area_mm2": rebar, "rebar_fy_mpa": 500})
     assert r["option_a"]["not_worked"]
     assert _cap(r, "option_b") == pytest.approx(cap, rel=_REL)

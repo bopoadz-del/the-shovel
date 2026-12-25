@@ -524,8 +524,8 @@ def test_f19_t_rupture_aci(fck, fr):
 
 
 @pytest.mark.parametrize("fck, fr", [
-    (30, 4.157),  # 2.4 x sqrt(300) / 10 = 2.4 x 17.3205 / 10 = 4.1569
-    (40, 4.800),  # 2.4 x sqrt(400) / 10 = 2.4 x 20 / 10 = 4.8
+    (30, 4.117),  # 30 / 0.0980665 = 305.915 kg/cm2; 2.4 x 17.4904 x 0.0980665 = 4.1165
+    (40, 4.753),  # 407.886 kg/cm2; 2.4 x 20.1962 x 0.0980665 = 4.7534
 ])
 def test_f19_t2_rupture_metric_technical(fck, fr):
     r = _ok("modulus_of_rupture", {"fck_n_mm2": fck})
@@ -548,7 +548,7 @@ def test_f19_m_rupture_missing_strength_asks(code):
 
 @pytest.mark.parametrize("code, fr", [
     ("ACI 318", 1.386),        # on the lower input limit 5 MPa: 0.62 x 2.23607 = 1.3864
-    ("metric_technical", 1.697),  # 2.4 x sqrt(50) / 10 = 2.4 x 7.07107 / 10 = 1.6971
+    ("metric_technical", 1.681),  # 50.9858 kg/cm2; 2.4 x 7.14043 x 0.0980665 = 1.6806
 ])
 def test_f19_b_rupture_on_lower_limit(code, fr):
     r = _ok("modulus_of_rupture", {"fck_n_mm2": 5, "code": code})

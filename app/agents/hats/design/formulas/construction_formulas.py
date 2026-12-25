@@ -8,9 +8,10 @@ from app.lib.formula_registry import Param, formula, written_in_full
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
-from app.agents.base.formulas.construction_formulas_shared import (  # noqa: F401
-    _is_aci_code,
-)
+from app.agents.hats.design.formulas.design_code import US, HeldCodes, read_design_code
+
+#: The two forms of the modulus of elasticity.
+_MODULUS_CODES = HeldCodes("ACI 318-19", metric_technical=True)
 
 
 #: Declared constants of dewatering_uplift_check: the acceptance factor is the
@@ -228,7 +229,7 @@ def concrete_mix_slip_form(**_kwargs: Any) -> Dict[str, Any]:
     description='Modulus of elasticity of concrete from its compressive strength, to the selected code.',
     inputs={
         'fck_n_mm2': Param('N/mm2', 5, 150, label='characteristic concrete strength', grade='concrete'),
-        'code': Param('-', label='design code'),
+        'code': _MODULUS_CODES.param,
     },
     outputs={'value': 'currency', 'unit': '-', 'value_mpa': 'MPa'},
 )
@@ -251,10 +252,11 @@ def modulus_of_elasticity_concrete(
     and neither number is the 27,806 the ACI form gives. The value now carries
     its unit, and the MPa conversion is done here rather than guessed.
     """
-    # Not _norm_code: that helper defaults every unknown string to ACI,
-    # which would silently change this function's default form.
+    form, refused = read_design_code(code, _MODULUS_CODES)
+    if refused:
+        return refused
     fck = float(fck_n_mm2)
-    if _is_aci_code(code):
+    if form == US:
         ec_mpa = round(4700 * math.sqrt(fck), 0)
         return {
             "value": ec_mpa,
@@ -498,22 +500,25 @@ def post_tensioning_force(
         'rebar_area_mm2': Param('mm2', 0, 1e8, label='reinforcement area'),
         'rebar_fy_mpa': Param('MPa', 100, 2000, label='reinforcement yield strength', grade='rebar'),
     },
-    outputs={'option_a': '-', 'option_b': '-', 'recommended': '-'},
+    outputs={'option_a': '-', 'option_b': '-', 'sections_carrying_the_load': '-'},
 )
 def composite_column_design(
     axial_load_kn: float, column_diameter_mm: float,
-    concrete_grade_n_mm2: float = 60.0,
+    concrete_grade_n_mm2: Optional[float] = None,
     use_i_beam: bool = True, i_beam_weight_t: Optional[float] = None,
-    steel_area_mm2: Optional[float] = None, steel_fy_mpa: float = 355.0,
-    rebar_area_mm2: Optional[float] = None, rebar_fy_mpa: float = 500.0,
+    steel_area_mm2: Optional[float] = None, steel_fy_mpa: Optional[float] = None,
+    rebar_area_mm2: Optional[float] = None, rebar_fy_mpa: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Compares two different columns of one diameter under an axial load.
 
     A composite column is a structural steel section filled with plain concrete
-    or encased in concrete: it is worked only from its steel section's area. A
+    or encased in concrete: it needs its steel section's area, and any
+    reinforcement area given is counted in it too (the As*fsd term below). A
     reinforced concrete column is rebar and concrete cast in a shutter: it is
     worked only from its reinforcement area. Neither stands in for the other,
-    so one whose own steel is not given is named, not worked.
+    so one whose own steel is not given is named, not worked. The strengths of
+    the concrete and of each steel given are the project's: one that is not
+    given is asked for by name, never assumed.
 
     Cross-section resistance, EN 1994-1-1 §6.7.3.2:
     Npl,Rd = Aa*fyd + 0.85*Ac*fcd + As*fsd, fcd = fck/γc (γc = 1.5),
@@ -523,38 +528,62 @@ def composite_column_design(
     """
     if column_diameter_mm <= 0:
         raise ValueError("column_diameter_mm must be > 0")
-    if axial_load_kn < 0 or concrete_grade_n_mm2 <= 0:
-        raise ValueError("axial_load_kn must be >= 0 and concrete_grade_n_mm2 must be > 0")
+    if axial_load_kn < 0:
+        raise ValueError("axial_load_kn must be >= 0")
+    if any(v is not None and v <= 0 for v in (concrete_grade_n_mm2, steel_fy_mpa, rebar_fy_mpa)):
+        raise ValueError("concrete_grade_n_mm2, steel_fy_mpa and rebar_fy_mpa must be > 0")
     # Either column's own steel is what the call gives; the one not given is None.
     section, rebar = float(steel_area_mm2 or 0), float(rebar_area_mm2 or 0)
-    if section < 0 or rebar < 0 or steel_fy_mpa <= 0 or rebar_fy_mpa <= 0:
-        raise ValueError("steel and reinforcement areas must be >= 0 and yields must be > 0")
+    if section < 0 or rebar < 0:
+        raise ValueError("steel and reinforcement areas must be >= 0")
     gross = math.pi * (column_diameter_mm / 2) ** 2
     steel = section if use_i_beam else 0.0
+    left_out = (f"The {written_in_full(section)} mm2 of structural steel given is not counted, because use_i_beam "
+                "is false." if section > steel else "")
     if steel + rebar > gross:
         raise ValueError("steel plus reinforcement area exceeds the gross section")
     if steel <= 0 and rebar <= 0:
+        if left_out:
+            return {
+                "status": "error",
+                "missing": ["rebar_area_mm2"],
+                "error": (f"{left_out} Give use_i_beam true to work the composite column, or rebar_area_mm2 and "
+                          "rebar_fy_mpa for a reinforced concrete column."),
+            }
         return {
             "status": "error",
             "missing": ["steel_area_mm2", "rebar_area_mm2"],
             "error": (
                 "A column is worked from its steel. Give steel_area_mm2 for a composite column (a "
                 "structural steel section filled with or encased in concrete), rebar_area_mm2 for a "
-                "reinforced concrete column, or both to compare them."
+                "reinforced concrete column, or both to compare them, with the strength of each and of "
+                "the concrete."
             ),
+        }
+    unstated = [name for name, value, used in (
+        ("concrete_grade_n_mm2", concrete_grade_n_mm2, True),
+        ("steel_fy_mpa", steel_fy_mpa, steel > 0),
+        ("rebar_fy_mpa", rebar_fy_mpa, rebar > 0),
+    ) if used and value is None]
+    if unstated:
+        return {
+            "status": "error",
+            "missing": unstated,
+            "error": (f"The columns need {' and '.join(unstated)}: the strength is the project's material "
+                      "and is not assumed."),
         }
     fcd = float(concrete_grade_n_mm2) / 1.5
     grade = written_in_full(concrete_grade_n_mm2)
 
     def option(kind: str, steel_area: float, own_steel: float, needs: str) -> Dict[str, Any]:
         if own_steel <= 0:
-            return {"type": kind, "not_worked": f"needs {needs}"}
+            return {"type": kind, "not_worked": "use_i_beam is false" if left_out and needs == "steel_area_mm2" else f"needs {needs}"}
         capacity = (
-            steel_area * float(steel_fy_mpa)
+            steel_area * float(steel_fy_mpa or 0)
             + 0.85 * (gross - steel_area - rebar) * fcd
-            + rebar * (float(rebar_fy_mpa) / 1.15)
+            + rebar * (float(rebar_fy_mpa or 0) / 1.15)
         ) / 1000.0
-        return {"type": kind, "capacity_kn": round(capacity, 0), "is_safe": capacity >= axial_load_kn}
+        return {"type": kind, "capacity_kn": round(capacity, 0), "section_carries_load": capacity >= axial_load_kn}
 
     options = {
         "A": option(f"composite column, structural steel section with C{grade} concrete",
@@ -563,32 +592,39 @@ def composite_column_design(
     }
     note = (
         "EN 1994-1-1 §6.7.3.2, resistance of the cross-section to axial load only: buckling and "
-        "bending are separate checks. The concrete factor 0.85 is the one for an encased section; "
+        "bending are separate checks, so it does not say that a column is safe. The concrete factor 0.85 is the one for an encased section; "
         "the code allows 1.0 for a filled one."
     )
+    if steel > 0 and rebar > 0:
+        note += (
+            f" The composite column counts the {written_in_full(rebar)} mm2 of reinforcement as well as its "
+            "steel section."
+        )
+    if left_out:
+        note += f" {left_out}"
     if float(i_beam_weight_t or 0) > 0:
         note += (
             f" The section mass of {written_in_full(i_beam_weight_t)} t is not an area and does not "
             "enter the resistance; the structural steel is taken from steel_area_mm2."
         )
-    safe = [k for k, o in options.items() if o.get("is_safe")]
-    if safe:
-        recommended = " or ".join(safe)
+    carries = [k for k, o in options.items() if o.get("section_carries_load")]
+    if carries:
+        sections = " or ".join(carries)
     elif all("not_worked" not in o for o in options.values()):
         # both columns were worked and neither reaches the load
-        recommended = "NEITHER"
+        sections = "NEITHER"
     else:
-        # at least one column was not worked: name which is not safe and which
+        # at least one column was not worked: name which falls short and which
         # was not worked, rather than a bare NEITHER that hides the gap
-        recommended = "; ".join(
+        sections = "; ".join(
             (f"{k} was not worked ({o['not_worked']})" if "not_worked" in o
-             else f"{k} is not safe")
+             else f"the section of {k} does not carry the load")
             for k, o in options.items()
         )
     return {
         "option_a": options["A"],
         "option_b": options["B"],
-        "recommended": recommended,
+        "sections_carrying_the_load": sections,
         "note": note,
         "concrete_area_mm2": round(gross - steel - rebar, 1),
     }

@@ -80,7 +80,7 @@
     },
     {
       "id": "formula:beam_moment_simple",
-      "fingerprint": "sha256:2140d531c008a21d",
+      "fingerprint": "sha256:44c1fc4b47029b12",
       "approved": true,
       "purpose": "Largest bending moment of a simply supported beam under a uniformly distributed load, w x L^2 / 8 at midspan: 20 kN/m on 6 m gives 90.0 kN.m and 15 kN/m on 8 m gives 120.0 kN.m. Pass the load in kN/m and the span in m. A span of 0 is refused (it must be above 0) and 200.5 m is refused.",
       "not_to_be_confused_with": [
@@ -141,7 +141,7 @@
     },
     {
       "id": "formula:beam_shear_simple",
-      "fingerprint": "sha256:c3fc6e6807804b81",
+      "fingerprint": "sha256:ab195f8ce5141e2e",
       "approved": true,
       "purpose": "Largest shear of a simply supported beam, at the support: w x L / 2 plus half a central point load. 20 kN/m on 6 m gives 60.0 kN, and with a central 40 kN load 80.0 kN; without a point load it takes 0 and says so. It needs both the uniform load and the span and asks for whichever is missing, even when a point load is given.",
       "not_to_be_confused_with": [
@@ -164,8 +164,8 @@
     },
     {
       "id": "formula:beam_reactions",
-      "fingerprint": "sha256:940decff7035885c",
-      "approved": true,
+      "fingerprint": "sha256:49c72958d5f0082f",
+      "approved": false,
       "purpose": "Support reactions of a beam solved from its boundary conditions for a list of loads, each a udl {kind, w}, a point {kind, P, a}, a partial_udl, a triangular load or a moment, a measured from the left end in m. The support is one of simply_supported (taken when none is passed), cantilever and propped_cantilever (both fixed at the left end) and fixed_fixed. Hogging end moments are negative. On 6 m, 20 kN/m gives 60.0 and 60.0 kN when simply supported; 120.0 kN and -360.0 kN.m as a cantilever; 75.0 and 45.0 kN and -90.0 kN.m propped; 60.0 and 60.0 kN with -60.0 kN.m at each end when fixed. 50 kN at 2 m gives 33.333 and 16.667 kN simply supported, and 37.037 and 12.963 kN with -44.444 and -22.222 kN.m when fixed. Support words other than these four, written out (fixed, simply supported) included, are refused as unknown; overhang is refused because the supports' positions are needed; a span of 0 and an unknown load kind are refused. With no loads every reaction is 0.",
       "not_to_be_confused_with": [
         {
@@ -183,8 +183,8 @@
     },
     {
       "id": "formula:beam_governing_moment",
-      "fingerprint": "sha256:6e8a533833f0b729",
-      "approved": true,
+      "fingerprint": "sha256:4d8dc7818fdd5391",
+      "approved": false,
       "purpose": "Largest bending moment along a beam and where it is, solved from the boundary conditions for the same load list and the same four support words as beam_reactions (simply_supported when none is passed; cantilever and propped_cantilever fixed at the left end). Hogging is negative and named hogging. On 6 m, 20 kN/m gives 90.0 kN.m sagging at 3.0 m when simply supported, -360.0 at 0.0 m as a cantilever, -90.0 at 0.0 m propped (the hogging at the fixed end is larger than the span's sagging) and -60.0 at 0.0 m when fixed; 50 kN at 2 m gives 66.667 sagging at 2.0 m simply supported and -55.556 at 0.0 m propped; 20 kN/m and 50 kN at 2 m together give 146.944 at 2.167 m. The same refusals as beam_reactions apply: an unknown or written-out support word, overhang, a span of 0, an unknown load kind.",
       "not_to_be_confused_with": [
         {
@@ -202,7 +202,7 @@
     },
     {
       "id": "formula:shear_stress_check",
-      "fingerprint": "sha256:41eacadd35361dd5",
+      "fingerprint": "sha256:0a00921f752d5559",
       "approved": true,
       "purpose": "Nominal shear stress on a section, V x 1000 / (b x d) in N/mm2, to 3 decimals: 60 kN on 300 mm by 500 mm is 0.4 N/mm2 and 80 kN on 250 mm by 450 mm is 0.711. Pass the shear in kN and the width and effective depth in mm; a width of 20 mm is taken and 19 is refused, and a shear of 0 gives 0.0. It returns the three inputs beside the stress and does not compare the stress with any capacity.",
       "not_to_be_confused_with": [
@@ -412,9 +412,9 @@
     },
     {
       "id": "formula:composite_column_design",
-      "fingerprint": "sha256:743191663ddf7d41",
-      "approved": true,
-      "purpose": "Compares two different columns of one diameter under an axial load, EN 1994-1-1 §6.7.3.2. A composite column is a structural steel section filled with or encased in concrete, worked from its steel section area (option A); a reinforced concrete column is rebar and concrete cast in a shutter, worked from its reinforcement area (option B). Neither stands in for the other: a column whose own steel is not given is named, not worked, and a call with neither names both missing. Cross-section resistance is Aa x fy + 0.85 x Ac x fck / 1.5 + As x fsk / 1.15; the recommendation is A, B, A or B, or NEITHER among the columns that were worked. For a 600 mm column of C60 with 10000 mm2 of steel and 3000 mm2 of bars, A is 14026 kN and B 10816 kN, so at 8000 kN A or B, at 12000 kN A, and at 20000 kN NEITHER. A section mass is not an area: the I-beam weight does not change the result, and use_i_beam false drops the steel area. Steel and bars larger than the section are refused. Slenderness and buckling are not in it.",
+      "fingerprint": "sha256:d78799041cebb223",
+      "approved": false,
+      "purpose": "Compares two different columns of one diameter under an axial load, EN 1994-1-1 §6.7.3.2. A composite column is a structural steel section filled with or encased in concrete, worked from its steel section area (option A); a reinforced concrete column is rebar and concrete cast in a shutter, worked from its reinforcement area (option B). Neither stands in for the other: a column whose own steel is not given is named, not worked, and a call with neither names both missing. The concrete strength and the yield of each steel given are the project's: one not given is asked for by name, never assumed. Cross-section resistance is Aa x fy + 0.85 x Ac x fck / 1.5 + As x fsk / 1.15; the result names which sections carry the load: A, B, A or B, or NEITHER among the columns that were worked. That is the section only, never a statement that a column is safe. For a 600 mm column of C60 with 10000 mm2 of steel of 355 MPa and 3000 mm2 of bars of 500 MPa, A is 14026 kN and B 10816 kN, so at 8000 kN A or B, at 12000 kN A, and at 20000 kN NEITHER. A section mass is not an area: the I-beam weight does not change the result, and use_i_beam false leaves the steel area out, which the result says. Steel and bars larger than the section are refused. Slenderness and buckling are not in it.",
       "not_to_be_confused_with": [
         {
           "id": "formula:column_axial_capacity",
@@ -424,14 +424,14 @@
       "stage": 50,
       "when_not": "When slenderness or buckling is to be checked: they are not in it. When a section mass is the only steel input: a mass is not an area, pass the steel area. For a reinforced column without an encased section use column_axial_capacity.",
       "example": {
-        "given": "axial_load_kn 12000, column_diameter_mm 600, steel_area_mm2 10000, rebar_area_mm2 3000",
-        "result": "option A 14026.0 kN (safe True), option B 10816.0 kN (safe False), recommended A (calculator run)"
+        "given": "axial_load_kn 12000, column_diameter_mm 600, concrete_grade_n_mm2 60, steel_area_mm2 10000, steel_fy_mpa 355, rebar_area_mm2 3000, rebar_fy_mpa 500",
+        "result": "option A 14026.0 kN (section carries the load: True), option B 10816.0 kN (False), sections_carrying_the_load A (calculator run)"
       }
     },
     {
       "id": "formula:steel_tension_capacity",
-      "fingerprint": "sha256:78322abc747f9a59",
-      "approved": true,
+      "fingerprint": "sha256:e82557f0c77b52bc",
+      "approved": false,
       "purpose": "Design tension capacity of a steel member, the lesser of gross-section yield and net-section rupture. AISC 360-16 by default: 0.90 x Fy x Ag against 0.75 x Fu x Anet; to Eurocode (written EC3, Eurocode 3 or EN 1993-1-1): Ag x fy / 1.0 against 0.9 x Anet x fu / 1.25. Fy is 345 and Fu 450 MPa when none is passed. 2000 mm2 gross and 1600 mm2 net give yield 621.0 kN and rupture 540.0 kN, so 540.0 kN with rupture governing; to EC3 the same areas give 690.0 and 518.4 kN. With no net area the net is the gross: 2000 mm2 gives 621.0 kN with yield governing. 3000 and 2000 mm2 at 355 and 510 MPa to Eurocode 3 give 1065.0 and 734.4 kN. BS 5950 is computed to AISC: 540.0 kN. Block shear and the shear-lag factor are not in it: the net area is used as passed.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -444,8 +444,8 @@
     },
     {
       "id": "formula:bolt_shear_capacity",
-      "fingerprint": "sha256:d6d5c33464bfdd47",
-      "approved": true,
+      "fingerprint": "sha256:ad338fd446f94207",
+      "approved": false,
       "purpose": "Design shear capacity of one bolt over its shear planes. AISC 360-16 by default: 0.75 x Fnv x Ab x planes, Fnv 372 MPa when none is passed; to Eurocode (written EC3 or EN 1993-1-8): alpha_v x fub x A x planes / 1.25, the strength input then being fub. A nominal size is its ISO tensile stress area: M20 is 245 mm2, so M20 and 245 both give 68.36 kN on one plane and 136.71 kN on two. To EC3, class 8.8 gives fub 800 and alpha_v 0.6, 94.08 kN, and class 10.9 gives 1000 and 0.5, 98.0 kN. To EC3 with no class and the default strength, 372 MPa at 0.6 gives 43.75 kN; 1000 MPa is read as class 10.9, 98.0 kN; 400 MPa, shared by classes 4.6 and 4.8, keeps 0.6 and gives 47.04 kN. To AISC the class is not read: 10.9 still gives 68.36 kN. M21 and class 9.9 are refused. Bearing and slip resistance are not in it.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -458,8 +458,8 @@
     },
     {
       "id": "formula:weld_capacity",
-      "fingerprint": "sha256:8f39e4d003971eb9",
-      "approved": true,
+      "fingerprint": "sha256:6b4ad8593a654de7",
+      "approved": false,
       "purpose": "Design strength of an equal-leg fillet weld over its length, the throat being 0.707 x leg. AISC 360-16 by default: 0.75 x 0.60 x FEXX x throat per mm; to Eurocode (written EC3 or EN 1993-1-8): fu / (1.732 x beta_w x 1.25) x throat per mm. With neither passed, the strength is 490 MPa and beta_w 0.9. An 8 mm leg 200 mm long gives a 5.656 mm throat, 1.2471 kN per mm and 249.43 kN; a 6 mm leg 100 mm long gives 93.54 kN; a 482 MPa electrode on the 8 by 200 weld gives 245.36 kN. To EC3 the 8 by 200 weld gives 284.46 kN; with S275 steel the 430 MPa and 0.85 come from the grade, 264.31 kN, and S460 gives 282.14 kN. S999 to EC3 is refused unless the electrode strength and beta_w are both passed. To AISC the steel grade is not read: S275 still gives 249.43 kN. The load direction, the base metal and the leg-size limits are not in it.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -472,8 +472,8 @@
     },
     {
       "id": "formula:wind_pressure",
-      "fingerprint": "sha256:d8d65ff2b9cc1631",
-      "approved": true,
+      "fingerprint": "sha256:8c31229051ce1f43",
+      "approved": false,
       "purpose": "Wind velocity pressure from a wind speed. ASCE 7-16 by default: 0.613 x Kz x Kzt x Kd x V^2 in Pa, each factor 1.0 when none is passed; to Eurocode the basic pressure 0.5 x rho x vb^2, rho 1.25 kg/m3 when none is passed, with Kz, Kzt and Kd not read. 40 m/s gives 980.8 Pa (0.9808 kN/m2) and 30 m/s 551.7 Pa; 40 m/s with Kz 0.85 and Kd 0.85 gives 708.6 Pa. To Eurocode 40 m/s gives 1000.0 Pa and 30 m/s 562.5 Pa. Only the words ec, eurocode and en select the Eurocode: EC1 and EN 1991-1-4 are refused in words, not computed to ASCE. 0 m/s gives 0 Pa. The Eurocode figure is the basic pressure before exposure, not the ASCE quantity; pressure coefficients and gust factors are in neither.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -486,8 +486,8 @@
     },
     {
       "id": "formula:seismic_base_shear",
-      "fingerprint": "sha256:25c4a6fa5af2a56a",
-      "approved": true,
+      "fingerprint": "sha256:49ddb32678adc820",
+      "approved": false,
       "purpose": "Equivalent lateral-force base shear, V = Cs x W. A seismic coefficient passed is Cs, to either code. Otherwise ASCE 7-16 by default: Cs = SDS x Ie / R; to Eurocode: Cs = ag/g x S x 2.5 / q x lambda. SDS and R (ASCE), and ag/g, S and q (Eurocode), belong to the site and the structural system: when the chosen code needs one and it is not given, the call is refused naming it, not guessed. Ie 1.0 (ASCE) and lambda 0.85 (Eurocode) carry a code default, shown as an assumption the caller can change. 5000 kN at SDS 0.8, R 5 and Ie 1.25 gives 0.2 and 1000.0 kN. To Eurocode at ag/g 0.2, S 1.0, q 3.0 and lambda 1.0 gives 0.1667 and 1666.67 kN. A coefficient of 0.1 on 10000 kN gives 1000.0 kN. Only the words ec, eurocode and en select the Eurocode: EC8 is refused in words, not computed to ASCE. The period, the limits on Cs and the distribution up the height are not in it.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -499,8 +499,8 @@
     },
     {
       "id": "formula:live_load_reduction",
-      "fingerprint": "sha256:4484d8c3d0878a78",
-      "approved": true,
+      "fingerprint": "sha256:f3de8a3e98c6b4dc",
+      "approved": false,
       "purpose": "Reduced design live load on a member from its tributary area. ASCE 7-16 by default: L0 x (0.25 + 4.57 / sqrt(KLL x AT)), not below min_factor x L0, with KLL 4.0 and min_factor 0.5 when none is passed, and no reduction while KLL x AT is under 37.2 m2. 4.8 kN/m2 on 50 m2 gives factor 0.573 and 2.751 kN/m2; 5 kN/m2 on 400 m2 stops at the floor, 0.5 and 2.5 kN/m2, or 0.4 and 2.0 with min_factor 0.4. At the bound, 9 m2 (36 m2 with KLL) gives 4.8 unreduced and 9.3 m2 (37.2) gives 0.999 and 4.797. To Eurocode: alpha_A = 5/7 x psi0 + 10 / A, at most 1.0, psi0 0.7 when none is passed: 4.8 kN/m2 on 50 m2 gives 0.7 and 3.36, and on 20 m2 gives 1.0 and 4.8. Only the words ec, eurocode and en select the Eurocode: EC1 is refused in words, not computed to ASCE. An area of 0 to Eurocode ends in a division-by-zero error; to ASCE it gives 4.8 unreduced. The reduction for the number of storeys is not in it.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -513,8 +513,8 @@
     },
     {
       "id": "formula:rc_beam_moment_capacity",
-      "fingerprint": "sha256:21b8629069e071e7",
-      "approved": true,
+      "fingerprint": "sha256:ae2f5f9d5ff226ea",
+      "approved": false,
       "purpose": "Design bending capacity of a singly reinforced rectangular concrete beam. ACI 318-19 by default: a = As x fy / (0.85 x fc x b), capacity 0.9 x As x fy x (d - a/2); to Eurocode: fcd = fc / 1.5, fyd = fy / 1.15, x = As x fyd / (0.8 x b x fcd), capacity As x fyd x (d - 0.4 x). 1500 mm2 of 420 MPa bar, 300 mm wide, 450 mm effective depth, at 30 MPa gives 231.8 kN.m; 2000 mm2 of 500 MPa bar, 350 by 550 mm, at 40 MPa gives 457.18 kN.m. To Eurocode the first gives 221.51 kN.m. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2, Eurocode 2 and EN 1992-1-1 are refused in words, not computed to ACI. 0 mm2 gives 0 kN.m. The ductility and maximum-steel checks are not in it: 20000 mm2 in the 300 by 450 mm section gives -748.59 kN.m (to Eurocode -1159.17), a negative figure and not a refusal.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -527,8 +527,8 @@
     },
     {
       "id": "formula:rc_beam_shear_capacity",
-      "fingerprint": "sha256:077c26d01f1aeac0",
-      "approved": true,
+      "fingerprint": "sha256:7d0a7d1b9072680f",
+      "approved": false,
       "purpose": "Shear capacity of a concrete section without shear reinforcement. ACI 318-19 by default: 0.75 x 0.66 x lambda_s x rho^(1/3) x sqrt(fc) x b x d, with lambda_s = sqrt(2 / (1 + 0.004 x d)) at most 1, sqrt(fc) at most 8.3 MPa and the stress at most 0.42 x sqrt(fc); to Eurocode: 0.12 x k x (100 x rho x fck)^(1/3) x b x d, with k = 1 + sqrt(200 / d) at most 2.0 and rho at most 0.02, and not below 0.035 x k^1.5 x sqrt(fck) x b x d. rho is 0.01 when none is passed. 300 by 450 mm at 30 MPa gives 66.65 kN and at 100 MPa 100.99 kN; 400 by 600 mm at 40 MPa with rho 0.02 gives 156.42 kN. To Eurocode 300 by 450 mm at 30 MPa gives 83.9 kN; rho 0.03 is held at 0.02, 105.7 kN; rho 0 gives the minimum, 55.68 kN. To ACI rho 0 gives 0 kN. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2 is refused in words, not computed to ACI. Shear links and axial force are not in it.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -541,8 +541,8 @@
     },
     {
       "id": "formula:slab_thickness_min",
-      "fingerprint": "sha256:51df6d0e9b841c63",
-      "approved": true,
+      "fingerprint": "sha256:6aa50ebbdd500d61",
+      "approved": false,
       "purpose": "Minimum one-way slab thickness for deflection, from the span and the support. ACI 318-19 by default: span / 20 for simply_supported, 24 for one_end_continuous, 28 for both_ends_continuous and 10 for cantilever, times (0.4 + fy / 700), fy 420 MPa when none is passed; to Eurocode the effective depth span / 20, 26, 30 or 8, plus the cover (25 mm when none is passed) and half the bar diameter (0 when none is passed). A 4800 mm span gives 240.0, 200.0, 171.4 and 480.0 mm, and 192.0 mm simply supported at fy 280. To Eurocode 4800 mm simply supported gives 265.0 mm, and as a cantilever with 12 mm bars 631.0 mm. The support fixed is computed as simply supported, 240.0 mm, and fixed is echoed back as the support. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2 is refused in words, not computed to ACI. Two-way slabs are not in it.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -555,8 +555,8 @@
     },
     {
       "id": "formula:rebar_lap_length",
-      "fingerprint": "sha256:82e20baa06d377f9",
-      "approved": true,
+      "fingerprint": "sha256:9f13aa1969d35f67",
+      "approved": false,
       "purpose": "Tension lap length of a deformed bar. ACI 318-19 by default: Class B, 1.3 x ld, ld = fy x psi_s x psi_g / (1.1 x sqrt(fc) x c) x db, psi_s 0.8 at 19 mm and below and 1.0 above, psi_g 1.0 at 420 MPa and below, 1.15 up to 550 MPa and 1.3 above, c the confinement term, 1.5 when none is passed, taken from 1 to 2.5. At 30 MPa and 420 MPa bar: 16 mm gives 773.3 mm, 19 mm 918.3 mm, 20 mm 1208.3 mm and 25 mm 1510.4 mm; 25 mm at 500 MPa gives 2067.8 mm and at 600 MPa 2805.0 mm; 25 mm with c at 2.5 gives 906.2 mm, and c 3 is refused. To Eurocode: 1.5 x (db / 4) x (fy / 1.15) / fbd, fbd = 2.25 x eta2 x 0.7 x 0.3 x fck^(2/3) / 1.5, eta2 1.0 at 32 mm and below and (132 - db) / 100 above: at 30 MPa and 500 MPa bar, 16 mm gives 857.8 mm, 32 mm 1715.5 mm and 40 mm 2330.9 mm. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2 is refused in words, not computed to ACI. The top-bar, coating and lightweight factors are 1 and are not asked for; to Eurocode good bond is taken.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -569,8 +569,8 @@
     },
     {
       "id": "formula:column_axial_capacity",
-      "fingerprint": "sha256:debe2a8eeeb7e4aa",
-      "approved": true,
+      "fingerprint": "sha256:e0064e2c5983b276",
+      "approved": false,
       "purpose": "Axial capacity of a reinforced concrete column. ACI 318-19 by default: 0.85 x fc x (Ag - Ast) + fy x Ast, times 0.80 and 0.65 when tied (the default) or 0.85 and 0.75 when spiral; to Eurocode: fc / 1.5 x (Ag - As) + fy / 1.15 x As. 160000 mm2 with 3200 mm2 of 420 MPa bar at 30 MPa gives 2778.0 kN tied, 3405.8 kN spiral and 4304.7 kN to Eurocode; 250000 mm2 with 5000 mm2 of 500 MPa bar at 40 MPa gives 5631.6 kN; with no steel the first gives 2121.6 kN. Steel equal to the gross area is refused. Slenderness is assessed only when the unsupported length and the radius of gyration are both passed, and it does not lower the capacity: k x lu / r against a limit of 22 when none is passed, 3000 mm on 120 mm giving 25.0 and slender, with an Euler load of 26017.1 kN from EI = 0.4 x 4700 x sqrt(fc) x Ag x r^2; 2640 mm gives 22.0, not slender, and 2650 mm 22.08, slender. With an applied load of 1500 kN the magnifier Cm / (1 - Pu / (0.75 x Pc)) is 1.083; at 100000 kN, past 0.75 x Pc, it is inf, not a refusal. To Eurocode with 1500 kN the limit is 20 x 0.7 x 1.1 x 0.7 / sqrt(n), 15.59, and no Euler load or magnifier is given. Only the words ec, eurocode, en and en1992 select the Eurocode: EC2 is refused in words, not computed to ACI. Moments are not in it.",
       "not_to_be_confused_with": [
         {
@@ -588,8 +588,8 @@
     },
     {
       "id": "formula:masonry_wall_capacity",
-      "fingerprint": "sha256:112863b1e4aa702e",
-      "approved": true,
+      "fingerprint": "sha256:4a2ef2407687e8de",
+      "approved": false,
       "purpose": "Axial capacity of a masonry wall with slenderness. TMS 402 by default: (0.25 x f'm x An + 0.65 x Ast x Fs) x R, R = 1 - (h / (140 x r))^2 when h / r is 99 or less and (70 x r / h)^2 above, r = t / sqrt(12) when none is passed. 10 MPa on 200000 mm2, 3000 mm high and 200 mm thick gives h / r 51.96, R 0.8622 and 431.1 kN; with 500 mm2 of steel at 200 MPa 487.2 kN; 8000 mm high gives h / r 138.56, R 0.2552 and 127.6 kN; 15 MPa on 300000 mm2, 4000 mm high and 250 mm thick gives 948.7 kN. To Eurocode (written ec, eurocode, en, en1996 or ec6): Phi_m x A x fk / gamma_m, gamma_m 2.7 when none is passed, Phi_m from Annex G with E = 1000 x fk and an eccentricity of 0.05 x t when none is passed: the 3000 by 200 mm wall gives lambda_c 0.4743, Phi_m 0.746 and 552.6 kN, and 632.0 kN at eccentricity 0. EC 6 and Eurocode 6 are refused in words, not computed to TMS 402. The lambda_c output is declared in degC; it is a ratio.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -602,8 +602,8 @@
     },
     {
       "id": "formula:modulus_of_elasticity_concrete",
-      "fingerprint": "sha256:916d54fbf3019701",
-      "approved": true,
+      "fingerprint": "sha256:3780539575d4db32",
+      "approved": false,
       "purpose": "Modulus of elasticity of concrete from its strength. By default the metric-technical form 15000 x sqrt(f'c in kg/cm2), 1 N/mm2 being 10.197 kg/cm2, given in kg/cm2 with its MPa conversion: 30 N/mm2 gives 262354 kg/cm2 (25728 MPa) and 35 gives 283375 kg/cm2 (27790 MPa). ACI and ACI 318-19 give 4700 x sqrt(f'c) in MPa: 30 gives 25743 MPa and 35 gives 27806 MPa. There is no Eurocode form: eurocode and EC2 give the metric-technical 262354 kg/cm2. The value output is declared as currency; it is in the unit the unit output names.",
       "not_to_be_confused_with": [],
       "stage": 50,

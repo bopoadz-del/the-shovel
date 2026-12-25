@@ -25,7 +25,17 @@
         "unit": "",
         "range": null,
         "required": false,
-        "basis": ""
+        "basis": "",
+        "choices": [
+          {
+            "value": "metric_technical",
+            "means": "the metric-technical form (f'c in kg/cm2)"
+          },
+          {
+            "value": "aci",
+            "means": "the US code (ACI 318-19)"
+          }
+        ]
       }
     ],
     "outputs": [

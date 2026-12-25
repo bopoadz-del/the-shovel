@@ -107,7 +107,7 @@ def test_sheet_records_concrete_value_in_cubic_metres(dims, expected):
     assert step["result"]["unit"] == "m3"
 
 
-@pytest.mark.parametrize("fck, expected", [(30, 4.157), (45, 5.091)])
+@pytest.mark.parametrize("fck, expected", [(30, 4.117), (45, 5.042)])
 def test_sheet_records_modulus_of_rupture_value_as_a_stress(fck, expected):
     givens = [{"id": "g1", "what": "fck", "value": fck, "unit": "N/mm2", "source": "user"}]
     step = _run_value_step("modulus_of_rupture", givens, {"fck_n_mm2": "g1"})

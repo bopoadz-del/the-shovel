@@ -5,35 +5,12 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
 from typing import Optional
-from app.agents.hats.design.formulas import read_as_eurocode_by_a_design_reader
+from app.agents.hats.design.formulas import EUROCODE as _EC, US as _ACI, HeldCodes, read_design_code
 import math
 
-
-_ACI = "aci"
-
-_EC = "eurocode"
-
-_EC_SPELLINGS = ("ec", "eurocode", "en")
-
-
-def _reads_eurocode(code) -> bool:
-    return (code or "").strip().lower() in _EC_SPELLINGS
-
-
-def _norm_code(code: str) -> Optional[str]:
-    if _reads_eurocode(code):
-        return _EC
-    if read_as_eurocode_by_a_design_reader(code):
-        # Another design reader takes this text as the Eurocode: computing it
-        # to the default (US) family would be computing it to another code.
-        return None
-    return _ACI
-
-
-def _code_refusal(code) -> dict:
-    return {"error": f"design code {str(code)!r} reads as the Eurocode, but not in a form this formula "
-                     f"takes as the Eurocode ({', '.join(_EC_SPELLINGS)}). It is refused, not computed to "
-                     "the US code. Give the Eurocode in one of those forms, or name the US code."}
+#: The codes this module is worked to: the actions, and for the base shear the earthquake part.
+_CODES = HeldCodes("ASCE 7", (1,))
+_SEISMIC_CODES = HeldCodes("ASCE 7", (8,))
 
 
 def _site_values_refusal(code: str, standard: str, missing: list) -> dict:
@@ -58,7 +35,7 @@ def _site_values_refusal(code: str, standard: str, missing: list) -> dict:
     description="Wind velocity pressure from a wind speed and the selected code's coefficients.",
     inputs={
         'wind_speed_m_s': Param('m/s', 0, 120, label='wind speed'),
-        'code': Param('-', label='design code'),
+        'code': _CODES.param,
         'kz': Param('ratio', 0, 3, label='velocity pressure exposure coefficient (Kz)'),
         'kzt': Param('ratio', 1, 4, label='topographic factor (Kzt)'),
         'kd': Param('ratio', 0, 1, label='directionality factor (Kd)'),
@@ -85,9 +62,9 @@ def wind_pressure(
     (These are different reference quantities — ASCE includes exposure/directional
     factors; EC gives the basic pressure before exposure. Noted, not conflated.)
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
     v = float(wind_speed_m_s)
     if cc == _EC:
         q = 0.5 * air_density_kg_m3 * v * v
@@ -111,7 +88,7 @@ def wind_pressure(
     description='Equivalent lateral-force base shear from the seismic coefficient and the seismic weight.',
     inputs={
         'seismic_weight_kn': Param('kN', 0, 1e8, label='seismic weight'),
-        'code': Param('-', label='design code'),
+        'code': _SEISMIC_CODES.param,
         'sds': Param('ratio', 0, 3, label='design spectral acceleration (SDS)'),
         'r': Param('ratio', 1, 8, label='response modification factor'),
         'ie': Param('ratio', 1, 1.5, label='importance factor'),
@@ -148,9 +125,9 @@ def seismic_base_shear(
     (ASCE) and lambda (EN) carry their code default, shown as an assumption the
     caller can change.
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _SEISMIC_CODES)
+    if refused:
+        return refused
     w = float(seismic_weight_kn)
     if seismic_coefficient is not None:
         cs = float(seismic_coefficient)
@@ -181,6 +158,12 @@ def seismic_base_shear(
         "note": f"{expr} = {cs:.4f}. V = Cs*W = {cs:.4f}*{w} = {v:.1f} kN.",
     }
 
+# ASCE 7-16 §4.7.2: L is not less than 0.50*L0 for members supporting one floor
+# and 0.40*L0 for members supporting two or more floors.
+_ASCE_FLOOR_ONE = 0.5
+_ASCE_FLOOR_MORE = 0.4
+
+
 @formula(
     owner='design',
     display_name='Live load reduction',
@@ -188,10 +171,11 @@ def seismic_base_shear(
     inputs={
         'base_live_load_kn_m2': Param('kN/m2', 0, 100, label='unreduced live load'),
         'tributary_area_m2': Param('m2', 0, 100000, label='tributary area'),
-        'code': Param('-', label='design code'),
+        'code': _CODES.param,
         'kll': Param('ratio', 1, 4, label='live load element factor'),
         'psi0': Param('fraction', 0, 1, label='combination factor'),
         'min_factor': Param('fraction', 0, 1, label='minimum reduction factor'),
+        'floors_supported': Param('count', 1, 300, label='number of floors the member supports'),
     },
     outputs={'reduced_live_load_kn_m2': 'kN/m2', 'reduction_factor': '-'},
 )
@@ -201,26 +185,32 @@ def live_load_reduction(
     code: str = _ACI,
     kll: float = 4.0,
     psi0: float = 0.7,
-    min_factor: float = 0.5,
+    min_factor: Optional[float] = None,
+    floors_supported: Optional[int] = None,
 ) -> dict:
     """Reduced design live load on a member with a large tributary area.
 
     ASCE 7-16 §4.7.2 (SI): L = L0 * (0.25 + 4.57/sqrt(KLL*AT)), not less than
-    min_factor*L0 (0.5 one floor / 0.4 multi). Reduction only when KLL*AT >= 37.2 m2.
+    0.5*L0 for a member supporting one floor and 0.4*L0 for one supporting two
+    or more, or than min_factor*L0 when the caller states that floor. The number
+    of floors is the project's: it is asked for when the lower limit decides the
+    load. Reduction only when KLL*AT >= 37.2 m2.
     EN 1991-1-1 §6.3.1.2: alphaA = (5/7)*psi0 + A0/A <= 1.0 (A0 = 10 m2).
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
     l0 = float(base_live_load_kn_m2)
     at = float(tributary_area_m2)
+    if at <= 0:
+        return {"error": "tributary_area_m2 must be > 0."}
     if cc == _EC:
-        alpha = (5.0 / 7.0) * psi0 + 10.0 / at
-        alpha = min(alpha, 1.0)
+        free = (5.0 / 7.0) * psi0 + 10.0 / at
+        alpha = min(free, 1.0)
         reduced = alpha * l0
         std = "EN 1991-1-1 §6.3.1.2"
         note = (f"alphaA = (5/7)*psi0 + A0/A = 0.714*{psi0} + 10/{at} = "
-                f"{alpha:.3f} (<=1.0). L = {alpha:.3f}*{l0} = {reduced:.3f} kN/m2.")
+                f"{free:.3f}{', held at 1.0' if free > 1.0 else ' (<=1.0)'}. L = {alpha:.3f}*{l0} = {reduced:.3f} kN/m2.")
         factor = round(alpha, 3)
     else:
         if kll * at < 37.2:
@@ -231,11 +221,26 @@ def live_load_reduction(
                     f"L = L0 = {l0} kN/m2.")
         else:
             raw = 0.25 + 4.57 / math.sqrt(kll * at)
-            factor = max(raw, min_factor)
+            lower = min_factor
+            if lower is None and floors_supported is not None:
+                lower = _ASCE_FLOOR_ONE if int(floors_supported) == 1 else _ASCE_FLOOR_MORE
+            if lower is None and raw < _ASCE_FLOOR_ONE:
+                return {
+                    "status": "error",
+                    "code": cc,
+                    "error": (f"ASCE 7-16 §4.7.2 gives a factor of {raw:.3f}, below the lower limit for one floor: "
+                              f"the limit is {_ASCE_FLOOR_ONE} for a member supporting one floor and "
+                              f"{_ASCE_FLOOR_MORE} for one supporting two or more. Give floors_supported, "
+                              "or min_factor."),
+                    "needs_input": ["floors_supported"],
+                }
+            factor = raw if lower is None else max(raw, lower)
+            limit = ("above the lower limit for any number of floors" if lower is None
+                     else f"lower limit {lower}*L0")
             reduced = factor * l0
             std = "ASCE 7-16 §4.7.2 (SI, Eq. 4.7-1)"
             note = (f"L = L0*(0.25 + 4.57/sqrt(KLL*AT)) = {l0}*(0.25 + 4.57/"
-                    f"sqrt({kll}*{at})) = {l0}*{raw:.3f}; floor {min_factor}*L0 -> "
+                    f"sqrt({kll}*{at})) = {l0}*{raw:.3f}; {limit} -> "
                     f"factor {factor:.3f}; L = {reduced:.3f} kN/m2.")
     return {
         "code": cc,

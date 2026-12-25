@@ -48,8 +48,10 @@ def test_a_rate_that_was_given_leaves_no_flat_amount_assumed(rate, amount, days)
 @pytest.mark.parametrize("name,inputs,output", [
     ("delay_damages_daily", {"amount_per_day": 5000}, "daily_amount"),
     ("delay_damages_daily", {"rate_percent": 0.2, "contract_amount": 90000}, "daily_amount"),
-    ("composite_column_design", {"axial_load_kn": 900, "column_diameter_mm": 500, "rebar_area_mm2": 4000}, "recommended"),
-    ("composite_column_design", {"axial_load_kn": 900, "column_diameter_mm": 600, "steel_area_mm2": 9000}, "recommended"),
+    ("composite_column_design", {"axial_load_kn": 900, "column_diameter_mm": 500, "rebar_area_mm2": 4000,
+                                 "concrete_grade_n_mm2": 40, "rebar_fy_mpa": 500}, "recommended"),
+    ("composite_column_design", {"axial_load_kn": 900, "column_diameter_mm": 600, "steel_area_mm2": 9000,
+                                 "concrete_grade_n_mm2": 40, "steel_fy_mpa": 355}, "recommended"),
     ("wind_load_on_formwork", {"wind_velocity_m_s": 20, "formwork_area_m2": 6}, "wind_force_kn"),
     ("wind_load_on_formwork", {"wind_velocity_m_s": 30, "formwork_area_m2": 9, "formwork_height_m": 3}, "wind_force_kn"),
     ("calculate_payment", {"claimed_amount": 900, "certified_amount": 800, "retention_rate": 0.1}, "net_payment_due"),
@@ -84,8 +86,10 @@ def test_a_bolt_class_that_was_given_stands_for_the_strength(grade, strength):
     direct = cf.run_calculation("bolt_shear_capacity", dict(inputs))["result"]
     assert direct["shear_strength_mpa"] == strength
     assert "shear_strength_mpa" not in {r["parameter"] for r in direct["defaults_used"]}
-    del inputs["grade"]  # no class either: the strength is an assumption again
+    del inputs["grade"]  # no class either: a Eurocode run asks for one, a US run assumes a strength and says so
     step = _step(_run([], [("bolt_shear_capacity", inputs, "capacity_kn")]), "s1")
+    assert step["status"] == "failed" and "grade" in step["error"]
+    step = _step(_run([], [("bolt_shear_capacity", dict(inputs, code="aci"), "capacity_kn")]), "s1")
     assert "shear_strength_mpa" in {r["parameter"] for r in step["defaults_used"]}
 
 
@@ -172,7 +176,8 @@ def test_a_missing_input_of_a_step_that_keeps_several_is_closed(missing):
 
 @pytest.mark.parametrize("width,depth", [(2, 1.5), (3, 2.5)])
 def test_a_default_of_a_step_that_keeps_several_travels_with_it(width, depth):
-    s = _run([], [("composite_column_design", {"axial_load_kn": 10, "column_diameter_mm": 500, "rebar_area_mm2": 900}),
+    s = _run([], [("composite_column_design", {"axial_load_kn": 10, "column_diameter_mm": 500, "rebar_area_mm2": 900,
+                                               "concrete_grade_n_mm2": 40, "rebar_fy_mpa": 500}),
                   ("scaffold_load_capacity", {"platform_area_m2": width * depth}),
                   ("arithmetic_step", {"operator": "add", "a": "s2.intended_load_kn", "b": 1, "b_unit": "kN"})])
     assert [st["status"] for st in s["steps"]] == ["done"] * 3, s["steps"]

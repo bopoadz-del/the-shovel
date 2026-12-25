@@ -925,16 +925,16 @@ class TestMaterialConsumption:
 
 
 class TestModulusOfRupture:
-    """fr = 2.4 √(10 fck) / 10  (kg/cm² form). Split-cylinder 1.78 √(10 fck)/10
+    """fr = 2.4 √f'c with f'c in kg/cm² (1 kg/cm² = 0.0980665 N/mm²). Split-cylinder 1.78 √f'c
     ≈ ACI 0.56 √f'c. The 2.4 factor is not ACI 0.62 √f'c — audited as coded.
     """
 
     def test_c40(self):
-        # √400=20; fr=2.4×20/10=4.8; ft=1.78×20/10=3.56; 3.56/40×100=8.9%.
+        # 407.886 kg/cm2, √ = 20.1962; fr=2.4×20.1962×0.0980665=4.753; ft=1.78×...=3.525; 3.525/40×100=8.8%.
         r = _ok("modulus_of_rupture", fck_n_mm2=40)
-        assert r["modulus_of_rupture_n_mm2"] == pytest.approx(4.8, abs=0.005)
-        assert r["split_cylinder_aci_n_mm2"] == pytest.approx(3.56, abs=0.01)
-        assert r["tensile_pct_of_compressive"] == pytest.approx(8.9, abs=0.05)
+        assert r["modulus_of_rupture_n_mm2"] == pytest.approx(4.753, abs=0.0005)
+        assert r["split_cylinder_aci_n_mm2"] == pytest.approx(3.525, abs=0.0005)
+        assert r["tensile_pct_of_compressive"] == pytest.approx(8.8, abs=0.05)
 
     def test_zero_fck_is_error(self):
         _err("modulus_of_rupture", fck_n_mm2=0)

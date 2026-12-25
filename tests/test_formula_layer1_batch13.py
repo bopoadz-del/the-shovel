@@ -165,7 +165,7 @@ def test_f80_t_udl(support, span, w, moment, pos, sense):
     (5, 40, 3, 48.0),   # 40 x 3 x 2 / 5 = 48 under the load
 ])
 def test_f80_t_point(span, P, a, moment):
-    r = _ok(F80, {"span_m": span, "loads": [{"kind": "point", "P": P, "a": a}]})
+    r = _ok(F80, {"span_m": span, "support": "simply_supported", "loads": [{"kind": "point", "P": P, "a": a}]})
     assert r["moment_kn_m"] == pytest.approx(moment, rel=_REL)
     assert r["position_m"] == pytest.approx(a, rel=_REL)
 
@@ -175,7 +175,7 @@ def test_f80_t_point(span, P, a, moment):
     ("600 cm", 45.0, 3.0),       # 6 m; 10 x 36 / 8 = 45 at 3
 ])
 def test_f80_u_span(span, moment, pos):
-    r = _ok(F80, {"span_m": span, "loads": _udl(10)})
+    r = _ok(F80, {"span_m": span, "support": "simply_supported", "loads": _udl(10)})
     assert r["moment_kn_m"] == pytest.approx(moment, rel=_REL)
     assert r["position_m"] == pytest.approx(pos, rel=_REL)
 

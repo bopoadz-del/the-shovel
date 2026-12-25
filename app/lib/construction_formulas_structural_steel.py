@@ -9,7 +9,6 @@ from app.agents.hats.design.formulas.construction_formulas_structural_steel impo
     ADDITIONAL_CALCULATORS,
     _ACI,
     _EC,
-    _norm_code,
     bolt_shear_capacity,
     steel_tension_capacity,
     weld_capacity,

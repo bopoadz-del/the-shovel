@@ -11,9 +11,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
-from app.agents.base.formulas.construction_formulas_shared import (  # noqa: F401
-    _is_aci_code,
-)
+from app.agents.hats.design.formulas.design_code import US, HeldCodes, read_design_code
 
 _SERIES_FIGURE = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 
@@ -43,13 +41,6 @@ def _series_figures(value: Any) -> List[float]:
         if isinstance(obj, (list, tuple)):
             return _series_figures(obj)
     return [float(match.group(0)) for match in re.finditer(_SERIES_FIGURE, text)]
-
-
-def _rupture_form(code: Any) -> str:
-    """The ACI form when the code names it; otherwise the default form."""
-    if _is_aci_code(code):
-        return "aci"
-    return "metric_technical"
 
 
 @dataclass
@@ -191,6 +182,12 @@ _RUPTURE_K = Constants(
     split_cylinder_coefficient=Constant(1.78, "sqrt(kg/cm2)", "split-cylinder tensile strength over sqrt(f'c) in kg/cm2"),
 )
 
+#: One kg/cm2 in N/mm2, exact (the kilogram-force is 9.80665 N).
+_N_MM2_PER_KG_CM2 = 0.0980665
+
+#: The two forms of the modulus of rupture.
+_RUPTURE_CODES = HeldCodes("ACI 318-19", metric_technical=True)
+
 
 @formula(
     owner='qaqc',
@@ -198,7 +195,7 @@ _RUPTURE_K = Constants(
     description='Flexural tensile strength (modulus of rupture) of concrete, to the selected code.',
     inputs={
         'fck_n_mm2': Param('N/mm2', 5, 150, label='characteristic concrete strength', grade='concrete'),
-        'code': Param('-', label='design code'),
+        'code': _RUPTURE_CODES.param,
     },
     outputs={'fck_n_mm2': 'N/mm2', 'value': 'N/mm2', 'unit': '-', 'modulus_of_rupture_n_mm2': 'N/mm2', 'split_cylinder_aci_n_mm2': 'N/mm2', 'tensile_pct_of_compressive': '-'},
 )
@@ -207,7 +204,7 @@ def modulus_of_rupture(fck_n_mm2: float, code: str = "metric_technical") -> Dict
     """Tensile strength. Two forms, and the caller's code decides which.
 
     * ``metric_technical`` (default, unchanged): fr = 2.4 sqrt(f'c) with f'c
-      in kg/cm2, plus the split-cylinder figure -- for C30 that is 4.157 MPa.
+      in kg/cm2, plus the split-cylinder figure -- for C30 that is 4.117 MPa.
     * ``aci``: ACI 318-19 Eq. 19.2.3.1, fr = 0.62 sqrt(f'c) in MPa (normal
       weight, lambda = 1.0) -- for C30, 3.40 MPa.
 
@@ -217,12 +214,11 @@ def modulus_of_rupture(fck_n_mm2: float, code: str = "metric_technical") -> Dict
     this one was left behind, so an ACI question got the metric-technical
     answer with no sign that the code had been ignored.
     """
-    # Not _norm_code: it defaults every unknown string to ACI, which would
-    # silently change this function's default form. An unknown code keeps
-    # the metric-technical form (the signature default).
-    form = _rupture_form(code)
+    form, refused = read_design_code(code, _RUPTURE_CODES)
+    if refused:
+        return refused
     fck = float(fck_n_mm2)
-    if form == "aci":
+    if form == US:
         fr_mpa = round(0.62 * math.sqrt(fck), 3)
         return {
             "fck_n_mm2": fck_n_mm2,
@@ -231,9 +227,9 @@ def modulus_of_rupture(fck_n_mm2: float, code: str = "metric_technical") -> Dict
             "modulus_of_rupture_n_mm2": fr_mpa,
             "standard": "ACI 318-19 Eq. 19.2.3.1: 0.62*sqrt(f'c) MPa, normal weight",
         }
-    fck_kg = fck * 10
-    fr = 2.4 * math.sqrt(fck_kg) / 10
-    ft_aci = _RUPTURE_K.split_cylinder_coefficient * math.sqrt(fck_kg) / 10
+    root_kg = math.sqrt(fck / _N_MM2_PER_KG_CM2)
+    fr = 2.4 * root_kg * _N_MM2_PER_KG_CM2
+    ft_aci = _RUPTURE_K.split_cylinder_coefficient * root_kg * _N_MM2_PER_KG_CM2
     return {
         "fck_n_mm2": fck_n_mm2,
         "value": round(fr, 3),

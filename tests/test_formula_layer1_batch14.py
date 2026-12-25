@@ -436,7 +436,7 @@ _F108_OUT = ("capacity_kn", "capacity_per_mm_kn")
 
 @pytest.mark.parametrize("params, cap", [
     # throat 5.656; 0.45 x 490 x 5.656 = 1247.148 N/mm x 200 = 249.43 kN
-    ({"leg_size_mm": 8, "length_mm": 200}, 249.43),
+    ({"leg_size_mm": 8, "length_mm": 200, "electrode_strength_mpa": 490}, 249.43),
     # throat 4.242; 0.45 x 480 x 4.242 = 916.272 x 150 = 137.44
     ({"leg_size_mm": 6, "length_mm": 150, "electrode_strength_mpa": 480}, 137.44),
     # EC: 510 / (1.73205 x 0.9 x 1.25) = 261.729 x 5.656 x 200 = 296.07
@@ -452,7 +452,7 @@ def test_f108_t(params, cap):
     {"leg_size_mm": 8, "length_mm": "7.874016 in"},        # 200.000 mm
 ])
 def test_f108_u(params):
-    assert _ok(F108, params)["capacity_kn"] == pytest.approx(249.43, abs=0.01)
+    assert _ok(F108, dict(params, electrode_strength_mpa=490))["capacity_kn"] == pytest.approx(249.43, abs=0.01)
 
 
 @pytest.mark.parametrize("params, missing", [
@@ -479,13 +479,13 @@ def test_f108_b_ec_parent_metal_table(grade, cap):
     (3, 93.54),   # above it: 0.45 x 490 x 2.121 x 200 = 93.536
 ])
 def test_f108_b_leg_on_floor(leg, cap):
-    r = _ok(F108, {"leg_size_mm": leg, "length_mm": 200})
+    r = _ok(F108, {"leg_size_mm": leg, "length_mm": 200, "electrode_strength_mpa": 490})
     assert r["capacity_kn"] == pytest.approx(cap, abs=0.01)
 
 
 @pytest.mark.parametrize("params", [
-    {"leg_size_mm": 1.9, "length_mm": 200},                                  # under the 2 mm floor
-    {"leg_size_mm": 8, "length_mm": 0},                                      # no length
+    {"leg_size_mm": 1.9, "length_mm": 200, "electrode_strength_mpa": 490},                        # under the 2 mm floor
+    {"leg_size_mm": 8, "length_mm": 0, "electrode_strength_mpa": 490},                        # no length
     {"leg_size_mm": 8, "length_mm": 200, "code": "EC", "steel_grade": "S300"},  # grade not tabulated
 ])
 def test_f108_b_refused(params):

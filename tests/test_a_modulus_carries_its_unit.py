@@ -64,12 +64,13 @@ def test_the_aci_form_names_the_clause():
     assert "19.2.2.1b" in _result({"fck_n_mm2": 35, "code": "aci"})["standard"]
 
 
-def test_an_unknown_code_keeps_the_default_form():
-    # Not _norm_code: that helper maps every unknown string to ACI, which
-    # would silently change this function's default.
-    r = _result({"fck_n_mm2": 35, "code": "something else"})
+@pytest.mark.parametrize("fck,code", [(35, "something else"), (30, "EC2")])
+def test_an_unknown_code_is_refused_and_no_code_keeps_the_default_form(fck, code):
+    out = cf.run_calculation(CALC, {"fck_n_mm2": fck, "code": code})
+    assert out["status"] == "error" and code in out["error"] and "metric_technical" in out["error"]
+    r = _result({"fck_n_mm2": fck})
     assert r["unit"] == "kg/cm2"
-    assert r["value"] == pytest.approx(round(15_000 * math.sqrt(35 * 10.197)), abs=0.5)
+    assert r["value"] == pytest.approx(round(15_000 * math.sqrt(fck * 10.197)), abs=0.5)
 
 
 def test_the_two_forms_are_different_numbers():
@@ -107,11 +108,12 @@ def _rupture(params):
 
 
 def test_the_rupture_default_form_is_unchanged():
-    # The F-W audit suite pins these three keys and these three numbers.
+    # The F-W audit suite pins these three keys and these three numbers:
+    # 40 N/mm2 is 407.886 kg/cm2, root 20.1962; x2.4 and x1.78, x0.0980665.
     r = _rupture({"fck_n_mm2": 40})
-    assert r["modulus_of_rupture_n_mm2"] == pytest.approx(4.8, abs=0.005)
-    assert r["split_cylinder_aci_n_mm2"] == pytest.approx(3.56, abs=0.01)
-    assert r["tensile_pct_of_compressive"] == pytest.approx(8.9, abs=0.05)
+    assert r["modulus_of_rupture_n_mm2"] == pytest.approx(4.753, abs=0.0005)
+    assert r["split_cylinder_aci_n_mm2"] == pytest.approx(3.525, abs=0.0005)
+    assert r["tensile_pct_of_compressive"] == pytest.approx(8.8, abs=0.05)
 
 
 @pytest.mark.parametrize("code", ["aci", "ACI", "aci318", "ACI-318", "aci_318_19"])
@@ -131,9 +133,11 @@ def test_the_rupture_aci_form_names_the_clause():
     assert "19.2.3.1" in _rupture({"fck_n_mm2": 30, "code": "aci"})["standard"]
 
 
-def test_an_unknown_code_keeps_the_default_rupture_form():
-    r = _rupture({"fck_n_mm2": 30, "code": "something else"})
-    assert r["modulus_of_rupture_n_mm2"] == pytest.approx(4.157, abs=0.005)
+@pytest.mark.parametrize("code", ["something else", "BS 8110"])
+def test_an_unknown_code_is_refused_by_the_rupture_too(code):
+    out = cf.run_calculation(RUPTURE, {"fck_n_mm2": 30, "code": code})
+    assert out["status"] == "error" and code in out["error"] and "metric_technical" in out["error"]
+    assert _rupture({"fck_n_mm2": 30})["modulus_of_rupture_n_mm2"] == pytest.approx(4.117, abs=0.0005)
 
 
 def test_both_moduli_answer_the_same_code_consistently():

@@ -1029,7 +1029,8 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "",
             refused=[{"input": r.get("parameter"), "reason": r.get("reason")} for r in rejected])
     absent = [p for k, p in params.items() if p.required and k not in supplied]
     if absent:
-        return _end(status="waiting_input", needs=[p.label or p.name for p in absent])
+        return _end(status="waiting_input", needs=[(p.label or p.name) + (
+            f" ({p.name}: one of {', '.join(value for value, _ in p.choices)})" if p.choices else "") for p in absent])
     try:
         result = spec.fn(**supplied)
     except Exception as exc:  # noqa: BLE001 -- the formula's failure is the step's, in its words
@@ -1095,9 +1096,9 @@ def defaults_taken(spec: Any, name: str, supplied: Dict[str, Any], result: Any =
 
     returned = result if isinstance(result, dict) else {}
     rows = render.assumed_defaults(name, [
-        r for r in _defaults_taken(spec.fn, supplied, name)
+        r for r in _defaults_taken(spec.fn, supplied, name, result)
         if returned.get(r["parameter"], r["value"]) == r["value"]])
-    return [{k: r[k] for k in ("parameter", "value", "label")} for r in rows]
+    return [{k: r[k] for k in ("parameter", "value", "label", "said") if k in r} for r in rows]
 
 
 def _upstream(sheet: Dict[str, Any], step_id: str) -> List[str]:

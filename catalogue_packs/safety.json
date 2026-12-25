@@ -140,7 +140,7 @@
     },
     {
       "id": "formula:wind_load_on_formwork",
-      "fingerprint": "sha256:1c93ea4555f5d3e8",
+      "fingerprint": "sha256:4c3ce5366e022c81",
       "approved": true,
       "purpose": "Wind on a climbing formwork panel: pressure 0.613 times the wind speed squared (kPa), force = pressure times area times the shape factor (kN; shape factor 1 by default), overturning moment = force times half the height (kN.m) and the bending stress over a section of width times height squared over 6 (N/m2). When the area is not given, it is width times height and both are then needed; with neither the area nor both of them, the call is refused. With the area given, a missing height gives a moment of 0 and a missing width a bending stress of 0, and neither is refused.",
       "not_to_be_confused_with": [

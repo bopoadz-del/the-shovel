@@ -359,6 +359,12 @@ def assumed_defaults(calculation: str, rows: Any) -> List[Dict[str, Any]]:
         if isinstance(row.get("value"), bool) or _states_nothing(row.get("value")):
             continue
         shown = _value(row.get("value"))
+        choices = declared[str(row.get("parameter"))].choices
+        if shown is not None and choices:
+            # What the value stands for, and what else the input takes.
+            means = dict(choices)
+            others = " or ".join(f"{value}, {meaning}" for value, meaning in choices if value != row.get("value"))
+            shown += f", {means.get(row.get('value'), '')}" + (f"; it can also be {others}" if others else "")
         if shown is not None:
             label = row.get("label") or input_phrase(str(row.get("parameter") or ""), "").strip()
             out.append({**row, "label": label, "shown": shown})

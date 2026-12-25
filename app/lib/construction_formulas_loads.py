@@ -9,7 +9,6 @@ from app.agents.hats.design.formulas.construction_formulas_loads import (  # noq
     ADDITIONAL_CALCULATORS,
     _ACI,
     _EC,
-    _norm_code,
     live_load_reduction,
     seismic_base_shear,
     wind_pressure,
