@@ -53,6 +53,7 @@ from app.containers.construction import helpers
 from app.core import boq_validation
 from app.lib import boq_pricing, boq_ref_codes, boq_units, written_number
 from app.lib import construction_catalog as catalogue
+from app.routers import exports
 
 
 def _lookup(**params):
@@ -563,10 +564,26 @@ def test_an_unknown_tier_is_refused(text, wrong):
 
 
 @pytest.mark.parametrize("text, said", [
-    ("scaffolding", "per m2 of scaffold"), ("chilled beam", "not recorded with the rate"),
-    ("urinal", "not recorded with the rate"), ("dishwasher", "not recorded with the rate")])
+    ("scaffolding", "per m2 of scaffold"), ("chilled beam", "m2 of served area"),
+    ("urinal", "m2 of built area"), ("dishwasher", "m2 of kitchen")])
 def test_an_estimate_says_what_its_rate_is_measured_on(text, said):
     assert said in _CAT.estimate_cost(text, 5)["basis"]
+
+
+@pytest.mark.parametrize("mark, said", [("m2_sa", "served area"), ("m2_ba", "built area")])
+def test_a_unit_mark_means_what_the_rate_card_says_for_the_same_figures(mark, said):
+    group = next(g for g in catalogue.DEFAULT_MATERIALS if g.unit == mark)
+    cells = [r for held in boq_pricing._CARD["cards"].values() for rows in held.values() for r in rows
+             if (r["p25"], r["median"], r["p75"]) == (group.rate_low, group.rate_mid, group.rate_high)]
+    assert cells
+    assert all(said in c["source"] for c in cells)
+    assert said in group.basis
+
+
+@pytest.mark.parametrize("not_a_group", ["excavator", 7])
+def test_add_group_refuses_what_is_not_a_group(not_a_group):
+    with pytest.raises(TypeError, match="Unknown group type"):
+        catalogue.UnifiedCatalog().add_group(not_a_group)
 
 
 @pytest.mark.parametrize("mark", sorted(
@@ -826,3 +843,51 @@ def test_is_ref_code(token, is_ref):
 def test_a_grade_keeps_its_half_when_documents_are_compared(a, b, equal):
     (va,), (vb,) = conflicts.extract(f"Mortar {a}"), conflicts.extract(f"Mortar {b}")
     assert conflicts.same(va, vb) is equal
+
+
+# ---- the priced workbook counts every priced line ----------------------------
+
+def _endpoint(monkeypatch, tmp_path, doc, **req):
+    monkeypatch.setattr(exports, "_check_owner", lambda project_id, user_id: {"name": "Invented"})
+    monkeypatch.setattr(exports, "_require_document_in_project", lambda project_id, document_id: doc)
+    body = exports.PriceBoqRequest(document_id="d1", asset_type="Invented", ingest=False, **req)
+    return asyncio.run(exports.price_boq("p1", body, None, {"user_id": 1}))
+
+
+@pytest.mark.parametrize("published, observed, unpriced", [(2, 1, 1), (1, 0, 3)])
+def test_price_boq_says_how_many_lines_were_priced(monkeypatch, tmp_path, published, observed, unpriced):
+    import openpyxl
+
+    _card(monkeypatch, [("Demolition", "m2", 35.0, 2), ("Formwork", "m2", 60.0, 0, "a price book")])
+    bill = tmp_path / "bill.csv"
+    bill.write_text("Description,Unit,Qty\n" + "formwork to walls,m2,1\n" * published
+                    + "demolition of walls,m2,1\n" * observed + "bored piles,m,1\n" * unpriced, encoding="utf-8")
+    out = _endpoint(monkeypatch, tmp_path, {"file_path": str(bill)})
+    cells = [str(c.value) for row in openpyxl.load_workbook(out.path).worksheets[0].iter_rows() for c in row]
+    total = published + observed + unpriced
+    said = f"Priced {published + observed}/{total} lines ({unpriced} flagged NO RATE)"
+    assert [c for c in cells if said in c]
+
+
+@pytest.mark.parametrize("doc", [{}, {"file_path": ""}])
+def test_price_boq_of_a_document_with_no_file_is_not_found(monkeypatch, tmp_path, doc):
+    _card(monkeypatch, [("Demolition", "m2", 35.0, 2)])
+    with pytest.raises(exports.HTTPException) as refused:
+        _endpoint(monkeypatch, tmp_path, doc)
+    assert refused.value.status_code == 404
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_a_yes_or_no_cell_is_not_a_figure(value):
+    assert procurement._coerce_boq_number(value) is None
+
+
+@pytest.mark.parametrize("a, b", [("Budget USD 10.50.", "Length 10.5 m."), ("Mass 7 t.", "Length 7 m.")])
+def test_figures_of_two_kinds_are_never_the_same(a, b):
+    (va,), (vb,) = conflicts.extract(a), conflicts.extract(b)
+    assert not conflicts.same(va, vb)
+
+
+@pytest.mark.parametrize("text, said", [("Finish: brushed steel", "brushed steel"), ("Colour: signal red", "signal red")])
+def test_a_labelled_phrase_is_still_a_value(text, said):
+    assert [v.raw for v in conflicts.extract(text)] == [said]

@@ -36,9 +36,9 @@ INDICATIVE KSA construction rates (materials, labour, equipment) for use as the 
 | security access control | m2 | 85 | 180 | 450 | AECOM Middle East Handbook 2024 |
 | insulation waterproofing | m2 | 65 | 120 | 280 | Turner & Townsend KSAMI 2025 |
 
-- m2_ba: an m2 on a basis that was not recorded with the rate; confirm which area is meant before multiplying by a quantity.
-- m2_kitchen: an m2 on a basis that was not recorded with the rate; confirm which area is meant before multiplying by a quantity.
-- m2_sa: an m2 on a basis that was not recorded with the rate; confirm which area is meant before multiplying by a quantity.
+- m2_ba: per m2 of built area, not of the item itself.
+- m2_kitchen: per m2 of kitchen; how the source measures the kitchen was not recorded with the rate.
+- m2_sa: per m2 of served area (the floor the system serves), not of the item's own surface.
 
 ## Labour rates (SAR per day, 9.5-hour KSA shift)
 

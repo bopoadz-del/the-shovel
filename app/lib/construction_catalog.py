@@ -55,10 +55,13 @@ RATE_CARD_CURRENCY = json.loads(
 #: What the hire figures hold, said with every hire rate.
 DRY_HIRE_BASIS = "dry hire of one machine, without an operator (add the operator as a labour day)"
 
-_AREA_NOT_DEFINED = ("an m2 on a basis that was not recorded with the rate; confirm which area is "
-                     "meant before multiplying by a quantity")
-#: Unit marks that do not say by themselves what is measured.
-UNIT_BASIS = {"m2_sa": _AREA_NOT_DEFINED, "m2_ba": _AREA_NOT_DEFINED, "m2_kitchen": _AREA_NOT_DEFINED}
+#: Unit marks that do not say by themselves what is measured. The first two are
+#: named by the rate card's own rows for the same sources (boq_rate_card.json).
+UNIT_BASIS = {
+    "m2_sa": "per m2 of served area (the floor the system serves), not of the item's own surface",
+    "m2_ba": "per m2 of built area, not of the item itself",
+    "m2_kitchen": "per m2 of kitchen; how the source measures the kitchen was not recorded with the rate",
+}
 
 
 @dataclass

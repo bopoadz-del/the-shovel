@@ -296,11 +296,11 @@ def price_line_items(
         n, work_category, section}]. Lines with no comparable rate are kept with
         rate 0 and rate_source 'NO RATE' (flagged, never dropped, never invented).
       - ``summary``: {total, exact, published, fallback, no_rate, no_quantity,
-        grand_total, asset_type, currency}. ``no_quantity`` lines hold no readable
-        quantity and add nothing to the total. ``exact`` and ``published`` lines matched the card's
-        own row (observed rates, or a published reference); ``fallback`` lines took
-        a pooled median. ``grand_total`` is the estimated qty*rate sum over priced
-        lines.
+        grand_total, asset_type, currency}. ``exact`` and ``published`` lines
+        matched the card's own row (observed rates, or a published reference);
+        ``fallback`` lines took a pooled median; ``no_quantity`` lines hold no
+        readable quantity and add nothing to the total. ``grand_total`` is the
+        estimated qty*rate sum over priced lines.
 
     A line with no unit is priced in the unit its work is measured in
     (``boq_units.infer_unit``, the reader's own rule) and says so in
