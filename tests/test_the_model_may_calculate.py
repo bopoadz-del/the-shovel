@@ -341,3 +341,16 @@ def test_the_givens_a_step_rests_on_are_its_own_and_those_before_it(last, under)
     s = _sheet([_g("1", 4, "m"), _g("2", 6, "m"), _g("3", 9, "m"), _g("4", 11, "m")],
                [_times("s1", "g1", "g2"), _times("s2", "s1", "g3")])
     assert [g["id"] for g in ws.givens_under(s, last)] == under
+
+
+@pytest.mark.parametrize("first, second", [("Kerb laying output", "Joint spacing"), ("Pump duty", "Kerb laying output")])
+def test_the_rules_a_turn_evaluated_share_one_line_that_names_each_once(monkeypatch, first, second):
+    from app.blocks import _knowledge
+
+    titles = {"r1": first, "r2": second}
+    monkeypatch.setattr(_knowledge, "get_rule", lambda rule: {"title": titles[rule]} if rule in titles else None)
+    evaluated = [(sources.KNOWLEDGE_LOOKUP, {"rule_id": rule, "values": {"a": 1}}) for rule in ("r1", "r2", "r1", "r9")]
+    looked_up = [(sources.KNOWLEDGE_LOOKUP, {"rule_id": "r1"})]
+    line = sources.tool_credit_lines(evaluated + looked_up)
+    assert line.endswith(f"({first}; {second})") and "\n" not in line
+    assert sources.tool_credit_lines(looked_up) == ""
