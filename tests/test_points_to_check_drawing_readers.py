@@ -595,6 +595,8 @@ def test_a_wider_word_belongs_only_beside_the_narrower_one(name, belongs):
 def test_a_plural_states_a_kind_once(name, kind, score, several):
     row = {r["type"]["name"]: r for r in doc_types._scored(name, "", "")}[kind]
     assert (row["name_score"], row["several"]) == (score, several)
+    with_extension = {r["type"]["name"]: r for r in doc_types._scored(name, ".dxf", "")}[kind]
+    assert (with_extension["ext_score"], with_extension["score"]) == (3, score + 3)
 
 
 @pytest.mark.parametrize("text, left", [
@@ -634,7 +636,7 @@ def test_content_does_not_outweigh_the_kind_a_name_states(name, content, kind):
     ("milestone", "milestones", True),
     ("scale 1:", "scale 1:50", True),
     ("unit rate", "unit rated", False),
-    (" ", "a b", False),
+    (" ", "a  b", False),
 ])
 def test_a_content_word_is_a_whole_word(keyword, text, found):
     assert doc_types._has_word(keyword, text, []) is found
@@ -1394,7 +1396,7 @@ def test_a_document_read_before_is_answered_from_what_was_kept(tmp_path, monkeyp
 @pytest.mark.parametrize("words, name, found", [
     (["schedule"], "masterschedule", True), (["contract"], "contractorlist", False), (["claim"], "disclaimer", False),
     (["photo", "site"], "sitephotos", True), (["report"], "RFIReport", True), (["model"], "STRmodelv2", True),
-    (["quantity"], "billofquantities", True), (["test"], "slumptest", True), (["test"], "latest", False)])
+    (["quantity"], "billofquantities", True), (["test"], "slumptest", True), (["test"], "latest", False), (["csi", "spec"], "csispec", True)])
 def test_name_has_any_reads_joined_names(words, name, found):
     assert word_match.name_has_any(words, name) is found
     assert word_match._parted_name_has_any(words, "a " + words[0]) is True

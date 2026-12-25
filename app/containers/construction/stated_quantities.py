@@ -19,7 +19,8 @@ _MEASURE = (r"(?:(?P<m3>m3|m\u00b3|cu\.?\s*m|cum|cubic\s+met(?:re|er)s?)|(?P<kg>
 #: another kind and are not one.
 _UNIT = re.compile(
     r"(?<![A-Za-z/])" + _MEASURE
-    + r"(?!\s*(?:/|\bper\b)\s*(?:m[23\u00b2\u00b3]?|kg|t|l|h|hr|hours?|days?|min|s)(?![\w\u00b2\u00b3]))", re.IGNORECASE)
+    + r"(?!\s*(?:/|\bper\b)\s*(?:m[23\u00b2\u00b3]?|kg|t|l|h|hr|hours?|days?|min|s)(?![\w\u00b2\u00b3]))",
+    re.IGNORECASE)
 _DIGITS = r"\d(?:[\d.,/]*\d)?"
 #: The figure that ends a text, with every number it may be part of: the groups
 #: of "1 250", the ends of "10 to 12" and "40 x 3.2", the letters of "C40".
