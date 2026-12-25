@@ -70,8 +70,9 @@ def kind_by_name(kinds: Dict[str, Sequence[str]], filename: str) -> Optional[str
     name states. The name is read by whole words first. Only where that finds
     nothing is a word taken from inside a longer run of letters ("MEPspecR2",
     "masterschedule"). One of two letters is met by chance inside any other word
-    ("co" in "concrete"), so there it counts only as a short form in capitals
-    with small letters after it ("VOregister")."""
+    ("co" in "concrete"), so there it counts only as a short form in capitals:
+    a word of its own ("CO register"), or with small letters or a number after
+    it ("VOregister", "PCO-12")."""
     whole, folded = name_words(filename), (filename or "").lower()
 
     def stated(word: str) -> bool:
@@ -79,6 +80,10 @@ def kind_by_name(kinds: Dict[str, Sequence[str]], filename: str) -> Optional[str
 
     def inside(word: str) -> bool:
         word = word.rstrip("-")
-        return bool(re.search(f"{word.upper()}(?=[a-z])", filename or "")) if len(word) == 2 else word in folded
+        if len(word) > 2:
+            return word in folded
+        short = word.upper()
+        alone = rf"(?<![A-Za-z]){short}(?![A-Z])|{short}(?=[\s_#-]*\d)|" if word.isalpha() else ""
+        return bool(re.search(rf"{alone}{short}(?=[a-z])", filename or ""))
 
     return next((kind for reads in (stated, inside) for kind, words in kinds.items() if any(map(reads, words))), None)

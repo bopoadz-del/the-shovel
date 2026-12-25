@@ -267,8 +267,8 @@ def _belongs_to(narrower: List[str], wider: List[str], name: str) -> bool:
 
 
 def _scored(name: str, ext: str, content: str, second: bool = False) -> List[Dict[str, Any]]:
-    """Each kind with what it scores on a file name (without its extension), an
-    extension and a folded content sample. ``second`` is the second reading of
+    """Each kind with what it scores on a file name, an extension and a folded
+    content sample. ``second`` is the second reading of
     a name: the kinds' words in the plural and the short names of
     ``filename_second``, which state a kind once however many are found."""
     fn = _norm(name)
@@ -327,13 +327,14 @@ def classify(filename: str = "", content_sample: str = "") -> Dict[str, Any]:
     ext = os.path.splitext(_norm(filename))[1]
     content = _norm(content_sample)
     named = os.path.splitext(filename or "")[0] if ext else (filename or "")
-    rows = _scored(_without_dates(named), ext, content)
+    # The extension is a word of the name too ("dwg", "ifc"); no date is read in it.
+    rows = _scored(_without_dates(named) + ext, ext, content)
     if sum(1 for r in rows if r["name_score"]) > 1:
         # The name states more than one kind; a month in it is not one of them.
-        rows = _scored(_without_dates(named, parts_too=True), ext, content)
+        rows = _scored(_without_dates(named, parts_too=True) + ext, ext, content)
     verdict = _decided(rows, named)
     if verdict["needs_user_confirmation"] and not any(r["name_score"] for r in rows):
-        verdict = _decided(_scored(_without_dates(named), ext, content, second=True), named)
+        verdict = _decided(_scored(_without_dates(named) + ext, ext, content, second=True), named)
     return verdict
 
 

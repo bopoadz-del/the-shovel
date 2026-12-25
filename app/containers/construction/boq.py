@@ -813,6 +813,10 @@ class ConstructionBoqMixin:
             }
         measurements, left_out = not_from_words(self._normalize_measurements(measurements))
         if not measurements:
+            # A drawing already processed with its quantities given hands them on.
+            handed = data.get("quantities") or p.get("quantities")
+            if isinstance(handed, dict) and handed and (data.get("measurements") or p.get("measurements")):
+                return {"status": "success", "quantities": handed, "measurements": [], **left_out}
             return {**_ONLY_WORDS, "quantities": {}, "measurements": []}
         quantities = self._calculate_quantities(measurements)
         return {"status": "success", "quantities": quantities, "measurements": measurements, **left_out}

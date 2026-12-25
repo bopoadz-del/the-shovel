@@ -54,11 +54,16 @@ def _clause_matches(clause: str, text: str) -> List["re.Match[str]"]:
         text or "", re.IGNORECASE))
 
 
-def _end_of_a_longer_figure(text: str, match: "re.Match[str]") -> bool:
-    """True for the "250" of "1 250 m3": three digits with one to three more and
-    a space before them. The 250 alone is not what the document says."""
-    return bool(re.match(r"\d{3}(?!\d)", match.group(1)) and re.search(
-        r"(?<![\w.,-])\d{1,3}(?:[ \u00a0\u202f]\d{3})*[ \u00a0\u202f]$", text[:match.start()]))
+def _figure_as_it_stands(text: str, match: "re.Match[str]") -> Dict[str, Any]:
+    """The value of a figure with its unit, and its words. "1 250 m3" may be one
+    figure and "LEVEL 3 450 m3" a name and a figure: where three digits stand
+    after one to three more and a space, no value is taken; the words are given
+    whole, marked, for whoever reads the drawing to say."""
+    before = re.search(r"(?<![\w.,-])\d{1,3}(?:[ \u00a0\u202f]\d{3})*[ \u00a0\u202f]$", text[:match.start()])
+    if before and re.match(r"\d{3}(?!\d)", match.group(1)):
+        return {"value": None, "raw": before.group(0) + match.group(0),
+                "note": "may be one figure or a number and a figure; no value is taken"}
+    return {"value": float(match.group(1).replace(",", "")), "raw": match.group(0)}
 
 
 def _as_number(value: Any) -> Optional[float]:
@@ -1165,16 +1170,13 @@ class ConstructionDocumentsMixin:
         # Direct area mentions: "2500 m2", "floor area: 2,500 sqm"
         area_pattern = r'\b(\d[\d,]*(?:\.\d+)?)\s*(?:m2|m²|sqm|sq\.?\s*m|square\s+met(?:re|er)s?)\b'
         for match in re.finditer(area_pattern, text, re.IGNORECASE):
-            if _end_of_a_longer_figure(text, match):
-                continue
             try:
-                val = float(match.group(1).replace(',', ''))
-                if val > 0:
+                figure = _figure_as_it_stands(text, match)
+                if figure["value"] != 0:
                     measurements.append({
                         "type": "dimension",
-                        "value": val,
                         "unit": "m²",
-                        "raw": match.group(0),
+                        **figure,
                         "context": text[max(0, match.start()-50):match.end()+50]
                     })
             except ValueError:
@@ -1186,16 +1188,13 @@ class ConstructionDocumentsMixin:
         # Direct volume mentions: "450 m3", "concrete: 450 m³"
         volume_pattern = r'\b(\d[\d,]*(?:\.\d+)?)\s*(?:m3|m³|cubic\s+met(?:re|er)s?)\b'
         for match in re.finditer(volume_pattern, text, re.IGNORECASE):
-            if _end_of_a_longer_figure(text, match):
-                continue
             try:
-                val = float(match.group(1).replace(',', ''))
-                if val > 0:
+                figure = _figure_as_it_stands(text, match)
+                if figure["value"] != 0:
                     measurements.append({
                         "type": "volume",
-                        "value": val,
                         "unit": "m³",
-                        "raw": match.group(0),
+                        **figure,
                         "context": text[max(0, match.start()-50):match.end()+50]
                     })
             except ValueError:

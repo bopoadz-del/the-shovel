@@ -333,7 +333,10 @@ def test_name_words_parts_joined_up_words(name, words):
     ("frame.ifc", "bim"),
     ("P6 export.pdf", "schedule"),
     ("Sheet P60.pdf", "drawing"),                  # "p6" inside "p60"
-    ("Core wall.pdf", "drawing"), ("COVER SHEET.pdf", "drawing"), ("ACME CO layout.pdf", "drawing"),
+    ("Core wall.pdf", "drawing"), ("COVER SHEET.pdf", "drawing"), ("ACME CO layout.pdf", "change_order"),   # as before: a word of its own
+    ("CO register.pdf", "change_order"), ("Approved CO.pdf", "change_order"), ("CO No 14.pdf", "change_order"),
+    ("CO#12.pdf", "change_order"), ("PCO-12.pdf", "change_order"), ("MEPVO12.pdf", "change_order"), ("CONCRETE.pdf", "drawing"),
+    ("TESCO layout.pdf", "drawing"),
     ("VOregister.pdf", "change_order"), ("COlog.pdf", "change_order"),
     ("Contract programme.xer", "schedule"), ("Latest pour.jpg", "image"),
     ("Subcontract 4.pdf", "contract"),
@@ -1158,7 +1161,35 @@ def test_auto_pipeline_prices_a_drawing_on_the_given_quantities_only(tmp_path, t
                                        ("12 250 000", True)])
 def test_the_end_of_a_longer_figure_is_not_a_figure(text, cut):
     match = re.search(r"\b(\d+) m3", text + " m3")
-    assert construction_documents._end_of_a_longer_figure(text + " m3", match) is cut
+    read = construction_documents._figure_as_it_stands(text + " m3", match)
+    assert (read["value"] is None) is cut and ("note" in read) is cut
+    assert read["raw"] == (text + " m3" if cut else match.group(0))
+
+
+@pytest.mark.parametrize("text, values, raws", [
+    ("LEVEL 3 450 m2 LEVEL 4 420 m2", [None, None], ["3 450 m2", "4 420 m2"]), ("FLOOR AREA 1,250 m2", [1250.0], ["1,250 m2"]),
+    ("GRID 4 350 m3 CONCRETE", [None], ["4 350 m3"]), ("RAFT 96 m3", [96.0], ["96 m3"])])
+def test_an_area_or_volume_that_reads_two_ways_is_listed_with_no_value(text, values, raws):
+    read = [m for m in ConstructionContainer()._extract_measurements_advanced(text, {}) if m["type"] in ("dimension", "volume")]
+    assert ([m["value"] for m in read], [m["raw"] for m in read]) == (values, raws)
+
+
+@pytest.mark.parametrize("name, kind", [
+    ("Non-conformance sketch 4.dwg", "drawing"), ("Programme schedule.dwg", "drawing"), ("Contract agreement plan.dwg", "drawing"),
+    ("Non-conformance zones.ifc", "bim"), ("Inspection and test plan points.ifc", "bim")])
+def test_a_drawing_or_model_file_stays_one_when_its_name_holds_another_kind(name, kind):
+    from app.core import doc_typing
+    assert doc_typing.type_for(name) == kind
+
+
+@pytest.mark.parametrize("m3, slab", [(36.0, 240), (12.5, 90)])
+def test_quantities_given_with_a_drawing_are_handed_on(m3, slab):
+    given = {"quantities": {"concrete_volume_m3": m3},
+             "measurements": [{"type": "volume", "value": slab, "unit": "m3", "raw": f"{slab} m3"}]}
+    out = asyncio.run(ConstructionContainer().extract_quantities(given, {}))
+    assert (out["status"], out["quantities"]) == ("success", {"concrete_volume_m3": m3})
+    del given["quantities"]
+    assert asyncio.run(ConstructionContainer().extract_quantities(given, {}))["status"] == "error"
 
 
 @pytest.mark.parametrize("rows, kept", [([{"value": 4, "raw": "4 m3"}, {"value": 5}], [5]), ([{"value": 6, "raw": "6 m2"}], [])])
