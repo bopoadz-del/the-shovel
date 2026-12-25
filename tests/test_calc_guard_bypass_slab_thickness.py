@@ -32,6 +32,7 @@ from app.agents.runtime import (
     _postprocess_answer,
     _predispatch_formula_calc,
 )
+from app.lib import formula_registry
 from app.lib.construction_formulas import run_calculation
 from app.core.rag.inject import format_chunks_as_system_message
 from app.core.rag.vector_store import Chunk
@@ -189,7 +190,8 @@ def _assert_support_asked_then_worked(result: dict, question: str, mm: float) ->
     assert result.get("calculation") == "slab_thickness_min", result
     assert result.get("status") == "needs_input" and result.get("missing") == ["support_condition"], result
     support = "one_end_continuous" if "one end continuous" in question else "simply_supported"
-    assert support in result["question"], result
+    held = dict(formula_registry.parameters(formula_registry.get("slab_thickness_min"))["support_condition"].choices)
+    assert held[support] in result["question"], result
     worked = run_calculation("slab_thickness_min", {"text": question, "support_condition": support})["result"]
     assert worked["min_thickness_mm"] == pytest.approx(mm), worked
     assert worked["standard"] == CALC_STANDARD, worked
