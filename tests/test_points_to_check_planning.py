@@ -391,8 +391,8 @@ def test_crew_sizing_says_what_the_whole_crews_place_above_the_quantity(q, d, r,
 
 
 @pytest.mark.parametrize("advance, retention, adv, held, flag, other", [
-    (0.5, 5, 5_000, 50_000, "advance_under_one_percent", "retention_under_one_percent"),
-    (10, 0.25, 100_000, 2_500, "retention_under_one_percent", "advance_under_one_percent")])
+    (0.5, 5, 5_000, 50_000, "advance_under_one_is_meant", "retention_under_one_is_meant"),
+    (10, 0.25, 100_000, 2_500, "retention_under_one_is_meant", "advance_under_one_is_meant")])
 def test_cash_flow_takes_a_percent_below_one_when_told_it_is_one(advance, retention, adv, held, flag, other):
     given = dict(monthly_value=[400_000, 600_000], monthly_cost=[300_000, 500_000],
                  advance_percent=advance, retention_percent=retention, payment_lag_days=30)
