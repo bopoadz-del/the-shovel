@@ -143,12 +143,10 @@ def _normalise_boq_row(row: dict, point_groups: bool | None = None) -> dict:
 
     def note_unit(dest: str, unit: str | None) -> None:
         nonlocal quantity_unit, rate_unit
-        if not unit:
-            return
         if dest == "quantity" and quantity_unit is None:
-            quantity_unit = unit
+            quantity_unit = unit or None
         elif dest == "unit_price" and rate_unit is None:
-            rate_unit = unit
+            rate_unit = unit or None
 
     for dest, aliases in table:
         if dest == "unit":

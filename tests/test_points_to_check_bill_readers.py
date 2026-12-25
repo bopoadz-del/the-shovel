@@ -1745,3 +1745,39 @@ def test_the_priced_workbook_says_what_the_reader_left_out(monkeypatch, tmp_path
     out = _endpoint(monkeypatch, tmp_path, {"file_path": str(bill)})
     cells = [str(c.value) for line in openpyxl.load_workbook(out.path).worksheets[0].iter_rows() for c in line]
     assert [c for c in cells if said in c and "Priced 1/1 lines" in c]
+
+
+@pytest.mark.parametrize("lines, quantities", [
+    ([("Concrete kerb", "", 40.0), ("Tiles", "m2", 12.0)], {"concrete_kerb": (40.0, ""), "tiles": (12.0, "m2")}),
+    ([("Rebar T12", "t", 12.375), ("Paint", None, 3.0)], {"rebar_t12": (12.375, "t"), "paint": (3.0, "")})])
+def test_a_document_read_as_a_bill_keeps_a_blank_unit_blank(monkeypatch, lines, quantities):
+    from app.blocks import BLOCK_REGISTRY
+
+    class _Reader:
+        async def execute(self, input_data, params):
+            return {"status": "success", "item_count": len(lines),
+                    "line_items": [{"description": d, "unit": u, "quantity": q} for d, u, q in lines]}
+
+    monkeypatch.setitem(BLOCK_REGISTRY, "boq_processor", _Reader)
+    out = asyncio.run(ConstructionContainer()._process_office_document("bill.xlsx", "xlsx"))
+    assert (out["doc_type"], out["boq_summary"]["item_count"]) == ("bom", 2)
+    assert {k: (q["quantity"], q["unit"]) for k, q in out["quantities"].items()} == quantities
+
+
+@pytest.mark.parametrize("name, unit, base", [("Allow for concrete", "m3", 150.0), ("Works to tiles", "m2", 60.0)])
+def test_a_row_named_only_after_the_object_word_is_found(name, unit, base):
+    assert _match_item(name)
+    assert _lookup(item=name, unit=unit)["rates"]["base"] == base
+
+
+@pytest.mark.parametrize("value, read", [(True, None), (None, None), ("8%", 8), ("1,200", 1200)])
+def test_stated_number(value, read):
+    number = construction_boq._stated_number(value)
+    assert (number, type(number)) == (read, type(read))
+
+
+@pytest.mark.parametrize("volume, total", [(10, 1500.0), (4, 600.0)])
+def test_an_estimate_from_measurements_keeps_its_units(volume, total):
+    out = asyncio.run(_estimator().estimate_costs({"measurements": {"concrete_slab": {"value": volume, "unit": "m3"}}}, {}))
+    lines = {line["item"]: line for line in out["line_items"]}
+    assert (lines["Concrete Works"]["unit"], lines["Concrete Works"]["total"]) == ("m3", total)

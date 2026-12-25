@@ -314,9 +314,7 @@ def _carbon_quantities_from_message(text: str) -> Dict[str, float]:
     it can label; callers let explicit params win.
     """
     out: Dict[str, float] = {}
-    if not text:
-        return out
-    t = str(text).lower()
+    t = str(text or "").lower()
 
     written: Dict[str, Tuple[str, bool]] = {}
 
