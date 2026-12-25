@@ -1794,11 +1794,12 @@ def test_the_facts_tool_stays_on_a_turn_that_is_not_driven_and_goes_on_one_that_
             driver.mark_request({driver.REQUEST_HEADER: header})
         return run()
 
-    names, got = contextvars.copy_context().run(asked, driver.OFF)
+    # A context of its own: a mark an earlier test left is not this turn's.
+    names, got = contextvars.Context().run(asked, driver.OFF)
     assert "remember_fact" in names and got["ok"] is True and len(stored) == 1
 
     for header in ("on", "", None):  # no header, or a turn no door marked, is a driven turn
-        names, got = contextvars.copy_context().run(asked, header)
+        names, got = contextvars.Context().run(asked, header)
         assert "remember_fact" not in names and got["ok"] is False and len(stored) == 1
 
 
